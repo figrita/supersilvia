@@ -4,6 +4,9 @@ is one of `scripts/demo-solids.py`'s workspaces brought down to one idea and to 
 needs inside itself — the picture a solid wears is made beside it, not on another tab."""
 
 from lib import HEAVY
+from sculpt import examples as sculpted
+from sculpt_looks import examples as looked
+from sculpt_pieces import examples as pieces
 
 ORDER = 14
 CATEGORY = "Solids"
@@ -84,86 +87,6 @@ def turning(new):
     return e
 
 
-def repeat_forever(new):
-    e = new("Repeat forever", "A grid of copies to the horizon, each turned, stretched and tinted by a list")
-    e.note(
-        40,
-        40,
-        "One rounded box, repeated on a grid that goes on forever: the Repeat folds every point "
-        "into one cell, so endless copies cost what one does. Three Random lists on its Per copy "
-        "rows turn, stretch and tint each copy; a Forever repeat runs through a list cell by "
-        "cell, each row shifted by one, so lists of different lengths never line up the same "
-        "way twice. The Ground after the Repeat is not repeated, since a modifier changes only "
-        "what is cabled into it. Try another Seed on a list, or Render 3D's Lens Type on Fisheye.",
-    )
-    master = e.master(0, 0, length=8.0)
-    box = e.add("box", 0, 0, controls={"width": 1.1, "height": 1.1, "depth": 1.1, "rounding": 0.18, "color": "#e8e2d6"})
-    grid = e.mod(
-        "repeatgrid",
-        0,
-        0,
-        box,
-        controls={"spacingX": 2.6, "spacingZ": 2.6},
-        options={"extent": "forever", "perCopy": "on"},
-    )
-    turns = e.add("randomlist", 0, 0, controls={"count": 7.0, "min": 0.0, "max": 0.25, "seed": 3.0})
-    e.cable(turns, "list", grid, "copyTurn")
-    heights = e.add("randomlist", 0, 0, controls={"count": 5.0, "min": 0.5, "max": 1.8, "seed": 11.0})
-    e.cable(heights, "list", grid, "copyScaleY")
-    hues = e.add("randomlist", 0, 0, controls={"count": 6.0, "min": 0.0, "max": 1.0, "seed": 5.0})
-    tints = e.add("hsla", 0, 0, controls={"s": 0.55, "l": 0.7})
-    e.cable(hues, "list", tints, "h")
-    e.cable(tints, "output", grid, "copyColor")
-    floor = e.shape("ground", 0, 0, onto=grid, height=-0.6, color="#6a5f8a")
-    e.show(
-        0,
-        0,
-        floor,
-        master,
-        "turn",
-        controls={"distance": 9.0, "tilt": 0.035, "targetY": 0.5, "fog": 0.05, "background": "#6a5f8a", "lens": 1.4, "step": 0.6},
-        options={"floor": "none"},
-    )
-    return e
-
-
-def repeat_around(new):
-    e = new("Repeat around", "A ring, an arch and a spiral staircase from Repeat Around")
-    e.note(
-        40,
-        40,
-        "Three Repeat Arounds of one shape each: twelve boxes in a ring standing on Z, seven "
-        "balls in an arch where Spread is half a turn, and a spiral staircase round Y where each "
-        "step Rises a little above the last, its post chained on after the Repeat so there "
-        "is one post, not sixteen. Each Place moves its group into the row and a Union "
-        "meets the three. Try the ring's Copies, the arch's Spread, and the staircase's Rise and "
-        "Grow — grow it too far and the top steps are sliced by their neighbors' cells.",
-    )
-    master = e.master(0, 0)
-    cube = e.add("box", 0, 0, controls={"width": 0.5, "height": 0.5, "depth": 0.5, "rounding": 0.06, "color": "#5a8fe8"})
-    ring = e.mod("repeataround", 0, 0, cube, controls={"copies": 12.0, "radius": 1.5}, options={"axis": "z"})
-    left = e.place(0, 0, ring, x=-5.0, y=1.0)
-
-    pill = e.add("sphere", 0, 0, controls={"radius": 0.32, "color": "#e8d35a"})
-    arch = e.mod("repeataround", 0, 0, pill, controls={"copies": 7.0, "radius": 1.7, "spread": 0.5}, options={"axis": "z"})
-    # Rolled half a turn, so the half the arc keeps is the upper one.
-    middle = e.place(0, 0, arch, y=-0.75, roll=0.5)
-
-    slab = e.add("box", 0, 0, controls={"width": 1.3, "height": 0.14, "depth": 0.5, "rounding": 0.03, "color": "#e8925a"})
-    stairs = e.mod(
-        "repeataround",
-        0,
-        0,
-        slab,
-        controls={"copies": 16.0, "radius": 1.0},
-        options={"axis": "y"},
-    )
-    tower = e.shape("cylinder", 0, 0, onto=stairs, radius=0.14, height=3.6, y=1.4, color="#c9c4d6")
-    right = e.place(0, 0, tower, x=5.0, y=-0.9)
-
-    scene = e.union(0, 0, [left, middle, right])
-    e.show(0, 0, scene, master, (0.06, 0.0), controls={"distance": 9.6, "tilt": 0.06, "targetY": 0.4, "fog": 0.03})
-    return e
 
 
 def fold(new):
@@ -185,30 +108,6 @@ def fold(new):
     e.show(0, 0, f, master, (0.04, 0.0), controls={"distance": 4.4, "tilt": 0.06, "fog": 0.02, "targetY": 0.0, "floorHeight": -1.4})
     return e
 
-
-def noise_warp(new):
-    e = new("Noise, warp and displace", "A ball roughened into a rock, a torus pushed about, a ball rippling")
-    e.note(
-        40,
-        40,
-        "Three modifiers that move a surface, one branch each. Noise Displace roughens a ball "
-        "into a rock; Warp pushes the space round a torus by a smooth noise, flowing as the gear "
-        "turns its Phase; Displace ripples a ball by a wave the gear rolls round it. Try Noise "
-        "Displace's Octaves and Roughness, Warp's Amount, and Displace's Frequency.",
-    )
-    master = e.master(0, 0)
-    ball = e.add("sphere", 0, 0, controls={"x": -3.0, "radius": 1.0, "color": "#a89a8a"})
-    rock = e.mod("noisedisplace", 0, 0, ball, controls={"amount": 0.28, "frequency": 1.6, "roughness": 0.55}, options={"octaves": "5"})
-    torus = e.shape("torus", 0, 0, ring=0.8, tube=0.32, color="#5ad1c4", turn={"pitch": 0.2})
-    flow = e.mod("warp", 0, 0, torus, controls={"amount": 0.35, "frequency": 0.9})
-    e.cable(master, "cycles", flow, "phase")
-    pearl = e.add("sphere", 0, 0, controls={"x": 3.0, "radius": 0.95, "color": "#e8925a"})
-    ripple = e.mod("displace", 0, 0, pearl, controls={"amount": 0.1, "frequency": 3.0})
-    e.cable(master, "cycles", ripple, "phase")
-    scene = e.union(0, 0, [rock, flow, ripple])
-    # 256 Steps: at 128 the rays that graze the rock run out of steps and leave a dark rim.
-    e.show(0, 0, scene, master, (0.04, 0.0), resolution=HEAVY, controls={"distance": 7.8, "tilt": 0.07, "fog": 0.02, "targetY": 0.1}, options={"steps": "256"})
-    return e
 
 
 def seams(new):
@@ -326,27 +225,32 @@ def video_onto(new):
 
 
 def into_video(new):
-    e = new("A solid into video effects", "A Render 3D picture folded by a Kaleidoscope and shifted in hue")
+    e = new("A solid into video effects", "A Render 3D picture folded by a Kaleidoscope and shifted in hue, marched once")
     e.note(
         40,
         40,
-        "Render 3D's picture is an ordinary picture, so any video node can take it: a turning "
-        "ring of balls and a torus is folded by a Kaleidoscope and tinted by a Color Shift. "
-        "Try the Kaleidoscope's Segments and Zoom, or cable Render 3D straight into the Output "
-        "to see what is being folded. A blur after a render is costly — it marches the scene "
-        "again for every tap.",
+        "Render 3D's picture is an ordinary picture, so any video node can take it. Here a "
+        "ball mirrored into eight and a torus through them is drawn by the first Output, and "
+        "that Output's Frame goes on into a Kaleidoscope and a Color Shift and out of the "
+        "second. The Frame is the cheap way: the solid is marched once, where cabling the "
+        "render straight into an effect marches it again for every tap the effect takes. "
+        "Try the Kaleidoscope's Segments and Zoom, or look at the first Output to see what "
+        "is being folded.",
+        width=420,
     )
     master = e.master(0, 0)
-    ball = e.add("sphere", 0, 0, controls={"radius": 0.3, "color": "#5ae8c8"})
-    ring = e.mod("repeataround", 0, 0, ball, controls={"copies": 10.0, "radius": 2.1})
-    both = e.shape("torus", 0, 0, onto=ring, ring=1.2, tube=0.32, blend=0.2, color="#e8925a")
-    spin = e.place(0, 0, both, pitch=0.1)
+    ball = e.add("sphere", 0, 0, controls={"x": 1.7, "y": 0.5, "z": 1.1, "radius": 0.5, "color": "#5ae8c8"})
+    eight = e.mod("solidmirror", 0, 0, ball, options={"axes": "xyz"})
+    both = e.shape("torus", 0, 0, onto=eight, ring=1.3, tube=0.3, blend=0.25, color="#e8925a", turn={"pitch": 0.25})
+    spin = e.place(0, 0, both)
     e.cable(master, "wrapped", spin, "yaw")
-    r = e.render(0, 0, spin, controls={"distance": 5.0, "tilt": 0.1, "fog": 0.0, "background": "#0d0a14"}, options={"floor": "none"})
+    r = e.render(0, 0, spin, controls={"distance": 6.5, "tilt": 0.1, "fog": 0.0, "background": "#0d0a14"}, options={"floor": "none"})
+    first = e.output(0, 0)
+    e.cable(r, "output", first, "input")
     kal = e.add("kaleidoscope", 0, 0, controls={"segments": 8.0, "zoom": 1.2}, width=240)
     shift = e.add("colorshift", 0, 0)
     e.cable(master, "wrapped", shift, "hue")
-    e.cable(r, "output", kal, "input")
+    e.cable(first, "frame", kal, "input")
     e.cable(kal, "output", shift, "input")
     e.cable(shift, "output", e.output(0, 0), "input")
     return e
@@ -510,26 +414,35 @@ def side_by_side(e, left, right, shift=0.89):
     return both
 
 
-def costs(new):
-    e = new("What the march costs", "A bar twisting harder each loop, Lit on the left and in Steps shading on the right")
+
+def march(new):
+    e = new("Seeing the march", "A carved sponge, Lit on the left and in Steps shading on the right, as the camera turns")
     e.note(
         40,
         40,
-        "The same twisted bar through two Render 3Ds: Lit on the left, and on the right Shading "
-        "on Steps, which paints how hard the march worked for each pixel, blue for few steps to "
-        "red for many. An Oscillator winds the Twist's Rate up and back; a twist has to shrink "
-        "its distance to stay safe, so the harder it winds the hotter it reads, and at 64 Steps "
-        "rays give up and pink gaps open along the lit bar's edges. Try both renders' Steps "
-        "at 256 under Quality, or a Displace in place of the Twist.",
+        "The same carved Menger Sponge through two Render 3Ds: Lit on the left, and on the right "
+        "Shading on Steps, which paints how hard the march worked for each pixel, blue for few "
+        "steps to red for many. The edges of the holes, where a ray grazes a surface, read "
+        "hottest, and a ray that goes straight through reads cool. The Master Gear's Wrapped "
+        "turns both cameras. Try the Sphere's Radius, the Sponge's Iterations, or the Steps "
+        "under Quality on each render.",
+        width=420,
     )
     master = e.master(0, 0)
-    bar = e.add("box", 0, 0, controls={"y": 0.1, "width": 1.4, "height": 2.4, "depth": 0.5, "rounding": 0.03, "color": "#5a8fe8"})
-    twist = e.mod("twist", 0, 0, bar)
-    wind = e.sway(0, 0, master, amplitude=0.35, offset=0.35)
-    e.cable(wind, "output", twist, "rate")
-    camera = {"distance": 5.0, "tilt": 0.03, "orbit": 0.0, "fog": 0.0, "lens": 2.0, "background": "#ff3d8b"}
-    lit = e.render(0, 0, twist, controls=camera, options={"floor": "none", "steps": "64"})
-    steps = e.render(0, 0, twist, controls=camera, options={"floor": "none", "steps": "64", "shading": "steps"})
+    scene = e.chain(
+        0,
+        0,
+        [
+            ("menger", dict(size=2.0, color="#e8925a")),
+            ("sphere", dict(radius=1.25, mode="subtract", color="#5a8fe8")),
+            ("cylinder", dict(radius=0.3, height=3.0, mode="union", color="#d67a9e")),
+        ],
+    )
+    camera = {"distance": 4.6, "tilt": 0.1, "fog": 0.0, "lens": 2.0, "background": "#14101f"}
+    lit = e.render(0, 0, scene, controls=camera, options={"floor": "none"})
+    steps = e.render(0, 0, scene, controls=camera, options={"floor": "none", "shading": "steps"})
+    e.cable(master, "wrapped", lit, "orbit")
+    e.cable(master, "wrapped", steps, "orbit")
     e.cable(side_by_side(e, lit, steps), "output", e.output(0, 0, resolution=HEAVY), "input")
     return e
 
@@ -583,10 +496,7 @@ def examples(new):
         first_solid(new),
         chain(new),
         turning(new),
-        repeat_forever(new),
-        repeat_around(new),
         fold(new),
-        noise_warp(new),
         seams(new),
         color_fields(new),
         video_onto(new),
@@ -595,6 +505,9 @@ def examples(new):
         heightfield(new),
         glow(new),
         toon(new),
-        costs(new),
         skydome(new),
+        *sculpted(new),
+        *looked(new),
+        *pieces(new),
+        march(new),
     ]

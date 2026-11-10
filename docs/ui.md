@@ -493,7 +493,10 @@ so whatever that import loses is said the same way, on the status line and in th
 [architecture.md](architecture.md#the-example-library). The menu's titles are the files' names:
 `assets/examples/01-Getting started/01-Your first patch.ssw` is Getting started ▸ Your first
 patch, in the order of the `NN-` prefixes. Each example is one small patch with a note saying
-what to look at and what to turn, and names no file and opens no device.
+what to look at and what to turn, and names no file and opens no device. A Solids example
+is built only of nodes that are cheap and never clip, and its Output is 640×360 or, where it
+marches a floor or a dozen shapes, 480×270, since a march costs by the pixel and by the
+shape.
 
 **An example arrives as a strip, auto-arranged.** Its file says `"layout": "linear"`, and the
 command sets the strip regardless, then runs [Auto-arrange](#auto-arrange) over the new tab

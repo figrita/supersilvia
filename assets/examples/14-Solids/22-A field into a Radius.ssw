@@ -1,0 +1,288 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A field into a Radius",
+  "kind": "solids",
+  "blurb": "A wave of numbers cast round a ball sets its Radius, so rings ripple up its sides",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Every number on a solid takes a field, a number for every point, and Cast is how a picture's field reaches it: on Sphere mapping it wraps the field round the ball, pole to pole. World Coordinates' Y runs up the picture, a Sine of it with the Master Gear's Wrapped as its Phase is a ripple climbing, and an Add of 1 makes it a Radius that swells and shrinks by 0.1 down the ball. Try the Sine's Frequency and Amplitude, or Cast's Projection set to Around."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 130.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "worldcoordinates",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "sine",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 2.0
+        },
+        "amplitude": {
+          "Float": 0.1
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "add",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "cast",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "projection": "sphere"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "sphere",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "heightgradient",
+      "pos": {
+        "x": 1820.0,
+        "y": 40.0
+      },
+      "controls": {
+        "colorBottom": {
+          "Color": [
+            0.3529412,
+            0.1647059,
+            0.5411765,
+            1.0
+          ]
+        },
+        "colorTop": {
+          "Color": [
+            1.0,
+            0.8235294,
+            0.4784314,
+            1.0
+          ]
+        },
+        "bottom": {
+          "Float": -1.2
+        },
+        "top": {
+          "Float": 1.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "solidrender",
+      "pos": {
+        "x": 2080.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 3.8
+        },
+        "tilt": {
+          "Float": 0.08
+        },
+        "fog": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 2400.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "y"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 4,
+        "key": "phase"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "field"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "value"
+      },
+      "to": {
+        "node": 7,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 9,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    }
+  ]
+}

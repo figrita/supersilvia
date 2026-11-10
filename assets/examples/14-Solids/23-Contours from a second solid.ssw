@@ -1,0 +1,351 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Contours from a second solid",
+  "kind": "solids",
+  "blurb": "A torus ringed in bands by how far it is from a ball that circles it",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Contours paints solid A in bands of two colors by how far each point is from solid B, like the lines on a map. B is not drawn by it, so the same Sphere also goes into a Union to be seen. Two Oscillators, a sine and a cosine from the Master Gear, carry the ball round the torus, and the bands slide over it. Try Contours' Width and Offset, or another shape for B."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 714.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "torus",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "ring": {
+          "Float": 1.3
+        },
+        "tube": {
+          "Float": 0.5
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "place",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "pitch": {
+          "Float": 0.1
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 432.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.9
+        },
+        "radius": {
+          "Float": 0.3
+        },
+        "color": {
+          "Color": [
+            0.9490196,
+            0.9372549,
+            0.9019608,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1064.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 1.8
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1410.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 1.8
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "waveform": "cosine",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "distancebands",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "width": {
+          "Float": 0.16
+        },
+        "colorA": {
+          "Color": [
+            0.9098039,
+            0.8862745,
+            0.8392157,
+            1.0
+          ]
+        },
+        "colorB": {
+          "Color": [
+            0.8392157,
+            0.2,
+            0.4235294,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "union",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1680.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.0
+        },
+        "tilt": {
+          "Float": 0.14
+        },
+        "fog": {
+          "Float": 0.02
+        },
+        "floorHeight": {
+          "Float": -1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "output",
+      "pos": {
+        "x": 2000.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 6,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 7,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "z"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 10,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 10,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    }
+  ]
+}

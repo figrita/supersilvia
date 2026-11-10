@@ -1,0 +1,303 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "One shape, eight copies",
+  "kind": "solids",
+  "blurb": "Mirror Space folds a ball and a capsule across all three planes",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "One ball and one capsule sit in the corner where X, Y and Z are all above zero, and Mirror Space across X, Y and Z draws each one eight times: it keeps that side of every plane through the center and shows it on the other, so anything left on the far side is not drawn. The torus after it is not mirrored, since a modifier changes only what is cabled into it. An Oscillator moves the ball's X, and all eight follow in step. Try Mirror Space's Across set to X and Z, and move the capsule."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 322.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 672.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.5
+        },
+        "offset": {
+          "Float": 1.5
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.5
+        },
+        "y": {
+          "Float": 0.9
+        },
+        "z": {
+          "Float": 0.9
+        },
+        "radius": {
+          "Float": 0.55
+        },
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "capsule",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.5
+        },
+        "y": {
+          "Float": 0.2
+        },
+        "z": {
+          "Float": 1.3
+        },
+        "length": {
+          "Float": 0.9
+        },
+        "radius": {
+          "Float": 0.28
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.7215686,
+            0.6901961,
+            1.0
+          ]
+        },
+        "tRoll": {
+          "Float": 0.12
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "solidmirror",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "axes": "xyz"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "torus",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "ring": {
+          "Float": 0.7
+        },
+        "tube": {
+          "Float": 0.16
+        },
+        "color": {
+          "Color": [
+            0.9490196,
+            0.9372549,
+            0.9019608,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.2
+        },
+        "tPitch": {
+          "Float": 0.25
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1680.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 6.0
+        },
+        "tilt": {
+          "Float": 0.08
+        },
+        "fog": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 2000.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 3,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 8,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    }
+  ]
+}

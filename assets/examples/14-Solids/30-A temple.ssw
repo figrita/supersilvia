@@ -1,0 +1,559 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A temple",
+  "kind": "solids",
+  "blurb": "Stairs Union and Mirror Space: steps, eight columns, a roof and an altar",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "A showpiece of nine shapes. A wide base and a narrower platform meet in a Stairs Union, a flight of steps. Two columns stand in one corner and Mirror Space across X and Z makes eight; the beam, the Pyramid roof, the finial, the Hex Prism altar and its ball are chained on after the mirror, so each is there once. The camera turns once a loop. Try Stairs Union's Steps and Radius, or the column Cylinders' Radius."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 2600.0,
+        "y": 240.0
+      },
+      "controls": {
+        "length": {
+          "Float": 6.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "box",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": -1.1
+        },
+        "width": {
+          "Float": 5.6
+        },
+        "height": {
+          "Float": 0.3
+        },
+        "depth": {
+          "Float": 4.0
+        },
+        "rounding": {
+          "Float": 0.03
+        },
+        "color": {
+          "Color": [
+            0.8039216,
+            0.7647059,
+            0.6784314,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "box",
+      "pos": {
+        "x": 520.0,
+        "y": 388.0
+      },
+      "controls": {
+        "y": {
+          "Float": -0.8
+        },
+        "width": {
+          "Float": 4.4
+        },
+        "height": {
+          "Float": 0.3
+        },
+        "depth": {
+          "Float": 3.0
+        },
+        "rounding": {
+          "Float": 0.03
+        },
+        "color": {
+          "Color": [
+            0.8901961,
+            0.854902,
+            0.7686275,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "stairsunion",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.7
+        },
+        "steps": {
+          "Float": 4.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "cylinder",
+      "pos": {
+        "x": 520.0,
+        "y": 736.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.8
+        },
+        "y": {
+          "Float": 0.45
+        },
+        "z": {
+          "Float": 1.1
+        },
+        "radius": {
+          "Float": 0.3
+        },
+        "height": {
+          "Float": 2.1
+        },
+        "color": {
+          "Color": [
+            0.9529412,
+            0.9254902,
+            0.8509804,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "cylinder",
+      "pos": {
+        "x": 780.0,
+        "y": 736.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.95
+        },
+        "y": {
+          "Float": 0.45
+        },
+        "z": {
+          "Float": 1.1
+        },
+        "radius": {
+          "Float": 0.3
+        },
+        "height": {
+          "Float": 2.1
+        },
+        "color": {
+          "Color": [
+            0.9529412,
+            0.9254902,
+            0.8509804,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "solidmirror",
+      "pos": {
+        "x": 1040.0,
+        "y": 736.0
+      },
+      "controls": {},
+      "options": {
+        "axes": "xz"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "box",
+      "pos": {
+        "x": 1300.0,
+        "y": 736.0
+      },
+      "controls": {
+        "y": {
+          "Float": 1.65
+        },
+        "width": {
+          "Float": 5.0
+        },
+        "height": {
+          "Float": 0.3
+        },
+        "depth": {
+          "Float": 2.9
+        },
+        "rounding": {
+          "Float": 0.04
+        },
+        "color": {
+          "Color": [
+            0.8509804,
+            0.8117647,
+            0.7215686,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "pyramid",
+      "pos": {
+        "x": 1560.0,
+        "y": 736.0
+      },
+      "controls": {
+        "y": {
+          "Float": 2.2
+        },
+        "base": {
+          "Float": 4.4
+        },
+        "height": {
+          "Float": 0.8
+        },
+        "color": {
+          "Color": [
+            0.7882353,
+            0.4117647,
+            0.2901961,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "sphere",
+      "pos": {
+        "x": 1820.0,
+        "y": 736.0
+      },
+      "controls": {
+        "y": {
+          "Float": 2.7
+        },
+        "radius": {
+          "Float": 0.2
+        },
+        "color": {
+          "Color": [
+            0.9490196,
+            0.7137255,
+            0.1960784,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "hexprism",
+      "pos": {
+        "x": 2080.0,
+        "y": 736.0
+      },
+      "controls": {
+        "y": {
+          "Float": -0.45
+        },
+        "radius": {
+          "Float": 0.5
+        },
+        "height": {
+          "Float": 0.5
+        },
+        "color": {
+          "Color": [
+            0.7254902,
+            0.6901961,
+            0.627451,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "sphere",
+      "pos": {
+        "x": 2340.0,
+        "y": 736.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.0
+        },
+        "radius": {
+          "Float": 0.28
+        },
+        "color": {
+          "Color": [
+            0.9490196,
+            0.7137255,
+            0.1960784,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "union",
+      "pos": {
+        "x": 2600.0,
+        "y": 40.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "solidrender",
+      "pos": {
+        "x": 2860.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 8.8
+        },
+        "tilt": {
+          "Float": 0.09
+        },
+        "fog": {
+          "Float": 0.0
+        },
+        "targetY": {
+          "Float": 0.5
+        },
+        "background": {
+          "Color": [
+            0.1764706,
+            0.1921569,
+            0.345098,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 16,
+      "slug": "output",
+      "pos": {
+        "x": 3180.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "480x270",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 10,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 14,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "solid"
+      },
+      "to": {
+        "node": 14,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "solid"
+      },
+      "to": {
+        "node": 15,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 15,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "input"
+      }
+    }
+  ]
+}

@@ -1,9 +1,9 @@
 {
   "format": "supersilvia-workspace",
   "version": 1,
-  "name": "Noise, warp and displace",
+  "name": "Round and Elongate",
   "kind": "solids",
-  "blurb": "A ball roughened into a rock, a torus pushed about, a ball rippling",
+  "blurb": "A cube softened by Round, a crystal stretched by Elongate, and a bean whose length swings",
   "layout": "linear",
   "nodes": [
     {
@@ -17,17 +17,17 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Three modifiers that move a surface, one branch each. Noise Displace roughens a ball into a rock; Warp pushes the space round a torus by a smooth noise, flowing as the gear turns its Phase; Displace ripples a ball by a wave the gear rolls round it. Try Noise Displace's Octaves and Roughness, Warp's Amount, and Displace's Frequency."
+          "Text": "Round grows a solid outward by its Radius and rounds every edge by as much, so a hard box becomes a pillow. Elongate pulls a solid apart through its center and fills the gap, adding its X, Y and Z to the width, height and depth: the octahedron becomes a long crystal, and an Oscillator swings the sphere's Elongate X into a bean. Each branch has its own modifier, so a Union meets them. Try Round's Radius, and Elongate on Y and Z."
         }
       },
-      "width": 380.0
+      "width": 420.0
     },
     {
       "id": 2,
       "slug": "mastergear",
       "pos": {
         "x": 520.0,
-        "y": 996.0
+        "y": 1040.0
       },
       "controls": {
         "length": {
@@ -40,75 +40,31 @@
     },
     {
       "id": 3,
-      "slug": "sphere",
+      "slug": "box",
       "pos": {
         "x": 520.0,
         "y": 40.0
       },
       "controls": {
-        "x": {
-          "Float": -3.0
+        "width": {
+          "Float": 1.1
         },
-        "radius": {
-          "Float": 1.0
+        "height": {
+          "Float": 1.1
         },
-        "color": {
-          "Color": [
-            0.6588235,
-            0.6039216,
-            0.5411765,
-            1.0
-          ]
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 4,
-      "slug": "noisedisplace",
-      "pos": {
-        "x": 780.0,
-        "y": 40.0
-      },
-      "controls": {
-        "amount": {
-          "Float": 0.28
+        "depth": {
+          "Float": 1.1
         },
-        "frequency": {
-          "Float": 1.6
-        },
-        "roughness": {
-          "Float": 0.55
-        }
-      },
-      "options": {
-        "octaves": "5"
-      }
-    },
-    {
-      "id": 5,
-      "slug": "torus",
-      "pos": {
-        "x": 520.0,
-        "y": 322.0
-      },
-      "controls": {
-        "ring": {
-          "Float": 0.8
-        },
-        "tube": {
-          "Float": 0.32
+        "rounding": {
+          "Float": 0.0
         },
         "color": {
           "Color": [
             0.3529412,
-            0.8196078,
-            0.7686275,
+            0.5607843,
+            0.9098039,
             1.0
           ]
-        },
-        "tPitch": {
-          "Float": 0.2
         }
       },
       "options": {
@@ -116,41 +72,58 @@
       }
     },
     {
-      "id": 6,
-      "slug": "warp",
+      "id": 4,
+      "slug": "inflate",
       "pos": {
-        "x": 780.0,
-        "y": 322.0
+        "x": 900.0,
+        "y": 40.0
       },
       "controls": {
-        "amount": {
+        "radius": {
           "Float": 0.35
-        },
-        "frequency": {
-          "Float": 0.9
         }
       },
       "options": {}
     },
     {
-      "id": 7,
-      "slug": "sphere",
+      "id": 5,
+      "slug": "place",
       "pos": {
-        "x": 520.0,
-        "y": 714.0
+        "x": 1160.0,
+        "y": 40.0
       },
       "controls": {
         "x": {
-          "Float": 3.0
+          "Float": -3.2
         },
-        "radius": {
-          "Float": 0.95
+        "y": {
+          "Float": 0.1
+        },
+        "yaw": {
+          "Float": 0.08
+        },
+        "pitch": {
+          "Float": 0.06
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "octahedron",
+      "pos": {
+        "x": 520.0,
+        "y": 476.0
+      },
+      "controls": {
+        "size": {
+          "Float": 0.9
         },
         "color": {
           "Color": [
-            0.9098039,
-            0.572549,
-            0.3529412,
+            0.8392157,
+            0.4784314,
+            0.6196078,
             1.0
           ]
         }
@@ -158,27 +131,109 @@
       "options": {}
     },
     {
-      "id": 8,
-      "slug": "displace",
+      "id": 7,
+      "slug": "elongate",
       "pos": {
-        "x": 780.0,
-        "y": 714.0
+        "x": 900.0,
+        "y": 476.0
       },
       "controls": {
-        "amount": {
-          "Float": 0.1
+        "y": {
+          "Float": 0.9
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "place",
+      "pos": {
+        "x": 1160.0,
+        "y": 476.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.0
         },
-        "frequency": {
-          "Float": 3.0
+        "y": {
+          "Float": 0.1
         }
       },
       "options": {}
     },
     {
       "id": 9,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 758.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.6
+        },
+        "color": {
+          "Color": [
+            0.9490196,
+            0.7137255,
+            0.1960784,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "elongate",
+      "pos": {
+        "x": 900.0,
+        "y": 758.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1390.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.7
+        },
+        "offset": {
+          "Float": 0.8
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "place",
+      "pos": {
+        "x": 1160.0,
+        "y": 758.0
+      },
+      "controls": {
+        "x": {
+          "Float": 3.2
+        },
+        "y": {
+          "Float": -0.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
       "slug": "union",
       "pos": {
-        "x": 1040.0,
+        "x": 1420.0,
         "y": 40.0
       },
       "controls": {
@@ -189,35 +244,33 @@
       "options": {}
     },
     {
-      "id": 10,
+      "id": 14,
       "slug": "solidrender",
       "pos": {
-        "x": 1420.0,
+        "x": 1800.0,
         "y": 40.0
       },
       "controls": {
         "distance": {
-          "Float": 7.8
+          "Float": 6.4
         },
         "tilt": {
-          "Float": 0.07
+          "Float": 0.1
         },
         "fog": {
           "Float": 0.02
         },
         "targetY": {
-          "Float": 0.1
+          "Float": -0.1
         }
       },
-      "options": {
-        "steps": "256"
-      }
+      "options": {}
     },
     {
-      "id": 11,
+      "id": 15,
       "slug": "oscillator",
       "pos": {
-        "x": 1040.0,
+        "x": 1420.0,
         "y": 240.0
       },
       "controls": {
@@ -233,10 +286,10 @@
       }
     },
     {
-      "id": 12,
+      "id": 16,
       "slug": "output",
       "pos": {
-        "x": 1740.0,
+        "x": 2120.0,
         "y": 40.0
       },
       "controls": {
@@ -251,7 +304,7 @@
         }
       },
       "options": {
-        "resolution": "640x360",
+        "resolution": "480x270",
         "writer": "gif"
       }
     }
@@ -269,22 +322,22 @@
     },
     {
       "from": {
-        "node": 5,
+        "node": 4,
         "key": "solid"
       },
       "to": {
-        "node": 6,
+        "node": 5,
         "key": "input"
       }
     },
     {
       "from": {
-        "node": 2,
-        "key": "cycles"
+        "node": 6,
+        "key": "solid"
       },
       "to": {
-        "node": 6,
-        "key": "phase"
+        "node": 7,
+        "key": "input"
       }
     },
     {
@@ -299,52 +352,12 @@
     },
     {
       "from": {
-        "node": 2,
-        "key": "cycles"
-      },
-      "to": {
-        "node": 8,
-        "key": "phase"
-      }
-    },
-    {
-      "from": {
-        "node": 4,
-        "key": "solid"
-      },
-      "to": {
-        "node": 9,
-        "key": "a"
-      }
-    },
-    {
-      "from": {
-        "node": 6,
-        "key": "solid"
-      },
-      "to": {
-        "node": 9,
-        "key": "b"
-      }
-    },
-    {
-      "from": {
-        "node": 8,
-        "key": "solid"
-      },
-      "to": {
-        "node": 9,
-        "key": "c"
-      }
-    },
-    {
-      "from": {
         "node": 9,
         "key": "solid"
       },
       "to": {
         "node": 10,
-        "key": "solid"
+        "key": "input"
       }
     },
     {
@@ -364,16 +377,86 @@
       },
       "to": {
         "node": 10,
-        "key": "orbit"
+        "key": "x"
       }
     },
     {
       "from": {
         "node": 10,
-        "key": "output"
+        "key": "solid"
       },
       "to": {
         "node": 12,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "c"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "solid"
+      },
+      "to": {
+        "node": 14,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 15,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
         "key": "input"
       }
     }

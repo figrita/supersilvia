@@ -1,9 +1,9 @@
 {
   "format": "supersilvia-workspace",
   "version": 1,
-  "name": "A spiral stair of colors",
-  "kind": "solids",
-  "blurb": "Repeat Around lifting and coloring each step from two lists",
+  "name": "A ring that grows round",
+  "kind": "video",
+  "blurb": "Stamp on a ring, each star larger than the last and its own color",
   "layout": "linear",
   "nodes": [
     {
@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "A solid repeat takes lists on its Per copy rows the way a picture repeat does. Twenty-eight slabs go round a Repeat Around: a Range into Offset Y lifts each step above the last, and a Range into an HSLA's Hue paints them red round to violet. The post is chained on after the Repeat, so there is one post, not twenty-eight. The Oscillator swings the height Range's To, so the stair stretches and settles. Try a Range from 0 to 0.5 into Turn, which twists each step about its own center, or one into Scale X."
+          "Text": "Twenty-eight stars go round a Stamp on Ring, the length of a Range into its Count, and two Ranges of twenty-eight give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star past the one before; a Range into an HSLA's Hue paints them red round to violet. Overlap lets a grown star show whole over its neighbors. The Oscillator swings the size Range's To, so the ring swells and settles. Try a Range from 0 to 0.5 into Turn, which twists each star about its own center, or the Ring's Radius."
         }
       },
       "width": 380.0
@@ -27,7 +27,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 520.0,
-        "y": 740.0
+        "y": 636.0
       },
       "controls": {
         "length": {
@@ -40,34 +40,30 @@
     },
     {
       "id": 3,
-      "slug": "box",
+      "slug": "star",
       "pos": {
         "x": 520.0,
         "y": 40.0
       },
       "controls": {
-        "x": {
-          "Float": 0.0
-        },
-        "width": {
-          "Float": 1.25
-        },
-        "height": {
-          "Float": 0.12
-        },
-        "depth": {
-          "Float": 0.34
-        },
-        "rounding": {
-          "Float": 0.04
-        },
-        "color": {
+        "foreground": {
           "Color": [
             1.0,
             1.0,
             1.0,
             1.0
           ]
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        "innerRadius": {
+          "Float": 0.45
         }
       },
       "options": {}
@@ -77,17 +73,17 @@
       "slug": "range",
       "pos": {
         "x": 520.0,
-        "y": 388.0
+        "y": 284.0
       },
       "controls": {
         "count": {
           "Float": 28.0
         },
         "from": {
-          "Float": 0.0
+          "Float": 0.25
         },
         "to": {
-          "Float": 4.0
+          "Float": 1.6
         }
       },
       "options": {}
@@ -97,14 +93,14 @@
       "slug": "oscillator",
       "pos": {
         "x": 520.0,
-        "y": 1090.0
+        "y": 986.0
       },
       "controls": {
         "amplitude": {
           "Float": 0.5
         },
         "offset": {
-          "Float": 4.0
+          "Float": 1.6
         }
       },
       "options": {
@@ -116,7 +112,7 @@
       "slug": "range",
       "pos": {
         "x": 520.0,
-        "y": 564.0
+        "y": 460.0
       },
       "controls": {
         "count": {
@@ -136,7 +132,7 @@
       "slug": "hsla",
       "pos": {
         "x": 900.0,
-        "y": 564.0
+        "y": 460.0
       },
       "controls": {
         "s": {
@@ -150,94 +146,38 @@
     },
     {
       "id": 8,
-      "slug": "repeataround",
+      "slug": "stamp",
       "pos": {
         "x": 1160.0,
         "y": 40.0
       },
       "controls": {
-        "copies": {
-          "Float": 28.0
+        "bgColor": {
+          "Color": [
+            0.0431373,
+            0.0313725,
+            0.1254902,
+            1.0
+          ]
+        },
+        "size": {
+          "Float": 0.3
         },
         "radius": {
-          "Float": 0.95
+          "Float": 0.6
         }
       },
       "options": {
-        "axis": "y",
-        "perCopy": "on"
+        "layout": "ring",
+        "perCopy": "on",
+        "overlap": "on"
       }
     },
     {
       "id": 9,
-      "slug": "cylinder",
-      "pos": {
-        "x": 1420.0,
-        "y": 40.0
-      },
-      "controls": {
-        "radius": {
-          "Float": 0.16
-        },
-        "height": {
-          "Float": 5.2
-        },
-        "y": {
-          "Float": 2.0
-        },
-        "color": {
-          "Color": [
-            0.9098039,
-            0.8862745,
-            0.8392157,
-            1.0
-          ]
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 10,
-      "slug": "place",
-      "pos": {
-        "x": 1680.0,
-        "y": 40.0
-      },
-      "controls": {
-        "y": {
-          "Float": -0.94
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 11,
-      "slug": "solidrender",
-      "pos": {
-        "x": 1940.0,
-        "y": 40.0
-      },
-      "controls": {
-        "distance": {
-          "Float": 6.6
-        },
-        "tilt": {
-          "Float": 0.06
-        },
-        "targetY": {
-          "Float": 1.0
-        },
-        "fog": {
-          "Float": 0.02
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 12,
       "slug": "output",
       "pos": {
-        "x": 2260.0,
+        "x": 1456.0,
         "y": 40.0
       },
       "controls": {
@@ -291,7 +231,7 @@
     {
       "from": {
         "node": 3,
-        "key": "solid"
+        "key": "color"
       },
       "to": {
         "node": 8,
@@ -305,7 +245,27 @@
       },
       "to": {
         "node": 8,
-        "key": "copyY"
+        "key": "count"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "list"
+      },
+      "to": {
+        "node": 8,
+        "key": "copyScaleX"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "list"
+      },
+      "to": {
+        "node": 8,
+        "key": "copyScaleY"
       }
     },
     {
@@ -321,50 +281,10 @@
     {
       "from": {
         "node": 8,
-        "key": "solid"
-      },
-      "to": {
-        "node": 9,
-        "key": "onto"
-      }
-    },
-    {
-      "from": {
-        "node": 9,
-        "key": "solid"
-      },
-      "to": {
-        "node": 10,
-        "key": "input"
-      }
-    },
-    {
-      "from": {
-        "node": 10,
-        "key": "solid"
-      },
-      "to": {
-        "node": 11,
-        "key": "solid"
-      }
-    },
-    {
-      "from": {
-        "node": 2,
-        "key": "wrapped"
-      },
-      "to": {
-        "node": 11,
-        "key": "orbit"
-      }
-    },
-    {
-      "from": {
-        "node": 11,
         "key": "output"
       },
       "to": {
-        "node": 12,
+        "node": 9,
         "key": "input"
       }
     }

@@ -1,9 +1,9 @@
 {
   "format": "supersilvia-workspace",
   "version": 1,
-  "name": "What the march costs",
+  "name": "Seeing the march",
   "kind": "solids",
-  "blurb": "A bar twisting harder each loop, Lit on the left and in Steps shading on the right",
+  "blurb": "A carved sponge, Lit on the left and in Steps shading on the right, as the camera turns",
   "layout": "linear",
   "nodes": [
     {
@@ -17,17 +17,17 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "The same twisted bar through two Render 3Ds: Lit on the left, and on the right Shading on Steps, which paints how hard the march worked for each pixel, blue for few steps to red for many. An Oscillator winds the Twist's Rate up and back; a twist has to shrink its distance to stay safe, so the harder it winds the hotter it reads, and at 64 Steps rays give up and pink gaps open along the lit bar's edges. Try both renders' Steps at 256 under Quality, or a Displace in place of the Twist."
+          "Text": "The same carved Menger Sponge through two Render 3Ds: Lit on the left, and on the right Shading on Steps, which paints how hard the march worked for each pixel, blue for few steps to red for many. The edges of the holes, where a ray grazes a surface, read hottest, and a ray that goes straight through reads cool. The Master Gear's Wrapped turns both cameras. Try the Sphere's Radius, the Sponge's Iterations, or the Steps under Quality on each render."
         }
       },
-      "width": 380.0
+      "width": 420.0
     },
     {
       "id": 2,
       "slug": "mastergear",
       "pos": {
-        "x": 520.0,
-        "y": 478.0
+        "x": 1040.0,
+        "y": 344.0
       },
       "controls": {
         "length": {
@@ -40,26 +40,36 @@
     },
     {
       "id": 3,
-      "slug": "box",
+      "slug": "menger",
       "pos": {
         "x": 520.0,
         "y": 40.0
       },
       "controls": {
-        "y": {
-          "Float": 0.1
+        "size": {
+          "Float": 2.0
         },
-        "width": {
-          "Float": 1.4
-        },
-        "height": {
-          "Float": 2.4
-        },
-        "depth": {
-          "Float": 0.5
-        },
-        "rounding": {
-          "Float": 0.03
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "sphere",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 1.25
         },
         "color": {
           "Color": [
@@ -70,53 +80,50 @@
           ]
         }
       },
-      "options": {}
-    },
-    {
-      "id": 4,
-      "slug": "twist",
-      "pos": {
-        "x": 900.0,
-        "y": 544.0
-      },
-      "controls": {},
-      "options": {}
+      "options": {
+        "mode": "subtract"
+      }
     },
     {
       "id": 5,
-      "slug": "oscillator",
+      "slug": "cylinder",
       "pos": {
-        "x": 520.0,
-        "y": 828.0
+        "x": 1040.0,
+        "y": 40.0
       },
       "controls": {
-        "amplitude": {
-          "Float": 0.35
+        "radius": {
+          "Float": 0.3
         },
-        "offset": {
-          "Float": 0.35
+        "height": {
+          "Float": 3.0
+        },
+        "color": {
+          "Color": [
+            0.8392157,
+            0.4784314,
+            0.6196078,
+            1.0
+          ]
         }
       },
       "options": {
-        "clockMode": "loop"
+        "mode": "union"
       }
     },
     {
       "id": 6,
       "slug": "solidrender",
       "pos": {
-        "x": 1160.0,
-        "y": 544.0
+        "x": 1300.0,
+        "y": 40.0
       },
       "controls": {
         "distance": {
-          "Float": 5.0
+          "Float": 4.6
         },
         "tilt": {
-          "Float": 0.03
-        },
-        "orbit": {
-          "Float": 0.0
+          "Float": 0.1
         },
         "fog": {
           "Float": 0.0
@@ -126,34 +133,30 @@
         },
         "background": {
           "Color": [
-            1.0,
-            0.2392157,
-            0.545098,
+            0.0784314,
+            0.0627451,
+            0.1215686,
             1.0
           ]
         }
       },
       "options": {
-        "floor": "none",
-        "steps": "64"
+        "floor": "none"
       }
     },
     {
       "id": 7,
       "slug": "solidrender",
       "pos": {
-        "x": 1160.0,
-        "y": 1520.0
+        "x": 1300.0,
+        "y": 1016.0
       },
       "controls": {
         "distance": {
-          "Float": 5.0
+          "Float": 4.6
         },
         "tilt": {
-          "Float": 0.03
-        },
-        "orbit": {
-          "Float": 0.0
+          "Float": 0.1
         },
         "fog": {
           "Float": 0.0
@@ -163,16 +166,15 @@
         },
         "background": {
           "Color": [
-            1.0,
-            0.2392157,
-            0.545098,
+            0.0784314,
+            0.0627451,
+            0.1215686,
             1.0
           ]
         }
       },
       "options": {
         "floor": "none",
-        "steps": "64",
         "shading": "steps"
       }
     },
@@ -180,8 +182,8 @@
       "id": 8,
       "slug": "translate",
       "pos": {
-        "x": 1480.0,
-        "y": 544.0
+        "x": 1620.0,
+        "y": 40.0
       },
       "controls": {
         "x": {
@@ -194,8 +196,8 @@
       "id": 9,
       "slug": "translate",
       "pos": {
-        "x": 1480.0,
-        "y": 1520.0
+        "x": 1620.0,
+        "y": 1016.0
       },
       "controls": {
         "x": {
@@ -209,7 +211,7 @@
       "slug": "worldcoordinates",
       "pos": {
         "x": 520.0,
-        "y": 388.0
+        "y": 342.0
       },
       "controls": {},
       "options": {}
@@ -218,8 +220,8 @@
       "id": 11,
       "slug": "threshold",
       "pos": {
-        "x": 900.0,
-        "y": 388.0
+        "x": 780.0,
+        "y": 342.0
       },
       "controls": {
         "threshold": {
@@ -235,8 +237,8 @@
       "id": 12,
       "slug": "mix",
       "pos": {
-        "x": 1740.0,
-        "y": 544.0
+        "x": 1880.0,
+        "y": 40.0
       },
       "controls": {},
       "options": {}
@@ -245,8 +247,8 @@
       "id": 13,
       "slug": "output",
       "pos": {
-        "x": 2000.0,
-        "y": 544.0
+        "x": 2140.0,
+        "y": 40.0
       },
       "controls": {
         "fps": {
@@ -273,32 +275,22 @@
       },
       "to": {
         "node": 4,
-        "key": "input"
-      }
-    },
-    {
-      "from": {
-        "node": 2,
-        "key": "cycles"
-      },
-      "to": {
-        "node": 5,
-        "key": "clock"
-      }
-    },
-    {
-      "from": {
-        "node": 5,
-        "key": "output"
-      },
-      "to": {
-        "node": 4,
-        "key": "rate"
+        "key": "onto"
       }
     },
     {
       "from": {
         "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
         "key": "solid"
       },
       "to": {
@@ -308,12 +300,32 @@
     },
     {
       "from": {
-        "node": 4,
+        "node": 5,
         "key": "solid"
       },
       "to": {
         "node": 7,
         "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 6,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 7,
+        "key": "orbit"
       }
     },
     {

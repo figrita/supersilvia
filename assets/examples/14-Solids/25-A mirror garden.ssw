@@ -1,0 +1,371 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A mirror garden",
+  "kind": "solids",
+  "blurb": "Render 3D's One bounce: every surface reflects the ones beside it and the sky",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "With Reflections set to One bounce under Quality, a ray that hits a surface sends a second ray along its reflection, so the balls and the torus mirror one another and the floor. Reflectivity is how much of that is mixed in, and a picture cabled into Sky is what a ray that hits nothing sees. Here the Sky is a gradient, and the camera turns once a loop. Try Reflectivity from 0 to 1, or the floor set to Plain."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 1560.0,
+        "y": 674.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "lineargradient",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "startColor": {
+          "Color": [
+            1.0,
+            0.8509804,
+            0.6588235,
+            1.0
+          ]
+        },
+        "endColor": {
+          "Color": [
+            0.3529412,
+            0.5607843,
+            0.9098039,
+            1.0
+          ]
+        },
+        "angle": {
+          "Float": 0.25
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 282.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.0
+        },
+        "y": {
+          "Float": -0.1
+        },
+        "radius": {
+          "Float": 0.9
+        },
+        "color": {
+          "Color": [
+            0.8470588,
+            0.8313725,
+            0.9098039,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "sphere",
+      "pos": {
+        "x": 780.0,
+        "y": 282.0
+      },
+      "controls": {
+        "x": {
+          "Float": -1.9
+        },
+        "y": {
+          "Float": -0.5
+        },
+        "z": {
+          "Float": 0.8
+        },
+        "radius": {
+          "Float": 0.5
+        },
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "sphere",
+      "pos": {
+        "x": 1040.0,
+        "y": 282.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.8
+        },
+        "y": {
+          "Float": -0.55
+        },
+        "z": {
+          "Float": 0.6
+        },
+        "radius": {
+          "Float": 0.45
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.7215686,
+            0.6901961,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "torus",
+      "pos": {
+        "x": 1300.0,
+        "y": 282.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.0
+        },
+        "y": {
+          "Float": -0.7
+        },
+        "z": {
+          "Float": -0.2
+        },
+        "ring": {
+          "Float": 1.6
+        },
+        "tube": {
+          "Float": 0.12
+        },
+        "color": {
+          "Color": [
+            0.8392157,
+            0.4784314,
+            0.6196078,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "capsule",
+      "pos": {
+        "x": 1560.0,
+        "y": 282.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.3
+        },
+        "y": {
+          "Float": -0.6
+        },
+        "z": {
+          "Float": 1.9
+        },
+        "length": {
+          "Float": 0.7
+        },
+        "radius": {
+          "Float": 0.3
+        },
+        "color": {
+          "Color": [
+            0.9490196,
+            0.7137255,
+            0.1960784,
+            1.0
+          ]
+        },
+        "tRoll": {
+          "Float": 0.25
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1820.0,
+        "y": 282.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 4.6
+        },
+        "tilt": {
+          "Float": 0.07
+        },
+        "fog": {
+          "Float": 0.06
+        },
+        "reflectivity": {
+          "Float": 0.75
+        },
+        "skyTilt": {
+          "Float": 0.0
+        },
+        "targetY": {
+          "Float": -0.3
+        }
+      },
+      "options": {
+        "reflections": "one"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 2140.0,
+        "y": 282.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "480x270",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 9,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "sky"
+      }
+    }
+  ]
+}

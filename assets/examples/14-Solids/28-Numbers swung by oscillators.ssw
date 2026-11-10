@@ -1,0 +1,445 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Numbers swung by oscillators",
+  "kind": "solids",
+  "blurb": "A ball, a ring and a box breathing at one, two and three times a loop",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Every number on a solid takes a cable from an oscillator, and a Ratio Gear sets how many times it swings in a loop of the Master Gear: the ball's Radius once, the ring's Tube twice and the box's Height three times, so the whole shape comes round together. Pulling the three Oscillators' Amplitudes up turns breathing into writhing. Try them, or an Offset on one to put it out of step."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 322.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.15
+        },
+        "radius": {
+          "Float": 0.8
+        },
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "ratiogear",
+      "pos": {
+        "x": 520.0,
+        "y": 672.0
+      },
+      "controls": {
+        "p": {
+          "Float": 1.0
+        },
+        "q": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "direction": "forward"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1106.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.25
+        },
+        "offset": {
+          "Float": 0.9
+        },
+        "phaseOffset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "torus",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.15
+        },
+        "ring": {
+          "Float": 1.7
+        },
+        "tube": {
+          "Float": 0.2
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.7215686,
+            0.6901961,
+            1.0
+          ]
+        },
+        "tPitch": {
+          "Float": 0.08
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "ratiogear",
+      "pos": {
+        "x": 520.0,
+        "y": 1452.0
+      },
+      "controls": {
+        "p": {
+          "Float": 2.0
+        },
+        "q": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "direction": "forward"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1886.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.12
+        },
+        "offset": {
+          "Float": 0.2
+        },
+        "phaseOffset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "box",
+      "pos": {
+        "x": 1280.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": -1.2
+        },
+        "width": {
+          "Float": 2.6
+        },
+        "depth": {
+          "Float": 2.6
+        },
+        "height": {
+          "Float": 0.5
+        },
+        "rounding": {
+          "Float": 0.1
+        },
+        "color": {
+          "Color": [
+            0.8392157,
+            0.4784314,
+            0.6196078,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "ratiogear",
+      "pos": {
+        "x": 520.0,
+        "y": 2232.0
+      },
+      "controls": {
+        "p": {
+          "Float": 3.0
+        },
+        "q": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "direction": "forward"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "oscillator",
+      "pos": {
+        "x": 900.0,
+        "y": 432.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.2
+        },
+        "offset": {
+          "Float": 0.5
+        },
+        "phaseOffset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1540.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 6.2
+        },
+        "tilt": {
+          "Float": 0.1
+        },
+        "fog": {
+          "Float": 0.02
+        },
+        "floorHeight": {
+          "Float": -1.8
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "output",
+      "pos": {
+        "x": 1860.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 5,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 3,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 7,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 8,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "tube"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 10,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 11,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "height"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 12,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "input"
+      }
+    }
+  ]
+}

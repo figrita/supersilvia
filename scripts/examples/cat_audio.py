@@ -221,26 +221,26 @@ def waveform(new):
 
 
 def solid(new):
-    e = new("Sound ripples a solid", "The bass band sets how far a ball's surface ripples", "solids")
+    e = new("Sound morphs a solid", "The bass band morphs a crystal into a ball", "solids")
     e.note(
         40,
         40,
-        CHOOSE_AUDIO + " Bass, scaled from 0.04 to 0.3, is the Amount of a Displace on a ball: "
-        "in silence it breathes gently, and a kick throws its surface out. The gear turns the "
-        "ripples round. Try Mid into the Displace's Frequency as well.",
+        CHOOSE_AUDIO + " Bass, scaled from 0 to 1, is the Amount of a Morph between an "
+        "octahedron and a ball: in silence it stays a crystal, and a kick swells it round. "
+        "The gear turns the camera round it. Try Mid into the Octahedron's Size as well.",
     )
     master = e.master(0, 0, length=8.0)
     mi = main_input(e)
-    ball = e.add("sphere", 0, 0, controls={"radius": 1.25})
-    amount = scaled(e, mi, "bass", 0.04, 0.3)
-    ripple = e.mod("displace", 0, 0, ball, controls={"frequency": 5.0})
-    e.cable(amount, "output", ripple, "amount")
-    e.cable(master, "cycles", ripple, "phase")
+    crystal = e.add("octahedron", 0, 0, controls={"size": 1.7, "color": "#3b2ae0"})
+    ball = e.add("sphere", 0, 0, controls={"radius": 1.25, "color": "#ff8ac8"})
+    amount = scaled(e, mi, "bass", 0.0, 1.0)
+    morph = e.pair("morph", 0, 0, crystal, ball)
+    e.cable(amount, "output", morph, "amount")
     paint = e.mod(
         "heightgradient",
         0,
         0,
-        ripple,
+        morph,
         controls={"colorBottom": "#3b2ae0", "colorTop": "#ff8ac8", "bottom": -1.4, "top": 1.4},
     )
     e.show(0, 0, paint, master, "turn", controls={"distance": 5.2, "tilt": 0.05})
