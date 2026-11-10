@@ -1,0 +1,312 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Drift",
+  "kind": "video",
+  "blurb": "Three points on a turning circle stir the fluid with no hand on it",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Circle Points lays three points round a circle; the gear turns the circle once every six seconds and the oscillator breathes its radius in and out, so the three points trace loops through the frame. Stroke reads them as three brushes, always down, and the Fluid is stirred by all three. Try more points, or Rise on the Fluid for smoke."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 608.0
+      },
+      "controls": {
+        "length": {
+          "Float": 6.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 958.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.3
+        },
+        "offset": {
+          "Float": 0.5
+        },
+        "speed": {
+          "Float": 0.37
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "circlepoints",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "stroke",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.16
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "fluid",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "dyeFade": {
+          "Float": 0.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "multiply",
+      "pos": {
+        "x": 520.0,
+        "y": 1304.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.3
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "cosinegradient",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "color",
+      "pos": {
+        "x": 900.0,
+        "y": 240.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "mix",
+      "pos": {
+        "x": 1160.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "output",
+      "pos": {
+        "x": 1716.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 5,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 5,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "travel"
+      },
+      "to": {
+        "node": 7,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "t"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "shape"
+      },
+      "to": {
+        "node": 10,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "dye"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    }
+  ]
+}

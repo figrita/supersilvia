@@ -275,9 +275,11 @@ outright, and a local named `u` outside the module's own `var<uniform> u: Unifor
 `tests/compile.rs` snapshots every node as `wgsl_{group}_{slug}_{wiring}`; a new node's first
 run writes none of them, so `INSTA_FORCE_PASS=1 cargo test --test compile` then
 `cargo insta accept` takes every new snapshot in one pass rather than one prompt apiece.
-The renderer's own stages and `slimemold`'s kernels are WGSL too: a kernel's barrier is
-`workgroupBarrier()`, its shared memory `var<workgroup>`, an `r32f` image is
-`texture_storage_2d<r32float, read_write>`, and the arrivals are `array<atomic<u32>>`.
+The renderer's own stages and `slimemold`'s and `fluid`'s kernels are WGSL too: a kernel's
+barrier is `workgroupBarrier()`, its shared memory `var<workgroup>`, an `r32f` layer is
+`texture_storage_2d<r32float, read_write>`, a `Half` pair is read as a `texture_2d<f32>` and
+written as `texture_storage_2d<rgba16float, write>`, and the arrivals are
+`array<atomic<u32>>`.
 
 ## Input fallbacks
 
@@ -658,6 +660,8 @@ a speed:
 | node | what it keeps | label |
 | --- | --- | --- |
 | `slimemold` | steps owed at the label's times 30 a second | **Rate**, ×30/s |
+| `fluid` | steps of `1 / (Rate × 30)` s owed at the label's times 30 a second, the fraction carried | **Rate**, ×30/s |
+| `stroke` | each point's last position, and how far they have gone | — |
 | `cellularautomata` | generations owed at the label's times 30 a second, the fraction carried | **Rate**, ×30/s |
 | `smoothcounter` | the ease toward its target | **Rate** |
 | `autoexposure` | how fast the gain approaches the one it wants | **Response** |
@@ -1182,7 +1186,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | | |
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `text`, `mouseinput`, `gamepad` |
-| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `brickgame`, `worldcoordinates` |
+| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `pixelsort`, `stargate`, `glitch`, `camcordercrt` |
@@ -1190,7 +1194,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | `Tap` | `tap`, `sample` |
 | `Math` | `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
-| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad` |
+| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
 | `Solid` | `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
 | `Output` | `output` |
@@ -1305,6 +1309,40 @@ values for the three knobs and the Mode as one `SetSettings`, which rebuilds not
 the knobs are uniforms and the Mode is `Runtime`. Both end in silvia's nudge — the scent
 knocked back to nine tenths and one agent in eight thrown somewhere else — which the preset
 bar asks for with a one-frame press under `slimemold::NUDGE`, the tick's to hear.
+
+`fluid` is Plume's stable fluids, stepped on the GPU the same way: a velocity on a coarse
+**Grid** (72 to 256 cells on the short side) and a dye on a finer **Detail** (512 to 1280),
+both in the frame's shape, so a cell is square on screen. Each step is Plume's passes in
+Plume's order — curl; vorticity confinement at **Swirl** with the push and the buoyancy
+(**Rise**, dense dye lifting) added in the same pass; divergence, with the edge cell mirrored
+at a wall so nothing flows through it; **Accuracy** Jacobi iterations of the pressure starting
+from 0.8 of the last step's; the gradient subtracted; then the motion and the dye each carried
+back along the motion and faded, at **Motion Fade** and **Dye Fade** a second. The step is
+fixed, `1 / (Rate × 30)` s, and owed to the one clock's `dt` with the fraction carried, so the
+same pushes on the same ticks make the same fluid live or rendered. Its units are worldspace's:
+a speed is units a second on a frame 2 tall. **What moves it and what colors it are fields** —
+**Push X** and **Push Y**, added to the motion every second in units a second squared, and
+**Dye**, a color added every second whose alpha is density, capped at 6 as Plume caps it — read
+through two inlets ([rendering.md](rendering.md#simulations)), so anything that draws can push
+it: a Stroke, a knob for a wind, another Output's frame. Its four outputs sample its layers:
+**Dye**, HDR and premultiplied; **Flow X** and **Flow Y**, the velocity; **Curl**, the spin in
+radians a second. They are the world the tick before left, as an Output's `frame` is, so its
+Dye may go through any picture nodes and back into its own Dye input. **Edges** is Plume's
+closed **Wall** or **Wrap**, where every read goes round and the outputs are read through the
+repeating sampler, so the fluid tiles. **Clear** is Plume's 0.6 s fast fade, not a cut. The dye
+is the node's own preview.
+
+`stroke` turns moving points into the pictures a fluid wants, Plume's finger. **X** and **Y**
+take lists of up to 64 points, stretched over each other; the CPU half holds where each was
+last tick and publishes this tick's segments as a list under its own key, which its WGSL reads
+through `CompileContext::own_list`. **Shape** is a soft capsule along each point's path since
+last tick, Plume's Gaussian of **Radius** across it, so a fast drag is a line and not dots;
+**Push X** and **Push Y** are each capsule times its point's velocity times 38 a second — the
+rate Plume's splat drags the fluid at — summed, with an outward kick of **Burst** units a second
+at the brush's edge on the tick **Down** goes up, held for that tick. **Travel** is the
+distance the points have covered, to walk a palette as Plume's hue walks. Uncabled, Down is
+one and the stroke always paints; a point new this tick, and every point on the tick Down goes
+up, starts where it is rather than streaking in from where it last was.
 
 `brickgame` is the third, and it is the one that plays. Its `field` texture is the game
 rasterized into a 300-square frame, `color` mixes `Foreground` over `Background` by the ink,

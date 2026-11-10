@@ -131,6 +131,23 @@ pub struct PassPlan {
     pub wanted_by: Vec<NodeId>,
 }
 
+/// One inlet of a simulation node, as the editor describes it: `compile::wgsl::build_inlet`.
+///
+/// Not one-shot: the module rides in every job as an `Arc`, and the renderer links it where it
+/// does not hold this source. An inlet has no idle state and no frame of its own to keep, so
+/// carrying it whole is simpler than the bookkeeping that keeps an Output's from being sent
+/// twice.
+#[derive(Debug, Clone)]
+pub struct InletPlan {
+    pub node: NodeId,
+    /// The inlet's name, `nodes::sim::Inlet::name`.
+    pub name: &'static str,
+    pub shader: Arc<crate::compile::Shader>,
+    /// As [`OutputPlan::source`].
+    pub source: u64,
+    pub uniforms: Vec<(Arc<str>, UniformProvider)>,
+}
+
 /// One cost probe, on the same terms.
 #[derive(Debug, Clone)]
 pub struct ProbePlan {
@@ -179,6 +196,8 @@ pub struct Plan {
     /// One per open workspace with something to draw, and per closed one measuring what a
     /// deck or a send keeps awake.
     pub passes: Vec<PassPlan>,
+    /// Every inlet of every awake simulation node.
+    pub inlets: Vec<InletPlan>,
     pub mixer: Mix,
     pub display: Display,
     /// How each published texture wants to be sampled.

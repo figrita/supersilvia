@@ -148,7 +148,7 @@ fn the_mold_publishes_a_world_for_the_gpu_and_no_frame() {
     let (app, id) = app_with("slimemold");
     let sim = world(&app, id);
     // silvia's default: `gridScale` of twelve sixteens, a fifth of it alive.
-    assert_eq!((sim.size, sim.agents), (192, 7372));
+    assert_eq!((sim.size_of("field"), sim.agents), ((192, 192), 7372));
     assert!(
         sim.params.contains(&("u_decay", 0.05)),
         "the knobs ride with it: {:?}",
@@ -201,7 +201,7 @@ fn the_grid_and_the_population_are_reallocations() {
         .expect("a choice of the option");
         app.tick(FRAME);
         let sim = world(&app, id);
-        assert_eq!(sim.size, side);
+        assert_eq!(sim.size_of("field"), (side, side));
         assert_eq!(sim.agents, side * side / 5);
     }
     // A population is the other reallocation: at 1% of a 64x64 grid, forty agents.
@@ -283,8 +283,8 @@ fn a_wrapping_world_publishes_a_wrapping_texture() {
             .or_else(|| {
                 job.sims
                     .iter()
-                    .find(|s| s.port == PortRef::new(id, port))
-                    .map(|s| (s.wrap, s.filter))
+                    .find(|s| s.port.node == id && s.sim.ports.iter().any(|(k, _)| *k == port))
+                    .map(|s| s.sampling_of(port))
             })
             .unwrap_or_else(|| panic!("{slug}.{port} published nothing"))
     };

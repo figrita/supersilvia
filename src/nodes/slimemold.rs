@@ -3,8 +3,9 @@
 //! Physarum: thousands of agents sniffing a scent field they are themselves depositing.
 //!
 //! Jeff Jones' rules (Artificial Life 16(2), 2010), silvia's implementation of them, **run on
-//! the GPU**. The agents live in a storage buffer and the field in a pair of `r32f` images the
-//! renderer keeps; the rules are the compute kernels below, and the picture a consumer samples
+//! the GPU**. The agents live in a storage buffer and the field, the arrivals and the picture
+//! in the layers it declares ([`layers`]), which the renderer keeps — the field a pair of
+//! `r32f` images; the rules are the compute kernels below, and the picture a consumer samples
 //! is an image they write — red the trail against its own running maximum, alpha where an
 //! agent is standing — so nothing is read back and nothing is uploaded. The CPU half is what
 //! has to be on the CPU: it reads the options, the presses and the knobs, turns this tick's
@@ -51,7 +52,7 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber, VaryingColor, VaryingNumber};
 use crate::nodes::rng::Rng;
-use crate::nodes::sim::{Domain, Kernel, Pass, Simulation};
+use crate::nodes::sim::{Domain, Kernel, Layer, Pass, Simulation, Texel};
 use crate::nodes::{
     Buttons, Category, Control, CpuDef, CpuNode, Gate, InputDef, NodeDef, ON, OptionDef,
     OptionKind, OutputDef, OutputKind, Region, Settings, TextureWrap, TickContext,
@@ -446,6 +447,7 @@ pub const PARAMS: [&str; 9] = [
 pub static MOTOR: Kernel = Kernel {
     name: "motor",
     over: Domain::Agents,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_agent(i: i32) {
@@ -460,7 +462,7 @@ fn run_agent(i: i32) {
     atomicAdd(&arrivals[sim_index(cell_of(p))], 1u);
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// The sensory stage: every agent sniffs ahead and to either side, and turns. silvia's
@@ -471,6 +473,7 @@ fn run_agent(i: i32) {
 pub static SENSE: Kernel = Kernel {
     name: "sense",
     over: Domain::Agents,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_agent(i: i32) {
@@ -501,7 +504,7 @@ fn run_agent(i: i32) {
     agents[i].z = a.z;
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// The field diffuses and fades: a 3x3 mean with the decay folded into the divisor, wrapped
@@ -512,6 +515,7 @@ fn run_agent(i: i32) {
 pub static DIFFUSE: Kernel = Kernel {
     name: "diffuse",
     over: Domain::Tiles,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 const RIM: i32 = SIM_TILE + 2;
@@ -537,7 +541,7 @@ fn run_tile(c: vec2i, inside: bool) {
     atomicStore(&arrivals_next[sim_index(c)], 0u);
 }
 ",
-    flips: true,
+    flips: &["field", "arrivals"],
 };
 
 /// The field's highest cell, into `state[0]`. A non-negative float orders as its bits do, so
@@ -546,6 +550,7 @@ fn run_tile(c: vec2i, inside: bool) {
 pub static PEAK: Kernel = Kernel {
     name: "peak",
     over: Domain::Cells,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_cell(c: vec2i) {
@@ -555,7 +560,7 @@ fn run_cell(c: vec2i) {
     }
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// The running maximum in `state[1]` moves toward the peak — silvia's rise fast, fall slow,
@@ -563,6 +568,7 @@ fn run_cell(c: vec2i) {
 pub static SETTLE: Kernel = Kernel {
     name: "settle",
     over: Domain::Once,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_once() {
@@ -573,7 +579,7 @@ fn run_once() {
     atomicStore(&state[0], 0u);
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// The picture: the field over its running maximum, shaped by `Gamma`, in red; where an
@@ -581,6 +587,7 @@ fn run_once() {
 pub static PICTURE: Kernel = Kernel {
     name: "picture",
     over: Domain::Cells,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_cell(c: vec2i) {
@@ -590,13 +597,14 @@ fn run_cell(c: vec2i) {
     textureStore(picture, c, vec4f(v, 0.0, 0.0, standing));
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// A world's first moment: no peak yet, and the maximum where the pass's argument starts it.
 pub static INIT: Kernel = Kernel {
     name: "init",
     over: Domain::Once,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_once() {
@@ -604,13 +612,14 @@ fn run_once() {
     atomicStore(&state[1], bitcast<u32>(u.u_arg));
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// silvia's `Clear`: no scent, and nobody standing anywhere.
 pub static CLEAR: Kernel = Kernel {
     name: "clear",
     over: Domain::Cells,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_cell(c: vec2i) {
@@ -619,26 +628,28 @@ fn run_cell(c: vec2i) {
     atomicStore(&arrivals_next[sim_index(c)], 0u);
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// The scent knocked back by the pass's argument: the first half of silvia's nudge.
 pub static FADE: Kernel = Kernel {
     name: "fade",
     over: Domain::Cells,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_cell(c: vec2i) {
     textureStore(field, c, textureLoad(field, c) * u.u_arg);
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// Agents somewhere else, facing anywhere.
 pub static THROW: Kernel = Kernel {
     name: "throw",
     over: Domain::Agents,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_agent(i: i32) {
@@ -646,13 +657,14 @@ fn run_agent(i: i32) {
     agents[i] = vec4f(mold_random(i, 0u) * n, mold_random(i, 1u) * n, mold_random(i, 2u) * TAU, 0.0);
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// Agents carried onto a grid the pass's argument times the size of the one they stood on.
 pub static SCALE: Kernel = Kernel {
     name: "scale",
     over: Domain::Agents,
+    layer: "field",
     wgsl_common: COMMON_WGSL,
     wgsl: "
 fn run_agent(i: i32) {
@@ -660,13 +672,24 @@ fn run_agent(i: i32) {
     agents[i] = vec4f(a.xy * u.u_arg, a.zw);
 }
 ",
-    flips: false,
+    flips: &[],
 };
 
 /// Every kernel, for the test that compiles them all.
 pub static KERNELS: [&Kernel; 11] = [
     &MOTOR, &SENSE, &DIFFUSE, &PEAK, &SETTLE, &PICTURE, &INIT, &CLEAR, &FADE, &THROW, &SCALE,
 ];
+
+/// The world's layers on a grid of `size`: the scent, a pair a diffusion reads one side of
+/// and writes the other; the arrivals, a pair of counters for `atomicAdd`; and the picture the
+/// `trail` port samples, red the scent and alpha where an agent stands.
+pub fn layers(size: (u32, u32)) -> [Layer; 3] {
+    [
+        Layer::pair("field", Texel::Float, size),
+        Layer::pair("arrivals", Texel::Count, size),
+        Layer::single("picture", Texel::Byte, size),
+    ]
+}
 
 struct Mold {
     /// The world as the last tick left it: cells across, and agents on it. Zero before the
@@ -809,8 +832,12 @@ impl Mold {
         passes.push(Pass::of(&PICTURE));
 
         let (rise, fall) = smoothing(r.dt);
+        let grid = (self.size, self.size);
         Simulation {
-            size: self.size,
+            layers: layers(grid).to_vec(),
+            ports: vec![("trail", "picture")],
+            inlets: &[],
+            rows_up: false,
             agents: self.agents,
             params: PARAMS
                 .into_iter()
@@ -962,7 +989,7 @@ mod tests {
     fn the_first_tick_is_a_birth_and_every_tick_draws() {
         let mut mold = mold();
         let first = mold.plan(&reading());
-        assert_eq!((first.size, first.agents), (192, 7372));
+        assert_eq!((first.size_of("field"), first.agents), ((192, 192), 7372));
         assert_eq!(&kernels(&first)[..3], ["init", "clear", "throw"]);
         assert_eq!(
             (
@@ -1047,7 +1074,7 @@ mod tests {
         r.size = 64;
         r.agents = 819;
         let sim = mold.plan(&r);
-        assert_eq!((sim.size, sim.agents), (64, 819));
+        assert_eq!((sim.size_of("field"), sim.agents), ((64, 64), 819));
         let scale = sim
             .passes
             .iter()
@@ -1217,8 +1244,12 @@ mod tests {
             );
         }
         assert_eq!(
-            KERNELS.iter().filter(|k| k.flips).count(),
-            1,
+            KERNELS
+                .iter()
+                .filter(|k| !k.flips.is_empty())
+                .map(|k| k.flips)
+                .collect::<Vec<_>>(),
+            [&["field", "arrivals"]],
             "only the diffusion writes the other field"
         );
     }

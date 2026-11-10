@@ -1434,8 +1434,9 @@ impl<'a> TickContext<'a> {
         self.frames.insert(PortRef::new(id, port), frame);
     }
 
-    /// Publish this tick of one of `id`'s simulated texture outputs: the world's shape, the
-    /// numbers its kernels read, and the passes to run. See [`crate::nodes::sim`].
+    /// Publish this tick of `id`'s simulated world under `port`, the first of the texture
+    /// outputs that sample it: the world's layers, which port samples which, the numbers its
+    /// kernels read, and the passes to run. See [`crate::nodes::sim`].
     ///
     /// The passes are **appended** to any the renderer has not run yet, so no step is lost
     /// between two frame jobs; the shape and the numbers replace what was there.
@@ -1443,7 +1444,10 @@ impl<'a> TickContext<'a> {
         match self.sims.entry(PortRef::new(id, port)) {
             std::collections::hash_map::Entry::Occupied(mut held) => {
                 let held = held.get_mut();
-                held.size = sim.size;
+                held.layers = sim.layers;
+                held.ports = sim.ports;
+                held.inlets = sim.inlets;
+                held.rows_up = sim.rows_up;
                 held.agents = sim.agents;
                 held.params = sim.params;
                 held.steps = sim.steps;

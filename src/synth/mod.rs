@@ -59,7 +59,7 @@ pub mod thread;
 
 pub use events::Events;
 pub use meter::{Phases, Work};
-pub use plan::{Mix, Mode, OutputPlan, PassPlan, Plan, ProbePlan, Sampling, Why};
+pub use plan::{InletPlan, Mix, Mode, OutputPlan, PassPlan, Plan, ProbePlan, Sampling, Why};
 pub use record::{RecordEnd, RecordProgress, RecordRequest, Recorded};
 pub use snapshot::{ClockReport, MainInputReport, PortThumb, RenderReport, Snapshot, Uniforms};
 pub use thread::{Beat, Host, Msg};
@@ -75,8 +75,8 @@ use crate::nodes::{
 };
 use crate::project::AssetPaths;
 use crate::render::{
-    FrameJob, Gpu, Live, OutputJob, OutputMode, PassJob, ProbeJob, Published, Renderer, SimJob,
-    SourceJob, UniformValue,
+    FrameJob, Gpu, InletJob, Live, OutputJob, OutputMode, PassJob, ProbeJob, Published, Renderer,
+    SimJob, SourceJob, UniformValue,
 };
 use crate::transport::Transport;
 use std::collections::{HashMap, HashSet};
@@ -1702,25 +1702,51 @@ impl Synth {
             .collect();
         // A simulation's passes are this tick's work and are run once, so the job takes
         // them; the shape stays, so a node that did not tick keeps its world and its picture.
-        let sims = self
+        let mut sims: Vec<SimJob> = self
             .sims
             .iter_mut()
-            .map(|(port, sim)| {
-                let sampling = self.plan.sampling.get(port);
-                SimJob {
-                    port: *port,
-                    sim: Simulation {
-                        size: sim.size,
-                        agents: sim.agents,
-                        params: sim.params.clone(),
-                        passes: std::mem::take(&mut sim.passes),
-                        steps: sim.steps,
-                    },
-                    wrap: sampling.map_or(crate::nodes::TextureWrap::Mirror, |s| s.wrap),
-                    filter: sampling.map_or(crate::nodes::TextureFilter::Linear, |s| s.filter),
-                }
+            .map(|(port, sim)| SimJob {
+                port: *port,
+                sim: Simulation {
+                    passes: std::mem::take(&mut sim.passes),
+                    ..sim.clone()
+                },
+                sampling: sim
+                    .ports
+                    .iter()
+                    .filter_map(|(key, _)| {
+                        let s = self.plan.sampling.get(&PortRef::new(port.node, key))?;
+                        Some((*key, s.wrap, s.filter))
+                    })
+                    .collect(),
+                inlets: Vec::new(),
             })
             .collect();
+        // In the order the plan lists inlets, which is the graph's, so a world with inlets
+        // steps after one whose picture it reads; the worlds with none first.
+        sims.sort_by_key(|job| {
+            self.plan
+                .inlets
+                .iter()
+                .position(|i| i.node == job.port.node)
+                .map_or(0, |at| at + 1)
+        });
+        // Each world's inlets, their uniforms resolved after the walk above, which borrows
+        // `self`. A world's inlets are drawn on every tick it is in the job.
+        for job in &mut sims {
+            job.inlets = self
+                .plan
+                .inlets
+                .iter()
+                .filter(|i| i.node == job.port.node)
+                .map(|i| InletJob {
+                    name: i.name,
+                    shader: Arc::clone(&i.shader),
+                    source: i.source,
+                    uniforms: self.resolve(&graph, &i.uniforms),
+                })
+                .collect();
+        }
         FrameJob {
             // The playhead's fraction of a second, which is all a shader reads of it, at the
             // same precision at every second of the show.

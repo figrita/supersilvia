@@ -3404,6 +3404,79 @@ dispatch against 7 on the UHD 770. **And the diffusion reads each neighborhood o
 **Attract turns an agent toward the stronger of its two side sensors, and Repel away**, as
 silvia's do.
 
+### A world declares its layers, and a field reaches it through an inlet
+
+**The problem.** A fluid is several fields at two resolutions, read filtered and written
+whole every pass, and it is pushed by pictures. The runner had one fixed shape — an `R32Float`
+field pair, a counter pair and an `Rgba8Unorm` picture, all one square size — and a simulation
+node's inputs were uniform numbers only, since a tick has no `uv`.
+
+**Chosen: named layers the node declares** (`nodes::sim::Layer`), each with its own size and
+its own `Texel`, a pair where a kernel writes it, and each texture output naming the layer it
+samples. `Rgba16Float` is the one a picture or a smooth field is made of: HDR, linear and
+filterable. WebGPU writes it as storage only `write`, so a layer a pass both reads and writes
+is a pair — **"optional ping-pong" lost** for any layer a kernel reads, since a single
+`Rgba16Float` cannot be read and written in one pass; a single layer is one a kernel only
+writes, as the slime mold's picture is. Slime Mold moved onto the same declaration with its
+field still `R32Float`, read and written in place, so its pictures did not change by a bit.
+**Rejected: a fixed set of fluid textures beside the slime mold's**, the shape the runner had:
+every new simulation would have widened it again.
+
+**Chosen: inlets, a module per field input drawn into a texture at a layer's size.** The node
+names them (`NodeDef::inlets`); the compiler writes each with an Output's own `fs_main`; and an
+`OutputRenderer` draws it, the Output's program kind with its ring, its off-thread link and
+its per-draw bind group, so nothing about linking, uniforms or texture lookup is new. **A world
+with inlets steps in the coda**, after every Output: an inlet then reads every frame as this
+tick drew it, and the world's readers read the world the tick before left — the delay a
+simulation's outputs, `OutputKind::Texture` and so delayed ports, already declare, which is
+what makes a Fluid's Dye fed back into its own Dye legal. **Rejected: ordering each world among
+the Outputs** after exactly the frames its inlets read. It would buy a tick of latency for a
+consumer drawn after the world, at the price of a second ordering the plan carries and the
+renderer interleaves; the coda needs neither. **Rejected: a Fluid that reads only an Output's
+`frame`**, the fallback the first sketch kept: every push would need an Output of its own drawn
+just to be read. **Rejected: one-shot inlet modules**, as an Output's are: an inlet has no idle
+state to keep a program through, and carrying the `Arc` on every job is simpler than the
+re-send bookkeeping; the renderer links only a source it does not hold.
+
+### Fluid
+
+**Chosen, by the builder, pending the owner: motion travels as two number cables.** A Fluid
+takes Push X and Push Y and gives Flow X and Flow Y, each an ordinary `VaryingNumber`, so every
+maths node works on them and a knob is a wind. **Rejected: a picture whose red and green are
+X and Y**, which looks like a color and is not one and would need the premultiplied rule
+switched off for it; **rejected: a motion port type**, a special type of the kind struck for
+per-copy numbers on 11 October. The price is two cables where one would do, which the first
+patches are where it shows.
+
+**Chosen, the same way: one Fluid node, not the solver as parts.** Divergence, pressure and the
+gradient mean nothing apart, and the pressure loop has no way to be drawn as cables.
+
+**Chosen: Plume's passes and constants, in worldspace units, on a fixed step.** The step is
+`1 / (Rate × 30)` s owed to `dt` with the fraction carried, as the other simulations step, so
+the same pushes make the same fluid live or rendered; **rejected: Plume's frame-length step**,
+which no render could repeat. **At a wall the edge cells' motion across it is stopped** after
+the motion is carried. Plume's walls are closed only in the divergence, which a pressure of a
+few dozen Jacobi passes cannot turn a gust around with in time, and a gust against a wall then
+carried its dye out through it — a wall that leaks is what nobody means by one. The gradient
+is Plume's whole difference: halving it to the central difference's own measure was tried and
+left as much divergence after ten projections, so the port stayed faithful. **Edges is an option**, Plume's closed walls or
+**Wrap**, which tiles and suits a loop. **Grid, Detail and Accuracy are chosen and never
+dropped by the node itself**: a patch that changes its own look under load is the
+unpredictability the solids review removed, and Plume's automatic tier drop is left out.
+
+**What it costs, measured on the UHD 770 with the machine busy:** the Drift example at Grid
+128, Detail 1024, Accuracy 20 and Rate 4 holds 66 ticks of 100 a second at about 15 ms of GPU a
+tick; at Rate 2, 88 ticks at 9 ms; at Detail 512, 100 ticks at 4 ms; Accuracy 12 changes
+nothing. The dye at its Detail — its carry every step and its inlet every tick — is the cost,
+and the pressure passes are not.
+
+**Chosen: the Fluid takes its inputs literally and the Stroke carries Plume's drag.** Push is
+added to the motion every second and Dye to the dye, so a knob of 0.5 is a wind of half a
+unit a second squared; Stroke's push is its capsule times the point's velocity times 38 a
+second, the rate Plume's splat adds the finger's motion at, which is what makes a brush carry
+the fluid along. **Rejected: the gain in the Fluid**, which would make a knob or an
+oscillator on Push thirty-eight times stronger than its number says.
+
 ---
 
 ### Costs are measured, not declared

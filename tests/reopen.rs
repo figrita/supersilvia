@@ -127,7 +127,7 @@ fn steps(app: &App, nodes: &Nodes) -> u64 {
 fn published(app: &App, nodes: &Nodes) -> String {
     let sim = app
         .simulation(PortRef::new(nodes.mold, "trail"))
-        .map(|s| (s.size, s.agents, s.steps, s.params.clone()));
+        .map(|s| (s.layers.clone(), s.agents, s.steps, s.params.clone()));
     format!(
         "{:?} {:?} {sim:?}",
         app.uniform(PortRef::new(nodes.automation, "output")),

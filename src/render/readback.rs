@@ -1293,7 +1293,7 @@ pub fn half_to_rgba8(bytes: &[u8]) -> Vec<u8> {
 }
 
 /// An IEEE half float's value.
-fn half(bits: u16) -> f32 {
+pub(crate) fn half(bits: u16) -> f32 {
     let sign = if bits & 0x8000 == 0 { 1.0 } else { -1.0 };
     let exponent = i32::from((bits >> 10) & 0x1f);
     let mantissa = f32::from(bits & 0x3ff);

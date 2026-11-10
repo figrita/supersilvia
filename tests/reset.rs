@@ -162,7 +162,7 @@ fn published(app: &App, id: NodeId, def: &nodes::NodeDef) -> Vec<(String, String
                 // `tests/gpu_app.rs` hold the GPU's half.
                 OutputKind::Texture if app.simulation(port).is_some() => {
                     let sim = app.simulation(port).unwrap();
-                    format!("{:?}", (sim.size, sim.agents, sim.steps, &sim.params))
+                    format!("{:?}", (&sim.layers, sim.agents, sim.steps, &sim.params))
                 }
                 // A digest rather than the pixels, so a failure prints a line and not a grid.
                 OutputKind::Texture => format!(

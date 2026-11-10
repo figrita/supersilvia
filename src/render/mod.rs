@@ -64,7 +64,7 @@ pub use viewer::{Live, Viewer};
 
 pub use mixer::MixerJob;
 pub use output::DropCauses;
-pub use sims::{SimJob, SimReadback};
+pub use sims::{InletJob, LayerReadback, SimJob, SimReadback};
 pub use sources::SourceJob;
 pub use timing::{GpuPhase, GpuSpans, GpuTime};
 pub use viewer::Fit;
@@ -319,6 +319,21 @@ impl Published {
     }
 }
 
+/// Where each draw's uniform block sits in the tick's buffer: each Output's, each probe's by
+/// the Output it probes, each pass's, and each inlet's by its node and name.
+type Offsets = (
+    HashMap<NodeId, u32>,
+    HashMap<NodeId, u32>,
+    HashMap<PassKey, u32>,
+    HashMap<(NodeId, &'static str), u32>,
+);
+
+/// One inlet's program and the ring it draws into, and the source it last linked.
+struct Inlet {
+    renderer: OutputRenderer,
+    source: Option<u64>,
+}
+
 pub struct Renderer {
     gpu: Gpu,
     shared: Shared,
@@ -331,6 +346,9 @@ pub struct Renderer {
     pass_errors: HashMap<PassKey, String>,
     sources: sources::Sources,
     sims: sims::Sims,
+    /// One program per simulation's inlet, keyed by its node and the inlet's name, drawn in
+    /// the coda before its world steps.
+    inlets: HashMap<(NodeId, &'static str), Inlet>,
     /// The next draw keeps each Output's latest frame for a render: [`Self::park_live`].
     keeping: bool,
     /// The next draw puts each kept frame back, and the ones after it until all are:
@@ -367,6 +385,7 @@ impl Renderer {
             pass_errors: HashMap::new(),
             sources: sources::Sources::new(&gpu),
             sims: sims::Sims::new(&gpu),
+            inlets: HashMap::new(),
             keeping: false,
             putting_back: false,
             mixer: mixer::Mixer::new(&gpu),
@@ -433,6 +452,7 @@ impl Renderer {
             &job.sims,
             &mut self.errors,
         );
+        self.sync_inlets(job, prelude);
         self.stamps.mark(prelude, Mark::SimsTo, measuring);
         self.stamps.mark(prelude, Mark::OutputsFrom, measuring);
 
@@ -443,9 +463,10 @@ impl Renderer {
             .filter(|o| o.mode.draws())
             .map(|o| o.node)
             .collect();
-        let (offsets, probe_offsets, pass_offsets) = self.pack_uniforms(job, &drawing);
+        let (offsets, probe_offsets, pass_offsets, inlet_offsets) =
+            self.pack_uniforms(job, &drawing);
 
-        let textures: HashMap<PortRef, wgpu::TextureView> =
+        let mut textures: HashMap<PortRef, wgpu::TextureView> =
             self.sources.views().chain(self.sims.views()).collect();
         let mut latest: HashMap<NodeId, wgpu::TextureView> = self
             .outputs
@@ -508,6 +529,55 @@ impl Renderer {
         next.coda = true;
         let coda = &mut next.recording;
         self.stamps.mark(coda, Mark::OutputsTo, measuring);
+        // The worlds with inlets: each inlet drawn from this tick's frames, then the world
+        // stepped on them. What follows samples the worlds as they now stand.
+        let mut stepped = false;
+        for sim in job.sims.iter().filter(|s| !s.sim.inlets.is_empty()) {
+            let mut views = Vec::new();
+            let mut ready = true;
+            for decl in sim.sim.inlets {
+                let key = (sim.port.node, decl.name);
+                let (Some(inlet), Some(&offset), Some(buffer)) = (
+                    self.inlets.get_mut(&key),
+                    inlet_offsets.get(&key),
+                    self.uniforms.buffer(),
+                ) else {
+                    ready &= self
+                        .inlets
+                        .get(&key)
+                        .is_some_and(|i| i.renderer.error().is_some());
+                    continue;
+                };
+                inlet.renderer.encode(
+                    &self.gpu,
+                    &self.shared,
+                    coda.encoder(),
+                    Block { buffer, offset },
+                    &Sampled {
+                        textures: &textures,
+                        latest: &latest,
+                    },
+                    None,
+                );
+                if !inlet.renderer.has_program() {
+                    ready &= inlet.renderer.error().is_some();
+                }
+                views.push((decl.name, inlet.renderer.latest().view.clone()));
+            }
+            self.sims.step_late(
+                &self.gpu,
+                &self.shared,
+                coda.encoder(),
+                sim.port,
+                &views,
+                ready,
+                &mut self.errors,
+            );
+            stepped = true;
+        }
+        if stepped {
+            textures = self.sources.views().chain(self.sims.views()).collect();
+        }
         for pass in &job.passes {
             let (Some(renderer), Some(&offset), Some(buffer)) = (
                 self.passes.get_mut(&pass.key),
@@ -598,6 +668,9 @@ impl Renderer {
             }
             self.sources.submitted(&ticket);
             self.mixer.submitted(&ticket);
+            for inlet in self.inlets.values_mut() {
+                inlet.renderer.submitted(&ticket);
+            }
         } else {
             for id in &done.outputs {
                 if let Some(o) = self.outputs.get_mut(id) {
@@ -606,7 +679,12 @@ impl Renderer {
             }
         }
         if done.coda {
-            for o in self.probes.values_mut().chain(self.passes.values_mut()) {
+            for o in self
+                .probes
+                .values_mut()
+                .chain(self.passes.values_mut())
+                .chain(self.inlets.values_mut().map(|i| &mut i.renderer))
+            {
                 o.submitted(&ticket);
             }
             self.mixer.submitted(&ticket);
@@ -644,16 +722,23 @@ impl Renderer {
     /// Pack every drawing Output's, probe's and pass's uniform block into the tick's buffer
     /// and put it up, returning each Output's offset, each probe's by the Output it probes,
     /// and each pass's by its key.
-    fn pack_uniforms(
-        &mut self,
-        job: &FrameJob,
-        drawing: &HashSet<NodeId>,
-    ) -> (
-        HashMap<NodeId, u32>,
-        HashMap<NodeId, u32>,
-        HashMap<PassKey, u32>,
-    ) {
+    fn pack_uniforms(&mut self, job: &FrameJob, drawing: &HashSet<NodeId>) -> Offsets {
         self.uniforms.clear();
+        let mut inlet_offsets = HashMap::new();
+        for sim in &job.sims {
+            for inlet in &sim.inlets {
+                let key = (sim.port.node, inlet.name);
+                let Some(held) = self.inlets.get_mut(&key) else {
+                    continue;
+                };
+                if !held.renderer.adopt(inlet.source, &inlet.uniforms, 0) {
+                    continue;
+                }
+                if let Some(offset) = held.renderer.push_block(&mut self.uniforms, job.time) {
+                    inlet_offsets.insert(key, offset);
+                }
+            }
+        }
         let mut offsets = HashMap::new();
         let mut probe_offsets = HashMap::new();
         let mut pass_offsets = HashMap::new();
@@ -701,7 +786,57 @@ impl Renderer {
             }
         }
         self.uniforms.upload(&self.gpu);
-        (offsets, probe_offsets, pass_offsets)
+        (offsets, probe_offsets, pass_offsets, inlet_offsets)
+    }
+
+    /// Make, resize and drop the inlets' renderers to match the job's worlds, each at the size
+    /// of the layer it is drawn for, and link a program whose source it does not hold.
+    fn sync_inlets(&mut self, job: &FrameJob, prelude: &mut Recording) {
+        let wanted: HashSet<(NodeId, &'static str)> = job
+            .sims
+            .iter()
+            .flat_map(|s| s.inlets.iter().map(move |i| (s.port.node, i.name)))
+            .collect();
+        self.inlets.retain(|key, _| wanted.contains(key));
+        let completed = self.gpu.completed();
+        for sim in &job.sims {
+            for inlet in &sim.inlets {
+                let Some(decl) = sim.sim.inlets.iter().find(|d| d.name == inlet.name) else {
+                    continue;
+                };
+                let (width, height) = sim.sim.size_of(decl.layer);
+                let held = self
+                    .inlets
+                    .entry((sim.port.node, inlet.name))
+                    .or_insert_with(|| Inlet {
+                        renderer: OutputRenderer::new(
+                            &self.gpu,
+                            prelude.encoder(),
+                            width.max(1),
+                            height.max(1),
+                        ),
+                        source: None,
+                    });
+                let renderer = &mut held.renderer;
+                renderer.poll_frames(completed);
+                renderer.sweep();
+                renderer.poll_shader();
+                renderer.resize(
+                    &self.gpu,
+                    &self.shared,
+                    prelude.encoder(),
+                    width.max(1),
+                    height.max(1),
+                );
+                if held.source != Some(inlet.source) {
+                    held.source = Some(inlet.source);
+                    held.renderer.set_shader(&self.gpu, &inlet.shader);
+                }
+                if let Some(err) = held.renderer.error() {
+                    self.errors.insert(sim.port.node, err.clone());
+                }
+            }
+        }
     }
 
     /// Make, resize and drop `OutputRenderer`s to match the job, land and send programs, and
@@ -871,6 +1006,7 @@ impl Renderer {
         self.passes.clear();
         self.sources.forget(self.gpu.completed());
         self.sims.forget();
+        self.inlets.clear();
         self.errors.clear();
     }
 

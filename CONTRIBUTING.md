@@ -129,7 +129,7 @@ The rest:
 | Rule | Why |
 | --- | --- |
 | Nothing outside `nodes/` matches on a node slug | `NodeDef::is_output`, read through `Node::def`, and `PortDef::delayed` carry the two bits that escape |
-| A `VaryingNumber` port is a *field* — `fn f(uv: vec2f) -> f32`, one value per pixel. A number the CPU holds is a `UniformNumber` | a CPU node's inputs are `UniformNumber`, never `VaryingNumber`, because `tick` has no `uv`; a `UniformNumber` feeds a `VaryingNumber` for free and the reverse is a node |
+| A `VaryingNumber` port is a *field* — `fn f(uv: vec2f) -> f32`, one value per pixel. A number the CPU holds is a `UniformNumber` | a CPU node's inputs are `UniformNumber`, never `VaryingNumber`, because `tick` has no `uv` — a field reaches one only through a `Shader` output of its own or a simulation's inlet; a `UniformNumber` feeds a `VaryingNumber` for free and the reverse is a node |
 | A tap measures its input over the unit square, in its workspace's pass, and reads back a frame late | the measurement is a property of the input rather than of the coordinate a consumer asked at; anything that waits on the GPU on the frame thread stalls the picture |
 | A `tick` never waits | device threads publish through a triple buffer, or a one-frame slot whose lock `tick` only tries; `tick` reads the newest and moves on |
 | `graph/`, `compile/`, `nodes/`, `audio/`, `video/` take no graphical dependency, named or reached through any path the crate offers (`tests/rules.rs`) | they are tested with plain `cargo test`; `emath` is fine, it is math not graphics; GStreamer core is bytes, not GL |

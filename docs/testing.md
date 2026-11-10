@@ -184,7 +184,9 @@ exports it for the doctor. By area: `gpu_ring.rs` (the ring, zero
 flash, feedback, the throttle, a saturated GPU, churn read off wgpu's own counters, a viewer on
 another thread reading the frame it holds),
 `gpu_readback.rs`, `gpu_upload.rs`, `gpu_mixer.rs` (the mix and the viewer's blit),
-`gpu_sims.rs`, `gpu_link.rs`, `gpu_timing.rs`, `gpu_dmabuf.rs`, `gpu_d3d12.rs` (Windows: the
+`gpu_sims.rs` (the slime mold's kernels and the fluid's: projection, walls and Wrap, one
+clock making one fluid, a layer through a new size and a park, an inlet reading this tick's
+frame), `gpu_link.rs`, `gpu_timing.rs`, `gpu_dmabuf.rs`, `gpu_d3d12.rs` (Windows: the
 Direct3D 12 import, built with `cargo xwin` and run under Wine, where vkd3d reports an iGPU as
 discrete, so `SUPERSILVIA_ADAPTER=intel` names it), `gpu_nodes.rs`,
 `gpu_render.rs`, `gpu_surface.rs` (a surface configured while the synth submits, on a Mac,
@@ -196,7 +198,8 @@ color in the middle of the frame and the background round it; `gpu_app.rs` is th
 the GPU — a Snap into `snaps/`, the render job, a time-driven picture the same at one moment
 whatever came before, a loop as long as its Master Gear says closing to the byte, the tunnel's
 flight closing every cycle, a clip rendered for its whole play coming back to its first
-frame, the slime mold's app half, idle Outputs drawn on demand, egui_wgpu painting the editor's
+frame, the slime mold's app half, a Stroke stirring a Fluid through the plan's inlets, idle
+Outputs drawn on demand, egui_wgpu painting the editor's
 own frame to the pixel, the editor timing its own painting, and a workspace pass
 thumbnailing ports that reach no Output, each cell its own coordinate to the bit, while it
 measures a tap on the same workspace with no Output.

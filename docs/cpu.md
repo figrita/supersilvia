@@ -744,7 +744,10 @@ Three registry tests, so none of this is a person remembering:
 - **Every input of a CPU-only node is a CPU type.** `tick` can hold a uniform number and not
   a field: there is no `uv` outside a shader. So a CPU node's inputs are `UniformNumber`,
   `UniformColor` or `Action`, never `VaryingNumber` or `VaryingColor` — unless the node also
-  has a `Shader` output, because then that output is what reads the field. A tap is such a node.
+  has a `Shader` output, because then that output is what reads the field, or an **inlet**
+  names the input, because then a module of its own reads it into a texture the node's
+  kernels sample. A tap is the first kind; `fluid` is the second, whose Push X, Push Y and Dye
+  are fields its tick never sees ([a world on the GPU](#a-world-on-the-gpu)).
 
 That last one is the rule people trip on. A `slew` that smooths a value coming out of a
 picture is not spelled by relaxing it; it is spelled by a `tap` on the picture and the slew
@@ -822,7 +825,8 @@ is in [rendering.md](rendering.md#tap-buffers).
 
 `slimemold` steps seven thousand agents over a scent field, and that is too much to do in a
 tick: on the CPU it cost the synth thread 3 to 6 ms a batch, and the Status box read 12 ms on
-the demo. So **the world lives on the GPU and the tick keeps what has to be on the CPU** —
+the demo; `fluid` steps a velocity and a dye of a million cells or more. So **the world lives
+on the GPU and the tick keeps what has to be on the CPU** —
 the one clock, the options, the presses, the seed and the status line. Every tick it
 publishes a `nodes::Simulation` through `ctx.publish_sim`, whose passes the renderer runs
 before any Output draws; see [rendering.md](rendering.md#simulations) for that half and
@@ -830,22 +834,31 @@ before any Output draws; see [rendering.md](rendering.md#simulations) for that h
 the numbers.
 
 The rules are compute kernels the node writes, as a generator writes WGSL — `static`s in
-`nodes/slimemold.rs`, a string each, so `nodes/` still takes no graphical dependency. What
-the tick decides:
+`nodes/slimemold.rs` and `nodes/fluid.rs`, a string each, so `nodes/` still takes no graphical
+dependency. What the tick decides:
 
 - **How many steps.** silvia's rate, `Rate` × 30 a second, is **owed to the one clock**:
   the tick adds `dt` times the rate to what it owes and pays the whole steps, so the world
   moves every tick, at the same speed whatever the display does, and a driven `dt` makes the
   same world as a live one. Nothing else keeps time.
-- **What the world is.** Its size and population, from the two `Runtime` options. The
-  first tick is a birth — a clean field, every agent thrown — and a change of either is a
-  reshape the renderer does before the passes that follow it.
+- **What the world is.** Its **layers** — each named, of its own size, a pair where a kernel
+  writes it — which output samples which, and its population, from the `Runtime` options. The
+  first tick is a birth — a clean field, every agent thrown; a still, clean fluid — and a
+  change of any size is a reshape the renderer does before the passes that follow it.
 - **What a press asks for.** Clear, Scatter, and the nudge a Randomize or a preset ends in,
   each a pass or two. Randomize also rolls Sense Angle, Turn Angle and Sense Dist onto the
   knobs through `write_control`; a preset's settings are the preset bar's own edit, and the
   bar hands the tick the nudge as a one-frame press under `slimemold::NUDGE`.
 - **The seeds.** Every pass that draws a random number carries a seed from the node's own
   seeded generator, so the same node over the same `dt`s is the same world.
+
+**What a tick cannot read, an inlet does.** A simulation's field inputs — a fluid's push and
+dye — have no value on the CPU. The node names them in `NodeDef::inlets`, and the plan compiles
+each inlet into a module of its own that draws them over the frame, once a tick, into a texture
+at a layer's size; the kernels sample it as `inlet_{name}`. The tick never sees them: it says
+how many steps, and the steps read what was drawn. A world with inlets steps after every
+Output, so its outputs are the world the tick before left; see
+[rendering.md](rendering.md#simulations).
 
 `reset` puts the tick back where `create` made it, and its next tick is a birth, so the world
 the renderer holds is born again with it — `tests/gpu_app.rs` holds a reset world equal to
