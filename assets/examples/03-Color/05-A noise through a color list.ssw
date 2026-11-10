@@ -1,0 +1,246 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A noise through a color list",
+  "kind": "video",
+  "blurb": "A drifting noise recolored by walking a ring of hues, round and round",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Ramp walks a number through a list of colors: 0 is the first, 1 the last. Here a Range of six hues into an HSLA is the list, and a drifting noise, doubled and moved on by the Master Gear, is the number. Ends is set to Cycle, so the list is a ring and the number running past 1 comes back to the first color; on Clamp it would stop on the last. Try Interpolation: Steps holds each color flat. Turn the HSLA's Lightness, or the Range's Count."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 604.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "fractal",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 1.2
+        },
+        "octaves": {
+          "Float": 4.0
+        },
+        "contrast": {
+          "Float": 1.2
+        }
+      },
+      "options": {
+        "repeat": "1",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "multiply",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 2.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "add",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 428.0
+      },
+      "controls": {
+        "count": {
+          "Float": 6.0
+        },
+        "from": {
+          "Float": 0.0
+        },
+        "to": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "ends": "from"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "hsla",
+      "pos": {
+        "x": 780.0,
+        "y": 428.0
+      },
+      "controls": {
+        "s": {
+          "Float": 0.8
+        },
+        "l": {
+          "Float": 0.55
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "ramp",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "interpolation": "smooth",
+        "ends": "cycle"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 3,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "value"
+      },
+      "to": {
+        "node": 4,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 5,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "list"
+      },
+      "to": {
+        "node": 7,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "t"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "colors"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    }
+  ]
+}

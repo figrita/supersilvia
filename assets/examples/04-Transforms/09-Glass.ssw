@@ -1,0 +1,241 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Glass",
+  "kind": "video",
+  "blurb": "Stripes seen through the hills of a drifting noise, refracted by Slope and Offset",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Slope reads how steeply a noise rises, as two numbers: X going right and Y going up. Offset reads the stripes where those numbers point, so they bend the way a pattern does through uneven glass, most where the noise is steepest. The Master Gear walks the noise one cell a loop. Turn Offset's Amount for thicker glass, or Slope's Distance: short follows fine ripples, long smooths them."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 650.0
+      },
+      "controls": {
+        "length": {
+          "Float": 6.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "fractal",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 0.9
+        },
+        "octaves": {
+          "Float": 2.0
+        },
+        "contrast": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "repeat": "1",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "slope",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 0.04
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "stripes",
+      "pos": {
+        "x": 520.0,
+        "y": 428.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 5.0
+        },
+        "rotation": {
+          "Float": 0.08
+        },
+        "color1": {
+          "Color": [
+            0.9568627,
+            0.9137255,
+            0.8470588,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.1137255,
+            0.2078431,
+            0.3411765,
+            1.0
+          ]
+        },
+        "smoothing": {
+          "Float": 0.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "offset",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "amount": {
+          "Float": 0.08
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "vignette",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "strength": {
+          "Float": 0.6
+        },
+        "radius": {
+          "Float": 0.95
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "output",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 3,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "value"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 6,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 6,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "color"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    }
+  ]
+}

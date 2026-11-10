@@ -1183,10 +1183,10 @@ Perlin's `value`, to what those words mean, on the GPU.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `text`, `mouseinput`, `gamepad` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
-| `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
-| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `pixelsort`, `stargate`, `glitch`, `camcordercrt` |
-| `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange` |
+| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
+| `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
+| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt` |
+| `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
 | `Tap` | `tap`, `sample` |
 | `Math` | `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
@@ -1219,7 +1219,13 @@ to NaN. Every one reads the color's own channels, its input through the prelude'
 it do not. **`sliderule` and `reframerange` are the thirteenth and fourteenth and read no color at
 all**: they are the category's other two conversions, one number's range onto another's, and
 they sit here because that is the question they answer rather than because they decompose
-anything.
+anything. **`slope` is the fifteenth and reads a number field instead of a color or a
+number range**: the rise of its input per unit of distance along X and along Y, as two fields, by
+central differences over a Distance in world units — two explicit reads of the input a side,
+`uv + offset`, as `heighttonormal` takes its neighbors, since no node takes a screen
+derivative. A linear field reads its constant whatever the Distance; a noise reads its
+steepness, which cabled into `offset`'s X and Y is a refraction. It is not dual, because a
+slope is a question about the neighborhood, and a uniform number has none.
 
 The `Generate` family is five files grouped the way `decompose` groups: `shapes.rs` for the
 things drawn around a center, `patterns.rs` for the ones that repeat across the frame,
@@ -1356,6 +1362,17 @@ coverage across an edge of alpha. A luminance a node compares or thresholds — 
 left as they are: a blur, a bloom's gather and its add-back, a `vignette`'s factor and every
 `mix` are exact on premultiplied colors.
 
+`streaks` is `motionblur` along a field that turns: line integral convolution. From each
+pixel it walks half of Length forward and half backward along the **normalized** X and Y,
+re-reading both at every step at the point reached, and averages the picture it meets there,
+so a swirl combs the picture round it where a line through the pixel could only blur it one
+way. Length is the whole streak in world units and the field's size does not matter, only its
+direction; where the field is zero the walk stops and the pixel keeps its color. Samples, 8,
+16 or 32, is an option, as every loop's bound is, and is the number of reads of the picture:
+the field is read twice that, and the tooltip says so — at 32 everything upstream of the
+picture runs thirty-two times and everything upstream of the field sixty-four, so it earns the taps
+warning at 16 and 32 by itself.
+
 `pixelsort` is the third shape an `Effect` takes, and it is its own file: it reads the
 picture along a **run** rather than over a patch or inside a cell. Each row or column is cut
 into chunks at hashed boundaries and the pixels of a chunk are sorted by brightness or hue,
@@ -1420,7 +1437,17 @@ each channel's wave along the number's 0 to 1, and only whole waves in that span
 at its ends, so a Freq that is not whole drew a seam at the strip's edge, and in any picture fed a
 number that wraps, while the shape between the ends changed through the cycle. A flat channel is
 an Amp of 0. The shader and `cosinegradient::eval` round a stored value half up and clamp it to
-1 to 4, so a value loaded or set past the knob draws what the knob would. `reframerange` maps
+1 to 4, so a value loaded or set past the knob draws what the knob would. **`ramp` is its
+other half, the colors taken from a list**: a number walked through a `ListColor` — an HSLA
+over a Range, a Rainbow — where 0 is the first color and 1 the last, the rest evenly between.
+*Interpolation* is Smooth (a smoothstep per pair, so each color is a plateau the number
+slides through), Linear or Steps (each color held for its equal share); *Ends* is Clamp, or
+Cycle, which makes the list a ring so that 1 is the first color again and a gear's Phase
+walks it round forever ([decisions.md](decisions.md#a-ramps-ends-and-its-colors)). The lerp is
+of the premultiplied colors, so a transparent stop fades. The list reaches the shader as every
+color list does, at most 256; nothing cabled into Colors walks a built-in five, and a single
+color cabled in is a list of one. No node makes a color list by hand: HSLA and RGBA over
+number lists are the two that make one. `reframerange` maps
 `in[min, max]` onto `out[min, max]` with all four bounds as ports
 and an optional clamp, and carries silvia's five named bases — 0 to 1, 0 to 360, -1 to 1, 0
 to 255, 0 to 2π — as two rows of buttons in a region of its own, `widgets::ranges`: a press
@@ -1452,11 +1479,16 @@ mid-set must not rebuild a shader.
 coordinate, which is what the category is defined as; how wild the result looks is not a
 different kind of operation. So `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`,
 `domainwarp`, `scatter` and `tunnel3d` sit in `distort.rs` beside `zoom`, `rotate`,
-`fisheye` and the seven in `transform.rs` below them — `translate`, `mirror`, `stretchskew`,
-`perspective`, `polarcoords`, `rotozoom` and `shakycam`, silvia's own Transform family — and
-each of the eighteen reads its input at a coordinate of its own: through the macro's `at`, or,
+`fisheye` and the eight in `transform.rs` below them — `translate`, `offset`, `mirror`,
+`stretchskew`, `perspective`, `polarcoords`, `rotozoom` and `shakycam`, silvia's own Transform
+family and `offset` — and each of the nineteen reads its input at a coordinate of its own:
+through the macro's `at`, or,
 for the four with Per copy rows, which the macro has no form for, through a body written out
-by hand. `translate` is the plain slide,
+by hand. `translate` is the plain slide, and `offset` the same read scaled and signed the
+other way — the picture at `uv + Amount · (X, Y)`, so a positive X reads further right and
+the picture moves left — made for the fields something computed rather than a distance
+typed: a Slope's X and Y for refraction, a noise for haze, a flow for a picture carried
+along ([decisions.md](decisions.md#offset-is-translate-with-an-amount)),
 `stretchskew` a scale per axis and a shear, `perspective` a divide by a leaning plane,
 `mirror` a fold or a flip about a line through a center it can place, and `polarcoords` the
 remap between straight and round coordinates in four directions, the two into round ones

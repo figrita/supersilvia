@@ -116,6 +116,31 @@ def edges(new):
     return e
 
 
+def streaks(new):
+    e = new("Streaks", "A drifting noise combed round and round along a swirl made from World Coordinates")
+    e.note(
+        40,
+        40,
+        "Streaks smears a picture along a direction field, bending with it: from each pixel it "
+        "walks forward and backward along the field and averages what it meets. The field here "
+        "is a swirl, X = minus the pixel's Y and Y = its X, made from World Coordinates and a "
+        "Multiply, so the noise is combed into rings round the middle. Turn Length for longer "
+        "streaks, or Samples up to 32 for a smoother comb. Samples is how many times the noise "
+        "is read for every pixel.",
+    )
+    master = e.master(0, 0, length=6.0)
+    noise = drifting_noise(e, master, colors=NEON, scale=2.4, octaves=2.0, contrast=1.3)
+    world = e.add("worldcoordinates", 0, 0)
+    down = e.add("multiply", 0, 0, controls={"b": -1.0})
+    e.cable(world, "y", down, "a")
+    comb = e.add("streaks", 0, 0, controls={"length": 0.8}, options={"samples": "16"})
+    e.cable(noise, "output", comb, "input")
+    e.cable(down, "output", comb, "x")
+    e.cable(world, "x", comb, "y")
+    e.cable(comb, "output", e.output(0, 0), "input")
+    return e
+
+
 def halftone(new):
     e = new("Halftone", "A drifting rainbow noise printed in cyan, magenta, yellow and black dots")
     e.note(
@@ -291,6 +316,7 @@ def examples(new):
         emboss(new),
         bloom(new),
         edges(new),
+        streaks(new),
         halftone(new),
         mosaic(new),
         dither(new),

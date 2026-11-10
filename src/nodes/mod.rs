@@ -72,6 +72,7 @@ pub mod patterns;
 pub mod percopy;
 pub mod phasor;
 pub mod pixelsort;
+pub mod ramp;
 pub mod random;
 pub mod randomfire;
 pub mod randomhurl;
@@ -90,12 +91,14 @@ pub mod sim;
 pub mod slew;
 pub mod sliderule;
 pub mod slimemold;
+pub mod slope;
 pub mod smoothcounter;
 pub mod solids;
 pub mod spectrum;
 pub mod stamp;
 pub mod stargate;
 pub mod stepsequencer;
+pub mod streaks;
 pub mod syphon;
 pub mod tap;
 #[cfg(test)]
@@ -1410,6 +1413,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &muxnumber::DEF,
     &note::DEF,
     &cosinegradient::COSINEGRADIENT,
+    &ramp::DEF,
     &adjust::CONTRAST,
     &adjust::GAMMA,
     &adjust::LEVELS,
@@ -1445,6 +1449,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &multisample::RADIALBLUR,
     &multisample::SINCFILTER,
     &multisample::SUPERSAMPLING,
+    &streaks::STREAKS,
     &pixelsort::PIXELSORT,
     &stargate::DEF,
     &glitch::DEF,
@@ -1462,10 +1467,12 @@ pub static REGISTRY: &[&NodeDef] = &[
     &decompose::ALPHA,
     &decompose::CHANNELSPLITTER,
     &sliderule::SLIDERULE,
+    &slope::SLOPE,
     &transform::ZOOM,
     &transform::ROTATE,
     &transform::FISHEYE,
     &transform::TRANSLATE,
+    &transform::OFFSET,
     &transform::MIRROR,
     &transform::STRETCHSKEW,
     &transform::PERSPECTIVE,

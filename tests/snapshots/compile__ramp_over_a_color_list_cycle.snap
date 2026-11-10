@@ -1,0 +1,43 @@
+---
+source: tests/compile.rs
+expression: wgsl
+---
+
+struct Uniforms {
+    u_resolution: vec2f,
+    u_time: f32,
+    u_control_ramp3_t: f32,
+    u_list_hsla2_output: array<vec4f, 257>,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+fn list_hsla2_output_len() -> f32 {
+    return u.u_list_hsla2_output[0].x;
+}
+
+fn list_hsla2_output_at(item: f32, fallback: vec4f) -> vec4f {
+    let n = min(u32(u.u_list_hsla2_output[0].x), 256u);
+    if (n == 0u) {
+        return fallback;
+    }
+    let k = min(u32(max(item, 0.0)), n - 1u);
+    return u.u_list_hsla2_output[1u + k];
+}
+
+fn ramp3_output(uv: vec2f) -> vec4f {
+    let t = u.u_control_ramp3_t;
+    let n = max(list_hsla2_output_len(), 1.0);
+    let pos = (t - floor(t)) * n;
+    let a = min(floor(pos), n - 1.0);
+    let b = select(a + 1.0, 0.0, a + 1.0 >= n);
+    let f = pos - a;
+    return mix(list_hsla2_output_at(a, vec4f(0.0)), list_hsla2_output_at(b, vec4f(0.0)), f * f * (3.0 - 2.0 * f));
+}
+
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let screenUV = frag_coord.xy / u.u_resolution;
+    let aspectRatio = u.u_resolution.x / u.u_resolution.y;
+    let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
+    return ramp3_output(uv);
+}
