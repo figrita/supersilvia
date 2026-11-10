@@ -201,6 +201,13 @@ own frame to the pixel, the editor timing its own painting, and a workspace pass
 thumbnailing ports that reach no Output, each cell its own coordinate to the bit, while it
 measures a tap on the same workspace with no Output.
 
+`examples/solid_matrix` is the composability check for solids, headless: every Solids node alone,
+under each modifier, repeated and nested, drawn through Render 3D at 320x180 on the integrated GPU
+into a CSV and a sorted summary of GPU ms, march steps, the share of rays that ran out of steps
+and the share of pixels that differ from the same graph at Steps 512 and Step 0.4, with the
+worst cases' pictures beside their references. `tests/solid_matrix.rs` runs its `--check`: three
+cases, structure only.
+
 `examples/loop_gifs` is the loop check on a real project, headless: each tab's Output through
 its ordinary render for as long as its Master Gear says a loop is — the only Master Gear
 upstream of the Output, else the first by id, else `--length`, else the Output's own Duration —
