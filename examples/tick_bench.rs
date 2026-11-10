@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What one tab of a project costs, ticked at a display's rate: the tick rate reached, every
-//! drawn Output's draws and drops a second, and the GPU's tick by phase.
+//! drawn Output's draws and drops a second, and the GPU's tick by phase; then, over a second
+//! window as long, every simulation pass, inlet and workspace pass timed on its own, unless
+//! `SUPERSILVIA_BENCH_PASSES=0`.
 //!
 //! ```sh
 //! cargo run --release --example tick_bench -- <project folder> <workspace name> [hz] [seconds]
@@ -14,6 +16,10 @@
 //! first. The ticks are paced to a deadline carried forward, the synth thread's own loop. The
 //! first tick's wall time is printed on its own, before any of it is measured.
 //!
+//! `SUPERSILVIA_BENCH_MAIN_INPUT=test` keeps the Main Input nodes and gives the Main Input
+//! GStreamer's test pattern, so a camera patch is measured with a picture flowing and no
+//! device opened.
+//!
 //! `SUPERSILVIA_BENCH_EDITOR=<quads>` stands an editor beside it: a thread of its own on the
 //! same device and its one queue, as eframe paints on it, painting a 3440x1440 target with that
 //! many blended quads each covering it and sampling a 1080p half-float picture, at the same
@@ -25,10 +31,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use supersilvia::graph::NodeId;
+use supersilvia::maininput::VideoSource;
 use supersilvia::project::Active;
 use supersilvia::render::Gpu;
 use supersilvia::render::GpuPhase;
 use supersilvia::synth::meter;
+use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::{App, Command};
 
 fn main() {
@@ -63,14 +71,21 @@ fn main() {
     let mut app = App::headless();
     app.attach_gpu_on(gpu.for_synth());
     app.open_project(root);
+    let test_pattern = std::env::var("SUPERSILVIA_BENCH_MAIN_INPUT").as_deref() == Ok("test");
     let live: Vec<_> = app
         .graph()
         .iter()
         .filter(|(_, n)| n.def.cpu.as_ref().is_some_and(|c| c.live))
+        .filter(|(_, n)| !(test_pattern && n.def.slug == "maininput"))
         .map(|(id, _)| id)
         .collect();
     if !live.is_empty() {
         app.apply(Command::RemoveNodes(live)).expect("removable");
+    }
+    if test_pattern {
+        app.handle_main_input(MainInputAction::SetVideo(VideoSource::Camera {
+            device: "test".to_string(),
+        }));
     }
     let workspaces: Vec<_> = app
         .graph()
@@ -119,14 +134,21 @@ fn main() {
         assert!(started.elapsed().as_secs() < 120, "never linked");
     }
 
+    if test_pattern {
+        let main = &app.snapshot().main_input;
+        println!(
+            "main input: {}, a picture {}, {:?}",
+            main.video_status, main.has_picture, main.error
+        );
+    }
     let before = app.snapshot().render.clone();
     painted.lock().expect("the editor's times").clear();
     let engine_before = supersilvia::platform::gpu::render_engine_ns();
     // Per Output: its last GPU time, and whether that reading moved while measured.
     let mut read: HashMap<NodeId, (f32, bool)> = HashMap::new();
     let mut ages: HashMap<NodeId, Vec<u64>> = HashMap::new();
-    let (mut outputs_ms, mut passes_ms, mut whole_ms, mut samples) =
-        (0.0_f64, 0.0_f64, 0.0_f64, 0u32);
+    let mut phases_ms = [0.0_f64; GpuPhase::ALL.len()];
+    let mut samples = 0u32;
     let (mut wall, mut cpu, mut ticks) = (Duration::ZERO, Duration::ZERO, 0u32);
     let window = Instant::now();
     while window.elapsed().as_secs_f64() < seconds {
@@ -143,9 +165,9 @@ fn main() {
             }
         }
         if let Some(g) = snap.phases.as_ref().and_then(|p| p.gpu.as_ref()) {
-            outputs_ms += f64::from(g[GpuPhase::Outputs].now);
-            passes_ms += f64::from(g[GpuPhase::Passes].now);
-            whole_ms += f64::from(g[GpuPhase::Whole].now);
+            for phase in GpuPhase::ALL {
+                phases_ms[phase as usize] += f64::from(g[phase].now);
+            }
             samples += 1;
         }
         for (id, t) in &snap.render.gpu_times {
@@ -212,13 +234,22 @@ fn main() {
         per_s(after.gpu_waits, before.gpu_waits),
     );
     let n = f64::from(samples.max(1));
+    // A world with inlets steps after the Outputs, so its inlets and its passes are inside
+    // `thumbnails`, which runs from the last Output to the end of the workspace passes.
     println!(
-        "GPU per tick: outputs span {:.2} ms, thumbnails {:.2} ms, whole {:.2} ms; the drawn \
-         Outputs' own sum {own:.2} ms; the process {busy:.0} % of the render engine",
-        outputs_ms / n,
-        passes_ms / n,
-        whole_ms / n,
+        "| GPU ms a tick | uploads | sims | outputs | thumbnails + worlds with inlets | probes \
+         | mix | between | whole | Outputs' own |"
     );
+    println!("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+    println!(
+        "| mean of {samples} | {} | {own:.2} |",
+        GpuPhase::ALL
+            .iter()
+            .map(|p| format!("{:.2}", phases_ms[*p as usize] / n))
+            .collect::<Vec<_>>()
+            .join(" | ")
+    );
+    println!("the process: {busy:.0} % of the render engine");
     let frames = std::mem::take(&mut *painted.lock().expect("the editor's times"));
     if !frames.is_empty() {
         let budget = 1000.0 / hz;
@@ -237,6 +268,66 @@ fn main() {
         per_tick(wall),
         per_tick(wall.saturating_sub(cpu))
     );
+    if std::env::var("SUPERSILVIA_BENCH_PASSES").as_deref() != Ok("0") {
+        passes(&mut app, &mut tick, seconds);
+    }
+}
+
+/// A second window as long as the first with every simulation pass, inlet and workspace pass
+/// timed on its own (`Renderer::profile_passes`): a table of what each cost a tick, costliest
+/// first. Timed, each dispatch is a compute pass of its own, so the whole is printed again to
+/// show what that cost.
+fn passes(app: &mut App, tick: &mut impl FnMut(&mut App) -> (Duration, Duration), seconds: f64) {
+    app.profile_passes(true);
+    // Let the timer's first ranges land before anything counts.
+    for _ in 0..20 {
+        tick(app);
+    }
+    let before = app.pass_times().unwrap_or_default();
+    let (mut whole, mut samples) = (0.0_f64, 0u32);
+    let window = Instant::now();
+    while window.elapsed().as_secs_f64() < seconds {
+        tick(app);
+        if let Some(g) = app.snapshot().phases.as_ref().and_then(|p| p.gpu.as_ref()) {
+            whole += f64::from(g[GpuPhase::Whole].now);
+            samples += 1;
+        }
+    }
+    let after = app.pass_times().unwrap_or_default();
+    app.profile_passes(false);
+    let draws = (after.draws - before.draws).max(1) as f64;
+    let mut rows: Vec<(String, f64, f64)> = after
+        .totals
+        .iter()
+        .map(|(label, (ms, count))| {
+            let (was_ms, was_count) = before.totals.get(label).copied().unwrap_or_default();
+            let node = label
+                .node
+                .and_then(|id| app.graph().get(id).map(|n| format!("{} {id}", n.def.slug)))
+                .unwrap_or_else(|| "-".to_string());
+            (
+                format!("{node} | {}", label.what),
+                (ms - was_ms) / draws,
+                (count - was_count) as f64 / draws,
+            )
+        })
+        .filter(|(_, _, count)| *count > 0.0)
+        .collect();
+    rows.sort_by(|a, b| b.1.total_cmp(&a.1));
+    println!(
+        "passes timed one by one over {draws:.0} ticks; the whole, timed so, {:.2} ms a tick; \
+         {} passes past the timer's room",
+        whole / f64::from(samples.max(1)),
+        after.untimed - before.untimed
+    );
+    println!("| node | pass | ms a tick | passes a tick | ms each |");
+    println!("| --- | --- | ---: | ---: | ---: |");
+    let mut sum = 0.0;
+    for (label, ms, count) in &rows {
+        sum += ms;
+        println!("| {label} | {ms:.3} | {count:.2} | {:.3} |", ms / count);
+    }
+    println!("| all | | {sum:.3} | | |");
 }
 
 /// A stand-in for the editor's painting: a 3440x1440 target, cleared and painted with `quads`

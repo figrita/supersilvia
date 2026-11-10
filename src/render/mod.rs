@@ -66,7 +66,7 @@ pub use mixer::MixerJob;
 pub use output::DropCauses;
 pub use sims::{InletJob, LayerReadback, SimJob, SimReadback};
 pub use sources::SourceJob;
-pub use timing::{GpuPhase, GpuSpans, GpuTime};
+pub use timing::{GpuPhase, GpuSpans, GpuTime, PassLabel, PassTimes};
 pub use viewer::Fit;
 
 use crate::compile::Shader;
@@ -357,6 +357,9 @@ pub struct Renderer {
     mixer: mixer::Mixer,
     pub mixer_error: Option<String>,
     stamps: timing::Stamps,
+    /// Each simulation pass, inlet and workspace pass timed on its own, where a bench asked:
+    /// [`Self::profile_passes`].
+    pass_timer: Option<timing::PassTimer>,
     uniforms: uniforms::Arena,
     throttle: Throttle,
     /// Errors keyed by node, for status lines.
@@ -391,6 +394,7 @@ impl Renderer {
             mixer: mixer::Mixer::new(&gpu),
             mixer_error: None,
             stamps: timing::Stamps::new(&gpu),
+            pass_timer: None,
             uniforms: uniforms::Arena::new(&gpu),
             throttle: Throttle::default(),
             errors: HashMap::new(),
@@ -421,6 +425,9 @@ impl Renderer {
         self.wait_for_the_tick_before();
         self.gpu.poll();
         self.stamps.begin(&self.gpu);
+        if let Some(timer) = &mut self.pass_timer {
+            timer.begin();
+        }
         for frame in self.stamps.take_frames() {
             if let Some(o) = self.outputs.get_mut(&frame.node) {
                 o.timer().record(&frame);
@@ -451,6 +458,7 @@ impl Renderer {
             prelude,
             &job.sims,
             &mut self.errors,
+            self.pass_timer.as_mut(),
         );
         self.sync_inlets(job, prelude);
         self.stamps.mark(prelude, Mark::SimsTo, measuring);
@@ -548,6 +556,10 @@ impl Renderer {
                         .is_some_and(|i| i.renderer.error().is_some());
                     continue;
                 };
+                let timestamps = self
+                    .pass_timer
+                    .as_mut()
+                    .and_then(|t| t.render(Some(sim.port.node), &format!("inlet {}", decl.name)));
                 inlet.renderer.encode(
                     &self.gpu,
                     &self.shared,
@@ -557,7 +569,7 @@ impl Renderer {
                         textures: &textures,
                         latest: &latest,
                     },
-                    None,
+                    timestamps,
                 );
                 if !inlet.renderer.has_program() {
                     ready &= inlet.renderer.error().is_some();
@@ -572,6 +584,7 @@ impl Renderer {
                 &views,
                 ready,
                 &mut self.errors,
+                self.pass_timer.as_mut(),
             );
             stepped = true;
         }
@@ -586,6 +599,10 @@ impl Renderer {
             ) else {
                 continue;
             };
+            let timestamps = self
+                .pass_timer
+                .as_mut()
+                .and_then(|t| t.render(None, "workspace pass"));
             renderer.encode(
                 &self.gpu,
                 &self.shared,
@@ -595,7 +612,7 @@ impl Renderer {
                     textures: &textures,
                     latest: &latest,
                 },
-                None,
+                timestamps,
             );
         }
         self.stamps.mark(coda, Mark::PassesTo, measuring);
@@ -640,6 +657,9 @@ impl Renderer {
         self.stamps.mark(coda, Mark::MixTo, measuring);
         self.stamps.mark(coda, Mark::End, measuring);
         self.stamps.close(coda);
+        if let Some(timer) = &mut self.pass_timer {
+            timer.close(coda);
+        }
         self.submit(&mut next, &mut last);
 
         if let Some(ticket) = last {
@@ -1293,6 +1313,23 @@ impl Renderer {
 
     pub fn gpu_time(&self, node: NodeId) -> Option<GpuTime> {
         self.outputs.get(&node).and_then(OutputRenderer::gpu_time)
+    }
+
+    /// **A bench's.** Time each simulation pass, inlet and workspace pass on its own from the
+    /// next draw, or stop: [`timing::PassTimer`]. Nothing in the app asks for it.
+    #[doc(hidden)]
+    pub fn profile_passes(&mut self, on: bool) {
+        if !on {
+            self.pass_timer = None;
+        } else if self.pass_timer.is_none() {
+            self.pass_timer = timing::PassTimer::new(&self.gpu);
+        }
+    }
+
+    /// **A bench's.** What [`Self::profile_passes`] has read so far.
+    #[doc(hidden)]
+    pub fn pass_times(&self) -> Option<timing::PassTimes> {
+        self.pass_timer.as_ref().map(|t| t.times().clone())
     }
 
     pub fn is_linking(&self, node: NodeId) -> bool {

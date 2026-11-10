@@ -1870,6 +1870,21 @@ impl App {
         self.has_gpu = true;
     }
 
+    /// **A bench's.** Time each simulation pass, inlet and workspace pass on its own, or stop:
+    /// see [`crate::render::Renderer::profile_passes`]. Inline only.
+    #[doc(hidden)]
+    pub fn profile_passes(&mut self, on: bool) {
+        if let Some(synth) = self.link.host_mut().inline_synth_mut() {
+            synth.profile_passes(on);
+        }
+    }
+
+    /// **A bench's.** What [`Self::profile_passes`] has read so far. Inline only.
+    #[doc(hidden)]
+    pub fn pass_times(&mut self) -> Option<crate::render::PassTimes> {
+        self.link.host_mut().inline_synth_mut()?.pass_times()
+    }
+
     /// **Test accessor.** The blit pipeline for targets of `format` and the paint timer on a
     /// device a test or a bench made, as `App::new` makes them on eframe's: what lets a
     /// headless host paint the editor's own frame, pictures and all, with egui_wgpu.

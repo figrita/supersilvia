@@ -2264,6 +2264,20 @@ impl Synth {
         self.renderer.as_ref()?.read_simulation(port)
     }
 
+    /// **A bench's.** See [`Renderer::profile_passes`].
+    #[doc(hidden)]
+    pub fn profile_passes(&mut self, on: bool) {
+        if let Some(r) = &mut self.renderer {
+            r.profile_passes(on);
+        }
+    }
+
+    /// **A bench's.** See [`Renderer::pass_times`].
+    #[doc(hidden)]
+    pub fn pass_times(&self) -> Option<crate::render::PassTimes> {
+        self.renderer.as_ref()?.pass_times()
+    }
+
     /// **Test accessor.** Leave this Output's link in flight unfinished until let go.
     #[doc(hidden)]
     pub fn hold_link(&mut self, node: NodeId, hold: bool) {

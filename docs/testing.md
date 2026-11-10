@@ -269,6 +269,17 @@ makes layer 4 pleasant. **Treat the accessibility tree as the agent's API.**
   is the other half: `gpu output3: 1.8 ms (worst 2.4)` per Output, from the timestamps at the
   beginning and end of its pass, because the CPU figure stays flat while the GPU runs out of headroom and the first
   thing you hear about it is a dropped frame.
+  Headless, `tick_bench <project> <tab>` ticks one tab at 100 Hz and prints the ticks a
+  second, each drawn Output's GPU time, draws and drops, a table of the GPU's tick by phase —
+  uploads, sims, outputs, thumbnails with the worlds that have inlets, probes, mix, between,
+  whole, and the Outputs' own sum — and then, over a second window as long, a table of every
+  simulation pass, inlet and workspace pass timed on its own: its node, its name, its
+  milliseconds a tick, how many a tick and the milliseconds of each, costliest first
+  ([rendering.md](rendering.md#each-pass-on-its-own)). `SUPERSILVIA_BENCH_PASSES=0` skips the
+  second window; `SUPERSILVIA_BENCH_MAIN_INPUT=test` keeps the Main Input nodes and feeds the
+  Main Input GStreamer's test pattern, so a camera patch is measured with a picture in it and
+  no device opened. A small GPU at a light load clocks down, so a pass reads slower alone than
+  beside heavy work: compare whole ticks, and take medians of several runs on an idle machine.
 - **Look at the real app.** Six things so far were invisible to every test and obvious within
   seconds of using it: a missing `#version` line, a scissor box clipping an off-screen render,
   a color picker that opened nothing, a zoom that collapsed the framerate, `Ctrl+Shift+Z`

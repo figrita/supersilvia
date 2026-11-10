@@ -899,6 +899,143 @@ impl egui_wgpu::CallbackTrait for Marking {
     }
 }
 
+/// The most passes one draw's [`PassTimer`] range times: a pair of timestamps each.
+pub const PASSES_TIMED: usize = 640;
+
+/// The queries one draw's [`PassTimer`] range holds.
+const PASS_QUERIES: u32 = 2 * PASSES_TIMED as u32;
+
+const _: () = assert!(DEPTH as u32 * PASS_QUERIES <= wgpu::QUERY_SET_MAX_QUERIES);
+
+/// What one timed pass was: the node it belongs to, where it has one, and what it did — a
+/// kernel's name, an inlet's, a workspace pass.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PassLabel {
+    pub node: Option<NodeId>,
+    pub what: String,
+}
+
+/// Every timed pass's GPU time summed by label since the timer was made, and how many draws'
+/// ranges were read into it: a bench differences two of them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PassTimes {
+    pub draws: u64,
+    /// Milliseconds by label, and how many passes made them.
+    pub totals: std::collections::BTreeMap<PassLabel, (f64, u64)>,
+    /// Passes past [`PASSES_TIMED`] in a draw, untimed.
+    pub untimed: u64,
+}
+
+/// **A bench's instrument, off in the app.** A timestamp either side of every simulation pass,
+/// every inlet and every workspace pass a draw records, summed by label
+/// ([`crate::render::Renderer::profile_passes`]). Each simulation dispatch then runs in a
+/// compute pass of its own rather than in one per run, which is what lets its two timestamps
+/// bracket it; wgpu places a barrier between two dispatches that share a resource either way,
+/// so the work is the same and the cost is a pass's begin and end. Read under the timer's rule,
+/// on a ring of its own beside [`Stamps`]'s.
+pub struct PassTimer {
+    ring: Ring,
+    /// Per range: what each of its pairs timed.
+    labels: Vec<Vec<PassLabel>>,
+    times: PassTimes,
+}
+
+impl PassTimer {
+    /// The ring, made once on `gpu`. `None` where the device writes no timestamps.
+    pub fn new(gpu: &Gpu) -> Option<Self> {
+        Some(Self {
+            ring: Ring::new(gpu, DEPTH, PASS_QUERIES, "pass timer")?,
+            labels: vec![Vec::new(); DEPTH],
+            times: PassTimes::default(),
+        })
+    }
+
+    /// Fold in whatever ranges have landed, then open this draw's where it is free.
+    pub fn begin(&mut self) {
+        self.ring.collect();
+        for (at, t) in self.ring.take() {
+            self.times.draws += 1;
+            for (i, label) in self.labels[at].iter().enumerate() {
+                if let (Some(&a), Some(&b)) = (t.get(2 * i), t.get(2 * i + 1))
+                    && let Some(ms) = between(a, b)
+                {
+                    let entry = self.times.totals.entry(label.clone()).or_default();
+                    entry.0 += f64::from(ms);
+                    entry.1 += 1;
+                }
+            }
+        }
+        if let Some((at, _)) = self.ring.open() {
+            self.labels[at].clear();
+        }
+    }
+
+    /// The first of the pair `label` is given this draw, where the draw is being timed and has
+    /// room.
+    fn pair(&mut self, node: Option<NodeId>, what: &str) -> Option<u32> {
+        let (at, base) = self.ring.marking()?;
+        let labels = &mut self.labels[at];
+        if labels.len() >= PASSES_TIMED {
+            self.times.untimed += 1;
+            return None;
+        }
+        let from = base + 2 * labels.len() as u32;
+        labels.push(PassLabel {
+            node,
+            what: what.to_string(),
+        });
+        Some(from)
+    }
+
+    /// The timestamps a compute pass doing `what` for `node` writes.
+    pub fn compute(
+        &mut self,
+        node: Option<NodeId>,
+        what: &str,
+    ) -> Option<wgpu::ComputePassTimestampWrites<'_>> {
+        let from = self.pair(node, what)?;
+        Some(wgpu::ComputePassTimestampWrites {
+            query_set: self.ring.queries(),
+            beginning_of_pass_write_index: Some(from),
+            end_of_pass_write_index: Some(from + 1),
+        })
+    }
+
+    /// The timestamps a render pass doing `what` for `node` writes.
+    pub fn render(
+        &mut self,
+        node: Option<NodeId>,
+        what: &str,
+    ) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        let from = self.pair(node, what)?;
+        Some(wgpu::RenderPassTimestampWrites {
+            query_set: self.ring.queries(),
+            beginning_of_pass_write_index: Some(from),
+            end_of_pass_write_index: Some(from + 1),
+        })
+    }
+
+    /// End this draw's range and resolve it into `recording`, after its last timed pass.
+    pub fn close(&mut self, recording: &mut Recording) {
+        let Some((at, _)) = self.ring.marking() else {
+            return;
+        };
+        let pairs = self.labels[at].len() as u32;
+        if pairs == 0 {
+            self.ring.let_go();
+        } else {
+            let written = 0..2 * pairs;
+            self.ring
+                .close(recording.encoder(), std::slice::from_ref(&written));
+        }
+    }
+
+    /// Everything read so far.
+    pub fn times(&self) -> &PassTimes {
+        &self.times
+    }
+}
+
 /// One draw's marks, in nanoseconds, as spans in milliseconds. `None` where a mark was never
 /// written, which reads zero, or where the marks do not run forward, which a wrapped counter
 /// would make them do.

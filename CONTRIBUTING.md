@@ -66,7 +66,7 @@ cargo test --test syphon                # macOS and Windows: a picture published
 cargo xwin test --target x86_64-pc-windows-msvc --no-run --test gpu_d3d12   # Windows: the Direct3D 12 import, run under Wine or on Windows
 cargo build --profile dist              # the shipping binary: lto, one codegen unit, function names kept
 cargo run --release --example graph_bench   # what the graph costs per frame, by graph size
-cargo run --release --example tick_bench -- <project> <tab>   # one tab ticked at 100 Hz, headless
+cargo run --release --example tick_bench -- <project> <tab>   # one tab ticked at 100 Hz, headless: the rate, the GPU by phase, then every simulation pass, inlet and workspace pass timed on its own
 cargo run --release --example editor_bench -- <project> <tab> [WxH]   # the editor's own painting on the GPU, headless
 cargo run --release --example loop_gifs -- <project> [--only name]... [--out dir]   # every Output of every tab for one loop, as a GIF
 cargo run --release --example solid_matrix [-- --quick] [-- --only name]   # every Solids node alone, under modifiers, repeated and nested, headless: GPU ms, march steps, rays out of steps and error against a safe reference, into target/solid-matrix/

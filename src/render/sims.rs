@@ -54,6 +54,7 @@ use super::gpu::Gpu;
 use super::queue::Recording;
 use super::ring::Format;
 use super::shared::Shared;
+use super::timing::PassTimer;
 use super::{Picture, Published, Texture};
 use crate::compile::Shader;
 use crate::compile::wgsl::Sampler;
@@ -1454,6 +1455,7 @@ impl World {
         pass: &Pass,
         params: &[(&'static str, f32)],
         slots: &mut Slots<'_>,
+        timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         let (from, to) = self.visits(pass);
         let quads = (to - from).div_ceil(pass.stride.max(1));
@@ -1463,7 +1465,13 @@ impl World {
         if let Some((size, target)) = target.filter(|_| quads > 0) {
             let offset = self.slot(size, pass, params, slots);
             let group = self.points_group(gpu, samplers, &layouts.points);
-            let mut draw = super::shared::begin(encoder, &target, wgpu::LoadOp::Load, "sim points");
+            let mut draw = super::shared::begin_timed(
+                encoder,
+                &target,
+                wgpu::LoadOp::Load,
+                "sim points",
+                timestamps,
+            );
             draw.set_pipeline(pipeline);
             draw.set_bind_group(0, &group, &[]);
             draw.set_bind_group(1, slots.group, &[offset, slots.table]);
@@ -1749,6 +1757,7 @@ impl Sims {
         recording: &mut Recording,
         jobs: &[SimJob],
         errors: &mut HashMap<NodeId, String>,
+        mut timer: Option<&mut PassTimer>,
     ) {
         let live: HashSet<PortRef> = jobs.iter().map(|j| j.port).collect();
         self.worlds.retain(|port, _| live.contains(port));
@@ -1788,6 +1797,7 @@ impl Sims {
                 &[],
                 true,
                 errors,
+                timer.as_deref_mut(),
             );
         }
     }
@@ -1805,8 +1815,9 @@ impl Sims {
         inlets: &[(&'static str, wgpu::TextureView)],
         ready: bool,
         errors: &mut HashMap<NodeId, String>,
+        timer: Option<&mut PassTimer>,
     ) {
-        self.step(gpu, shared, encoder, port, inlets, ready, errors);
+        self.step(gpu, shared, encoder, port, inlets, ready, errors, timer);
     }
 
     /// Run every queued tick of one world that can run.
@@ -1820,6 +1831,7 @@ impl Sims {
         inlets: &[(&'static str, wgpu::TextureView)],
         ready: bool,
         errors: &mut HashMap<NodeId, String>,
+        mut timer: Option<&mut PassTimer>,
     ) {
         let Self {
             worlds,
@@ -1914,10 +1926,42 @@ impl Sims {
                         else {
                             continue;
                         };
+                        let timestamps = timer
+                            .as_deref_mut()
+                            .and_then(|t| t.render(Some(port.node), pass.kernel.name));
                         world.draw(
                             gpu,
                             samplers,
                             encoder,
+                            pipeline,
+                            layouts,
+                            inlet_group.as_ref(),
+                            pass,
+                            &sim.params,
+                            &mut slots,
+                            timestamps,
+                        );
+                    }
+                    continue;
+                }
+                // Timed, each dispatch is a compute pass of its own, its timestamps either
+                // side of it.
+                if let Some(timer) = timer.as_deref_mut() {
+                    for pass in now {
+                        let Some(Pipeline::Compute(pipeline)) =
+                            kernels.pipeline(pass.kernel, (set, arranged))
+                        else {
+                            continue;
+                        };
+                        let mut compute =
+                            encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                                label: Some(pass.kernel.name),
+                                timestamp_writes: timer.compute(Some(port.node), pass.kernel.name),
+                            });
+                        world.dispatch(
+                            gpu,
+                            samplers,
+                            &mut compute,
                             pipeline,
                             layouts,
                             inlet_group.as_ref(),

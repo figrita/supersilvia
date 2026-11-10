@@ -1515,6 +1515,22 @@ process**: what it has is the IORegistry's `IOAccelerator` service, whose `Perfo
 carry `Device Utilization %`, the whole GPU's busy share and the figure Activity Monitor shows.
 It is read once a second as it is, with nothing to difference, and shown as the whole GPU's.
 
+### Each pass on its own
+
+The phases say that a world with inlets is where a tick goes; they cannot say which of its
+kernels. **A bench asks for every pass timed on its own** — `Renderer::profile_passes`,
+reached as `App::profile_passes` and never asked for by the app — and the renderer then makes a
+`timing::PassTimer` beside its `Stamps`: a ring of its own, `DEPTH` ranges of up to 640 pairs,
+read under the timer's rule. Each simulation dispatch runs in a compute pass of its own with a
+timestamp at its beginning and its end, where untimed a run of dispatches shares one compute
+pass; a drawing kernel's render pass, each inlet's draw and each workspace pass carry a pair
+the same way. wgpu places a barrier between two dispatches that share a resource either way,
+so the work is the same and the difference is a pass's begin and end, which the bench shows by
+printing the whole again. The pairs are summed by label — the node, and the kernel's or the
+inlet's name — and `App::pass_times` hands the sums and how many draws they cover to the
+bench, which differences two of them. `tests/gpu_sims.rs` holds a fluid timed pass by pass to
+the same bits as one untimed, with every kernel and inlet it ran timed.
+
 ### The editor's own painting
 
 The synth's marks are in the synth's submissions; the editor paints in egui_wgpu's. **Two

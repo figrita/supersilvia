@@ -204,6 +204,17 @@ pub fn begin<'e>(
     load: wgpu::LoadOp<wgpu::Color>,
     label: &str,
 ) -> wgpu::RenderPass<'e> {
+    begin_timed(encoder, target, load, label, None)
+}
+
+/// [`begin`], its pass writing `timestamps`.
+pub fn begin_timed<'e>(
+    encoder: &'e mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    label: &str,
+    timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) -> wgpu::RenderPass<'e> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -216,7 +227,7 @@ pub fn begin<'e>(
             },
         })],
         depth_stencil_attachment: None,
-        timestamp_writes: None,
+        timestamp_writes: timestamps,
         occlusion_query_set: None,
         multiview_mask: None,
     })

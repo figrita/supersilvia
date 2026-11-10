@@ -936,8 +936,12 @@ fn wrap_carries_the_dye_round() {
 
 /// A burst and a disc, stepped by the node's own plan through an uneven run of `dt`s.
 fn churned() -> SimReadback {
+    churned_on(&mut renderer()).0
+}
+
+/// [`churned`] on `renderer`, and its node.
+fn churned_on(renderer: &mut Renderer) -> (SimReadback, NodeId) {
     let (g, id) = fluid_graph();
-    let mut renderer = renderer();
     let reading = Reading {
         grid: 72,
         detail: 512,
@@ -949,16 +953,60 @@ fn churned() -> SimReadback {
         Pass::of(&DISC).with_arg(0.5),
         Pass::of(&BURST).with_arg(3.0),
     ]);
-    let mut read = step_water(&mut renderer, &g, id, first);
+    let mut read = step_water(renderer, &g, id, first);
     for dt in [0.016, 0.017, 0.1, 0.0, 0.004, 0.033, 0.0167, 0.05] {
-        read = step_water(
-            &mut renderer,
-            &g,
-            id,
-            fluid.plan(&Reading { dt, ..reading }),
-        );
+        read = step_water(renderer, &g, id, fluid.plan(&Reading { dt, ..reading }));
     }
-    read
+    (read, id)
+}
+
+/// **A fluid timed pass by pass is the same fluid.** With every pass timed on its own — each
+/// dispatch in a compute pass of its own — the world holds the same dye and motion to the bit
+/// as untimed, and every kernel a step runs and both inlets have a time.
+#[test]
+fn a_fluid_timed_pass_by_pass_is_the_same_fluid() {
+    let untimed = churned();
+    let mut timed_renderer = renderer();
+    timed_renderer.profile_passes(true);
+    let (timed, id) = churned_on(&mut timed_renderer);
+    assert_eq!(timed.bytes("dye"), untimed.bytes("dye"), "the dye differs");
+    assert_eq!(timed.bytes("motion"), untimed.bytes("motion"));
+    if !timed_renderer
+        .gpu()
+        .device()
+        .features()
+        .contains(wgpu::Features::TIMESTAMP_QUERY)
+    {
+        return;
+    }
+    // Draws with nothing in them, until the ranges in flight have landed.
+    let deadline = Instant::now() + LINK_WAIT;
+    let wanted = [
+        "curl",
+        "force",
+        "diverge",
+        "jacobi",
+        "gradient",
+        "carry motion",
+        "carry dye",
+        "inlet push",
+        "inlet dye",
+    ];
+    loop {
+        timed_renderer.draw(&FrameJob::default());
+        let times = timed_renderer.pass_times().expect("a pass timer");
+        let timed_ones: Vec<&str> = times
+            .totals
+            .iter()
+            .filter(|(label, (ms, count))| label.node == Some(id) && *count > 0 && *ms >= 0.0)
+            .map(|(label, _)| label.what.as_str())
+            .collect();
+        if wanted.iter().all(|w| timed_ones.contains(w)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed only {timed_ones:?}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }
 
 /// **The same clock makes the same fluid.** Two renderers, each on a device of its own, handed
