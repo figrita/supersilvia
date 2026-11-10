@@ -149,6 +149,8 @@ fn main() {
     let mut ages: HashMap<NodeId, Vec<u64>> = HashMap::new();
     let mut phases_ms = [0.0_f64; GpuPhase::ALL.len()];
     let mut samples = 0u32;
+    let clock = clock_file();
+    let mut clocks: Vec<f64> = Vec::new();
     let (mut wall, mut cpu, mut ticks) = (Duration::ZERO, Duration::ZERO, 0u32);
     let window = Instant::now();
     while window.elapsed().as_secs_f64() < seconds {
@@ -156,6 +158,14 @@ fn main() {
         wall += w;
         cpu += c;
         ticks += 1;
+        if let Some(mhz) = clock
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| t.trim().parse::<f64>().ok())
+            .filter(|mhz| *mhz > 0.0)
+        {
+            clocks.push(mhz);
+        }
         let snap = app.snapshot();
         for (id, picture) in &snap.published.outputs {
             if let Some(drawn_tick) = picture.drawn_tick {
@@ -250,6 +260,16 @@ fn main() {
             .join(" | ")
     );
     println!("the process: {busy:.0} % of the render engine");
+    if !clocks.is_empty() {
+        let mean = clocks.iter().sum::<f64>() / clocks.len() as f64;
+        println!(
+            "the GPU's clock: {mean:.0} MHz on average, {:.0} to {:.0}; the whole at it {:.2} \
+             Mcycles a tick",
+            clocks.iter().copied().fold(f64::MAX, f64::min),
+            clocks.iter().copied().fold(0.0, f64::max),
+            phases_ms[GpuPhase::Whole as usize] / n * mean / 1000.0
+        );
+    }
     let frames = std::mem::take(&mut *painted.lock().expect("the editor's times"));
     if !frames.is_empty() {
         let budget = 1000.0 / hz;
@@ -271,6 +291,21 @@ fn main() {
     if std::env::var("SUPERSILVIA_BENCH_PASSES").as_deref() != Ok("0") {
         passes(&mut app, &mut tick, seconds);
     }
+}
+
+/// Where an Intel GPU's driver says the clock it runs at now, in MHz, zero while it sleeps
+/// between ticks: a small GPU at a light load clocks down, so a tick's milliseconds alone do
+/// not say how much work it was. The mean is of the readings awake.
+fn clock_file() -> Option<std::path::PathBuf> {
+    let cards = std::fs::read_dir("/sys/class/drm").ok()?;
+    cards
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            std::fs::read_to_string(p.join("device/vendor")).is_ok_and(|v| v.trim() == "0x8086")
+        })
+        .map(|p| p.join("gt_act_freq_mhz"))
+        .find(|p| p.exists())
 }
 
 /// A second window as long as the first with every simulation pass, inlet and workspace pass
