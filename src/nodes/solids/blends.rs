@@ -194,6 +194,7 @@ pub static XOR: NodeDef = NodeDef {
 
 pub static WARP: NodeDef = NodeDef {
     slug: "warp",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Space),
     icon: "🌊",
@@ -293,6 +294,7 @@ fn sd_bounds_reflect(b: SdBounds, yaw: f32, pitch: f32, offset: f32) -> SdBounds
 
 pub static WRAP: NodeDef = NodeDef {
     slug: "wrap",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Space),
     icon: "🍩",

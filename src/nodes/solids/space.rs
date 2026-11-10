@@ -190,6 +190,7 @@ pub static MIRROR: NodeDef = NodeDef {
 
 pub static TWIST: NodeDef = NodeDef {
     slug: "twist",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Space),
     icon: "🌀",
@@ -230,6 +231,7 @@ pub static TWIST: NodeDef = NodeDef {
 
 pub static BEND: NodeDef = NodeDef {
     slug: "bend",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Space),
     icon: "⌒",

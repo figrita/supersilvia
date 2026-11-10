@@ -6589,13 +6589,12 @@ fn add_workspace_of(h: &mut Harness<'_, App>, kind: &str) {
 }
 
 /// The families of the solids, as the menu names them.
-const FAMILIES: [&str; 8] = [
+const FAMILIES: [&str; 7] = [
     "🔺 Shapes",
     "❄ Fractals",
     "🏺 Profiles",
     "⊕ Combine",
     "🌀 Space",
-    "▦ Repeat",
     "🌊 Surface",
     "🖌 Color",
 ];

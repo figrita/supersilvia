@@ -2256,14 +2256,26 @@ family and no other node to one.
 | Fractals | Menger Sponge and Mandelbulb, whose Iterations is a `Code` option because it multiplies everything a render does; Fold, a kaleidoscope of the solid's copies |
 | Profiles | Extrude, Revolve, Heightfield |
 | Combine | Union, Subtract, Intersect; Stairs Union and Columns Union, two shaped seams; Exclusive, the overlap hollowed out; Morph, A into B by Amount |
-| Space | Place, Stretch, Mirror Space, Fold Plane, Twist, Bend, Wrap, Elongate, Warp |
-| Repeat | Repeat, Repeat Around, Scatter on Sphere |
-| Surface | Round, Shell, Displace, Noise Displace, Paint, Texture |
+| Space | Place, Stretch, Mirror Space, Fold Plane, Twist\*, Bend\*, Wrap\*, Elongate, Warp\* |
+| Repeat | Repeat\*, Repeat Around\*, Scatter on Sphere\* |
+| Surface | Round, Shell, Displace\*, Noise Displace\*, Paint, Texture |
 | Color | Stripes 3D, Height Gradient, Checker 3D, Facing, and Proximity and Contours, which paint by the distance to a second solid that is not drawn |
 | — | Render 3D |
 
 Every shape in the first three rows but Fold is in the chain. A color field changes only
 color, so a march reads its input through it untouched. Each node's tooltip names its knobs.
+
+**Nine of them are shelved**, the starred ones: `repeatgrid`, `repeataround`, `scattersphere`,
+`twist`, `bend`, `warp`, `wrap`, `displace` and `noisedisplace`. `NodeDef::shelved` marks a kind
+the library offers nowhere — the Nodes menu, the browser with or without its other-kind box, and
+the browser a cable let go in the open opens — and a family left with none, Repeat, is not
+drawn. A shelved kind is otherwise a kind like any other: it stays in the registry, loads from a
+file, copies, undoes, compiles and renders, and its tooltip and rows are drawn as ever. Nothing
+warns. `SUPERSILVIA_SHELVED=1`, read once at start-up (`nodes::shelved_shown`), offers them
+again everywhere, for working on them; the registry dump, `solid_matrix` and the node
+screenshots see them either way. The sections below, Repetition among them, describe the code
+as it is. Why they are put away is in
+[decisions.md](decisions.md#nine-solids-are-shelved-until-they-never-surprise).
 
 ### Thumbnails
 

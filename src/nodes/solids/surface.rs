@@ -100,6 +100,7 @@ pub static PAINT: NodeDef = NodeDef {
 
 pub static DISPLACE: NodeDef = NodeDef {
     slug: "displace",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Surface),
     icon: "〰",

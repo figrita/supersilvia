@@ -224,6 +224,7 @@ fn scatter_slot(
 
 pub static SCATTER_SPHERE: NodeDef = NodeDef {
     slug: "scattersphere",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Repeat),
     icon: "🦠",
@@ -386,6 +387,7 @@ fn sd_fibonacci_nearest(v: vec3f, n: f32) -> f32 {
 
 pub static NOISE_DISPLACE: NodeDef = NodeDef {
     slug: "noisedisplace",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Surface),
     icon: "🪨",

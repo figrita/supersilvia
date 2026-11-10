@@ -1168,6 +1168,11 @@ pub struct NodeDef {
     /// so a project made elsewhere opens whole. `syphon` is the one that answers false, on
     /// Linux, which has neither Syphon nor Spout.
     pub offered: fn() -> bool,
+    /// Whether the kind is shelved: it stays in the registry, loads, compiles, renders, copies
+    /// and undoes as any other, and the library offers it nowhere — the Nodes menu, the
+    /// browser, a cable let go in the open — until `SUPERSILVIA_SHELVED=1` brings it back
+    /// ([`shelved_shown`]). Nothing warns on a node that is already in a project.
+    pub shelved: bool,
     /// How big this node's solid is, for a repeat to know how far its copies reach. `None`, the
     /// default, is a solid that cannot say, which a repeat reads as reaching its neighbors
     /// and no further.
@@ -1182,7 +1187,25 @@ pub struct NodeDef {
     pub axes: &'static [(&'static str, crate::graph::Axes)],
 }
 
+/// Whether the library offers shelved kinds again: `SUPERSILVIA_SHELVED=1`, read once. A
+/// developer's switch, for working on the kinds that are put away.
+pub fn shelved_shown() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("SUPERSILVIA_SHELVED").is_ok_and(|v| v == "1"))
+}
+
 impl NodeDef {
+    /// Whether the library offers this kind: this machine can carry it and it is not shelved,
+    /// or shelved kinds are shown ([`shelved_shown`]).
+    pub fn is_offered(&self) -> bool {
+        self.is_offered_with(shelved_shown())
+    }
+
+    /// [`Self::is_offered`] with the shelved switch given rather than read, for a test.
+    pub fn is_offered_with(&self, shelved_shown: bool) -> bool {
+        (self.offered)() && (shelved_shown || !self.shelved)
+    }
+
     /// What one input's axes start at: what [`Self::axes`] names, or Front.
     pub fn axes_start(&self, key: &str) -> crate::graph::Axes {
         self.axes
@@ -1215,6 +1238,7 @@ impl NodeDef {
         measure_wgsl: None,
         row_headings: &[],
         offered: || true,
+        shelved: false,
         bounds: None,
         scaled: None,
         axes: &[],
@@ -2529,6 +2553,48 @@ mod tests {
         // Anything at all, which is what an option that is not media carries.
         assert!(Accepts::ANY.matches("README"));
         assert!(Accepts::ANY.matches("clip.mp4"));
+    }
+
+    /// The shelved kinds are these nine and no others.
+    #[test]
+    fn exactly_these_nine_are_shelved() {
+        let mut shelved: Vec<&str> = REGISTRY
+            .iter()
+            .filter(|d| d.shelved)
+            .map(|d| d.slug)
+            .collect();
+        shelved.sort_unstable();
+        let mut nine = SHELVED_KINDS.to_vec();
+        nine.sort_unstable();
+        assert_eq!(shelved, nine);
+        for slug in ["stretch", "fold"] {
+            assert!(!find(slug).unwrap().shelved, "{slug} is offered");
+        }
+    }
+
+    /// The nine kinds put away, by slug.
+    const SHELVED_KINDS: [&str; 9] = [
+        "repeatgrid",
+        "repeataround",
+        "scattersphere",
+        "twist",
+        "bend",
+        "warp",
+        "wrap",
+        "displace",
+        "noisedisplace",
+    ];
+
+    /// A shelved kind is offered only where the switch is on, and a switch is no business of
+    /// the kind's other behavior.
+    #[test]
+    fn a_shelved_kind_is_offered_only_with_the_switch() {
+        for slug in SHELVED_KINDS {
+            let def = find(slug).unwrap();
+            assert!(!def.is_offered_with(false), "{slug}");
+            assert!(def.is_offered_with(true), "{slug}");
+        }
+        assert!(find("sphere").unwrap().is_offered_with(false));
     }
 
     /// Every node declares its own category.

@@ -171,6 +171,7 @@ fn around_slot(
 
 pub static GRID: NodeDef = NodeDef {
     slug: "repeatgrid",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Repeat),
     icon: "▦",
@@ -382,6 +383,7 @@ pub static GRID: NodeDef = NodeDef {
 
 pub static AROUND: NodeDef = NodeDef {
     slug: "repeataround",
+    shelved: true,
     category: Category::Solid,
     family: Some(Family::Repeat),
     icon: "🎡",
