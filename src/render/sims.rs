@@ -19,9 +19,9 @@
 //! shape, so a pass that [`Kernel::flips`] a pair picks another group next rather than
 //! anything being copied. Group 1 is one uniform struct `u` per pass — the pass's own numbers
 //! (`u_size`, `u_from`, `u_seed`…) and then the simulation's [`Simulation::params`] by name,
-//! in the order it lists them — packed for every pass of the tick into one buffer and bound at
-//! a dynamic offset. Group 2 is the inlets, made once a tick from the textures their programs
-//! drew. The struct and the declarations are written by [`source`] from the names, so a
+//! in the order it lists them — and the tick's [`Simulation::table`], packed for every pass of
+//! the tick into one buffer and each bound at a dynamic offset. Group 2 is the inlets, made
+//! once a tick from the textures their programs drew. The struct and the declarations are written by [`source`] from the names, so a
 //! kernel declares none of them and the renderer needs no reflection to fill them.
 //!
 //! **Pipelines are the renderer's, one per kernel**, keyed by the kernel's address, the names
@@ -31,6 +31,13 @@
 //! all linked stays queued with the ticks after it, so a world steps late on its first frames
 //! rather than skipping steps, and the same clock still makes the same world. A kernel that
 //! fails is its node's status line.
+//!
+//! **A drawing pass is a render pass.** A [`Domain::Points`] kernel is a vertex and a fragment
+//! stage rather than a compute one: a quad per agent, instanced, added into its layer's front
+//! by a blend of one and one, in a render pass of its own between the compute passes around it.
+//! Its group 0 is the agents, read only, and the samplers — no layer, since one of them is the
+//! target. A blend runs in the order the quads were drawn, which is the agents' order, so the
+//! sum is the same every time it runs.
 //!
 //! **No barrier is written here.** wgpu places one between two dispatches that touch the same
 //! storage resource and between a dispatch and a pass sampling what it wrote.
@@ -51,7 +58,9 @@ use super::{Picture, Published, Texture};
 use crate::compile::Shader;
 use crate::compile::wgsl::Sampler;
 use crate::graph::{NodeId, PortRef};
-use crate::nodes::sim::{Domain, Inlet, Kernel, Layer, Pass, STATE_WORDS, Simulation, TILE, Texel};
+use crate::nodes::sim::{
+    Domain, Inlet, Kernel, Layer, Pass, STATE_WORDS, Simulation, TABLE_CAP, TILE, Texel,
+};
 use crate::nodes::{TextureFilter, TextureWrap};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
@@ -176,6 +185,18 @@ impl SimReadback {
 /// Every kernel's entry point, written by [`source`].
 pub const ENTRY: &str = "cs_main";
 
+/// A drawing kernel's two entry points, written by [`source`].
+pub const VERTEX_ENTRY: &str = "vs_main";
+pub const FRAGMENT_ENTRY: &str = "fs_main";
+
+/// Bytes the table's binding spans: its length, then [`TABLE_CAP`] `vec4f`s.
+const TABLE_BYTES: u64 = (TABLE_CAP as u64 + 1) * 16;
+
+/// The stages a world's numbers, table and inlets are visible to: every kernel's.
+const STAGES: wgpu::ShaderStages = wgpu::ShaderStages::COMPUTE
+    .union(wgpu::ShaderStages::VERTEX)
+    .union(wgpu::ShaderStages::FRAGMENT);
+
 /// Agents a workgroup of a [`Domain::Agents`] kernel runs.
 const AGENT_GROUP: u32 = 64;
 
@@ -269,13 +290,7 @@ fn resources(arrangement: &Arrangement) -> String {
             binding += 1;
         }
     }
-    for (i, name) in arrangement.inlets.iter().enumerate() {
-        writeln!(
-            out,
-            "@group(2) @binding({i}) var inlet_{name}: texture_2d<f32>;"
-        )
-        .unwrap();
-    }
+    inlets(&mut out, arrangement);
     out.push_str(
         "
 // The workgroup, and the invocation's place in it — `workgroup_id`, `local_invocation_id`
@@ -292,6 +307,101 @@ fn sim_index(c: vec2i) -> i32 {
     );
     out
 }
+
+/// The inlets, in group 2.
+fn inlets(out: &mut String, arrangement: &Arrangement) {
+    for (i, name) in arrangement.inlets.iter().enumerate() {
+        writeln!(
+            out,
+            "@group(2) @binding({i}) var inlet_{name}: texture_2d<f32>;"
+        )
+        .unwrap();
+    }
+}
+
+/// What a drawing kernel sees: the agents, read only, the samplers and the inlets — no layer,
+/// since it draws into one — and the point it describes and the quad that point is drawn as.
+fn points_resources(arrangement: &Arrangement) -> String {
+    let mut out = String::from(
+        "
+@group(0) @binding(0) var<storage, read> agents: array<vec4f>;
+@group(0) @binding(2) var sim_clamp: sampler;
+@group(0) @binding(3) var sim_repeat: sampler;
+",
+    );
+    inlets(&mut out, arrangement);
+    out.push_str(
+        "
+// One point to draw: its middle, 0 to 1 across the layer and up its rows; half its side in
+// cells, none at 0 or less; and its color, handed to `point_shade`.
+struct SimPoint {
+    at: vec2f,
+    radius: f32,
+    color: vec4f,
+}
+
+struct SimQuad {
+    @builtin(position) position: vec4f,
+    @location(0) q: vec2f,
+    @location(1) color: vec4f,
+}
+",
+    );
+    out
+}
+
+/// The table every kernel reads, in group 1 beside the numbers: its length in the first
+/// `vec4f`'s `x`, then its items.
+fn table() -> String {
+    format!(
+        "
+@group(1) @binding(1) var<uniform> sim_table_block: array<vec4f, {}>;
+
+// How many items the tick's table holds.
+fn sim_table_len() -> i32 {{
+    return i32(sim_table_block[0].x);
+}}
+
+// Item `i` of the table, held to its bounds.
+fn sim_table(i: i32) -> vec4f {{
+    return sim_table_block[clamp(i, 0, {}) + 1];
+}}
+",
+        TABLE_CAP + 1,
+        TABLE_CAP - 1
+    )
+}
+
+/// A drawing kernel's two stages: a quad per agent from `point_of`, its corners from the
+/// vertex index — out past the frame where the agent is outside the pass or draws nothing —
+/// and `point_shade` across it.
+const POINTS_MAIN: &str = "
+@vertex
+fn vs_main(@builtin(vertex_index) corner: u32, @builtin(instance_index) n: u32) -> SimQuad {
+    var out: SimQuad;
+    let q = vec2f(f32(corner & 1u), f32(corner >> 1u)) * 2.0 - 1.0;
+    out.q = q;
+    out.color = vec4f(0.0);
+    out.position = vec4f(2.0, 2.0, 0.0, 1.0);
+    let i = u.u_from + i32(n) * u.u_stride;
+    if (i >= u.u_to) {
+        return out;
+    }
+    let p = point_of(i);
+    if (!(p.radius > 0.0)) {
+        return out;
+    }
+    let st = p.at + q * p.radius / vec2f(f32(u.u_size), f32(u.u_height));
+    out.position = vec4f(st.x * 2.0 - 1.0, 1.0 - st.y * 2.0, 0.0, 1.0);
+    out.color = p.color;
+    return out;
+}
+
+@fragment
+fn fs_main(quad: SimQuad) -> @location(0) vec4f {
+    return point_shade(quad.q, quad.color);
+}
+";
 
 /// The whole of one kernel's module: the uniform struct with `params` after the pass's own
 /// numbers, the world's resources as `arrangement` lays them out, the node's WGSL, and an
@@ -329,6 +439,7 @@ pub fn source(kernel: &Kernel, params: &[&str], arrangement: &Arrangement) -> St
     run_tile(c, c.x < u.u_size && c.y < u.u_height);",
         ),
         Domain::Once => ("@workgroup_size(1)".to_string(), "", "    run_once();"),
+        Domain::Points => (String::new(), "", ""),
     };
     let mut out = String::from("struct Uniforms {\n");
     for (name, ty) in PASS_FIELDS {
@@ -337,12 +448,29 @@ pub fn source(kernel: &Kernel, params: &[&str], arrangement: &Arrangement) -> St
     for name in params {
         writeln!(out, "    {name}: f32,").unwrap();
     }
+    if kernel.over == Domain::Points {
+        write!(
+            out,
+            "}}
+@group(1) @binding(0) var<uniform> u: Uniforms;
+{}{}
+{}
+{}
+{POINTS_MAIN}",
+            table(),
+            points_resources(arrangement),
+            kernel.wgsl_common,
+            kernel.wgsl
+        )
+        .unwrap();
+        return out;
+    }
     write!(
         out,
         "}}
 @group(1) @binding(0) var<uniform> u: Uniforms;
 const SIM_TILE: i32 = {TILE};
-{}
+{}{}
 {}
 {}
 @compute {layout}
@@ -350,6 +478,7 @@ fn {ENTRY}({builtins}) {{
 {main}
 }}
 ",
+        table(),
         resources(arrangement),
         kernel.wgsl_common,
         kernel.wgsl
@@ -388,24 +517,32 @@ fn address(kernel: &'static Kernel) -> usize {
     std::ptr::from_ref(kernel) as usize
 }
 
+/// A linked kernel: a compute pipeline, or a drawing kernel's render pipeline.
+enum Pipeline {
+    Compute(wgpu::ComputePipeline),
+    Render(wgpu::RenderPipeline),
+}
+
 enum Program {
     Linking,
-    Ready(wgpu::ComputePipeline),
+    Ready(Pipeline),
     Failed(String),
 }
 
-/// A kernel on its way to the linker.
+/// A kernel on its way to the linker: a compute one, or a drawing one into a layer of
+/// `target`'s format.
 struct Request {
     key: Key,
     name: &'static str,
     source: String,
     layout: wgpu::PipelineLayout,
+    target: Option<wgpu::TextureFormat>,
 }
 
 /// The `sim-linker` thread: requests in, pipelines out.
 struct Linker {
     requests: mpsc::Sender<Request>,
-    linked: mpsc::Receiver<(Key, Result<wgpu::ComputePipeline, String>)>,
+    linked: mpsc::Receiver<(Key, Result<Pipeline, String>)>,
 }
 
 impl Linker {
@@ -418,7 +555,7 @@ impl Linker {
             .spawn(move || {
                 // Ends when the renderer drops its sender, or stops listening.
                 for request in inbox {
-                    let linked = link(&gpu, &request.layout, request.name, &request.source);
+                    let linked = link(&gpu, &request);
                     if outbox.send((request.key, linked)).is_err() {
                         break;
                     }
@@ -434,27 +571,71 @@ impl Linker {
     }
 }
 
+/// The blend a drawing kernel's quads are added with: one and one, color and alpha.
+const ADD: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
+
 /// One kernel's pipeline, or why the device refused it. Waits for the compile: the linker's.
-fn link(
-    gpu: &Gpu,
-    layout: &wgpu::PipelineLayout,
-    name: &str,
-    source: &str,
-) -> Result<wgpu::ComputePipeline, String> {
+fn link(gpu: &Gpu, request: &Request) -> Result<Pipeline, String> {
+    let name = request.name;
     let device = gpu.device();
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(name),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
+        source: wgpu::ShaderSource::Wgsl(request.source.as_str().into()),
     });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some(name),
-        layout: Some(layout),
-        module: &module,
-        entry_point: Some(ENTRY),
-        compilation_options: wgpu::PipelineCompilationOptions::default(),
-        cache: None,
-    });
+    let pipeline = match request.target {
+        None => Pipeline::Compute(device.create_compute_pipeline(
+            &wgpu::ComputePipelineDescriptor {
+                label: Some(name),
+                layout: Some(&request.layout),
+                module: &module,
+                entry_point: Some(ENTRY),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            },
+        )),
+        Some(format) => Pipeline::Render(device.create_render_pipeline(
+            &wgpu::RenderPipelineDescriptor {
+                label: Some(name),
+                layout: Some(&request.layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some(VERTEX_ENTRY),
+                    buffers: &[],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..wgpu::PrimitiveState::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(FRAGMENT_ENTRY),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(ADD),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                multiview_mask: None,
+                cache: None,
+            },
+        )),
+    };
     match crate::render::adapter::block_on(scope.pop()) {
         Some(error) => Err(format!("kernel {name}: {error}")),
         None => Ok(pipeline),
@@ -462,11 +643,13 @@ fn link(
 }
 
 /// The layouts of one arrangement: group 0's, group 2's where it has inlets, and the
-/// pipeline's over them and the uniforms' group.
+/// pipeline's over them and the uniforms' group; and a drawing kernel's group 0 and pipeline.
 struct Layouts {
     world: wgpu::BindGroupLayout,
     inlets: Option<wgpu::BindGroupLayout>,
     pipeline: wgpu::PipelineLayout,
+    points: wgpu::BindGroupLayout,
+    points_pipeline: wgpu::PipelineLayout,
 }
 
 impl Layouts {
@@ -499,19 +682,42 @@ impl Layouts {
                 entries: &entries,
             })
         });
-        let mut groups = vec![Some(&world), Some(uniforms)];
-        if let Some(inlets) = &inlets {
-            groups.push(Some(inlets));
-        }
-        let pipeline = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sim"),
-            bind_group_layouts: &groups,
-            immediate_size: 0,
+        let points = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sim points"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only: true },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                sampler_entry(2),
+                sampler_entry(3),
+            ],
         });
+        let layout = |label, world: &wgpu::BindGroupLayout| {
+            let mut groups = vec![Some(world), Some(uniforms)];
+            if let Some(inlets) = &inlets {
+                groups.push(Some(inlets));
+            }
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            })
+        };
+        let pipeline = layout("sim", &world);
+        let points_pipeline = layout("sim points", &points);
         Self {
             world,
             inlets,
             pipeline,
+            points,
+            points_pipeline,
         }
     }
 }
@@ -580,13 +786,24 @@ impl Kernels {
                     self.linker = Linker::spawn(gpu);
                 }
                 let (arrangement, layouts) = &self.arrangements[arranged];
+                let drawing = pass.kernel.over == Domain::Points;
+                let target = drawing.then(|| target_of(pass.kernel, arrangement));
                 let request = Request {
                     key,
                     name: pass.kernel.name,
                     source: source(pass.kernel, &self.param_sets[set], arrangement),
-                    layout: layouts.pipeline.clone(),
+                    layout: if drawing {
+                        layouts.points_pipeline.clone()
+                    } else {
+                        layouts.pipeline.clone()
+                    },
+                    target: target.flatten(),
                 };
                 match &self.linker {
+                    Some(_) if target == Some(None) => Program::Failed(format!(
+                        "kernel {}: draws only into a Half or Byte layer",
+                        pass.kernel.name
+                    )),
                     Some(linker) if linker.requests.send(request).is_ok() => Program::Linking,
                     _ => Program::Failed(format!("kernel {}: no linker", pass.kernel.name)),
                 }
@@ -629,15 +846,27 @@ impl Kernels {
         Ok(all)
     }
 
-    fn pipeline(
-        &self,
-        kernel: &'static Kernel,
-        key: (usize, usize),
-    ) -> Option<&wgpu::ComputePipeline> {
+    fn pipeline(&self, kernel: &'static Kernel, key: (usize, usize)) -> Option<&Pipeline> {
         match self.programs.get(&(address(kernel), key.0, key.1)) {
             Some((_, Program::Ready(pipeline))) => Some(pipeline),
             _ => None,
         }
+    }
+}
+
+/// The format a drawing kernel draws in: its layer's, where that is one a blend can add into.
+fn target_of(kernel: &Kernel, arrangement: &Arrangement) -> Option<wgpu::TextureFormat> {
+    let layer = if kernel.layer.is_empty() {
+        arrangement.layers.first()
+    } else {
+        arrangement
+            .layers
+            .iter()
+            .find(|(n, _, _)| *n == kernel.layer)
+    };
+    match layer {
+        Some((_, texel @ (Texel::Half | Texel::Byte), _)) => Some(format_of(*texel)),
+        _ => None,
     }
 }
 
@@ -808,7 +1037,7 @@ fn storage_buffer(binding: u32) -> wgpu::BindGroupLayoutEntry {
 fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
+        visibility: STAGES,
         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
         count: None,
     }
@@ -817,7 +1046,7 @@ fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
 fn sampled_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::COMPUTE,
+        visibility: STAGES,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
             view_dimension: wgpu::TextureViewDimension::D2,
@@ -913,6 +1142,8 @@ struct World {
     arranged: usize,
     /// Group 0 by which side of each pair is in front, a bit a layer.
     groups: HashMap<u64, wgpu::BindGroup>,
+    /// A drawing pass's group 0.
+    points_group: Option<wgpu::BindGroup>,
     ports: Vec<(&'static str, &'static str)>,
     sampling: Vec<(&'static str, Sampler)>,
     rows_up: bool,
@@ -931,6 +1162,7 @@ impl World {
             layers: sim.layers.iter().map(|l| LayerGpu::new(gpu, *l)).collect(),
             arranged,
             groups: HashMap::new(),
+            points_group: None,
             ports: sim.ports.clone(),
             sampling: Vec::new(),
             rows_up: sim.rows_up,
@@ -1051,6 +1283,7 @@ impl World {
         }
         if changed {
             self.groups.clear();
+            self.points_group = None;
         }
     }
 
@@ -1115,6 +1348,58 @@ impl World {
         group
     }
 
+    /// The layer a kernel runs over or draws into: the one it names, or the first.
+    fn over(&self, kernel: &Kernel) -> Option<&LayerGpu> {
+        if kernel.layer.is_empty() {
+            self.layers.first()
+        } else {
+            self.layer(kernel.layer)
+        }
+    }
+
+    /// The agents a pass visits, `from` and `to`, held to the population.
+    fn visits(&self, pass: &Pass) -> (u32, u32) {
+        let to = pass.to.min(self.agents);
+        (pass.from.min(to), to)
+    }
+
+    /// A pass's numbers into the next slot, over a layer of `size`, and the slot's offset.
+    fn slot(
+        &self,
+        size: (u32, u32),
+        pass: &Pass,
+        params: &[(&'static str, f32)],
+        slots: &mut Slots<'_>,
+    ) -> u32 {
+        let (from, to) = self.visits(pass);
+        let words: [[u8; 4]; 8] = [
+            (size.0 as i32).to_le_bytes(),
+            (size.1 as i32).to_le_bytes(),
+            (self.agents as i32).to_le_bytes(),
+            (from as i32).to_le_bytes(),
+            (to as i32).to_le_bytes(),
+            (pass.stride.max(1) as i32).to_le_bytes(),
+            pass.seed.to_le_bytes(),
+            pass.arg.to_le_bytes(),
+        ];
+        slots.push(
+            words
+                .into_iter()
+                .chain(params.iter().map(|(_, v)| v.to_le_bytes())),
+        )
+    }
+
+    /// Swap the pairs a pass's kernel flips.
+    fn flip(&mut self, kernel: &Kernel) {
+        for name in kernel.flips {
+            if let Some(layer) = self.layers.iter_mut().find(|l| l.decl.name == *name)
+                && layer.decl.pair
+            {
+                layer.front = 1 - layer.front;
+            }
+        }
+    }
+
     /// One pass: its numbers into `bytes` at the next slot, and the dispatch over its domain
     /// with the world bound the way round its pairs say.
     #[allow(clippy::too_many_arguments)]
@@ -1130,58 +1415,96 @@ impl World {
         params: &[(&'static str, f32)],
         slots: &mut Slots<'_>,
     ) {
-        let over = if pass.kernel.layer.is_empty() {
-            self.layers.first()
-        } else {
-            self.layer(pass.kernel.layer)
-        };
-        let size = over.map_or((1, 1), |l| l.decl.size);
+        let size = self.over(pass.kernel).map_or((1, 1), |l| l.decl.size);
         let groups = match pass.kernel.over {
             Domain::Agents => {
-                let to = pass.to.min(self.agents);
-                let from = pass.from.min(to);
+                let (from, to) = self.visits(pass);
                 let visited = (to - from).div_ceil(pass.stride.max(1));
                 (visited.div_ceil(AGENT_GROUP), 1)
             }
             Domain::Cells | Domain::Tiles => (size.0.div_ceil(TILE), size.1.div_ceil(TILE)),
             Domain::Once => (1, 1),
+            Domain::Points => (0, 0),
         };
         if groups.0 > 0 && groups.1 > 0 {
-            let offset = slots.bytes.len();
-            let to = pass.to.min(self.agents);
-            let words: [[u8; 4]; 8] = [
-                (size.0 as i32).to_le_bytes(),
-                (size.1 as i32).to_le_bytes(),
-                (self.agents as i32).to_le_bytes(),
-                (pass.from.min(to) as i32).to_le_bytes(),
-                (to as i32).to_le_bytes(),
-                (pass.stride.max(1) as i32).to_le_bytes(),
-                pass.seed.to_le_bytes(),
-                pass.arg.to_le_bytes(),
-            ];
-            for word in words {
-                slots.bytes.extend_from_slice(&word);
-            }
-            for (_, value) in params {
-                slots.bytes.extend_from_slice(&value.to_le_bytes());
-            }
-            slots.bytes.resize(offset + slots.stride as usize, 0);
+            let offset = self.slot(size, pass, params, slots);
             let world = self.group(gpu, samplers, &layouts.world);
             compute.set_pipeline(pipeline);
             compute.set_bind_group(0, &world, &[]);
-            compute.set_bind_group(1, slots.group, &[offset as u32]);
+            compute.set_bind_group(1, slots.group, &[offset, slots.table]);
             if let Some(inlets) = inlets {
                 compute.set_bind_group(2, inlets, &[]);
             }
             compute.dispatch_workgroups(groups.0, groups.1, 1);
         }
-        for name in pass.kernel.flips {
-            if let Some(layer) = self.layers.iter_mut().find(|l| l.decl.name == *name)
-                && layer.decl.pair
-            {
-                layer.front = 1 - layer.front;
+        self.flip(pass.kernel);
+    }
+
+    /// One drawing pass: its numbers into the next slot, and a quad per agent it visits added
+    /// into its layer's front, in a render pass of its own.
+    #[allow(clippy::too_many_arguments)]
+    fn draw(
+        &mut self,
+        gpu: &Gpu,
+        samplers: &Samplers,
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
+        layouts: &Layouts,
+        inlets: Option<&wgpu::BindGroup>,
+        pass: &Pass,
+        params: &[(&'static str, f32)],
+        slots: &mut Slots<'_>,
+    ) {
+        let (from, to) = self.visits(pass);
+        let quads = (to - from).div_ceil(pass.stride.max(1));
+        let target = self
+            .over(pass.kernel)
+            .and_then(|l| Some((l.decl.size, l.views.get(l.front)?.clone())));
+        if let Some((size, target)) = target.filter(|_| quads > 0) {
+            let offset = self.slot(size, pass, params, slots);
+            let group = self.points_group(gpu, samplers, &layouts.points);
+            let mut draw = super::shared::begin(encoder, &target, wgpu::LoadOp::Load, "sim points");
+            draw.set_pipeline(pipeline);
+            draw.set_bind_group(0, &group, &[]);
+            draw.set_bind_group(1, slots.group, &[offset, slots.table]);
+            if let Some(inlets) = inlets {
+                draw.set_bind_group(2, inlets, &[]);
             }
+            draw.draw(0..4, 0..quads);
         }
+        self.flip(pass.kernel);
+    }
+
+    /// A drawing pass's group 0, the agents and the samplers, made the first time it is asked
+    /// for after the agents' buffer changed.
+    fn points_group(
+        &mut self,
+        gpu: &Gpu,
+        samplers: &Samplers,
+        layout: &wgpu::BindGroupLayout,
+    ) -> wgpu::BindGroup {
+        self.points_group
+            .get_or_insert_with(|| {
+                gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("sim points"),
+                    layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: self.agent_buffer.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&samplers.clamp),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: wgpu::BindingResource::Sampler(&samplers.repeat),
+                        },
+                    ],
+                })
+            })
+            .clone()
     }
 
     /// What the world holds, read back and waited for.
@@ -1325,11 +1648,41 @@ impl Samplers {
 }
 
 /// The tick's uniform slots as a run fills them: the group binding them, the bytes so far,
-/// and the bytes between two slots.
+/// the bytes between two slots, and where the table of the tick being run starts.
 struct Slots<'a> {
     group: &'a wgpu::BindGroup,
     bytes: &'a mut Vec<u8>,
     stride: u64,
+    table: u32,
+}
+
+impl Slots<'_> {
+    /// The next slot from `words`, its offset.
+    fn push(&mut self, words: impl IntoIterator<Item = [u8; 4]>) -> u32 {
+        let offset = self.bytes.len();
+        for word in words {
+            self.bytes.extend_from_slice(&word);
+        }
+        let used = (self.bytes.len() - offset) as u64;
+        self.bytes
+            .resize(offset + used.next_multiple_of(self.stride) as usize, 0);
+        offset as u32
+    }
+
+    /// One tick's table as its slots, laid down as [`table`] reads it, and where it starts.
+    fn push_table(&mut self, table: &[[f32; 4]]) {
+        let items = &table[..table.len().min(TABLE_CAP)];
+        let head = [items.len() as f32, 0.0, 0.0, 0.0];
+        let words = std::iter::once(&head)
+            .chain(items)
+            .flat_map(|item| item.map(f32::to_le_bytes));
+        self.table = self.push(words);
+    }
+}
+
+/// Bytes one tick's table lays down: its length, then its items.
+fn table_bytes(table: &[[f32; 4]]) -> u64 {
+    16 * (1 + table.len().min(TABLE_CAP) as u64)
 }
 
 /// The tick's uniform buffer, one slot a pass, and the group binding it.
@@ -1358,18 +1711,19 @@ pub struct Sims {
 impl Sims {
     pub fn new(gpu: &Gpu) -> Self {
         let device = gpu.device();
+        let dynamic = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: STAGES,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: true,
+                min_binding_size: None,
+            },
+            count: None,
+        };
         let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("sim uniforms"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
+            entries: &[dynamic(0), dynamic(1)],
         });
         let alignment = u64::from(device.limits().min_uniform_buffer_offset_alignment);
         Self {
@@ -1421,8 +1775,8 @@ impl Sims {
             self.kernels.want(gpu, &self.uniform_layout, sim);
         }
         self.kernels.poll();
-        let passes: u64 = queued.iter().map(|s| s.passes.len() as u64).sum();
-        self.make_room(gpu, passes);
+        let slots: u64 = queued.iter().map(|s| self.slots_of(s)).sum();
+        self.make_room(gpu, slots);
         self.bytes.clear();
 
         for job in jobs.iter().filter(|j| j.sim.inlets.is_empty()) {
@@ -1502,6 +1856,7 @@ impl Sims {
             group: &uniforms.group,
             bytes,
             stride: *stride,
+            table: 0,
         };
         for sim in ticks {
             let set = kernels.set_of(&sim.params);
@@ -1532,32 +1887,69 @@ impl Sims {
                     entries: &entries,
                 })
             });
-            // Within the uniform buffer the tick sized: a tick queued since is run on a later
-            // draw.
-            let room = uniforms.capacity / *stride;
-            if (slots.bytes.len() as u64) / *stride + sim.passes.len() as u64 > room {
+            // Within the uniform buffer the tick sized, a table's span short of its end: a tick
+            // queued since is run on a later draw.
+            let room = uniforms.capacity.saturating_sub(TABLE_BYTES) / *stride;
+            let wants = sim.passes.len() as u64 + table_bytes(&sim.table).div_ceil(*stride);
+            if (slots.bytes.len() as u64) / *stride + wants > room {
                 world.queued.push_front(sim);
                 break;
             }
-            let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("sim"),
-                timestamp_writes: None,
-            });
-            for pass in &sim.passes {
-                let Some(pipeline) = kernels.pipeline(pass.kernel, (set, arranged)) else {
+            slots.push_table(&sim.table);
+            // The passes in runs: a run of compute passes in one compute pass, and each
+            // drawing pass in a render pass of its own.
+            let mut rest = sim.passes.as_slice();
+            while let Some(first) = rest.first() {
+                let drawing = first.kernel.over == Domain::Points;
+                let run = rest
+                    .iter()
+                    .position(|p| (p.kernel.over == Domain::Points) != drawing)
+                    .unwrap_or(rest.len());
+                let (now, later) = rest.split_at(run);
+                rest = later;
+                if drawing {
+                    for pass in now {
+                        let Some(Pipeline::Render(pipeline)) =
+                            kernels.pipeline(pass.kernel, (set, arranged))
+                        else {
+                            continue;
+                        };
+                        world.draw(
+                            gpu,
+                            samplers,
+                            encoder,
+                            pipeline,
+                            layouts,
+                            inlet_group.as_ref(),
+                            pass,
+                            &sim.params,
+                            &mut slots,
+                        );
+                    }
                     continue;
-                };
-                world.dispatch(
-                    gpu,
-                    samplers,
-                    &mut compute,
-                    pipeline,
-                    layouts,
-                    inlet_group.as_ref(),
-                    pass,
-                    &sim.params,
-                    &mut slots,
-                );
+                }
+                let mut compute = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("sim"),
+                    timestamp_writes: None,
+                });
+                for pass in now {
+                    let Some(Pipeline::Compute(pipeline)) =
+                        kernels.pipeline(pass.kernel, (set, arranged))
+                    else {
+                        continue;
+                    };
+                    world.dispatch(
+                        gpu,
+                        samplers,
+                        &mut compute,
+                        pipeline,
+                        layouts,
+                        inlet_group.as_ref(),
+                        pass,
+                        &sim.params,
+                        &mut slots,
+                    );
+                }
             }
         }
         if slots.bytes.len() > start {
@@ -1566,9 +1958,10 @@ impl Sims {
         }
     }
 
-    /// A uniform buffer with a slot for each of `passes`, growing it where it has too few.
-    fn make_room(&mut self, gpu: &Gpu, passes: u64) {
-        let needed = passes.max(1) * self.stride;
+    /// A uniform buffer with room for `slots` slots, and a table's span past the last of them,
+    /// growing it where it has too little.
+    fn make_room(&mut self, gpu: &Gpu, slots: u64) {
+        let needed = slots.max(1) * self.stride + TABLE_BYTES;
         if self.uniforms.as_ref().is_some_and(|u| u.capacity >= needed) {
             return;
         }
@@ -1579,23 +1972,29 @@ impl Sims {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let span = |binding, size| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &buffer,
+                offset: 0,
+                size: wgpu::BufferSize::new(size),
+            }),
+        };
         let group = gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sim uniforms"),
             layout: &self.uniform_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &buffer,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(SLOT),
-                }),
-            }],
+            entries: &[span(0, SLOT), span(1, TABLE_BYTES)],
         });
         self.uniforms = Some(Uniforms {
             buffer,
             group,
             capacity,
         });
+    }
+
+    /// The slots one tick of a world takes: one a pass, and its table's.
+    fn slots_of(&self, sim: &Simulation) -> u64 {
+        sim.passes.len() as u64 + table_bytes(&sim.table).div_ceil(self.stride)
     }
 
     /// The size of one layer of the world published under `port`, where there is one.

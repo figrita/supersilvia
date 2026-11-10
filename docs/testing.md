@@ -186,7 +186,9 @@ another thread reading the frame it holds),
 `gpu_readback.rs`, `gpu_upload.rs`, `gpu_mixer.rs` (the mix and the viewer's blit),
 `gpu_sims.rs` (the slime mold's kernels and the fluid's: projection, walls and Wrap, one
 clock making one fluid, a layer through a new size and a park, an inlet reading this tick's
-frame), `gpu_link.rs`, `gpu_timing.rs`, `gpu_dmabuf.rs`, `gpu_d3d12.rs` (Windows: the
+frame; and the particles': one clock making one trail, a constant flow carrying points at its
+speed and Wrap bringing them round, Respawn, Spawn confining births, a Count of 0 drawing
+nothing, a color list reaching the points, and Clear), `gpu_link.rs`, `gpu_timing.rs`, `gpu_dmabuf.rs`, `gpu_d3d12.rs` (Windows: the
 Direct3D 12 import, built with `cargo xwin` and run under Wine, where vkd3d reports an iGPU as
 discrete, so `SUPERSILVIA_ADAPTER=intel` names it), `gpu_nodes.rs`,
 `gpu_render.rs`, `gpu_surface.rs` (a surface configured while the synth submits, on a Mac,

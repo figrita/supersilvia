@@ -64,6 +64,7 @@ fn world(size: u32, agents: u32, decay: f32, passes: Vec<Pass>) -> Simulation {
         rows_up: false,
         agents,
         params: mold_params(decay, 0.02),
+        table: Vec::new(),
         passes,
         steps: 0,
     }
@@ -1451,4 +1452,307 @@ fn motion_is_the_same_twice_for_the_same_frames() {
     };
     let (a, b) = (run(), run());
     assert_eq!(a.halves("flow"), b.halves("flow"));
+}
+
+// --------------------------------------------------------------------------- the particles
+
+use supersilvia::nodes::particles::{self, Particles};
+
+/// A graph holding one Particles with its knobs as `controls` set them, and its id.
+fn particles_graph(controls: &[(&'static str, f32)]) -> (Graph, NodeId) {
+    let mut g = Graph::new();
+    let id = supersilvia::nodes::add_to_graph(&mut g, "particles", emath::Pos2::ZERO)
+        .expect("particles");
+    let node = g.get_mut(id).expect("the node");
+    for (key, value) in controls {
+        node.controls.insert(key, ControlValue::Float(*value));
+    }
+    (g, id)
+}
+
+/// The Particles' inlet as the plan compiles it, its uniforms resolved as the synth would.
+fn points_inlets(g: &Graph, id: NodeId) -> Vec<InletJob> {
+    particles::INLETS
+        .iter()
+        .map(|inlet| {
+            let shader = wgsl::build_inlet(g, id, inlet);
+            assert!(shader.diagnostics.is_empty(), "{:?}", shader.diagnostics);
+            InletJob {
+                name: inlet.name,
+                source: compile::source_hash(&shader.body),
+                uniforms: gpu::resolved(g, &shader),
+                shader: Arc::new(shader),
+            }
+        })
+        .collect()
+}
+
+/// Draw one tick of the points alone and go on drawing it with nothing new until it has run.
+fn step_points(renderer: &mut Renderer, g: &Graph, id: NodeId, sim: Simulation) -> SimReadback {
+    let port = PortRef::new(id, "trail");
+    let job = |sim: Simulation| FrameJob {
+        sims: vec![SimJob {
+            port,
+            sim,
+            sampling: Vec::new(),
+            inlets: points_inlets(g, id),
+        }],
+        ..FrameJob::default()
+    };
+    let rest = Simulation {
+        passes: Vec::new(),
+        ..sim.clone()
+    };
+    renderer.draw(&job(sim));
+    settle_at(renderer, port, &|| job(rest.clone()))
+}
+
+/// A small exposure of a thousand points that live forever, with no fade.
+fn few_points() -> particles::Reading {
+    particles::Reading {
+        detail: 512,
+        count: 1000,
+        life: 0.0,
+        trail: 0.0,
+        ..particles::Reading::default()
+    }
+}
+
+/// A fresh node's birth, with no time in it, and then `ticks` ticks of `dt`, on a renderer of
+/// its own: the reads after the birth and after the last tick.
+fn run_points(
+    g: &Graph,
+    id: NodeId,
+    reading: &particles::Reading,
+    ticks: usize,
+    dt: f32,
+) -> (SimReadback, SimReadback) {
+    let mut renderer = renderer();
+    let mut node = Particles::new();
+    node.seed(id);
+    let at = |dt| particles::Reading {
+        dt,
+        ..reading.clone()
+    };
+    let born = step_points(&mut renderer, g, id, node.plan(&at(0.0)));
+    let mut read = born.clone();
+    for _ in 0..ticks {
+        read = step_points(&mut renderer, g, id, node.plan(&at(dt)));
+    }
+    assert_eq!(renderer.errors.get(&id), None);
+    (born, read)
+}
+
+/// The trail's sum by channel.
+fn trail_sum(read: &SimReadback) -> [f64; 4] {
+    let mut sum = [0.0; 4];
+    for t in read.halves("trail") {
+        for (s, c) in sum.iter_mut().zip(t) {
+            *s += f64::from(c);
+        }
+    }
+    sum
+}
+
+/// **The same clock makes the same points.** Two renderers, each on a device of its own, handed
+/// the same ticks of a node carried by World Coordinates' Y, wandering, twinkling and born only
+/// where Spawn says, hold the same points and the same trail to the last bit.
+#[test]
+fn particles_are_the_same_twice_for_one_clock() {
+    let (mut g, id) = particles_graph(&[]);
+    let coords =
+        supersilvia::nodes::add_to_graph(&mut g, "worldcoordinates", emath::Pos2::ZERO).unwrap();
+    g.connect(PortRef::new(coords, "y"), PortRef::new(id, "flowx"))
+        .unwrap();
+    g.connect(PortRef::new(coords, "x"), PortRef::new(id, "spawn"))
+        .unwrap();
+    let reading = particles::Reading {
+        detail: 512,
+        count: 4000,
+        wander: 0.1,
+        twinkle: 0.5,
+        ..particles::Reading::default()
+    };
+    let churn = || {
+        let mut renderer = renderer();
+        let mut node = Particles::new();
+        node.seed(id);
+        let mut read = None;
+        for dt in [0.0, 0.016, 0.017, 0.1, 0.0, 0.004, 0.033, 0.0167, 0.05] {
+            let sim = node.plan(&particles::Reading {
+                dt,
+                ..reading.clone()
+            });
+            read = Some(step_points(&mut renderer, &g, id, sim));
+        }
+        assert_eq!(renderer.errors.get(&id), None);
+        read.unwrap()
+    };
+    let (first, second) = (churn(), churn());
+    assert!(trail_sum(&first)[3] > 0.0, "the points drew");
+    assert_eq!(first.agents, second.agents, "the points differ");
+    assert_eq!(
+        first.bytes("trail"),
+        second.bytes("trail"),
+        "the trail differs"
+    );
+}
+
+/// **Points follow a constant flow at its speed, and Wrap brings them round.** A Flow X of 0.6
+/// units a second at a Speed of 2 carries every point 1.2 units across in a second — a third of
+/// the frame, which is 2 × 16/9 across — round the right edge and in on the left, its height
+/// unchanged and its age a second older.
+#[test]
+fn points_follow_a_constant_flow_and_wrap_round() {
+    let (g, id) = particles_graph(&[("flowx", 0.6)]);
+    let reading = particles::Reading {
+        speed: 2.0,
+        wrap: true,
+        ..few_points()
+    };
+    let (born, after) = run_points(&g, id, &reading, 10, 0.1);
+    let (w, h) = after.size("trail");
+    let across = 1.2 * 0.5 * h as f32 / w as f32;
+    let mut wrapped = 0;
+    for (a, b) in born.agents.iter().zip(&after.agents).take(1000) {
+        assert!(a[2] >= 0.0, "every point was born: {a:?}");
+        let moved = (b[0] - a[0]).rem_euclid(1.0);
+        assert!((moved - across).abs() < 1e-3, "{a:?} to {b:?}");
+        assert!((b[1] - a[1]).abs() < 1e-5, "{a:?} to {b:?}");
+        assert!(
+            (b[2] - a[2] - 1.0).abs() < 1e-3,
+            "aged a second: {a:?} to {b:?}"
+        );
+        if b[0] < a[0] {
+            wrapped += 1;
+        }
+    }
+    assert!(wrapped > 100, "{wrapped} came round");
+}
+
+/// **Respawn births a point that leaves again.** Blown right at 3 units a second for a second,
+/// most points leave and are born again — younger than the second — and every point is in the
+/// frame.
+#[test]
+fn a_point_that_leaves_is_born_again() {
+    let (g, id) = particles_graph(&[("flowx", 3.0)]);
+    let (_, after) = run_points(&g, id, &few_points(), 10, 0.1);
+    let points = &after.agents[..1000];
+    let young = points.iter().filter(|a| a[2] >= 0.0 && a[2] < 0.99).count();
+    assert!(young > 500, "{young} born again");
+    for a in points {
+        assert!(
+            (0.0..=1.0).contains(&a[0]) && (0.0..=1.0).contains(&a[1]),
+            "{a:?}"
+        );
+    }
+}
+
+/// **Spawn confines births to where it is bright.** Spawn of World Coordinates' X is no chance
+/// left of the middle and a chance growing to one right of it: every point is born in the right
+/// half, more of them in its brighter half. A Spawn of 0 is no point born, and none drawn.
+#[test]
+fn spawn_confines_births_to_where_it_is_bright() {
+    let (mut g, id) = particles_graph(&[]);
+    let coords =
+        supersilvia::nodes::add_to_graph(&mut g, "worldcoordinates", emath::Pos2::ZERO).unwrap();
+    g.connect(PortRef::new(coords, "x"), PortRef::new(id, "spawn"))
+        .unwrap();
+    let (born, _) = run_points(&g, id, &few_points(), 0, 0.0);
+    let alive: Vec<_> = born.agents[..1000].iter().filter(|a| a[2] >= 0.0).collect();
+    assert!(alive.len() > 900, "{} found a place", alive.len());
+    assert!(alive.iter().all(|a| a[0] > 0.5), "born left of the middle");
+    let brighter = alive.iter().filter(|a| a[0] > 0.75).count();
+    assert!(
+        brighter > alive.len() / 2,
+        "{brighter} of {} in the brighter half",
+        alive.len()
+    );
+
+    let (g, id) = particles_graph(&[("spawn", 0.0)]);
+    let (born, after) = run_points(&g, id, &few_points(), 5, 0.1);
+    assert!(born.agents[..1000].iter().all(|a| a[2] < 0.0), "none born");
+    assert!(
+        after.agents[..1000].iter().all(|a| a[2] < 0.0),
+        "none born later"
+    );
+    assert_eq!(trail_sum(&after), [0.0; 4], "none drawn");
+}
+
+/// **A Count of 0 draws nothing**, and a thousand points draw a trail.
+#[test]
+fn a_count_of_zero_draws_nothing() {
+    let (g, id) = particles_graph(&[]);
+    let none = particles::Reading {
+        count: 0,
+        ..few_points()
+    };
+    let (_, after) = run_points(&g, id, &none, 5, 0.1);
+    assert_eq!(trail_sum(&after), [0.0; 4]);
+    let (_, after) = run_points(&g, id, &few_points(), 5, 0.1);
+    assert!(trail_sum(&after)[3] > 0.0, "a thousand points drew");
+}
+
+/// **A color list reaches the points.** Points painted from a list of one green add green to
+/// the trail and no red or blue; by Speed, a list from red to blue paints still points red.
+#[test]
+fn a_color_list_reaches_the_points() {
+    let (g, id) = particles_graph(&[]);
+    let green = particles::Reading {
+        colors: vec![[0.0, 1.0, 0.0, 1.0]],
+        ..few_points()
+    };
+    let (_, after) = run_points(&g, id, &green, 3, 0.1);
+    let [r, gr, b, a] = trail_sum(&after);
+    assert!(
+        gr > 1.0 && (gr - a).abs() < 1e-2 * a,
+        "green {gr}, alpha {a}"
+    );
+    assert_eq!((r, b), (0.0, 0.0));
+
+    let by_speed = particles::Reading {
+        colors: vec![[1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]],
+        color_by: particles::ColorBy::Speed,
+        ..few_points()
+    };
+    let (_, after) = run_points(&g, id, &by_speed, 3, 0.1);
+    let [r, _, b, _] = trail_sum(&after);
+    assert!(r > 1.0 && b == 0.0, "red {r}, blue {b}");
+}
+
+/// **Clear fades the trail fast.** A trail that never fades, its points gone, keeps all of it
+/// for 0.6 s; Clear then leaves under a twentieth of it in the next 0.6 s — Plume's fast fade,
+/// not a cut.
+#[test]
+fn clear_fades_the_trail_fast() {
+    let (g, id) = particles_graph(&[]);
+    let mut renderer = renderer();
+    let mut node = Particles::new();
+    node.seed(id);
+    let at = |dt, count, clear| particles::Reading {
+        dt,
+        count,
+        clear,
+        ..few_points()
+    };
+    step_points(&mut renderer, &g, id, node.plan(&at(0.0, 1000, false)));
+    let lit = step_points(&mut renderer, &g, id, node.plan(&at(0.1, 1000, false)));
+    let mut kept = lit.clone();
+    for _ in 0..6 {
+        kept = step_points(&mut renderer, &g, id, node.plan(&at(0.1, 0, false)));
+    }
+    let mut cleared = kept.clone();
+    for tick in 0..6 {
+        cleared = step_points(&mut renderer, &g, id, node.plan(&at(0.1, 0, tick == 0)));
+    }
+    assert_eq!(renderer.errors.get(&id), None);
+    let (was, still, is) = (
+        trail_sum(&lit)[3],
+        trail_sum(&kept)[3],
+        trail_sum(&cleared)[3],
+    );
+    assert!(was > 1.0, "a trail to clear: {was}");
+    assert_eq!(still, was, "a Fade of 0 keeps it whole");
+    assert!(is < 0.05 * was, "{is} of {was} left");
+    assert!(is > 0.0, "a fade, not a cut");
 }

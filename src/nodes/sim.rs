@@ -44,6 +44,16 @@
 //! `sim_group`, `sim_local` and `sim_local_index`, since WGSL hands a built-in only to the entry
 //! point.
 //!
+//! **A pass may draw.** A [`Domain::Points`] kernel is no compute kernel but a soft quad per
+//! agent drawn additively into its layer — a `Half` or `Byte` one — over what the layer holds:
+//! the points a particle system leaves in a long exposure, where a point several cells across
+//! would race on a float texture written from compute. Its quads read the agents, the
+//! numbers, the table and the inlets, and no layer, since the layer is what they draw into.
+//!
+//! **A short table rides with the numbers**: [`Simulation::table`], up to [`TABLE_CAP`]
+//! `vec4f`s the tick hands every kernel — a color list read per agent — which a kernel reads
+//! as `sim_table(i)` and `sim_table_len()`.
+//!
 //! **A field input is an inlet.** A node's tick has no `uv`, so a field cannot reach it; a
 //! simulation node instead names [`Inlet`]s in its `NodeDef`, and the compiler writes each one
 //! a module of its own that evaluates those inputs over the frame, drawn once a tick into a
@@ -62,6 +72,9 @@
 
 /// How many `uint`s `state[]` holds.
 pub const STATE_WORDS: usize = 16;
+
+/// The most `vec4f`s [`Simulation::table`] hands a kernel: as many as a color list holds.
+pub const TABLE_CAP: usize = crate::compile::uniform::COLOR_LIST_CAP;
 
 /// Cells on a side of the workgroup a [`Domain::Cells`] or [`Domain::Tiles`] kernel runs in,
 /// which a kernel reads as `SIM_TILE`.
@@ -84,6 +97,14 @@ pub enum Domain {
     /// One invocation in all, for the bookkeeping between two passes over everything:
     /// `fn run_once()`.
     Once,
+    /// One quad per agent, `u_from` to `u_to` every `u_stride`th, drawn into the kernel's
+    /// [`Kernel::layer`] and added to what it holds — the front of a pair, which is the side
+    /// the layer's readers sample. The kernel defines `fn point_of(i: i32) -> SimPoint`, where
+    /// `SimPoint` is `at` (the quad's middle, 0 to 1 across the layer and up its rows, as a
+    /// cell's `(c + 0.5) / size` is), `radius` (half its side in cells; none at 0 or less) and
+    /// `color`, and `fn point_shade(q: vec2f, color: vec4f) -> vec4f`, what is added at `q`,
+    /// −1 to 1 across the quad, of a point of that color.
+    Points,
 }
 
 /// What one texel of a layer is, and so how a kernel may touch it: see the module's table.
@@ -156,16 +177,17 @@ pub struct Kernel {
     /// What the node calls it, for the log and a link error.
     pub name: &'static str,
     pub over: Domain,
-    /// The layer whose cells a [`Domain::Cells`] or [`Domain::Tiles`] kernel runs over, and
-    /// whose size every kernel reads as `u_size` and `u_height`. Empty is the world's first
-    /// layer.
+    /// The layer whose cells a [`Domain::Cells`] or [`Domain::Tiles`] kernel runs over, or a
+    /// [`Domain::Points`] kernel draws into, and whose size every kernel reads as `u_size` and
+    /// `u_height`. Empty is the world's first layer.
     pub layer: &'static str,
     /// What every kernel of the node shares — its hash, its cell mapping — pasted ahead of
     /// `wgsl`.
     pub wgsl_common: &'static str,
     /// The function [`Domain`] names — `fn run_agent(i: i32)`, `fn run_cell(c: vec2i)`,
-    /// `fn run_tile(c: vec2i, inside: bool)` or `fn run_once()` — and whatever it calls,
-    /// compiled after `render::sims`'s prelude.
+    /// `fn run_tile(c: vec2i, inside: bool)` or `fn run_once()`, or a drawing kernel's
+    /// `point_of` and `point_shade` — and whatever it calls, compiled after `render::sims`'s
+    /// prelude.
     pub wgsl: &'static str,
     /// The pairs swapped after this pass, so the side it wrote is the side the next one reads.
     pub flips: &'static [&'static str],
@@ -254,6 +276,8 @@ pub struct Simulation {
     pub agents: u32,
     /// The numbers every kernel may read, by uniform name.
     pub params: Vec<(&'static str, f32)>,
+    /// What every kernel reads as `sim_table(i)`, the first [`TABLE_CAP`] of it.
+    pub table: Vec<[f32; 4]>,
     pub passes: Vec<Pass>,
     /// How many steps the world has taken since it was born, for the Status box and a test.
     pub steps: u64,

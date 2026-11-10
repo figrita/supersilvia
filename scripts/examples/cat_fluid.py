@@ -5,6 +5,7 @@ stir that needs no hand."""
 
 from fluid_camera import examples as camera_examples
 from fluid_looks import examples as looks
+from fluid_particles import examples as particled
 
 ORDER = 17
 CATEGORY = "Fluid"
@@ -80,4 +81,9 @@ def drift(new):
 
 
 def examples(new):
-    return [stir_with_the_mouse(new), drift(new)] + camera_examples(new) + looks(new)
+    return (
+        [stir_with_the_mouse(new), drift(new)]
+        + camera_examples(new)
+        + looks(new)
+        + particled(new)
+    )

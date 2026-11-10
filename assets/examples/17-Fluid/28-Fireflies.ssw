@@ -1,0 +1,386 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Fireflies",
+  "kind": "video",
+  "blurb": "Twelve hundred big soft points that twinkle as a slow fluid carries them: Plume's Fireflies",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Few, big Particles on a slowly stirred Fluid: Twinkle pulses each on a rate of its own, Wander sways it, and each lives about Life seconds, fading in and out. Speed at 0.3 lets the fluid carry them at a third of its pace, and the Bloom makes them glow. These are Plume's Fireflies. Try Twinkle at 0, Speed at 1, Size, or Count."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 438.0
+      },
+      "controls": {
+        "length": {
+          "Float": 6.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 788.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.3
+        },
+        "offset": {
+          "Float": 0.5
+        },
+        "speed": {
+          "Float": 0.37
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "circlepoints",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "stroke",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.16
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "fluid",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "swirl": {
+          "Float": 14.0
+        },
+        "motionFade": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {
+        "count": {
+          "Float": 5.0
+        },
+        "from": {
+          "Float": 0.12
+        },
+        "to": {
+          "Float": 0.22
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "hsla",
+      "pos": {
+        "x": 900.0,
+        "y": 262.0
+      },
+      "controls": {
+        "s": {
+          "Float": 1.0
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "particles",
+      "pos": {
+        "x": 1456.0,
+        "y": 262.0
+      },
+      "controls": {
+        "count": {
+          "Float": 1200.0
+        },
+        "size": {
+          "Float": 8.0
+        },
+        "life": {
+          "Float": 12.5
+        },
+        "wander": {
+          "Float": 0.036
+        },
+        "twinkle": {
+          "Float": 1.0
+        },
+        "speedGlow": {
+          "Float": 0.3
+        },
+        "fade": {
+          "Float": 9.0
+        },
+        "brightness": {
+          "Float": 0.5
+        },
+        "speed": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 1752.0,
+        "y": 262.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "bloom",
+      "pos": {
+        "x": 2048.0,
+        "y": 262.0
+      },
+      "controls": {
+        "threshold": {
+          "Float": 0.1
+        },
+        "intensity": {
+          "Float": 1.2
+        },
+        "radius": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "quality": "medium"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "output",
+      "pos": {
+        "x": 2308.0,
+        "y": 262.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 5,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 5,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "list"
+      },
+      "to": {
+        "node": 8,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "colors"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "flowx"
+      },
+      "to": {
+        "node": 9,
+        "key": "flowx"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "flowy"
+      },
+      "to": {
+        "node": 9,
+        "key": "flowy"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "trail"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "frame"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "color"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    }
+  ]
+}

@@ -333,6 +333,7 @@ impl Motion {
                     finite(r.reach, 0.0).clamp(0.0, MOST_REACH),
                 ])
                 .collect(),
+            table: Vec::new(),
             passes,
             steps: 0,
         }

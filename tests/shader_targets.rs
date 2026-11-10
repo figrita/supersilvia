@@ -967,18 +967,31 @@ fn check_compute(source: &str) -> Result<String, String> {
     Ok(msl)
 }
 
-/// Every kernel `slimemold`, `fluid` and `motion` step their worlds with, as `render::sims::source`
-/// assembles it after the renderer's prelude with the numbers and the layers the node hands
-/// it, and the renderer's own resample stage, reach Metal, Vulkan and Direct3D 12.
+/// Every kernel `slimemold`, `fluid`, `motion` and `particles` step their worlds with, as
+/// `render::sims::source` assembles it after the renderer's prelude with the numbers and the
+/// layers the node hands it, and the renderer's own resample stage, reach Metal, Vulkan and
+/// Direct3D 12 — a drawing kernel with its vertex and fragment entry points.
 /// `SHADER_TARGETS_DUMP` writes them beside the rest.
 #[test]
 fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
-    use supersilvia::nodes::{fluid, motion, slimemold};
+    use supersilvia::nodes::{Domain, fluid, motion, particles, slimemold};
     use supersilvia::render::sims::{self, Arrangement};
 
     let mold = Arrangement::of(&slimemold::layers((8, 8)), &[]);
     let water = Arrangement::of(&fluid::layers((8, 8), (8, 8)), &fluid::INLETS);
     let seen = Arrangement::of(&motion::layers((8, 8)), &motion::INLETS);
+    let points = Arrangement::of(&particles::layers((8, 8)), &particles::INLETS);
+    let drawn: Vec<(String, String)> = particles::KERNELS
+        .iter()
+        .filter(|k| k.over == Domain::Points)
+        .map(|k| {
+            (
+                format!("kernel_particles_{}", k.name),
+                sims::source(k, &particles::PARAMS, &points),
+            )
+        })
+        .collect();
+    assert!(!drawn.is_empty(), "a drawing kernel to check");
     let mut modules: Vec<(String, String)> = slimemold::KERNELS
         .iter()
         .map(|k| {
@@ -999,6 +1012,17 @@ fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
                 sims::source(k, &motion::PARAMS, &seen),
             )
         }))
+        .chain(
+            particles::KERNELS
+                .iter()
+                .filter(|k| k.over != Domain::Points)
+                .map(|k| {
+                    (
+                        format!("kernel_particles_{}", k.name),
+                        sims::source(k, &particles::PARAMS, &points),
+                    )
+                }),
+        )
         .collect();
     modules.push(("stage_sim_resample".to_string(), sims::RESAMPLE.to_string()));
     assert!(
@@ -1026,11 +1050,29 @@ fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
             Err(e) => failures.push(format!("{name}: {e}")),
         }
     }
+    for (name, source) in &drawn {
+        if let Some(dir) = &dir {
+            std::fs::write(dir.join(format!("{name}.wgsl")), source).expect("a dump file");
+        }
+        let checked = translate(source).and_then(|(module, msl)| {
+            has_entry(&module, sims::VERTEX_ENTRY, naga::ShaderStage::Vertex)?;
+            has_entry(&module, sims::FRAGMENT_ENTRY, naga::ShaderStage::Fragment)?;
+            Ok(msl)
+        });
+        match checked {
+            Ok(msl) => {
+                if let Some(dir) = &dir {
+                    std::fs::write(dir.join(format!("{name}.metal")), msl).expect("a dump file");
+                }
+            }
+            Err(e) => failures.push(format!("{name}: {e}")),
+        }
+    }
     assert!(
         failures.is_empty(),
-        "{} of {} compute modules fail:\n\n{}",
+        "{} of {} simulation modules fail:\n\n{}",
         failures.len(),
-        modules.len(),
+        modules.len() + drawn.len(),
         failures.join("\n\n")
     );
 }
