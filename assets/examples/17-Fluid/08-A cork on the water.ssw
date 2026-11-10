@@ -1,0 +1,1380 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A cork on the water",
+  "kind": "video",
+  "blurb": "Three corks read the Fluid's flow at their own place and drift with it",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Needs no camera. Three points on a turning circle keep the water moving. Each cork is a Sample reading a picture of the water's flow at the cork's own place: it says where the water would carry the cork next, a Slew eases the cork there, and the cork's new place is the point the Sample reads next, so numbers read back out of the Fluid walk a dot across it. Lengthen the Slews' rates to make the corks quicker, or give the Fluid a Rise to make the water climb."
+        }
+      },
+      "width": 440.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 1364.0
+      },
+      "controls": {
+        "length": {
+          "Float": 24.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1714.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.3
+        },
+        "offset": {
+          "Float": 0.5
+        },
+        "speed": {
+          "Float": 0.37
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "circlepoints",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "stroke",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.12
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "fluid",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "dyeFade": {
+          "Float": 0.7
+        },
+        "motionFade": {
+          "Float": 0.5
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "multiply",
+      "pos": {
+        "x": 520.0,
+        "y": 2060.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "cosinegradient",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "mix",
+      "pos": {
+        "x": 1160.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "color",
+      "pos": {
+        "x": 900.0,
+        "y": 240.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "worldcoordinates",
+      "pos": {
+        "x": 520.0,
+        "y": 608.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "add",
+      "pos": {
+        "x": 1976.0,
+        "y": 608.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "add",
+      "pos": {
+        "x": 1976.0,
+        "y": 742.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "multiply",
+      "pos": {
+        "x": 1716.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "multiply",
+      "pos": {
+        "x": 1716.0,
+        "y": 174.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
+      "slug": "add",
+      "pos": {
+        "x": 2236.0,
+        "y": 608.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.9
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "slug": "add",
+      "pos": {
+        "x": 2236.0,
+        "y": 1010.0
+      },
+      "controls": {
+        "b": {
+          "Float": -0.3
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
+      "slug": "rgba",
+      "pos": {
+        "x": 2496.0,
+        "y": 608.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 19,
+      "slug": "sample",
+      "pos": {
+        "x": 2756.0,
+        "y": 1954.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 20,
+      "slug": "slew",
+      "pos": {
+        "x": 520.0,
+        "y": 2194.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 2.0
+        },
+        "fall": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "shape": "ease"
+      }
+    },
+    {
+      "id": 21,
+      "slug": "slew",
+      "pos": {
+        "x": 520.0,
+        "y": 2370.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 2.0
+        },
+        "fall": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "shape": "ease"
+      }
+    },
+    {
+      "id": 22,
+      "slug": "add",
+      "pos": {
+        "x": 520.0,
+        "y": 2546.0
+      },
+      "controls": {
+        "b": {
+          "Float": -0.9
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 23,
+      "slug": "add",
+      "pos": {
+        "x": 520.0,
+        "y": 2680.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.3
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 24,
+      "slug": "circle",
+      "pos": {
+        "x": 520.0,
+        "y": 698.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.045
+        },
+        "softness": {
+          "Float": 0.01
+        },
+        "foreground": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 25,
+      "slug": "add",
+      "pos": {
+        "x": 2236.0,
+        "y": 742.0
+      },
+      "controls": {
+        "b": {
+          "Float": -0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 26,
+      "slug": "add",
+      "pos": {
+        "x": 2236.0,
+        "y": 1144.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 27,
+      "slug": "rgba",
+      "pos": {
+        "x": 2496.0,
+        "y": 786.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 28,
+      "slug": "sample",
+      "pos": {
+        "x": 2756.0,
+        "y": 2110.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 29,
+      "slug": "slew",
+      "pos": {
+        "x": 520.0,
+        "y": 2814.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 2.0
+        },
+        "fall": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "shape": "ease"
+      }
+    },
+    {
+      "id": 30,
+      "slug": "slew",
+      "pos": {
+        "x": 520.0,
+        "y": 2990.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 2.0
+        },
+        "fall": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "shape": "ease"
+      }
+    },
+    {
+      "id": 31,
+      "slug": "add",
+      "pos": {
+        "x": 520.0,
+        "y": 3166.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 32,
+      "slug": "add",
+      "pos": {
+        "x": 520.0,
+        "y": 3300.0
+      },
+      "controls": {
+        "b": {
+          "Float": -0.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 33,
+      "slug": "circle",
+      "pos": {
+        "x": 520.0,
+        "y": 920.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.045
+        },
+        "softness": {
+          "Float": 0.01
+        },
+        "foreground": {
+          "Color": [
+            1.0,
+            0.8235294,
+            0.2901961,
+            1.0
+          ]
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 34,
+      "slug": "add",
+      "pos": {
+        "x": 2236.0,
+        "y": 876.0
+      },
+      "controls": {
+        "b": {
+          "Float": -0.8
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 35,
+      "slug": "add",
+      "pos": {
+        "x": 2236.0,
+        "y": 1278.0
+      },
+      "controls": {
+        "b": {
+          "Float": -0.35
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 36,
+      "slug": "rgba",
+      "pos": {
+        "x": 2496.0,
+        "y": 964.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 37,
+      "slug": "sample",
+      "pos": {
+        "x": 2756.0,
+        "y": 2266.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 38,
+      "slug": "slew",
+      "pos": {
+        "x": 520.0,
+        "y": 3434.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 2.0
+        },
+        "fall": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "shape": "ease"
+      }
+    },
+    {
+      "id": 39,
+      "slug": "slew",
+      "pos": {
+        "x": 520.0,
+        "y": 3610.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 2.0
+        },
+        "fall": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "shape": "ease"
+      }
+    },
+    {
+      "id": 40,
+      "slug": "add",
+      "pos": {
+        "x": 520.0,
+        "y": 3786.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.8
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 41,
+      "slug": "add",
+      "pos": {
+        "x": 520.0,
+        "y": 3920.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.35
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 42,
+      "slug": "circle",
+      "pos": {
+        "x": 520.0,
+        "y": 1142.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.045
+        },
+        "softness": {
+          "Float": 0.01
+        },
+        "foreground": {
+          "Color": [
+            0.4901961,
+            0.9098039,
+            1.0,
+            1.0
+          ]
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 43,
+      "slug": "levels",
+      "pos": {
+        "x": 1716.0,
+        "y": 308.0
+      },
+      "controls": {
+        "inWhite": {
+          "Float": 0.8
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 44,
+      "slug": "layerblend",
+      "pos": {
+        "x": 1976.0,
+        "y": 876.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 45,
+      "slug": "layerblend",
+      "pos": {
+        "x": 2236.0,
+        "y": 1412.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 46,
+      "slug": "layerblend",
+      "pos": {
+        "x": 2496.0,
+        "y": 1412.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 47,
+      "slug": "output",
+      "pos": {
+        "x": 2756.0,
+        "y": 1412.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 10.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 5,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 5,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "travel"
+      },
+      "to": {
+        "node": 7,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "t"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "shape"
+      },
+      "to": {
+        "node": 9,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "x"
+      },
+      "to": {
+        "node": 12,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "flowx"
+      },
+      "to": {
+        "node": 14,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "y"
+      },
+      "to": {
+        "node": 13,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "flowy"
+      },
+      "to": {
+        "node": 15,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 17,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "r"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "g"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 19,
+        "key": "r"
+      },
+      "to": {
+        "node": 20,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 19,
+        "key": "g"
+      },
+      "to": {
+        "node": 21,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 20,
+        "key": "output"
+      },
+      "to": {
+        "node": 22,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 21,
+        "key": "output"
+      },
+      "to": {
+        "node": 23,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 23,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "output"
+      },
+      "to": {
+        "node": 24,
+        "key": "centerX"
+      }
+    },
+    {
+      "from": {
+        "node": 23,
+        "key": "output"
+      },
+      "to": {
+        "node": 24,
+        "key": "centerY"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 25,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 26,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 25,
+        "key": "output"
+      },
+      "to": {
+        "node": 27,
+        "key": "r"
+      }
+    },
+    {
+      "from": {
+        "node": 26,
+        "key": "output"
+      },
+      "to": {
+        "node": 27,
+        "key": "g"
+      }
+    },
+    {
+      "from": {
+        "node": 27,
+        "key": "output"
+      },
+      "to": {
+        "node": 28,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 28,
+        "key": "r"
+      },
+      "to": {
+        "node": 29,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 28,
+        "key": "g"
+      },
+      "to": {
+        "node": 30,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 29,
+        "key": "output"
+      },
+      "to": {
+        "node": 31,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 30,
+        "key": "output"
+      },
+      "to": {
+        "node": 32,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 31,
+        "key": "output"
+      },
+      "to": {
+        "node": 28,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 32,
+        "key": "output"
+      },
+      "to": {
+        "node": 28,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 31,
+        "key": "output"
+      },
+      "to": {
+        "node": 33,
+        "key": "centerX"
+      }
+    },
+    {
+      "from": {
+        "node": 32,
+        "key": "output"
+      },
+      "to": {
+        "node": 33,
+        "key": "centerY"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 34,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 35,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 34,
+        "key": "output"
+      },
+      "to": {
+        "node": 36,
+        "key": "r"
+      }
+    },
+    {
+      "from": {
+        "node": 35,
+        "key": "output"
+      },
+      "to": {
+        "node": 36,
+        "key": "g"
+      }
+    },
+    {
+      "from": {
+        "node": 36,
+        "key": "output"
+      },
+      "to": {
+        "node": 37,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 37,
+        "key": "r"
+      },
+      "to": {
+        "node": 38,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 37,
+        "key": "g"
+      },
+      "to": {
+        "node": 39,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 38,
+        "key": "output"
+      },
+      "to": {
+        "node": 40,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 39,
+        "key": "output"
+      },
+      "to": {
+        "node": 41,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 40,
+        "key": "output"
+      },
+      "to": {
+        "node": 37,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 41,
+        "key": "output"
+      },
+      "to": {
+        "node": 37,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 40,
+        "key": "output"
+      },
+      "to": {
+        "node": 42,
+        "key": "centerX"
+      }
+    },
+    {
+      "from": {
+        "node": 41,
+        "key": "output"
+      },
+      "to": {
+        "node": 42,
+        "key": "centerY"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "dye"
+      },
+      "to": {
+        "node": 43,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 43,
+        "key": "output"
+      },
+      "to": {
+        "node": 44,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 24,
+        "key": "color"
+      },
+      "to": {
+        "node": 44,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 44,
+        "key": "output"
+      },
+      "to": {
+        "node": 45,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 33,
+        "key": "color"
+      },
+      "to": {
+        "node": 45,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 45,
+        "key": "output"
+      },
+      "to": {
+        "node": 46,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 42,
+        "key": "color"
+      },
+      "to": {
+        "node": 46,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 46,
+        "key": "output"
+      },
+      "to": {
+        "node": 47,
+        "key": "input"
+      }
+    }
+  ]
+}

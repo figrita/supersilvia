@@ -662,6 +662,7 @@ a speed:
 | `slimemold` | steps owed at the label's times 30 a second | **Rate**, ×30/s |
 | `fluid` | steps of `1 / (Rate × 30)` s owed at the label's times 30 a second, the fraction carried | **Rate**, ×30/s |
 | `stroke` | each point's last position, and how far they have gone | — |
+| `motion` | last tick's brightness; a tick of no time takes no step | — |
 | `cellularautomata` | generations owed at the label's times 30 a second, the fraction carried | **Rate**, ×30/s |
 | `smoothcounter` | the ease toward its target | **Rate** |
 | `autoexposure` | how fast the gain approaches the one it wants | **Response** |
@@ -1186,7 +1187,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | | |
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `text`, `mouseinput`, `gamepad` |
-| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `brickgame`, `worldcoordinates` |
+| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt` |
@@ -1349,6 +1350,23 @@ at the brush's edge on the tick **Down** goes up, held for that tick. **Travel**
 distance the points have covered, to walk a palette as Plume's hue walks. Uncabled, Down is
 one and the stroke always paints; a point new this tick, and every point on the tick Down goes
 up, starts where it is rather than streaking in from where it last was.
+
+`motion` measures how a picture's brightness moved since last tick, as three number fields
+that a Fluid's Push, an Offset or a Mix can read: **Amount**, how much it changed, 0 upward;
+**Flow X** and **Flow Y**, which way, in worldspace units a second on a frame 2 tall with y up.
+**It measures brightness, not objects**: a light dimming reads as motion, and a patch of one
+color moving reads only at its rim. The picture comes in through an inlet at twice the **Grid**
+(36 to 128 cells on the short side, 48 by default: motion wants no detail) and each cell reads
+the mean of four texels, so a camera's grain is averaged before it can look like movement.
+Each tick takes **Threshold** off every cell's change, so a change under it reads as none and
+one over it by what is over; solves, over a **Smooth** window of cells out from each cell (0 to
+8, 2 by default), the Lucas–Kanade system `(Σ g gᵀ + λ) v = −Σ It g` of the slope `g` and the
+change `It`; and multiplies by **Sensitivity**. A tick of no time takes no step and the first
+tick only remembers the picture. The outputs are the world the tick before left, as a Fluid's
+are. A camera slower than the clock gives one tick in a few the whole change and the rest none,
+so the mean is right and a single tick is not smooth; a move of more than about a cell between
+two pictures reads slow, which a smaller Grid raises the limit of. Same frames, same clock,
+same fields to the last bit.
 
 `brickgame` is the third, and it is the one that plays. Its `field` texture is the game
 rasterized into a 300-square frame, `color` mixes `Foreground` over `Background` by the ink,

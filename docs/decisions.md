@@ -3512,6 +3512,30 @@ second, the rate Plume's splat adds the finger's motion at, which is what makes 
 the fluid along. **Rejected: the gain in the Fluid**, which would make a knob or an
 oscillator on Push thirty-eight times stronger than its number says.
 
+**Chosen: Motion is one-scale Lucas–Kanade over a window, and it is a simulation node.** It
+needs last tick's picture, which only a layer keeps, and it hands its answer on as fields, so
+it is a world with an inlet like the Fluid. The flow is the least-squares solution over a
+window of `−It · ∇I` against `∇I ∇Iᵀ`, a little added to the diagonal so a flat window is
+zero; one cell and no addition is the textbook `−It · ∇I / |∇I|²`, which reads only the part
+of the motion across an edge and is noise by itself. **Rejected: block matching**, which
+finds large moves and costs a search per cell, and a camera at thirty a second to a clock at a
+hundred is mostly small ones. **Rejected: a pyramid**, which reads fast moves right at the
+price of several levels of passes; a smaller Grid is the same reach for nothing. **Rejected:
+the diagonal sum `Σ(−It ∇I) / Σ|∇I|²`**, which reads a round blob at half its speed. **Rejected:
+differencing alone**, which says that something changed and not which way, so a Fluid could be
+dyed by it and not stirred. It measures brightness and says so, because naming it for objects
+would promise what no pair of pictures holds.
+
+**Chosen: a light is found by a Tap, and there is no node for it.** A Threshold over the
+picture's luminosity is a field of the bright pixels; a Tap measuring it publishes the centre
+of them as X and Y and their peak as Max, which is whether one is there; a Stroke takes the
+point. A Tap's X and Y run from -1 to 1 over the frame squeezed into the unit square, so the
+patch squeezes the picture by the frame's aspect on the way in and multiplies X by it on the
+way out. **Rejected: a Find Light node**, which would be a Tap, a Threshold and an aspect
+under one name, and one more thing to keep equal to them. Several lights are not found
+by a Tap, which reads their middle: the bright pixels themselves are the dye and their Motion
+the push.
+
 ---
 
 ### Costs are measured, not declared

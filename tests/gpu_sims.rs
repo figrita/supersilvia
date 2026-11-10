@@ -1242,3 +1242,213 @@ fn a_strokes_capsule_joins_its_positions_and_pushes_along() {
     );
     assert!(at(0.9, 0.0)[0] < 0.05, "past its end");
 }
+
+// ------------------------------------------------------------------------------- motion
+
+use supersilvia::graph::ControlValue;
+use supersilvia::nodes::motion::{self, Motion};
+
+/// A Motion fed by a Linear Gradient, a ramp of brightness 1 across a unit of X that a test
+/// slides by its Center, and the shaders of the Motion's inlet built once.
+struct Ramp {
+    g: Graph,
+    id: NodeId,
+    gradient: NodeId,
+    inlets: Vec<(compile::Shader, u64)>,
+}
+
+impl Ramp {
+    fn new() -> Self {
+        let mut g = Graph::new();
+        let id = supersilvia::nodes::add_to_graph(&mut g, "motion", emath::Pos2::ZERO).unwrap();
+        let ramp =
+            supersilvia::nodes::add_to_graph(&mut g, "lineargradient", emath::Pos2::ZERO).unwrap();
+        g.connect(PortRef::new(ramp, "output"), PortRef::new(id, "picture"))
+            .unwrap();
+        for (key, v) in [("angle", 0.0), ("frequency", 1.0), ("center", -0.9)] {
+            g.get_mut(ramp)
+                .unwrap()
+                .controls
+                .insert(key, ControlValue::Float(v));
+        }
+        let inlets = motion::INLETS
+            .iter()
+            .map(|inlet| {
+                let shader = wgsl::build_inlet(&g, id, inlet);
+                assert!(shader.diagnostics.is_empty(), "{:?}", shader.diagnostics);
+                let source = compile::source_hash(&shader.body);
+                (shader, source)
+            })
+            .collect();
+        Self {
+            g,
+            id,
+            gradient: ramp,
+            inlets,
+        }
+    }
+
+    /// The ramp's left end, in worldspace.
+    fn slide_to(&mut self, x: f32) {
+        self.g
+            .get_mut(self.gradient)
+            .unwrap()
+            .controls
+            .insert("center", ControlValue::Float(x));
+    }
+
+    fn job(&self, sim: Simulation) -> SimJob {
+        SimJob {
+            port: PortRef::new(self.id, "amount"),
+            sim,
+            sampling: Vec::new(),
+            inlets: self
+                .inlets
+                .iter()
+                .zip(motion::INLETS.iter())
+                .map(|((shader, source), inlet)| InletJob {
+                    name: inlet.name,
+                    source: *source,
+                    uniforms: gpu::resolved(&self.g, shader),
+                    shader: Arc::new(shader.clone()),
+                })
+                .collect(),
+        }
+    }
+
+    /// Draw one tick of the Motion and go on drawing it with nothing new until it has run.
+    fn step(&self, renderer: &mut Renderer, sim: Simulation) -> SimReadback {
+        let rest = Simulation {
+            passes: Vec::new(),
+            ..sim.clone()
+        };
+        renderer.draw(&FrameJob {
+            sims: vec![self.job(sim)],
+            ..FrameJob::default()
+        });
+        settle_at(renderer, PortRef::new(self.id, "amount"), &|| FrameJob {
+            sims: vec![self.job(rest.clone())],
+            ..FrameJob::default()
+        })
+    }
+
+    /// `ticks` ticks of a hundredth of a second with the ramp sliding right at `speed` units a
+    /// second, the Motion read as `reading` says, and the world after the last.
+    fn run(
+        &mut self,
+        renderer: &mut Renderer,
+        reading: motion::Reading,
+        speed: f32,
+        ticks: u32,
+    ) -> SimReadback {
+        let mut motion = Motion::default();
+        let mut x = -0.9;
+        let mut read = self.step(renderer, motion.plan(&reading));
+        for _ in 0..ticks {
+            x += speed * reading.dt;
+            self.slide_to(x);
+            read = self.step(renderer, motion.plan(&reading));
+        }
+        read
+    }
+}
+
+/// The flow layer's texel at a point of the frame's middle row, `(flow x, flow y, amount)`.
+fn flow_at(read: &SimReadback, x: f32) -> (f32, f32, f32) {
+    let (w, h) = read.size("flow");
+    let aspect = w as f32 / h as f32;
+    let col = (((x / aspect) * 0.5 + 0.5) * w as f32) as usize;
+    let t = read.halves("flow")[(h / 2) as usize * w as usize + col];
+    (t[0], t[1], t[2])
+}
+
+/// **A still picture reads as none.** The ramp held for a second: Amount and both flows are
+/// zero everywhere.
+#[test]
+fn motion_of_a_still_picture_is_zero() {
+    let mut renderer = renderer();
+    let mut ramp = Ramp::new();
+    let read = ramp.run(&mut renderer, motion::Reading::default(), 0.0, 100);
+    assert_eq!(renderer.errors.get(&ramp.id), None);
+    let worst = read
+        .halves("flow")
+        .iter()
+        .flat_map(|t| t[..3].iter().map(|c| c.abs()))
+        .fold(0.0f32, f32::max);
+    assert!(worst < 1e-6, "{worst}");
+}
+
+/// **A ramp sliding right at a known speed reads that speed.** One unit a second, no
+/// threshold: Flow X is positive and within a fifth of one across the middle of the ramp, Flow Y
+/// is nothing, and Amount is the change a tick, a hundredth.
+#[test]
+fn motion_of_a_ramp_sliding_right_reads_its_speed() {
+    let mut renderer = renderer();
+    let mut ramp = Ramp::new();
+    let reading = motion::Reading {
+        cut: 0.0,
+        ..motion::Reading::default()
+    };
+    let read = ramp.run(&mut renderer, reading, 1.0, 40);
+    assert_eq!(renderer.errors.get(&ramp.id), None);
+    // The ramp now runs from -0.5 to 0.5.
+    for x in [-0.2f32, 0.0, 0.2] {
+        let (fx, fy, amount) = flow_at(&read, x);
+        assert!((fx - 1.0).abs() < 0.2, "Flow X {fx} at {x}");
+        assert!(fy.abs() < 0.05, "Flow Y {fy} at {x}");
+        assert!((amount - 0.01).abs() < 0.003, "Amount {amount} at {x}");
+    }
+    let (fx, _, _) = flow_at(&read, 1.5);
+    assert!(
+        fx.abs() < 1e-3,
+        "nothing moves where the picture is flat: {fx}"
+    );
+
+    let mut back = Ramp::new();
+    let read = back.run(&mut renderer, reading, -1.0, 20);
+    let (fx, _, _) = flow_at(&read, -0.9);
+    assert!(fx < -0.8, "the other way is negative: {fx}");
+}
+
+/// **Sensitivity scales it and Threshold silences what is under it.** The same slide at a
+/// hundredth of brightness a tick: doubling the Sensitivity doubles the flow, a Threshold above
+/// the change makes it none, and one under it leaves what is over.
+#[test]
+fn motion_sensitivity_scales_and_threshold_silences() {
+    let mut renderer = renderer();
+    let at = |gain: f32, cut: f32, renderer: &mut Renderer| {
+        let reading = motion::Reading {
+            gain,
+            cut,
+            ..motion::Reading::default()
+        };
+        let read = Ramp::new().run(renderer, reading, 1.0, 30);
+        flow_at(&read, 0.0)
+    };
+    let one = at(1.0, 0.0, &mut renderer);
+    let two = at(2.0, 0.0, &mut renderer);
+    assert!(
+        (two.0 / one.0 - 2.0).abs() < 0.05,
+        "{} then {}",
+        one.0,
+        two.0
+    );
+    let silent = at(1.0, 0.03, &mut renderer);
+    assert!(silent.0.abs() < 1e-6 && silent.2.abs() < 1e-6, "{silent:?}");
+    let half = at(1.0, 0.005, &mut renderer);
+    assert!(
+        (half.2 - 0.005).abs() < 0.002,
+        "what is over the threshold remains: {half:?}"
+    );
+}
+
+/// **The same frames make the same fields to the last bit**, on two renderers.
+#[test]
+fn motion_is_the_same_twice_for_the_same_frames() {
+    let run = || {
+        let mut renderer = renderer();
+        Ramp::new().run(&mut renderer, motion::Reading::default(), 1.5, 25)
+    };
+    let (a, b) = (run(), run());
+    assert_eq!(a.halves("flow"), b.halves("flow"));
+}
