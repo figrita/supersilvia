@@ -106,6 +106,38 @@ def palette(new):
     return e
 
 
+def ramp(new):
+    e = new("A noise through a color list", "A drifting noise recolored by walking a ring of hues, round and round")
+    e.note(
+        40,
+        40,
+        "Ramp walks a number through a list of colors: 0 is the first, 1 the last. Here a "
+        "Range of six hues into an HSLA is the list, and a drifting noise, doubled and moved "
+        "on by the Master Gear, is the number. Ends is set to Cycle, so the list is a ring and "
+        "the number running past 1 comes back to the first color; on Clamp it would stop on "
+        "the last. Try Interpolation: Steps holds each color flat. Turn the HSLA's Lightness, "
+        "or the Range's Count.",
+    )
+    master = e.master(0, 0, length=8.0)
+    noise = e.add(
+        "fractal", 0, 0, controls={"scale": 1.2, "octaves": 4.0, "contrast": 1.2}, options={"repeat": "1"}
+    )
+    e.cable(master, "cycles", noise, "clock")
+    wide = e.add("multiply", 0, 0, controls={"b": 2.0})
+    e.cable(noise, "value", wide, "a")
+    moved = e.add("add", 0, 0)
+    e.cable(wide, "output", moved, "a")
+    e.cable(master, "wrapped", moved, "b")
+    hues = e.add("range", 0, 0, controls={"count": 6.0, "from": 0.0, "to": 1.0}, options={"ends": "from"})
+    colors = e.add("hsla", 0, 0, controls={"s": 0.8, "l": 0.55})
+    e.cable(hues, "list", colors, "h")
+    walk = e.add("ramp", 0, 0, options={"interpolation": "smooth", "ends": "cycle"})
+    e.cable(moved, "output", walk, "t")
+    e.cable(colors, "output", walk, "colors")
+    e.cable(walk, "output", e.output(0, 0), "input")
+    return e
+
+
 def adjust(new):
     e = new("Adjust a picture", "Levels, Contrast, Gamma, Saturate and Vibrance, one after another")
     e.note(
@@ -278,6 +310,7 @@ def examples(new):
         rgb_numbers(new),
         by_brightness(new),
         palette(new),
+        ramp(new),
         adjust(new),
         posterize(new),
         chroma_key(new),

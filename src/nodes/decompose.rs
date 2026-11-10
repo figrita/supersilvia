@@ -374,12 +374,12 @@ pub static CHANNELSPLITTER: NodeDef = NodeDef {
 mod tests {
     use super::*;
 
-    /// The table and the registry are the same eleven, plus the splitter, `sliderule` and
-    /// `reframerange`. A conversion the macro never makes a node of would be a `measure`
+    /// The table and the registry are the same eleven, plus the splitter, `sliderule`,
+    /// `reframerange` and `slope`. A conversion the macro never makes a node of would be a `measure`
     /// choice with no node beside it; a node reading a quantity out of a color that is not in
-    /// the table cannot exist, since the macro reads its label out of it. The last two read
-    /// no color at all — they convert one number's range to another's — so they are named
-    /// here rather than counted among them.
+    /// the table cannot exist, since the macro reads its label out of it. The last three read
+    /// no color at all — two convert one number's range to another's and `slope` a field to
+    /// its rise — so they are named here rather than counted among them.
     #[test]
     fn every_conversion_is_a_convert_node_and_the_other_way_round() {
         let nodes: Vec<&str> = crate::nodes::REGISTRY
@@ -387,13 +387,14 @@ mod tests {
             .filter(|d| d.category == Category::Convert)
             .map(|d| d.slug)
             .collect();
-        assert_eq!(nodes.len(), CONVERSIONS.len() + 3);
+        assert_eq!(nodes.len(), CONVERSIONS.len() + 4);
         for c in CONVERSIONS {
             assert!(nodes.contains(&c.slug), "{} has no node", c.slug);
         }
         assert!(nodes.contains(&"channelsplitter"));
         assert!(nodes.contains(&"sliderule"));
         assert!(nodes.contains(&"reframerange"));
+        assert!(nodes.contains(&"slope"));
     }
 
     /// The splitter's four ports are the four channel conversions, in order. It exists to be

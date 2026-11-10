@@ -240,6 +240,33 @@ node! {
     ],
 }
 
+// ---------------------------------------------------------------------------------- offset
+
+node! {
+    /// The picture read where two fields point.
+    OFFSET,
+    slug: "offset",
+    icon: "🧲",
+    label: "Offset",
+    category: Transform,
+    tooltip: "Reads the input where two fields point: each pixel takes the picture at its own \
+              place plus Amount times (X, Y), so a positive X reads further right and the \
+              picture slides left. Cable a Slope's X and Y in for refraction, a noise for \
+              heat haze, a flow for a picture carried along. Translate slides it the other \
+              way by a distance; this one scales the fields.",
+    inputs: [
+        VaryingColor "input" "Input" at "offsetUV" = Control::None,
+        VaryingNumber "x" "X" = Control::num(0.0, -1.0, 1.0, 0.01, "⬓"),
+        VaryingNumber "y" "Y" = Control::num(0.0, -1.0, 1.0, 0.01, "⬓"),
+        VaryingNumber "amount" "Amount" = Control::num(1.0, -10.0, 10.0, 0.01, "x"),
+    ],
+    wgsl_common: "    let offsetUV = uv + ({amount}) * vec2f({x}, {y});
+",
+    outputs: [
+        VaryingColor "output" "Output" = "    return {input};",
+    ],
+}
+
 // ---------------------------------------------------------------------------------- mirror
 
 /// The fold or the flip one mode asks for, written on `folded`, the coordinate measured from

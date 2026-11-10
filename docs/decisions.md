@@ -1231,6 +1231,41 @@ Get's own Index says the same thing with one node fewer to find. *A hand-made Li
 its numbers as they are*: each bar is a share of Min to Max instead, so the range can be
 moved, or cabled, without redrawing the bars.
 
+### A ramp's ends and its colors
+
+**Chosen.** `ramp` walks a number through a color list with 0 the first color and 1 the last,
+the rest evenly spaced. Under *Ends: Cycle* the list is a ring: the last color glides back to
+the first, so the first sits at 0 and again at 1, color `k` of `n` at `k / n`, and the number
+is read modulo 1. Under *Clamp* the number is held to 0 to 1 and the last color sits at 1.
+*Steps* hold each of the `n` colors for `1 / n` of the way, the last one up to and including
+1 under Clamp. *Smooth* is a smoothstep per pair of neighbors, so a color is a plateau, which
+is why the node has a *Linear* beside it. The lerp is of the premultiplied colors. With
+nothing cabled into Colors it walks a built-in five, since a ramp of nothing is a blank
+node; a single color cabled in is a list of one, as a number is.
+
+**What lost.** *Cycle placing the last color at 1 and wrapping from there*: a hue wheel
+whose red is at both 0 and 1 would show the same color for a stretch, or twice, at the seam;
+the ring puts each color once. *An uncabled Colors holding one color, as a repeat's Color
+row does*: a repeat's copies are tinted by it, so a single white is the identity, and a ramp
+of one color is a flat fill. *A node that makes a color list by hand*, swatches on the node:
+a palette editor, and HSLA over a Range already makes a list from numbers.
+
+### Offset is Translate with an Amount
+
+**Chosen.** `offset` reads its picture at `uv + Amount · (X, Y)`, in the Transform
+category beside `translate`, with X and Y fields. `translate` already takes fields and
+subtracts them, so the two are one node but for the sign and the scale; `offset` is a separate
+one because a picture displaced by a computed field wants a gain to turn — a Slope's rise per
+unit is a small number, and Amount is the knob the refraction is turned on — and a read at
+`uv + field` is what a displacement map, a flow and a refraction mean, where Translate's
+*X Offset* says how far the picture goes. Its name is the plain word for it; the tooltip
+and this entry say which way a positive X moves the picture (left).
+
+**What lost.** *Displace Picture* and *Refract*: the first is a long name for a short thing
+and shares a word with the Solids' Displace, the second names one use of it. *Folding Amount
+into Translate*: it would change the saved meaning of a node already in projects, and the
+sign convention is Translate's own.
+
 ### GStreamer for video, and RGBA through an appsink first
 
 **Chosen.** Cameras and, later, files and hardware decode come through GStreamer: a pipeline

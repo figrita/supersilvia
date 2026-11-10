@@ -776,10 +776,10 @@ fn every_wgsl_node_compiles_connected_and_unconnected() {
     // publishes.
     let groups = [
         (Category::Generate, 24),
-        (Category::Color, 21),
-        (Category::Transform, 23),
-        (Category::Effect, 21),
-        (Category::Convert, 14),
+        (Category::Color, 22),
+        (Category::Transform, 24),
+        (Category::Effect, 22),
+        (Category::Convert, 15),
         (Category::Tap, 0),
         (Category::Math, 18),
         (Category::Solid, 58),
@@ -1855,4 +1855,39 @@ fn the_axes_chip_is_only_where_the_axes_are_read() {
         "Texture lays its own on"
     );
     assert!(takes_axes(&g, bend, "input"), "Bend names its solid");
+}
+
+/// A color list cabled into a Ramp is read through the uniform block, not the built-in five:
+/// its length and its colors by index, under both Ends.
+#[test]
+fn a_ramp_over_a_cabled_color_list_reads_it_from_the_uniform_block() {
+    for ends in ["clamp", "cycle"] {
+        let mut g = Graph::new();
+        let range = add(&mut g, "range");
+        let hsla = add(&mut g, "hsla");
+        let ramp = add(&mut g, "ramp");
+        let out = add(&mut g, "output");
+        g.get_mut(ramp)
+            .unwrap()
+            .options
+            .insert("ends", ends.to_string());
+        g.connect(PortRef::new(range, "list"), PortRef::new(hsla, "h"))
+            .unwrap();
+        g.connect(PortRef::new(hsla, "output"), PortRef::new(ramp, "colors"))
+            .expect("a color list onto Colors");
+        g.connect(PortRef::new(ramp, "output"), PortRef::new(out, "input"))
+            .unwrap();
+        let shader = compile::wgsl::build(&g, out).expect("connected");
+        assert!(shader.diagnostics.is_empty(), "{:?}", shader.diagnostics);
+        assert!(shader.body.contains("_len()") && !shader.body.contains("stops"));
+        assert!(
+            shader
+                .uniforms
+                .values()
+                .any(|p| matches!(p, UniformProvider::NodeList { .. })),
+            "the list is a uniform"
+        );
+        let wgsl = shader.body.strip_prefix(compile::wgsl::PRELUDE).unwrap();
+        insta::assert_snapshot!(format!("ramp_over_a_color_list_{ends}"), wgsl);
+    }
 }

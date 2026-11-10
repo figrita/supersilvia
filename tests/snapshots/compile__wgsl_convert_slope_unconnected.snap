@@ -1,0 +1,44 @@
+---
+source: tests/compile.rs
+expression: wgsl
+---
+
+struct Uniforms {
+    u_resolution: vec2f,
+    u_time: f32,
+    u_control_rgba3_a: f32,
+    u_control_rgba3_b: f32,
+    u_control_slope1_distance: f32,
+    u_control_slope1_input: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+fn slope1_x(uv: vec2f) -> f32 {
+    let d = max(u.u_control_slope1_distance, 0.00001);
+    var offset = vec2f(d, 0.0);
+    let hi = u.u_control_slope1_input;
+    offset = vec2f(-d, 0.0);
+    let lo = u.u_control_slope1_input;
+    return (hi - lo) / (2.0 * d);
+}
+
+fn slope1_y(uv: vec2f) -> f32 {
+    let d = max(u.u_control_slope1_distance, 0.00001);
+    var offset = vec2f(0.0, d);
+    let hi = u.u_control_slope1_input;
+    offset = vec2f(0.0, -d);
+    let lo = u.u_control_slope1_input;
+    return (hi - lo) / (2.0 * d);
+}
+
+fn rgba3_output(uv: vec2f) -> vec4f {
+    return premultiply(vec4f(slope1_x(uv), slope1_y(uv), u.u_control_rgba3_b, u.u_control_rgba3_a));
+}
+
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let screenUV = frag_coord.xy / u.u_resolution;
+    let aspectRatio = u.u_resolution.x / u.u_resolution.y;
+    let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
+    return rgba3_output(uv);
+}

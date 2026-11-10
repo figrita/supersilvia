@@ -289,6 +289,40 @@ def rotozoom_shake(new):
     return e
 
 
+def glass(new):
+    e = new("Glass", "Stripes seen through the hills of a drifting noise, refracted by Slope and Offset")
+    e.note(
+        40,
+        40,
+        "Slope reads how steeply a noise rises, as two numbers: X going right and Y going up. "
+        "Offset reads the stripes where those numbers point, so they bend the way a pattern "
+        "does through uneven glass, most where the noise is steepest. The Master Gear walks "
+        "the noise one cell a loop. Turn Offset's Amount for thicker glass, or Slope's "
+        "Distance: short follows fine ripples, long smooths them.",
+    )
+    master = e.master(0, 0, length=6.0)
+    height = e.add(
+        "fractal", 0, 0, controls={"scale": 0.9, "octaves": 2.0, "contrast": 1.0}, options={"repeat": "1"}
+    )
+    e.cable(master, "cycles", height, "clock")
+    slope = e.add("slope", 0, 0, controls={"distance": 0.04})
+    e.cable(height, "value", slope, "input")
+    bands = e.add(
+        "stripes",
+        0,
+        0,
+        controls={"frequency": 5.0, "rotation": 0.08, "color1": "#f4e9d8", "color2": "#1d3557", "smoothing": 0.2},
+    )
+    bend = e.add("offset", 0, 0, controls={"amount": 0.08})
+    e.cable(slope, "x", bend, "x")
+    e.cable(slope, "y", bend, "y")
+    e.cable(bands, "output", bend, "input")
+    vig = e.add("vignette", 0, 0, controls={"strength": 0.6, "radius": 0.95})
+    e.cable(bend, "output", vig, "input")
+    e.cable(vig, "color", e.output(0, 0), "input")
+    return e
+
+
 def examples(new):
     return [
         zoom_rotate_slide(new),
@@ -299,6 +333,7 @@ def examples(new):
         wave(new),
         whirl(new),
         domain_warp(new),
+        glass(new),
         perspective(new),
         tunnel(new),
         rotozoom_shake(new),

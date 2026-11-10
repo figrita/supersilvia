@@ -2689,3 +2689,306 @@ fn inverting_half_transparent_white_reads_transparent_black() {
         assert_eq!(p, [0, 0, 0, 128]);
     }
 }
+
+// ------------------------------------------- slope, offset, ramp and streaks
+
+/// [`rendered`], with every color list a CPU half publishes read from `colors`, straight.
+fn rendered_colors(g: &Graph, out: NodeId, size: u32, colors: &[[f32; 4]]) -> Vec<[u8; 4]> {
+    let shader = module_of(g, out);
+    let values: Vec<_> = resolve(g, &shader, &|_| 0.0)
+        .into_iter()
+        .map(|(name, value)| match value {
+            UniformValue::List(_) => (
+                name,
+                UniformValue::ColorList(
+                    colors
+                        .iter()
+                        .map(|c| supersilvia::nodes::alpha::premultiply(*c))
+                        .collect(),
+                ),
+            ),
+            other => (name, other),
+        })
+        .collect();
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let outputs =
+        |send: bool, mode| vec![job(out, (size, size), &shader, send, mode, values.clone())];
+    link_all(&mut renderer, &outputs);
+    renderer.draw(&tick(0.0, outputs(false, DRAW)));
+    drain(&gpu);
+    rgba_of(&gpu, &renderer.texture_of(out).expect("drawn"))
+}
+
+/// A field `x · across + y · up` of the world's own coordinates.
+fn tilted_field(g: &mut Graph, across: f32, up: f32) -> PortRef {
+    let world = add(g, "worldcoordinates");
+    let sum = add(g, "add");
+    for (axis, scale, input) in [("x", across, "a"), ("y", up, "b")] {
+        let times = add(g, "multiply");
+        set(g, times, "b", scale);
+        g.connect(PortRef::new(world, axis), PortRef::new(times, "a"))
+            .unwrap();
+        g.connect(PortRef::new(times, "output"), PortRef::new(sum, input))
+            .unwrap();
+    }
+    PortRef::new(sum, "output")
+}
+
+fn close(a: u8, b: u8, within: u8) -> bool {
+    a.abs_diff(b) <= within
+}
+
+/// Whether each of the first `n` channels of `got` is within two of `want`'s.
+fn is(got: [u8; 4], want: [u8; 4], what: &str) {
+    assert!(
+        (0..4).all(|c| close(got[c], want[c], 2)),
+        "{what}: {got:?}, not {want:?}"
+    );
+}
+
+/// A plane's slope is its constant, along each axis: a field rising 0.5 per unit of X and
+/// 0.25 per unit of Y reads those two, whatever the Distance.
+#[test]
+fn the_slope_of_a_linear_ramp_is_its_constant() {
+    const SIZE: usize = 16;
+    for distance in [0.01, 0.1, 0.4] {
+        let mut g = Graph::new();
+        let field = tilted_field(&mut g, 0.5, 0.25);
+        let slope = add(&mut g, "slope");
+        set(&mut g, slope, "distance", distance);
+        g.connect(field, PortRef::new(slope, "input")).unwrap();
+        let rgba = add(&mut g, "rgba");
+        let out = add(&mut g, "output");
+        g.connect(PortRef::new(slope, "x"), PortRef::new(rgba, "r"))
+            .unwrap();
+        g.connect(PortRef::new(slope, "y"), PortRef::new(rgba, "g"))
+            .unwrap();
+        g.connect(PortRef::new(rgba, "output"), PortRef::new(out, "input"))
+            .unwrap();
+        let pixels = rendered(&g, out, SIZE as u32);
+        for (x, y) in [(2, 3), (8, 8), (13, 12)] {
+            let p = pixels[y * SIZE + x];
+            assert!(close(p[0], 128, 2), "d {distance} X at ({x}, {y}): {p:?}");
+            assert!(close(p[1], 64, 2), "d {distance} Y at ({x}, {y}): {p:?}");
+        }
+    }
+}
+
+/// Offset by a constant is Translate by its negative, and Amount only scales it.
+#[test]
+fn offset_by_a_constant_is_translate_by_its_negative() {
+    const SIZE: u32 = 32;
+    let through = |slug: &str, controls: &[(&'static str, f32)]| {
+        let mut g = Graph::new();
+        let board = add(&mut g, "checkerboard");
+        set(&mut g, board, "frequency", 6.0);
+        let node = add(&mut g, slug);
+        for (key, value) in controls {
+            set(&mut g, node, key, *value);
+        }
+        let out = add(&mut g, "output");
+        g.connect(PortRef::new(board, "output"), PortRef::new(node, "input"))
+            .unwrap();
+        g.connect(PortRef::new(node, "output"), PortRef::new(out, "input"))
+            .unwrap();
+        rendered(&g, out, SIZE)
+    };
+    let translated = through("translate", &[("x", -0.3), ("y", 0.2)]);
+    assert!(
+        differ(&translated, &through("translate", &[])) > 100,
+        "the shift moves the board"
+    );
+    assert_eq!(
+        through("offset", &[("x", 0.3), ("y", -0.2), ("amount", 1.0)]),
+        translated
+    );
+    assert_eq!(
+        through("offset", &[("x", 0.15), ("y", -0.1), ("amount", 2.0)]),
+        translated,
+        "Amount scales the fields"
+    );
+}
+
+/// A Ramp over `colors` at `t`, under the two options, read at the middle of a small frame.
+///
+/// A color list needs a producer to be cabled from; an HSLA over a Range stands in for one,
+/// and the harness swaps the list it publishes for `colors`.
+fn ramp_at(interpolation: &str, ends: &str, t: f32, colors: &[[f32; 4]]) -> [u8; 4] {
+    let mut g = Graph::new();
+    let ramp = add(&mut g, "ramp");
+    set(&mut g, ramp, "t", t);
+    let out = add(&mut g, "output");
+    let range = add(&mut g, "range");
+    let hsla = add(&mut g, "hsla");
+    g.connect(PortRef::new(range, "list"), PortRef::new(hsla, "h"))
+        .unwrap();
+    g.connect(PortRef::new(hsla, "output"), PortRef::new(ramp, "colors"))
+        .unwrap();
+    for (key, value) in [("interpolation", interpolation), ("ends", ends)] {
+        g.get_mut(ramp)
+            .unwrap()
+            .options
+            .insert(key, value.to_string());
+    }
+    g.connect(PortRef::new(ramp, "output"), PortRef::new(out, "input"))
+        .unwrap();
+    rendered_colors(&g, out, 8, colors)[4 * 8 + 4]
+}
+
+const THREE: [[f32; 4]; 3] = [
+    [1.0, 0.0, 0.0, 1.0],
+    [0.0, 1.0, 0.0, 1.0],
+    [0.0, 0.0, 1.0, 1.0],
+];
+const STOP_RED: [u8; 4] = [255, 0, 0, 255];
+const STOP_GREEN: [u8; 4] = [0, 255, 0, 255];
+const STOP_BLUE: [u8; 4] = [0, 0, 255, 255];
+
+/// 0 is the first color and 1 the last, under every interpolation, and Steps give each color
+/// its third.
+#[test]
+fn a_ramp_walks_the_list_from_the_first_color_to_the_last() {
+    for interpolation in ["smooth", "linear"] {
+        let at = |t| ramp_at(interpolation, "clamp", t, &THREE);
+        is(at(0.0), STOP_RED, "0 is the first");
+        is(at(0.5), STOP_GREEN, "half is the middle one of three");
+        is(at(1.0), STOP_BLUE, "1 is the last");
+        is(at(-3.0), STOP_RED, "clamped below");
+        is(at(7.0), STOP_BLUE, "clamped above");
+        is(
+            at(0.25),
+            [128, 128, 0, 255],
+            "a quarter is between the first two",
+        );
+    }
+    // An eighth is a quarter of the way along the first stretch: a lerp is there, and a
+    // smoothstep is held back.
+    is(
+        ramp_at("linear", "clamp", 0.125, &THREE),
+        [191, 64, 0, 255],
+        "linear",
+    );
+    is(
+        ramp_at("smooth", "clamp", 0.125, &THREE),
+        [215, 40, 0, 255],
+        "smooth",
+    );
+    let steps = |t| ramp_at("steps", "clamp", t, &THREE);
+    is(steps(0.0), STOP_RED, "steps, first");
+    is(steps(0.3), STOP_RED, "steps, still the first");
+    is(steps(0.5), STOP_GREEN, "steps, middle");
+    is(steps(0.99), STOP_BLUE, "steps, last");
+    is(steps(1.0), STOP_BLUE, "steps at 1 stay on the last");
+}
+
+/// Under Cycle the list is a ring: 1 is the first color again, and the last glides into it.
+#[test]
+fn a_cycling_ramp_closes_on_its_first_color() {
+    for interpolation in ["smooth", "linear"] {
+        let at = |t| ramp_at(interpolation, "cycle", t, &THREE);
+        is(at(0.0), STOP_RED, "0 is the first");
+        is(at(1.0), STOP_RED, "1 is the first again");
+        is(at(2.0), STOP_RED, "and every whole number");
+        is(at(1.0 / 3.0 + 0.001), STOP_GREEN, "a third is the second");
+        is(at(2.0 / 3.0 + 0.001), STOP_BLUE, "two thirds is the third");
+        is(at(-1.0 / 3.0), STOP_BLUE, "below zero runs backwards round");
+    }
+    is(
+        ramp_at("linear", "cycle", 5.0 / 6.0, &THREE),
+        [128, 0, 128, 255],
+        "between the last and the first",
+    );
+    let steps = |t| ramp_at("steps", "cycle", t, &THREE);
+    is(steps(0.5), STOP_GREEN, "steps, middle");
+    is(steps(0.99), STOP_BLUE, "steps, last");
+    is(steps(1.0), STOP_RED, "steps at 1 are the first again");
+}
+
+/// A transparent stop fades by premultiplied blending: halfway from opaque red to nothing is
+/// red at half alpha, not a gray.
+#[test]
+fn a_ramp_blends_premultiplied() {
+    let got = ramp_at(
+        "linear",
+        "clamp",
+        0.5,
+        &[[1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 0.0]],
+    );
+    is(got, [128, 0, 0, 128], "half way to nothing");
+}
+
+/// A Ramp with nothing cabled into Colors walks its built-in five, ends included.
+#[test]
+fn an_uncabled_ramp_walks_the_built_in_colors() {
+    let default = supersilvia::nodes::ramp::DEFAULT;
+    let byte = |c: f32| (c * 255.0).round() as u8;
+    for (t, stop) in [(0.0, 0), (0.25, 1), (0.5, 2), (0.75, 3), (1.0, 4)] {
+        let mut g = Graph::new();
+        let ramp = add(&mut g, "ramp");
+        set(&mut g, ramp, "t", t);
+        let out = add(&mut g, "output");
+        g.connect(PortRef::new(ramp, "output"), PortRef::new(out, "input"))
+            .unwrap();
+        let got = rendered(&g, out, 8)[4 * 8 + 4];
+        let [r, g, b] = default[stop].map(byte);
+        is(got, [r, g, b, 255], &format!("stop {stop}"));
+    }
+}
+
+/// The picture Streaks combs, with a direction field of two knobs, at 32 square.
+fn streaked(checkerboard: bool, x: f32, y: f32, samples: &str) -> Vec<[u8; 4]> {
+    let mut g = Graph::new();
+    let source = if checkerboard {
+        let board = add(&mut g, "checkerboard");
+        set(&mut g, board, "frequency", 4.0);
+        PortRef::new(board, "output")
+    } else {
+        let world = add(&mut g, "worldcoordinates");
+        let gray = add(&mut g, "rgba");
+        for channel in ["r", "g", "b"] {
+            g.connect(PortRef::new(world, "y"), PortRef::new(gray, channel))
+                .unwrap();
+        }
+        PortRef::new(gray, "output")
+    };
+    let streaks = add(&mut g, "streaks");
+    set(&mut g, streaks, "x", x);
+    set(&mut g, streaks, "y", y);
+    set(&mut g, streaks, "length", 0.5);
+    g.get_mut(streaks)
+        .unwrap()
+        .options
+        .insert("samples", samples.to_string());
+    let out = add(&mut g, "output");
+    g.connect(source, PortRef::new(streaks, "input")).unwrap();
+    g.connect(PortRef::new(streaks, "output"), PortRef::new(out, "input"))
+        .unwrap();
+    rendered(&g, out, 32)
+}
+
+/// A picture that does not change along the field comes back as it was; across the field it
+/// is smeared.
+#[test]
+fn streaks_leave_a_picture_alone_along_the_field_and_blur_it_across() {
+    let soft = |pixels: &[[u8; 4]]| pixels.iter().filter(|p| (24..232).contains(&p[0])).count();
+    for samples in ["8", "16", "32"] {
+        // Gray rising up the frame, combed sideways: every sample along a row is its own pixel.
+        let along = streaked(false, 1.0, 0.0, samples);
+        let still = streaked(false, 0.0, 0.0, samples);
+        let worst = along
+            .iter()
+            .zip(&still)
+            .map(|(a, b)| a[0].abs_diff(b[0]))
+            .max();
+        assert!(worst <= Some(1), "{samples} along the field: {worst:?}");
+
+        assert_eq!(
+            soft(&streaked(true, 0.0, 0.0, samples)),
+            0,
+            "no field, no smear"
+        );
+        let across = soft(&streaked(true, 1.0, 0.0, samples));
+        assert!(across > 32 * 32 / 8, "{samples}: {across} soft pixels");
+    }
+}
