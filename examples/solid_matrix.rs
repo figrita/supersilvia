@@ -52,7 +52,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use supersilvia::compile::{self, Shader, UniformProvider, UniformType, wgsl};
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, PortType};
-use supersilvia::nodes::{self, Category, Family, REGISTRY};
+use supersilvia::nodes::{self, Category, REGISTRY};
 use supersilvia::render::adapter::Asked;
 use supersilvia::render::{FrameJob, Gpu, OutputJob, OutputMode, Renderer, UniformValue, readback};
 
@@ -97,7 +97,7 @@ impl Link {
     }
 
     fn is_repeat(self) -> bool {
-        nodes::find(self.slug).is_some_and(|d| d.family == Some(Family::Repeat))
+        REPEAT_SLUGS.contains(&self.slug)
     }
 }
 
@@ -130,6 +130,9 @@ fn overrides(slug: &str) -> &'static [(&'static str, f32)] {
 /// center, so a mirror, a fold plane or a ring has something to do.
 const BASE_OFFSET: (&str, f32) = ("x", 0.4);
 
+/// The kinds that lay copies of their input.
+const REPEAT_SLUGS: [&str; 3] = ["repeatgrid", "repeataround", "scattersphere"];
+
 /// The repeats, in the variants that take different paths.
 const REPEATS: [Link; 4] = [
     Link {
@@ -156,7 +159,7 @@ fn is_shape(def: &nodes::NodeDef) -> bool {
 fn is_modifier(def: &nodes::NodeDef) -> bool {
     def.category == Category::Solid
         && def.slug != "solidrender"
-        && def.family != Some(Family::Repeat)
+        && !REPEAT_SLUGS.contains(&def.slug)
         && !is_shape(def)
         && def.outputs.iter().any(|o| o.ty == PortType::Solid)
 }

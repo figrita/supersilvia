@@ -441,26 +441,28 @@ pub enum Family {
     Combine,
     /// What moves, bends or folds the point a solid is asked about.
     Space,
-    /// One solid as many copies.
-    Repeat,
     /// What changes a surface where it already is: rounds it, hollows it, ripples it, colors
     /// it whole or puts a picture on it.
     Surface,
     /// A color laid over a solid by where a point is, leaving its shape alone.
     Color,
+    /// The nodes that make a render slow or clipped when stacked, and are fine alone: the
+    /// repeats, which multiply what they hold, and the deformers that stretch the march.
+    Heavy,
 }
 
 impl Family {
-    /// Menu order: what makes a shape, what combines and moves it, and what lies on it.
+    /// Menu order: what makes a shape, what combines and moves it, what lies on it, and last
+    /// the heavy ones.
     pub const ALL: &'static [Self] = &[
         Self::Shapes,
         Self::Fractals,
         Self::Profiles,
         Self::Combine,
         Self::Space,
-        Self::Repeat,
         Self::Surface,
         Self::Color,
+        Self::Heavy,
     ];
 
     pub fn label(self) -> &'static str {
@@ -470,9 +472,9 @@ impl Family {
             Self::Profiles => "Profiles",
             Self::Combine => "Combine",
             Self::Space => "Space",
-            Self::Repeat => "Repeat",
             Self::Surface => "Surface",
             Self::Color => "Color",
+            Self::Heavy => "Heavy",
         }
     }
 
@@ -483,9 +485,9 @@ impl Family {
             Self::Profiles => "🏺",
             Self::Combine => "⊕",
             Self::Space => "🌀",
-            Self::Repeat => "▦",
             Self::Surface => "🌊",
             Self::Color => "🖌",
+            Self::Heavy => "🏋",
         }
     }
 }
@@ -1168,11 +1170,6 @@ pub struct NodeDef {
     /// so a project made elsewhere opens whole. `syphon` is the one that answers false, on
     /// Linux, which has neither Syphon nor Spout.
     pub offered: fn() -> bool,
-    /// Whether the kind is shelved: it stays in the registry, loads, compiles, renders, copies
-    /// and undoes as any other, and the library offers it nowhere — the Nodes menu, the
-    /// browser, a cable let go in the open — until `SUPERSILVIA_SHELVED=1` brings it back
-    /// ([`shelved_shown`]). Nothing warns on a node that is already in a project.
-    pub shelved: bool,
     /// How big this node's solid is, for a repeat to know how far its copies reach. `None`, the
     /// default, is a solid that cannot say, which a repeat reads as reaching its neighbors
     /// and no further.
@@ -1187,25 +1184,7 @@ pub struct NodeDef {
     pub axes: &'static [(&'static str, crate::graph::Axes)],
 }
 
-/// Whether the library offers shelved kinds again: `SUPERSILVIA_SHELVED=1`, read once. A
-/// developer's switch, for working on the kinds that are put away.
-pub fn shelved_shown() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("SUPERSILVIA_SHELVED").is_ok_and(|v| v == "1"))
-}
-
 impl NodeDef {
-    /// Whether the library offers this kind: this machine can carry it and it is not shelved,
-    /// or shelved kinds are shown ([`shelved_shown`]).
-    pub fn is_offered(&self) -> bool {
-        self.is_offered_with(shelved_shown())
-    }
-
-    /// [`Self::is_offered`] with the shelved switch given rather than read, for a test.
-    pub fn is_offered_with(&self, shelved_shown: bool) -> bool {
-        (self.offered)() && (shelved_shown || !self.shelved)
-    }
-
     /// What one input's axes start at: what [`Self::axes`] names, or Front.
     pub fn axes_start(&self, key: &str) -> crate::graph::Axes {
         self.axes
@@ -1238,7 +1217,6 @@ impl NodeDef {
         measure_wgsl: None,
         row_headings: &[],
         offered: || true,
-        shelved: false,
         bounds: None,
         scaled: None,
         axes: &[],
@@ -1572,14 +1550,9 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::space::PLACE,
     &solids::space::STRETCH,
     &solids::space::MIRROR,
-    &solids::space::TWIST,
-    &solids::space::BEND,
-    &solids::repeat::GRID,
-    &solids::repeat::AROUND,
     &solids::surface::ROUND,
     &solids::surface::SHELL,
     &solids::surface::PAINT,
-    &solids::surface::DISPLACE,
     &solids::surface::TEXTURE,
     &solids::more::CONE,
     &solids::more::HEX_PRISM,
@@ -1602,13 +1575,9 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::blends::STAIRS_UNION,
     &solids::blends::COLUMNS_UNION,
     &solids::blends::XOR,
-    &solids::blends::WARP,
     &solids::blends::FOLD_PLANE,
-    &solids::blends::WRAP,
     &solids::iterate::FOLD,
-    &solids::iterate::SCATTER_SPHERE,
     &solids::cast::CAST,
-    &solids::iterate::NOISE_DISPLACE,
     &solids::colorfields::CHECKER,
     &solids::colorfields::PROXIMITY,
     &solids::colorfields::FACING,
@@ -1616,6 +1585,15 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::profiles::EXTRUDE,
     &solids::profiles::REVOLVE,
     &solids::profiles::HEIGHTFIELD,
+    &solids::repeat::GRID,
+    &solids::repeat::AROUND,
+    &solids::iterate::SCATTER_SPHERE,
+    &solids::space::TWIST,
+    &solids::space::BEND,
+    &solids::blends::WRAP,
+    &solids::blends::WARP,
+    &solids::surface::DISPLACE,
+    &solids::iterate::NOISE_DISPLACE,
     &solids::render::RENDER,
     #[cfg(test)]
     &test_support::DEF,
@@ -2555,48 +2533,6 @@ mod tests {
         assert!(Accepts::ANY.matches("clip.mp4"));
     }
 
-    /// The shelved kinds are these nine and no others.
-    #[test]
-    fn exactly_these_nine_are_shelved() {
-        let mut shelved: Vec<&str> = REGISTRY
-            .iter()
-            .filter(|d| d.shelved)
-            .map(|d| d.slug)
-            .collect();
-        shelved.sort_unstable();
-        let mut nine = SHELVED_KINDS.to_vec();
-        nine.sort_unstable();
-        assert_eq!(shelved, nine);
-        for slug in ["stretch", "fold"] {
-            assert!(!find(slug).unwrap().shelved, "{slug} is offered");
-        }
-    }
-
-    /// The nine kinds put away, by slug.
-    const SHELVED_KINDS: [&str; 9] = [
-        "repeatgrid",
-        "repeataround",
-        "scattersphere",
-        "twist",
-        "bend",
-        "warp",
-        "wrap",
-        "displace",
-        "noisedisplace",
-    ];
-
-    /// A shelved kind is offered only where the switch is on, and a switch is no business of
-    /// the kind's other behavior.
-    #[test]
-    fn a_shelved_kind_is_offered_only_with_the_switch() {
-        for slug in SHELVED_KINDS {
-            let def = find(slug).unwrap();
-            assert!(!def.is_offered_with(false), "{slug}");
-            assert!(def.is_offered_with(true), "{slug}");
-        }
-        assert!(find("sphere").unwrap().is_offered_with(false));
-    }
-
     /// Every node declares its own category.
     ///
     /// `NodeDef::EMPTY` has to name one, so a node that forgets is not a compile error but a
@@ -2642,6 +2578,31 @@ mod tests {
                 family.label()
             );
         }
+    }
+
+    /// The Heavy family holds these nine, in this order, and Heavy is the last family.
+    #[test]
+    fn the_heavy_family_holds_these_nine_in_order() {
+        let heavy: Vec<&str> = REGISTRY
+            .iter()
+            .filter(|d| d.family == Some(Family::Heavy))
+            .map(|d| d.slug)
+            .collect();
+        assert_eq!(
+            heavy,
+            [
+                "repeatgrid",
+                "repeataround",
+                "scattersphere",
+                "twist",
+                "bend",
+                "wrap",
+                "warp",
+                "displace",
+                "noisedisplace",
+            ]
+        );
+        assert_eq!(Family::ALL.last(), Some(&Family::Heavy));
     }
 
     /// Every node that draws a picture names its ports out of one small vocabulary.

@@ -6301,6 +6301,18 @@ fn every_character_the_registry_draws_has_a_glyph() {
     let font = egui::FontId::monospace(14.0);
     let missing: Vec<String> = h.ctx.fonts_mut(|fonts| {
         let mut out = Vec::new();
+        for family in supersilvia::nodes::Family::ALL {
+            for (what, text) in [
+                ("family icon", family.icon()),
+                ("family label", family.label()),
+            ] {
+                for c in text.chars().filter(|c| !c.is_ascii()) {
+                    if fonts.glyph_width(&font, c) == 0.0 {
+                        out.push(format!("{what} {text:?} — U+{:04X}", c as u32));
+                    }
+                }
+            }
+        }
         for def in supersilvia::nodes::REGISTRY {
             let mut texts: Vec<(&str, &str)> = vec![
                 ("icon", def.icon),
@@ -6589,7 +6601,7 @@ fn add_workspace_of(h: &mut Harness<'_, App>, kind: &str) {
 }
 
 /// The families of the solids, as the menu names them.
-const FAMILIES: [&str; 7] = [
+const FAMILIES: [&str; 8] = [
     "🔺 Shapes",
     "❄ Fractals",
     "🏺 Profiles",
@@ -6597,6 +6609,7 @@ const FAMILIES: [&str; 7] = [
     "🌀 Space",
     "🌊 Surface",
     "🖌 Color",
+    "🏋 Heavy",
 ];
 
 /// **On a video workspace the Output is a row of its own and Solids is a category of

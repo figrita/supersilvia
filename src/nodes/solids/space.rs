@@ -190,9 +190,8 @@ pub static MIRROR: NodeDef = NodeDef {
 
 pub static TWIST: NodeDef = NodeDef {
     slug: "twist",
-    shelved: true,
     category: Category::Solid,
-    family: Some(Family::Space),
+    family: Some(Family::Heavy),
     icon: "🌀",
     label: "Twist",
     tooltip: "Turns a solid about its upright axis by Rate turns for every unit up, or about \
@@ -231,9 +230,8 @@ pub static TWIST: NodeDef = NodeDef {
 
 pub static BEND: NodeDef = NodeDef {
     slug: "bend",
-    shelved: true,
     category: Category::Solid,
-    family: Some(Family::Space),
+    family: Some(Family::Heavy),
     icon: "⌒",
     label: "Bend",
     tooltip: "Bends a solid along X into an arc curving toward Y, or along and toward the axes \

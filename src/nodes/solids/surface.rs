@@ -100,9 +100,8 @@ pub static PAINT: NodeDef = NodeDef {
 
 pub static DISPLACE: NodeDef = NodeDef {
     slug: "displace",
-    shelved: true,
     category: Category::Solid,
-    family: Some(Family::Surface),
+    family: Some(Family::Heavy),
     icon: "〰",
     label: "Displace",
     tooltip: "Ripples a solid's surface in and out by Amount. Cable a gear's Cycles into Phase to \

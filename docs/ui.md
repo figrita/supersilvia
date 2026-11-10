@@ -578,10 +578,7 @@ Solids nodes too` or `search Video nodes too` — which searches every node. The
 editor's memory for the session, not the document's and not a preference: it stays as it was
 left on every workspace and every opening of the browser until the app quits, and a toggle
 gives the search field the keyboard back. The kind never decides what can be placed: a node
-from the other library lands and cables as on its own kind's workspace. **A shelved kind is on
-none of the lists**, the Nodes menu, the browser or a dropped cable's takers
-(`NodeDef::is_offered`), and a family with nothing left to offer, Repeat among the solids, is not
-drawn; `SUPERSILVIA_SHELVED=1` offers them again ([nodes.md](nodes.md#the-library-1)).
+from the other library lands and cables as on its own kind's workspace.
 
 **A cable let go over empty canvas opens the same browser** at the pointer, narrowed to the
 kinds that can take the cable, and the kind chosen lands wired: see
@@ -619,8 +616,8 @@ Transform, Effect, Convert, Tap, Math, Control, **Gears**, **Solids** and the Ou
 under `⚙`, holds the Master Gear, the Ratio Gear and Time — the clocks, the one place a rate
 is set, changed or divided — between the values that change over time and what a picture
 ends in. Solids, under `🧊`, holds Render 3D first, which turns a solid into a picture, and
-then a submenu per solid family — Shapes, Fractals, Profiles, Combine, Space, Surface
-and Color ([nodes.md](nodes.md#the-library-1)). **On a solids workspace** the families are
+then a submenu per solid family — Shapes, Fractals, Profiles, Combine, Space, Surface,
+Color and Heavy ([nodes.md](nodes.md#the-library-1)). **On a solids workspace** the families are
 the top of the menu, then Math, Control and Gears, then **Video**, under `🎬`, whose submenu
 holds the seven video categories, each a submenu of its own, then Render 3D and the Output.
 **A node among the categories is a row of its own**: the Output on both kinds and Render 3D on

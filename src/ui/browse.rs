@@ -202,16 +202,6 @@ pub fn matches(query: &str) -> Vec<&'static NodeDef> {
     matches_within(query, None, None)
 }
 
-/// [`matches_within`] with the shelved switch given rather than read, for a test.
-pub fn matches_within_with(
-    query: &str,
-    only: Option<&[Taker]>,
-    kind: Option<WorkspaceKind>,
-    shelved: bool,
-) -> Vec<&'static NodeDef> {
-    search(query, only, kind, shelved)
-}
-
 /// [`matches`], narrowed to the kinds in `only` where it is given — a cable's takers — and to
 /// the library of a workspace of `kind` where that is.
 pub fn matches_within(
@@ -219,19 +209,10 @@ pub fn matches_within(
     only: Option<&[Taker]>,
     kind: Option<WorkspaceKind>,
 ) -> Vec<&'static NodeDef> {
-    search(query, only, kind, crate::nodes::shelved_shown())
-}
-
-fn search(
-    query: &str,
-    only: Option<&[Taker]>,
-    kind: Option<WorkspaceKind>,
-    shelved: bool,
-) -> Vec<&'static NodeDef> {
     let mut all: Vec<&'static NodeDef> = REGISTRY
         .iter()
         .copied()
-        .filter(|d| d.is_offered_with(shelved))
+        .filter(|d| (d.offered)())
         .filter(|d| only.is_none_or(|takers| takers.iter().any(|t| t.slug == d.slug)))
         .filter(|d| kind.is_none_or(|k| library::belongs(d, k)))
         .collect();
@@ -617,11 +598,8 @@ mod tests {
 
     #[test]
     fn an_empty_query_is_every_node_in_label_order() {
-        let all = matches_within_with("", None, None, false);
-        assert_eq!(
-            all.len(),
-            REGISTRY.iter().filter(|d| d.is_offered_with(false)).count()
-        );
+        let all = matches("");
+        assert_eq!(all.len(), REGISTRY.iter().filter(|d| (d.offered)()).count());
         let labels: Vec<_> = all.iter().map(|d| d.label).collect();
         let mut sorted = labels.clone();
         sorted.sort_unstable();
@@ -640,54 +618,6 @@ mod tests {
             matches("").iter().any(|d| d.slug == "syphon"),
             crate::platform::syphon::available()
         );
-    }
-
-    /// A search for a shelved kind finds none of the nine, on either list and through a
-    /// cable's takers, and finds them with the switch on.
-    #[test]
-    fn a_search_offers_no_shelved_kind_unless_shown() {
-        let nine = [
-            "repeatgrid",
-            "repeataround",
-            "scattersphere",
-            "twist",
-            "bend",
-            "warp",
-            "wrap",
-            "displace",
-            "noisedisplace",
-        ];
-        for query in ["repeat", "twist"] {
-            for kind in [None, Some(WorkspaceKind::Solids)] {
-                let held = matches_within_with(query, None, kind, false);
-                assert!(
-                    held.iter().all(|d| !nine.contains(&d.slug)),
-                    "{query}: {:?}",
-                    held.iter().map(|d| d.slug).collect::<Vec<_>>()
-                );
-            }
-        }
-        let shown = |query| -> Vec<&str> {
-            matches_within_with(query, None, None, true)
-                .iter()
-                .map(|d| d.slug)
-                .collect()
-        };
-        assert!(shown("repeat").contains(&"repeatgrid"));
-        assert!(shown("repeat").contains(&"repeataround"));
-        assert!(shown("twist").contains(&"twist"));
-
-        let mut g = crate::graph::Graph::new();
-        let sphere = crate::nodes::add_to_graph(&mut g, "sphere", emath::Pos2::ZERO).unwrap();
-        let end = PortRef::new(sphere, "solid");
-        let taken = |shelved| -> Vec<&str> {
-            crate::nodes::attach::takers_with(&g, end, g.default_workspace(), shelved)
-                .iter()
-                .map(|t| t.slug)
-                .collect()
-        };
-        assert!(!taken(false).iter().any(|s| nine.contains(s)));
-        assert!(taken(true).contains(&"twist"));
     }
 
     /// A cable's browser lists its takers and nothing else, searched as the full list is.

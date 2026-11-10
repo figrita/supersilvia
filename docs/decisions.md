@@ -6900,26 +6900,26 @@ frame and a zero-copy camera or clip import alike.
 - supersampling, which multiplies a march's cost;
 - temporal smoothing, which ghosts.
 
-### Nine solids are shelved until they never surprise
+### Nine solids sit in a Heavy family
 
-**Chosen.** `repeatgrid`, `repeataround`, `scattersphere`, `twist`, `bend`, `warp`, `wrap`,
-`displace` and `noisedisplace` are marked `NodeDef::shelved`: they stay in the code, compile, are
-tested and run in a project that holds one, and the library offers them nowhere
-([nodes.md](nodes.md#the-library-1)). `SUPERSILVIA_SHELVED=1` brings them back for development.
-`stretch` and `fold` stay offered. The alpha's bar is that 3D never surprises: it ships the
-nodes that are always cheap and never clip. `examples/solid_matrix.rs` measured every solid node
-at 320x180 on an Intel iGPU. A sphere alone is 0.5 ms, and twenty-one other single-input and
-Combine nodes measure the same as the sphere under them. Twist after a repeat lost 20 to 34% of
-its rays to running out of steps; Noise Displace alone is 20 ms and 133 ms under a repeat; Warp
-is 4.5 ms alone and loses 7 to 10% of rays beside a repeat; Bend loses 2 to 3%; a repeat alone
-is 5 to 15 ms and a repeat inside a repeat 47 to 323 ms. Displace and Wrap are mild, under 2%
-out, and are shelved with their family because the costly deformers and the repeats go
-together.
+**Chosen.** `repeatgrid`, `repeataround`, `scattersphere`, `twist`, `bend`, `wrap`, `warp`,
+`displace` and `noisedisplace` are one family, **Heavy**, last among the solid families, and
+are offered everywhere a node is ([nodes.md](nodes.md#the-library-1)). There is no Repeat
+family; Space and Surface hold what is left of them. The alpha's bar is that 3D does not
+surprise a hand that stacks nodes, and these nine are the ones that do.
+`examples/solid_matrix.rs` measured every solid node at 320x180 on an Intel iGPU. A sphere alone
+is 0.5 ms, and twenty-one other single-input and Combine nodes measure the same as the sphere
+under them. Twist after a repeat lost 20 to 34% of its rays to running out of steps; Noise
+Displace alone is 20 ms and 133 ms under a repeat; Warp is 4.5 ms alone and loses 7 to 10% of
+rays beside a repeat; Bend loses 2 to 3%; a repeat alone is 5 to 15 ms and a repeat inside a
+repeat 47 to 323 ms. Displace and Wrap are mild, under 2% out, and sit with the rest because
+the costly deformers and the repeats go together. Alone each is fine; stacked they are slow or
+clipped. `stretch` and `fold` stay in their families.
 
-**What lost: deleting them.** It loses the copy-listing engine and the per-copy list rows on
-solids, which are costly to bring back. **Leaving them offered with warnings** lost for now: a
-warning on a node a hand has already placed is a surprise of its own, and it is planned
-separately, not built.
+**What lost: hiding them.** The repeats are much of what solids are for, and a labelled shelf is
+more honest than a missing one. **Deleting them** loses the copy-listing engine and the per-copy
+list rows on solids, which are costly to bring back. **Leaving them scattered through Space,
+Surface and Repeat unmarked** hides the one fact a hand needs when a render turns slow.
 
 ### A ray that runs out of steps ends where it stopped
 

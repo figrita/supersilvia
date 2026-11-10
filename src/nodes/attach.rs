@@ -35,23 +35,13 @@ pub struct Taker {
 /// in the open means a parameter more often than a clock, and a node that moves with time
 /// may list them first.
 pub fn takers(graph: &Graph, end: PortRef, workspace: WorkspaceId) -> Vec<Taker> {
-    takers_with(graph, end, workspace, crate::nodes::shelved_shown())
-}
-
-/// [`takers`] with the shelved switch given rather than read, for a test.
-pub fn takers_with(
-    graph: &Graph,
-    end: PortRef,
-    workspace: WorkspaceId,
-    shelved: bool,
-) -> Vec<Taker> {
     let Some(node) = graph.get(end.node) else {
         return Vec::new();
     };
     let from_output = node.output(end.key).is_some();
     let mut scratch = graph.clone();
     let mut out = Vec::new();
-    for def in REGISTRY.iter().filter(|d| d.is_offered_with(shelved)) {
+    for def in REGISTRY.iter().filter(|d| (d.offered)()) {
         let Some(id) = crate::nodes::add_to_graph_on(&mut scratch, def.slug, Pos2::ZERO, workspace)
         else {
             continue;

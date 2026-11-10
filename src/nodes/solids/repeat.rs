@@ -171,9 +171,8 @@ fn around_slot(
 
 pub static GRID: NodeDef = NodeDef {
     slug: "repeatgrid",
-    shelved: true,
     category: Category::Solid,
-    family: Some(Family::Repeat),
+    family: Some(Family::Heavy),
     icon: "▦",
     label: "Repeat",
     tooltip: "Copies a solid on a grid, Spacing apart on each axis; a spacing of 0 leaves that \
@@ -383,9 +382,8 @@ pub static GRID: NodeDef = NodeDef {
 
 pub static AROUND: NodeDef = NodeDef {
     slug: "repeataround",
-    shelved: true,
     category: Category::Solid,
-    family: Some(Family::Repeat),
+    family: Some(Family::Heavy),
     icon: "🎡",
     label: "Repeat Around",
     tooltip: "Copies a solid round an axis, Radius out from it. Spread is how much of a turn \

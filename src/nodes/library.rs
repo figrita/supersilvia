@@ -63,18 +63,14 @@ impl Entry {
 /// one.
 const VIDEO: (&str, &str) = ("🎬", "Video");
 
-/// The nodes the library offers, in registry order: this machine's, less the shelved unless
-/// `shelved` shows them.
-fn offered(shelved: bool) -> impl Iterator<Item = &'static NodeDef> {
-    REGISTRY
-        .iter()
-        .copied()
-        .filter(move |d| d.is_offered_with(shelved))
+/// The nodes this machine offers, in registry order.
+fn offered() -> impl Iterator<Item = &'static NodeDef> {
+    REGISTRY.iter().copied().filter(|d| (d.offered)())
 }
 
 /// A category as a menu row: its members, or its one member.
-fn category(category: Category, shelved: bool) -> Option<Entry> {
-    let members = offered(shelved)
+fn category(category: Category) -> Option<Entry> {
+    let members = offered()
         .filter(|d| d.category == category)
         .map(Entry::Node)
         .collect();
@@ -82,17 +78,17 @@ fn category(category: Category, shelved: bool) -> Option<Entry> {
 }
 
 /// The categories of `kind` in menu order, each a row.
-fn categories(kind: Option<WorkspaceKind>, shelved: bool) -> impl Iterator<Item = Entry> {
+fn categories(kind: Option<WorkspaceKind>) -> impl Iterator<Item = Entry> {
     Category::ALL
         .iter()
         .filter(move |c| c.kind() == kind && **c != Category::Output)
-        .filter_map(move |c| category(*c, shelved))
+        .filter_map(|c| category(*c))
 }
 
 /// The solid families, each a row.
-fn families(shelved: bool) -> impl Iterator<Item = Entry> {
-    Family::ALL.iter().filter_map(move |family| {
-        let members = offered(shelved)
+fn families() -> impl Iterator<Item = Entry> {
+    Family::ALL.iter().filter_map(|family| {
+        let members = offered()
             .filter(|d| d.family == Some(*family))
             .map(Entry::Node)
             .collect();
@@ -101,25 +97,20 @@ fn families(shelved: bool) -> impl Iterator<Item = Entry> {
 }
 
 /// The solid nodes in no family: what turns a solid into a picture.
-fn renders(shelved: bool) -> impl Iterator<Item = Entry> {
-    offered(shelved)
+fn renders() -> impl Iterator<Item = Entry> {
+    offered()
         .filter(|d| d.category == Category::Solid && d.family.is_none())
         .map(Entry::Node)
 }
 
 /// The Nodes menu on a workspace of `kind`, top level first.
 pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
-    menu_with(kind, crate::nodes::shelved_shown())
-}
-
-/// [`menu`] with the shelved switch given rather than read, for a test.
-pub fn menu_with(kind: WorkspaceKind, shelved: bool) -> Vec<Entry> {
-    let shared = || categories(None, shelved);
-    let output = || category(Category::Output, shelved);
+    let shared = || categories(None);
+    let output = || category(Category::Output);
     match kind {
         WorkspaceKind::Video => {
-            let solids: Vec<Entry> = renders(shelved).chain(families(shelved)).collect();
-            categories(Some(WorkspaceKind::Video), shelved)
+            let solids: Vec<Entry> = renders().chain(families()).collect();
+            categories(Some(WorkspaceKind::Video))
                 .chain(shared())
                 .chain(Entry::group(
                     Category::Solid.icon(),
@@ -130,11 +121,11 @@ pub fn menu_with(kind: WorkspaceKind, shelved: bool) -> Vec<Entry> {
                 .collect()
         }
         WorkspaceKind::Solids => {
-            let video: Vec<Entry> = categories(Some(WorkspaceKind::Video), shelved).collect();
-            families(shelved)
+            let video: Vec<Entry> = categories(Some(WorkspaceKind::Video)).collect();
+            families()
                 .chain(shared())
                 .chain(Entry::group(VIDEO.0, VIDEO.1, video))
-                .chain(renders(shelved))
+                .chain(renders())
                 .chain(output())
                 .collect()
         }
@@ -211,41 +202,13 @@ mod tests {
     /// the library, never what is in it.
     #[test]
     fn each_menu_holds_every_node_once() {
-        let mut all: Vec<&str> = offered(false).map(|d| d.slug).collect();
+        let mut all: Vec<&str> = offered().map(|d| d.slug).collect();
         all.sort_unstable();
         for kind in WorkspaceKind::ALL {
-            let mut held = every(&menu_with(*kind, false));
+            let mut held = every(&menu(*kind));
             held.sort_unstable();
             assert_eq!(held, all, "{kind:?}");
         }
-    }
-
-    /// The menus leave the shelved kinds out, and a family with nothing left is not drawn;
-    /// with the switch on they are all there.
-    #[test]
-    fn the_menus_offer_no_shelved_kind_unless_shown() {
-        let shelved: Vec<&str> = REGISTRY
-            .iter()
-            .filter(|d| d.shelved)
-            .map(|d| d.slug)
-            .collect();
-        assert_eq!(shelved.len(), 9);
-        for kind in WorkspaceKind::ALL {
-            let held = every(&menu_with(*kind, false));
-            let shown = every(&menu_with(*kind, true));
-            for slug in &shelved {
-                assert!(!held.contains(slug), "{kind:?}: {slug} is offered");
-                assert!(shown.contains(slug), "{kind:?}: {slug} is not shown");
-            }
-        }
-        let solids = menu_with(WorkspaceKind::Solids, false);
-        let families = labels(&solids);
-        assert!(!families.contains(&"Repeat"), "{families:?}");
-        assert!(
-            menu_with(WorkspaceKind::Solids, true)
-                .iter()
-                .any(|e| matches!(e, Entry::Group(g) if g.label == "Repeat"))
-        );
     }
 
     #[test]
@@ -272,22 +235,14 @@ mod tests {
         assert!(matches!(top.last(), Some(Entry::Node(d)) if d.slug == "output"));
         let solids = group(&top, "Solids");
         assert!(matches!(&solids[0], Entry::Node(d) if d.slug == "solidrender"));
-        let families: Vec<_> = Family::ALL
-            .iter()
-            .filter(|f| **f != Family::Repeat)
-            .map(|f| f.label())
-            .collect();
+        let families: Vec<_> = Family::ALL.iter().map(|f| f.label()).collect();
         assert_eq!(labels(&solids[1..]), families);
     }
 
     #[test]
     fn a_solids_menu_leads_with_the_families_and_holds_video_as_a_group() {
         let top = menu(WorkspaceKind::Solids);
-        let mut want: Vec<_> = Family::ALL
-            .iter()
-            .filter(|f| **f != Family::Repeat)
-            .map(|f| f.label())
-            .collect();
+        let mut want: Vec<_> = Family::ALL.iter().map(|f| f.label()).collect();
         want.extend([
             "Math",
             "List",
