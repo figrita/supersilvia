@@ -58,6 +58,7 @@ pub mod macros;
 pub mod maininput;
 pub mod math;
 pub mod mix;
+pub mod motion;
 pub mod mouseinput;
 pub mod multisample;
 pub mod muxevent;
@@ -1392,6 +1393,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &slimemold::DEF,
     &fluid::DEF,
     &stroke::DEF,
+    &motion::DEF,
     &brickgame::DEF,
     &mix::DEF,
     &mix::LAYERBLEND,
@@ -2652,7 +2654,7 @@ mod tests {
         const PICTURES: &[&str] = &["output", "color", "map"];
         /// The fields published beside a picture, and the two a coordinate is.
         const FIELDS: &[&str] = &[
-            "mask", "smooth", "angle", "value", "x", "y", "flowx", "flowy", "curl",
+            "mask", "smooth", "angle", "value", "x", "y", "flowx", "flowy", "curl", "amount",
         ];
         /// The state a CPU half publishes as a texture for its own WGSL to read.
         const STATES: &[&str] = &["cells", "trail", "field", "dye"];

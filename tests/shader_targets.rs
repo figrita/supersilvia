@@ -967,17 +967,18 @@ fn check_compute(source: &str) -> Result<String, String> {
     Ok(msl)
 }
 
-/// Every kernel `slimemold` and `fluid` step their worlds with, as `render::sims::source`
+/// Every kernel `slimemold`, `fluid` and `motion` step their worlds with, as `render::sims::source`
 /// assembles it after the renderer's prelude with the numbers and the layers the node hands
 /// it, and the renderer's own resample stage, reach Metal, Vulkan and Direct3D 12.
 /// `SHADER_TARGETS_DUMP` writes them beside the rest.
 #[test]
 fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
-    use supersilvia::nodes::{fluid, slimemold};
+    use supersilvia::nodes::{fluid, motion, slimemold};
     use supersilvia::render::sims::{self, Arrangement};
 
     let mold = Arrangement::of(&slimemold::layers((8, 8)), &[]);
     let water = Arrangement::of(&fluid::layers((8, 8), (8, 8)), &fluid::INLETS);
+    let seen = Arrangement::of(&motion::layers((8, 8)), &motion::INLETS);
     let mut modules: Vec<(String, String)> = slimemold::KERNELS
         .iter()
         .map(|k| {
@@ -990,6 +991,12 @@ fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
             (
                 format!("kernel_fluid_{}", k.name.replace(' ', "_")),
                 sims::source(k, &fluid::PARAMS, &water),
+            )
+        }))
+        .chain(motion::KERNELS.iter().map(|k| {
+            (
+                format!("kernel_motion_{}", k.name),
+                sims::source(k, &motion::PARAMS, &seen),
             )
         }))
         .collect();
