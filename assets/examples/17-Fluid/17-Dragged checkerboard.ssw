@@ -1,0 +1,452 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Dragged checkerboard",
+  "kind": "video",
+  "blurb": "A checkerboard painted onto a picture that the fluid's flow carries round",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "The brush paints a checkerboard where the stroke is, and an Output's Frame is the picture so far. Each frame Offset reads that picture a little way back along Flow X and Flow Y, so the paint is carried by the fluid, and a Mix with black fades it. The Fluid shows nothing itself: it is only the wind. Try the Offset's Amount, the fade, the Checkerboard's Frequency, or Swirl."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 418.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 768.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.3
+        },
+        "offset": {
+          "Float": 0.5
+        },
+        "speed": {
+          "Float": 0.37
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "circlepoints",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        },
+        "spread": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "stroke",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.16
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "fluid",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "swirl": {
+          "Float": 14.0
+        },
+        "dyeFade": {
+          "Float": 1.0
+        },
+        "motionFade": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "checkerboard",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 14.0
+        },
+        "color1": {
+          "Color": [
+            1.0,
+            0.3098039,
+            0.8470588,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.0980392,
+            0.9607843,
+            0.7568627,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "color",
+      "pos": {
+        "x": 1160.0,
+        "y": 690.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "multiply",
+      "pos": {
+        "x": 1160.0,
+        "y": 556.0
+      },
+      "controls": {
+        "b": {
+          "Float": 2.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "mix",
+      "pos": {
+        "x": 1456.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "output",
+      "pos": {
+        "x": 2236.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "offset",
+      "pos": {
+        "x": 1456.0,
+        "y": 40.0
+      },
+      "controls": {
+        "amount": {
+          "Float": -0.05
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "color",
+      "pos": {
+        "x": 1456.0,
+        "y": 458.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "mix",
+      "pos": {
+        "x": 1716.0,
+        "y": 40.0
+      },
+      "controls": {
+        "amount": {
+          "Float": 0.99
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "layerblend",
+      "pos": {
+        "x": 1976.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "normal"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 5,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 5,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 6,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "shape"
+      },
+      "to": {
+        "node": 9,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "frame"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "flowx"
+      },
+      "to": {
+        "node": 12,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "flowy"
+      },
+      "to": {
+        "node": 12,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    }
+  ]
+}

@@ -1,0 +1,678 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Smoke",
+  "kind": "video",
+  "blurb": "Grey, soft and lit from one side, rising from three sources",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Three Stroke points sway along the floor and Rise carries the dye upward. The picture is only the density: a soft shoulder of Alpha mixes black into grey, and Height to Normal and Simple Light rake a light across it from the upper left, so the plume has a side that is lit and a side that is not. Try the light's X and Y, Height to Normal's Strength, or Rise."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 392.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        },
+        "from": {
+          "Float": -0.7
+        },
+        "to": {
+          "Float": 0.7
+        }
+      },
+      "options": {
+        "ends": "both"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 216.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        },
+        "from": {
+          "Float": -0.9
+        },
+        "to": {
+          "Float": -0.9
+        }
+      },
+      "options": {
+        "ends": "both"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 742.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.35
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "add",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "stroke",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.15
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "color",
+      "pos": {
+        "x": 1420.0,
+        "y": 174.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "color",
+      "pos": {
+        "x": 1420.0,
+        "y": 286.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "multiply",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 2.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "mix",
+      "pos": {
+        "x": 1680.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "fluid",
+      "pos": {
+        "x": 1940.0,
+        "y": 40.0
+      },
+      "controls": {
+        "swirl": {
+          "Float": 13.0
+        },
+        "dyeFade": {
+          "Float": 0.4
+        },
+        "motionFade": {
+          "Float": 0.3
+        },
+        "rise": {
+          "Float": 55.0
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 13,
+      "slug": "color",
+      "pos": {
+        "x": 3016.0,
+        "y": 174.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "color",
+      "pos": {
+        "x": 3016.0,
+        "y": 286.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.8470588,
+            0.8627451,
+            0.8941176,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "alpha",
+      "pos": {
+        "x": 2236.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 16,
+      "slug": "multiply",
+      "pos": {
+        "x": 2496.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 4.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "slug": "add",
+      "pos": {
+        "x": 2756.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
+      "slug": "divide",
+      "pos": {
+        "x": 3016.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 19,
+      "slug": "mix",
+      "pos": {
+        "x": 3276.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 20,
+      "slug": "alpha",
+      "pos": {
+        "x": 2236.0,
+        "y": 152.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 21,
+      "slug": "rgba",
+      "pos": {
+        "x": 2496.0,
+        "y": 174.0
+      },
+      "controls": {
+        "a": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 22,
+      "slug": "heighttonormal",
+      "pos": {
+        "x": 2756.0,
+        "y": 174.0
+      },
+      "controls": {
+        "strength": {
+          "Float": 7.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 23,
+      "slug": "simplelight",
+      "pos": {
+        "x": 3536.0,
+        "y": 174.0
+      },
+      "controls": {
+        "lightX": {
+          "Float": -0.6
+        },
+        "lightY": {
+          "Float": 0.8
+        },
+        "lightZ": {
+          "Float": 0.9
+        },
+        "ambient": {
+          "Float": 0.7
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 24,
+      "slug": "output",
+      "pos": {
+        "x": 3832.0,
+        "y": 174.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 5,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "list"
+      },
+      "to": {
+        "node": 6,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "list"
+      },
+      "to": {
+        "node": 7,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "shape"
+      },
+      "to": {
+        "node": 10,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 12,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 12,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "dye"
+      },
+      "to": {
+        "node": 15,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 17,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "dye"
+      },
+      "to": {
+        "node": 20,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 20,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "r"
+      }
+    },
+    {
+      "from": {
+        "node": 20,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "g"
+      }
+    },
+    {
+      "from": {
+        "node": 20,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 21,
+        "key": "output"
+      },
+      "to": {
+        "node": 22,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "color"
+      },
+      "to": {
+        "node": 23,
+        "key": "normalMap"
+      }
+    },
+    {
+      "from": {
+        "node": 19,
+        "key": "output"
+      },
+      "to": {
+        "node": 23,
+        "key": "surfaceColor"
+      }
+    },
+    {
+      "from": {
+        "node": 23,
+        "key": "color"
+      },
+      "to": {
+        "node": 24,
+        "key": "input"
+      }
+    }
+  ]
+}

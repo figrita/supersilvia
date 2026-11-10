@@ -1,0 +1,1148 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Watercolor",
+  "kind": "video",
+  "blurb": "Pigment on paper: lighter where it is thin, darker at the rims, with grain",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "The picture is subtractive: a paper color with a Perlin grain multiplied in, and over it a Multiply of the pigment. The pigment is the dye's hue mixed from white by its density, plus a little extra wherever Slope finds the edge, so each wash has a darker rim as drying leaves it. Dye Fade is low, so the washes last. Try the rim's multiplier, the paper color, or Motion Fade."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 832.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1182.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.3
+        },
+        "offset": {
+          "Float": 0.5
+        },
+        "speed": {
+          "Float": 0.37
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "circlepoints",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        },
+        "spread": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "multiply",
+      "pos": {
+        "x": 520.0,
+        "y": 1528.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.8
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "stroke",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.17
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "number",
+      "pos": {
+        "x": 520.0,
+        "y": 1662.0
+      },
+      "controls": {
+        "value": {
+          "Float": 0.517
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "number",
+      "pos": {
+        "x": 520.0,
+        "y": 1774.0
+      },
+      "controls": {
+        "value": {
+          "Float": 0.589
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "number",
+      "pos": {
+        "x": 520.0,
+        "y": 1886.0
+      },
+      "controls": {
+        "value": {
+          "Float": 0.45
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "number",
+      "pos": {
+        "x": 520.0,
+        "y": 1998.0
+      },
+      "controls": {
+        "value": {
+          "Float": 0.642
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "number",
+      "pos": {
+        "x": 900.0,
+        "y": 706.0
+      },
+      "controls": {
+        "value": {
+          "Float": 0.471
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "join",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "join",
+      "pos": {
+        "x": 520.0,
+        "y": 396.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "join",
+      "pos": {
+        "x": 900.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "join",
+      "pos": {
+        "x": 1160.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 16,
+      "slug": "hsla",
+      "pos": {
+        "x": 1420.0,
+        "y": 262.0
+      },
+      "controls": {
+        "s": {
+          "Float": 1.0
+        },
+        "l": {
+          "Float": 0.56
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "slug": "multiply",
+      "pos": {
+        "x": 1420.0,
+        "y": 440.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.25
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
+      "slug": "ramp",
+      "pos": {
+        "x": 1680.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {
+        "interpolation": "smooth",
+        "ends": "cycle"
+      }
+    },
+    {
+      "id": 19,
+      "slug": "color",
+      "pos": {
+        "x": 1680.0,
+        "y": 436.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 20,
+      "slug": "multiply",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 21,
+      "slug": "mix",
+      "pos": {
+        "x": 1940.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 22,
+      "slug": "fluid",
+      "pos": {
+        "x": 2200.0,
+        "y": 40.0
+      },
+      "controls": {
+        "swirl": {
+          "Float": 8.0
+        },
+        "dyeFade": {
+          "Float": 0.3
+        },
+        "motionFade": {
+          "Float": 0.7
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 23,
+      "slug": "alpha",
+      "pos": {
+        "x": 2496.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 24,
+      "slug": "perlin",
+      "pos": {
+        "x": 520.0,
+        "y": 530.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 90.0
+        },
+        "foreground": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "background": {
+          "Color": [
+            0.8117647,
+            0.7843137,
+            0.7215686,
+            1.0
+          ]
+        },
+        "contrast": {
+          "Float": 1.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 25,
+      "slug": "color",
+      "pos": {
+        "x": 520.0,
+        "y": 2110.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.9647059,
+            0.945098,
+            0.8941176,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 26,
+      "slug": "layerblend",
+      "pos": {
+        "x": 900.0,
+        "y": 530.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "multiply"
+      }
+    },
+    {
+      "id": 27,
+      "slug": "slope",
+      "pos": {
+        "x": 2756.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 0.01
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 28,
+      "slug": "pythagorean",
+      "pos": {
+        "x": 3016.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 29,
+      "slug": "multiply",
+      "pos": {
+        "x": 3276.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 30,
+      "slug": "add",
+      "pos": {
+        "x": 3536.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 31,
+      "slug": "divide",
+      "pos": {
+        "x": 3796.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 32,
+      "slug": "multiply",
+      "pos": {
+        "x": 4056.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.3
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 33,
+      "slug": "multiply",
+      "pos": {
+        "x": 2756.0,
+        "y": 174.0
+      },
+      "controls": {
+        "b": {
+          "Float": 1.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 34,
+      "slug": "add",
+      "pos": {
+        "x": 3016.0,
+        "y": 174.0
+      },
+      "controls": {
+        "b": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 35,
+      "slug": "divide",
+      "pos": {
+        "x": 3276.0,
+        "y": 174.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 36,
+      "slug": "add",
+      "pos": {
+        "x": 4316.0,
+        "y": 174.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 37,
+      "slug": "channelsplitter",
+      "pos": {
+        "x": 2496.0,
+        "y": 152.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 38,
+      "slug": "rgba",
+      "pos": {
+        "x": 2756.0,
+        "y": 308.0
+      },
+      "controls": {
+        "a": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 39,
+      "slug": "saturate",
+      "pos": {
+        "x": 3016.0,
+        "y": 308.0
+      },
+      "controls": {
+        "amount": {
+          "Float": 1.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 40,
+      "slug": "color",
+      "pos": {
+        "x": 4316.0,
+        "y": 308.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 41,
+      "slug": "mix",
+      "pos": {
+        "x": 4576.0,
+        "y": 308.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 42,
+      "slug": "layerblend",
+      "pos": {
+        "x": 4836.0,
+        "y": 530.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "multiply"
+      }
+    },
+    {
+      "id": 43,
+      "slug": "output",
+      "pos": {
+        "x": 5096.0,
+        "y": 530.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 6,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 6,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "travel"
+      },
+      "to": {
+        "node": 17,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "t"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "colors"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "shape"
+      },
+      "to": {
+        "node": 20,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 19,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 20,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 22,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 22,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 21,
+        "key": "output"
+      },
+      "to": {
+        "node": 22,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "dye"
+      },
+      "to": {
+        "node": 23,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 25,
+        "key": "output"
+      },
+      "to": {
+        "node": 26,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 24,
+        "key": "color"
+      },
+      "to": {
+        "node": 26,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 23,
+        "key": "output"
+      },
+      "to": {
+        "node": 27,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 27,
+        "key": "x"
+      },
+      "to": {
+        "node": 28,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 27,
+        "key": "y"
+      },
+      "to": {
+        "node": 28,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 28,
+        "key": "output"
+      },
+      "to": {
+        "node": 29,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 29,
+        "key": "output"
+      },
+      "to": {
+        "node": 30,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 29,
+        "key": "output"
+      },
+      "to": {
+        "node": 31,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 30,
+        "key": "output"
+      },
+      "to": {
+        "node": 31,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 31,
+        "key": "output"
+      },
+      "to": {
+        "node": 32,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 23,
+        "key": "output"
+      },
+      "to": {
+        "node": 33,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 33,
+        "key": "output"
+      },
+      "to": {
+        "node": 34,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 33,
+        "key": "output"
+      },
+      "to": {
+        "node": 35,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 34,
+        "key": "output"
+      },
+      "to": {
+        "node": 35,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 35,
+        "key": "output"
+      },
+      "to": {
+        "node": 36,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 32,
+        "key": "output"
+      },
+      "to": {
+        "node": 36,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "dye"
+      },
+      "to": {
+        "node": 37,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 37,
+        "key": "r"
+      },
+      "to": {
+        "node": 38,
+        "key": "r"
+      }
+    },
+    {
+      "from": {
+        "node": 37,
+        "key": "g"
+      },
+      "to": {
+        "node": 38,
+        "key": "g"
+      }
+    },
+    {
+      "from": {
+        "node": 37,
+        "key": "b"
+      },
+      "to": {
+        "node": 38,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 38,
+        "key": "output"
+      },
+      "to": {
+        "node": 39,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 40,
+        "key": "output"
+      },
+      "to": {
+        "node": 41,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 39,
+        "key": "output"
+      },
+      "to": {
+        "node": 41,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 36,
+        "key": "output"
+      },
+      "to": {
+        "node": 41,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 26,
+        "key": "output"
+      },
+      "to": {
+        "node": 42,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 41,
+        "key": "output"
+      },
+      "to": {
+        "node": 42,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 42,
+        "key": "output"
+      },
+      "to": {
+        "node": 43,
+        "key": "input"
+      }
+    }
+  ]
+}

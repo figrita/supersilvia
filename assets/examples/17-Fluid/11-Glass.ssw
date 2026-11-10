@@ -1,0 +1,565 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Glass",
+  "kind": "video",
+  "blurb": "A reeded picture seen through the dye, bent wherever the density slopes",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "The dye is a lens and not a color. Slope reads which way the density rises, and Offset reads the picture behind it, a gradient under a reeded stripe, at that slope's distance from each point, so the stripes bend only where the fluid is thick. Chromatic Aberration, after an Output's Frame, pulls red and blue apart at the edges. Try the Offset's Amount, Slope's Distance, or the stripes' Frequency."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 726.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1076.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.3
+        },
+        "offset": {
+          "Float": 0.5
+        },
+        "speed": {
+          "Float": 0.37
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "circlepoints",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        },
+        "spread": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "multiply",
+      "pos": {
+        "x": 520.0,
+        "y": 1422.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.7
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "stroke",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.18
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "color",
+      "pos": {
+        "x": 900.0,
+        "y": 438.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "color",
+      "pos": {
+        "x": 900.0,
+        "y": 550.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "mix",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "fluid",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "swirl": {
+          "Float": 8.0
+        },
+        "dyeFade": {
+          "Float": 1.6
+        },
+        "motionFade": {
+          "Float": 0.5
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "alpha",
+      "pos": {
+        "x": 1716.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "slope",
+      "pos": {
+        "x": 1976.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 0.04
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "lineargradient",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {
+        "startColor": {
+          "Color": [
+            0.1647059,
+            0.3882353,
+            1.0,
+            1.0
+          ]
+        },
+        "endColor": {
+          "Color": [
+            1.0,
+            0.3529412,
+            0.6588235,
+            1.0
+          ]
+        },
+        "angle": {
+          "Float": 0.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "stripes",
+      "pos": {
+        "x": 520.0,
+        "y": 504.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 10.0
+        },
+        "color1": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.4392157,
+            0.4705882,
+            0.5333333,
+            1.0
+          ]
+        },
+        "smoothing": {
+          "Float": 0.3
+        },
+        "rotation": {
+          "Float": 0.25
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "layerblend",
+      "pos": {
+        "x": 900.0,
+        "y": 262.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "multiply"
+      }
+    },
+    {
+      "id": 16,
+      "slug": "offset",
+      "pos": {
+        "x": 2236.0,
+        "y": 262.0
+      },
+      "controls": {
+        "amount": {
+          "Float": -0.1
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "slug": "output",
+      "pos": {
+        "x": 2496.0,
+        "y": 262.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 18,
+      "slug": "chromaticaberration",
+      "pos": {
+        "x": 2792.0,
+        "y": 262.0
+      },
+      "controls": {
+        "offset": {
+          "Float": 0.012
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 19,
+      "slug": "output",
+      "pos": {
+        "x": 3052.0,
+        "y": 262.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 6,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 6,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "shape"
+      },
+      "to": {
+        "node": 9,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 10,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 10,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "dye"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "x"
+      },
+      "to": {
+        "node": 16,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "y"
+      },
+      "to": {
+        "node": 16,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 17,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "frame"
+      },
+      "to": {
+        "node": 18,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "input"
+      }
+    }
+  ]
+}

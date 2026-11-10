@@ -1,0 +1,740 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Oil film",
+  "kind": "video",
+  "blurb": "A thin-film rainbow read off the dye's density, with a sheen",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "The Fluid lays plain white dye; the color is all in the Ramp. Alpha, bent by a Power so the thin edge of the dye spreads out, is the film's thickness, and the Ramp walks it round a ring of hues set to Cycle, so each fold of density is a new band. The same density lit by Simple Light is the highlight. Try the Power's Exponent for tighter or looser bands, the Ramp's Interpolation, or the Range's Count."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 438.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 788.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.25
+        },
+        "offset": {
+          "Float": 0.45
+        },
+        "speed": {
+          "Float": 0.37
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "circlepoints",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 3.0
+        },
+        "spread": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "multiply",
+      "pos": {
+        "x": 520.0,
+        "y": 1134.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "stroke",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.17
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "color",
+      "pos": {
+        "x": 900.0,
+        "y": 440.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "color",
+      "pos": {
+        "x": 900.0,
+        "y": 552.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "mix",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "fluid",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "swirl": {
+          "Float": 14.0
+        },
+        "dyeFade": {
+          "Float": 0.2
+        },
+        "motionFade": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "alpha",
+      "pos": {
+        "x": 1716.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "power",
+      "pos": {
+        "x": 1976.0,
+        "y": 40.0
+      },
+      "controls": {
+        "exponent": {
+          "Float": 0.45
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "multiply",
+      "pos": {
+        "x": 2236.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.8
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {
+        "count": {
+          "Float": 6.0
+        },
+        "from": {
+          "Float": 0.0
+        },
+        "to": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "ends": "from"
+      }
+    },
+    {
+      "id": 15,
+      "slug": "hsla",
+      "pos": {
+        "x": 900.0,
+        "y": 262.0
+      },
+      "controls": {
+        "s": {
+          "Float": 0.6
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
+      "slug": "ramp",
+      "pos": {
+        "x": 2496.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "interpolation": "smooth",
+        "ends": "cycle"
+      }
+    },
+    {
+      "id": 17,
+      "slug": "color",
+      "pos": {
+        "x": 2496.0,
+        "y": 348.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
+      "slug": "multiply",
+      "pos": {
+        "x": 1976.0,
+        "y": 174.0
+      },
+      "controls": {
+        "b": {
+          "Float": 2.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 19,
+      "slug": "add",
+      "pos": {
+        "x": 2236.0,
+        "y": 174.0
+      },
+      "controls": {
+        "b": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 20,
+      "slug": "divide",
+      "pos": {
+        "x": 2496.0,
+        "y": 214.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 21,
+      "slug": "mix",
+      "pos": {
+        "x": 2756.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 22,
+      "slug": "alpha",
+      "pos": {
+        "x": 1716.0,
+        "y": 152.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 23,
+      "slug": "rgba",
+      "pos": {
+        "x": 1976.0,
+        "y": 308.0
+      },
+      "controls": {
+        "a": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 24,
+      "slug": "heighttonormal",
+      "pos": {
+        "x": 2236.0,
+        "y": 308.0
+      },
+      "controls": {
+        "strength": {
+          "Float": 6.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 25,
+      "slug": "simplelight",
+      "pos": {
+        "x": 3016.0,
+        "y": 308.0
+      },
+      "controls": {
+        "lightX": {
+          "Float": -0.4
+        },
+        "lightY": {
+          "Float": 0.6
+        },
+        "lightZ": {
+          "Float": 0.8
+        },
+        "ambient": {
+          "Float": 0.75
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 26,
+      "slug": "output",
+      "pos": {
+        "x": 3312.0,
+        "y": 308.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "x"
+      },
+      "to": {
+        "node": 6,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "y"
+      },
+      "to": {
+        "node": 6,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "shape"
+      },
+      "to": {
+        "node": 9,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 10,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 10,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "dye"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "base"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "list"
+      },
+      "to": {
+        "node": 15,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "t"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "colors"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "output"
+      },
+      "to": {
+        "node": 20,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 19,
+        "key": "output"
+      },
+      "to": {
+        "node": 20,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 20,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "dye"
+      },
+      "to": {
+        "node": 22,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "output"
+      },
+      "to": {
+        "node": 23,
+        "key": "r"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "output"
+      },
+      "to": {
+        "node": 23,
+        "key": "g"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "output"
+      },
+      "to": {
+        "node": 23,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 23,
+        "key": "output"
+      },
+      "to": {
+        "node": 24,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 24,
+        "key": "color"
+      },
+      "to": {
+        "node": 25,
+        "key": "normalMap"
+      }
+    },
+    {
+      "from": {
+        "node": 21,
+        "key": "output"
+      },
+      "to": {
+        "node": 25,
+        "key": "surfaceColor"
+      }
+    },
+    {
+      "from": {
+        "node": 25,
+        "key": "color"
+      },
+      "to": {
+        "node": 26,
+        "key": "input"
+      }
+    }
+  ]
+}
