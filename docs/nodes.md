@@ -1343,7 +1343,7 @@ is the node's own preview.
 `stroke` turns moving points into the pictures a fluid wants, Plume's finger. **X** and **Y**
 take lists of up to 64 points, stretched over each other; the CPU half holds where each was
 last tick and publishes this tick's segments as a list under its own key, which its WGSL reads
-through `CompileContext::own_list`. **Shape** is a soft capsule along each point's path since
+through `CompileContext::own_list_quads`, a point's eight numbers as two `vec4f`s. **Shape** is a soft capsule along each point's path since
 last tick, Plume's Gaussian of **Radius** across it, so a fast drag is a line and not dots;
 **Push X** and **Push Y** are each capsule times its point's velocity times 38 a second — the
 rate Plume's splat drags the fluid at — summed, with an outward kick of **Burst** units a second

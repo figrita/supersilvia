@@ -3499,11 +3499,25 @@ left as much divergence after ten projections, so the port stayed faithful. **Ed
 dropped by the node itself**: a patch that changes its own look under load is the
 unpredictability the solids review removed, and Plume's automatic tier drop is left out.
 
-**What it costs, measured on the UHD 770 with the machine busy:** the Drift example at Grid
-128, Detail 1024, Accuracy 20 and Rate 4 holds 66 ticks of 100 a second at about 15 ms of GPU a
-tick; at Rate 2, 88 ticks at 9 ms; at Detail 512, 100 ticks at 4 ms; Accuracy 12 changes
-nothing. The dye at its Detail — its carry every step and its inlet every tick — is the cost,
-and the pressure passes are not.
+**What it costs is measured pass by pass**, with `tick_bench`'s second table, on the UHD 770
+(the i9's integrated GPU) with nothing else running, each case a one-tab project of the
+example, three runs of 6 s at 100 Hz, medians, the spread under a tenth of a millisecond but
+where said. Before any of the changes below, every case held 100 ticks a second: Drift (Grid
+128, Detail 1024, Rate 4) 7.2 ms of GPU a tick, of which its dye inlet 3.3, the dye's carry
+1.3 (1.1 a step), the 24 pressure passes 0.6; a Fluid at its defaults with nothing cabled 3.5;
+Ink 4.5; Neon 6.6, Fire 7.9 and Silk 7.7, of which their picture nodes' Outputs 3.6 to 5.5; the
+camera examples, fed GStreamer's 320x240 test pattern, 2.5 to 2.7; Sparks off the edges 7.6
+and Stardust 8.0, of which their Blooms 5.3 and 3.7. Accuracy is cheap per pass — 24 grid
+passes of 20 to 30 µs each, the dispatch more than the work — and the dye at its Detail is not:
+a Rgba16Float layer of 1821x1024 costs 0.7 ms to fill with a constant.
+
+**Chosen: Stroke reads its segments two `vec4f`s a point.** Its list rides in the uniform block
+as `array<vec4f, 257>`, four numbers an element, and `_at` read one number at a time — seven
+reads a point, each a dynamic index into an element and a component, in a loop every pixel of
+its outputs runs; `own_list_quads` adds a `_quad(q)` that reads elements whole, and a point's
+eight numbers are two of them. The same numbers, so the same pictures to the bit (Drift and Ink
+rendered by `loop_gifs` before and after). Drift's dye inlet, the Stroke's Shape at 1821x1024,
+went from 3.3 to 1.5 ms, and Drift from 7.2 to 4.9 ms a tick; Ink from 4.5 to 3.6.
 
 **Chosen: the Fluid takes its inputs literally and the Stroke carries Plume's drag.** Push is
 added to the motion every second and Dye to the dye, so a knob of 0.5 is a wind of half a

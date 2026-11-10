@@ -871,6 +871,24 @@ fn {stem}_at(item: f32, fallback: vec4f) -> vec4f {{
         stem
     }
 
+    /// [`Self::own_list`], with `{stem}_quad(q)` beside its functions: the list's items `4q`
+    /// to `4q + 3` as one `vec4f`, read whole where `_at` would read each, for a node that lays
+    /// its list out in fours.
+    pub fn own_list_quads(&mut self, id: NodeId, port: &'static str) -> String {
+        let stem = self.own_list(id, port);
+        let quads = format!("{stem}_quad");
+        if self.emitted.insert(quads.clone()) {
+            let reference = Self::uniform_ref(&format!("u_{stem}"));
+            let last = uniform::COLOR_LIST_CAP - 1;
+            self.functions.push(format!(
+                "fn {quads}(q: i32) -> vec4f {{
+    return {reference}[1 + clamp(q, 0, {last})];
+}}"
+            ));
+        }
+        stem
+    }
+
     /// `{stem}_len()`, `{stem}_most()` and `{stem}_at(item, fallback)` over the number list
     /// uniform `reference`, once per module.
     fn number_list_functions(&mut self, stem: &str, reference: &str) {

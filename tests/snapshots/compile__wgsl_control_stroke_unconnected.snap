@@ -29,16 +29,21 @@ fn list_stroke1_segments_at(item: f32, fallback: f32) -> f32 {
     return u.u_list_stroke1_segments[1u + k / 4u][k % 4u];
 }
 
+fn list_stroke1_segments_quad(q: i32) -> vec4f {
+    return u.u_list_stroke1_segments[1 + clamp(q, 0, 255)];
+}
+
 fn stroke1_shape(uv: vec2f) -> f32 {
     var shape = 0.0;
     let r = max(u.u_control_stroke1_radius, 1e-4);
     let n = i32(list_stroke1_segments_len()) / 8;
     for (var i = 0; i < n; i++) {
-        let k = f32(i * 8);
-        let a = vec2f(list_stroke1_segments_at(k, 0.0), list_stroke1_segments_at(k + 1.0, 0.0));
-        let b = vec2f(list_stroke1_segments_at(k + 2.0, 0.0), list_stroke1_segments_at(k + 3.0, 0.0));
-        let v = vec2f(list_stroke1_segments_at(k + 4.0, 0.0), list_stroke1_segments_at(k + 5.0, 0.0));
-        let kick = list_stroke1_segments_at(k + 6.0, 0.0);
+        let ends = list_stroke1_segments_quad(2 * i);
+        let more = list_stroke1_segments_quad(2 * i + 1);
+        let a = ends.xy;
+        let b = ends.zw;
+        let v = more.xy;
+        let kick = more.z;
         let ab = b - a;
         let along = clamp(dot(uv - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
         let d = uv - a - ab * along;
@@ -55,11 +60,12 @@ fn stroke1_pushx(uv: vec2f) -> f32 {
     let r = max(u.u_control_stroke1_radius, 1e-4);
     let n = i32(list_stroke1_segments_len()) / 8;
     for (var i = 0; i < n; i++) {
-        let k = f32(i * 8);
-        let a = vec2f(list_stroke1_segments_at(k, 0.0), list_stroke1_segments_at(k + 1.0, 0.0));
-        let b = vec2f(list_stroke1_segments_at(k + 2.0, 0.0), list_stroke1_segments_at(k + 3.0, 0.0));
-        let v = vec2f(list_stroke1_segments_at(k + 4.0, 0.0), list_stroke1_segments_at(k + 5.0, 0.0));
-        let kick = list_stroke1_segments_at(k + 6.0, 0.0);
+        let ends = list_stroke1_segments_quad(2 * i);
+        let more = list_stroke1_segments_quad(2 * i + 1);
+        let a = ends.xy;
+        let b = ends.zw;
+        let v = more.xy;
+        let kick = more.z;
         let ab = b - a;
         let along = clamp(dot(uv - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
         let d = uv - a - ab * along;
@@ -76,11 +82,12 @@ fn stroke1_pushy(uv: vec2f) -> f32 {
     let r = max(u.u_control_stroke1_radius, 1e-4);
     let n = i32(list_stroke1_segments_len()) / 8;
     for (var i = 0; i < n; i++) {
-        let k = f32(i * 8);
-        let a = vec2f(list_stroke1_segments_at(k, 0.0), list_stroke1_segments_at(k + 1.0, 0.0));
-        let b = vec2f(list_stroke1_segments_at(k + 2.0, 0.0), list_stroke1_segments_at(k + 3.0, 0.0));
-        let v = vec2f(list_stroke1_segments_at(k + 4.0, 0.0), list_stroke1_segments_at(k + 5.0, 0.0));
-        let kick = list_stroke1_segments_at(k + 6.0, 0.0);
+        let ends = list_stroke1_segments_quad(2 * i);
+        let more = list_stroke1_segments_quad(2 * i + 1);
+        let a = ends.xy;
+        let b = ends.zw;
+        let v = more.xy;
+        let kick = more.z;
         let ab = b - a;
         let along = clamp(dot(uv - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
         let d = uv - a - ab * along;

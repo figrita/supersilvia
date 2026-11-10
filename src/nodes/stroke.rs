@@ -17,8 +17,9 @@
 //! from Circle Points. The CPU half holds where each point was, so a point new this tick, or
 //! every point on the tick Down goes up, starts where it is rather than streaking in from
 //! wherever it last was. It publishes this tick's segments as a list under its own key, which
-//! the shader reads ([`crate::compile::CompileContext::own_list`]): eight numbers a point —
-//! where it was, where it is, its velocity and its kick.
+//! the shader reads ([`crate::compile::CompileContext::own_list_quads`]): eight numbers a
+//! point — where it was, where it is, its velocity and its kick — read as two `vec4f`s, since
+//! a number at a time is seven dynamic reads a point in a loop every pixel runs.
 
 use crate::graph::NodeId;
 use crate::graph::PortType::{ListNumber, UniformNumber, VaryingNumber};
@@ -45,17 +46,18 @@ pub const STRIDE: usize = 8;
 /// The loop over the segments every output's body runs: for each point `a` to `b`, `d` from
 /// the nearest point of the segment and `g` its Gaussian, `v` its velocity and `kick` its burst.
 fn each_segment(node: NodeId, ctx: &mut crate::compile::CompileContext, body: &str) -> String {
-    let stem = ctx.own_list(node, SEGMENTS);
+    let stem = ctx.own_list_quads(node, SEGMENTS);
     let radius = ctx.input(node, "radius", "uv");
     format!(
         "    let r = max({radius}, 1e-4);
     let n = i32({stem}_len()) / {STRIDE};
     for (var i = 0; i < n; i++) {{
-        let k = f32(i * {STRIDE});
-        let a = vec2f({stem}_at(k, 0.0), {stem}_at(k + 1.0, 0.0));
-        let b = vec2f({stem}_at(k + 2.0, 0.0), {stem}_at(k + 3.0, 0.0));
-        let v = vec2f({stem}_at(k + 4.0, 0.0), {stem}_at(k + 5.0, 0.0));
-        let kick = {stem}_at(k + 6.0, 0.0);
+        let ends = {stem}_quad(2 * i);
+        let more = {stem}_quad(2 * i + 1);
+        let a = ends.xy;
+        let b = ends.zw;
+        let v = more.xy;
+        let kick = more.z;
         let ab = b - a;
         let along = clamp(dot(uv - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
         let d = uv - a - ab * along;
