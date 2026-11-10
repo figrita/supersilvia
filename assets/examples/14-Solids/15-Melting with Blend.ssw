@@ -1,0 +1,348 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Melting with Blend",
+  "kind": "solids",
+  "blurb": "Wax in a puddle: a ball, an orbiting drop and a ring, each melted into the one before",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Blend on a shape is how far it melts into what is already built: 0 is a hard seam and a larger number a longer, softer neck. The big ball, the drop and the ring each melt into the Ground. Two Oscillators, a sine and a cosine from the Master Gear, are the drop's X and Z, so it circles the ball and each pass pulls a neck out of it. Try the drop's Blend from 0 up to 1, or the ring's."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 256.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 780.0,
+        "y": 322.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 1.5
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "oscillator",
+      "pos": {
+        "x": 780.0,
+        "y": 668.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 1.5
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "waveform": "cosine",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "ground",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "height": {
+          "Float": -1.0
+        },
+        "color": {
+          "Color": [
+            0.2235294,
+            0.1960784,
+            0.3019608,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "sphere",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.1
+        },
+        "radius": {
+          "Float": 1.0
+        },
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "sphere",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": -0.2
+        },
+        "radius": {
+          "Float": 0.45
+        },
+        "color": {
+          "Color": [
+            0.9490196,
+            0.7137255,
+            0.1960784,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.7
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "torus",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": -0.95
+        },
+        "ring": {
+          "Float": 2.3
+        },
+        "tube": {
+          "Float": 0.18
+        },
+        "color": {
+          "Color": [
+            0.8392157,
+            0.4784314,
+            0.6196078,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1680.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.2
+        },
+        "tilt": {
+          "Float": 0.1
+        },
+        "fog": {
+          "Float": 0.03
+        },
+        "background": {
+          "Color": [
+            0.1647059,
+            0.1411765,
+            0.2196078,
+            1.0
+          ]
+        },
+        "targetY": {
+          "Float": -0.3
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 2000.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 3,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "z"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 9,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    }
+  ]
+}

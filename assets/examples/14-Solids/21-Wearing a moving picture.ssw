@@ -1,0 +1,455 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Wearing a moving picture",
+  "kind": "solids",
+  "blurb": "Bands that ripple round a planet, and a moon in checks, both made in the same patch",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "A Texture puts a picture on a solid's skin, and the picture can be any patch beside it. Stripes bent by a Wave, whose Phase is the Master Gear's Wrapped, ripple round the planet through a Texture on Sphere mapping; a Checkerboard wraps the moon the same way. The ring is a plain Torus. Try the Wave's Amplitude and Frequency, the Stripes' Frequency, or a Texture's Mapping set to Box."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 1374.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "stripes",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 7.0
+        },
+        "rotation": {
+          "Float": 0.25
+        },
+        "color1": {
+          "Color": [
+            0.9490196,
+            0.8509804,
+            0.627451,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.7098039,
+            0.3254902,
+            0.1647059,
+            1.0
+          ]
+        },
+        "smoothing": {
+          "Float": 0.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "wave",
+      "pos": {
+        "x": 780.0,
+        "y": 942.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.08
+        },
+        "frequency": {
+          "Float": 4.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 262.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 1.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "surfacetexture",
+      "pos": {
+        "x": 1040.0,
+        "y": 262.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "projection": "sphere"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "checkerboard",
+      "pos": {
+        "x": 520.0,
+        "y": 544.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 3.0
+        },
+        "color1": {
+          "Color": [
+            0.9490196,
+            0.9372549,
+            0.9019608,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.227451,
+            0.3529412,
+            0.9098039,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 700.0
+      },
+      "controls": {
+        "x": {
+          "Float": 2.3
+        },
+        "y": {
+          "Float": 0.7
+        },
+        "radius": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "surfacetexture",
+      "pos": {
+        "x": 780.0,
+        "y": 700.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "projection": "sphere"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "torus",
+      "pos": {
+        "x": 520.0,
+        "y": 982.0
+      },
+      "controls": {
+        "ring": {
+          "Float": 2.0
+        },
+        "tube": {
+          "Float": 0.1
+        },
+        "color": {
+          "Color": [
+            0.8509804,
+            0.7647059,
+            0.627451,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "place",
+      "pos": {
+        "x": 780.0,
+        "y": 1246.0
+      },
+      "controls": {
+        "pitch": {
+          "Float": 0.05
+        },
+        "roll": {
+          "Float": 0.04
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "union",
+      "pos": {
+        "x": 1300.0,
+        "y": 262.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1680.0,
+        "y": 262.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 4.8
+        },
+        "tilt": {
+          "Float": 0.09
+        },
+        "fog": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 14,
+      "slug": "oscillator",
+      "pos": {
+        "x": 1300.0,
+        "y": 462.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.05
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 15,
+      "slug": "output",
+      "pos": {
+        "x": 2000.0,
+        "y": 262.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 4,
+        "key": "phase"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "picture"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "picture"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "c"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 14,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "input"
+      }
+    }
+  ]
+}

@@ -135,6 +135,7 @@ def ring_grows(p):
         options={"layout": "ring", "perCopy": "on", "overlap": "on"},
     )
     ws.cable(star, "color", ring, "input")
+    ws.cable(sizes, "list", ring, "count")
     ws.cable(sizes, "list", ring, "copyScaleX")
     ws.cable(sizes, "list", ring, "copyScaleY")
     ws.cable(colors, "output", ring, "copyColor")

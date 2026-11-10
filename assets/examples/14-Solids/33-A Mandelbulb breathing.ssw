@@ -1,0 +1,235 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A Mandelbulb breathing",
+  "kind": "solids",
+  "blurb": "A Mandelbulb whose Power swings, so its lobes grow and fold back once a loop",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "A Mandelbulb is a fractal that is a ball of lobes, as many as its Power says. An Oscillator from the Master Gear swings the Power from 5 to 9 and back, so the lobes multiply and the surface rearranges, and a Height Gradient paints it from violet to gold. Render 3D's Step is a little under 1 here, since a fractal's distance is only an estimate. Try Power by hand, or Mandelbulb's Iterations."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 364.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "mandelbulb",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "size": {
+          "Float": 1.4
+        },
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 714.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 2.0
+        },
+        "offset": {
+          "Float": 7.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "heightgradient",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "colorBottom": {
+          "Color": [
+            0.2901961,
+            0.1647059,
+            0.6039216,
+            1.0
+          ]
+        },
+        "colorTop": {
+          "Color": [
+            1.0,
+            0.7529412,
+            0.2901961,
+            1.0
+          ]
+        },
+        "bottom": {
+          "Float": -1.4
+        },
+        "top": {
+          "Float": 1.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 4.2
+        },
+        "tilt": {
+          "Float": 0.08
+        },
+        "fog": {
+          "Float": 0.0
+        },
+        "step": {
+          "Float": 0.7
+        },
+        "background": {
+          "Color": [
+            0.054902,
+            0.0392157,
+            0.1098039,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "floor": "none",
+        "steps": "256"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "output",
+      "pos": {
+        "x": 1480.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 3,
+        "key": "power"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 6,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    }
+  ]
+}

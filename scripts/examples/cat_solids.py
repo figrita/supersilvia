@@ -4,6 +4,9 @@ is one of `scripts/demo-solids.py`'s workspaces brought down to one idea and to 
 needs inside itself — the picture a solid wears is made beside it, not on another tab."""
 
 from lib import HEAVY
+from sculpt import examples as sculpted
+from sculpt_looks import examples as looked
+from sculpt_pieces import examples as pieces
 
 ORDER = 14
 CATEGORY = "Solids"
@@ -394,6 +397,56 @@ def toon(new):
     return e
 
 
+def side_by_side(e, left, right, shift=0.89):
+    """`left`'s picture on the left half and `right`'s on the right, each moved over so the
+    middle of its picture is the middle of its half."""
+    a = e.add("translate", 0, 0, controls={"x": -shift})
+    b = e.add("translate", 0, 0, controls={"x": shift})
+    e.cable(left, "output", a, "input")
+    e.cable(right, "output", b, "input")
+    world = e.add("worldcoordinates", 0, 0)
+    split = e.add("threshold", 0, 0, controls={"threshold": 0.0, "smooth": 0.004})
+    e.cable(world, "x", split, "input")
+    both = e.add("mix", 0, 0)
+    e.cable(a, "output", both, "a")
+    e.cable(b, "output", both, "b")
+    e.cable(split, "output", both, "amount")
+    return both
+
+
+
+def march(new):
+    e = new("Seeing the march", "A carved sponge, Lit on the left and in Steps shading on the right, as the camera turns")
+    e.note(
+        40,
+        40,
+        "The same carved Menger Sponge through two Render 3Ds: Lit on the left, and on the right "
+        "Shading on Steps, which paints how hard the march worked for each pixel, blue for few "
+        "steps to red for many. The edges of the holes, where a ray grazes a surface, read "
+        "hottest, and a ray that goes straight through reads cool. The Master Gear's Wrapped "
+        "turns both cameras. Try the Sphere's Radius, the Sponge's Iterations, or the Steps "
+        "under Quality on each render.",
+        width=420,
+    )
+    master = e.master(0, 0)
+    scene = e.chain(
+        0,
+        0,
+        [
+            ("menger", dict(size=2.0, color="#e8925a")),
+            ("sphere", dict(radius=1.25, mode="subtract", color="#5a8fe8")),
+            ("cylinder", dict(radius=0.3, height=3.0, mode="union", color="#d67a9e")),
+        ],
+    )
+    camera = {"distance": 4.6, "tilt": 0.1, "fog": 0.0, "lens": 2.0, "background": "#14101f"}
+    lit = e.render(0, 0, scene, controls=camera, options={"floor": "none"})
+    steps = e.render(0, 0, scene, controls=camera, options={"floor": "none", "shading": "steps"})
+    e.cable(master, "wrapped", lit, "orbit")
+    e.cable(master, "wrapped", steps, "orbit")
+    e.cable(side_by_side(e, lit, steps), "output", e.output(0, 0, resolution=HEAVY), "input")
+    return e
+
+
 def skydome(new):
     e = new("Skydome", "A glowing green grid wrapped round the whole scene through Render 3D's Sky, turning")
     e.note(
@@ -453,4 +506,8 @@ def examples(new):
         glow(new),
         toon(new),
         skydome(new),
+        *sculpted(new),
+        *looked(new),
+        *pieces(new),
+        march(new),
     ]

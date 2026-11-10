@@ -1,0 +1,316 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A solid that leaves trails",
+  "kind": "solids",
+  "blurb": "Render 3D drawn once into an Output, whose Frame comes back zoomed and faded under it",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "The Output's Frame is last frame's picture, so cabling it back through a Zoom and a Color Shift and under the new render with a Layer Blend on Add leaves an echo of every frame, fading and drifting in hue. Because it is a picture, the solid is marched once however many echoes show. The pair of capsules turns by the Master Gear. Try the Zoom above or below 1, or the Color Shift's Value, which sets how long the trail lasts."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 780.0,
+        "y": 610.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "capsule",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": -0.9
+        },
+        "y": {
+          "Float": 0.0
+        },
+        "length": {
+          "Float": 1.2
+        },
+        "radius": {
+          "Float": 0.2
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.3686275,
+            0.6117647,
+            1.0
+          ]
+        },
+        "tRoll": {
+          "Float": 0.1
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "capsule",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.9
+        },
+        "y": {
+          "Float": 0.0
+        },
+        "length": {
+          "Float": 1.2
+        },
+        "radius": {
+          "Float": 0.2
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.9019608,
+            0.8156863,
+            1.0
+          ]
+        },
+        "tRoll": {
+          "Float": -0.1
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "place",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "pitch": {
+          "Float": 0.1
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.0
+        },
+        "tilt": {
+          "Float": 0.03
+        },
+        "fog": {
+          "Float": 0.0
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "output",
+      "pos": {
+        "x": 1880.0,
+        "y": 432.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "zoom",
+      "pos": {
+        "x": 520.0,
+        "y": 432.0
+      },
+      "controls": {
+        "zoom": {
+          "Float": 1.03
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "colorshift",
+      "pos": {
+        "x": 780.0,
+        "y": 432.0
+      },
+      "controls": {
+        "hue": {
+          "Float": 0.02
+        },
+        "value": {
+          "Float": 0.93
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "layerblend",
+      "pos": {
+        "x": 1620.0,
+        "y": 432.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "add"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 5,
+        "key": "yaw"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "frame"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    }
+  ]
+}

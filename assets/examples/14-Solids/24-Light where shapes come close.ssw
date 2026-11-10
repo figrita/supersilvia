@@ -1,0 +1,670 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Light where shapes come close",
+  "kind": "solids",
+  "blurb": "Pillars that glow where a ball passes near them",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Proximity paints solid A with a Color wherever it comes within Reach of solid B, fading out over Falloff beyond. A is a ring of pillars chained one after another; B is the ball, which the node does not draw, so it goes into a Union as well. A sine and a cosine Oscillator swing it round the middle, and each pillar lights as it passes. Try Reach and Falloff, or the Color."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 626.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "cylinder",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": -1.15
+        },
+        "radius": {
+          "Float": 3.0
+        },
+        "height": {
+          "Float": 0.3
+        },
+        "color": {
+          "Color": [
+            0.1647059,
+            0.1490196,
+            0.2509804,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "box",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 2.0
+        },
+        "y": {
+          "Float": -0.19999999999999996
+        },
+        "z": {
+          "Float": 0.0
+        },
+        "width": {
+          "Float": 0.7
+        },
+        "height": {
+          "Float": 1.6
+        },
+        "depth": {
+          "Float": 0.7
+        },
+        "rounding": {
+          "Float": 0.05
+        },
+        "color": {
+          "Color": [
+            0.2745098,
+            0.2509804,
+            0.4156863,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "box",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.0000000000000002
+        },
+        "y": {
+          "Float": 0.19999999999999996
+        },
+        "z": {
+          "Float": 1.7320508075688772
+        },
+        "width": {
+          "Float": 0.7
+        },
+        "height": {
+          "Float": 2.4
+        },
+        "depth": {
+          "Float": 0.7
+        },
+        "rounding": {
+          "Float": 0.05
+        },
+        "color": {
+          "Color": [
+            0.2745098,
+            0.2509804,
+            0.4156863,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "box",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": -0.9999999999999996
+        },
+        "y": {
+          "Float": -0.4
+        },
+        "z": {
+          "Float": 1.7320508075688774
+        },
+        "width": {
+          "Float": 0.7
+        },
+        "height": {
+          "Float": 1.2
+        },
+        "depth": {
+          "Float": 0.7
+        },
+        "rounding": {
+          "Float": 0.05
+        },
+        "color": {
+          "Color": [
+            0.2745098,
+            0.2509804,
+            0.4156863,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "box",
+      "pos": {
+        "x": 1680.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": -2.0
+        },
+        "y": {
+          "Float": 0.3999999999999999
+        },
+        "z": {
+          "Float": 2.4492935982947064e-16
+        },
+        "width": {
+          "Float": 0.7
+        },
+        "height": {
+          "Float": 2.8
+        },
+        "depth": {
+          "Float": 0.7
+        },
+        "rounding": {
+          "Float": 0.05
+        },
+        "color": {
+          "Color": [
+            0.2745098,
+            0.2509804,
+            0.4156863,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "box",
+      "pos": {
+        "x": 1940.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": -1.0000000000000009
+        },
+        "y": {
+          "Float": -0.09999999999999998
+        },
+        "z": {
+          "Float": -1.7320508075688767
+        },
+        "width": {
+          "Float": 0.7
+        },
+        "height": {
+          "Float": 1.8
+        },
+        "depth": {
+          "Float": 0.7
+        },
+        "rounding": {
+          "Float": 0.05
+        },
+        "color": {
+          "Color": [
+            0.2745098,
+            0.2509804,
+            0.4156863,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "box",
+      "pos": {
+        "x": 2200.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.0000000000000002
+        },
+        "y": {
+          "Float": 0.10000000000000009
+        },
+        "z": {
+          "Float": -1.7320508075688772
+        },
+        "width": {
+          "Float": 0.7
+        },
+        "height": {
+          "Float": 2.2
+        },
+        "depth": {
+          "Float": 0.7
+        },
+        "rounding": {
+          "Float": 0.05
+        },
+        "color": {
+          "Color": [
+            0.2745098,
+            0.2509804,
+            0.4156863,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 344.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.2
+        },
+        "radius": {
+          "Float": 0.4
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.9529412,
+            0.7686275,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 976.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 1.2
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1322.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 1.2
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "waveform": "cosine",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 13,
+      "slug": "proximity",
+      "pos": {
+        "x": 2460.0,
+        "y": 40.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            0.6901961,
+            0.1882353,
+            1.0
+          ]
+        },
+        "reach": {
+          "Float": 0.5
+        },
+        "falloff": {
+          "Float": 0.9
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "union",
+      "pos": {
+        "x": 2720.0,
+        "y": 40.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "solidrender",
+      "pos": {
+        "x": 3100.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.6
+        },
+        "tilt": {
+          "Float": 0.14
+        },
+        "fog": {
+          "Float": 0.03
+        },
+        "background": {
+          "Color": [
+            0.0431373,
+            0.0352941,
+            0.0705882,
+            1.0
+          ]
+        },
+        "targetY": {
+          "Float": 0.2
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 16,
+      "slug": "oscillator",
+      "pos": {
+        "x": 2720.0,
+        "y": 240.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.04
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 17,
+      "slug": "output",
+      "pos": {
+        "x": 3420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "480x270",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 11,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 12,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "z"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "solid"
+      },
+      "to": {
+        "node": 14,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 14,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "solid"
+      },
+      "to": {
+        "node": 15,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 16,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 17,
+        "key": "input"
+      }
+    }
+  ]
+}

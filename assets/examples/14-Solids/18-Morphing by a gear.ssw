@@ -1,0 +1,274 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Morphing by a gear",
+  "kind": "solids",
+  "blurb": "A torus becomes a dodecahedron and back, one Ping-pong from the Master Gear",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Morph blends solid A into solid B by Amount, shape and color both. The Master Gear's Ping-pong runs 0 up to 1 and back over two of its turns, so the torus melts into the Dodecahedron and returns, and the colors blend with it; a Ratio Gear of 1 : 2 turns the camera once in that time. The Height Gradient after it paints whatever shape it is. Try an Oscillator in place of the gear, or another shape for B."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 626.0
+      },
+      "controls": {
+        "length": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "ratiogear",
+      "pos": {
+        "x": 1040.0,
+        "y": 240.0
+      },
+      "controls": {
+        "p": {
+          "Float": 1.0
+        },
+        "q": {
+          "Float": 2.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "torus",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "ring": {
+          "Float": 1.0
+        },
+        "tube": {
+          "Float": 0.4
+        },
+        "color": {
+          "Color": [
+            0.8392157,
+            0.4784314,
+            0.6196078,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "dodecahedron",
+      "pos": {
+        "x": 520.0,
+        "y": 344.0
+      },
+      "controls": {
+        "size": {
+          "Float": 1.3
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.7215686,
+            0.6901961,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "morph",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "heightgradient",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "colorBottom": {
+          "Color": [
+            0.227451,
+            0.3529412,
+            0.9098039,
+            1.0
+          ]
+        },
+        "colorTop": {
+          "Color": [
+            0.9490196,
+            0.7137255,
+            0.1960784,
+            1.0
+          ]
+        },
+        "bottom": {
+          "Float": -1.2
+        },
+        "top": {
+          "Float": 1.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 3.8
+        },
+        "tilt": {
+          "Float": 0.08
+        },
+        "fog": {
+          "Float": 0.02
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 1620.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 3,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "pingpong"
+      },
+      "to": {
+        "node": 6,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 8,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    }
+  ]
+}

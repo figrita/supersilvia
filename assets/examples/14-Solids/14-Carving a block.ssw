@@ -1,0 +1,409 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Carving a block",
+  "kind": "solids",
+  "blurb": "A rounded die bored through three ways and scooped at a corner, each cutter a color",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Read the row left to right: a Box, trimmed by a Sphere set to Intersect into a rounded die, then three Cylinders set to Subtract bore it through along X, Y and Z, and a last Sphere scoops one corner, melted by its Blend. Each cut face takes its cutter's color. An Oscillator swells all three bores together. Try a Cylinder's Radius, the scoop's Blend, or a cutter's Mode set to Union to see it as the cutter."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 388.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 780.0,
+        "y": 322.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.1
+        },
+        "offset": {
+          "Float": 0.5
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "box",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "width": {
+          "Float": 2.2
+        },
+        "height": {
+          "Float": 2.2
+        },
+        "depth": {
+          "Float": 2.2
+        },
+        "rounding": {
+          "Float": 0.04
+        },
+        "color": {
+          "Color": [
+            0.9372549,
+            0.8901961,
+            0.7843137,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "sphere",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 1.55
+        },
+        "color": {
+          "Color": [
+            0.9372549,
+            0.8901961,
+            0.7843137,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "mode": "intersect"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "cylinder",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.5
+        },
+        "height": {
+          "Float": 3.0
+        },
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "mode": "subtract"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "cylinder",
+      "pos": {
+        "x": 1420.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.5
+        },
+        "height": {
+          "Float": 3.0
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.7215686,
+            0.6901961,
+            1.0
+          ]
+        },
+        "tRoll": {
+          "Float": 0.25
+        }
+      },
+      "options": {
+        "mode": "subtract",
+        "transform": "on"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "cylinder",
+      "pos": {
+        "x": 1680.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.5
+        },
+        "height": {
+          "Float": 3.0
+        },
+        "color": {
+          "Color": [
+            0.8392157,
+            0.4784314,
+            0.6196078,
+            1.0
+          ]
+        },
+        "tPitch": {
+          "Float": 0.25
+        }
+      },
+      "options": {
+        "mode": "subtract",
+        "transform": "on"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "sphere",
+      "pos": {
+        "x": 1940.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.1
+        },
+        "y": {
+          "Float": 1.1
+        },
+        "z": {
+          "Float": 1.1
+        },
+        "radius": {
+          "Float": 0.7
+        },
+        "color": {
+          "Color": [
+            0.3529412,
+            0.5607843,
+            0.9098039,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.25
+        }
+      },
+      "options": {
+        "mode": "subtract"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "solidrender",
+      "pos": {
+        "x": 2200.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 4.6
+        },
+        "tilt": {
+          "Float": 0.09
+        },
+        "fog": {
+          "Float": 0.02
+        },
+        "floorHeight": {
+          "Float": -1.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "output",
+      "pos": {
+        "x": 2520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "480x270",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 3,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 10,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 10,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    }
+  ]
+}

@@ -1,0 +1,413 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Mirrors make a kaleidoscope of solids",
+  "kind": "solids",
+  "blurb": "Two Fold Planes a quarter turn apart make four of a torus, a box and a crystal on the move",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Fold Plane mirrors space across a plane, so the side its normal points to is drawn on both. Two of them a quarter turn apart make four of everything: a torus, a box and a crystal sit in one quarter, and the planes show them in the other three. Oscillators from the Master Gear slide the box and the crystal about their quarter, and each reflection moves with them, so the four rearrange as one. Try the second plane's Yaw at 0.125, or an Offset on either plane."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 432.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "torus",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.2
+        },
+        "y": {
+          "Float": 0.2
+        },
+        "z": {
+          "Float": 1.2
+        },
+        "ring": {
+          "Float": 0.6
+        },
+        "tube": {
+          "Float": 0.22
+        },
+        "color": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        },
+        "tPitch": {
+          "Float": 0.15
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "box",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.6
+        },
+        "y": {
+          "Float": -0.4
+        },
+        "z": {
+          "Float": 0.6
+        },
+        "width": {
+          "Float": 0.7
+        },
+        "height": {
+          "Float": 0.7
+        },
+        "depth": {
+          "Float": 0.7
+        },
+        "rounding": {
+          "Float": 0.12
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.7215686,
+            0.6901961,
+            1.0
+          ]
+        },
+        "tYaw": {
+          "Float": 0.1
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "octahedron",
+      "pos": {
+        "x": 1280.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.9
+        },
+        "y": {
+          "Float": 0.7
+        },
+        "z": {
+          "Float": 1.6
+        },
+        "size": {
+          "Float": 0.6
+        },
+        "color": {
+          "Color": [
+            0.8392157,
+            0.4784314,
+            0.6196078,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 782.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.5
+        },
+        "offset": {
+          "Float": 1.6
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "oscillator",
+      "pos": {
+        "x": 900.0,
+        "y": 476.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.5
+        },
+        "offset": {
+          "Float": 1.5
+        }
+      },
+      "options": {
+        "waveform": "cosine",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "foldplane",
+      "pos": {
+        "x": 1540.0,
+        "y": 40.0
+      },
+      "controls": {
+        "yaw": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "foldplane",
+      "pos": {
+        "x": 1800.0,
+        "y": 40.0
+      },
+      "controls": {
+        "yaw": {
+          "Float": 0.25
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "solidrender",
+      "pos": {
+        "x": 2180.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.4
+        },
+        "tilt": {
+          "Float": 0.14
+        },
+        "fog": {
+          "Float": 0.02
+        },
+        "targetY": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "oscillator",
+      "pos": {
+        "x": 1800.0,
+        "y": 218.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.04
+        },
+        "offset": {
+          "Float": 0.05
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "output",
+      "pos": {
+        "x": 2500.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 6,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "z"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 7,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 10,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 11,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    }
+  ]
+}

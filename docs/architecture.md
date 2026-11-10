@@ -1136,7 +1136,9 @@ examples — through `scripts/examples/lib.py`: every node, control, option and 
 against the registry as it is added (`cargo run --example registry` dumps it), each example is
 written as a strip laid out by its dataflow — positions only an import of the file or the
 preview project shows, since the menu arranges its own — and each is held to holding a note
-and an Output, no node that opens a device or a file, and no cable that leaves it. `--only` rewrites some categories,
+and an Output, no node that opens a device or a file, and no cable that leaves it. A category
+module may list examples that a module beside it writes: `cat_solids.py` lists
+`sculpt.py`'s, `sculpt_looks.py`'s and `sculpt_pieces.py`'s. `--only` rewrites some categories,
 `--preview <folder>` also writes a project holding every example as a tab, for the app or
 `loop_gifs`. `tests/examples.rs` holds the written files to importing with no warning, every
 cable connected, a note, an Output, no device and no file, and to arriving as a strip that a

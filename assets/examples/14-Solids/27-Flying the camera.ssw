@@ -1,0 +1,287 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Flying the camera",
+  "kind": "solids",
+  "blurb": "A gear sets Orbit, Tilt and Distance, swooping round and into a Menger Sponge",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Render 3D's Orbit, Tilt and Distance are ports, so a gear flies the camera. The Master Gear's Wrapped turns Orbit once a loop; a Ratio Gear of 2 : 1 drives an Oscillator that bobs Tilt twice, and a second Oscillator swings Distance in and out so the camera dives close to the sponge and backs away. The Facing paints its upward faces pale and its sides warm. Try the Oscillators' Amplitude, or Render 3D's Lens."
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 342.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "menger",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "size": {
+          "Float": 2.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "facing",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "colorUp": {
+          "Color": [
+            0.9490196,
+            0.9372549,
+            0.9019608,
+            1.0
+          ]
+        },
+        "colorSide": {
+          "Color": [
+            0.9098039,
+            0.572549,
+            0.3529412,
+            1.0
+          ]
+        },
+        "colorDown": {
+          "Color": [
+            0.227451,
+            0.1647059,
+            0.3529412,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fog": {
+          "Float": 0.04
+        },
+        "background": {
+          "Color": [
+            0.0705882,
+            0.0588235,
+            0.1098039,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "ratiogear",
+      "pos": {
+        "x": 520.0,
+        "y": 692.0
+      },
+      "controls": {
+        "p": {
+          "Float": 2.0
+        },
+        "q": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "direction": "forward"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "oscillator",
+      "pos": {
+        "x": 780.0,
+        "y": 606.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.1
+        },
+        "offset": {
+          "Float": 0.1
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "oscillator",
+      "pos": {
+        "x": 780.0,
+        "y": 260.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 1.2
+        },
+        "offset": {
+          "Float": 3.6
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 1480.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 5,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 6,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 7,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "tilt"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 8,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "distance"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    }
+  ]
+}
