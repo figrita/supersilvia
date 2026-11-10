@@ -760,6 +760,11 @@ fn fluid_graph() -> (Graph, NodeId) {
 
 /// The Fluid's inlets as the plan compiles them, their uniforms resolved as the synth would.
 fn inlets_of(g: &Graph, id: NodeId) -> Vec<InletJob> {
+    inlets_drawn(g, id, false)
+}
+
+/// [`inlets_of`], each drawn as one texel where `constant`.
+fn inlets_drawn(g: &Graph, id: NodeId, constant: bool) -> Vec<InletJob> {
     fluid::INLETS
         .iter()
         .map(|inlet| {
@@ -770,6 +775,7 @@ fn inlets_of(g: &Graph, id: NodeId) -> Vec<InletJob> {
                 source: compile::source_hash(&shader.body),
                 uniforms: gpu::resolved(g, &shader),
                 shader: Arc::new(shader),
+                constant,
             }
         })
         .collect()
@@ -786,16 +792,27 @@ fn water_job(id: NodeId, sim: Simulation, inlets: Vec<InletJob>) -> SimJob {
 
 /// Draw one tick of the fluid alone and go on drawing it with nothing new until it has run.
 fn step_water(renderer: &mut Renderer, g: &Graph, id: NodeId, sim: Simulation) -> SimReadback {
+    step_water_drawn(renderer, g, id, sim, false)
+}
+
+/// [`step_water`], its inlets each drawn as one texel where `constant`.
+fn step_water_drawn(
+    renderer: &mut Renderer,
+    g: &Graph,
+    id: NodeId,
+    sim: Simulation,
+    constant: bool,
+) -> SimReadback {
     let rest = Simulation {
         passes: Vec::new(),
         ..sim.clone()
     };
     renderer.draw(&FrameJob {
-        sims: vec![water_job(id, sim, inlets_of(g, id))],
+        sims: vec![water_job(id, sim, inlets_drawn(g, id, constant))],
         ..FrameJob::default()
     });
     settle_at(renderer, PortRef::new(id, "dye"), &|| FrameJob {
-        sims: vec![water_job(id, rest.clone(), inlets_of(g, id))],
+        sims: vec![water_job(id, rest.clone(), inlets_drawn(g, id, constant))],
         ..FrameJob::default()
     })
 }
@@ -941,7 +958,17 @@ fn churned() -> SimReadback {
 
 /// [`churned`] on `renderer`, and its node.
 fn churned_on(renderer: &mut Renderer) -> (SimReadback, NodeId) {
-    let (g, id) = fluid_graph();
+    churned_with(renderer, 0.0, false)
+}
+
+/// [`churned_on`] with a wind of `wind` on Push X's knob, its inlets each drawn as one texel
+/// where `constant`.
+fn churned_with(renderer: &mut Renderer, wind: f32, constant: bool) -> (SimReadback, NodeId) {
+    let (mut g, id) = fluid_graph();
+    g.get_mut(id)
+        .expect("the fluid")
+        .controls
+        .insert("pushx", ControlValue::Float(wind));
     let reading = Reading {
         grid: 72,
         detail: 512,
@@ -953,11 +980,33 @@ fn churned_on(renderer: &mut Renderer) -> (SimReadback, NodeId) {
         Pass::of(&DISC).with_arg(0.5),
         Pass::of(&BURST).with_arg(3.0),
     ]);
-    let mut read = step_water(renderer, &g, id, first);
+    let mut read = step_water_drawn(renderer, &g, id, first, constant);
     for dt in [0.016, 0.017, 0.1, 0.0, 0.004, 0.033, 0.0167, 0.05] {
-        read = step_water(renderer, &g, id, fluid.plan(&Reading { dt, ..reading }));
+        let sim = fluid.plan(&Reading { dt, ..reading });
+        read = step_water_drawn(renderer, &g, id, sim, constant);
     }
     (read, id)
+}
+
+/// **An inlet nothing is cabled into is one texel.** A wind on Push X's knob, with nothing
+/// cabled, is the same at every point, so the inlet drawn as one texel makes the same fluid to
+/// the bit as one drawn at the grid's size — and the wind moved it.
+#[test]
+fn an_inlet_with_nothing_cabled_is_one_texel_and_the_same_fluid() {
+    let (whole, _) = churned_with(&mut renderer(), 0.5, false);
+    let (texel, _) = churned_with(&mut renderer(), 0.5, true);
+    let (still, _) = churned_with(&mut renderer(), 0.0, true);
+    assert_eq!(
+        texel.bytes("motion"),
+        whole.bytes("motion"),
+        "the motion differs"
+    );
+    assert_eq!(texel.bytes("dye"), whole.bytes("dye"), "the dye differs");
+    assert_ne!(
+        texel.bytes("motion"),
+        still.bytes("motion"),
+        "the wind did nothing"
+    );
 }
 
 /// **A fluid timed pass by pass is the same fluid.** With every pass timed on its own — each
@@ -1360,6 +1409,7 @@ impl Ramp {
                     source: *source,
                     uniforms: gpu::resolved(&self.g, shader),
                     shader: Arc::new(shader.clone()),
+                    constant: false,
                 })
                 .collect(),
         }
@@ -1530,6 +1580,7 @@ fn points_inlets(g: &Graph, id: NodeId) -> Vec<InletJob> {
                 source: compile::source_hash(&shader.body),
                 uniforms: gpu::resolved(g, &shader),
                 shader: Arc::new(shader),
+                constant: false,
             }
         })
         .collect()

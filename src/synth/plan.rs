@@ -146,6 +146,9 @@ pub struct InletPlan {
     /// As [`OutputPlan::source`].
     pub source: u64,
     pub uniforms: Vec<(Arc<str>, UniformProvider)>,
+    /// No cable reaches any input it reads, so it is the same at every point of the frame:
+    /// drawn as one texel rather than at its layer's size.
+    pub constant: bool,
 }
 
 /// One cost probe, on the same terms.

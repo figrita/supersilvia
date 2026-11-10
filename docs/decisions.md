@@ -3533,6 +3533,13 @@ different look under every example the owner had tried. **Rejected for Particles
 stays 4, since at 2 a fast point's trail is a row of dots rather than a streak, where its draw
 is 1.0 ms a step in Stardust.
 
+**Chosen: an inlet no cable reaches is drawn as one texel.** Its inputs are then knobs, one
+value over the frame, and a texel holds it for every sample a kernel takes. A Fluid at its
+defaults with nothing cabled drew its Dye inlet, a transparent color, over 1821x1024 every
+tick, 0.4 to 0.5 ms of filling; one texel took it from 1.77 to 1.41 ms a tick, measured
+interleaved with the change before it, three runs each, the runs within 0.3 ms of each other.
+A patched Fluid, Drift, is unchanged by it.
+
 **Chosen: the Fluid takes its inputs literally and the Stroke carries Plume's drag.** Push is
 added to the motion every second and Dye to the dye, so a knob of 0.5 is a wind of half a
 unit a second squared; Stroke's push is its capsule times the point's velocity times 38 a

@@ -100,6 +100,9 @@ pub struct InletJob {
     pub shader: Arc<Shader>,
     pub source: u64,
     pub uniforms: Vec<(Arc<str>, UniformValue)>,
+    /// No cable reaches what it reads, so it is one value everywhere: drawn as one texel,
+    /// which a kernel's linear sample at any point reads whole.
+    pub constant: bool,
 }
 
 /// One layer as it lies on the GPU, read back for a test. Rows as the texture is addressed.

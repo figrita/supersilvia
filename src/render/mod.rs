@@ -824,7 +824,11 @@ impl Renderer {
                 let Some(decl) = sim.sim.inlets.iter().find(|d| d.name == inlet.name) else {
                     continue;
                 };
-                let (width, height) = sim.sim.size_of(decl.layer);
+                let (width, height) = if inlet.constant {
+                    (1, 1)
+                } else {
+                    sim.sim.size_of(decl.layer)
+                };
                 let held = self
                     .inlets
                     .entry((sim.port.node, inlet.name))

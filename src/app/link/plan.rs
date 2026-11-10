@@ -929,12 +929,14 @@ impl SynthLink {
                     }
                 }
                 read.uniforms.extend(r.uniforms);
+                let cables = graph.cables_into(id);
                 inlets.push(crate::synth::InletPlan {
                     node: id,
                     name: inlet.name,
                     source: compile::source_hash(&shader.body),
                     uniforms: providers(&shader),
                     shader: Arc::new(shader),
+                    constant: !cables.iter().any(|c| inlet.takes(c.to.key)),
                 });
             }
             reads.insert(id, read);

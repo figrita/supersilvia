@@ -168,6 +168,16 @@ pub struct Inlet {
     pub reads: InletReads,
 }
 
+impl Inlet {
+    /// Whether it reads the input `key`.
+    pub fn takes(&self, key: &str) -> bool {
+        match self.reads {
+            InletReads::Numbers(keys) => keys.contains(&key),
+            InletReads::Color(color) => color == key,
+        }
+    }
+}
+
 /// One compute kernel of a node's simulation.
 ///
 /// A `static`, so the renderer compiles each once for the life of the run and knows it by its

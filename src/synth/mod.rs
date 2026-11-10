@@ -1744,6 +1744,7 @@ impl Synth {
                     shader: Arc::clone(&i.shader),
                     source: i.source,
                     uniforms: self.resolve(&graph, &i.uniforms),
+                    constant: i.constant,
                 })
                 .collect();
         }

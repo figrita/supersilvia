@@ -607,7 +607,11 @@ its bind group looking each texture up as the draw is made. The plan compiles ev
 simulation node's inlets on every plan it builds (`synth::InletPlan`), and the module rides in
 every job whole, an `Arc`; the renderer links one where its source is not the one it holds.
 What an inlet's module samples joins [the draw rule](#which-outputs-draw) under the node's id,
-so an Output whose frame an awake simulation's inlet reads draws on every tick.
+so an Output whose frame an awake simulation's inlet reads draws on every tick. **An inlet no
+cable reaches is one texel**: every input it reads is then a knob, one value at every point of
+the frame, so the plan marks it constant (`InletPlan::constant`) and the renderer draws it 1x1,
+which a kernel's linear sample reads whole wherever it samples — a Fluid with nothing cabled
+into its Dye no longer fills a picture of its Detail with nothing every tick.
 
 **Where it sits in the draw.** A world with no inlets steps in the prelude, after the uploads
 and before the first Output, so every Output samples the world this tick left. **A world with
