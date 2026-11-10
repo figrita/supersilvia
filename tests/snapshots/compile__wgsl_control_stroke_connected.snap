@@ -1,0 +1,105 @@
+---
+source: tests/compile.rs
+expression: wgsl
+---
+
+struct Uniforms {
+    u_resolution: vec2f,
+    u_time: f32,
+    u_control_rgba3_a: f32,
+    u_control_stroke1_radius: f32,
+    u_list_stroke1_segments: array<vec4f, 257>,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+fn list_stroke1_segments_len() -> f32 {
+    return u.u_list_stroke1_segments[0].x;
+}
+
+fn list_stroke1_segments_most() -> f32 {
+    return u.u_list_stroke1_segments[0].y;
+}
+
+fn list_stroke1_segments_at(item: f32, fallback: f32) -> f32 {
+    let n = u32(u.u_list_stroke1_segments[0].x);
+    if (n == 0u) {
+        return fallback;
+    }
+    let k = min(u32(max(item, 0.0)), n - 1u);
+    return u.u_list_stroke1_segments[1u + k / 4u][k % 4u];
+}
+
+fn stroke1_shape(uv: vec2f) -> f32 {
+    var shape = 0.0;
+    let r = max(u.u_control_stroke1_radius, 1e-4);
+    let n = i32(list_stroke1_segments_len()) / 8;
+    for (var i = 0; i < n; i++) {
+        let k = f32(i * 8);
+        let a = vec2f(list_stroke1_segments_at(k, 0.0), list_stroke1_segments_at(k + 1.0, 0.0));
+        let b = vec2f(list_stroke1_segments_at(k + 2.0, 0.0), list_stroke1_segments_at(k + 3.0, 0.0));
+        let v = vec2f(list_stroke1_segments_at(k + 4.0, 0.0), list_stroke1_segments_at(k + 5.0, 0.0));
+        let kick = list_stroke1_segments_at(k + 6.0, 0.0);
+        let ab = b - a;
+        let along = clamp(dot(uv - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+        let d = uv - a - ab * along;
+        let g = exp(-dot(d, d) / (r * r));
+        let p = uv - b;
+        let around = exp(-dot(p, p) / (r * r));
+        shape = max(shape, g);
+    }
+    return shape;
+}
+
+fn stroke1_pushx(uv: vec2f) -> f32 {
+    var push = 0.0;
+    let r = max(u.u_control_stroke1_radius, 1e-4);
+    let n = i32(list_stroke1_segments_len()) / 8;
+    for (var i = 0; i < n; i++) {
+        let k = f32(i * 8);
+        let a = vec2f(list_stroke1_segments_at(k, 0.0), list_stroke1_segments_at(k + 1.0, 0.0));
+        let b = vec2f(list_stroke1_segments_at(k + 2.0, 0.0), list_stroke1_segments_at(k + 3.0, 0.0));
+        let v = vec2f(list_stroke1_segments_at(k + 4.0, 0.0), list_stroke1_segments_at(k + 5.0, 0.0));
+        let kick = list_stroke1_segments_at(k + 6.0, 0.0);
+        let ab = b - a;
+        let along = clamp(dot(uv - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+        let d = uv - a - ab * along;
+        let g = exp(-dot(d, d) / (r * r));
+        let p = uv - b;
+        let around = exp(-dot(p, p) / (r * r));
+        push += g * v.x * 38.0 + kick * p.x / r * around;
+    }
+    return push;
+}
+
+fn stroke1_pushy(uv: vec2f) -> f32 {
+    var push = 0.0;
+    let r = max(u.u_control_stroke1_radius, 1e-4);
+    let n = i32(list_stroke1_segments_len()) / 8;
+    for (var i = 0; i < n; i++) {
+        let k = f32(i * 8);
+        let a = vec2f(list_stroke1_segments_at(k, 0.0), list_stroke1_segments_at(k + 1.0, 0.0));
+        let b = vec2f(list_stroke1_segments_at(k + 2.0, 0.0), list_stroke1_segments_at(k + 3.0, 0.0));
+        let v = vec2f(list_stroke1_segments_at(k + 4.0, 0.0), list_stroke1_segments_at(k + 5.0, 0.0));
+        let kick = list_stroke1_segments_at(k + 6.0, 0.0);
+        let ab = b - a;
+        let along = clamp(dot(uv - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+        let d = uv - a - ab * along;
+        let g = exp(-dot(d, d) / (r * r));
+        let p = uv - b;
+        let around = exp(-dot(p, p) / (r * r));
+        push += g * v.y * 38.0 + kick * p.y / r * around;
+    }
+    return push;
+}
+
+fn rgba3_output(uv: vec2f) -> vec4f {
+    return premultiply(vec4f(stroke1_shape(uv), stroke1_pushx(uv), stroke1_pushy(uv), u.u_control_rgba3_a));
+}
+
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let screenUV = frag_coord.xy / u.u_resolution;
+    let aspectRatio = u.u_resolution.x / u.u_resolution.y;
+    let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
+    return rgba3_output(uv);
+}

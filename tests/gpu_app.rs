@@ -1645,22 +1645,34 @@ fn a_slime_mold_is_the_same_world_twice_for_one_seed_and_one_clock() {
 
     assert_eq!(steps, again);
     assert!(steps > 100, "the world moved: {steps} steps");
-    assert_eq!(first.size, 192, "silvia's default grid");
+    assert_eq!(first.size("field"), (192, 192), "silvia's default grid");
     assert_eq!(first.agents.len(), 7372, "and a fifth of it alive");
     assert!(
-        first.field.iter().any(|v| *v > 0.0),
+        first.floats("field").iter().any(|v| *v > 0.0),
         "the agents left scent"
     );
     assert!(
-        first.picture.as_chunks::<4>().0.iter().any(|p| p[0] > 0),
+        first
+            .bytes("picture")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[0] > 0),
         "and the picture shows it"
     );
     assert!(
         first.agents == second.agents,
         "the agents went somewhere else the second time"
     );
-    assert!(first.field == second.field, "the field differs");
-    assert_eq!(first.picture, second.picture, "the picture differs");
+    assert!(
+        first.floats("field") == second.floats("field"),
+        "the field differs"
+    );
+    assert_eq!(
+        first.bytes("picture"),
+        second.bytes("picture"),
+        "the picture differs"
+    );
 }
 
 /// A digest of a world: its agents, its field and its picture, bit for bit.
@@ -1676,10 +1688,10 @@ fn digest(read: &supersilvia::render::SimReadback) -> u64 {
             eat(&v.to_bits().to_le_bytes());
         }
     }
-    for v in &read.field {
+    for v in &read.floats("field") {
         eat(&v.to_bits().to_le_bytes());
     }
-    eat(&read.picture);
+    eat(&read.bytes("picture"));
     hash
 }
 
@@ -1742,13 +1754,14 @@ fn a_new_grid_reallocates_the_world_and_keeps_its_pattern() {
     // No time in the tick, so no step lands on the resampled field before it is read.
     app.tick(0.0);
     let after = settled(&mut app, port);
-    assert_eq!(after.size, 96);
-    assert_eq!(after.field.len(), 96 * 96);
+    assert_eq!(after.size("field"), (96, 96));
+    let (after_field, before_field) = (after.floats("field"), before.floats("field"));
+    assert_eq!(after_field.len(), 96 * 96);
     assert_eq!(after.agents.len(), 96 * 96 / 5, "a fifth of the new grid");
     for (x, y) in [(0usize, 0usize), (10, 40), (95, 95), (48, 3)] {
         assert_eq!(
-            after.field[y * 96 + x],
-            before.field[(2 * y + 1) * 192 + 2 * x + 1],
+            after_field[y * 96 + x],
+            before_field[(2 * y + 1) * 192 + 2 * x + 1],
             "cell ({x}, {y}) is not the old cell its center fell in"
         );
     }
@@ -1791,7 +1804,7 @@ fn an_output_samples_the_picture_the_simulation_drew() {
     }
     let world = settled(&mut app, port);
     let lit = world
-        .picture
+        .bytes("picture")
         .as_chunks::<4>()
         .0
         .iter()
@@ -1880,8 +1893,15 @@ fn a_reopened_project_starts_a_fresh_world_and_keeps_no_old_frame() {
         fresh.simulation(port).map(|s| s.steps)
     );
     assert!(reopened.agents == born.agents, "the agents were carried on");
-    assert!(reopened.field == born.field, "the field was carried on");
-    assert_eq!(reopened.picture, born.picture, "and so was the picture");
+    assert!(
+        reopened.floats("field") == born.floats("field"),
+        "the field was carried on"
+    );
+    assert_eq!(
+        reopened.bytes("picture"),
+        born.bytes("picture"),
+        "and so was the picture"
+    );
 }
 
 /// **Clear is silvia's**: the scent and the stamp of where anyone stands go, the agents stay
@@ -1897,12 +1917,18 @@ fn clear_empties_the_field_and_leaves_the_agents() {
         app.tick(1.0 / 60.0);
     }
     let before = settled(&mut app, port);
-    let texels = before.picture.as_chunks::<4>().0;
+    let picture = before.bytes("picture");
+    let texels = picture.as_chunks::<4>().0;
     assert!(texels.iter().any(|p| p[0] > 0), "the field never got wet");
     let full = texels.iter().filter(|p| p[0] == 255).count();
     assert!(full < texels.len() / 2, "{full} cells are saturated");
     assert!(
-        before.picture.as_chunks::<4>().0.iter().any(|p| p[3] > 0),
+        before
+            .bytes("picture")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| p[3] > 0),
         "somebody is standing somewhere"
     );
 
@@ -1911,10 +1937,13 @@ fn clear_empties_the_field_and_leaves_the_agents() {
     app.tick(0.0);
     app.press(PortRef::new(id, "clearTrails"), false);
     let after = settled(&mut app, port);
-    assert!(after.field.iter().all(|v| *v == 0.0), "scent survived");
+    assert!(
+        after.floats("field").iter().all(|v| *v == 0.0),
+        "scent survived"
+    );
     assert!(
         after
-            .picture
+            .bytes("picture")
             .as_chunks::<4>()
             .0
             .iter()
@@ -1950,8 +1979,15 @@ fn a_reset_mold_steps_the_world_a_fresh_one_does() {
     }
     let got = settled(&mut reset, port);
     assert!(got.agents == expected.agents, "the agents differ");
-    assert!(got.field == expected.field, "the field differs");
-    assert_eq!(got.picture, expected.picture, "the picture differs");
+    assert!(
+        got.floats("field") == expected.floats("field"),
+        "the field differs"
+    );
+    assert_eq!(
+        got.bytes("picture"),
+        expected.bytes("picture"),
+        "the picture differs"
+    );
     assert_eq!(got.state, expected.state, "the running maximum differs");
 }
 
@@ -1977,7 +2013,10 @@ fn a_presets_pulse_nudges_the_world_on_the_gpu() {
     let after = settled(&mut app, port);
 
     let total = |field: &[f32]| field.iter().map(|v| f64::from(*v)).sum::<f64>();
-    let (was, is) = (total(&before.field), total(&after.field));
+    let (was, is) = (
+        total(&before.floats("field")),
+        total(&after.floats("field")),
+    );
     assert!(was > 0.0, "the world has scent to knock back");
     assert!((is / was - 0.9).abs() < 1e-4, "{is} of {was}");
     assert_eq!(before.agents.len(), after.agents.len());
@@ -2793,4 +2832,95 @@ fn a_crowded_workspaces_batches_all_draw() {
         );
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
+}
+
+/// **A Stroke stirs a Fluid through the whole app.** A Stroke's point moved across the
+/// frame by its knob, its Shape into the Fluid's Dye through an RGBA and its pushes into the
+/// Fluid's, the Fluid into an Output: the plan compiles the Fluid's two inlets, the synth
+/// resolves them on every tick, and the renderer draws them and steps the world on them — so
+/// there is dye where the point went and motion along its path.
+#[test]
+fn a_stroke_stirs_a_fluid_through_the_whole_app() {
+    use supersilvia::graph::{ControlValue, PortRef};
+    use supersilvia::{App, Command};
+
+    let gpu = gpu::gpu();
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu.clone());
+    let stroke = add_node(&mut app, "stroke");
+    let rgba = add_node(&mut app, "rgba");
+    let fluid = add_node(&mut app, "fluid");
+    let out = add_node(&mut app, "output");
+    for (from, to) in [
+        (PortRef::new(stroke, "shape"), PortRef::new(rgba, "r")),
+        (PortRef::new(stroke, "shape"), PortRef::new(rgba, "a")),
+        (PortRef::new(rgba, "output"), PortRef::new(fluid, "dyeIn")),
+        (PortRef::new(stroke, "pushx"), PortRef::new(fluid, "pushx")),
+        (PortRef::new(stroke, "pushy"), PortRef::new(fluid, "pushy")),
+        (PortRef::new(fluid, "dye"), PortRef::new(out, "input")),
+    ] {
+        app.apply(Command::Connect { from, to }).unwrap();
+    }
+    for (key, value) in [("grid", "72"), ("detail", "512")] {
+        app.apply(Command::SetOption {
+            node: fluid,
+            key,
+            value: value.to_string(),
+        })
+        .unwrap();
+    }
+    let port = PortRef::new(fluid, "dye");
+    // The point held at its start until every kernel and both inlets have linked, so no tick
+    // waits for them and is then stepped on a later tick's inlets.
+    app.apply(Command::SetControl {
+        node: stroke,
+        key: "x",
+        value: ControlValue::Float(-1.0),
+    })
+    .unwrap();
+    for _ in 0..5 {
+        app.publish_plan();
+        app.tick(1.0 / 60.0);
+    }
+    settled(&mut app, port);
+    for i in 0..60 {
+        app.apply(Command::SetControl {
+            node: stroke,
+            key: "x",
+            value: ControlValue::Float(-1.0 + i as f32 / 30.0),
+        })
+        .unwrap();
+        app.publish_plan();
+        app.tick(1.0 / 60.0);
+    }
+    let world = settled(&mut app, port);
+    // The dye laid along the path and carried on ahead of it, by its column across the frame.
+    let (w, _) = world.size("dye");
+    let mut columns = vec![0.0f64; w as usize];
+    for (i, t) in world.halves("dye").iter().enumerate() {
+        columns[i % w as usize] += f64::from(t[3]);
+    }
+    let total: f64 = columns.iter().sum();
+    let left: f64 = columns[..w as usize / 8].iter().sum();
+    let ahead: f64 = columns[w as usize / 2..].iter().sum();
+    assert!(total > 100.0, "dye where the point went: {total}");
+    assert!(
+        left < 0.01 * total,
+        "and none at the left edge: {left} of {total}"
+    );
+    assert!(
+        ahead > 0.5 * total,
+        "carried the way the point went: {ahead} of {total}"
+    );
+    // The texel at `x` across the middle row of a layer.
+    let at = |name: &str, x: f32| {
+        let (w, h) = world.size(name);
+        let aspect = w as f32 / h as f32;
+        let px = (((x / aspect) * 0.5 + 0.5) * w as f32) as usize;
+        world.halves(name)[(h as usize / 2) * w as usize + px]
+    };
+    assert!(
+        at("motion", 0.5)[0] > 0.1,
+        "the fluid moves the way the point went"
+    );
 }

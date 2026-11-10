@@ -372,9 +372,13 @@ impl<'a> Rule<'a> {
         }
     }
 
-    /// The whole rule, from the roots the session names.
-    fn apply(&self, graph: &Graph, from: &Session<'_>) -> Drawn {
+    /// The whole rule, from the roots the session names and every awake simulation whose
+    /// inlets read frames: an inlet is drawn on every tick its world is, so what it reads is.
+    fn apply(&self, graph: &Graph, from: &Session<'_>, sims: &[NodeId]) -> Drawn {
         let mut roots: HashMap<NodeId, Why> = HashMap::new();
+        for sim in sims {
+            roots.insert(*sim, Why::Tab);
+        }
         for id in self.eligible {
             let Some(node) = graph.get(*id) else { continue };
             let why = if from.active.is_some_and(|w| node.workspaces.contains(&w)) {
@@ -902,11 +906,46 @@ impl SynthLink {
             });
         }
 
+        // Every awake simulation node's inlets, in the graph's order, compiled on every plan: a
+        // handful of small modules, and the renderer links one only where its source changed.
+        // What they read joins the draw rule under the node's own id.
+        let mut inlets = Vec::new();
+        let mut sims = Vec::new();
+        for id in graph.topological_order().iter().copied() {
+            let Some(node) = graph.get(id) else { continue };
+            if node.def.inlets.is_empty() || !live.contains(&id) {
+                continue;
+            }
+            let mut read = Reads {
+                frames: Vec::new(),
+                uniforms: HashSet::new(),
+            };
+            for inlet in node.def.inlets {
+                let shader = compile::wgsl::build_inlet(graph, id, inlet);
+                let r = Reads::of(graph, &shader);
+                for frame in r.frames {
+                    if !read.frames.contains(&frame) {
+                        read.frames.push(frame);
+                    }
+                }
+                read.uniforms.extend(r.uniforms);
+                inlets.push(crate::synth::InletPlan {
+                    node: id,
+                    name: inlet.name,
+                    source: compile::source_hash(&shader.body),
+                    uniforms: providers(&shader),
+                    shader: Arc::new(shader),
+                });
+            }
+            reads.insert(id, read);
+            sims.push(id);
+        }
+
         let measured = measured_on(graph, &live, from.open);
         let mut every: Vec<NodeId> = measured.values().flatten().copied().collect();
         every.sort_unstable();
-        let drawn =
-            Rule::new(graph, &reads, &eligible, &live, from.active, every).apply(graph, from);
+        let drawn = Rule::new(graph, &reads, &eligible, &live, from.active, every)
+            .apply(graph, from, &sims);
         let passes = self.plan_passes(from, &measured, &drawn);
         for out in &mut outputs {
             if let Some(why) = drawn.draws.get(&out.node) {
@@ -925,6 +964,7 @@ impl SynthLink {
             outputs,
             probes,
             passes,
+            inlets,
             // The preview shows the mix: what the audience sees, whatever is selected.
             display: Display::Mixer,
             mixer: from.mix(),

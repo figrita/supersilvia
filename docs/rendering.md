@@ -34,7 +34,7 @@ it happens:
 | the mix changing size | the new target is drawn on the frame it is made |
 | a drag, with the mix at *Match viewport* | the mix at the size it had, scaled, until the canvas holds still |
 | a resize with the ring at its limit | the old size stays shown until a target is free for the carry |
-| a simulation's world changing size | its old picture carried the same way, drawn over on the same tick (always square, so never cropped in practice) |
+| a simulation's world changing size | each layer's old picture carried the same way, drawn over on the same tick |
 | a simulation whose kernels are still linking | its picture as it stands; the ticks wait, queued |
 
 `tests/gpu_ring.rs` asserts the property rather than the mechanism: read the published
@@ -362,6 +362,13 @@ frame as this tick drew it, whichever Outputs its reading feeds. A loop through 
 tap's reading is a loop of data edges like any other: the reading is a delayed port, so the
 Output it feeds reads last tick's measurement, as anything in a loop does.
 
+**A simulation with inlets orders nothing either.** Its world steps in the coda, after every
+Output and before the workspace passes ([simulations](#simulations)), so its inlets read every
+frame as this tick drew it and every reader of the world reads the world the tick before left,
+whatever the cables say; simulations with inlets step among themselves in the graph's order. A
+simulation with none steps in the prelude, so every reader sees this tick's world.
+`an_inlet_reads_the_frame_an_output_drew_this_tick` holds the first half to the bit.
+
 `a_consumer_reads_its_producers_frame_of_the_same_tick` holds a consumer to its producer's
 frame of the same tick, to the bit; `every_frame_a_shader_samples_is_drawn_first_outside_a_loop_in_random_graphs`
 holds the order to every frame a shader samples outside a loop, over 3000 graphs;
@@ -513,70 +520,108 @@ a texture. That black is the source being genuinely off, the same as an unplugge
 ## Simulations
 
 **A world too big to step on the CPU is stepped here, by kernels its node wrote.** `slimemold`
-is the one there is: seven thousand agents over a scent field at its defaults, which on the CPU
-cost the synth thread 3 to 6 ms a batch — see
-[decisions.md](decisions.md#a-simulation-steps-on-the-gpu-in-kernels-its-node-writes). The
-node's tick stays on the CPU and publishes a `nodes::Simulation` through
-`TickContext::publish_sim`: the world's shape, the numbers its kernels read, and this tick's
-**passes** — each a compute kernel of the node's own, a `static` holding its WGSL, with the
-agents it visits, a seed and one argument. The synth keeps the newest per port and
-`FrameJob::sims` carries it, the passes taken out so each runs once. Nothing in the renderer
-knows what an agent is: `render/sims.rs` is a runner over a fixed set of resources, and
-the rules are the node's.
+is seven thousand agents over a scent field at its defaults, which on the CPU cost the synth
+thread 3 to 6 ms a batch — see
+[decisions.md](decisions.md#a-simulation-steps-on-the-gpu-in-kernels-its-node-writes) — and
+`fluid` is Plume's stable-fluids solver, a velocity, its curl and divergence, a pressure and a
+dye. The node's tick stays on the CPU and publishes a `nodes::Simulation` through
+`TickContext::publish_sim`: the world's **layers**, which of the node's texture outputs samples
+which, the numbers its kernels read, and this tick's **passes** — each a compute kernel of the
+node's own, a `static` holding its WGSL, with the agents it visits, a seed and one argument.
+The synth keeps the newest per node and `FrameJob::sims` carries it, the passes taken out so
+each runs once. Nothing in the renderer knows what an agent or a velocity is:
+`render/sims.rs` is a runner over what the node declared, and the rules are the node's.
 
-**One `World` per published port**, made on the first job that names it and let go on the
-first that does not; a `Published` naming its picture keeps that texture alive through its
-view. It holds, in group 0:
+**A world declares its layers.** Each is a named texture or a counter per cell, of its own
+size — a grid need not be square, and the fluid's dye is finer than its velocity — and a
+**pair** where a kernel writes it: a pass reads the side under the layer's name and writes the
+side under `{name}_next`, and a kernel that names the layer in its `flips` swaps them after it
+runs, which is how a diffusion or a pressure iteration reads one and writes the other with no
+copy. What a kernel may do with a layer is its `Texel`'s:
 
-| WGSL name, binding | what |
-| --- | --- |
-| `agents`, 0 | a `vec4f` an agent |
-| `state`, 1 | sixteen words a kernel reduces into — a peak, a running maximum |
-| `field`, `field_next`, 2 and 3 | `R32Float` storage textures: the field a pass reads, and the one a flipping pass writes |
-| `arrivals`, `arrivals_next`, 4 and 5 | a counter per cell, for `atomicAdd` |
-| `picture`, 6 | an `Rgba8Unorm` storage texture, what every consumer samples |
+| `Texel` | a pair's front | a pair's `_next` | a single layer | across a change of size |
+| --- | --- | --- | --- | --- |
+| `Half`, `Rgba16Float` | `texture_2d<f32>`, sampled filtered | storage, `write` | storage, `write` | scaled by the linear carry |
+| `Float`, `R32Float` | storage, `read_write` | storage, `read_write` | storage, `read_write` | resampled nearest |
+| `Byte`, `Rgba8Unorm` | `texture_2d<f32>`, sampled filtered | storage, `write` | storage, `write` | scaled by the linear carry |
+| `Count` | `array<atomic<u32>>` | the same | the same | zero |
 
-Every kernel's module is the node's WGSL after a prelude declaring them, with one uniform
-struct `u` in group 1 — `u_size`, `u_agents`, the pass's `u_from`, `u_to`, `u_stride`,
-`u_seed` and `u_arg`, then an `f32` per number the simulation carries, by name — packed for
-every pass of the tick into one buffer and bound at a dynamic offset. A kernel runs over the
-agents, over the cells, over the cells in 8x8 workgroups that may share memory — the entry
-point calls it for every invocation, so it may `workgroupBarrier()` — or once; one that
-**flips** takes the world's other bind group next, made once beside the first with each pair
-swapped, which is how a diffusion reads one field and writes the other with no copy. **No
-barrier is written by hand**: wgpu places one between two dispatches that touch the same
-storage resource, and between the last dispatch and an Output pass sampling the picture.
+`Half` is what a world that is a picture or a smooth field is made of — HDR, linear,
+filterable — and WebGPU writes it as storage only `write`, never `read_write`, which is why a
+layer a pass both reads and writes is a pair. `slimemold`'s are its scent (`Float`, a pair), its
+arrivals (`Count`, a pair) and its picture (`Byte`, single); `fluid`'s are its motion and its
+scratch (`Half` pairs on the grid), its pressure (a `Float` pair on the grid) and its dye (a
+`Half` pair at the detail).
 
-**Where it sits in the draw.** After the uploads and before the first Output, in the tick's
-first submission: `Sims::sync` makes, lets go of and reshapes the worlds and records their
-passes. A world's picture is then bound to a consumer exactly as an upload is — the views of
-both are one map a draw looks its textures up in — and published to viewers the same way,
-under a view. It is drawn in place every tick, as an upload is written in place, and a
-viewer's blit is ordered against it by the one queue, so a viewer sees the picture before or
-after a tick's passes and never between. **Nothing is read back and nothing is uploaded**:
-the picture never leaves the GPU, and the only CPU work is the tick and the submission.
+**A layer is a port.** Each of the node's texture outputs names the layer it samples, and the
+views map a draw looks its textures up in holds that layer's front under that port, so an
+output samples a layer directly and several outputs of one node read one world: the fluid's
+Dye, Flow X, Flow Y and Curl are three layers under four ports. A viewer is handed the same
+texture under the same port.
+
+**One world per node**, known by the port its first output is published on, made on the first
+job that names it and let go on the first that does not; a `Published` naming a texture keeps
+it alive through its view. It holds, in group 0, `agents` (a `vec4f` an agent), `state`
+(sixteen words a kernel reduces into), the samplers `sim_clamp` and `sim_repeat`, and every
+layer in declaration order, the front of a pair first. Group 0 is made once for every
+arrangement of which side of each pair is in front and kept until the world changes shape.
+
+Every kernel's module is the node's WGSL after a prelude declaring all of it, with one
+uniform struct `u` in group 1 — `u_size` and `u_height`, the cells of the layer the pass runs
+over, `u_agents`, the pass's `u_from`, `u_to`, `u_stride`, `u_seed` and `u_arg`, then an `f32`
+per number the simulation carries, by name — packed for every pass of the tick into one buffer
+and bound at a dynamic offset. A kernel runs over the agents, over the cells of a layer it
+names, over those cells in 8x8 workgroups that may share memory — the entry point calls it for
+every invocation, so it may `workgroupBarrier()` — or once. **No barrier is written by hand**:
+wgpu places one between two dispatches that touch the same resource, and between the last
+dispatch and a pass sampling what it wrote.
+
+**A field input is an inlet.** A tick has no `uv`, so a field cannot reach a CPU node; a
+simulation node instead declares **inlets** (`NodeDef::inlets`, `nodes::sim::Inlet`): up to
+four number inputs, or one color input, drawn at a layer's size into a texture its kernels
+sample as `inlet_{name}`. Each inlet is a module of its own, `compile::wgsl::build_inlet` —
+the node's inputs compiled as any picture's are, under an Output's own `fs_main`, so a texel
+holds the value at the point of the frame it covers — and is drawn by an `OutputRenderer`, the
+Output's program kind: its ring, its off-thread link, its uniform block in the tick's arena,
+its bind group looking each texture up as the draw is made. The plan compiles every awake
+simulation node's inlets on every plan it builds (`synth::InletPlan`), and the module rides in
+every job whole, an `Arc`; the renderer links one where its source is not the one it holds.
+What an inlet's module samples joins [the draw rule](#which-outputs-draw) under the node's id,
+so an Output whose frame an awake simulation's inlet reads draws on every tick.
+
+**Where it sits in the draw.** A world with no inlets steps in the prelude, after the uploads
+and before the first Output, so every Output samples the world this tick left. **A world with
+inlets steps in the coda**, after every Output and before the workspace passes, in the job's
+order: each of its inlets is drawn first, reading every Output's frame as this tick drew it
+and every world as it stood when the tick began, and then its queued ticks run on those
+textures. So a fluid's push may be any picture — a Stroke, a camera's motion, another Output's
+frame — and its outputs are the world the tick before left, as an Output's `frame` is: its own
+Dye may go through picture nodes and back into its Dye input, and the inlet reads last tick's
+dye while this tick's steps write the next. The workspace passes and the probes after it bind
+the worlds as they now stand. Nothing is read back and nothing is uploaded: the only CPU work
+is the tick and the submission.
 
 **A kernel links off the thread.** Creating a compute pipeline compiles it before it returns,
 so the first pass naming a kernel sends it to a thread of its own, `sim-linker`; one pipeline
-per kernel and the numbers it is handed, for the life of the renderer. A tick whose kernels
-have not linked is **queued** with the rest, in order, and run when they have — so a world
-steps late on its first frames and never skips a step, which is what keeps the same clock
-making the same world. A kernel that fails to link empties the queue and is the node's status
-line.
+per kernel, the numbers it is handed and the arrangement of the world it runs in, for the life
+of the renderer. A tick whose kernels have not linked — or whose world's inlets have no
+program yet — is **queued** with the rest, in order, and run when they have, so a world steps
+late on its first frames and never skips a step, which is what keeps the same clock making the
+same world. A kernel that fails to link empties the queue and is the node's status line; an
+inlet that fails to link is too, and the world steps on reading black there.
 
-**A change of shape reallocates before the passes that asked for it.** A new size is a new
-field, resampled nearest-neighbor from the old one by a compute pass (an `R32Float` texture is
-not filterable, so it is read with `textureLoad`), zeroed counts, and a new picture the old one
-is scaled into by the resize carry's linear pass — *what is on screen while this happens* is
-the old picture scaled, and then the new one drawn on the same tick. A new population keeps the first `min(old, new)`
-agents and zeroes the rest; the node throws the new ones itself.
+**A change of shape reallocates before the passes that asked for it.** A layer of a new size
+is the old one carried as its table says — *what is on screen while this happens* is the old
+picture scaled, and then the new one drawn on the same tick — and a layer that is new is zero.
+A new population keeps the first `min(old, new)` agents and zeroes the rest; the node throws
+the new ones itself. An inlet's ring resizes with its layer, carrying its last frame.
 
 **Deterministic by construction.** Randomness in a kernel is a hash of the invocation and the
 pass's seed, which the tick draws from the node's own seeded generator; arrivals are integer
 counts, whose sum is the same in whatever order the GPU ran the agents; and how many steps a
 tick runs is the tick's, off the one clock's `dt`. `tests/gpu_sims.rs` and `tests/gpu_app.rs`
-run one world twice through an uneven `dt` sequence and hold the agents, the field and the
-picture equal to the last bit, and a world reset mid-run to a fresh one.
+run one world twice through an uneven `dt` sequence and hold the agents, the field, the dye and
+the motion equal to the last bit, and a world reset mid-run to a fresh one.
 
 **The counts are on a buffer, not an `r32uint` image.** Agents crowd into the veins they make,
 so many land on one cell in one step, and Intel's typed image atomics serialize under that

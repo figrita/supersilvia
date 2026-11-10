@@ -144,8 +144,10 @@ same frame.
 like `slimemold` keeps its agents and its field in the renderer and its rules in compute
 kernels it writes, the way a generator writes WGSL; its tick reads the clock, the knobs, the
 options and the presses, decides how many steps this `dt` is worth and what a press or a new
-grid asks for, and publishes that as a `nodes::Simulation` of passes. The renderer runs them
-before any Output draws and binds the picture they leave to a consumer as it would an upload.
+grid asks for, and publishes that as a `nodes::Simulation` of layers and passes; a field
+input it cannot read reaches its kernels through an inlet, a module of its own drawn into a
+texture. The renderer runs them — before any Output draws, or for a world with inlets after
+every Output — and binds each layer a port names to a consumer as it would an upload.
 What is on the CPU is what has to be — the one clock, the seed, the status line — and nothing
 comes back. See [rendering.md](rendering.md#simulations).
 

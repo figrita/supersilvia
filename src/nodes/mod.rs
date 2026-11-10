@@ -43,6 +43,7 @@ pub mod distort;
 pub mod drawingcanvas;
 pub mod edgedetection;
 pub mod euclideanrhythm;
+pub mod fluid;
 pub mod fractals;
 pub mod gamepad;
 pub mod gear;
@@ -96,6 +97,7 @@ pub mod spectrum;
 pub mod stamp;
 pub mod stargate;
 pub mod stepsequencer;
+pub mod stroke;
 pub mod syphon;
 pub mod tap;
 #[cfg(test)]
@@ -119,7 +121,7 @@ pub use cpu::{
     Assets, CpuDef, CpuNode, D3d12Plane, D3d12Texture, DmaBuf, Frame, IoSurface, Layout,
     MainInputFeed, Mapped, NodeNote, Pixels, Planes, Redrawn, TickContext, Yuv, YuvMatrix,
 };
-pub use sim::{Domain, Kernel, Pass, Simulation};
+pub use sim::{Domain, Inlet, InletReads, Kernel, Layer, Pass, Simulation, Texel};
 
 use crate::compile::CompileContext;
 use crate::graph::{
@@ -1154,6 +1156,9 @@ pub struct NodeDef {
     /// consumer asked the node's own function at. A registry test holds a node with one to
     /// having a `cpu` half, which is what reads the slot back.
     pub measure_wgsl: Option<fn(NodeId, &mut CompileContext)>,
+    /// A simulation node's field inputs, each evaluated over the frame by a module of its own
+    /// into a texture its kernels sample: see [`sim::Inlet`]. Empty for every other node.
+    pub inlets: &'static [sim::Inlet],
     /// The keys of the heading options whose triangles fold a run of the node's own **rows**
     /// rather than a region.
     ///
@@ -1236,6 +1241,7 @@ impl NodeDef {
         timing: None,
         cpu: None,
         measure_wgsl: None,
+        inlets: &[],
         row_headings: &[],
         offered: || true,
         shelved: false,
@@ -1403,6 +1409,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &randomhurl::DEF,
     &cellularautomata::DEF,
     &slimemold::DEF,
+    &fluid::DEF,
+    &stroke::DEF,
     &brickgame::DEF,
     &mix::DEF,
     &mix::LAYERBLEND,
@@ -2675,9 +2683,11 @@ mod tests {
         /// The picture, and the second pictures a node may also draw.
         const PICTURES: &[&str] = &["output", "color", "map"];
         /// The fields published beside a picture, and the two a coordinate is.
-        const FIELDS: &[&str] = &["mask", "smooth", "angle", "value", "x", "y"];
+        const FIELDS: &[&str] = &[
+            "mask", "smooth", "angle", "value", "x", "y", "flowx", "flowy", "curl",
+        ];
         /// The state a CPU half publishes as a texture for its own WGSL to read.
-        const STATES: &[&str] = &["cells", "trail", "field"];
+        const STATES: &[&str] = &["cells", "trail", "field", "dye"];
         /// A **set**: several pictures of one kind, distinguished only by their place in the
         /// set. `palette`'s eight variations of its input are the one there is, and nothing
         /// in the vocabulary names one of eight, so the set is its own naming: a letter each,
@@ -3451,9 +3461,13 @@ mod tests {
                 // A CPU node reads its inputs in `tick`, which can hold a uniform number
                 // and not a field. A GPU node takes a varying number, which a uniform
                 // number feeds for free. A node with both halves — a tap — may take a field,
-                // because its WGSL reads it.
+                // because its WGSL reads it, and so may a simulation where an inlet reads it.
                 let has_shader = def.outputs.iter().any(|o| o.kind == OutputKind::Shader);
-                if def.cpu.is_some() && !has_shader {
+                let inlet = def.inlets.iter().any(|i| match i.reads {
+                    sim::InletReads::Numbers(keys) => keys.contains(&p.key),
+                    sim::InletReads::Color(key) => key == p.key,
+                });
+                if def.cpu.is_some() && !has_shader && !inlet {
                     assert!(
                         p.ty.is_cpu(),
                         "{}.{}: a CPU node cannot read a field; declare it UniformNumber",

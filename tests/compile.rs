@@ -325,22 +325,31 @@ fn a_texture_uniform_records_which_port_it_came_from() {
 #[test]
 fn every_texture_output_has_its_own_uniform_name() {
     for def in nodes::REGISTRY {
-        let textures: Vec<&str> = def
+        let textures: Vec<(&str, PortType)> = def
             .outputs
             .iter()
             .filter(|o| o.kind == nodes::OutputKind::Texture)
-            .map(|o| o.key)
+            .map(|o| (o.key, o.ty))
             .collect();
         if textures.len() < 2 {
             continue;
         }
         let mut seen = std::collections::HashSet::new();
-        for key in &textures {
+        for (key, ty) in &textures {
             let mut g = Graph::new();
             let id = add(&mut g, def.slug);
             let out = add(&mut g, "output");
-            g.connect(PortRef::new(id, key), PortRef::new(out, "input"))
-                .expect("a texture output is a color output");
+            // A number a simulation's layer gives goes in through a color's red.
+            let into = if *ty == PortType::VaryingNumber {
+                let rgba = add(&mut g, "rgba");
+                g.connect(PortRef::new(rgba, "output"), PortRef::new(out, "input"))
+                    .expect("rgba into an Output");
+                PortRef::new(rgba, "r")
+            } else {
+                PortRef::new(out, "input")
+            };
+            g.connect(PortRef::new(id, key), into)
+                .expect("a texture output is a color or a number");
             let shader = compile::wgsl::build(&g, out).expect("an output compiles");
             let name = shader
                 .uniforms

@@ -447,6 +447,15 @@ pub fn build_pass(
     super::build_pass(graph, workspace, measured, thumbs)
 }
 
+/// One inlet of a simulation node: a module of its own that evaluates the node's field
+/// inputs the inlet names over the frame — up to four numbers into red to alpha, or one color
+/// — drawn by the renderer into a texture at a layer's size, which the node's kernels sample.
+/// Its `fs_main` is an Output's, so a texel holds the value at the point of the frame it
+/// covers. See [docs/rendering.md](../../docs/rendering.md#simulations).
+pub fn build_inlet(graph: &Graph, node: NodeId, inlet: &crate::nodes::sim::Inlet) -> Shader {
+    super::build_inlet(graph, node, inlet)
+}
+
 /// One node's measurement alone, as a pass would run it: what the draw rule reads to know
 /// which frames and which readings a measurement samples. `None` for a node that measures
 /// nothing.

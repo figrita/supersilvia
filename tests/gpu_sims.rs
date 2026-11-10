@@ -5,7 +5,11 @@
 //! every deposit less the decay, one seed and one clock make one world to the last bit, a
 //! world that changes size keeps its pattern and never shows an empty picture, an Output
 //! samples the picture the same tick drew, a tick whose kernels are still linking waits rather
-//! than being skipped, and a closed project's world is born again rather than carried on.
+//! than being skipped, and a closed project's world is born again rather than carried on. And
+//! the fluid: a projection leaves little divergence, a wall holds the dye in and Wrap carries
+//! it round, one clock makes one fluid, a layer survives a new size and a render's park, an
+//! inlet reads the frame an Output drew this tick, a Fluid fed its own dye runs, and a Stroke's
+//! capsule joins its positions and pushes along them.
 //!
 //! Here the worlds are published by hand, as the passes the node's CPU half would plan; the
 //! app-level tests that tick that half through an `App` are `tests/gpu_app.rs`.
@@ -20,6 +24,7 @@ use supersilvia::compile::wgsl::Sampler;
 use supersilvia::graph::{NodeId, PortRef};
 use supersilvia::nodes::slimemold::{
     CLEAR, DIFFUSE, FADE, INIT, KERNELS, MOTOR, PARAMS, PEAK, PICTURE, SCALE, SENSE, SETTLE, THROW,
+    layers,
 };
 use supersilvia::nodes::{Domain, Kernel, Pass, Simulation, TextureFilter, TextureWrap};
 use supersilvia::render::{
@@ -53,7 +58,10 @@ fn mold_params(decay: f32, jitter: f32) -> Vec<(&'static str, f32)> {
 
 fn world(size: u32, agents: u32, decay: f32, passes: Vec<Pass>) -> Simulation {
     Simulation {
-        size,
+        layers: layers((size, size)).to_vec(),
+        ports: vec![("trail", "picture")],
+        inlets: &[],
+        rows_up: false,
         agents,
         params: mold_params(decay, 0.02),
         passes,
@@ -94,8 +102,8 @@ fn sim_job(sim: Simulation) -> SimJob {
     SimJob {
         port: port(),
         sim,
-        wrap: TextureWrap::Repeat,
-        filter: TextureFilter::Linear,
+        sampling: vec![("trail", TextureWrap::Repeat, TextureFilter::Linear)],
+        inlets: Vec::new(),
     }
 }
 
@@ -117,9 +125,14 @@ fn idle(sim: &Simulation) -> Simulation {
 /// Draw until every tick the world was handed has run, drawing `then` meanwhile — its kernels
 /// link off the thread, and a tick waits for them — and read it.
 fn settle(renderer: &mut Renderer, then: &dyn Fn() -> FrameJob) -> SimReadback {
+    settle_at(renderer, port(), then)
+}
+
+/// [`settle`] for the world published under `port`.
+fn settle_at(renderer: &mut Renderer, port: PortRef, then: &dyn Fn() -> FrameJob) -> SimReadback {
     let deadline = Instant::now() + LINK_WAIT;
     loop {
-        let read = renderer.read_simulation(port()).expect("a world");
+        let read = renderer.read_simulation(port).expect("a world");
         if read.queued == 0 {
             return read;
         }
@@ -171,9 +184,10 @@ fn every_agent_that_lands_on_one_cell_is_counted_and_its_scent_is_kept() {
     static GATHER: Kernel = Kernel {
         name: "gather",
         over: Domain::Agents,
+        layer: "field",
         wgsl_common: "",
         wgsl: "fn run_agent(i: i32) { agents[i] = vec4f(5.5, 7.5, 0.0, 0.0); }",
-        flips: false,
+        flips: &[],
     };
 
     let mut renderer = renderer();
@@ -194,34 +208,35 @@ fn every_agent_that_lands_on_one_cell_is_counted_and_its_scent_is_kept() {
     );
     let cell = |x: usize, y: usize| y * size as usize + x;
     assert_eq!(
-        landed.arrivals[cell(6, 7)],
+        landed.counts("arrivals")[cell(6, 7)],
         agents,
         "one step east of (5.5, 7.5) is cell (6, 7), and every agent is counted there"
     );
     assert_eq!(
-        landed.arrivals.iter().sum::<u32>(),
+        landed.counts("arrivals").iter().sum::<u32>(),
         agents,
         "and nowhere else"
     );
 
     let spread = step_world(&mut renderer, at(vec![Pass::of(&DIFFUSE)]));
     let deposit = 5.0 * agents as f32;
+    let spread_field = spread.floats("field");
     for (x, y) in (5..=7).flat_map(|x| (6..=8).map(move |y| (x, y))) {
         assert!(
-            (spread.field[cell(x, y)] - deposit / 9.0).abs() < 1e-3,
+            (spread_field[cell(x, y)] - deposit / 9.0).abs() < 1e-3,
             "({x}, {y}) holds {} of {deposit}",
-            spread.field[cell(x, y)]
+            spread_field[cell(x, y)]
         );
     }
-    let total: f32 = spread.field.iter().sum();
+    let total: f32 = spread.floats("field").iter().sum();
     assert!((total - deposit).abs() < 1e-2, "{total} of {deposit}");
     assert_eq!(
-        spread.arrivals.iter().sum::<u32>(),
+        spread.counts("arrivals").iter().sum::<u32>(),
         0,
         "and the next step's counts start at nothing"
     );
     assert_eq!(
-        spread.arrivals_next[cell(6, 7)],
+        spread.counts_next("arrivals")[cell(6, 7)],
         agents,
         "while this step's stay behind as where the agents stand"
     );
@@ -238,7 +253,7 @@ fn a_step_deposits_one_scent_per_agent_and_the_decay_takes_its_share() {
     let mut passes = birth(agents, 7);
     passes.extend(steps(10, 100));
     let kept = step_world(&mut renderer, world(size, agents, 0.0, passes));
-    let total: f64 = kept.field.iter().map(|v| f64::from(*v)).sum();
+    let total: f64 = kept.floats("field").iter().map(|v| f64::from(*v)).sum();
     let expected = 5.0 * f64::from(agents) * 10.0;
     assert!(
         (total - expected).abs() / expected < 1e-4,
@@ -251,7 +266,7 @@ fn a_step_deposits_one_scent_per_agent_and_the_decay_takes_its_share() {
     for _ in 0..10 {
         expected = (expected + 5.0 * f64::from(agents)) * (1.0 - f64::from(decay));
     }
-    let total: f64 = faded.field.iter().map(|v| f64::from(*v)).sum();
+    let total: f64 = faded.floats("field").iter().map(|v| f64::from(*v)).sum();
     assert!(
         (total - expected).abs() / expected < 1e-4,
         "ten steps at a decay of {decay} hold {total}, not {expected}"
@@ -287,23 +302,30 @@ fn a_slime_mold_is_the_same_world_twice_for_one_seed_and_one_clock() {
     let first = default_world(&mut renderer(), 12, 3);
     let second = default_world(&mut renderer(), 12, 3);
 
-    assert_eq!(first.size, 192, "silvia's default grid");
+    assert_eq!(first.size("field"), (192, 192), "silvia's default grid");
     assert_eq!(first.agents.len(), 7372, "and a fifth of it alive");
     assert!(
-        first.field.iter().any(|v| *v > 0.0),
+        first.floats("field").iter().any(|v| *v > 0.0),
         "the agents left scent"
     );
     assert!(
-        texels(&first.picture).iter().any(|p| p[0] > 0),
+        texels(&first.bytes("picture")).iter().any(|p| p[0] > 0),
         "and the picture shows it"
     );
     assert!(
         first.agents == second.agents,
         "the agents went somewhere else the second time"
     );
-    assert!(first.field == second.field, "the field differs");
+    assert!(
+        first.floats("field") == second.floats("field"),
+        "the field differs"
+    );
     assert_eq!(first.state, second.state, "the running maximum differs");
-    assert_eq!(first.picture, second.picture, "the picture differs");
+    assert_eq!(
+        first.bytes("picture"),
+        second.bytes("picture"),
+        "the picture differs"
+    );
 }
 
 /// **A tick whose kernels are still linking waits; it is never skipped.** Ticks published one
@@ -324,8 +346,15 @@ fn ticks_published_while_the_kernels_link_all_run_in_order() {
     let all: Vec<Pass> = ticks.concat();
     let whole = step_world(&mut renderer(), world(size, agents, 0.05, all));
     assert!(staggered.agents == whole.agents, "the agents differ");
-    assert!(staggered.field == whole.field, "the field differs");
-    assert_eq!(staggered.picture, whole.picture, "the picture differs");
+    assert!(
+        staggered.floats("field") == whole.floats("field"),
+        "the field differs"
+    );
+    assert_eq!(
+        staggered.bytes("picture"),
+        whole.bytes("picture"),
+        "the picture differs"
+    );
 }
 
 /// **Clear is silvia's**: the scent and the stamp of where anyone stands go, the agents stay
@@ -335,7 +364,8 @@ fn ticks_published_while_the_kernels_link_all_run_in_order() {
 fn clear_empties_the_field_and_leaves_the_agents() {
     let mut renderer = renderer();
     let before = default_world(&mut renderer, 20, 3);
-    let pixels = texels(&before.picture);
+    let picture = before.bytes("picture");
+    let pixels = texels(&picture);
     assert!(pixels.iter().any(|p| p[0] > 0), "the field never got wet");
     let full = pixels.iter().filter(|p| p[0] == 255).count();
     assert!(full < pixels.len() / 2, "{full} cells are saturated");
@@ -348,9 +378,12 @@ fn clear_empties_the_field_and_leaves_the_agents() {
         &mut renderer,
         world(192, 7372, 0.05, drawn(vec![Pass::of(&CLEAR)])),
     );
-    assert!(after.field.iter().all(|v| *v == 0.0), "scent survived");
     assert!(
-        texels(&after.picture)
+        after.floats("field").iter().all(|v| *v == 0.0),
+        "scent survived"
+    );
+    assert!(
+        texels(&after.bytes("picture"))
             .iter()
             .all(|p| p[0] == 0 && p[3] == 0),
         "the picture still shows scent or somebody standing"
@@ -370,7 +403,7 @@ fn a_fade_keeps_its_share_of_every_cell() {
         &mut renderer,
         world(64, 819, 0.05, vec![Pass::of(&FADE).with_arg(0.9)]),
     );
-    for (a, b) in after.field.iter().zip(&before.field) {
+    for (a, b) in after.floats("field").iter().zip(&before.floats("field")) {
         assert!((a - b * 0.9).abs() <= b.abs() * 1e-6, "{b} faded to {a}");
     }
 }
@@ -392,35 +425,38 @@ fn a_new_grid_reallocates_the_world_and_keeps_its_pattern() {
     let held = renderer.publish();
     let old = held.sources.get(&port()).expect("published").clone();
     assert!(
-        texels(&before.picture).iter().any(|p| p[0] > 0),
+        texels(&before.bytes("picture")).iter().any(|p| p[0] > 0),
         "a picture to keep"
     );
 
     // The shape alone: nothing runs but the reallocation.
     let halved = step_world(&mut renderer, world(32, 204, 0.05, Vec::new()));
-    assert_eq!(halved.size, 32);
-    assert_eq!(halved.field.len(), 32 * 32);
+    assert_eq!(halved.size("field"), (32, 32));
+    let (halved_field, before_field) = (halved.floats("field"), before.floats("field"));
+    assert_eq!(halved_field.len(), 32 * 32);
     for (x, y) in (0..32usize).flat_map(|x| (0..32usize).map(move |y| (x, y))) {
         assert_eq!(
-            halved.field[y * 32 + x],
-            before.field[(2 * y + 1) * 64 + 2 * x + 1],
+            halved_field[y * 32 + x],
+            before_field[(2 * y + 1) * 64 + 2 * x + 1],
             "cell ({x}, {y}) is not the old cell its center fell in"
         );
     }
     assert!(
         halved
-            .arrivals
+            .counts("arrivals")
             .iter()
-            .chain(&halved.arrivals_next)
+            .chain(&halved.counts_next("arrivals"))
             .all(|a| *a == 0)
     );
     assert_eq!(halved.state, before.state, "the state is kept");
     assert_eq!(halved.agents[..], before.agents[..204], "the first of them");
     // A linear scale by one half samples between four texels: their mean, to within a unit.
-    let old_px = texels(&before.picture);
+    let old_picture = before.bytes("picture");
+    let old_px = texels(&old_picture);
+    let new_picture = halved.bytes("picture");
     let mut lit = 0;
     for (x, y) in (0..32usize).flat_map(|x| (0..32usize).map(move |y| (x, y))) {
-        let got = texels(&halved.picture)[y * 32 + x];
+        let got = texels(&new_picture)[y * 32 + x];
         for ch in 0..4 {
             let sum: u32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
                 .iter()
@@ -438,7 +474,7 @@ fn a_new_grid_reallocates_the_world_and_keeps_its_pattern() {
     assert!(lit > 0, "the scaled picture is empty");
     assert_eq!(
         gpu::bytes_of(&gpu, old.texture.texture()),
-        before.picture,
+        before.bytes("picture"),
         "a viewer holding the old picture still sees it whole"
     );
     assert_eq!((old.width, old.height), (64, 64));
@@ -462,10 +498,11 @@ fn a_new_grid_reallocates_the_world_and_keeps_its_pattern() {
     }
 
     let grown = step_world(&mut renderer, world(64, 204, 0.05, Vec::new()));
+    let grown_field = grown.floats("field");
     for (x, y) in (0..64usize).flat_map(|x| (0..64usize).map(move |y| (x, y))) {
         assert_eq!(
-            grown.field[y * 64 + x],
-            halved.field[(y / 2) * 32 + x / 2],
+            grown_field[y * 64 + x],
+            halved_field[(y / 2) * 32 + x / 2],
             "grown cell ({x}, {y}) is not the cell it came from"
         );
     }
@@ -531,11 +568,15 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         now.queued, 0,
         "linked kernels run on the tick they are handed"
     );
-    assert_ne!(now.picture, before.picture, "the tick moved the world");
+    assert_ne!(
+        now.bytes("picture"),
+        before.bytes("picture"),
+        "the tick moved the world"
+    );
     let frame = rgba_of(&gpu, &renderer.texture_of(out).expect("drawn"));
     assert_eq!(
         frame,
-        texels(&now.picture).to_vec(),
+        texels(&now.bytes("picture")).to_vec(),
         "the Output holds the picture this tick drew, row for row"
     );
     assert!(frame.iter().any(|p| p[0] > 0), "and it is not empty");
@@ -547,7 +588,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     assert_eq!((picture.width, picture.height), (size, size));
     assert_eq!(
         gpu::bytes_of(&gpu, picture.texture.texture()),
-        now.picture,
+        now.bytes("picture"),
         "what a viewer is shown"
     );
 }
@@ -559,9 +600,10 @@ fn a_kernel_that_fails_to_link_is_its_nodes_error() {
     static BROKEN: Kernel = Kernel {
         name: "broken",
         over: Domain::Once,
+        layer: "",
         wgsl_common: "",
         wgsl: "fn run_once() { this is not wgsl }",
-        flips: false,
+        flips: &[],
     };
     let mut renderer = renderer();
     let sim = world(16, 16, 0.05, vec![Pass::of(&INIT), Pass::of(&BROKEN)]);
@@ -607,8 +649,15 @@ fn a_forgotten_world_is_born_again() {
     let reborn = step_world(&mut renderer, sim.clone());
     let fresh = step_world(&mut self::renderer(), sim);
     assert!(reborn.agents == fresh.agents, "the agents were carried on");
-    assert!(reborn.field == fresh.field, "the field was carried on");
-    assert_eq!(reborn.picture, fresh.picture, "and so was the picture");
+    assert!(
+        reborn.floats("field") == fresh.floats("field"),
+        "the field was carried on"
+    );
+    assert_eq!(
+        reborn.bytes("picture"),
+        fresh.bytes("picture"),
+        "and so was the picture"
+    );
 }
 
 /// A world is dropped with the job that named it: a tick without it frees it.
@@ -620,4 +669,576 @@ fn a_world_no_job_names_is_let_go() {
     renderer.draw(&tick(0.0, Vec::new()));
     assert!(renderer.read_simulation(port()).is_none());
     assert!(!renderer.publish().sources.contains_key(&port()));
+}
+
+// ------------------------------------------------------------------------------- the fluid
+
+use supersilvia::compile::{self, wgsl};
+use supersilvia::graph::Graph;
+use supersilvia::nodes::fluid::{self, Fluid, Reading};
+use supersilvia::render::InletJob;
+
+/// A dye disc of radius 0.1 of the frame's height, red, its center the pass's argument across
+/// and halfway up.
+static DISC: Kernel = Kernel {
+    name: "disc",
+    over: Domain::Cells,
+    layer: "dye",
+    wgsl_common: fluid::COMMON_WGSL,
+    wgsl: "
+fn run_cell(c: vec2i) {
+    let aspect = f32(u.u_size) / f32(u.u_height);
+    let d = (fluid_st(c) - vec2f(u.u_arg, 0.5)) * vec2f(aspect, 1.0);
+    let a = select(0.0, 1.0, length(d) < 0.1);
+    textureStore(dye_next, c, vec4f(a, 0.0, 0.0, a));
+}
+",
+    flips: &["dye"],
+};
+
+/// A jet along X, the pass's argument at its fastest, a Gaussian half the frame's height
+/// across centered where [`DISC`] is at 0.8.
+static JET: Kernel = Kernel {
+    name: "jet",
+    over: Domain::Cells,
+    layer: "motion",
+    wgsl_common: fluid::COMMON_WGSL,
+    wgsl: "
+fn run_cell(c: vec2i) {
+    let aspect = f32(u.u_size) / f32(u.u_height);
+    let p = (fluid_st(c) - vec2f(0.8, 0.5)) * vec2f(2.0 * aspect, 2.0);
+    textureStore(motion_next, c, vec4f(u.u_arg * exp(-dot(p, p) / 0.25), 0.0, 0.0, 1.0));
+}
+",
+    flips: &["motion"],
+};
+
+/// The motion bursting outward from the middle: a Gaussian ring, the pass's argument at its
+/// fastest.
+static BURST: Kernel = Kernel {
+    name: "burst",
+    over: Domain::Cells,
+    layer: "motion",
+    wgsl_common: fluid::COMMON_WGSL,
+    wgsl: "
+fn run_cell(c: vec2i) {
+    let aspect = f32(u.u_size) / f32(u.u_height);
+    let p = (fluid_st(c) - 0.5) * vec2f(2.0 * aspect, 2.0);
+    let v = u.u_arg * p / 0.2 * exp(-dot(p, p) / 0.04);
+    textureStore(motion_next, c, vec4f(v, 0.0, 1.0));
+}
+",
+    flips: &["motion"],
+};
+
+/// A small fluid: the node's tick with no time in it, its passes replaced by `passes`.
+fn water(reading: Reading, passes: Vec<Pass>) -> Simulation {
+    let mut sim = Fluid::new().plan(&Reading { dt: 0.0, ..reading });
+    sim.passes = passes;
+    sim
+}
+
+/// A 72 grid with 512 of dye, every fade and the swirl off.
+fn still_water() -> Reading {
+    Reading {
+        grid: 72,
+        detail: 512,
+        swirl: 0.0,
+        dye_fade: 0.0,
+        motion_fade: 0.0,
+        ..Reading::default()
+    }
+}
+
+/// A graph holding one Fluid, and its id.
+fn fluid_graph() -> (Graph, NodeId) {
+    let mut g = Graph::new();
+    let id = supersilvia::nodes::add_to_graph(&mut g, "fluid", emath::Pos2::ZERO).expect("fluid");
+    (g, id)
+}
+
+/// The Fluid's inlets as the plan compiles them, their uniforms resolved as the synth would.
+fn inlets_of(g: &Graph, id: NodeId) -> Vec<InletJob> {
+    fluid::INLETS
+        .iter()
+        .map(|inlet| {
+            let shader = wgsl::build_inlet(g, id, inlet);
+            assert!(shader.diagnostics.is_empty(), "{:?}", shader.diagnostics);
+            InletJob {
+                name: inlet.name,
+                source: compile::source_hash(&shader.body),
+                uniforms: gpu::resolved(g, &shader),
+                shader: Arc::new(shader),
+            }
+        })
+        .collect()
+}
+
+fn water_job(id: NodeId, sim: Simulation, inlets: Vec<InletJob>) -> SimJob {
+    SimJob {
+        port: PortRef::new(id, "dye"),
+        sim,
+        sampling: Vec::new(),
+        inlets,
+    }
+}
+
+/// Draw one tick of the fluid alone and go on drawing it with nothing new until it has run.
+fn step_water(renderer: &mut Renderer, g: &Graph, id: NodeId, sim: Simulation) -> SimReadback {
+    let rest = Simulation {
+        passes: Vec::new(),
+        ..sim.clone()
+    };
+    renderer.draw(&FrameJob {
+        sims: vec![water_job(id, sim, inlets_of(g, id))],
+        ..FrameJob::default()
+    });
+    settle_at(renderer, PortRef::new(id, "dye"), &|| FrameJob {
+        sims: vec![water_job(id, rest.clone(), inlets_of(g, id))],
+        ..FrameJob::default()
+    })
+}
+
+/// The root mean square of the divergence `scratch` holds, inside a border of `margin` cells.
+fn divergence(read: &SimReadback, margin: usize) -> f64 {
+    let (w, h) = read.size("scratch");
+    let (w, h) = (w as usize, h as usize);
+    let texels = read.halves("scratch");
+    let mut sum = 0.0;
+    let mut n = 0.0;
+    for y in margin..h - margin {
+        for x in margin..w - margin {
+            sum += f64::from(texels[y * w + x][1]).powi(2);
+            n += 1.0;
+        }
+    }
+    (sum / n).sqrt()
+}
+
+/// **The projection takes the divergence out.** A burst flowing outward from the middle is
+/// as divergent as motion gets; ten projections of the default Accuracy — what ten steps
+/// with no carrying would run — leave under a fifth of it.
+#[test]
+fn a_projection_leaves_little_divergence() {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    let before = step_water(
+        &mut renderer,
+        &g,
+        id,
+        water(
+            still_water(),
+            vec![
+                Pass::of(&fluid::STILL),
+                Pass::of(&fluid::CLEAN),
+                Pass::of(&BURST).with_arg(3.0),
+                Pass::of(&fluid::DIVERGE),
+            ],
+        ),
+    );
+    let mut passes = Vec::new();
+    for _ in 0..10 {
+        passes.push(Pass::of(&fluid::DIVERGE));
+        for _ in 0..20 {
+            passes.push(Pass::of(&fluid::JACOBI).with_arg(1.0));
+        }
+        passes.push(Pass::of(&fluid::GRADIENT));
+    }
+    passes.push(Pass::of(&fluid::DIVERGE));
+    let after = step_water(&mut renderer, &g, id, water(still_water(), passes));
+    let (was, is) = (divergence(&before, 2), divergence(&after, 2));
+    eprintln!("divergence {was} before, {is} after");
+    assert!(was > 0.01, "the burst diverges: {was}");
+    assert!(is < 0.2 * was, "{is} left of {was}");
+    assert_eq!(renderer.errors.get(&id), None);
+}
+
+/// Total dye density, and the part of it in the columns left of `across` of the way over.
+fn dye_left_of(read: &SimReadback, across: f64) -> (f64, f64) {
+    let (w, _) = read.size("dye");
+    let mut total = 0.0;
+    let mut left = 0.0;
+    for (i, t) in read.halves("dye").iter().enumerate() {
+        let a = f64::from(t[3]);
+        total += a;
+        if ((i % w as usize) as f64) < across * f64::from(w) {
+            left += a;
+        }
+    }
+    (total, left)
+}
+
+/// A disc of dye near the right edge after a jet blowing it right, a second on.
+fn blown(wrap: bool) -> (SimReadback, SimReadback) {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    let reading = Reading {
+        wrap,
+        ..still_water()
+    };
+    let start = step_water(
+        &mut renderer,
+        &g,
+        id,
+        water(
+            reading,
+            vec![
+                Pass::of(&fluid::STILL),
+                Pass::of(&fluid::CLEAN),
+                Pass::of(&DISC).with_arg(0.8),
+            ],
+        ),
+    );
+    let mut fluid = Fluid::new();
+    fluid.plan(&Reading { dt: 0.0, ..reading });
+    let mut end = start.clone();
+    for tick in 0..10 {
+        let mut sim = fluid.plan(&Reading { dt: 0.1, ..reading });
+        // A jet, once, before the first step.
+        if tick == 0 {
+            sim.passes.insert(0, Pass::of(&JET).with_arg(3.0));
+        }
+        end = step_water(&mut renderer, &g, id, sim);
+    }
+    assert_eq!(renderer.errors.get(&id), None);
+    (start, end)
+}
+
+/// **A wall holds the dye in.** Blown against the right wall by a jet of 3 units a second, a
+/// disc a fifth of the frame from it stays in the frame a second on, nearly all of it — what
+/// the carrying smears away at the wall is the rest — and none of it comes round to the left.
+#[test]
+fn a_wall_holds_the_dye_in() {
+    let (start, end) = blown(false);
+    let (was, _) = dye_left_of(&start, 0.4);
+    let (is, left) = dye_left_of(&end, 0.4);
+    eprintln!("dye {was} then {is}, {left} on the left");
+    assert!(was > 100.0, "a disc to blow: {was}");
+    assert!(is > 0.85 * was, "{is} of {was} is left in the frame");
+    assert!(left < 0.01 * is, "{left} came round to the left");
+}
+
+/// **Wrap tiles.** The same jet with the edges wrapping carries the disc off the right and in
+/// on the left, and keeps nearly all of it.
+#[test]
+fn wrap_carries_the_dye_round() {
+    let (start, end) = blown(true);
+    let (was, _) = dye_left_of(&start, 0.4);
+    let (is, left) = dye_left_of(&end, 0.4);
+    eprintln!("dye {was} then {is}, {left} on the left");
+    assert!(is > 0.9 * was, "{is} of {was} is kept");
+    assert!(
+        left > 0.3 * is,
+        "only {left} of {is} came round to the left"
+    );
+}
+
+/// A burst and a disc, stepped by the node's own plan through an uneven run of `dt`s.
+fn churned() -> SimReadback {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    let reading = Reading {
+        grid: 72,
+        detail: 512,
+        ..Reading::default()
+    };
+    let mut fluid = Fluid::new();
+    let mut first = fluid.plan(&Reading { dt: 0.0, ..reading });
+    first.passes.extend([
+        Pass::of(&DISC).with_arg(0.5),
+        Pass::of(&BURST).with_arg(3.0),
+    ]);
+    let mut read = step_water(&mut renderer, &g, id, first);
+    for dt in [0.016, 0.017, 0.1, 0.0, 0.004, 0.033, 0.0167, 0.05] {
+        read = step_water(
+            &mut renderer,
+            &g,
+            id,
+            fluid.plan(&Reading { dt, ..reading }),
+        );
+    }
+    read
+}
+
+/// **The same clock makes the same fluid.** Two renderers, each on a device of its own, handed
+/// the same ticks of the same pushes hold the same dye and the same motion to the last bit.
+#[test]
+fn a_fluid_is_the_same_twice_for_one_clock() {
+    let (first, second) = (churned(), churned());
+    assert!(
+        first.halves("dye").iter().any(|t| t[3] > 0.0),
+        "there is dye"
+    );
+    assert!(
+        first.halves("motion").iter().any(|t| t[0] != 0.0),
+        "and it moved"
+    );
+    assert_eq!(first.bytes("dye"), second.bytes("dye"), "the dye differs");
+    assert_eq!(
+        first.bytes("motion"),
+        second.bytes("motion"),
+        "the motion differs"
+    );
+}
+
+/// **A layer survives a new size and a render's park.** The dye of a disc, its Detail raised,
+/// is the same disc scaled — its mean density within a few hundredths — on the tick the size
+/// changed; and a world parked for a render comes back to the bit.
+#[test]
+fn a_layer_survives_a_new_size_and_a_park() {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    let small = still_water();
+    let before = step_water(
+        &mut renderer,
+        &g,
+        id,
+        water(
+            small,
+            vec![
+                Pass::of(&fluid::STILL),
+                Pass::of(&fluid::CLEAN),
+                Pass::of(&DISC).with_arg(0.5),
+            ],
+        ),
+    );
+    let bigger = Reading {
+        detail: 720,
+        ..small
+    };
+    let after = step_water(&mut renderer, &g, id, water(bigger, Vec::new()));
+    assert_eq!(after.size("dye"), (1280, 720));
+    let mean = |r: &SimReadback| {
+        let (total, _) = dye_left_of(r, 1.0);
+        let (w, h) = r.size("dye");
+        total / f64::from(w * h)
+    };
+    let (was, is) = (mean(&before), mean(&after));
+    assert!(
+        was > 0.01 && (is - was).abs() < 0.03 * was,
+        "{was} became {is}"
+    );
+
+    renderer.park_live();
+    assert!(renderer.read_simulation(PortRef::new(id, "dye")).is_none());
+    renderer.draw(&FrameJob::default());
+    renderer.restore_live();
+    let back = renderer
+        .read_simulation(PortRef::new(id, "dye"))
+        .expect("the world is back");
+    assert_eq!(back.bytes("dye"), after.bytes("dye"));
+}
+
+/// **An inlet reads this tick's frame of an Output cabled in.** An Output drawing a color is
+/// cabled into the Fluid's Dye through its `frame`: on the tick the color turns from green to
+/// red, the step that tick runs adds red and no green, so the inlet was drawn after the Output
+/// and before the world stepped.
+#[test]
+fn an_inlet_reads_the_frame_an_output_drew_this_tick() {
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let (mut g, id) = fluid_graph();
+    let color = supersilvia::nodes::add_to_graph(&mut g, "color", emath::Pos2::ZERO).unwrap();
+    let out = supersilvia::nodes::add_to_graph(&mut g, "output", emath::Pos2::ZERO).unwrap();
+    let key = g.get(color).unwrap().outputs[0].key;
+    g.connect(PortRef::new(color, key), PortRef::new(out, "input"))
+        .unwrap();
+    g.connect(PortRef::new(out, "frame"), PortRef::new(id, "dyeIn"))
+        .unwrap();
+    let shader = Arc::new(wgsl::build(&g, out).expect("connected"));
+    // The color node's one color, as its tick would publish it this tick.
+    let painted = |rgba: [f32; 4]| -> Vec<(Arc<str>, UniformValue)> {
+        shader
+            .uniforms
+            .iter()
+            .filter(|(_, p)| p.ty() == compile::UniformType::Vec4)
+            .map(|(name, _)| (Arc::clone(name), UniformValue::Vec4(rgba)))
+            .collect()
+    };
+    assert_eq!(painted([0.0; 4]).len(), 1, "one color to paint");
+    assert!(
+        inlets_of(&g, id)[1]
+            .uniforms
+            .iter()
+            .any(|(_, v)| *v == UniformValue::NodeTexture(PortRef::new(out, "frame"))),
+        "the dye inlet samples the Output's frame"
+    );
+    let size = (64, 36);
+    // Born with a step in it, so every kernel has linked before the tick that matters, and
+    // cleaned after it.
+    let mut born = Fluid::new().plan(&Reading {
+        dt: 1.0 / 120.0,
+        ..still_water()
+    });
+    born.passes.push(Pass::of(&fluid::CLEAN));
+    let rest = Simulation {
+        passes: Vec::new(),
+        ..born.clone()
+    };
+    let green = [0.0, 1.0, 0.0, 1.0];
+    let frame = |send: bool, rgba, sim: &Simulation| FrameJob {
+        outputs: vec![job(
+            out,
+            size,
+            &shader,
+            send,
+            OutputMode::Draw,
+            painted(rgba),
+        )],
+        sims: vec![water_job(id, sim.clone(), inlets_of(&g, id))],
+        ..FrameJob::default()
+    };
+    renderer.draw(&frame(true, green, &born));
+    let deadline = Instant::now() + LINK_WAIT;
+    while renderer.awaiting_shader(out) || renderer.is_linking(out) {
+        assert!(Instant::now() < deadline, "the Output never linked");
+        renderer.draw(&frame(false, green, &rest));
+    }
+    settle_at(&mut renderer, PortRef::new(id, "dye"), &|| {
+        frame(false, green, &rest)
+    });
+
+    // One step, on the tick the Output turns red.
+    let mut fluid = Fluid::new();
+    fluid.plan(&Reading {
+        dt: 0.0,
+        ..still_water()
+    });
+    let step = fluid.plan(&Reading {
+        dt: 1.0 / 120.0,
+        ..still_water()
+    });
+    let carries = step
+        .passes
+        .iter()
+        .filter(|p| std::ptr::eq(p.kernel, &raw const fluid::CARRY_DYE))
+        .count();
+    assert_eq!(carries, 1, "one step");
+    renderer.draw(&frame(false, [1.0, 0.0, 0.0, 1.0], &step));
+    drain(&gpu);
+    let read = renderer.read_simulation(PortRef::new(id, "dye")).unwrap();
+    assert_eq!(read.queued, 0, "the step ran on the tick it was handed");
+    let (w, h) = read.size("dye");
+    let mid = read.halves("dye")[(h / 2 * w + w / 2) as usize];
+    let dt = 1.0 / 120.0;
+    assert!(
+        (mid[0] - dt).abs() < 1e-4,
+        "red {} where {dt} was added",
+        mid[0]
+    );
+    assert!(mid[1].abs() < 1e-6, "green {}: last tick's frame", mid[1]);
+    assert_eq!(renderer.errors.get(&id), None);
+}
+
+/// **A Fluid's Dye fed back into its own Dye compiles and runs.** The cable is legal — the
+/// output is last tick's picture — the inlet samples the world's own dye, and a second of
+/// steps leaves a finite, nonzero dye with no error.
+#[test]
+fn a_fluid_fed_its_own_dye_runs() {
+    let (mut g, id) = fluid_graph();
+    let gamma = supersilvia::nodes::add_to_graph(&mut g, "gamma", emath::Pos2::ZERO).unwrap();
+    g.connect(PortRef::new(id, "dye"), PortRef::new(gamma, "input"))
+        .unwrap();
+    g.connect(PortRef::new(gamma, "output"), PortRef::new(id, "dyeIn"))
+        .expect("a loop through a simulation's output is feedback, and legal");
+    assert!(
+        inlets_of(&g, id)[1]
+            .uniforms
+            .iter()
+            .any(|(_, v)| *v == UniformValue::NodeTexture(PortRef::new(id, "dye"))),
+        "the dye inlet samples the world's own dye"
+    );
+    let mut renderer = renderer();
+    let reading = Reading {
+        grid: 72,
+        detail: 512,
+        ..Reading::default()
+    };
+    let mut fluid = Fluid::new();
+    let mut first = fluid.plan(&Reading { dt: 0.0, ..reading });
+    first.passes.push(Pass::of(&DISC).with_arg(0.5));
+    let mut read = step_water(&mut renderer, &g, id, first);
+    for _ in 0..10 {
+        read = step_water(
+            &mut renderer,
+            &g,
+            id,
+            fluid.plan(&Reading { dt: 0.1, ..reading }),
+        );
+    }
+    assert_eq!(renderer.errors.get(&id), None);
+    let dye = read.halves("dye");
+    assert!(dye.iter().all(|t| t.iter().all(|c| c.is_finite())));
+    assert!(dye.iter().any(|t| t[3] > 0.0));
+}
+
+/// **Stroke's capsule joins two positions, and its push carries the velocity.** A point that
+/// went from (-0.5, 0) to (0.5, 0) this tick at 3 units a second draws a line the whole way
+/// between them, Plume's Gaussian of the radius across it, and pushes along it at the stirring
+/// rate times its speed and not across it.
+#[test]
+fn a_strokes_capsule_joins_its_positions_and_pushes_along() {
+    use supersilvia::nodes::stroke;
+
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let mut g = Graph::new();
+    let s = supersilvia::nodes::add_to_graph(&mut g, "stroke", emath::Pos2::ZERO).unwrap();
+    let rgba = supersilvia::nodes::add_to_graph(&mut g, "rgba", emath::Pos2::ZERO).unwrap();
+    let out = supersilvia::nodes::add_to_graph(&mut g, "output", emath::Pos2::ZERO).unwrap();
+    for (from, to) in [("shape", "r"), ("pushx", "g"), ("pushy", "b")] {
+        g.connect(PortRef::new(s, from), PortRef::new(rgba, to))
+            .unwrap();
+    }
+    g.connect(PortRef::new(rgba, "output"), PortRef::new(out, "input"))
+        .unwrap();
+    let shader = Arc::new(wgsl::build(&g, out).expect("connected"));
+    assert!(shader.diagnostics.is_empty(), "{:?}", shader.diagnostics);
+    let segments: Vec<f32> = vec![-0.5, 0.0, 0.5, 0.0, 3.0, 0.0, 0.0, 0.0];
+    let values: Vec<_> = gpu::resolved(&g, &shader)
+        .into_iter()
+        .map(|(name, v)| match v {
+            UniformValue::List(_) => (name, UniformValue::List(segments.clone())),
+            other => (name, other),
+        })
+        .collect();
+    let size = (160, 90);
+    let outputs = |send: bool, mode| vec![job(out, size, &shader, send, mode, values.clone())];
+    gpu::link_all(&mut renderer, &outputs);
+    renderer.draw(&tick(0.0, outputs(false, OutputMode::Draw)));
+    drain(&gpu);
+    let (w, h, bytes) = renderer.read_output(out).expect("drawn");
+    let texels: Vec<[f32; 4]> = bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|t| std::array::from_fn(|i| gpu::half(u16::from_le_bytes([t[2 * i], t[2 * i + 1]]))))
+        .collect();
+    // The texel under a point of the frame, rows bottom first. The rgba node premultiplied
+    // its numbers by an alpha of one, so they are as the stroke made them.
+    let at = |x: f32, y: f32| {
+        let aspect = w as f32 / h as f32;
+        let px = (((x / aspect) * 0.5 + 0.5) * w as f32) as usize;
+        let py = ((y * 0.5 + 0.5) * h as f32) as usize;
+        texels[py.min(h as usize - 1) * w as usize + px.min(w as usize - 1)]
+    };
+    let r = 0.125f32;
+    for x in [-0.45f32, -0.2, 0.0, 0.3, 0.45] {
+        let t = at(x, 0.0);
+        assert!(t[0] > 0.9, "the line is whole at {x}: {}", t[0]);
+        let along = stroke::STIR * 3.0 * t[0];
+        assert!(
+            (t[1] - along).abs() < 0.02 * along,
+            "it pushes along at {x}: {} for {along}",
+            t[1]
+        );
+        assert!(t[2].abs() < 1e-3, "and not across: {}", t[2]);
+    }
+    let off = at(0.0, 0.5);
+    assert!(
+        off[0] < (-(0.5f32 / r).powi(2)).exp() + 0.01,
+        "far from it: {}",
+        off[0]
+    );
+    assert!(at(0.9, 0.0)[0] < 0.05, "past its end");
 }

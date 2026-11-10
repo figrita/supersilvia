@@ -852,7 +852,29 @@ fn {stem}_at(item: f32, fallback: vec4f) -> vec4f {{
                 cap = uniform::COLOR_LIST_CAP
             ));
         }
-        if self.emitted.insert(stem.clone()) {
+        self.number_list_functions(&stem, &reference);
+        Some(stem)
+    }
+
+    /// A number list `id` itself publishes on `port` — a key its tick publishes under,
+    /// whether or not it is an output — as the stem of the functions [`Self::list_input`]
+    /// writes: the list sibling of [`Self::own_uniform`], for a node whose WGSL reads a list
+    /// its tick computed, as `stroke` reads its segments.
+    pub fn own_list(&mut self, id: NodeId, port: &'static str) -> String {
+        let slug = self.graph.get(id).map_or("", |n| n.def.slug);
+        let stem = format!("list_{slug}{id}_{port}");
+        let name = format!("u_{stem}");
+        let reference = Self::uniform_ref(&name);
+        self.uniforms
+            .insert(name, UniformProvider::NodeList { node: id, port });
+        self.number_list_functions(&stem, &reference);
+        stem
+    }
+
+    /// `{stem}_len()`, `{stem}_most()` and `{stem}_at(item, fallback)` over the number list
+    /// uniform `reference`, once per module.
+    fn number_list_functions(&mut self, stem: &str, reference: &str) {
+        if self.emitted.insert(stem.to_string()) {
             self.functions.push(format!(
                 "fn {stem}_len() -> f32 {{
     return {reference}[0].x;
@@ -872,7 +894,6 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
 }}"
             ));
         }
-        Some(stem)
     }
 
     /// Register and name the uniform carrying a count one of `id`'s ports published, as a
@@ -1037,6 +1058,42 @@ fn build_with(graph: &Graph, output: NodeId, probe: bool) -> Option<Shader> {
             .collect(),
         body,
     })
+}
+
+/// One inlet of a simulation node: its inputs evaluated over the frame, red to alpha, by the
+/// same `fs_main` an Output's module has, so a texel of the inlet is the value at the point of
+/// the frame it covers. See [`wgsl::build_inlet`].
+fn build_inlet(graph: &Graph, node: NodeId, inlet: &crate::nodes::sim::Inlet) -> Shader {
+    use crate::nodes::sim::InletReads;
+    let mut ctx = CompileContext::new(graph);
+    let root = match inlet.reads {
+        InletReads::Numbers(keys) => {
+            let mut lanes: Vec<String> = keys
+                .iter()
+                .take(4)
+                .map(|key| ctx.input(node, key, "uv"))
+                .collect();
+            lanes.resize(4, "0.0".to_string());
+            format!("vec4f({})", lanes.join(", "))
+        }
+        InletReads::Color(key) => ctx.input(node, key, "uv"),
+    };
+    let body = wgsl::assemble(&ctx, &root);
+    Shader {
+        diagnostics: ctx.diagnostics,
+        thumbs: Vec::new(),
+        grid: 0,
+        instancing: instances::Instancing::of(
+            &ctx.instanced.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+        ),
+        taps: ctx.taps,
+        uniforms: ctx
+            .uniforms
+            .into_iter()
+            .map(|(name, provider)| (std::sync::Arc::from(&*name), provider))
+            .collect(),
+        body,
+    }
 }
 
 /// The most textures one pass binds: WebGPU's floor for sampled textures in a stage, which
