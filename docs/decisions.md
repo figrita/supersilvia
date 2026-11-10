@@ -3519,6 +3519,20 @@ eight numbers are two of them. The same numbers, so the same pictures to the bit
 rendered by `loop_gifs` before and after). Drift's dye inlet, the Stroke's Shape at 1821x1024,
 went from 3.3 to 1.5 ms, and Drift from 7.2 to 4.9 ms a tick; Ink from 4.5 to 3.6.
 
+**Chosen: the Fluid's Rate is 2 by default, a step a sixtieth of a second, as Plume steps, with
+Swirl at half Plume's strength.** Every pass of a step but the inlets is paid once a step, so
+half the steps is half of them: Drift from 4.9 to 3.2 ms a tick and Ink from 3.6 to 2.8, the
+spread of those runs wider (2.9 to 4.5 for Drift) with the machine less quiet. The look moved
+with it, and not because of a unit — every constant is per second already — but because each
+carry smooths the motion and the dye a little, and half the carries keep more of the small
+eddies: rendered by `loop_gifs`, Neon at Rate 2 was busier and brighter than at 4 (the mean
+step between neighboring pixels from 9.8 to 15.9, of 255), Ink and Drift less so. Half the
+confinement brings them back: Drift and Ink to their old detail (0.40 and 1.0 against 0.40
+and 0.95) and Neon most of the way (12.8). **Rejected: the same constants at Rate 2**, a
+different look under every example the owner had tried. **Rejected for Particles**: its Rate
+stays 4, since at 2 a fast point's trail is a row of dots rather than a streak, where its draw
+is 1.0 ms a step in Stardust.
+
 **Chosen: the Fluid takes its inputs literally and the Stroke carries Plume's drag.** Push is
 added to the motion every second and Dye to the dye, so a knob of 0.5 is a wind of half a
 unit a second squared; Stroke's push is its capsule times the point's velocity times 38 a

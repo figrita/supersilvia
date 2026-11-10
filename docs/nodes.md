@@ -1326,8 +1326,10 @@ Plume's order — curl; vorticity confinement at **Swirl** with the push and the
 at a wall so nothing flows through it; **Accuracy** Jacobi iterations of the pressure starting
 from 0.8 of the last step's; the gradient subtracted; then the motion and the dye each carried
 back along the motion and faded, at **Motion Fade** and **Dye Fade** a second. The step is
-fixed, `1 / (Rate × 30)` s, and owed to the one clock's `dt` with the fraction carried, so the
-same pushes on the same ticks make the same fluid live or rendered. Its units are worldspace's:
+fixed, `1 / (Rate × 30)` s — a sixtieth at the default Rate of 2, Plume's own — and owed to the
+one clock's `dt` with the fraction carried, so the same pushes on the same ticks make the same
+fluid live or rendered. Swirl confines at half Plume's strength, which keeps the eddies the
+size they were when the looks were made at Rate 4. Its units are worldspace's:
 a speed is units a second on a frame 2 tall. **What moves it and what colors it are fields** —
 **Push X** and **Push Y**, added to the motion every second in units a second squared, and
 **Dye**, a color added every second whose alpha is density, capped at 6 as Plume caps it — read

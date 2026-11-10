@@ -1116,7 +1116,7 @@ fn an_inlet_reads_the_frame_an_output_drew_this_tick() {
     // Born with a step in it, so every kernel has linked before the tick that matters, and
     // cleaned after it.
     let mut born = Fluid::new().plan(&Reading {
-        dt: 1.0 / 120.0,
+        dt: 1.0 / 60.0,
         ..still_water()
     });
     born.passes.push(Pass::of(&fluid::CLEAN));
@@ -1154,7 +1154,7 @@ fn an_inlet_reads_the_frame_an_output_drew_this_tick() {
         ..still_water()
     });
     let step = fluid.plan(&Reading {
-        dt: 1.0 / 120.0,
+        dt: 1.0 / 60.0,
         ..still_water()
     });
     let carries = step
@@ -1169,7 +1169,7 @@ fn an_inlet_reads_the_frame_an_output_drew_this_tick() {
     assert_eq!(read.queued, 0, "the step ran on the tick it was handed");
     let (w, h) = read.size("dye");
     let mid = read.halves("dye")[(h / 2 * w + w / 2) as usize];
-    let dt = 1.0 / 120.0;
+    let dt = 1.0 / 60.0;
     assert!(
         (mid[0] - dt).abs() < 1e-4,
         "red {} where {dt} was added",

@@ -10,7 +10,8 @@
 //! subtracted, then the motion and the dye each carried back along the motion and faded. Its
 //! constants are Plume's, in worldspace units: a speed is units a second on a frame 2 tall, so
 //! Plume's cells a second become units by the grid's height, and its buoyancy of `k` cells a
-//! second squared per density on a 128-cell grid is `k / 64` units here. Two things differ,
+//! second squared per density on a 128-cell grid is `k / 64` units here; Swirl confines at
+//! half Plume's strength ([`SWIRL`]). Two more things differ,
 //! each argued in `docs/decisions.md`: the step is fixed, `1 / (Rate × 30)` of a second, owed
 //! to the one clock's `dt` with the fraction carried, so the same pushes on the same ticks make
 //! the same fluid live or rendered; and at a wall the edge cells' motion across it is stopped
@@ -142,7 +143,7 @@ pub static DEF: NodeDef = NodeDef {
             key: "rate",
             label: "Rate",
             ty: UniformNumber,
-            control: Control::num(4.0, 1.0, 8.0, 1.0, "×30/s"),
+            control: Control::num(2.0, 1.0, 8.0, 1.0, "×30/s"),
         },
         InputDef {
             key: "clear",
@@ -259,6 +260,11 @@ const MAX_STEPS_PER_TICK: u64 = 24;
 
 /// How much of the last step's pressure the next starts from: Plume's.
 const WARM: f32 = 0.8;
+
+/// What Swirl's number is multiplied by in the confinement: half Plume's. At the default Rate
+/// a step is a sixtieth, which smooths the motion half as often as the hundred-and-twentieths
+/// the looks were made at, and half the confinement keeps their eddies the size they were.
+pub const SWIRL: f32 = 0.5;
 
 /// Plume's Clear: how long its fast fade lasts, and how much faster it fades the dye and the
 /// motion at its start, a second.
@@ -573,7 +579,7 @@ impl Default for Reading {
             wrap: false,
             clear: false,
             dt: 0.01,
-            rate: 4.0,
+            rate: 2.0,
             swirl: 18.0,
             dye_fade: 0.55,
             motion_fade: 0.22,
@@ -668,7 +674,7 @@ impl Fluid {
                 .into_iter()
                 .zip([
                     step,
-                    r.swirl.max(0.0),
+                    r.swirl.max(0.0) * SWIRL,
                     r.rise,
                     if r.wrap { 1.0 } else { 0.0 },
                 ])
@@ -725,7 +731,7 @@ mod tests {
     }
 
     /// A fluid is born still and clean, once, and steps at Rate thirtieths of a second paid as
-    /// the clock goes: a second of 100 Hz ticks at the default Rate is 120 steps, one or two a
+    /// the clock goes: a second of 100 Hz ticks at the default Rate is 60 steps, none or one a
     /// tick, each with Accuracy pressure passes.
     #[test]
     fn steps_are_owed_to_the_clock_and_each_projects() {
@@ -738,12 +744,12 @@ mod tests {
             let sim = fluid.plan(&Reading::default());
             assert_eq!(count(&sim, &STILL), 0, "born once");
             let steps = count(&sim, &CARRY_DYE);
-            assert!((1..=2).contains(&steps), "{steps} steps in a tick");
+            assert!(steps <= 1, "{steps} steps in a tick");
             assert_eq!(count(&sim, &JACOBI), 20 * steps);
             total += steps;
         }
         total += count(&first, &CARRY_DYE);
-        assert!((119..=120).contains(&total), "{total} steps in a second");
+        assert!((59..=60).contains(&total), "{total} steps in a second");
         let still = fluid.plan(&Reading {
             dt: 0.0,
             ..Reading::default()
@@ -773,11 +779,16 @@ mod tests {
     /// a second, and it is gone by 0.6 s.
     #[test]
     fn clear_fades_fast_and_then_lets_go() {
+        // Ticks a fiftieth long, so each pays at least one step at the default Rate.
+        let tick = Reading {
+            dt: 0.02,
+            ..Reading::default()
+        };
         let mut fluid = Fluid::new();
-        fluid.plan(&Reading::default());
+        fluid.plan(&tick);
         let pressed = fluid.plan(&Reading {
             clear: true,
-            ..Reading::default()
+            ..tick
         });
         let fade = pressed
             .passes
@@ -787,9 +798,9 @@ mod tests {
             .arg;
         assert!((fade - (0.55 + CLEAR_DYE)).abs() < 1e-5, "{fade}");
         for _ in 0..60 {
-            fluid.plan(&Reading::default());
+            fluid.plan(&tick);
         }
-        let after = fluid.plan(&Reading::default());
+        let after = fluid.plan(&tick);
         let fade = after
             .passes
             .iter()
