@@ -3,6 +3,8 @@
 and the shape a fluid takes. The mouse is one point; three points on a turning circle are a
 stir that needs no hand."""
 
+from fluid_camera import examples as camera_examples
+
 ORDER = 17
 CATEGORY = "Fluid"
 
@@ -77,4 +79,4 @@ def drift(new):
 
 
 def examples(new):
-    return [stir_with_the_mouse(new), drift(new)]
+    return [stir_with_the_mouse(new), drift(new)] + camera_examples(new)

@@ -1,0 +1,523 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Push it with a light",
+  "kind": "video",
+  "blurb": "A bright light held to the camera is found by a Tap and pushes a Fluid",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Choose your camera under Main Input (the left panel) before you look. Hold one bright light to the lens, a phone's torch is plenty, and move it: it stirs the fluid and lays ink that changes color as it travels, over a dimmed picture of you. Threshold keeps only the light, the Tap says where it is and whether it is there at all (its X and Y are the centre of the bright pixels, its Max is zero with none), and a Stroke turns that point into the push. If it does not find the light, lower the Threshold's Threshold; if it finds lamps and windows too, raise it. Swirl keeps the eddies alive."
+        }
+      },
+      "width": 440.0
+    },
+    {
+      "id": 2,
+      "slug": "maininput",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 3,
+      "slug": "mirror",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "mode": "flip_x"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "stretchskew",
+      "pos": {
+        "x": 1196.0,
+        "y": 40.0
+      },
+      "controls": {
+        "stretchX": {
+          "Float": 1.7777777777777777
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "luminosity",
+      "pos": {
+        "x": 1456.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "threshold",
+      "pos": {
+        "x": 1716.0,
+        "y": 40.0
+      },
+      "controls": {
+        "threshold": {
+          "Float": 0.9
+        },
+        "smooth": {
+          "Float": 0.05
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "tap",
+      "pos": {
+        "x": 1976.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "grid": "128"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "multiply",
+      "pos": {
+        "x": 1976.0,
+        "y": 234.0
+      },
+      "controls": {
+        "b": {
+          "Float": 1.7777777777777777
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "stroke",
+      "pos": {
+        "x": 2236.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.1
+        },
+        "burst": {
+          "Float": 0.4
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "fluid",
+      "pos": {
+        "x": 2756.0,
+        "y": 40.0
+      },
+      "controls": {
+        "dyeFade": {
+          "Float": 0.35
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "multiply",
+      "pos": {
+        "x": 520.0,
+        "y": 646.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "cosinegradient",
+      "pos": {
+        "x": 520.0,
+        "y": 300.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "mix",
+      "pos": {
+        "x": 2496.0,
+        "y": 300.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "color",
+      "pos": {
+        "x": 2236.0,
+        "y": 240.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "color",
+      "pos": {
+        "x": 900.0,
+        "y": 238.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
+      "slug": "mix",
+      "pos": {
+        "x": 1196.0,
+        "y": 240.0
+      },
+      "controls": {
+        "amount": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 17,
+      "slug": "levels",
+      "pos": {
+        "x": 3052.0,
+        "y": 40.0
+      },
+      "controls": {
+        "inWhite": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
+      "slug": "layerblend",
+      "pos": {
+        "x": 3312.0,
+        "y": 240.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 19,
+      "slug": "output",
+      "pos": {
+        "x": 3572.0,
+        "y": 240.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "frame"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "number"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "x"
+      },
+      "to": {
+        "node": 8,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "y"
+      },
+      "to": {
+        "node": 9,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "max"
+      },
+      "to": {
+        "node": 9,
+        "key": "down"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 10,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 10,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "travel"
+      },
+      "to": {
+        "node": 11,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "t"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "shape"
+      },
+      "to": {
+        "node": 13,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "dye"
+      },
+      "to": {
+        "node": 17,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "output"
+      },
+      "to": {
+        "node": 19,
+        "key": "input"
+      }
+    }
+  ]
+}
