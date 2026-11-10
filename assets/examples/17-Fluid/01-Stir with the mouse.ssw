@@ -1,0 +1,258 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Stir with the mouse",
+  "kind": "video",
+  "blurb": "Mouse Input into a Stroke into a Fluid: drag to stir in ink",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Pop the Output out into a window of its own and drag across it with the left button held. Mouse Input says where the pointer is over that picture, Stroke turns each tick's movement into a soft line and a push along it, and the Fluid carries the ink the line lays. The color walks round a Cosine Gradient as the stroke travels. A press bursts outward; Swirl keeps the eddies spinning and Dye Fade is how long the ink stays."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "mouseinput",
+      "pos": {
+        "x": 520.0,
+        "y": 586.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 3,
+      "slug": "stroke",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "fluid",
+      "pos": {
+        "x": 1160.0,
+        "y": 40.0
+      },
+      "controls": {
+        "dyeFade": {
+          "Float": 0.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "multiply",
+      "pos": {
+        "x": 520.0,
+        "y": 826.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.3
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "cosinegradient",
+      "pos": {
+        "x": 520.0,
+        "y": 240.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "color",
+      "pos": {
+        "x": 520.0,
+        "y": 960.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "mix",
+      "pos": {
+        "x": 900.0,
+        "y": 240.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 1456.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "x"
+      },
+      "to": {
+        "node": 3,
+        "key": "x"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "y"
+      },
+      "to": {
+        "node": 3,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "leftButton"
+      },
+      "to": {
+        "node": 3,
+        "key": "down"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "pushx"
+      },
+      "to": {
+        "node": 4,
+        "key": "pushx"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "pushy"
+      },
+      "to": {
+        "node": 4,
+        "key": "pushy"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "travel"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "t"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "shape"
+      },
+      "to": {
+        "node": 8,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "dye"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    }
+  ]
+}
