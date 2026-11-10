@@ -3,7 +3,7 @@
   "version": 1,
   "name": "A solid into video effects",
   "kind": "solids",
-  "blurb": "A Render 3D picture folded by a Kaleidoscope and shifted in hue",
+  "blurb": "A Render 3D picture folded by a Kaleidoscope and shifted in hue, marched once",
   "layout": "linear",
   "nodes": [
     {
@@ -17,17 +17,17 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Render 3D's picture is an ordinary picture, so any video node can take it: a turning ring of balls and a torus is folded by a Kaleidoscope and tinted by a Color Shift. Try the Kaleidoscope's Segments and Zoom, or cable Render 3D straight into the Output to see what is being folded. A blur after a render is costly \u2014 it marches the scene again for every tap."
+          "Text": "Render 3D's picture is an ordinary picture, so any video node can take it. Here a ball mirrored into eight and a torus through them is drawn by the first Output, and that Output's Frame goes on into a Kaleidoscope and a Color Shift and out of the second. The Frame is the cheap way: the solid is marched once, where cabling the render straight into an effect marches it again for every tap the effect takes. Try the Kaleidoscope's Segments and Zoom, or look at the first Output to see what is being folded."
         }
       },
-      "width": 380.0
+      "width": 420.0
     },
     {
       "id": 2,
       "slug": "mastergear",
       "pos": {
         "x": 1040.0,
-        "y": 344.0
+        "y": 432.0
       },
       "controls": {
         "length": {
@@ -46,8 +46,17 @@
         "y": 40.0
       },
       "controls": {
+        "x": {
+          "Float": 1.7
+        },
+        "y": {
+          "Float": 0.5
+        },
+        "z": {
+          "Float": 1.1
+        },
         "radius": {
-          "Float": 0.3
+          "Float": 0.5
         },
         "color": {
           "Color": [
@@ -62,20 +71,15 @@
     },
     {
       "id": 4,
-      "slug": "repeataround",
+      "slug": "solidmirror",
       "pos": {
         "x": 780.0,
         "y": 40.0
       },
-      "controls": {
-        "copies": {
-          "Float": 10.0
-        },
-        "radius": {
-          "Float": 2.1
-        }
-      },
-      "options": {}
+      "controls": {},
+      "options": {
+        "axes": "xyz"
+      }
     },
     {
       "id": 5,
@@ -86,10 +90,10 @@
       },
       "controls": {
         "ring": {
-          "Float": 1.2
+          "Float": 1.3
         },
         "tube": {
-          "Float": 0.32
+          "Float": 0.3
         },
         "color": {
           "Color": [
@@ -100,10 +104,15 @@
           ]
         },
         "blend": {
-          "Float": 0.2
+          "Float": 0.25
+        },
+        "tPitch": {
+          "Float": 0.25
         }
       },
-      "options": {}
+      "options": {
+        "transform": "on"
+      }
     },
     {
       "id": 6,
@@ -112,11 +121,7 @@
         "x": 1300.0,
         "y": 40.0
       },
-      "controls": {
-        "pitch": {
-          "Float": 0.1
-        }
-      },
+      "controls": {},
       "options": {}
     },
     {
@@ -128,7 +133,7 @@
       },
       "controls": {
         "distance": {
-          "Float": 5.0
+          "Float": 6.5
         },
         "tilt": {
           "Float": 0.1
@@ -151,9 +156,32 @@
     },
     {
       "id": 8,
-      "slug": "kaleidoscope",
+      "slug": "output",
       "pos": {
         "x": 1880.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "kaleidoscope",
+      "pos": {
+        "x": 2176.0,
         "y": 40.0
       },
       "controls": {
@@ -168,20 +196,20 @@
       "width": 240.0
     },
     {
-      "id": 9,
+      "id": 10,
       "slug": "colorshift",
       "pos": {
-        "x": 2200.0,
+        "x": 2496.0,
         "y": 40.0
       },
       "controls": {},
       "options": {}
     },
     {
-      "id": 10,
+      "id": 11,
       "slug": "output",
       "pos": {
-        "x": 2460.0,
+        "x": 2756.0,
         "y": 40.0
       },
       "controls": {
@@ -254,16 +282,6 @@
     },
     {
       "from": {
-        "node": 2,
-        "key": "wrapped"
-      },
-      "to": {
-        "node": 9,
-        "key": "hue"
-      }
-    },
-    {
-      "from": {
         "node": 7,
         "key": "output"
       },
@@ -274,8 +292,18 @@
     },
     {
       "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 10,
+        "key": "hue"
+      }
+    },
+    {
+      "from": {
         "node": 8,
-        "key": "output"
+        "key": "frame"
       },
       "to": {
         "node": 9,
@@ -289,6 +317,16 @@
       },
       "to": {
         "node": 10,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
         "key": "input"
       }
     }

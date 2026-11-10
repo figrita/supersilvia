@@ -16,17 +16,17 @@ wear is a video workspace.
 and lands its own shape on it by its Mode — Union, Subtract or Intersect — melted in by Blend;
 it turns and scales its own shape about its own center under its folded Transform rows. So a
 scene here is a row of shapes cabled one into the next, read left to right, ending in Render 3D.
-A Union node appears only where two branches each changed by its own modifier (a Twist, a
-Texture, a Repeat) meet, and a Place only where a whole group is moved: a modifier changes
+A Union node appears only where two branches each changed by its own modifier (a Stretch, a
+Texture, a Mirror Space) meet, and a Place only where a whole group is moved: a modifier changes
 everything cabled into it, so a shape it should not touch goes after it in the chain or on a
 branch of its own.
 
 The first half shows the abilities: the chain, the primitives and the newer shapes, the modes,
-the transforms, repeats and scatters and folds, noise, seams, color fields, pictures on a
+the transforms and mirrors and folds, seams, color fields, pictures on a
 solid's skin and made into solids, a render going on into video nodes, motion from a gear, a
 render with a transparent background, and Render 3D's options. The second half shows the
-limits, each with the knob that reveals it: a copy wider than its cell is sliced; a stretch, a
-twist or a displacement makes the march take more steps, which the Steps shading paints; a
+limits, each with the knob that reveals it: a stretch makes the march take more steps, which
+the Steps shading paints; a
 texture far off sparkles, since no texture has mipmaps; a blur after a render marches the
 render again for every tap; and fine detail to infinity runs out of steps.
 
@@ -185,7 +185,7 @@ class Workspace:
         return onto
 
     def mod(self, slug, x, y, solid, controls=None, options=None):
-        """A modifier of `solid`: a transform, a repeat, a texture, a color field."""
+        """A modifier of `solid`: a transform, a mirror, a texture, a color field."""
         n = self.add(slug, x, y, controls=controls, options=options)
         self.cable(solid, "solid", n, self.solid_input(slug))
         return n
@@ -583,133 +583,34 @@ def booleans(p):
 
 
 def transforms(p):
-    ws = p.workspace("Transforms", "A shape's own turn, Stretch, Twist, Bend and Mirror Space")
+    ws = p.workspace("Transforms", "A shape's own turn, Stretch and Mirror Space")
     ws.note(
         40,
         40,
         "A shape turns itself: the octahedron at the left is turned by its own Yaw, Pitch and "
-        "Roll, under its Transform heading. A modifier — Stretch, Twist, Bend, Mirror Space — "
-        "changes everything cabled into it, so a shape it should not touch goes after it in "
-        "the chain: the Twist winds the bar, and the octahedron after it is not wound. The "
-        "egg, the arch and the four pearls each have a modifier of their own, so each is a "
-        "branch, and this is where a Union belongs: it meets branches. Bend and Mirror Space "
-        "work about the center, so a Place moves each bent group into the row afterwards.\n\n"
-        "Try: Twist's Rate, Bend's Curvature, Stretch's Y, and Mirror Space's Across.",
+        "Roll, under its Transform heading. A modifier — Stretch, Mirror Space — changes "
+        "everything cabled into it, so a shape it should not touch goes after it in the "
+        "chain: the bar is stretched, and the octahedron after it is not. The egg and the "
+        "four pearls each have a modifier of their own, so each is a branch, and this is "
+        "where a Union belongs: it meets branches. Mirror Space works about the center, so "
+        "a Place moves the pearls into the row afterwards.\n\n"
+        "Try: Stretch's Y, and Mirror Space's Across.",
         width=420,
     )
     master = ws.master(C[0], 1300, length=8.0)
-    bar = ws.add("box", C[0], 40, controls={"width": 0.8, "height": 2.4, "depth": 0.8, "rounding": 0.04, "color": "#5a8fe8"})
-    twist = ws.mod("twist", C[1], 40, bar, controls={"rate": 0.18})
-    wound = ws.shape("octahedron", C[2], 40, onto=twist, x=-6.0, y=0.2, size=1.0, color="#b07ae8", turn={"yaw": 0.08, "pitch": 0.1, "roll": 0.06})
+    bar = ws.add("box", C[0], 40, controls={"width": 0.8, "height": 1.2, "depth": 0.8, "rounding": 0.04, "color": "#5a8fe8"})
+    tall = ws.mod("stretch", C[1], 40, bar, controls={"sx": 1.0, "sy": 1.8, "sz": 1.0})
+    after = ws.shape("octahedron", C[2], 40, onto=tall, x=-6.0, y=0.2, size=1.0, color="#b07ae8", turn={"yaw": 0.08, "pitch": 0.1, "roll": 0.06})
 
     ball = ws.add("sphere", C[0], 300, controls={"x": -3.0, "radius": 0.6, "color": "#e8925a"})
     egg = ws.mod("stretch", C[1], 300, ball, controls={"sx": 1.0, "sy": 1.6, "sz": 1.0})
 
-    plank = ws.add("box", C[0], 560, controls={"width": 2.6, "height": 0.35, "depth": 0.7, "rounding": 0.04, "color": "#8fd17a"})
-    bend = ws.mod("bend", C[1], 560, plank, controls={"curvature": 0.7})
-    arch = ws.place(C[2], 560, bend, x=3.0, y=0.2)
+    pearl = ws.add("sphere", C[0], 560, controls={"x": 0.5, "z": 0.5, "radius": 0.42, "color": "#e8d35a"})
+    mirror = ws.mod("solidmirror", C[1], 560, pearl, options={"axes": "xz"})
+    pearls = ws.place(C[2], 560, mirror, x=6.0, y=-0.58)
 
-    pearl = ws.add("sphere", C[0], 820, controls={"x": 0.5, "z": 0.5, "radius": 0.42, "color": "#e8d35a"})
-    mirror = ws.mod("solidmirror", C[1], 820, pearl, options={"axes": "xz"})
-    pearls = ws.place(C[2], 820, mirror, x=6.0, y=-0.58)
-
-    scene = ws.union(C[3], 40, [wound, egg, arch, pearls])
+    scene = ws.union(C[3], 40, [after, egg, pearls])
     ws.show(C[4], 40, scene, master, (0.05, 0.0), controls={"distance": 8.6, "tilt": 0.06, "fog": 0.03})
-
-
-def repeat_forever(p):
-    ws = p.workspace("Repeat forever", "A grid of copies to the horizon, each scattered, spun, sized and tinted")
-    ws.note(
-        40,
-        40,
-        "One rounded box, repeated on a grid that goes on forever: the Repeat folds every point "
-        "into one cell, so endless copies cost what one does. Each copy is moved, turned, "
-        "shrunk and recolored by its cell and the Seed, and the fog fades them to the sky. The "
-        "Ground after the Repeat is not repeated: a modifier changes only what is cabled into "
-        "it.\n\n"
-        "Try: change the Repeat's Seed for a different crowd, push Scatter, Spin, Size and Tint, "
-        "or set Extent to Counted.",
-    )
-    master = ws.master(C[0], 700, length=8.0)
-    box = ws.add("box", C[0], 40, controls={"width": 1.1, "height": 1.1, "depth": 1.1, "rounding": 0.18, "color": "#e8e2d6"})
-    grid = ws.mod(
-        "repeatgrid",
-        C[1],
-        40,
-        box,
-        controls={"spacingX": 2.6, "spacingZ": 2.6},
-        options={"extent": "forever"},
-    )
-    floor = ws.shape("ground", C[2], 40, onto=grid, height=-0.6, color="#6a5f8a")
-    ws.show(
-        C[3],
-        40,
-        floor,
-        master,
-        "turn",
-        controls={"distance": 9.0, "tilt": 0.035, "targetY": 0.5, "fog": 0.05, "background": "#6a5f8a", "lens": 1.4, "step": 0.6},
-        options={"floor": "none"},
-    )
-
-
-def repeat_around(p):
-    ws = p.workspace("Repeat around", "A ring, an arc and a spiral staircase from Repeat Around")
-    ws.note(
-        40,
-        40,
-        "Three Repeat Arounds. Left, twelve boxes in a whole ring standing on Z. Middle, Spread "
-        "at half a turn makes an arch of seven balls. Right, round Y, each step Rises, Turns "
-        "and Grows a little more than the one before: a spiral staircase, its post a Cylinder "
-        "chained on after the Repeat so there is one post, not eighteen. Each repeat turns "
-        "about the center, so a Place moves each group into the row, and a Union meets the "
-        "three.\n\n"
-        "Try: the ring's Copies, the arch's Spread, and the staircase's Rise and Grow — Grow too "
-        "far and the last steps are sliced by their neighbors' cells.",
-    )
-    master = ws.master(C[0], 1000)
-
-    cube = ws.add("box", C[0], 40, controls={"width": 0.5, "height": 0.5, "depth": 0.5, "rounding": 0.06, "color": "#5a8fe8"})
-    ring = ws.mod("repeataround", C[1], 40, cube, controls={"copies": 12.0, "radius": 1.5}, options={"axis": "z"})
-    left = ws.place(C[2], 40, ring, x=-5.0, y=1.0)
-
-    pill = ws.add("sphere", C[0], 340, controls={"radius": 0.32, "color": "#e8d35a"})
-    arch = ws.mod("repeataround", C[1], 340, pill, controls={"copies": 7.0, "radius": 1.7, "spread": 0.5}, options={"axis": "z"})
-    # Rolled half a turn, so the half the arc keeps is the upper one.
-    middle = ws.place(C[2], 340, arch, y=-0.75, roll=0.5)
-
-    slab = ws.add("box", C[0], 640, controls={"width": 1.3, "height": 0.14, "depth": 0.5, "rounding": 0.03, "color": "#e8925a"})
-    stairs = ws.mod(
-        "repeataround",
-        C[1],
-        640,
-        slab,
-        controls={"copies": 18.0, "radius": 1.0},
-        options={"axis": "y"},
-    )
-    tower = ws.shape("cylinder", C[2], 640, onto=stairs, radius=0.14, height=3.6, y=1.4, color="#c9c4d6")
-    right = ws.place(C[3], 640, tower, x=5.0, y=-0.9)
-
-    scene = ws.union(C[4], 40, [left, middle, right])
-    ws.show(C[5], 40, scene, master, (0.06, 0.0), controls={"distance": 9.6, "tilt": 0.06, "targetY": 0.4, "fog": 0.03})
-
-
-def scatter_sphere(p):
-    ws = p.workspace("Scatter on Sphere", "Cones standing all over a ball, each turned, sized and tinted")
-    ws.note(
-        40,
-        40,
-        "A Cone, scattered by Scatter on Sphere: 140 copies spread evenly over a sphere, each "
-        "standing on it with its top facing out, turned by Spin, shrunk by Size and tinted by "
-        "Tint. The ball they stand on is a Sphere chained on after the scatter, so it is not "
-        "scattered itself.\n\n"
-        "Try: Copies from 20 to 400, Seed, and Size; a cone wider than the gap between copies "
-        "is sliced, as a Repeat's copy is outside its cell.",
-    )
-    master = ws.master(C[0], 700)
-    cone = ws.add("cone", C[0], 40, controls={"bottom": 0.2, "top": 0.0, "height": 0.9, "color": "#f2b632"})
-    spread = ws.mod("scattersphere", C[1], 40, cone, controls={"copies": 140.0, "radius": 1.6})
-    ball = ws.shape("sphere", C[2], 40, onto=spread, radius=1.5, color="#3a5ae8", blend=0.08)
-    ws.show(C[3], 40, ball, master, "turn", controls={"distance": 6.5, "tilt": 0.06, "fog": 0.0, "targetY": 0.6, "floorHeight": -1.6})
 
 
 def fold(p):
@@ -744,19 +645,16 @@ def fold(p):
     ws.show(C[4], 40, scene, master, (0.04, 0.0), controls={"distance": 8.0, "tilt": 0.06, "fog": 0.02, "targetY": 0.2})
 
 
-def fold_wrap(p):
-    ws = p.workspace("Fold plane and wrap", "A mirror plane turning through two shapes, and a row of boxes bent into a seamless ring")
+def fold_plane(p):
+    ws = p.workspace("Fold plane", "A mirror plane turning through two shapes")
     ws.note(
         40,
         40,
-        "Left, Fold Plane mirrors space across a plane, so the side its normal points to is "
-        "drawn on both: a ball and a capsule beside it are mirrored, and the gear turns the "
-        "plane's Yaw a whole turn a loop, so the twin swings round, and where the normal "
-        "turns away from the shapes there is nothing on its side to mirror and they vanish. Right, Wrap bends the X "
-        "axis into a ring of Radius 1.5, its circumference 2π × 1.5 = 9.42; the Repeat lays "
-        "boxes along X every 0.785, a twelfth of that, so the ring closes without a seam.\n\n"
-        "Try: the Repeat's Spacing X at 0.8 — no longer a whole number of copies round the "
-        "ring, so where the ends meet one box is cut. Or Fold Plane's Pitch and Offset.",
+        "Fold Plane mirrors space across a plane, so the side its normal points to is drawn on "
+        "both: a ball and a capsule beside it are mirrored, and the gear turns the plane's Yaw "
+        "a whole turn a loop, so the twin swings round, and where the normal turns away from "
+        "the shapes there is nothing on its side to mirror and they vanish.\n\n"
+        "Try: Fold Plane's Pitch and Offset.",
         width=420,
     )
     master = ws.master(C[0], 900)
@@ -770,38 +668,7 @@ def fold_wrap(p):
     )
     mirror = ws.mod("foldplane", C[2], 40, twin, controls={"offset": 0.2})
     ws.cable(master, "wrapped", mirror, "yaw")
-    left = ws.place(C[3], 40, mirror, x=-2.8)
-
-    brick = ws.add("box", C[0], 400, controls={"width": 0.45, "height": 0.9, "depth": 0.35, "rounding": 0.04, "color": "#b07ae8"})
-    row = ws.mod("repeatgrid", C[1], 400, brick, controls={"spacingX": 2 * math.pi * 1.5 / 12, "spacingY": 0.0, "spacingZ": 0.0}, options={"extent": "forever"})
-    ring = ws.mod("wrap", C[2], 400, row, controls={"radius": 1.5})
-    right = ws.place(C[3], 400, ring, x=2.8, y=-0.5)
-
-    scene = ws.union(C[4], 40, [left, right])
-    ws.show(C[5], 40, scene, master, (0.04, 0.0), controls={"distance": 8.0, "tilt": 0.1, "fog": 0.02})
-
-
-def noise_warp(p):
-    ws = p.workspace("Noise and warp", "Noise Displace roughens a ball into a rock; Warp pushes a torus about")
-    ws.note(
-        40,
-        40,
-        "Left, Noise Displace roughens a ball into a rock: Amount is about the tallest bump, "
-        "Frequency how many there are, Roughness how much each finer Octave adds. Right, Warp "
-        "pushes the space round a torus by a smooth noise, and the gear's Cycles in its Phase "
-        "set it flowing, coming back each loop. Each has its own modifier, so each is a branch "
-        "and a Union meets the two.\n\n"
-        "Try: Noise Displace's Octaves and Roughness, Warp's Amount and Frequency — and set "
-        "Render 3D's Shading to Steps to see the march slow down on both.",
-    )
-    master = ws.master(C[0], 900)
-    ball = ws.add("sphere", C[0], 40, controls={"x": -2.2, "radius": 1.1, "color": "#a89a8a"})
-    rock = ws.mod("noisedisplace", C[1], 40, ball, controls={"amount": 0.28, "frequency": 1.6, "roughness": 0.55}, options={"octaves": "5"})
-    torus = ws.shape("torus", C[0], 400, x=2.2, ring=0.95, tube=0.35, color="#5ad1c4", turn={"pitch": 0.2})
-    flow = ws.mod("warp", C[1], 400, torus, controls={"amount": 0.35, "frequency": 0.9})
-    ws.cable(master, "cycles", flow, "phase")
-    scene = ws.union(C[2], 40, [rock, flow])
-    ws.show(C[3], 40, scene, master, (0.04, 0.0), controls={"distance": 7.5, "tilt": 0.07, "fog": 0.02, "targetY": 0.1})
+    ws.show(C[3], 40, mirror, master, (0.04, 0.0), controls={"distance": 7.0, "tilt": 0.1, "fog": 0.02})
 
 
 def seams(p):
@@ -974,25 +841,28 @@ def solids_into_video(p):
         40,
         40,
         "The other way round: Render 3D's picture is an ordinary picture, so any video node can "
-        "take it. Here a ring of balls with a torus chained on, melted in by its Blend, turned "
-        "by a Place — the whole group, so a Place — is folded by a Kaleidoscope and tinted by "
-        "a Color Shift.\n\n"
-        "Try: the Kaleidoscope's Segments and Zoom, or cable the render straight into the Output "
-        "to see what is being folded.",
+        "take it. Here a ball mirrored into eight, with a torus chained on, melted in by its "
+        "Blend, turned by a Place — the whole group, so a Place — is drawn by one Output, "
+        "whose Frame is folded by a Kaleidoscope and tinted by a Color Shift into another. "
+        "The solid is marched once.\n\n"
+        "Try: the Kaleidoscope's Segments and Zoom, or look at the first Output to see what "
+        "is being folded.",
     )
     master = ws.master(C[0], 800)
-    ball = ws.add("sphere", C[0], 40, controls={"radius": 0.3, "color": "#5ae8c8"})
-    ring = ws.mod("repeataround", C[1], 40, ball, controls={"copies": 10.0, "radius": 2.1})
-    both = ws.shape("torus", C[2], 40, onto=ring, ring=1.2, tube=0.32, blend=0.2, color="#e8925a")
-    spin = ws.place(C[3], 40, both, pitch=0.1)
+    ball = ws.add("sphere", C[0], 40, controls={"x": 1.7, "y": 0.5, "z": 1.1, "radius": 0.5, "color": "#5ae8c8"})
+    eight = ws.mod("solidmirror", C[1], 40, ball, options={"axes": "xyz"})
+    both = ws.shape("torus", C[2], 40, onto=eight, ring=1.3, tube=0.3, blend=0.25, color="#e8925a", turn={"pitch": 0.25})
+    spin = ws.place(C[3], 40, both)
     ws.cable(master, "wrapped", spin, "yaw")
-    r = ws.render(C[4], 40, spin, controls={"distance": 5.0, "tilt": 0.1, "fog": 0.0, "background": "#0d0a14"}, options={"floor": "none"})
-    kal = ws.add("kaleidoscope", C[5], 40, controls={"segments": 8.0, "zoom": 1.2}, width=240)
-    shift = ws.add("colorshift", C[6], 40)
+    r = ws.render(C[4], 40, spin, controls={"distance": 6.5, "tilt": 0.1, "fog": 0.0, "background": "#0d0a14"}, options={"floor": "none"})
+    first = ws.output(C[5], 40)
+    ws.cable(r, "output", first, "input")
+    kal = ws.add("kaleidoscope", C[6], 40, controls={"segments": 8.0, "zoom": 1.2}, width=240)
+    shift = ws.add("colorshift", C[7], 40)
     ws.cable(master, "wrapped", shift, "hue")
-    ws.cable(r, "output", kal, "input")
+    ws.cable(first, "frame", kal, "input")
     ws.cable(kal, "output", shift, "input")
-    ws.cable(shift, "output", ws.output(C[7], 40), "input")
+    ws.cable(shift, "output", ws.output(C[8], 40), "input")
 
 
 def extrude_revolve(p):
@@ -1071,36 +941,37 @@ def heightfield(p):
 
 
 def animated(p):
-    ws = p.workspace("Animated", "A gear ripples a ball, swings a twist, turns a shape and a ring")
+    ws = p.workspace("Animated", "A gear morphs a crystal, melts a pair, turns a shape and a mirrored ring")
     ws.note(
         40,
         40,
         "Every number on a solid takes a cable from a gear, an oscillator or a MIDI knob. Here "
-        "one Master Gear ripples the ball through Displace's Phase, which loops in one turn, "
-        "swings the bar's Twist through an Oscillator, turns the octahedron through its own "
-        "Yaw, and turns the ring of capsules through a Place's Yaw — the ring is a group, so "
-        "it is a Place. All of it comes back each loop.\n\n"
-        "Try: Displace's Amount and Frequency, or the Oscillator's Amplitude.",
+        "one Master Gear's Ping-pong morphs the octahedron into a ball, an Oscillator swings "
+        "the Blend that melts two balls together, the cube turns through its own Yaw, and the "
+        "mirrored capsules turn through a Place's Yaw — they are a group, so it is a Place. All "
+        "of it comes back each loop.\n\n"
+        "Try: the Oscillator's Amplitude, or Morph's Amount cabled from the Oscillator.",
     )
     master = ws.master(C[0], 1000)
-    ball = ws.add("sphere", C[0], 40, controls={"x": -3.6, "y": 0.1, "radius": 0.95, "color": "#e8925a"})
-    ripple = ws.mod("displace", C[1], 40, ball, controls={"amount": 0.12, "frequency": 3.0})
-    ws.cable(master, "cycles", ripple, "phase")
+    crystal = ws.add("octahedron", C[0], 40, controls={"x": -3.6, "y": 0.1, "size": 1.2, "color": "#e8925a"})
+    pearl = ws.add("sphere", C[0], 300, controls={"x": -3.6, "y": 0.1, "radius": 0.95, "color": "#e8925a"})
+    morph = ws.pair("morph", C[1], 40, crystal, pearl)
+    ws.cable(master, "pingpong", morph, "amount")
 
-    bar = ws.add("box", C[0], 340, controls={"width": 0.8, "height": 2.2, "depth": 0.8, "rounding": 0.05, "color": "#5a8fe8"})
-    twist = ws.mod("twist", C[1], 340, bar)
-    swing = ws.sway(C[1], 600, master, amplitude=0.22, offset=0.0)
-    ws.cable(swing, "output", twist, "rate")
-    aside = ws.place(C[2], 340, twist, x=-1.2, y=0.1)
-    spun = ws.shape("octahedron", C[3], 340, onto=aside, x=1.2, y=0.15, size=1.0, color="#b07ae8", turn={"pitch": 0.1})
-    ws.cable(master, "wrapped", spun, "tYaw")
+    left = ws.add("sphere", C[0], 560, controls={"x": -0.2, "y": 0.0, "radius": 0.55, "color": "#5a8fe8"})
+    pair = ws.shape("sphere", C[1], 560, onto=left, x=0.9, y=0.0, radius=0.55, color="#d67a9e")
+    swing = ws.sway(C[1], 820, master, amplitude=0.3, offset=0.35)
+    ws.cable(swing, "output", pair, "blend")
 
-    pill = ws.add("capsule", C[0], 760, controls={"length": 0.5, "radius": 0.22, "color": "#e8d35a"})
-    ring = ws.mod("repeataround", C[1], 760, pill, controls={"copies": 7.0, "radius": 0.9})
-    turn = ws.place(C[2], 760, ring, x=3.7, y=-0.35)
+    cube = ws.add("box", C[0], 1000, controls={"x": 2.0, "width": 0.9, "height": 0.9, "depth": 0.9, "rounding": 0.06, "color": "#b07ae8"})
+    ws.cable(master, "wrapped", cube, "tYaw")
+
+    pill = ws.add("capsule", C[0], 1260, controls={"x": 0.9, "z": 0.5, "length": 0.3, "radius": 0.18, "color": "#e8d35a"})
+    ring = ws.mod("solidmirror", C[1], 1260, pill, options={"axes": "xz"})
+    turn = ws.place(C[2], 1260, ring, x=3.7, y=-0.35)
     ws.cable(master, "wrapped", turn, "yaw")
 
-    scene = ws.union(C[5], 40, [ripple, spun, turn])
+    scene = ws.union(C[5], 40, [morph, pair, cube, turn])
     ws.show(C[6], 40, scene, controls={"distance": 8.0, "tilt": 0.07, "orbit": 0.0, "fog": 0.03})
 
 
@@ -1112,7 +983,7 @@ def composite(p):
         "Render 3D's Background is a color with alpha: at alpha 0, with Floor None and no fog, "
         "every pixel the rays miss is transparent, so a Layer Blend lays the solid over any "
         "picture — here turning stripes. The torus turns by its own Yaw from the gear and "
-        "ripples by a Displace after it.\n\n"
+        "is rounded by a Round after it.\n\n"
         "Try: set the Background's alpha back up, or the Floor to Checker, and the stripes "
         "vanish behind it; or set the Layer Blend's mode to Difference.",
     )
@@ -1123,8 +994,7 @@ def composite(p):
     ws.cable(master, "wrapped", turn, "angle")
     knot = ws.shape("torus", C[0], 360, ring=1.1, tube=0.38, color="#f2b632", turn={"pitch": 0.15})
     ws.cable(master, "wrapped", knot, "tYaw")
-    wobble = ws.mod("displace", C[1], 360, knot, controls={"amount": 0.08, "frequency": 4.0})
-    ws.cable(master, "cycles", wobble, "phase")
+    wobble = ws.mod("inflate", C[1], 360, knot, controls={"radius": 0.08})
     r = ws.render(
         C[2],
         360,
@@ -1219,15 +1089,20 @@ def render_lenses(p):
     ws.note(
         40,
         40,
-        "The same grid of boxes through two Render 3Ds. Left, Lens Type Orthographic: no "
+        "The same grid of boxes, one corner mirrored into the other three, through two Render 3Ds. Left, Lens Type Orthographic: no "
         "perspective, so the far boxes are as big as the near ones and the rows run parallel; "
         "Lens is the width of the view. Right, Fisheye: a whole half sphere of view bent into "
         "the frame, straight rows curving round the edges.\n\n"
         "Try: Lens on each, and Perspective, the default, between the two.",
     )
     master = ws.master(C[0], 1000)
-    box = ws.add("box", C[0], 40, controls={"width": 0.8, "height": 0.8, "depth": 0.8, "rounding": 0.08, "color": "#e8e2d6"})
-    grid = ws.mod("repeatgrid", C[1], 40, box, controls={"spacingX": 2.0, "spacingZ": 2.0, "countX": 7.0, "countZ": 7.0}, options={"extent": "counted"})
+    corner = ws.chain(
+        C[0],
+        40,
+        [("box", dict(x=px, z=pz, width=0.8, height=0.8, depth=0.8, rounding=0.08, color="#e8e2d6")) for px, pz in ((1.0, 1.0), (3.0, 1.0), (5.0, 1.0), (1.0, 3.0), (3.0, 3.0), (5.0, 3.0), (1.0, 5.0), (3.0, 5.0), (5.0, 5.0))],
+        dx=0,
+    )
+    grid = ws.mod("solidmirror", C[2], 40, corner, options={"axes": "xz"})
     orbit = ws.sway(C[2], 1000, master, amplitude=0.05, offset=0.08)
     ortho = ws.render(C[2], 40, grid, controls={"distance": 12.0, "tilt": 0.09, "lens": 2.2, "fog": 0.0}, options={"projection": "orthographic"})
     fish = ws.render(C[2], 400, grid, controls={"distance": 4.0, "tilt": 0.05, "lens": 1.0, "fog": 0.0}, options={"projection": "fisheye"})
@@ -1283,43 +1158,6 @@ def side_by_side(ws, x, y, left, right, shift=0.89):
     return both
 
 
-def must_fit(p):
-    ws = p.workspace("Copies must fit their cell", "Copies wider than their spacing, and copies scattered out of it, are sliced")
-    ws.note(
-        40,
-        40,
-        "A Repeat only looks at the nearest cell, so a copy that does not fit inside its cell is "
-        "cut flat at the cell's edge. Left, boxes turned at random by Spin: a turned box's "
-        "corners reach past its cell and are cut off. Right, balls that fit, but Scatter 1 "
-        "pushes them over the edge, so some are sliced, and rays slip into the neighbors. Each "
-        "repeat works about the center, so a Place moves each grid aside.\n\n"
-        "Try: raise the left Repeat's Spacing X and Z to 2.2, or lower the right one's Scatter "
-        "to 0.3 — the slicing is gone.",
-    )
-    master = ws.master(C[0], 800, length=8.0)
-    box = ws.add("box", C[0], 40, controls={"width": 1.5, "height": 1.0, "depth": 1.5, "rounding": 0.06, "color": "#e8925a"})
-    tight = ws.mod(
-        "repeatgrid",
-        C[1],
-        40,
-        box,
-        controls={"spacingX": 1.7, "spacingZ": 1.7, "countX": 3.0, "countZ": 3.0},
-        options={"extent": "counted"},
-    )
-    left = ws.place(C[2], 40, tight, x=-3.2, y=-0.5)
-    ball = ws.add("sphere", C[0], 400, controls={"radius": 0.65, "color": "#5a8fe8"})
-    loose = ws.mod(
-        "repeatgrid",
-        C[1],
-        400,
-        ball,
-        controls={"spacingX": 1.7, "spacingZ": 1.7, "countX": 3.0, "countZ": 3.0},
-        options={"extent": "counted"},
-    )
-    right = ws.place(C[2], 400, loose, x=3.2, y=-0.35)
-    scene = ws.union(C[3], 40, [left, right])
-    ws.show(C[4], 40, scene, master, (0.06, 0.0), controls={"distance": 10.5, "tilt": 0.12, "fog": 0.01})
-
 
 def stretch_costs(p):
     ws = p.workspace("Stretch costs steps", "A ball stretched 8:1 beside a capsule of its shape, Lit and in Steps")
@@ -1347,33 +1185,6 @@ def stretch_costs(p):
     both = side_by_side(ws, C[4], 40, lit, steps)
     ws.cable(both, "output", ws.output(C[6], 40), "input")
 
-
-def twist_displace(p):
-    ws = p.workspace("Twist and displace slow the march", "A hard twist and a deep ripple, Lit and in Steps, running out of steps")
-    ws.note(
-        40,
-        40,
-        "A bar twisted hard and a ball rippled deep. Both keep their distance a safe bound by "
-        "shrinking it, everywhere, so the march crawls: the Steps half on the right is red even "
-        "in empty space, and where a ray runs out of its 64 steps the Lit half shows the pink "
-        "background through holes in the surface. Each has its own modifier, so a Union meets "
-        "the two branches.\n\n"
-        "Try: set both Render 3Ds' Steps to 256 and the holes close; or lower the Twist's Rate "
-        "and the Displace's Amount instead.",
-    )
-    master = ws.master(C[0], 1000)
-    bar = ws.add("box", C[0], 40, controls={"width": 1.4, "height": 2.6, "depth": 0.5, "rounding": 0.03, "color": "#5a8fe8"})
-    twist = ws.mod("twist", C[1], 40, bar, controls={"rate": 0.7})
-    left = ws.place(C[2], 40, twist, x=-1.7, y=0.3)
-    ball = ws.add("sphere", C[0], 300, controls={"x": 1.7, "y": 0.2, "radius": 1.1, "color": "#e8925a"})
-    ripple = ws.mod("displace", C[1], 300, ball, controls={"amount": 0.3, "frequency": 5.0})
-    ws.cable(master, "cycles", ripple, "phase")
-    scene = ws.union(C[3], 40, [left, ripple])
-    camera = {"distance": 7.5, "tilt": 0.04, "orbit": 0.0, "fog": 0.0, "lens": 2.0, "targetY": 0.2, "background": "#ff3d8b"}
-    lit = ws.render(C[4], 40, scene, controls=camera, options={"floor": "none", "steps": "64"})
-    steps = ws.render(C[4], 400, scene, controls=camera, options={"floor": "none", "steps": "64", "shading": "steps"})
-    both = side_by_side(ws, C[5], 40, lit, steps)
-    ws.cable(both, "output", ws.output(C[7], 40), "input")
 
 
 def far_textures(p, frame):
@@ -1502,12 +1313,8 @@ def main():
         more_shapes,
         booleans,
         transforms,
-        repeat_forever,
-        repeat_around,
-        scatter_sphere,
         fold,
-        fold_wrap,
-        noise_warp,
+        fold_plane,
         seams,
         color_fields,
     ):
@@ -1521,9 +1328,7 @@ def main():
     composite(p)
     for build in (render_glow, render_toon, render_reflections, render_lenses, render_look_at):
         build(p)
-    must_fit(p)
     stretch_costs(p)
-    twist_displace(p)
     far_textures(p, frame)
     blur_cost(p)
     infinite_detail(p)

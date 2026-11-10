@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Lists: many numbers a frame on one cable, and the repeats that read one number a copy from
-them — Stamp, Kaleidoscope and Repeat Around here. A list is drawn by hand, spaced by a Range,
+them — Stamp, Tile and Kaleidoscope here. A list is drawn by hand, spaced by a Range,
 rolled by a Random or laid out by Circle and Grid Points; the maths runs on every item, HSLA
 makes it colors, Lag eases it and Reduce brings it back to one number."""
 
@@ -383,50 +383,29 @@ def spectrum(new):
 
 
 def stair(new):
-    e = new("A spiral stair of colors", "Repeat Around lifting and coloring each step from two lists", "solids")
+    e = new("A ring that grows round", "Stamp on a ring, each star larger than the last and its own color")
     e.note(
         40,
         40,
-        "A solid repeat takes lists on its Per copy rows the way a picture repeat does. "
-        "Twenty-eight slabs go round a Repeat Around: a Range into Offset Y lifts each step "
-        "above the last, and a Range into an HSLA's Hue paints them red round to violet. The "
-        "post is chained on after the Repeat, so there is one post, not twenty-eight. The "
-        "Oscillator swings the height Range's To, so the stair stretches and settles. Try a "
-        "Range from 0 to 0.5 into Turn, which twists each step about its own center, or one "
-        "into Scale X.",
+        "Twenty-eight stars go round a Stamp on Ring, and two Ranges of twenty-eight give each "
+        "one its own size and color. A Range from 0.25 up into Scale X and Y grows each star "
+        "past the one before; a Range into an HSLA's Hue paints them red round to violet. "
+        "Overlap lets a grown star show whole over its neighbors. The Oscillator swings the "
+        "size Range's To, so the ring swells and settles. Try a Range from 0 to 0.5 into "
+        "Turn, which twists each star about its own center, or the Ring's Radius.",
     )
     master = e.master(0, 0, length=8.0)
-    slab = e.add(
-        "box",
-        0,
-        0,
-        controls={"x": 0.0, "width": 1.25, "height": 0.12, "depth": 0.34, "rounding": 0.04, "color": "#ffffff"},
-    )
-    rise = e.add("range", 0, 0, controls={"count": 28.0, "from": 0.0, "to": 4.0})
-    e.cable(e.sway(0, 0, master, amplitude=0.5, offset=4.0), "output", rise, "to")
+    star = e.add("star", 0, 0, controls={"foreground": "#ffffff", "background": "#00000000", "innerRadius": 0.45})
+    sizes = e.add("range", 0, 0, controls={"count": 28.0, "from": 0.25, "to": 1.6})
+    e.cable(e.sway(0, 0, master, amplitude=0.5, offset=1.6), "output", sizes, "to")
     hues = e.add("range", 0, 0, controls={"count": 28.0, "from": 0.0, "to": 0.82})
     colors = e.add("hsla", 0, 0, controls={"s": 0.8, "l": 0.6})
     e.cable(hues, "list", colors, "h")
-    ring = e.mod(
-        "repeataround",
-        0,
-        0,
-        slab,
-        controls={"copies": 28.0, "radius": 0.95},
-        options={"axis": "y", "perCopy": "on"},
-    )
-    e.cable(rise, "list", ring, "copyY")
+    ring = stamp(e, star, "ring", {"size": 0.3, "radius": 0.6}, overlap=True)
+    e.cable(sizes, "list", ring, "copyScaleX")
+    e.cable(sizes, "list", ring, "copyScaleY")
     e.cable(colors, "output", ring, "copyColor")
-    post = e.shape("cylinder", 0, 0, onto=ring, radius=0.16, height=5.2, y=2.0, color="#e8e2d6")
-    lift = e.place(0, 0, post, y=-0.94)
-    e.show(
-        0,
-        0,
-        lift,
-        master,
-        "turn",
-        controls={"distance": 6.6, "tilt": 0.06, "targetY": 1.0, "fog": 0.02},
-    )
+    e.cable(ring, "output", e.output(0, 0), "input")
     return e
 
 

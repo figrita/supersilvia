@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Write the "Lists" demo project: repeats whose copies differ, each by a list on the repeat.
+"""Write the "Lists" demo project: picture repeats whose copies differ, each by a list on the repeat.
 
     scripts/demo-lists.py [project folder] [--registry registry.json]
 
@@ -109,215 +109,73 @@ def rainbow(ws, count, y=1400, lightness=0.55):
     return colors
 
 
-def show(ws, x, y, solid, master, controls=None):
-    return ws.show(x, y, solid, master=master, sway=(0.06, 0.1), resolution=SMALL, controls=controls)
 
-
-def bars(p):
-    ws = p.workspace("Bars", "A row of boxes, each as tall as its item of a list")
+def ring_grows(p):
+    ws = p.workspace("Ring that grows", "Stamp on Ring, each star larger than the last and its own color", kind="video")
     ws.note(
         40,
         40,
-        "A Range of sixteen heights goes into the Repeat twice: into Count X, so there are as "
-        "many boxes as items, and into Scale Y, so box i is as tall as item i. The box sits "
-        "on the floor, so it grows upward. An Oscillator swings the Range's To, and every "
-        "bar follows.\n\nTry: change the Range's Count; cable the Range into Turn as well.",
+        "Twenty-eight stars go round a Stamp on Ring, and two Ranges give each one its own "
+        "size and color: a Range from 0.25 up into Scale X and Y grows each star past the one "
+        "before, and a Range into an HSLA's Hue paints them red round to violet. Overlap lets "
+        "a grown star show whole over its neighbors, and an Oscillator swings the size "
+        "Range's To.\n\nTry: a Range from 0 to 0.5 into Turn, or the Ring's Radius.",
     )
-    master = ws.master(C[0], 700)
-    box = ws.shape("box", C[0], 40, width=0.32, height=1.0, depth=0.32, y=0.5, rounding=0.03, color="#e8925a")
-    heights = ws.add("range", C[0], 400, controls={"count": 16.0, "from": 0.2, "to": 2.4})
-    swing = ws.sway(C[0], 560, master, amplitude=0.8, offset=2.0)
-    ws.cable(swing, "output", heights, "to")
-    row = ws.mod("repeatgrid", C[1], 40, box, controls={"spacingX": 0.45, "spacingY": 0.0, "spacingZ": 0.0}, options={"extent": "counted", "perCopy": "on"})
-    ws.cable(heights, "list", row, "countX")
-    ws.cable(heights, "list", row, "copyScaleY")
-    show(ws, C[2], 40, row, master, controls={"distance": 7.0, "tilt": 0.08})
-
-
-def city(p):
-    ws = p.workspace("City", "An eight by eight grid, its heights a ramp across all sixty-four")
-    ws.note(
+    master = ws.master(C[0], 1100, length=8.0)
+    star = ws.add("star", C[0], 400, controls={"foreground": "#ffffff", "background": "#00000000", "innerRadius": 0.45})
+    sizes = ws.add("range", C[1], 400, controls={"count": 28.0, "from": 0.25, "to": 1.6})
+    swing = ws.sway(C[1], 1100, master, amplitude=0.5, offset=1.6)
+    ws.cable(swing, "output", sizes, "to")
+    colors = rainbow(ws, 28, y=560)
+    ring = ws.add(
+        "stamp",
+        C[2],
         40,
-        40,
-        "A Counted Repeat of 8 × 8 boxes, and one Range of sixty-four heights into Scale Y. "
-        "A list stretches over the copies in order, X fastest, so the heights climb along each "
-        "row and from row to row.\n\nTry: set the Range's Count to 8, and each row repeats the "
-        "same eight heights; set it to 3.",
+        controls={"size": 0.3, "radius": 0.6, "bgColor": "#14121cff"},
+        options={"layout": "ring", "perCopy": "on", "overlap": "on"},
     )
-    master = ws.master(C[0], 700)
-    box = ws.shape("box", C[0], 40, width=0.6, height=1.0, depth=0.6, y=0.5, color="#9db4e8")
-    heights = ws.add("range", C[0], 400, controls={"count": 64.0, "from": 0.2, "to": 3.0})
-    grid = ws.mod(
-        "repeatgrid",
-        C[1],
-        40,
-        box,
-        controls={"spacingX": 0.8, "spacingY": 0.0, "spacingZ": 0.8, "countX": 8.0, "countZ": 8.0},
-        options={"extent": "counted", "perCopy": "on"},
-    )
-    ws.cable(heights, "list", grid, "copyScaleY")
-    show(ws, C[2], 40, grid, master, controls={"distance": 11.0, "tilt": 0.12})
-
-
-def stair(p):
-    ws = p.workspace("Spiral stair", "Repeat Around with each step higher and turned a little more")
-    ws.note(
-        40,
-        40,
-        "Twenty-four slabs round a ring. One Range into Offset Y lifts each step higher than "
-        "the last; another into Turn turns each one a little further about its own center.\n\n"
-        "Try: cable the height Range into Scale X too.",
-    )
-    master = ws.master(C[0], 700)
-    slab = ws.shape("box", C[0], 40, width=0.9, height=0.12, depth=0.35, color="#c9c4d6")
-    rise = ws.add("range", C[0], 400, controls={"count": 24.0, "from": 0.0, "to": 3.5})
-    twist = ws.add("range", C[0], 560, controls={"count": 24.0, "from": 0.0, "to": 0.5})
-    ring = ws.mod("repeataround", C[1], 40, slab, controls={"copies": 24.0, "radius": 1.4}, options={"perCopy": "on"})
-    ws.cable(rise, "list", ring, "copyY")
-    ws.cable(twist, "list", ring, "copyTurn")
-    show(ws, C[2], 40, ring, master, controls={"distance": 9.0, "tilt": 0.1})
-
-
-def spikes(p):
-    ws = p.workspace("Spikes", "Scatter on Sphere, each spike longer than the one above it")
-    ws.note(
-        40,
-        40,
-        "Two hundred cones on a ball, counted from the top down, and a Range into Scale Y: "
-        "short spikes at the top, long at the bottom.",
-    )
-    master = ws.master(C[0], 700)
-    cone = ws.shape("cone", C[0], 40, color="#e8c95a")
-    lengths = ws.add("range", C[0], 400, controls={"count": 200.0, "from": 0.3, "to": 1.6})
-    ball = ws.mod("scattersphere", C[1], 40, cone, controls={"copies": 200.0, "radius": 1.4}, options={"perCopy": "on"})
-    ws.cable(lengths, "list", ball, "copyScaleY")
-    show(ws, C[2], 40, ball, master, controls={"distance": 8.0})
-
-
-def forever(p):
-    ws = p.workspace("Forever", "An endless grid cycling a list of three, each row shifted by one")
-    ws.note(
-        40,
-        40,
-        "A Forever Repeat has no count to stretch a list over, so the list cycles: three "
-        "heights, and each row starts one further along, which makes diagonals. A list of two "
-        "makes a checkerboard.",
-    )
-    master = ws.master(C[0], 700)
-    box = ws.shape("box", C[0], 40, width=0.7, height=1.0, depth=0.7, y=0.5, color="#8fd6a4")
-    heights = ws.add("range", C[0], 400, controls={"count": 3.0, "from": 0.3, "to": 1.5})
-    grid = ws.mod("repeatgrid", C[1], 40, box, controls={"spacingX": 1.0, "spacingY": 0.0, "spacingZ": 1.0}, options={"extent": "forever", "perCopy": "on"})
-    ws.cable(heights, "list", grid, "copyScaleY")
-    show(ws, C[2], 40, grid, master, controls={"distance": 9.0, "tilt": 0.15})
-
-
-def spectrum_bars(p):
-    ws = p.workspace("Spectrum bars", "Sixteen bands of the Main Input's sound, a bar each")
-    ws.note(
-        40,
-        40,
-        "The Main Input plays assets/test-track.ogg. Its Spectrum, 128 buckets from 20 Hz to "
-        "20 kHz, goes through Bands, sixteen bands from 60 Hz up, and a Lag that lets each bar "
-        "fall slowly. The list goes into the Repeat's Count X and Scale Y: sixteen bars, each "
-        "as tall as its band. A Range into an HSLA's Hue is sixteen colors, red round to violet, "
-        "and that color list into the Repeat's Color gives each bar its own.\n\nTry: Bands' "
-        "Count to 32; Lag's Fall to 1; the Main Input panel's audio onto a microphone or the "
-        "loopback.",
-    )
-    master = ws.master(C[0], 700)
-    box = ws.shape("box", C[0], 40, width=0.3, height=2.0, depth=0.3, y=1.0, rounding=0.02, color="#ffffff")
-    level = levels(ws, 16)
-    row = ws.mod("repeatgrid", C[1], 40, box, controls={"spacingX": 0.42, "spacingY": 0.0, "spacingZ": 0.0}, options={"extent": "counted", "perCopy": "on"})
-    ws.cable(level, "output", row, "countX")
-    ws.cable(level, "output", row, "copyScaleY")
-    ws.cable(rainbow(ws, 16), "output", row, "copyColor")
-    show(ws, C[2], 40, row, master, controls={"distance": 7.5, "tilt": 0.06})
+    ws.cable(star, "color", ring, "input")
+    ws.cable(sizes, "list", ring, "copyScaleX")
+    ws.cable(sizes, "list", ring, "copyScaleY")
+    ws.cable(colors, "output", ring, "copyColor")
+    ws.cable(ring, "output", ws.output(C[3], 40, resolution=SMALL), "input")
 
 
 def spectrum_ring(p):
-    ws = p.workspace("Spectrum ring", "Thirty-two bands round a ring, low to high")
+    ws = p.workspace("Spectrum ring", "Thirty-two bands round a ring, a rainbow bar each", kind="video")
     ws.note(
         40,
         40,
-        "The same spectrum in thirty-two bands, round a Repeat Around: the lows start at the "
-        "front and the highs come round behind. The list sets Copies and Scale Y, and lights "
-        "each bar too: it is an HSLA's Lightness, so a loud band glows and a quiet one goes "
-        "dark.",
+        "The Main Input's Spectrum gathered into thirty-two bands, eased by a Lag, is the Count "
+        "and the Scale Y of a Stamp on Ring: a bar for each band, low to high, each as tall as "
+        "its band is loud. A Range of turns stands each bar out from the middle and a Range "
+        "into an HSLA's Hue colors them.\n\nTry: Bands' Count, Low and High.",
     )
-    master = ws.master(C[0], 700)
-    box = ws.shape("box", C[0], 40, width=0.18, height=2.0, depth=0.3, y=1.0, color="#ffffff")
-    level = levels(ws, 32)
-    glow = ws.add("hsla", C[0], 1400, controls={"h": 0.58, "s": 0.9})
-    ws.cable(level, "output", glow, "l")
-    ring = ws.mod("repeataround", C[1], 40, box, controls={"radius": 2.0}, options={"perCopy": "on"})
-    ws.cable(level, "output", ring, "copies")
+    master = ws.master(C[0], 1700, length=8.0)
+    lag = levels(ws, 32)
+    tall = ws.add("multiply", C[1], 900, controls={"b": 4.0})
+    ws.cable(lag, "output", tall, "a")
+    level = ws.add("add", C[2], 900, controls={"b": 0.3})
+    ws.cable(tall, "output", level, "a")
+    turns = ws.add("range", C[1], 400, controls={"count": 32.0, "from": -0.25, "to": 0.75}, options={"ends": "from"})
+    colors = rainbow(ws, 32, y=1550)
+    bar = ws.add("lineargradient", C[0], 400, controls={"startColor": "#ffffff", "endColor": "#ffffff", "angle": 0.25})
+    ring = ws.add(
+        "stamp",
+        C[3],
+        40,
+        controls={"size": 0.34, "radius": 0.58, "copyScaleX": 0.16, "bgColor": "#14121cff"},
+        options={"layout": "ring", "perCopy": "on", "overlap": "on"},
+    )
+    ws.cable(bar, "output", ring, "input")
+    ws.cable(lag, "output", ring, "count")
+    ws.cable(turns, "list", ring, "copyTurn")
     ws.cable(level, "output", ring, "copyScaleY")
-    ws.cable(glow, "output", ring, "copyColor")
-    show(ws, C[2], 40, ring, master, controls={"distance": 8.0, "tilt": 0.12})
-
-
-def spectrum_city(p):
-    ws = p.workspace("Spectrum city", "Sixty-four bands on an eight by eight grid")
-    ws.note(
-        40,
-        40,
-        "Sixty-four bands laid on an 8 × 8 Counted Repeat, X fastest: the lows along the front "
-        "row, the highs at the back.",
-    )
-    master = ws.master(C[0], 700)
-    box = ws.shape("box", C[0], 40, width=0.6, height=2.0, depth=0.6, y=1.0, color="#ffffff")
-    level = levels(ws, 64)
-    grid = ws.mod(
-        "repeatgrid",
-        C[1],
-        40,
-        box,
-        controls={"spacingX": 0.75, "spacingY": 0.0, "spacingZ": 0.75, "countX": 8.0, "countZ": 8.0},
-        options={"extent": "counted", "perCopy": "on"},
-    )
-    ws.cable(level, "output", grid, "copyScaleY")
-    ws.cable(rainbow(ws, 64), "output", grid, "copyColor")
-    show(ws, C[2], 40, grid, master, controls={"distance": 10.0, "tilt": 0.14})
-
-
-def spectrum_spokes(p):
-    ws = p.workspace("Spectrum spokes", "The spectrum bars, six times round a ring")
-    ws.note(
-        40,
-        40,
-        "A row of sixteen spectrum bars inside a Repeat Around of six. A repeat measures the "
-        "copies either side of the nearest, so a row bigger than its slice of the ring draws "
-        "whole rather than cut at the slice's edge.\n\nTry: the row's Spacing X up to 0.6; "
-        "the ring's Copies to 3 or 12.",
-    )
-    master = ws.master(C[0], 700)
-    box = ws.shape("box", C[0], 40, width=0.3, height=2.0, depth=0.3, y=1.0, color="#ffffff")
-    level = levels(ws, 16)
-    row = ws.mod("repeatgrid", C[1], 40, box, controls={"spacingX": 0.42, "spacingY": 0.0, "spacingZ": 0.0}, options={"extent": "counted", "perCopy": "on"})
-    ws.cable(level, "output", row, "countX")
-    ws.cable(level, "output", row, "copyScaleY")
-    ws.cable(rainbow(ws, 16), "output", row, "copyColor")
-    ring = ws.mod("repeataround", C[2], 40, row, controls={"copies": 6.0, "radius": 4.0})
-    show(ws, C[3], 40, ring, master, controls={"distance": 14.0, "tilt": 0.2})
-
-
-def spectrum_planet(p):
-    ws = p.workspace("Spectrum planet", "Spikes on a ball, each band of the sound a ring of them")
-    ws.note(
-        40,
-        40,
-        "Two hundred spikes on a Scatter on Sphere and forty bands into Scale Y. A cone's Y of "
-        "0.5 stands it on the ball, so a band's Scale Y grows its spikes outward. A list "
-        "stretches over the copies, counted from the top down, so each band is a ring of spikes: "
-        "the lows at the top, the highs at the bottom.",
-    )
-    master = ws.master(C[0], 700)
-    cone = ws.shape("cone", C[0], 40, bottom=0.12, height=1.0, y=0.5, color="#e8c95a")
-    level = levels(ws, 40)
-    ball = ws.mod("scattersphere", C[1], 40, cone, controls={"copies": 200.0, "radius": 1.3}, options={"perCopy": "on"})
-    ws.cable(level, "output", ball, "copyScaleY")
-    core = ws.shape("sphere", C[2], 40, onto=ball, radius=1.3, color="#3a3550")
-    show(ws, C[3], 40, core, master, controls={"distance": 7.0})
+    ws.cable(colors, "output", ring, "copyColor")
+    spin = ws.add("rotate", C[4], 40)
+    ws.cable(master, "wrapped", spin, "angle")
+    ws.cable(ring, "output", spin, "input")
+    ws.cable(spin, "output", ws.output(C[5], 40, resolution=SMALL), "input")
 
 
 def stamp_points(p):
@@ -407,16 +265,8 @@ def main():
     root = Path(args[0]).expanduser() if args else solids.documents() / "supersilvia" / "Lists"
     p = Project(solids.load_registry(registry))
     for build in (
-        spectrum_bars,
-        spectrum_spokes,
         spectrum_ring,
-        spectrum_city,
-        spectrum_planet,
-        bars,
-        city,
-        stair,
-        spikes,
-        forever,
+        ring_grows,
         stamp_points,
         tile_sizes,
     ):

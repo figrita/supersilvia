@@ -1,9 +1,9 @@
 {
   "format": "supersilvia-workspace",
   "version": 1,
-  "name": "Sound ripples a solid",
+  "name": "Sound morphs a solid",
   "kind": "solids",
-  "blurb": "The bass band sets how far a ball's surface ripples",
+  "blurb": "The bass band morphs a crystal into a ball",
   "layout": "linear",
   "nodes": [
     {
@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "First choose a sound in the Main Input panel on the left, under Audio: a microphone, a Sound file, or System audio (what you hear). Bass, scaled from 0.04 to 0.3, is the Amount of a Displace on a ball: in silence it breathes gently, and a kick throws its surface out. The gear turns the ripples round. Try Mid into the Displace's Frequency as well."
+          "Text": "First choose a sound in the Main Input panel on the left, under Audio: a microphone, a Sound file, or System audio (what you hear). Bass, scaled from 0 to 1, is the Amount of a Morph between an octahedron and a ball: in silence it stays a crystal, and a kick swells it round. The gear turns the camera round it. Try Mid into the Octahedron's Size as well."
         }
       },
       "width": 380.0
@@ -26,8 +26,8 @@
       "id": 2,
       "slug": "mastergear",
       "pos": {
-        "x": 520.0,
-        "y": 582.0
+        "x": 1160.0,
+        "y": 500.0
       },
       "controls": {
         "length": {
@@ -53,24 +53,54 @@
     },
     {
       "id": 4,
-      "slug": "sphere",
+      "slug": "octahedron",
       "pos": {
         "x": 520.0,
         "y": 300.0
       },
       "controls": {
-        "radius": {
-          "Float": 1.25
+        "size": {
+          "Float": 1.7
+        },
+        "color": {
+          "Color": [
+            0.2313725,
+            0.1647059,
+            0.8784314,
+            1.0
+          ]
         }
       },
       "options": {}
     },
     {
       "id": 5,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 582.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 1.25
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.5411765,
+            0.7843137,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
       "slug": "reframerange",
       "pos": {
         "x": 520.0,
-        "y": 932.0
+        "y": 864.0
       },
       "controls": {
         "inMin": {
@@ -80,10 +110,10 @@
           "Float": 1.0
         },
         "outMin": {
-          "Float": 0.04
+          "Float": 0.0
         },
         "outMax": {
-          "Float": 0.3
+          "Float": 1.0
         }
       },
       "options": {
@@ -92,21 +122,17 @@
       }
     },
     {
-      "id": 6,
-      "slug": "displace",
+      "id": 7,
+      "slug": "morph",
       "pos": {
         "x": 900.0,
         "y": 300.0
       },
-      "controls": {
-        "frequency": {
-          "Float": 5.0
-        }
-      },
+      "controls": {},
       "options": {}
     },
     {
-      "id": 7,
+      "id": 8,
       "slug": "heightgradient",
       "pos": {
         "x": 1160.0,
@@ -139,7 +165,7 @@
       "options": {}
     },
     {
-      "id": 8,
+      "id": 9,
       "slug": "solidrender",
       "pos": {
         "x": 1420.0,
@@ -156,7 +182,7 @@
       "options": {}
     },
     {
-      "id": 9,
+      "id": 10,
       "slug": "output",
       "pos": {
         "x": 1740.0,
@@ -186,7 +212,7 @@
         "key": "bass"
       },
       "to": {
-        "node": 5,
+        "node": 6,
         "key": "input"
       }
     },
@@ -196,38 +222,28 @@
         "key": "solid"
       },
       "to": {
-        "node": 6,
-        "key": "input"
+        "node": 7,
+        "key": "a"
       }
     },
     {
       "from": {
         "node": 5,
-        "key": "output"
-      },
-      "to": {
-        "node": 6,
-        "key": "amount"
-      }
-    },
-    {
-      "from": {
-        "node": 2,
-        "key": "cycles"
-      },
-      "to": {
-        "node": 6,
-        "key": "phase"
-      }
-    },
-    {
-      "from": {
-        "node": 6,
         "key": "solid"
       },
       "to": {
         "node": 7,
-        "key": "input"
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "amount"
       }
     },
     {
@@ -237,6 +253,16 @@
       },
       "to": {
         "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
         "key": "solid"
       }
     },
@@ -246,17 +272,17 @@
         "key": "wrapped"
       },
       "to": {
-        "node": 8,
+        "node": 9,
         "key": "orbit"
       }
     },
     {
       "from": {
-        "node": 8,
+        "node": 9,
         "key": "output"
       },
       "to": {
-        "node": 9,
+        "node": 10,
         "key": "input"
       }
     }
