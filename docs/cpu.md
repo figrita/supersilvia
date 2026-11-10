@@ -746,8 +746,9 @@ Three registry tests, so none of this is a person remembering:
   `UniformColor` or `Action`, never `VaryingNumber` or `VaryingColor` — unless the node also
   has a `Shader` output, because then that output is what reads the field, or an **inlet**
   names the input, because then a module of its own reads it into a texture the node's
-  kernels sample. A tap is the first kind; `fluid` is the second, whose Push X, Push Y and Dye
-  are fields its tick never sees ([a world on the GPU](#a-world-on-the-gpu)).
+  kernels sample. A tap is the first kind; `fluid` and `particles` are the second, whose Push X,
+  Push Y and Dye, and Flow X, Flow Y and Spawn, are fields their ticks never see
+  ([a world on the GPU](#a-world-on-the-gpu)).
 
 That last one is the rule people trip on. A `slew` that smooths a value coming out of a
 picture is not spelled by relaxing it; it is spelled by a `tap` on the picture and the slew
@@ -825,7 +826,8 @@ is in [rendering.md](rendering.md#tap-buffers).
 
 `slimemold` steps seven thousand agents over a scent field, and that is too much to do in a
 tick: on the CPU it cost the synth thread 3 to 6 ms a batch, and the Status box read 12 ms on
-the demo; `fluid` steps a velocity and a dye of a million cells or more. So **the world lives
+the demo; `fluid` steps a velocity and a dye of a million cells or more, and `particles` a
+quarter of a million points into a picture. So **the world lives
 on the GPU and the tick keeps what has to be on the CPU** —
 the one clock, the options, the presses, the seed and the status line. Every tick it
 publishes a `nodes::Simulation` through `ctx.publish_sim`, whose passes the renderer runs
@@ -834,7 +836,7 @@ before any Output draws; see [rendering.md](rendering.md#simulations) for that h
 the numbers.
 
 The rules are compute kernels the node writes, as a generator writes WGSL — `static`s in
-`nodes/slimemold.rs` and `nodes/fluid.rs`, a string each, so `nodes/` still takes no graphical
+`nodes/slimemold.rs`, `nodes/fluid.rs` and `nodes/particles.rs`, a string each, so `nodes/` still takes no graphical
 dependency. What the tick decides:
 
 - **How many steps.** silvia's rate, `Rate` × 30 a second, is **owed to the one clock**:

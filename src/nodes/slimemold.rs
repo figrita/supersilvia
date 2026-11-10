@@ -853,6 +853,7 @@ impl Mold {
                     fall,
                 ])
                 .collect(),
+            table: Vec::new(),
             passes,
             steps: self.steps,
         }
@@ -1235,6 +1236,7 @@ mod tests {
                 Domain::Cells => "fn run_cell(c: vec2i)",
                 Domain::Tiles => "fn run_tile(c: vec2i, inside: bool)",
                 Domain::Once => "fn run_once()",
+                Domain::Points => "fn point_of(i: i32)",
             };
             assert!(kernel.wgsl.contains(entry), "{} lacks {entry}", kernel.name);
             assert_eq!(

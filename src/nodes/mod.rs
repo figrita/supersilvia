@@ -69,6 +69,7 @@ pub mod number;
 pub mod oscillator;
 pub mod output;
 pub mod palette;
+pub mod particles;
 pub mod patterns;
 pub mod percopy;
 pub mod phasor;
@@ -1391,6 +1392,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &cellularautomata::DEF,
     &slimemold::DEF,
     &fluid::DEF,
+    &particles::DEF,
     &stroke::DEF,
     &brickgame::DEF,
     &mix::DEF,

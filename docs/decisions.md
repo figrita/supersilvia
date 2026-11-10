@@ -3512,6 +3512,41 @@ second, the rate Plume's splat adds the finger's motion at, which is what makes 
 the fluid along. **Rejected: the gain in the Fluid**, which would make a knob or an
 oscillator on Push thirty-eight times stronger than its number says.
 
+### Particles
+
+**Chosen: points drawn by a render pass in the simulation engine.** A Particles step adds every
+point into its trail as a soft dot several pixels across, Plume's point sprite, and the engine
+gained a drawing kernel for it (`Domain::Points`): a quad per agent, instanced from the agent
+buffer with no vertex buffer, blended one and one into its layer's front in a render pass of
+its own between the compute passes. It fit the runner cleanly — the pipeline links on the same
+`sim-linker` thread, the numbers and the inlets are bound as every kernel's are, and only its
+group 0 differs, the agents read only and no layer — and the blend is the hardware's, run in
+the order the quads were submitted, so the same points make the same trail to the bit. **Rejected: a compute splat**, each point writing the cells it covers. Float
+writes from many points to one cell race, and the fix, integer atomics per channel as the slime
+mold's arrivals are, costs four atomics a covered cell, a fixed-point scale that clips HDR or
+loses the faint end, a resolve pass back to a picture, and contention where points crowd,
+which is where Intel's atomics serialize — for a picture the blend unit makes for nothing.
+
+**Chosen: Spawn by rejection, sixteen tries a birth.** A point is born at a random place kept
+with the chance Spawn holds there; one that finds nowhere in sixteen tries waits unseen and tries
+again next step, so a sparse Spawn — a camera's edges — fills over a few steps rather than
+births landing where Spawn is dark. **Rejected: sampling the Spawn picture's distribution
+exactly**, a prefix sum over every cell each tick and a search per birth: exact for any Spawn,
+and several passes of machinery for what a few tries do well enough on any picture with light
+in it.
+
+**Chosen: nothing a point does reads a clock.** Plume's wander and twinkle are sines of its
+global time; here they are sines of each point's own age, offset by its seed, so the node keeps
+no time of its own and the same `dt`s make the same points. **Chosen: Speed Glow**, one knob
+for Plume's per-look base and gain — how much of a point's light is its speed — since without
+it Stardust, dark where the fluid is still, and Fireflies, lit whatever they do, cannot both be
+patched. **Chosen: the color list as a table the tick hands every kernel**, in the uniform
+buffer beside the numbers and bound at an offset of its own a tick, up to a color list's 256.
+**Rejected: the colors as numbers among the parameters**, which hold fifty-six of them, and an
+inlet, which draws fields over the frame and has no way to lay a list along a texture.
+**Chosen: a population of 250,000 always**, Count saying how many move and draw: a Count on a
+knob would otherwise reallocate the world every tick it is turned.
+
 ---
 
 ### Costs are measured, not declared

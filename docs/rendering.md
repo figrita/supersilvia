@@ -524,7 +524,7 @@ is seven thousand agents over a scent field at its defaults, which on the CPU co
 thread 3 to 6 ms a batch — see
 [decisions.md](decisions.md#a-simulation-steps-on-the-gpu-in-kernels-its-node-writes) — and
 `fluid` is Plume's stable-fluids solver, a velocity, its curl and divergence, a pressure and a
-dye. The node's tick stays on the CPU and publishes a `nodes::Simulation` through
+dye, and `particles` is free points drawn into a long exposure. The node's tick stays on the CPU and publishes a `nodes::Simulation` through
 `TickContext::publish_sim`: the world's **layers**, which of the node's texture outputs samples
 which, the numbers its kernels read, and this tick's **passes** — each a compute kernel of the
 node's own, a `static` holding its WGSL, with the agents it visits, a seed and one argument.
@@ -551,7 +551,7 @@ filterable — and WebGPU writes it as storage only `write`, never `read_write`,
 layer a pass both reads and writes is a pair. `slimemold`'s are its scent (`Float`, a pair), its
 arrivals (`Count`, a pair) and its picture (`Byte`, single); `fluid`'s are its motion and its
 scratch (`Half` pairs on the grid), its pressure (a `Float` pair on the grid) and its dye (a
-`Half` pair at the detail).
+`Half` pair at the detail); `particles`' is its trail (a `Half` pair at the detail).
 
 **A layer is a port.** Each of the node's texture outputs names the layer it samples, and the
 views map a draw looks its textures up in holds that layer's front under that port, so an
@@ -570,11 +570,31 @@ Every kernel's module is the node's WGSL after a prelude declaring all of it, wi
 uniform struct `u` in group 1 — `u_size` and `u_height`, the cells of the layer the pass runs
 over, `u_agents`, the pass's `u_from`, `u_to`, `u_stride`, `u_seed` and `u_arg`, then an `f32`
 per number the simulation carries, by name — packed for every pass of the tick into one buffer
-and bound at a dynamic offset. A kernel runs over the agents, over the cells of a layer it
-names, over those cells in 8x8 workgroups that may share memory — the entry point calls it for
-every invocation, so it may `workgroupBarrier()` — or once. **No barrier is written by hand**:
-wgpu places one between two dispatches that touch the same resource, and between the last
-dispatch and a pass sampling what it wrote.
+and bound at a dynamic offset. Beside it in group 1 is the tick's **table**, up to 256 `vec4f`s
+the tick hands every kernel (`Simulation::table`, read as `sim_table(i)` and
+`sim_table_len()`) — `particles`' color list — laid into the same buffer once a tick and bound
+at a dynamic offset of its own, so a tick queued behind another reads its own. A kernel runs
+over the agents, over the cells of a layer it names, over those cells in 8x8 workgroups that
+may share memory — the entry point calls it for every invocation, so it may
+`workgroupBarrier()` — or once. **No barrier is written by hand**: wgpu places one between two
+dispatches that touch the same resource, and between the last dispatch and a pass sampling
+what it wrote.
+
+**A pass may draw.** A `Domain::Points` kernel is no compute kernel but a vertex and a fragment
+stage: a quad per agent, instanced — four vertices of a strip, the corners from the vertex
+index, so there is no vertex buffer — from the node's `point_of(i)`, which says where the point
+is on its layer, half its side in cells and its color, and shaded by the node's
+`point_shade(q, color)` across it; a point that draws nothing is sent outside the clip volume.
+It is added into the **front** of its layer, the side the layer's readers sample, by a blend
+of one and one, in a render pass of its own between the compute passes around it — the runner
+splits a tick's passes into runs, a compute pass for each run of kernels and a render pass for
+each drawing one. Its group 0 is the agents, `read` only, and the two samplers, and no layer,
+since one of them is the target; its numbers, its table and the inlets are bound as every
+kernel's are. Its layer must be `Half` or `Byte`, which a blend can add into; any other is
+the kernel's link error. **The sum is the same every time**: a blend runs in the order the quads
+were submitted, which is the agents' order, whatever order the GPU shaded them in, so the same
+points make the same picture to the bit. `particles` fades its trail in a compute pass and then
+draws every point into it, each step.
 
 **A field input is an inlet.** A tick has no `uv`, so a field cannot reach a CPU node; a
 simulation node instead declares **inlets** (`NodeDef::inlets`, `nodes::sim::Inlet`): up to
@@ -618,10 +638,11 @@ the new ones itself. An inlet's ring resizes with its layer, carrying its last f
 
 **Deterministic by construction.** Randomness in a kernel is a hash of the invocation and the
 pass's seed, which the tick draws from the node's own seeded generator; arrivals are integer
-counts, whose sum is the same in whatever order the GPU ran the agents; and how many steps a
-tick runs is the tick's, off the one clock's `dt`. `tests/gpu_sims.rs` and `tests/gpu_app.rs`
-run one world twice through an uneven `dt` sequence and hold the agents, the field, the dye and
-the motion equal to the last bit, and a world reset mid-run to a fresh one.
+counts, whose sum is the same in whatever order the GPU ran the agents; a drawing pass blends
+in the agents' order; and how many steps a tick runs is the tick's, off the one clock's `dt`.
+`tests/gpu_sims.rs` and `tests/gpu_app.rs` run one world twice through an uneven `dt` sequence
+and hold the agents, the field, the dye, the motion and the particles' trail equal to the last
+bit, and a world reset mid-run to a fresh one.
 
 **The counts are on a buffer, not an `r32uint` image.** Agents crowd into the veins they make,
 so many land on one cell in one step, and Intel's typed image atomics serialize under that

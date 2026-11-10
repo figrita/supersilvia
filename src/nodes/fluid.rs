@@ -673,6 +673,7 @@ impl Fluid {
                     if r.wrap { 1.0 } else { 0.0 },
                 ])
                 .collect(),
+            table: Vec::new(),
             passes,
             steps: self.steps,
         }

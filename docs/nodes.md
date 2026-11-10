@@ -275,11 +275,11 @@ outright, and a local named `u` outside the module's own `var<uniform> u: Unifor
 `tests/compile.rs` snapshots every node as `wgsl_{group}_{slug}_{wiring}`; a new node's first
 run writes none of them, so `INSTA_FORCE_PASS=1 cargo test --test compile` then
 `cargo insta accept` takes every new snapshot in one pass rather than one prompt apiece.
-The renderer's own stages and `slimemold`'s and `fluid`'s kernels are WGSL too: a kernel's
-barrier is `workgroupBarrier()`, its shared memory `var<workgroup>`, an `r32f` layer is
-`texture_storage_2d<r32float, read_write>`, a `Half` pair is read as a `texture_2d<f32>` and
-written as `texture_storage_2d<rgba16float, write>`, and the arrivals are
-`array<atomic<u32>>`.
+The renderer's own stages and `slimemold`'s, `fluid`'s and `particles`' kernels are WGSL too:
+a kernel's barrier is `workgroupBarrier()`, its shared memory `var<workgroup>`, an `r32f` layer
+is `texture_storage_2d<r32float, read_write>`, a `Half` pair is read as a `texture_2d<f32>` and
+written as `texture_storage_2d<rgba16float, write>`, the arrivals are `array<atomic<u32>>`, and
+a drawing kernel is a `vs_main` and an `fs_main` reading the agents as `var<storage, read>`.
 
 ## Input fallbacks
 
@@ -661,6 +661,7 @@ a speed:
 | --- | --- | --- |
 | `slimemold` | steps owed at the label's times 30 a second | **Rate**, ×30/s |
 | `fluid` | steps of `1 / (Rate × 30)` s owed at the label's times 30 a second, the fraction carried | **Rate**, ×30/s |
+| `particles` | steps of `1 / (Rate × 30)` s owed at the label's times 30 a second, the fraction carried; each point's age | **Rate**, ×30/s |
 | `stroke` | each point's last position, and how far they have gone | — |
 | `cellularautomata` | generations owed at the label's times 30 a second, the fraction carried | **Rate**, ×30/s |
 | `smoothcounter` | the ease toward its target | **Rate** |
@@ -1186,7 +1187,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | | |
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `text`, `mouseinput`, `gamepad` |
-| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `brickgame`, `worldcoordinates` |
+| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt` |
@@ -1349,6 +1350,38 @@ at the brush's edge on the tick **Down** goes up, held for that tick. **Travel**
 distance the points have covered, to walk a palette as Plume's hue walks. Uncabled, Down is
 one and the stroke always paints; a point new this tick, and every point on the tick Down goes
 up, starts where it is rather than streaking in from where it last was.
+
+`particles` is free points carried by any two number fields, drawn as soft dots into a long
+exposure: Plume's particle looks — Stardust, Fireflies, Snow — as one node, stepped on the GPU
+the same way, at a fixed `1 / (Rate × 30)` s owed to the one clock. **Flow X** and **Flow Y**,
+in units a second, and **Spawn** are fields read through one inlet at the trail's size, so
+what carries the points may be a Fluid's flow, the Slope of a noise turned a quarter round, a
+swirl of maths or two knobs for a wind. Each step a point is carried by the flow times
+**Speed**, drifts by **Gravity X** and **Gravity Y** (scaled per point from 0.55 to 1.45, as
+Plume's is) and wanders on a slow loop of its own at **Wander**; it lives about **Life** seconds,
+two thirds to one and a half of it by its seed, fading in and out, and 0 lives forever; and its
+speed is smoothed as Plume smooths it. **Spawn is where a point is born, by rejection**: a
+random place is kept with the chance Spawn holds there, up to sixteen tries, and a point that
+found nowhere waits unseen and tries again next step — so an Edge Detection of a camera,
+through Luminosity, sheds sparks off its edges, and a Spawn of 0 births nothing. Uncabled it is
+1, anywhere. **Edges** is **Respawn**, a point that leaves the frame born again, or **Wrap**, where
+it comes in on the other side and the output reads through the repeating sampler. Every number
+a point moves or shines by is a function of the point's own seed and age, never a clock, and
+every random one is hashed from the step's seed. Each step the trail is faded at **Fade** a
+second (0 keeps it whole) and every point is drawn into it by
+[the drawing pass](rendering.md#simulations), a quad each blended one and one: Plume's dot,
+brightest at its middle, **Size** pixels across at the reference height and larger as it
+moves, faded by its life, pulsed at **Twinkle** on a rate of its own, its light **Brightness**
+times its speed's share by **Speed Glow** — 0 is as bright still as moving, 1 is dark when
+still, Plume's Stardust — and a dot too small to cover a cell drawn a cell across at its own
+energy. Its color is read from **Colors**, a color list handed to the kernels as the tick's
+table: by the point's seed round the list as a ring, by its speed from the first to the last,
+or both as Plume does (**Color By**), and Ramp's five where nothing is cabled. **Count** is how
+many of the 250,000 points the world holds move and draw; raising it births only the new ones.
+**Detail** sizes the trail as Fluid's sizes its dye, **Clear** is Fluid's 0.6 s fast fade on
+the trail, and **Trail** out is HDR and premultiplied, its alpha held to 1, and the node's
+preview. A step adds Plume's frame of light times `step × 60`, so a Rate draws as bright as
+another.
 
 `brickgame` is the third, and it is the one that plays. Its `field` texture is the game
 rasterized into a 300-square frame, `color` mixes `Foreground` over `Background` by the ink,
