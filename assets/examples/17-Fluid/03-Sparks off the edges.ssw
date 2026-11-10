@@ -1,0 +1,371 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Sparks off the edges",
+  "kind": "video",
+  "blurb": "Sparks born on the edges of the camera picture drift up over it",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Choose your camera under Main Input, in the panel on the left. Edge Detection finds the outlines in the picture, and that is Particles' Spawn: a spark is born only where an edge is bright. They float up by Gravity Y, Wander sways them, and each lives about Life seconds before it is born again on an edge. Fade is how fast the streaks they leave go. Try Count, Size, or Gravity Y below zero to rain them down."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "maininput",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "uniforms": "off",
+        "events": "off"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "edgedetection",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "sampleDistance": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "luminosity",
+      "pos": {
+        "x": 1196.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "smoothstep",
+      "pos": {
+        "x": 1456.0,
+        "y": 40.0
+      },
+      "controls": {
+        "edgeA": {
+          "Float": 0.15
+        },
+        "edgeB": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 300.0
+      },
+      "controls": {
+        "count": {
+          "Float": 5.0
+        },
+        "from": {
+          "Float": 0.0
+        },
+        "to": {
+          "Float": 0.12
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "hsla",
+      "pos": {
+        "x": 900.0,
+        "y": 458.0
+      },
+      "controls": {
+        "s": {
+          "Float": 1.0
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "particles",
+      "pos": {
+        "x": 1716.0,
+        "y": 458.0
+      },
+      "controls": {
+        "count": {
+          "Float": 20000.0
+        },
+        "size": {
+          "Float": 1.5
+        },
+        "life": {
+          "Float": 2.0
+        },
+        "wander": {
+          "Float": 0.1
+        },
+        "gravityy": {
+          "Float": 0.25
+        },
+        "speedGlow": {
+          "Float": 0.0
+        },
+        "fade": {
+          "Float": 4.0
+        },
+        "brightness": {
+          "Float": 0.6
+        }
+      },
+      "options": {
+        "detail": "512",
+        "colorBy": "seed"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "levels",
+      "pos": {
+        "x": 900.0,
+        "y": 236.0
+      },
+      "controls": {
+        "outWhite": {
+          "Float": 0.35
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "layerblend",
+      "pos": {
+        "x": 2012.0,
+        "y": 236.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "add"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "output",
+      "pos": {
+        "x": 2272.0,
+        "y": 236.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "bloom",
+      "pos": {
+        "x": 2568.0,
+        "y": 236.0
+      },
+      "controls": {
+        "threshold": {
+          "Float": 0.7
+        },
+        "intensity": {
+          "Float": 0.6
+        },
+        "radius": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "quality": "medium"
+      }
+    },
+    {
+      "id": 13,
+      "slug": "output",
+      "pos": {
+        "x": 2828.0,
+        "y": 236.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "frame"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "list"
+      },
+      "to": {
+        "node": 7,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "colors"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "spawn"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "frame"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "trail"
+      },
+      "to": {
+        "node": 10,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "frame"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "color"
+      },
+      "to": {
+        "node": 13,
+        "key": "input"
+      }
+    }
+  ]
+}

@@ -1,0 +1,464 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Edges shed into a fluid",
+  "kind": "video",
+  "blurb": "The camera's edges dye a rising fluid, and the fluid carries the sparks born on them",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Choose your camera under Main Input, in the panel on the left. The edges of the picture do two things: they are where Particles are born, and where they are, an orange is added to a Fluid's Dye. Rise lifts the dense dye like smoke, so the edges shed plumes, and Flow X and Flow Y carry the sparks up with it. Try Rise on the Fluid, Swirl for curlier plumes, or Speed on the Particles."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "maininput",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "uniforms": "off",
+        "events": "off"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "edgedetection",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "sampleDistance": {
+          "Float": 3.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "luminosity",
+      "pos": {
+        "x": 1196.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "smoothstep",
+      "pos": {
+        "x": 1456.0,
+        "y": 40.0
+      },
+      "controls": {
+        "edgeA": {
+          "Float": 0.15
+        },
+        "edgeB": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "color",
+      "pos": {
+        "x": 1456.0,
+        "y": 196.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "color",
+      "pos": {
+        "x": 1456.0,
+        "y": 308.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            0.4784314,
+            0.1882353,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "mix",
+      "pos": {
+        "x": 1716.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "fluid",
+      "pos": {
+        "x": 1976.0,
+        "y": 40.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 200.0
+        },
+        "dyeFade": {
+          "Float": 0.2
+        },
+        "motionFade": {
+          "Float": 0.3
+        },
+        "swirl": {
+          "Float": 20.0
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 300.0
+      },
+      "controls": {
+        "count": {
+          "Float": 5.0
+        },
+        "from": {
+          "Float": 0.02
+        },
+        "to": {
+          "Float": 0.15
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "hsla",
+      "pos": {
+        "x": 900.0,
+        "y": 458.0
+      },
+      "controls": {
+        "s": {
+          "Float": 1.0
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "particles",
+      "pos": {
+        "x": 2272.0,
+        "y": 458.0
+      },
+      "controls": {
+        "count": {
+          "Float": 30000.0
+        },
+        "size": {
+          "Float": 1.4
+        },
+        "life": {
+          "Float": 3.0
+        },
+        "speedGlow": {
+          "Float": 0.6
+        },
+        "fade": {
+          "Float": 5.0
+        },
+        "brightness": {
+          "Float": 0.6
+        }
+      },
+      "options": {
+        "detail": "512"
+      }
+    },
+    {
+      "id": 13,
+      "slug": "levels",
+      "pos": {
+        "x": 900.0,
+        "y": 236.0
+      },
+      "controls": {
+        "outWhite": {
+          "Float": 0.35
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "layerblend",
+      "pos": {
+        "x": 2272.0,
+        "y": 1130.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "add"
+      }
+    },
+    {
+      "id": 15,
+      "slug": "layerblend",
+      "pos": {
+        "x": 2568.0,
+        "y": 1130.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "add"
+      }
+    },
+    {
+      "id": 16,
+      "slug": "output",
+      "pos": {
+        "x": 2828.0,
+        "y": 1130.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "frame"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "dyeIn"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "list"
+      },
+      "to": {
+        "node": 11,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "colors"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "spawn"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "flowx"
+      },
+      "to": {
+        "node": 12,
+        "key": "flowx"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "flowy"
+      },
+      "to": {
+        "node": 12,
+        "key": "flowy"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "frame"
+      },
+      "to": {
+        "node": 13,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "dye"
+      },
+      "to": {
+        "node": 14,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "trail"
+      },
+      "to": {
+        "node": 15,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "input"
+      }
+    }
+  ]
+}

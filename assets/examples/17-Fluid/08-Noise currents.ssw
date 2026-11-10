@@ -1,0 +1,303 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Noise currents",
+  "kind": "video",
+  "blurb": "Points flowing round the hills of a noise, with no fluid anywhere",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Particles follow any two number fields. Here they are a Perlin noise's Slope turned a quarter round: Flow X is the slope up and Flow Y the slope across, negated, so the points circle the hills of the noise instead of rolling down them, and the noise drifts slowly so the currents change. Color By Speed paints the fast ones last in the list. Try the Perlin's Scale, or swap the two flows to make them roll downhill."
+        }
+      },
+      "width": 380.0
+    },
+    {
+      "id": 2,
+      "slug": "perlin",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 2.5
+        },
+        "speed": {
+          "Float": 0.1
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "slug": "slope",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 0.05
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "multiply",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": -1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 342.0
+      },
+      "controls": {
+        "count": {
+          "Float": 6.0
+        },
+        "from": {
+          "Float": 0.5
+        },
+        "to": {
+          "Float": 0.95
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "hsla",
+      "pos": {
+        "x": 780.0,
+        "y": 342.0
+      },
+      "controls": {
+        "s": {
+          "Float": 1.0
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "particles",
+      "pos": {
+        "x": 1300.0,
+        "y": 342.0
+      },
+      "controls": {
+        "count": {
+          "Float": 60000.0
+        },
+        "size": {
+          "Float": 1.0
+        },
+        "life": {
+          "Float": 4.0
+        },
+        "speed": {
+          "Float": 0.3
+        },
+        "speedGlow": {
+          "Float": 0.7
+        },
+        "fade": {
+          "Float": 1.5
+        },
+        "brightness": {
+          "Float": 0.35
+        }
+      },
+      "options": {
+        "detail": "512",
+        "colorBy": "speed"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "output",
+      "pos": {
+        "x": 1596.0,
+        "y": 342.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "bloom",
+      "pos": {
+        "x": 1892.0,
+        "y": 342.0
+      },
+      "controls": {
+        "threshold": {
+          "Float": 0.4
+        },
+        "intensity": {
+          "Float": 0.8
+        },
+        "radius": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "quality": "medium"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 2152.0,
+        "y": 342.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "value"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "x"
+      },
+      "to": {
+        "node": 4,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "list"
+      },
+      "to": {
+        "node": 6,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "colors"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "y"
+      },
+      "to": {
+        "node": 7,
+        "key": "flowx"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "flowy"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "trail"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "frame"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "color"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    }
+  ]
+}
