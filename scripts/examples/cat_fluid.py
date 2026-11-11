@@ -80,9 +80,69 @@ def drift(new):
     return e
 
 
+def scaled(e, src, key, by):
+    """`src.key` times `by`."""
+    m = e.add("multiply", 0, 0, controls={"b": by})
+    e.cable(src, key, m, "a")
+    return m
+
+
+def play_with_a_pad(new):
+    e = new("Play it with a pad", "A game controller steers a brush through the fluid")
+    e.note(
+        40,
+        40,
+        "Plug in a game controller. The left stick moves the brush around the frame: where the "
+        "stick points, the brush goes, and letting go springs it back to the middle with a "
+        "splash. With the stick at rest the brush still circles slowly, so the fluid never "
+        "stops. The right trigger widens the brush. Squeeze the left trigger all the way to "
+        "lift the brush, and let go to burst it back down. The right stick left and right "
+        "walks the ink's color, up and down makes the ink rise or sink like smoke. A (Cross) "
+        "clears the fluid.",
+        width=420,
+    )
+    master = e.master(0, 0, length=8.0)
+    pad = e.add("gamepad", 0, 0)
+    # The brush circles a centre the left stick moves: a position, not a speed, so it is
+    # where the thumb says and comes home when let go.
+    ring = e.add("circlepoints", 0, 0, controls={"count": 1.0, "radius": 0.25})
+    e.cable(master, "cycles", ring, "start")
+    e.cable(scaled(e, pad, "leftStickX", 1.4), "output", ring, "centerX")
+    e.cable(scaled(e, pad, "leftStickY", 0.7), "output", ring, "centerY")
+    stroke = e.add("stroke", 0, 0, controls={"burst": 4.0})
+    e.cable(ring, "x", stroke, "x")
+    e.cable(ring, "y", stroke, "y")
+    # Down until the left trigger is all the way in; the burst comes on the release.
+    lift = e.add("subtract", 0, 0, controls={"a": 1.0})
+    e.cable(pad, "leftTrigger", lift, "b")
+    e.cable(lift, "output", stroke, "down")
+    wide = e.add("add", 0, 0, controls={"b": 0.1})
+    e.cable(scaled(e, pad, "rightTrigger", 0.3), "output", wide, "a")
+    e.cable(wide, "output", stroke, "radius")
+    # The ink's color walks as the brush travels and as the right stick turns it.
+    walk = e.add("add", 0, 0)
+    e.cable(scaled(e, stroke, "travel", 0.3), "output", walk, "a")
+    e.cable(scaled(e, pad, "rightStickX", 0.5), "output", walk, "b")
+    grad = e.add("cosinegradient", 0, 0)
+    e.cable(walk, "output", grad, "t")
+    nothing = e.add("color", 0, 0, controls={"color": "#00000000"})
+    lay = e.add("mix", 0, 0)
+    e.cable(nothing, "output", lay, "a")
+    e.cable(grad, "output", lay, "b")
+    e.cable(stroke, "shape", lay, "amount")
+    fluid = e.add("fluid", 0, 0, controls={"dyeFade": 0.3})
+    e.cable(stroke, "pushx", fluid, "pushx")
+    e.cable(stroke, "pushy", fluid, "pushy")
+    e.cable(lay, "output", fluid, "dyeIn")
+    e.cable(scaled(e, pad, "rightStickY", 80.0), "output", fluid, "rise")
+    e.cable(pad, "buttonA", fluid, "clear")
+    e.cable(fluid, "dye", e.output(0, 0), "input")
+    return e
+
+
 def examples(new):
     return (
-        [stir_with_the_mouse(new), drift(new)]
+        [stir_with_the_mouse(new), drift(new), play_with_a_pad(new)]
         + camera_examples(new)
         + looks(new)
         + particled(new)
