@@ -279,7 +279,9 @@ makes layer 4 pleasant. **Treat the accessibility tree as the agent's API.**
   second window; `SUPERSILVIA_BENCH_MAIN_INPUT=test` keeps the Main Input nodes and feeds the
   Main Input GStreamer's test pattern, so a camera patch is measured with a picture in it and
   no device opened. A small GPU at a light load clocks down, so a pass reads slower alone than
-  beside heavy work: compare whole ticks, and take medians of several runs on an idle machine.
+  beside heavy work: on an Intel GPU the bench reads the driver's clock each tick and prints
+  its mean while awake and the whole tick in megacycles at it. Compare whole ticks, take medians
+  of several runs interleaved with what they are compared against, on an idle machine.
 - **Look at the real app.** Six things so far were invisible to every test and obvious within
   seconds of using it: a missing `#version` line, a scissor box clipping an off-screen render,
   a color picker that opened nothing, a zoom that collapsed the framerate, `Ctrl+Shift+Z`

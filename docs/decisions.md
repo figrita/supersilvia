@@ -3540,6 +3540,34 @@ tick, 0.4 to 0.5 ms of filling; one texel took it from 1.77 to 1.41 ms a tick, m
 interleaved with the change before it, three runs each, the runs within 0.3 ms of each other.
 A patched Fluid, Drift, is unchanged by it.
 
+**Rejected: the dye's carry as a fragment pass.** A carry drawn into a render target with a
+linear sampler rather than dispatched over a storage texture was measured alone, the same
+reads and the same arithmetic over 1821x1024 two hundred times back to back, best of five: 0.77
+to 0.90 ms a carry drawn against 0.87 to 1.10 dispatched, three runs, and the same whether or
+not the textures could also be storage. About a tenth — 0.08 ms a tick for Drift at Rate 2,
+0.02 for a look at Detail 512 — for a third kind of kernel in the runner, with its own group 0
+and its own layer usage, so the carry stays a compute kernel.
+
+**Rejected: the Dye inlet at half the Detail.** Drawn at a quarter of the texels and sampled
+up by the carry, it is the cheapest change measured — Drift from 3.60 to 2.45 ms a tick and Ink
+from 2.96 to 2.62, interleaved, three runs each within 0.2 ms — and a soft brush looks the
+same through it, Drift's frames by the same measures to two places. A sharp one does not: a
+checkerboard laid as dye keeps its squares but loses their edges, which is what a camera's
+picture laid as dye would lose. The inlet stays at the Detail, and a patch that wants the
+milliseconds lowers the Detail, which softens everything evenly and says so on the node.
+
+**Not changed: the Detail's default of 1024.** At 720, the default Output's own height, Drift
+is 2.34 ms a tick against 3.66, interleaved, three runs each, and its frames differ from 1024's
+by under 2 of 255 on average, the same flow under the same dye; four times enlarged, the
+thinnest filaments are a little softer. A default the owner would see is the owner's to move.
+
+**Rejected: two pressure iterations a pass.** Each Jacobi pass is a dispatch of 20 to 35 µs
+over a 228x128 grid, which looked like the dispatch rather than the work, so a tiled kernel took
+two in workgroup memory, its tile read two cells out, and left the same bits as two single
+passes, at walls and wrapped. It was slower: the pressure from 0.40 to 0.61 ms a tick, Drift
+from 3.60 to 3.81, interleaved, three runs each, every run of it slower — the halo's loads and
+the barriers cost more than the dispatches they saved.
+
 **Chosen: the Fluid takes its inputs literally and the Stroke carries Plume's drag.** Push is
 added to the motion every second and Dye to the dye, so a knob of 0.5 is a wind of half a
 unit a second squared; Stroke's push is its capsule times the point's velocity times 38 a
