@@ -1629,6 +1629,13 @@ fn mold_on_the_gpu(with_output: bool) -> (supersilvia::App, supersilvia::graph::
     let gpu = gpu::gpu();
     let mut app = App::headless();
     app.attach_gpu_on(gpu.clone());
+    // Another mold first, until every kernel has linked: a live world lets the steps of a long
+    // wait go, and how long it is differs.
+    let first = add_node(&mut app, "slimemold");
+    app.publish_plan();
+    app.tick(1.0 / 30.0);
+    settled(&mut app, PortRef::new(first, "trail"));
+    app.apply(Command::RemoveNodes(vec![first])).unwrap();
     let mold = add_node(&mut app, "slimemold");
     if with_output {
         let out = add_node(&mut app, "output");
@@ -1676,10 +1683,6 @@ fn a_slime_mold_is_the_same_world_twice_for_one_seed_and_one_clock() {
     let run = || {
         let (mut app, id, _) = mold_on_the_gpu(false);
         let port = PortRef::new(id, "trail");
-        // Every kernel linked on the first tick's steps: a live world lets the steps of a long
-        // wait go, and how long it is differs.
-        app.tick(dts[0]);
-        settled(&mut app, port);
         for _ in 0..6 {
             for dt in dts {
                 app.tick(dt);
@@ -2013,11 +2016,7 @@ fn a_reset_mold_steps_the_world_a_fresh_one_does() {
 
     let (mut fresh, id, _) = mold_on_the_gpu(false);
     let port = PortRef::new(id, "trail");
-    // Every kernel linked on the first tick's steps: a live world lets the steps of a long
-    // wait go, and how long it is differs.
-    fresh.tick(1.0 / 30.0);
-    settled(&mut fresh, port);
-    for _ in 1..20 {
+    for _ in 0..20 {
         fresh.tick(1.0 / 30.0);
     }
     let expected = settled(&mut fresh, port);
