@@ -77,6 +77,7 @@ pub mod particles;
 pub mod patterns;
 pub mod percopy;
 pub mod phasor;
+pub mod pickline;
 pub mod pixelsort;
 pub mod ramp;
 pub mod random;
@@ -1615,6 +1616,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &text::DEF,
     &textvalue::DEF,
     &format::DEF,
+    &pickline::DEF,
     // Solids.
     &solids::primitives::SPHERE,
     &solids::primitives::BOX,

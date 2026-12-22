@@ -178,3 +178,33 @@ fn a_number_becomes_text_through_format() {
     app.tick(FRAME);
     assert_eq!(*text(&app, format), *"98 bpm");
 }
+
+/// Pick Line steps through its lines with a number, and the lines may arrive on a cable too.
+#[test]
+fn a_number_picks_a_line() {
+    use supersilvia::graph::ControlValue;
+    let mut app = App::headless();
+    let (number, pick) = (add(&mut app, "number"), add(&mut app, "pickline"));
+    say(&mut app, pick, "lines", "one\ntwo\nthree");
+    cable(&mut app, (number, "output"), (pick, "index"));
+    let mut at = |app: &mut App, index: f32| {
+        app.apply(Command::SetControl {
+            node: number,
+            key: "value",
+            value: ControlValue::Float(index),
+        })
+        .unwrap();
+        app.tick(FRAME);
+        text(app, pick)
+    };
+    let said: Vec<_> = [0.0, 1.0, 2.0, 3.0]
+        .iter()
+        .map(|i| at(&mut app, *i))
+        .collect();
+    assert_eq!(said, ["one", "two", "three", "one"].map(Arc::from));
+
+    let lines = add(&mut app, "textvalue");
+    say(&mut app, lines, "words", "uno\ndos");
+    cable(&mut app, (lines, "text"), (pick, "lines"));
+    assert_eq!(*at(&mut app, 1.0), *"dos");
+}

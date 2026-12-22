@@ -969,7 +969,7 @@ device are on the node, and reopens it when they change.
 A `tick` reads the newest thing a device thread published and never waits. The thread side
 is `audio/` and `video/`.
 
-The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `format`, `clock`, `oscillator`,
+The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `format`, `pickline`, `clock`, `oscillator`,
 `animation`, `automation`, `slew`, `lastframe`, `button`, `clockdivider`, `counter`, `adsr`,
 `euclideanrhythm`, `stepsequencer` and the three in Gears, `mastergear`, `ratiogear` and
 `time`; `tap`, `sample`, `autoexposure`, `autogain`, `cellularautomata`, `slimemold` and
@@ -1108,6 +1108,11 @@ picture ([below](#the-library)), and
   one decimal, so a changing number keeps its width, and `{a:000}` at least three digits. A place
   that names nothing stays in the text as it was typed, which is where a slip is seen, and `{{`
   and `}}` are braces. A new one's template is `{a}`.
+- **Pick Line** (`pickline`) — one line of the text on **Lines** by **Index**, read as Get's is:
+  rounded, 0 the first, and past either end round to the other. A Counter with Step at 1 steps
+  through lyrics, a set list or slides. A blank line is a line that says nothing, and a last
+  line's own break adds none. The lines are one text rather than a list of texts, so they are
+  typed in one box, or arrive on one cable.
 
 ## Last Frame
 
@@ -1372,7 +1377,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | `Tap` | `tap`, `sample` |
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
-| `Text` | `text`, `textvalue`, `format` |
+| `Text` | `text`, `textvalue`, `format`, `pickline` |
 | `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
 | `Solid` | `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
