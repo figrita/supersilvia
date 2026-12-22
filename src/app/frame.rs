@@ -314,6 +314,7 @@ impl App {
                         crate::platform::files::edit_text(file.to_path_buf());
                     }
                 }
+                crate::ui::prefs::PrefAction::SetOscPort(port) => self.prefs.set_osc_port(port),
                 crate::ui::prefs::PrefAction::SetGpu(gpu) => self.prefs.set_gpu(gpu),
                 crate::ui::prefs::PrefAction::SetSoftwareGpu(on) => {
                     self.prefs.set_allow_software_gpu(on);

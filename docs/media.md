@@ -1359,6 +1359,28 @@ device option names which pad — the first connected, or one of four — and *R
 action input with a button on its row, so the thing silvia had a button for is a port a
 sequencer can reach too.
 
+## OSC
+
+`osc/`: one thread, one UDP socket, shared by every OSC In node in the project, since a port has
+one listener. Each node has an `osc::Ear`, which keeps the messages at its own address until the
+next tick takes them, at most 256, each stamped with when it arrived so its event lands inside
+the frame as a controller's press does.
+
+**The port is open only while a node hears it**, and closed when the last one goes. It is 9000
+and takes messages from this computer alone; both are [preferences](ui.md#preferences), and why
+they are not the project's is in
+[decisions.md](decisions.md#osc-opens-a-port-only-while-a-node-hears-it-and-only-to-this-computer).
+A port another program has says so on the node and is tried again every second.
+
+**What is read** is OSC 1.0 with the common additions: `i`, `h`, `f`, `d`, `T` and `F` are
+numbers, `s`, `S` and `c` are words, and a time, a blob, a color and a MIDI message are stepped
+over. A bundle is the messages in it, said as they arrive whatever time it carries. An address is
+matched whole: a pattern sent to several is not read. A broken packet says nothing. A message's
+words are kept to 4,096 bytes.
+
+**Learn passes over a program that repeats itself.** An address moves when it says something
+other than it last said, or speaks after six tenths of a second of quiet.
+
 ## MIDI
 
 `midi/`, and the same rule every other device keeps: **nothing waits on it from the frame

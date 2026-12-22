@@ -29,6 +29,7 @@ pub mod maininput;
 pub mod midi;
 pub mod mixer;
 pub mod nodes;
+pub mod osc;
 pub mod platform;
 pub mod pointer;
 pub mod preferences;

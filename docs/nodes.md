@@ -1368,7 +1368,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 
 | | |
 | --- | --- |
-| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `mouseinput`, `gamepad` |
+| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
@@ -1893,6 +1893,17 @@ for the picture at the largest size that keeps them all in it, for words that ar
 may be any length: Size is then the largest they are ever drawn. The fonts are the machine's in both, so a project
 opened elsewhere may set the words in another face; see
 [media.md](media.md#words-as-a-picture).
+
+`oscin` is what another program sends to one address over OSC. **Address** is a
+[text input](#text), and **Learn** fills it with the next address that moves. A message's numbers
+are **Values**, a list, and the first of them **Value**, a true being 1 and a false 0; its strings
+are **Text**, with a space between them. What arrived last stands, and a message with no numbers
+leaves the numbers and one with no strings the text, so a title and its level can share an
+address. **Event** fires on every message whose first number is not 0, or, set to *Held until 0*,
+stays down until one is. **Test** does what is in the box over it as though it had arrived,
+numbers as numbers and anything else as text, so a patch can be made with nothing sending. The
+line at its foot is the port it hears on and the last message at any address. See
+[media.md](media.md#osc).
 
 `maininput` is the odd one: **it owns nothing.** Every other source opens its own device; this
 one reads whatever the [Main Input panel](media.md#the-main-input) is holding, so eight of them

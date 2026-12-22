@@ -40,11 +40,13 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   everything it drives back to the start, exactly, or says it can't tell.
 - **Live inputs.** Cameras, video files, still images and GIFs, screen capture, a
   microphone with band analysis, MIDI controllers, game controllers and the mouse.
+- **OSC in.** Numbers, words and events from TouchOSC, Ableton, Max or anything else that sends
+  OSC, on this computer, or from the network once you allow it.
 - **NDI®** to receive and send video over the local network, on Linux, macOS and Windows,
   with or without transparency.
 - **No internet.** supersilvia never connects to the internet: no update checks, no
-  analytics, no accounts. It uses the local network only for NDI, and only when you send,
-  receive or list NDI sources.
+  analytics, no accounts. It uses the local network only for NDI, when you send, receive or
+  list NDI sources, and to hear OSC, when you have allowed other devices to send it.
 - **Syphon** on macOS and **Spout** on Windows, to receive from and send to other apps on the
   same computer.
 - **A two-deck mixer** with an A/B crossfade, Blackout and Freeze.

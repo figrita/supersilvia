@@ -71,6 +71,7 @@ pub mod noise;
 pub mod note;
 pub mod number;
 pub mod oscillator;
+pub mod oscin;
 pub mod output;
 pub mod palette;
 pub mod particles;
@@ -1605,6 +1606,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &audioin::DEF,
     &camera::DEF,
     &gamepad::DEF,
+    &oscin::DEF,
     &mouseinput::DEF,
     &screencapture::DEF,
     &syphon::DEF,

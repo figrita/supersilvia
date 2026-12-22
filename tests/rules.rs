@@ -768,15 +768,15 @@ fn no_shader_hashes_with_a_sine() {
     assert!(found.is_empty(), "a sine hash:\n{}", found.join("\n"));
 }
 
-/// supersilvia never connects to the internet, and uses the network only for NDI®.
+/// supersilvia never connects to the internet, and uses the network only for NDI® and to hear OSC.
 ///
-/// The two halves of that a text can show. No crate that speaks HTTP or TLS is in Cargo.lock,
+/// What of that a text can show. No crate that speaks HTTP or TLS is in Cargo.lock,
 /// for any machine, so nothing the app links could make a request without one arriving here
-/// first; and nothing in `src/` names the standard library's sockets or tokio's, so the app
-/// opens none of its own. NDI's traffic is the runtime's, reached through `video/ndi.rs` when a
+/// first; and nothing in `src/` names the standard library's sockets or tokio's but `osc/`, whose
+/// one UDP socket only listens: it names no way to send and none to connect. NDI's traffic is the runtime's, reached through `video/ndi.rs` when a
 /// person sends, receives or lists sources; that a launch's runtime probe announces nothing is
 /// `tests/ndi_probe.rs`'s. The promise itself is in `docs/decisions.md`, *No internet, and the
-/// network only for NDI*.
+/// network only for NDI and OSC*.
 #[test]
 fn nothing_speaks_to_the_internet() {
     const CRATES: [&str; 18] = [
@@ -807,6 +807,15 @@ fn nothing_speaks_to_the_internet() {
         "UdpSocket",
     ];
 
+    const LISTENS_ONLY: [&str; 6] = [
+        "tokio::net",
+        "TcpStream",
+        "TcpListener",
+        ".send(",
+        ".send_to(",
+        ".connect(",
+    ];
+
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lock = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
     let mut found: Vec<String> = lock
@@ -819,14 +828,19 @@ fn nothing_speaks_to_the_internet() {
         let text = std::fs::read_to_string(&file).unwrap();
         for (n, line) in production_lines(&text) {
             let code = line.split("//").next().unwrap_or("");
-            if SOCKETS.iter().any(|s| code.contains(s)) {
+            let named = if file.starts_with(root.join("src/osc")) {
+                LISTENS_ONLY.iter()
+            } else {
+                SOCKETS.iter()
+            };
+            if named.into_iter().any(|s| code.contains(s)) {
                 found.push(format!("{}:{}: {}", file.display(), n, line.trim()));
             }
         }
     }
     assert!(
         found.is_empty(),
-        "supersilvia makes no connection but NDI's, and this would:\n{}",
+        "supersilvia makes no connection but NDI's and hears OSC, and this would do more:\n{}",
         found.join("\n")
     );
 }

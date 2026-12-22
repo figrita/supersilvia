@@ -898,7 +898,7 @@ the wall clock, whose reading is the world's rather than the graph's and which i
 values, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`,
 `randomfire`, `euclideanrhythm` and `stepsequencer` in the event half — the last two one
 reading of Time, `nodes::sequencer`, under two patterns — `autogain`, and the sources in
-[media.md](media.md) — `audioin`, `camera`, `video`, `imagegif`, `mouseinput` and `gamepad`. A
+[media.md](media.md) — `audioin`, `camera`, `video`, `imagegif`, `mouseinput`, `gamepad` and `oscin`. A
 node with both halves is a tap, a sample, an `autoexposure`, a `triggeredcolor`, a `muxevent`,
 a `cellularautomata`, a `slimemold` or a `brickgame`. The twelve generators and transforms that
 move with time — mandelbrot, juliaset, perlin, simplex, fractal, static, cosinegradient,

@@ -30,6 +30,9 @@ const RECENT_CAP: usize = 10;
 pub const ZOOM_LEAST: (f32, f32) = (0.05, 1.0);
 pub const ZOOM_MOST: (f32, f32) = (1.0, 8.0);
 
+/// The ports OSC may be heard on.
+pub const OSC_PORTS: (u16, u16) = (1024, u16::MAX);
+
 /// Overrides where preferences are read and written. Set to nothing for memory only.
 pub const PATH_ENV: &str = "SUPERSILVIA_PREFERENCES";
 
@@ -99,6 +102,13 @@ pub struct Preferences {
     /// wears a ghost mark where the fader is meanwhile. Off by default:
     /// a fader that moves its control at once is what a first-time hand expects.
     pub midi_soft_takeover: bool,
+    /// The port OSC In nodes hear on. A preference and not a project's, as
+    /// [`Self::osc_network`] is: a project somebody else made says nothing about what this
+    /// machine opens.
+    pub osc_port: u16,
+    /// Take OSC from other machines on the network, not from this computer alone. Off by
+    /// default.
+    pub osc_network: bool,
     /// The six anchors every color in the editor derives from.
     ///
     /// A preference and not a project field, deliberately: the editor looks the way this
@@ -218,6 +228,8 @@ impl Default for Preferences {
             show_costs: false,
             lock_cursor_while_scrubbing: false,
             midi_soft_takeover: false,
+            osc_port: crate::osc::PORT,
+            osc_network: false,
             theme: crate::ui::theme::Theme::default(),
             port_hover_highlight: true,
             cable_droop: true,
@@ -268,6 +280,14 @@ impl Preferences {
         )
     }
 
+    /// Where OSC In listens.
+    pub fn osc(&self) -> crate::osc::Settings {
+        crate::osc::Settings {
+            port: self.osc_port.max(OSC_PORTS.0),
+            network: self.osc_network,
+        }
+    }
+
     /// The field a flag names.
     pub fn flag(&self, flag: Flag) -> bool {
         match flag {
@@ -280,6 +300,7 @@ impl Preferences {
             Flag::Fps => self.show_fps,
             Flag::StatusBox => self.show_status_box,
             Flag::SoftTakeover => self.midi_soft_takeover,
+            Flag::OscNetwork => self.osc_network,
         }
     }
 
@@ -489,6 +510,8 @@ pub enum Flag {
     Fps,
     StatusBox,
     SoftTakeover,
+    /// [`Preferences::osc_network`].
+    OscNetwork,
 }
 
 /// The Status box's folds: `true` is folded to its one-line summary. What a person reads first
@@ -674,6 +697,7 @@ impl Store {
             Flag::Fps => &mut p.show_fps,
             Flag::StatusBox => &mut p.show_status_box,
             Flag::SoftTakeover => &mut p.midi_soft_takeover,
+            Flag::OscNetwork => &mut p.osc_network,
         };
         set(slot, on, &mut self.dirty);
     }
@@ -700,6 +724,15 @@ impl Store {
         let most = most.clamp(ZOOM_MOST.0, ZOOM_MOST.1);
         set(&mut self.prefs.zoom_min, least, &mut self.dirty);
         set(&mut self.prefs.zoom_max, most, &mut self.dirty);
+    }
+
+    /// The port OSC In hears on, one a program may open without being the machine's own.
+    pub fn set_osc_port(&mut self, port: u16) {
+        set(
+            &mut self.prefs.osc_port,
+            port.max(OSC_PORTS.0),
+            &mut self.dirty,
+        );
     }
 
     pub fn set_window(&mut self, window: WindowGeometry) {

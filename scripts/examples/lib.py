@@ -36,7 +36,7 @@ MEDIUM = "800x450"
 HEAVY = "640x360"
 
 # Nodes an example never holds: each opens a device or a file the moment it loads.
-FORBIDDEN = {"camera", "screencapture", "audioin", "video", "syphon", "ndi", "imagegif"}
+FORBIDDEN = {"camera", "screencapture", "audioin", "video", "syphon", "ndi", "imagegif", "oscin"}
 
 VARYING_OF = {"uniform number": "varying number", "uniform color": "varying color"}
 # A single number feeds a list input as a list of one.

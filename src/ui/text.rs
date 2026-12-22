@@ -241,6 +241,7 @@ pub fn edit(
     };
     let spacing = ui.spacing().extra_text_line_spacing;
     let width = rect.width();
+    let hint = font.clone();
     let mut layouter = |ui: &Ui, text: &dyn eframe::egui::TextBuffer, _offered: f32| {
         box_galley(
             ui.ctx(),
@@ -270,7 +271,7 @@ pub fn edit(
                 .id(id)
                 .frame(Frame::NONE.inner_margin(pad))
                 .font(font)
-                .hint_text(placeholder)
+                .hint_text(eframe::egui::RichText::new(placeholder).font(hint))
                 .text_color(color)
                 // The frame's own margin is taken out of this, so the text wraps inside the
                 // padding rather than up against the border.

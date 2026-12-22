@@ -6944,17 +6944,19 @@ should show. A machine without Syphon (`platform::syphon::available`) draws no S
 row, no mark, no source in the list and no node in the library, and keeps every saved value, so
 a Mac's project opens whole and publishes again on a Mac; its Syphon options read as off here.
 
-### No internet, and the network only for NDI
+### No internet, and the network only for NDI and OSC
 
 **Chosen: supersilvia never connects to the internet. It uses the local network only for
-NDI®, and only when a person sends, receives or lists NDI sources.** A tool for live shows runs
+NDI®, when a person sends, receives or lists NDI sources, and to hear OSC, when a person has
+allowed other devices to send it.** A tool for live shows runs
 on venue machines, gallery installations and laptops on a stranger's Wi-Fi, where a program
 that phones out is one more thing to ask about, firewall or explain; one that never does needs
 no answer. So there is no update check, no analytics, no crash upload and no account: a
 tester's log is pasted by the tester ([ui.md](ui.md)), and a new release is heard of where it
 is published. Links in the app — the bug channel, ndi.video, GStreamer's source — are opened
 in the browser by a click, never fetched. `tests/rules.rs` holds the internet half: no crate
-that speaks HTTP or TLS in Cargo.lock, no socket named in `src/`. The NDI half is
+that speaks HTTP or TLS in Cargo.lock, no socket named in `src/` but `osc/`'s, which has no way
+to send. The NDI half is
 `video::ndi`'s: the runtime probe at launch takes an `ndisrc` to Ready, which loads the runtime
 and connects to nothing, where an `ndisink` would announce a sender for an instant at every
 launch; `tests/ndi_probe.rs` listens for one.
@@ -6965,6 +6967,27 @@ the smallest feature. **Rejected, for now: Check for updates… in a menu**, a r
 clicked. It keeps the promise as "never without you asking", but costs the same stack, and
 GitHub's release notifications and the Discord already tell a tester. A self-updater
 (Sparkle, Velopack) is the same question with installers attached, and waits on it.
+
+### OSC opens a port only while a node hears it, and only to this computer
+
+**Chosen.** An OSC In node is what opens the port, and the last one going closes it. The port
+takes messages from this computer alone until *Take OSC from other devices on the network* is
+ticked. That tick and the port are preferences and never a project's: opening a project somebody
+else made must not open this machine to the room it is in. A message comes out of the node that
+has its address and reaches nothing else, no control, file, option or command.
+
+**Rejected: an address on every control**, as other programs have. Every knob would be open to
+whoever can send, and what drives a patch would be nowhere in the patch. A cable from a node says
+both.
+
+**Rejected: a crate for the format.** What is read of it is an address, numbers and strings, in
+one file with no dependency, and every byte is a stranger's, so the reader is one we can test on
+any bytes.
+
+**An event fires on every message but a 0.** A pad sends 1 and then 0, or only ever 1, and a
+program sends a title with no number at all: each should play once. *Held until 0* is for a key
+that holds an envelope open, and is a choice because a sender that never says 0 would hold one
+for ever.
 
 ### NDI sends by reading the Syphon blit back, on the same thread, into GStreamer's plugin
 

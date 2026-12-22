@@ -1803,6 +1803,11 @@ fn every_preferences_checkbox_writes_its_own_preference() {
             "Invert scrolling along a strip",
         ),
         (Flag::SoftTakeover, "Editing", "MIDI soft takeover"),
+        (
+            Flag::OscNetwork,
+            "Editing",
+            "Take OSC from other devices on the network",
+        ),
         (Flag::Fps, "Performance", "Frame rate in the menu bar"),
         (Flag::StatusBox, "Performance", "Show the Status box"),
     ];

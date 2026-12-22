@@ -226,6 +226,10 @@ const WORDS: &[(&str, &str)] = &[
         "lfo wave sine square pulse saw triangle strobe wobble",
     ),
     (
+        "oscin",
+        "open sound control touchosc ableton max touchdesigner receive remote network udp",
+    ),
+    (
         "output",
         "feedback screen display render record export save show gif",
     ),

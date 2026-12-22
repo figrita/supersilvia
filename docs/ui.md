@@ -779,6 +779,8 @@ the same thing.
 | `tick_rate` | how often the synth ticks: the editor's display, 60 or 30 — see [below](#the-preferences-window) |
 | `gpu` | the GPU the next start renders on, by its name, PCI ids and backend (`render::adapter::AdapterId`). Absent is Automatic, the strongest. `SUPERSILVIA_ADAPTER` wins over it — see [below](#the-preferences-window) |
 | `allow_software_gpu` | the next start may render on a software GPU. Off. `SUPERSILVIA_SOFTWARE_GPU` wins over it |
+| `osc_port` | the port [OSC In](media.md#osc) hears on, 1024 to 65535. 9000 |
+| `osc_network` | take OSC from other machines on the network, not from this computer alone. Off |
 | `status_folds` | which of the Status box's sections are folded, and whether it lists every Output — see [the Status box](#the-status-box) |
 | `window` | inner size, outer position and maximized, so the second launch opens where the first closed |
 | `interface_size` | `Percent90` to `Percent150`: how large the whole editor is drawn — see [the Preferences window](#the-preferences-window) |
@@ -968,6 +970,11 @@ with its control moves nothing until it passes the control's value, then takes o
 picture never jumps when a knob is first touched after an undo, a reload or a hand on the
 control. Meanwhile the control wears [a ghost mark](#alt--click-to-bind) where the fader is.
 Off, the first message writes. See [media.md](media.md#the-map).
+
+*OSC In listens on port* is a typed port, 9000 by default, and *Take OSC from other devices on
+the network* is **off by default**: a program on this computer can send, and a phone cannot until
+it is ticked. Either takes effect at once, and no port is open at all while no node hears OSC.
+See [media.md](media.md#osc).
 
 Changing the theme is not a `Command` and never enters the undo history, like every other
 preference.

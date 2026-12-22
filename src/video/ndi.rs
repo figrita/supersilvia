@@ -19,7 +19,7 @@
 //! network**: it takes an `ndisrc` to Ready, where the plugin loads the runtime and does no more,
 //! since a receiver connects only on the way to Paused. An `ndisink` there would announce a
 //! sender to the local network at every launch, and supersilvia uses the network only for NDI
-//! that someone is using (`docs/decisions.md`, *No internet, and the network only for NDI*).
+//! that someone is using (`docs/decisions.md`, *No internet, and the network only for NDI and OSC*).
 //! `proposals/ndi.md` is the argument, and the licence's additional permission for the runtime
 //! is at the head of `LICENSE`.
 //!

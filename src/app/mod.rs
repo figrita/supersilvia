@@ -408,6 +408,8 @@ impl App {
             midi: MidiDesk::new(midi),
             ..Self::headless()
         };
+        // The one place OSC is let open a port, which it does while a node reads it.
+        crate::osc::open(app.prefs.get().osc());
         // Handed to the synth to drain at the top of its ticks.
         if let Some(rx) = midi_rx {
             app.link.send(Msg::MidiIn(rx));
@@ -2090,6 +2092,7 @@ impl App {
     pub(super) fn push_inputs(&mut self) {
         self.midi
             .soft_takeover(self.prefs.get().midi_soft_takeover, &self.link);
+        crate::osc::configure(self.prefs.get().osc());
         let assets = self.project.asset_paths();
         let main_input = self.project.main_input().clone();
         self.with_link(|link, session| link.push_inputs(session, assets, main_input));

@@ -111,6 +111,8 @@ pub enum PrefAction {
     SetOutputResolution(u32, u32),
     /// How far the canvas zooms out and in.
     SetZoomRange(f32, f32),
+    /// The port OSC In hears on.
+    SetOscPort(u16),
     /// How often the synth ticks: the display's rate, or a fixed one.
     SetTickRate(crate::preferences::TickRate),
     /// How large the whole editor is drawn.
@@ -555,6 +557,65 @@ fn editing(
     });
     output_resolution(ui, state, theme, prefs, actions);
     zoom_range(ui, theme, prefs, actions);
+    osc_port(ui, theme, prefs, actions);
+    flag(ui, prefs, OSC_NETWORK, actions);
+}
+
+/// Under the port it opens to the network.
+const OSC_NETWORK: (Flag, &str, &str) = (
+    Flag::OscNetwork,
+    "Take OSC from other devices on the network",
+    "Let a phone or another computer on this network send to OSC In nodes. Off, only programs on \
+     this computer can. Either way the port is open only while a project has an OSC In node, and \
+     what is sent comes out of that node and does nothing else.",
+);
+
+/// The port OSC In hears on.
+fn osc_port(ui: &mut Ui, theme: &Theme, prefs: &Preferences, actions: &mut Vec<PrefAction>) {
+    use crate::preferences::OSC_PORTS;
+    ui.horizontal(|ui| {
+        ui.label("OSC In listens on port");
+        let bounds = crate::nodes::NumberField {
+            min: f32::from(OSC_PORTS.0),
+            max: f32::from(OSC_PORTS.1),
+            integer: true,
+            unit: "",
+        };
+        let port = prefs.osc().port;
+        if let Some(v) = typed_number(ui, "OSC port", &port.to_string(), bounds, theme) {
+            actions.push(PrefAction::SetOscPort(v as u16));
+        }
+    })
+    .response
+    .on_hover_text(
+        "The port to send to from the other program, at 127.0.0.1 from this computer. Change it \
+         where another program has it.",
+    );
+}
+
+/// A typed number on a row of its own height. The field is drawn in a child over the room taken
+/// for it, so its own layout of its text leaves the row's cursor past the field rather than
+/// inside it.
+fn typed_number(
+    ui: &mut Ui,
+    name: &str,
+    value: &str,
+    bounds: crate::nodes::NumberField,
+    theme: &Theme,
+) -> Option<f32> {
+    let size = vec2(64.0, ui.spacing().interact_size.y);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
+    super::text::number(
+        &mut child,
+        rect,
+        name,
+        value,
+        bounds,
+        super::text::Chrome::Row,
+        theme,
+        1.0,
+    )
 }
 
 /// How far the canvas zooms out and in: two typed percentages, each held to its bounds.
@@ -568,22 +629,8 @@ fn zoom_range(ui: &mut Ui, theme: &Theme, prefs: &Preferences, actions: &mut Vec
         unit: "%",
     };
     let percent = |v: f32| format!("{}", (v * 100.0).round());
-    // Each field is drawn in a child over the room taken for it, so the field's own layout of
-    // its text leaves the row's cursor past the field rather than inside it.
     let typed = |ui: &mut Ui, name: &str, value: f32, bounds| {
-        let size = vec2(64.0, ui.spacing().interact_size.y);
-        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-        let mut child = ui.new_child(UiBuilder::new().id_salt(name).max_rect(rect));
-        super::text::number(
-            &mut child,
-            rect,
-            name,
-            &percent(value),
-            bounds,
-            super::text::Chrome::Row,
-            theme,
-            1.0,
-        )
+        typed_number(ui, name, &percent(value), bounds, theme)
     };
     ui.horizontal(|ui| {
         ui.label("Canvas zoom from");
