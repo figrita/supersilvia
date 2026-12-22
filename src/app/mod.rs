@@ -211,6 +211,9 @@ pub struct App {
     help: crate::ui::about::HelpWindows,
     /// The last run's notice, and Help ▸ Report a problem…'s report while it is gathered.
     crashlog: crashlog::Desk,
+    /// A field or a menu had the keyboard when the last frame ended: see
+    /// [`App::close_on_escape`].
+    keyboard_held: bool,
     /// Edit ▸ Undo History… while it is open. `None` is closed.
     undo_history: Option<crate::ui::history::HistoryState>,
     /// Every adapter the machine offered and the one the editor and the synth draw on, for the
@@ -466,6 +469,7 @@ impl App {
             help: crate::ui::about::HelpWindows::default(),
             crashlog: crashlog::Desk::default(),
             undo_history: None,
+            keyboard_held: false,
             gpu_choice: None,
             gpu_started: gpu::Setting::default(),
             restart: restart::Restart::default(),

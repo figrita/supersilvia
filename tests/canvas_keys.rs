@@ -365,6 +365,39 @@ fn home_frames_everything_and_period_frames_the_selection() {
     );
 }
 
+/// On a strip longer than the window Home stops where the Output is in view, from either end of
+/// it.
+#[test]
+fn home_on_a_long_strip_shows_the_output() {
+    let mut h = harness();
+    let index = supersilvia::examples::EXAMPLES
+        .iter()
+        .position(|e| e.title == "Render once, read twice")
+        .unwrap();
+    h.state_mut().add_example(index);
+    h.run_steps(3);
+    let workspace = h.state().active_workspace().unwrap();
+    let output = h.state().graph().shown_output(workspace).unwrap();
+    let canvas = egui::Rect::from_min_size(
+        h.state().canvas_origin(),
+        egui::vec2(h.state().canvas_width(), h.state().canvas_height()),
+    );
+    for far in [20_000.0, -20_000.0] {
+        // A drag of the background, a long way toward one end.
+        let from = canvas.left_bottom() + egui::vec2(canvas.width() * 0.5, -6.0);
+        hold_and_move(&mut h, from, from + egui::vec2(far, 0.0));
+        release_at(&mut h, from + egui::vec2(far, 0.0));
+        h.run_steps(30);
+        key(&mut h, egui::Key::Home);
+        h.run_steps(60);
+        let body = h.get_by_label(&format!("output{output}")).rect();
+        assert!(
+            body.left() >= canvas.left() && body.right() <= canvas.right(),
+            "{body:?} in {canvas:?}"
+        );
+    }
+}
+
 /// **A cable let go in the open asks what it lands on.** The browser opens at the pointer
 /// holding only what can take the cable; the kind chosen lands wired, and one undo takes the
 /// node and its cable both.

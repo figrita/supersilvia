@@ -94,6 +94,8 @@ pub struct CanvasFrame<'a> {
     /// Whether the clipboard holds anything, which is all a Paste entry needs; the clip is
     /// `App`'s.
     pub clipboard: bool,
+    /// An editor window `Escape` closes is up, and the key is its before it is the selection's.
+    pub window_open: bool,
     /// Where the Main Mixer's panel is on screen, for a cable carried over it to be told how a
     /// picture gets there. `None` while it is folded away.
     pub mixer: Option<Rect>,

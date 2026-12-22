@@ -631,6 +631,11 @@ impl CanvasState {
         self.pan_target = None;
     }
 
+    /// Whether a control's popup, the browser or the conversion menu is up.
+    pub fn popup_open(&self) -> bool {
+        self.open.is_some() || self.browser.is_some() || self.bridging.is_some()
+    }
+
     /// Put a node in view as the next pass begins, by the smallest move that shows all of it.
     pub fn bring_into_view(&mut self, node: NodeId) {
         self.bring = Some(node);
@@ -2846,7 +2851,8 @@ fn keys(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effects) {
             i.consume_shortcut(&DELETE) | i.consume_shortcut(&DELETE_BACK),
             i.consume_shortcut(&DUPLICATE),
             i.consume_shortcut(&SELECT_ALL),
-            i.consume_shortcut(&CANCEL),
+            // Left for the window it closes, which reads it once the canvas is drawn.
+            !pass.frame.window_open && i.consume_shortcut(&CANCEL),
             i.consume_shortcut(&FRAME_ALL),
             i.consume_shortcut(&FRAME_SELECTED),
         ]
@@ -2876,13 +2882,31 @@ fn keys(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effects) {
     }
     let rect = pass.view.rect;
     if frame_all && let Some(world) = content_bounds(pass.layouts) {
-        state.pan_target = Some(framed(
+        let mut target = framed(
             world,
             rect,
             pass.view.linear,
             state.bounds,
             pass.frame.prefs.zoom.0,
-        ));
+        );
+        // A strip longer than the view cannot be shown whole, and its start alone may be a
+        // screen away from the picture it makes: from the start, on to where the Output is in
+        // view. On a plane, and on a strip that fits, the Output is in the frame already.
+        if pass.view.linear
+            && let Some(output) = pass.frame.graph.shown_output(pass.frame.workspace)
+            && let Some(at) = pass.layouts.find(output).map(|l| l.rect.min)
+            && let Some(pan) = reveal_pan(
+                &[(output, at)],
+                pass.layouts,
+                &target,
+                pass.view.origin,
+                rect,
+            )
+        {
+            target.pan.x = pan.x;
+            clamp_pan(&mut target, rect, state.bounds);
+        }
+        state.pan_target = Some(target);
     }
     if frame_selected
         && let Some(world) = here

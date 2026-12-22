@@ -1713,8 +1713,8 @@ toggling each into the opposite of what it was and scrambling them.
 | `Delete` or `Backspace` | delete the selection on this workspace, one undo step |
 | `Ctrl`+D | duplicate it beside itself, as the menu's Duplicate does; the copies become the selection |
 | `Ctrl`+A | select every node on this workspace |
-| `Escape` | put back a node drag, or drop a held cable; with nothing in hand, clear the selection |
-| `Home` | Frame All: glide the view to fit every node on this workspace |
+| `Escape` | put back a node drag, or drop a held cable; with nothing in hand, close the front one of Keyboard shortcuts, Preferences and Undo History; with none of them open, clear the selection |
+| `Home` | Frame All: glide the view to fit every node on this workspace; a strip too long for the window shows its Output |
 | `.` | Frame Selected: glide it to fit the selection |
 
 `Cmd` stands for `Ctrl` on a Mac, as it does for every shortcut here. Each key is a constant
@@ -1754,7 +1754,9 @@ margin. Both hand `CanvasState::pan_target` a whole view, pan and zoom, which ea
 in a straight line to where it is going. The zoom fits both axes, held between the canvas's
 least zoom and 1, since a frame is for seeing where things are rather than for reading one
 node up close. A strip has one zoom and one height, so there a frame is the pan along it,
-held to its ends, and where the nodes are longer than the view it shows their start. The
+held to its ends. Where the nodes are longer than the view, Frame All starts at the strip's
+start and pans on only as far as brings the Output into view, since the Output is what a
+person lost on a long strip is looking for; Frame Selected shows the selection's start. The
 wheel, a drag on the background and every other hand on the view cancel the glide.
 
 ## The clipboard
@@ -3498,6 +3500,12 @@ is. Two tests hold it: one reads `menu::keys` out of the source and fails, by na
 constant no row names, and one fails on any key a menu entry prints that the table does not
 list. So a key constant added to `menu::keys` reaches the window as one row in the group it
 is answered in, and its entry as one `.shortcut(...)`.
+
+**`Escape` closes it, and Preferences and Undo History**, the front one first
+(`App::close_on_escape`), read after everything drawn has had the key: a field, a menu, a
+popup, a scrub and a held cable each take it first, and a press one of them took closes no
+window. The canvas leaves its selection alone while one of the three is open. The other
+windows close by their ✕: a report half typed is not a key press away from gone.
 
 ## The Status box
 

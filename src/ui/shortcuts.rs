@@ -101,6 +101,10 @@ pub const TABLE: &[Group] = &[
             one(keys::ZOOM_OUT, "Zoom the canvas out"),
             one(keys::ZOOM_ACTUAL, "The canvas at its actual size"),
             any(&[keys::SHORTCUTS, keys::SHORTCUTS_ALT], "This window"),
+            one(
+                ESCAPE,
+                "Close this window, Preferences or Undo History, the front one first",
+            ),
         ],
     },
     Group {
@@ -126,7 +130,7 @@ pub const TABLE: &[Group] = &[
             any(&[keys::DELETE, keys::DELETE_BACK], "Delete the selection"),
             one(
                 keys::FRAME_ALL,
-                "Fit everything on this workspace in the window",
+                "Fit everything on this workspace in the window; a strip too long for it shows its Output",
             ),
             one(keys::FRAME_SELECTED, "Fit the selection in the window"),
             gesture(

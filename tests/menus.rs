@@ -2,7 +2,7 @@
 
 //! Layer 2: the menu bar's own help — undo by name, the Undo History, the keyboard shortcuts
 //! window, a greyed entry's reason, the editor's zoom, the Nodes button's keys and the Example
-//! Library — driven
+//! Library, and the windows `Escape` closes — driven
 //! headless through the accessibility tree, as `tests/ui.rs` drives the rest.
 //!
 //! No test here takes a snapshot, so no harness reaches the GPU: kittest's lazy renderer is
@@ -95,6 +95,58 @@ fn a_save_says_so_and_unsaved_work_wears_a_dot() {
     assert_eq!(h.state().toast(), Some(&*format!("Saved {name}")));
     assert!(h.query_by_label(mark).is_none());
     std::fs::remove_dir_all(&base).ok();
+}
+
+/// `Escape` closes the front one of Shortcuts, Preferences and Undo History, one a press, and
+/// leaves the selection until they are gone; a menu open over them takes the key first.
+#[test]
+fn escape_closes_the_front_window_before_it_clears_the_selection() {
+    let mut h = harness();
+    let node = checkerboard(&mut h);
+    h.state_mut().select_only(&[node]);
+    let escape = |h: &mut Harness<'_, App>| {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    };
+    let up = |h: &Harness<'_, App>, title: &str| {
+        h.ctx.memory(|m| {
+            m.areas().is_visible(&egui::LayerId::new(
+                egui::Order::Middle,
+                egui::Id::new(title),
+            ))
+        })
+    };
+    use supersilvia::ui::placed::{PREFERENCES, SHORTCUTS, UNDO_HISTORY};
+    open(&mut h, "Edit");
+    h.get_by_label("Undo History…").click();
+    h.run_steps(3);
+    open(&mut h, "Help");
+    h.get_by_label_contains("Keyboard shortcuts…").click();
+    h.run_steps(3);
+    assert!(up(&h, UNDO_HISTORY) && up(&h, SHORTCUTS));
+
+    open(&mut h, "Edit");
+    escape(&mut h);
+    assert!(up(&h, UNDO_HISTORY) && up(&h, SHORTCUTS), "the menu's key");
+
+    escape(&mut h);
+    assert!(!up(&h, SHORTCUTS), "the front one");
+    assert!(up(&h, UNDO_HISTORY), "and only that one");
+    escape(&mut h);
+    assert!(!up(&h, UNDO_HISTORY));
+    assert_eq!(h.state().canvas_selection(), [node]);
+    escape(&mut h);
+    assert!(h.state().canvas_selection().is_empty());
+
+    chord(&mut h, egui::Modifiers::COMMAND, egui::Key::Comma);
+    if !up(&h, PREFERENCES) {
+        open(&mut h, "Edit");
+        h.get_by_label("Preferences…").click();
+        h.run_steps(3);
+    }
+    assert!(up(&h, PREFERENCES));
+    escape(&mut h);
+    assert!(!up(&h, PREFERENCES));
 }
 
 /// The crossfader is under the pointer for the whole of a drag, from anywhere on its track to
