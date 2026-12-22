@@ -7259,3 +7259,13 @@ a cable dragged out of the input starts from the output.
 
 **What lost: a `PortRef` that carries its side.** Every cable, file and command names a port by
 node and key, and one rule over the registry costs none of them anything.
+
+### A long chain loses its last thumbnails
+
+**Chosen.** A workspace's thumbnails have a budget, in WGSL with every call written out, and
+the lightest are kept ([rendering.md](rendering.md#the-workspace-pass)).
+
+**What lost: leaving out every thumbnail of a workspace over the budget**, which would take the
+picture off every port for one node too many. **What lost: a limit on the module's own length**,
+which holds each function once and so says nothing of what it costs. **What lost: more, smaller
+passes**, since several link at once and their memory adds up all the same.

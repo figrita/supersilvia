@@ -19,6 +19,7 @@
 
 pub mod instances;
 pub mod uniform;
+mod weight;
 pub mod wgsl;
 
 pub use uniform::{UniformProvider, UniformType};
@@ -1212,8 +1213,9 @@ fn pass_items(
 }
 
 /// One module doing `items`, in order: the measurements' slots come first, so a thumbnail's
-/// words start after the last. `None` where it does nothing.
-fn build_items(graph: &Graph, items: &[Item]) -> Option<Shader> {
+/// words start after the last. With it, the function each thumbnail is drawn by. `None` where
+/// it does nothing.
+fn build_items(graph: &Graph, items: &[Item]) -> Option<(Shader, Vec<String>)> {
     let mut ctx = CompileContext::new(graph);
     for item in items {
         if let Item::Measure(id) = item {
@@ -1237,7 +1239,8 @@ fn build_items(graph: &Graph, items: &[Item]) -> Option<Shader> {
         return None;
     }
     let body = wgsl::assemble_pass(&ctx);
-    Some(Shader {
+    let drawn = wgsl::thumb_functions(&ctx);
+    let shader = Shader {
         diagnostics: ctx.diagnostics,
         thumbs: ctx.thumbs.iter().map(|(p, t, _)| (*p, *t)).collect(),
         grid: ctx.grid,
@@ -1251,7 +1254,8 @@ fn build_items(graph: &Graph, items: &[Item]) -> Option<Shader> {
             .map(|(name, provider)| (std::sync::Arc::from(&*name), provider))
             .collect(),
         body,
-    })
+    };
+    Some((shader, drawn))
 }
 
 /// The textures a module binds, by uniform name.
@@ -1264,6 +1268,32 @@ fn textures_of(shader: &Shader) -> BTreeSet<std::sync::Arc<str>> {
         .collect()
 }
 
+/// The most a workspace's thumbnails weigh together, in bytes of WGSL with every call written
+/// out ([`weight`]). Past it the lightest are kept, so what a chain loses is the thumbnails
+/// nearest its end, and no more of a driver's memory goes into thumbnails however long it is.
+pub const PASS_WEIGHT: u64 = 1_100_000;
+
+/// The ports whose thumbnails a pass has room for, the lightest first, where the whole of it is
+/// over [`PASS_WEIGHT`]; `None` where all of them are.
+fn within_weight(whole: &Shader, drawn: &[String]) -> Option<HashSet<PortRef>> {
+    let weights = weight::written_out(&whole.body);
+    let weight = |name: &String| weights.get(name.as_str()).copied().unwrap_or(0);
+    let mut ports: Vec<(u64, PortRef)> = drawn
+        .iter()
+        .zip(&whole.thumbs)
+        .map(|(name, (port, _))| (weight(name), *port))
+        .collect();
+    let sum = |ports: &[(u64, PortRef)]| ports.iter().fold(0u64, |s, (w, _)| s.saturating_add(*w));
+    if sum(&ports) <= PASS_WEIGHT {
+        return None;
+    }
+    ports.sort_by_key(|(w, _)| *w);
+    while sum(&ports) > PASS_WEIGHT {
+        ports.pop();
+    }
+    Some(ports.into_iter().map(|(_, port)| port).collect())
+}
+
 /// One workspace's pass, in as many batches as keep each under [`PASS_TEXTURES`]: one module
 /// where the whole binds few enough, which is every workspace but a crowded one. See
 /// [`wgsl::build_pass`].
@@ -1273,10 +1303,20 @@ fn build_pass(
     measured: &[NodeId],
     thumbs: bool,
 ) -> Vec<Shader> {
-    let items = pass_items(graph, workspace, measured, thumbs);
-    let Some(whole) = build_items(graph, &items) else {
+    let mut items = pass_items(graph, workspace, measured, thumbs);
+    let Some((mut whole, drawn)) = build_items(graph, &items) else {
         return Vec::new();
     };
+    if let Some(kept) = within_weight(&whole, &drawn) {
+        items.retain(|item| match item {
+            Item::Measure(_) => true,
+            Item::Thumb(port) => kept.contains(port),
+        });
+        match build_items(graph, &items) {
+            Some((lighter, _)) => whole = lighter,
+            None => return Vec::new(),
+        }
+    }
     if textures_of(&whole).len() <= PASS_TEXTURES {
         return vec![whole];
     }
@@ -1285,7 +1325,8 @@ fn build_pass(
     // batch of its own, and fails to link as an Output that binds as many would.
     let mut batches: Vec<(Vec<Item>, BTreeSet<std::sync::Arc<str>>)> = Vec::new();
     for item in items {
-        let needs = build_items(graph, &[item]).map_or_else(BTreeSet::new, |s| textures_of(&s));
+        let needs =
+            build_items(graph, &[item]).map_or_else(BTreeSet::new, |(s, _)| textures_of(&s));
         match batches.last_mut() {
             Some((members, bound))
                 if bound.union(&needs).count() <= PASS_TEXTURES || members.is_empty() =>
@@ -1299,12 +1340,13 @@ fn build_pass(
     batches
         .iter()
         .filter_map(|(members, _)| build_items(graph, members))
+        .map(|(shader, _)| shader)
         .collect()
 }
 
 /// One node's measurement alone, as its pass runs it.
 fn build_measure(graph: &Graph, id: NodeId) -> Option<Shader> {
-    build_items(graph, &[Item::Measure(id)])
+    build_items(graph, &[Item::Measure(id)]).map(|(shader, _)| shader)
 }
 
 /// Which output ports carry a texture, so the renderer knows what to bind.

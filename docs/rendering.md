@@ -1431,6 +1431,17 @@ to link as an Output binding as many would. One pass holding every node in the r
 batch to the floor and every port to one batch, and `tests/gpu_app.rs` draws them and has every
 thumbnail back.
 
+**A long chain keeps the thumbnails nearest its start.** A driver inlines every call, so a
+thumbnail costs the whole chain above its port to compile, and a chain's thumbnails together
+cost about the square of its length. `compile::weight` works out what each weighs — its
+function's WGSL with every call in it written out — and a workspace's thumbnails weigh at most
+`compile::PASS_WEIGHT` together: past it the lightest are kept and the rest have none, which is
+the end of the chain. A measurement is always made. On a chain of blends, each of a Perlin of
+its own, all of them fit up to about a dozen blends. At seventy, the process peaks at 2.5 GB
+where every thumbnail took it to 3.9, and 1.8 of that is the Output's own program; at a hundred,
+at 4.7 GB where every thumbnail passed 8. No bundled example is heavy enough to lose one
+(`tests/examples.rs`).
+
 ## The GPU timer
 
 The tick's pacing is a CPU figure. It sees a GPU that is running out of headroom only once the

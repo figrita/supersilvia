@@ -12,10 +12,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use supersilvia::examples::{EXAMPLES, Example};
-use supersilvia::graph::{Graph, LayoutMode, NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{Graph, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::project::Project;
 use supersilvia::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
-use supersilvia::{App, Command, workspace};
+use supersilvia::{App, Command, compile, workspace};
 
 /// A strip's height, as the canvas would measure one in an ordinary window.
 const STRIP: f32 = 700.0;
@@ -98,6 +98,29 @@ fn every_example_imports_with_no_warning_and_holds_a_note_and_an_output() {
         EXAMPLES.len(),
         failures.join("\n")
     );
+}
+
+/// No bundled example is heavy enough to lose a thumbnail to `compile::PASS_WEIGHT`.
+#[test]
+fn every_example_keeps_all_its_thumbnails() {
+    for (index, example) in EXAMPLES.iter().enumerate() {
+        let mut app = App::headless();
+        app.add_example(index);
+        let ws = app.active_workspace().expect("the example's tab");
+        let graph = app.graph();
+        let ports: BTreeSet<PortRef> = (graph.iter())
+            .filter(|(_, n)| n.workspaces.contains(&ws) && !n.def.is_output)
+            .flat_map(|(id, n)| {
+                let varying = n.outputs.iter().filter(|p| p.ty.is_varying());
+                varying.map(move |p| PortRef::new(id, p.key))
+            })
+            .collect();
+        let drawn: BTreeSet<PortRef> = compile::wgsl::build_pass(graph, ws, &[], true)
+            .iter()
+            .flat_map(|pass| pass.thumbs.iter().map(|(port, _)| *port))
+            .collect();
+        assert_eq!(drawn, ports, "{}", named(example));
+    }
 }
 
 /// The `NN-` prefix and the extension off a name, or `None` without a prefix.

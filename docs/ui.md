@@ -2541,8 +2541,9 @@ frame, and otherwise between the lowest and the highest it reached on the grid t
 number that is not finite is magenta. With the pointer over it the thumbnail is drawn five
 times larger beside the pointer, with the two ends a number was shaded between under it.
 
-**A varying output with no thumbnail yet prints its declared range there instead** — a
-workspace whose pass has not linked, or one with `SUPERSILVIA_THUMBS=0` — where
+**A varying output with no thumbnail prints its declared range there instead** — a
+workspace whose pass has not linked, a port at the [end of a chain too long to draw every
+thumbnail of](rendering.md#the-workspace-pass), or `SUPERSILVIA_THUMBS=0` — where
 `OutputDef::range` has one — `[0, 1]` on a `mask`, a `luminosity`, a
 channel — in `theme.text_muted()`, the same slot the uniform readout owns. It is a static fact
 standing in for a measurement there is none of: a `UniformNumber` output keeps its own live

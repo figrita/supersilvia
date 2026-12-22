@@ -1631,6 +1631,67 @@ fn a_workspace_binding_more_textures_than_a_pass_may_is_split_into_batches() {
     );
 }
 
+/// `mixes` Mix nodes in a row, each blending a noise of its own onto the one before.
+fn chain_of_mixes(mixes: usize) -> (Graph, Vec<NodeId>) {
+    let mut g = Graph::new();
+    let mut above = PortRef::new(add(&mut g, "perlin"), "color");
+    let mut chain = Vec::new();
+    for _ in 0..mixes {
+        let noise = add(&mut g, "perlin");
+        let mix = add(&mut g, "mix");
+        g.connect(above, PortRef::new(mix, "a")).unwrap();
+        g.connect(PortRef::new(noise, "color"), PortRef::new(mix, "b"))
+            .unwrap();
+        chain.push(mix);
+        above = PortRef::new(mix, "output");
+    }
+    (g, chain)
+}
+
+/// **A long chain's thumbnails stop where they would cost a driver too much.** What is left out
+/// is at the end of the chain, nothing else is, the pass does not go on growing with it, and a
+/// measurement there is made all the same.
+#[test]
+fn a_long_chain_keeps_the_thumbnails_nearest_its_start() {
+    let thumbs = |mixes: usize| {
+        let (g, chain) = chain_of_mixes(mixes);
+        let pass = one(compile::wgsl::build_pass(
+            &g,
+            g.default_workspace(),
+            &[],
+            true,
+        ));
+        let drawn: Vec<NodeId> = pass.thumbs.iter().map(|(p, _)| p.node).collect();
+        let kept: Vec<bool> = chain.iter().map(|m| drawn.contains(m)).collect();
+        let noises = g.iter().filter(|(_, n)| n.def.slug == "perlin").count();
+        let ports = drawn.iter().filter(|id| !chain.contains(id)).count();
+        assert!(
+            mixes > 60 || ports == 2 * noises,
+            "{ports} of {noises} noises'"
+        );
+        kept
+    };
+    assert!(thumbs(10).iter().all(|k| *k), "a chain of ten keeps all");
+    let long = thumbs(60);
+    let first_out = long.iter().position(|k| !k).expect("some left out");
+    assert!(first_out > 5, "{first_out} kept");
+    assert!(long[first_out..].iter().all(|k| !k), "only the end is out");
+    assert!(thumbs(90).iter().filter(|k| **k).count() <= first_out);
+
+    let (mut g, chain) = chain_of_mixes(60);
+    let tap = add(&mut g, "tap");
+    let last = *chain.last().unwrap();
+    g.connect(PortRef::new(last, "output"), PortRef::new(tap, "input"))
+        .unwrap();
+    let pass = one(compile::wgsl::build_pass(
+        &g,
+        g.default_workspace(),
+        &[tap],
+        true,
+    ));
+    assert_eq!(pass.taps.len(), 1);
+}
+
 /// sphere -> Render 3D -> output, with the render's Glow at `glow`: the module, and the
 /// render's id.
 fn render_with_glow(glow: f32) -> (String, NodeId) {
