@@ -1230,7 +1230,13 @@ impl Project {
 
         std::fs::create_dir_all(&dir)?;
         let name = unique_asset_name(&dir, &name);
-        std::fs::copy(source, dir.join(&name))?;
+        // Under another name until it is whole, so a copy cut short is never an asset.
+        let part = dir.join(format!(".{name}{PART}"));
+        std::fs::copy(source, &part)
+            .and_then(|_| std::fs::rename(&part, dir.join(&name)))
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&part);
+            })?;
         Ok(reference(&name))
     }
 
@@ -1294,13 +1300,14 @@ impl Project {
         let mut out: Vec<AssetInfo> = entries
             .filter_map(Result::ok)
             .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .map(|e| {
+            .filter_map(|e| {
                 let name = e.file_name().to_string_lossy().into_owned();
-                AssetInfo {
+                let whole = !(name.starts_with('.') && name.ends_with(PART));
+                whole.then(|| AssetInfo {
                     size: e.metadata().map_or(0, |m| m.len()),
                     reference: reference(&name),
                     name,
-                }
+                })
             })
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1729,6 +1736,9 @@ fn inside(path: &Path, dir: &Path) -> bool {
     }
     path.starts_with(&dir)
 }
+
+/// What a file being copied into `assets/` ends in, behind a dot, until it is whole.
+const PART: &str = ".part";
 
 /// A file name that nothing in `assets/` already has. `clip.webm` becomes `clip-2.webm`.
 fn unique_asset_name(dir: &Path, name: &str) -> String {
