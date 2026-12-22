@@ -2,7 +2,7 @@
 
 //! A video file written one frame at a time, for an offline render and a live recording.
 //!
-//! The same hardware encoder `clip.rs` probes for the import transcode, in a delivery's
+//! The machine's hardware encoder, the first [`super::hardware`] found to work, in a delivery's
 //! shape rather than the cache's: constant quality and the encoder's own keyframe interval,
 //! since a render is a thing you send someone and nobody scrubs it here. Frames go in as
 //! RGBA8 rows-top-first — what `nodes::Frame` and the capture readback already are — each
@@ -14,23 +14,125 @@
 //! [`Encoder::repeat`], the frame before sent again over the same memory
 //! (`video/record.rs`).
 //!
+//! **A pipeline that fails says so here.** Its error is on its bus alone, so every push reads
+//! the bus and [`Encoder::finish`] waits on it, and what comes back is the reason
+//! ([`super::fault`]).
+//!
+//! **A push waits for room**: at most [`WAITING`] frames stand between the caller and the
+//! encoder, so a slow one holds the writer thread rather than filling memory. That wait and the
+//! close have no length limit, since a long film on a slow disk takes what it takes; they give up
+//! when nothing has moved through the pipeline for a while ([`Patience`]).
+//!
 //! **Alpha is dropped** by the conversion to the encoder's format, so the render hands a
 //! frame over premultiplied, as the graph holds it (`render::readback::Alpha`): premultiplied
 //! color with its alpha dropped is the picture over black, which is what every viewer shows.
 
 use crate::video::clip::Codec;
-use crate::video::png::{escape, launch, run_to_end};
+use crate::video::fault;
+use crate::video::hardware::{self, StandIn};
+use crate::video::png::{escape, launch};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// How many times a finished file's rename is tried, and the wait between two: a virus scanner,
 /// a search indexer or a player that has the file open lets go within it or not at all.
 const RENAMES: u32 = 20;
 const RENAME_WAIT: Duration = Duration::from_millis(50);
+
+/// How many frames may wait for the encoder before a push waits for room.
+const WAITING: u64 = 4;
+
+/// How long nothing may move before the pipeline is given up on: before the first of the file is
+/// written, which is an encoder that has never worked, and after, which may be a disk writing out
+/// what it has cached.
+#[derive(Debug, Clone, Copy)]
+struct Patience {
+    first: Duration,
+    after: Duration,
+}
+
+const PATIENCE: Patience = Patience {
+    first: Duration::from_secs(10),
+    after: Duration::from_secs(30),
+};
+
+/// What has gone through the pipeline: buffers into the encoder, and out of it to the file.
+#[derive(Default)]
+struct Moved {
+    taken: AtomicU64,
+    written: AtomicU64,
+}
+
+impl Moved {
+    /// Count the buffers through `pad` in the counter `which` picks.
+    fn count(self: &Arc<Self>, pad: &gst::Pad, which: fn(&Self) -> &AtomicU64) {
+        let moved = Arc::clone(self);
+        let kinds = gst::PadProbeType::BUFFER | gst::PadProbeType::BUFFER_LIST;
+        pad.add_probe(kinds, move |_, _| {
+            which(&moved).fetch_add(1, Ordering::Release);
+            gst::PadProbeReturn::Ok
+        });
+    }
+
+    fn now(&self) -> (u64, u64) {
+        (
+            self.taken.load(Ordering::Acquire),
+            self.written.load(Ordering::Acquire),
+        )
+    }
+}
+
+/// One wait on the pipeline, which lasts for as long as something moves.
+struct Watch<'a> {
+    moved: &'a Moved,
+    patience: Patience,
+    last: (u64, u64),
+    since: Instant,
+}
+
+impl<'a> Watch<'a> {
+    fn new(moved: &'a Moved, patience: Patience) -> Self {
+        Self {
+            moved,
+            patience,
+            last: moved.now(),
+            since: Instant::now(),
+        }
+    }
+
+    /// # Errors
+    /// Nothing has moved for as long as it may.
+    fn check(&mut self) -> Result<(), String> {
+        let now = self.moved.now();
+        if now != self.last {
+            self.last = now;
+            self.since = Instant::now();
+        }
+        let (limit, what) = if now.1 == 0 {
+            (self.patience.first, "the video encoder gave nothing back")
+        } else {
+            (
+                self.patience.after,
+                "nothing more was written: the video encoder or the disk stopped",
+            )
+        };
+        if self.since.elapsed() < limit {
+            return Ok(());
+        }
+        log::warn!(
+            "video: stalled with {} frames taken and {} pieces written",
+            now.0,
+            now.1
+        );
+        Err(what.to_string())
+    }
+}
 
 /// An encode in progress.
 pub struct Encoder {
@@ -49,13 +151,18 @@ pub struct Encoder {
     last: Option<gst::Buffer>,
     /// The partial is a whole file that could not take its name, and outlives this.
     keep: bool,
+    moved: Arc<Moved>,
+    patience: Patience,
+    /// Why the pipeline stopped, once it has.
+    fault: Option<String>,
 }
 
 impl Encoder {
     /// Open `dest` for `width`x`height` frames at `fps`, on the machine's hardware encoder.
     ///
     /// # Errors
-    /// No hardware encoder, a size of nothing, or a folder that could not be made.
+    /// No hardware encoder that works, a size it does not take, or a file that could not be
+    /// made.
     pub fn start(dest: &Path, width: u32, height: u32, fps: f64) -> Result<Self, String> {
         if width == 0 || height == 0 {
             return Err("a video of no size".to_string());
@@ -63,12 +170,17 @@ impl Encoder {
         if fps.is_nan() || fps <= 0.0 {
             return Err(format!("a video at {fps} fps"));
         }
-        let codec = Codec::probe().ok_or_else(|| {
-            format!(
-                "no hardware video encoder: {} is needed to write a video",
-                crate::platform::video::CODEC_HINT
+        gst::init().map_err(|e| e.to_string())?;
+        let (name, chain) = if let Some(StandIn::Chain(chain)) = hardware::stand_in() {
+            ("a stand-in", chain.to_string())
+        } else {
+            let codec: Codec = hardware::writer()?;
+            codec.fits(width, height)?;
+            (
+                codec.encoder,
+                format!("{} ! mp4mux", codec.delivery_chain()),
             )
-        })?;
+        };
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
@@ -76,9 +188,8 @@ impl Encoder {
         // The rate as a fraction with a thousandth's precision, so 29.97 survives.
         let rate = gst::Fraction::new((fps * 1000.0).round() as i32, 1000);
         let description = format!(
-            "appsrc name=src format=time is-live=false ! videoconvert ! queue ! {} ! mp4mux \
-             ! filesink location=\"{}\"",
-            codec.delivery_chain(),
+            "appsrc name=src format=time is-live=false ! videoconvert ! queue ! {chain} \
+             ! filesink name=file location=\"{}\"",
             escape(&partial),
         );
         let pipeline = launch(&description)?;
@@ -88,15 +199,29 @@ impl Encoder {
             .ok_or("no appsrc")?
             .downcast::<gst_app::AppSrc>()
             .map_err(|_| "src is not an appsrc".to_string())?;
+        let moved = Arc::new(Moved::default());
+        if let Some(pad) = src.static_pad("src") {
+            moved.count(&pad, |m| &m.taken);
+        }
+        if let Some(pad) = pipeline.by_name("file").and_then(|f| f.static_pad("sink")) {
+            moved.count(&pad, |m| &m.written);
+        }
         let info = gst_video::VideoInfo::builder(gst_video::VideoFormat::Rgba, width, height)
             .fps(rate)
             .build()
             .map_err(|e| e.to_string())?;
         src.set_caps(Some(&info.to_caps().map_err(|e| e.to_string())?));
         src.set_format(gst::Format::Time);
-        pipeline
-            .set_state(gst::State::Playing)
-            .map_err(|e| format!("{}: {e}", dest.display()))?;
+        log::info!(
+            "video: {name}, {width}x{height} at {fps} fps, to {}",
+            dest.display()
+        );
+        if let Err(e) = pipeline.set_state(gst::State::Playing) {
+            let why = fault::posted(&pipeline).unwrap_or_else(|| e.to_string());
+            let _ = pipeline.set_state(gst::State::Null);
+            let _ = std::fs::remove_file(&partial);
+            return Err(why);
+        }
         Ok(Self {
             pipeline,
             src,
@@ -108,6 +233,9 @@ impl Encoder {
             frames: 0,
             last: None,
             keep: false,
+            moved,
+            patience: PATIENCE,
+            fault: None,
         })
     }
 
@@ -116,10 +244,11 @@ impl Encoder {
         self.frames
     }
 
-    /// One frame, RGBA8 rows top first, at the size the encoder was opened with.
+    /// One frame, RGBA8 rows top first, at the size the encoder was opened with. Waits while
+    /// the encoder has as many as it may hold.
     ///
     /// # Errors
-    /// The wrong number of bytes, or the pipeline refused it.
+    /// The wrong number of bytes, or the pipeline has stopped, and why.
     pub fn push(&mut self, rgba: &[u8]) -> Result<(), String> {
         let expected = (self.width as usize) * (self.height as usize) * 4;
         if rgba.len() != expected {
@@ -145,7 +274,7 @@ impl Encoder {
     /// copied.
     ///
     /// # Errors
-    /// Nothing was pushed yet, or the pipeline refused it.
+    /// Nothing was pushed yet, or the pipeline has stopped, and why.
     pub fn repeat(&mut self) -> Result<(), String> {
         let mut buffer = self.last.as_ref().ok_or("no frame to repeat")?.copy();
         {
@@ -157,33 +286,59 @@ impl Encoder {
     }
 
     fn send(&mut self, buffer: gst::Buffer) -> Result<(), String> {
+        self.room()?;
         self.last = Some(buffer.clone());
-        self.src
-            .push_buffer(buffer)
-            .map_err(|e| format!("{}: {e}", self.dest.display()))?;
+        if let Err(e) = self.src.push_buffer(buffer) {
+            self.running()?;
+            return Err(format!("the video encoder stopped taking frames ({e})"));
+        }
         self.frames += 1;
         Ok(())
     }
 
+    /// Wait until fewer than [`WAITING`] frames stand before the encoder.
+    fn room(&mut self) -> Result<(), String> {
+        self.running()?;
+        let moved = Arc::clone(&self.moved);
+        let mut watch = Watch::new(&moved, self.patience);
+        while self.queued() >= WAITING {
+            std::thread::sleep(Duration::from_millis(2));
+            self.running()?;
+            watch.check()?;
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// The pipeline has stopped, and why.
+    fn running(&mut self) -> Result<(), String> {
+        if self.fault.is_none() {
+            self.fault = fault::posted(&self.pipeline);
+        }
+        self.fault.clone().map_or(Ok(()), Err)
+    }
+
     /// Frames handed to the pipeline that it has not yet taken in.
-    pub fn queued(&self) -> u64 {
+    fn queued(&self) -> u64 {
         let frame = u64::from(self.width) * u64::from(self.height) * 4;
         self.src.current_level_bytes() / frame.max(1)
     }
 
-    /// End the stream, wait for the file to close, and put it under its name, waiting up to a
-    /// second for the name.
+    /// End the stream, wait for the file to close for as long as it is being written, and put it
+    /// under its name, waiting up to a second for the name.
     ///
     /// # Errors
-    /// The encoder failed on the way out, and the file is gone; or the rename did, and the file
-    /// is whole at the path the error names.
+    /// The encoder failed on the way out or the file came out empty, and the file is gone; or
+    /// the rename failed, and the file is whole at the path the error names.
     pub fn finish(mut self) -> Result<PathBuf, String> {
-        let ended = self
-            .src
-            .end_of_stream()
-            .map(|_| ())
-            .map_err(|e| format!("{}: {e}", self.dest.display()));
-        let result = ended.and_then(|()| run_to_end(&self.pipeline));
+        let result = self
+            .close()
+            // Ready closes the file and leaves the bus to be read, which Null empties.
+            .and_then(|()| {
+                let _ = self.pipeline.set_state(gst::State::Ready);
+                self.running()
+            })
+            .and_then(|()| fault::whole(&self.partial));
         let _ = self.pipeline.set_state(gst::State::Null);
         match result {
             Ok(()) => {
@@ -195,11 +350,36 @@ impl Encoder {
                         self.partial.display()
                     )
                 })?;
+                log::info!("video: {} frames in {}", self.frames, self.dest.display());
                 Ok(self.dest.clone())
             }
             Err(e) => {
                 let _ = std::fs::remove_file(&self.partial);
                 Err(e)
+            }
+        }
+    }
+}
+
+impl Encoder {
+    /// End the stream and wait for the last of it to be written.
+    fn close(&mut self) -> Result<(), String> {
+        self.running()?;
+        let bus = self.pipeline.bus().ok_or("no bus")?;
+        if let Err(e) = self.src.end_of_stream() {
+            self.running()?;
+            return Err(format!("the video encoder stopped taking frames ({e})"));
+        }
+        let mut watch = Watch::new(&self.moved, self.patience);
+        let step = gst::ClockTime::from_mseconds(50);
+        let end = [gst::MessageType::Eos, gst::MessageType::Error];
+        loop {
+            match bus.timed_pop_filtered(step, &end) {
+                Some(m) if m.type_() == gst::MessageType::Error => {
+                    return Err(fault::read(&bus, &m));
+                }
+                Some(_) => return Ok(()),
+                None => watch.check()?,
             }
         }
     }
@@ -225,5 +405,189 @@ impl Drop for Encoder {
         if !self.keep {
             let _ = std::fs::remove_file(&self.partial);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: (u32, u32) = (64, 36);
+
+    /// An encoder writing through `chain` in place of the hardware, into a folder of its own.
+    fn encoder(name: &str, chain: &'static str) -> (Result<Encoder, String>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("supersilvia-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        hardware::pretend(Some(StandIn::Chain(chain)));
+        let encoder = Encoder::start(&dir.join("film.mp4"), SIZE.0, SIZE.1, 30.0);
+        hardware::pretend(None);
+        (encoder, dir)
+    }
+
+    fn frame() -> Vec<u8> {
+        vec![90; (SIZE.0 * SIZE.1 * 4) as usize]
+    }
+
+    /// **An encoder that fails stops the push that follows, and says why**, rather than taking
+    /// frames into a queue nothing empties.
+    #[test]
+    fn a_push_into_a_failed_encoder_says_why() {
+        let (encoder, dir) = encoder("encode-fails", "identity error-after=2");
+        let mut encoder = encoder.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let why = loop {
+            if let Err(e) = encoder.push(&frame()) {
+                break e;
+            }
+            assert!(Instant::now() < deadline, "the failure is never said");
+        };
+        assert!(why.starts_with("identity: "), "{why}");
+        assert_eq!(encoder.push(&frame()), Err(why), "and goes on saying it");
+        drop(encoder);
+        assert!(!dir.join("film.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file with nothing in it is a failure, not a film.
+    #[test]
+    fn a_file_that_came_out_empty_is_a_failure() {
+        let (encoder, dir) = encoder("encode-empty", "identity drop-probability=1");
+        let mut encoder = encoder.unwrap();
+        encoder.push(&frame()).unwrap();
+        let why = encoder.finish().unwrap_err();
+        assert!(why.contains("empty"), "{why}");
+        assert!(!dir.join("film.mp4").exists());
+        assert!(!dir.join("film.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An encoder that will not take the picture's format is said in words, not as a flow
+    /// return.
+    #[test]
+    fn a_picture_the_encoder_refuses_is_said_plainly() {
+        let (encoder, dir) = encoder("encode-format", "capsfilter caps=video/x-raw,width=10");
+        let mut encoder = encoder.unwrap();
+        let result = encoder
+            .push(&frame())
+            .and_then(|()| encoder.finish().map(|_| ()));
+        assert_eq!(
+            result,
+            Err("the video encoder refused the picture's size or format".to_string())
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A full disk is said as one.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_disk_is_said() {
+        let dir = std::env::temp_dir().join(format!("supersilvia-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink("/dev/full", dir.join("film.part")).unwrap();
+        hardware::pretend(Some(StandIn::Chain("identity")));
+        let encoder = Encoder::start(&dir.join("film.mp4"), SIZE.0, SIZE.1, 30.0);
+        hardware::pretend(None);
+        let mut encoder = encoder.unwrap();
+        let mut result = Ok(());
+        for _ in 0..20 {
+            result = result.and_then(|()| encoder.push(&frame()));
+        }
+        let result = result.and_then(|()| encoder.finish().map(|_| ()));
+        assert_eq!(result, Err("the disk is full".to_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder nothing may be written into is refused at the start, with the system's reason.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_that_cannot_be_made_is_refused_at_the_start() {
+        let dir = std::env::temp_dir().join(format!("supersilvia-taken-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("film.part")).unwrap();
+        hardware::pretend(Some(StandIn::Chain("identity")));
+        let encoder = Encoder::start(&dir.join("film.mp4"), SIZE.0, SIZE.1, 30.0);
+        hardware::pretend(None);
+        let why = encoder.err().expect("a folder has the name");
+        assert_eq!(why, "the file could not be written: Is a directory");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **A close that is slow and moving is waited for; one that has stopped is not.** Each
+    /// frame takes 50 ms to write, and the close takes longer than nothing may move for.
+    #[test]
+    fn a_close_waits_for_as_long_as_the_file_is_being_written() {
+        let short = Patience {
+            first: Duration::from_millis(250),
+            after: Duration::from_millis(250),
+        };
+        let (encoder, dir) = encoder("encode-slow", "identity sleep-time=50000");
+        let mut encoder = encoder.unwrap();
+        encoder.patience = short;
+        for _ in 0..16 {
+            encoder.push(&frame()).unwrap();
+        }
+        let closing = Instant::now();
+        let file = encoder.finish().expect("slow, not stopped");
+        assert!(
+            closing.elapsed() > short.after,
+            "the close outlasted the limit: {:?}",
+            closing.elapsed()
+        );
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().len() % frame().len() as u64,
+            0
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **A push waits for room**, so the frames held stay at the bound, and an encoder that has
+    /// stopped without a word is given up on.
+    #[test]
+    fn frames_wait_for_an_encoder_that_stopped_only_so_long() {
+        let (encoder, dir) = encoder("encode-stuck", "identity name=stuck");
+        let mut encoder = encoder.unwrap();
+        encoder.patience = Patience {
+            first: Duration::from_millis(300),
+            after: Duration::from_millis(300),
+        };
+        // Blocked at the source, so nothing is taken at all.
+        let pad = encoder.src.static_pad("src").unwrap();
+        pad.add_probe(gst::PadProbeType::BLOCK_DOWNSTREAM, |_, _| {
+            gst::PadProbeReturn::Ok
+        });
+        let mut pushed = 0;
+        let why = loop {
+            match encoder.push(&frame()) {
+                Ok(()) => pushed += 1,
+                Err(e) => break e,
+            }
+            assert!(encoder.queued() <= WAITING, "{} held", encoder.queued());
+            assert!(pushed < 50, "never given up on");
+        };
+        assert_eq!(why, "the video encoder gave nothing back");
+        drop(encoder);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A picture larger than the encoder takes is refused before a file is made.
+    #[test]
+    fn a_size_the_encoder_does_not_take_is_refused_before_it_starts() {
+        let Ok(codec) = hardware::writer() else {
+            eprintln!("no hardware encoder here; skipping");
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("supersilvia-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A range no hardware encoder reaches, where this one declares any.
+        if codec.fits(100_000, 100_000).is_ok() {
+            eprintln!("{} declares no sizes; skipping", codec.encoder);
+            return;
+        }
+        let refused = Encoder::start(&dir.join("film.mp4"), 100_000, 100_000, 30.0);
+        let why = refused.err().expect("no encoder takes that");
+        assert!(why.starts_with("100000x100000 does not fit"), "{why}");
+        assert!(why.contains(" to "), "the limit is named: {why}");
+        assert!(!dir.exists(), "nothing was made");
     }
 }

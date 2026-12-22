@@ -140,6 +140,19 @@ pub fn click(
     zoom: f32,
     progress: Option<f32>,
 ) -> bool {
+    click_response(ui, rect, caption, name, theme, zoom, progress).clicked()
+}
+
+/// [`click`], handing back the response for a button that says something under the pointer.
+pub fn click_response(
+    ui: &mut Ui,
+    rect: Rect,
+    caption: &str,
+    name: impl crate::ui::Name,
+    theme: &Theme,
+    zoom: f32,
+    progress: Option<f32>,
+) -> eframe::egui::Response {
     let response = ui.interact(rect, ui.id().with(("click", &name)), Sense::click());
     crate::ui::cursor(&response, CursorIcon::PointingHand);
     let action = theme.port(crate::graph::PortType::Action);
@@ -164,7 +177,7 @@ pub fn click(
         theme.text_primary(),
     );
     crate::ui::accessible(&response, WidgetType::Button, &name);
-    response.clicked()
+    response
 }
 
 /// How far a choice's caption sits in from each side of its segment, in world units.

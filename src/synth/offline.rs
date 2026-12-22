@@ -16,12 +16,18 @@
 //! renderer has issued is what tells a drawn frame from a stepped one, and only while the
 //! writer has room, which is the back-pressure that slows the stepper rather than losing a
 //! frame. The document is closed for the length of it: `App::apply` refuses every command.
+//!
+//! **A render is done when its file is.** With the last frame handed over the writer's queue is
+//! closed, and the writer closes the file on its own thread and looks at what is on disk; only
+//! then does the render end, as done or as failed with the reason. The synth polls for that and
+//! never waits, a canceled render's file closing the same way.
 //! See [docs/rendering.md](../../docs/rendering.md#the-render-job).
 
 use super::Synth;
 use crate::app::render::{Format, Outcome, RenderSettings};
 use crate::clock::{Clock, Stepper, Warmup};
 use crate::graph::NodeId;
+use crate::video::fault::whole;
 use crate::video::png;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -99,6 +105,8 @@ pub struct Render {
     /// since this moment: see `Synth::program_ready`.
     linking: Option<Instant>,
     canceled: bool,
+    /// How it ends once the writer has closed what was written.
+    ending: Option<Outcome>,
     writer: Writer,
 }
 
@@ -108,12 +116,12 @@ impl Render {
         self.stepper.warmup() == Warmup::Black && self.issued == 0
     }
 
-    /// Is there nothing to draw: the last frame stepped has been drawn, or none has. A job
-    /// built now suspends every Output, so a tick that stepped nothing — the writer was
-    /// full, the run is over — draws nothing, and a feedback ring advances once per frame of
-    /// the film rather than once per tick.
+    /// Is there nothing to draw: the last frame stepped has been drawn, or none has, or the
+    /// render is over and its file is closing. A job built now suspends every Output, so a tick
+    /// that stepped nothing — the writer was full, the run is over — draws nothing, and a
+    /// feedback ring advances once per frame of the film rather than once per tick.
     pub fn holding(&self) -> bool {
-        self.issued >= u64::from(self.stepped)
+        self.ending.is_some() || self.issued >= u64::from(self.stepped)
     }
 
     pub fn cancel(&mut self) {
@@ -206,9 +214,12 @@ impl Writer {
                 }
                 // The channel closed: the render is over, or canceled, and what was pushed
                 // is closed into a file either way.
-                if let Some(encoder) = encoder.take()
-                    && let Err(e) = encoder.finish()
-                {
+                let closed = match encoder.take() {
+                    Some(encoder) => encoder.finish().and_then(|file| whole(&file)),
+                    None => (0..count.load(Ordering::Acquire))
+                        .try_for_each(|i| whole(&destination.join(format!("{i:05}.png")))),
+                };
+                if let Err(e) = closed {
                     fail(e);
                 }
             })
@@ -254,12 +265,22 @@ impl Writer {
         }
     }
 
-    /// Close the channel and wait for what is queued: at most `WRITER_DEPTH` frames.
-    fn finish(&mut self) {
+    /// No more frames: the writer writes what is queued and closes the file on its own thread.
+    fn close(&mut self) {
         self.tx = None;
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
+    }
+
+    /// Once closed, whether the file is too, or why it is not. `None` until then.
+    fn closed(&mut self) -> Option<Result<(), String>> {
+        if self.handle.as_ref().is_some_and(|h| !h.is_finished()) {
+            return None;
         }
+        let died = self.handle.take().is_some_and(|h| h.join().is_err());
+        Some(match self.error() {
+            Some(e) => Err(e),
+            None if died => Err("the writer stopped without a word".to_string()),
+            None => Ok(()),
+        })
     }
 }
 
@@ -369,6 +390,7 @@ impl Synth {
             waiting: None,
             linking: None,
             canceled: false,
+            ending: None,
             writer,
         });
         self.outcome = None;
@@ -394,6 +416,10 @@ impl Synth {
     fn render_collect(&mut self) {
         let Some(r) = &mut self.offline else { return };
         let output = r.output;
+        if r.ending.is_some() {
+            self.render_close();
+            return;
+        }
         if self.renderer.is_none() {
             // Nothing will ever draw it. A cancel still lands, and a render nothing can draw
             // is given up on rather than holding the document closed for good.
@@ -502,14 +528,37 @@ impl Synth {
             }
         }
         let Some(r) = &self.offline else { return };
-        let film = r.stepper.frames();
-        if r.captured >= r.stepper.len() && r.writer.written() >= film {
-            let destination = r.destination.clone();
-            self.finish_render(Outcome::Done {
-                frames: film,
-                destination,
-            });
+        if r.captured >= r.stepper.len() {
+            let done = Outcome::Done {
+                frames: r.stepper.frames(),
+                destination: r.destination.clone(),
+            };
+            self.finish_render(done);
         }
+    }
+
+    /// Take no more frames, and end the render as `outcome` once the writer has closed the file.
+    fn finish_render(&mut self, outcome: Outcome) {
+        if let Some(r) = &mut self.offline {
+            r.writer.close();
+            r.ending = Some(outcome);
+        }
+        self.render_close();
+    }
+
+    /// End a render whose writer has finished. A film its writer could not finish is a failure,
+    /// whatever the frames did, and a render that failed already keeps its own reason.
+    fn render_close(&mut self) {
+        let Some(r) = &mut self.offline else { return };
+        let Some(closed) = r.writer.closed() else {
+            return;
+        };
+        let outcome = match (r.ending.take(), closed) {
+            (Some(Outcome::Done { .. }) | None, Err(e)) => Outcome::Failed(e),
+            (Some(outcome), _) => outcome,
+            (None, Ok(())) => Outcome::Canceled,
+        };
+        self.end_render(outcome);
     }
 
     fn set_capturing(&mut self, output: NodeId, on: bool) -> bool {
@@ -537,6 +586,7 @@ impl Synth {
         };
         if !r.capturing
             || r.canceled
+            || r.ending.is_some()
             || r.stepped >= r.stepper.len()
             || r.issued < u64::from(r.stepped)
         {
@@ -649,12 +699,15 @@ impl Synth {
         parked
     }
 
-    fn finish_render(&mut self, outcome: Outcome) {
-        let Some(mut r) = self.offline.take() else {
+    /// Hand the synth back to the live show.
+    fn end_render(&mut self, outcome: Outcome) {
+        let Some(r) = self.offline.take() else {
             return;
         };
         let seq = r.seq;
-        r.writer.finish();
+        if let Outcome::Failed(why) = &outcome {
+            log::warn!("render of output {}: {why}", r.output);
+        }
         // The live clock was put aside at the start of the render and its `last` is still
         // the wall time it was put aside at. Restoring it as it stands would hand the first
         // live tick an interval the length of the whole render, and the transport would play

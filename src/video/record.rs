@@ -19,8 +19,8 @@
 //! queue a few frames deep and a picture with no room is refused and counted, and
 //! [`Recorder::close`] ends the queue and returns: the synth polls [`Recorder::done`] and
 //! takes the outcome once the thread has closed the file. Only dropping a recorder that was
-//! never finished waits for it, which is quitting. The encoder's own queue is held to a few
-//! frames ([`Sink::busy`]), so a slow encoder backs up into this thread and from it into
+//! never finished waits for it, which is quitting. The encoder holds a few frames of its own and
+//! a push into it waits for room, so a slow encoder backs up into this thread and from it into
 //! refusals rather than into memory.
 //!
 //! The file is [`super::encode::Encoder`]'s: the hardware encoder into an `.mp4`, written as a
@@ -32,13 +32,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 /// How many pictures may wait for the writer before an offer is refused.
 pub const QUEUE: usize = 4;
-
-/// How long the writer waits on a sink that stays busy before it calls the sink stopped.
-const STUCK: Duration = Duration::from_secs(10);
 
 /// What a recording's frames are written into: the hardware encoder, or a test's stand-in.
 pub trait Sink: Send + 'static {
@@ -52,10 +48,6 @@ pub trait Sink: Send + 'static {
     /// # Errors
     /// The frame was refused.
     fn repeat(&mut self) -> Result<(), String>;
-    /// Whether the sink holds as many frames as it should before it is handed another.
-    fn busy(&self) -> bool {
-        false
-    }
     /// Close the file and put it under its name.
     ///
     /// # Errors
@@ -70,10 +62,6 @@ impl Sink for super::encode::Encoder {
 
     fn repeat(&mut self) -> Result<(), String> {
         super::encode::Encoder::repeat(self)
-    }
-
-    fn busy(&self) -> bool {
-        self.queued() > QUEUE as u64
     }
 
     fn finish(self: Box<Self>) -> Result<PathBuf, String> {
@@ -313,13 +301,6 @@ impl File<'_> {
 
     /// One frame: `rgba`, or the one before again — black where there was none.
     fn frame(&mut self, rgba: Option<&[u8]>) -> Result<(), String> {
-        let since = Instant::now();
-        while self.sink.busy() {
-            if since.elapsed() > STUCK {
-                return Err("the encoder stopped taking frames".to_string());
-            }
-            std::thread::sleep(Duration::from_millis(2));
-        }
         let result = match (rgba, self.pushed) {
             (Some(rgba), _) => self.sink.push(rgba),
             (None, true) => self.sink.repeat(),

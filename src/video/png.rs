@@ -78,9 +78,11 @@ pub fn write(path: &Path, image: &Image) -> Result<(), String> {
     src.set_caps(Some(&info.to_caps().map_err(|e| e.to_string())?));
     src.set_format(gst::Format::Time);
 
-    pipeline
-        .set_state(gst::State::Playing)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if let Err(e) = pipeline.set_state(gst::State::Playing) {
+        let why = super::fault::posted(&pipeline).unwrap_or_else(|| e.to_string());
+        let _ = pipeline.set_state(gst::State::Null);
+        return Err(format!("{}: {why}", path.display()));
+    }
 
     // One buffer, then end of stream: `snapshot=true` makes `pngenc` finish after the first.
     let mut buffer = gst::Buffer::with_size(image.rgba.len()).map_err(|e| e.to_string())?;
@@ -94,9 +96,10 @@ pub fn write(path: &Path, image: &Image) -> Result<(), String> {
     let result = pushed
         .and(ended)
         .map_err(|e| format!("{}: {e}", path.display()))
-        .and_then(|()| run_to_end(&pipeline));
+        .and_then(|()| run_to_end(&pipeline).map_err(|e| format!("{}: {e}", path.display())));
     let _ = pipeline.set_state(gst::State::Null);
-    result
+    result?;
+    super::fault::whole(path)
 }
 
 /// Read a PNG file back as RGBA8.
@@ -171,16 +174,16 @@ pub(super) fn launch(description: &str) -> Result<gst::Pipeline, String> {
 
 /// Wait for end of stream or an error on the bus. Nothing here is on the frame thread: a
 /// thumbnail is written by the save path and read once when a card first draws it.
-pub(super) fn run_to_end(pipeline: &gst::Pipeline) -> Result<(), String> {
+fn run_to_end(pipeline: &gst::Pipeline) -> Result<(), String> {
     let bus = pipeline.bus().ok_or("no bus")?;
     for message in bus.iter_timed(gst::ClockTime::from_seconds(10)) {
         match message.view() {
             gst::MessageView::Eos(_) => return Ok(()),
-            gst::MessageView::Error(e) => return Err(format!("{}", e.error())),
+            gst::MessageView::Error(_) => return Err(super::fault::read(&bus, &message)),
             _ => {}
         }
     }
-    Err("timed out".to_string())
+    Err("the picture took too long to write".to_string())
 }
 
 /// A path inside a `gst-launch` description, where `"` and `\` are the two characters that

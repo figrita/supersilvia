@@ -866,6 +866,8 @@ pub struct OutputReadout {
     pub recording: Option<RecordView>,
     /// Why the last recording asked of this Output failed, until the next press.
     pub record_error: Option<String>,
+    /// Why this machine can write no video, where it cannot.
+    pub no_encoder: Option<std::sync::Arc<str>>,
     /// Some Output is recording, so no render can start.
     pub recording_anywhere: bool,
     /// Why it is not going out over NDI, where it is asked to and the sender says why not.
