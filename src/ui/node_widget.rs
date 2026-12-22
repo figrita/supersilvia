@@ -2013,7 +2013,7 @@ fn number_spec(node: &Node, key: &str, value: f32, varying: bool) -> crate::ui::
     let range = crate::nodes::control_range(def, node, key).unwrap_or(declared);
     crate::ui::number::NumberSpec {
         label: def.input(key).map_or("", |i| i.label),
-        fader: false,
+        fader: None,
         value,
         default,
         range,

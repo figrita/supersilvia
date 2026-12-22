@@ -4531,14 +4531,15 @@ fn a_regions_own_number_learns_and_wears_its_binding() {
     h.snapshot("cosine_gradient_bound_number");
 }
 
-/// The Main Mixer's fade wears the dot every bound control wears, after the Mix heading over
-/// it and inside the panel, named for what drives it.
+/// The Main Mixer's fade wears the dot every bound control wears on its own corner, as
+/// Blackout and Freeze do, named for what drives it, and wearing it moves nothing.
 #[test]
-fn a_bound_fade_wears_the_mark_beside_its_heading() {
+fn a_bound_fade_wears_the_mark_on_its_corner() {
     use supersilvia::midi::{Target, Trigger};
 
     let mut h = tall_harness();
     h.step();
+    let before = h.get_by_label("A / B balance -1.00").rect();
     assert!(
         h.query_by_label_contains("A / B balance bound to")
             .is_none()
@@ -4548,9 +4549,10 @@ fn a_bound_fade_wears_the_mark_beside_its_heading() {
     h.run_steps(2);
     let mark = h.get_by_label("A / B balance bound to CC 1 ch 1").rect();
     let fade = h.get_by_label("A / B balance -1.00").rect();
+    assert_eq!(fade, before, "a binding moved the fade");
     assert!(
-        mark.max.y <= fade.min.y && mark.min.x >= fade.min.x && mark.max.x <= fade.max.x,
-        "over the fade, beside its heading: {mark:?} over {fade:?}"
+        mark.center().distance(fade.min) < 4.0,
+        "on its corner: {mark:?} at {fade:?}"
     );
     h.snapshot("mixer_fade_bound");
 }
@@ -10172,6 +10174,400 @@ fn the_mixer_panel_names_the_deck_workspace() {
     // The tab is `tab Workspace 1`; the bare name is the channel's link.
     h.get_by_label("Workspace 1");
     assert!(h.query_by_label("Channel B: no Output assigned").is_some());
+}
+
+/// A deck's workspace name is a link: a click shows that workspace, with the Output in view.
+#[test]
+fn a_decks_workspace_name_goes_to_its_output() {
+    let mut h = tall_harness();
+    h.step();
+    let home = h.state().graph().default_workspace();
+    add_node(&mut h, ADD_OUTPUT);
+    let (out, _) = h.state().graph().iter().next().expect("the Output");
+    h.state_mut().press(PortRef::new(out, "show_a"), true);
+    h.run_steps(2);
+    h.state_mut().press(PortRef::new(out, "show_a"), false);
+    h.state_mut().activate(Active::Project);
+    h.run_steps(2);
+    assert_eq!(h.state().active_workspace(), None);
+    // The project's card says the name too, on the canvas's side.
+    let (a, b) = (
+        h.get_by_label("Channel A").rect(),
+        h.get_by_label("Channel B").rect(),
+    );
+    let link = h
+        .get_all_by_label("Workspace 1")
+        .map(|n| n.rect())
+        .find(|r| r.left() > a.right() && r.right() < b.left())
+        .expect("over deck A");
+    click_at(&mut h, link.center());
+    h.run_steps(2);
+    assert_eq!(h.state().active_workspace(), Some(home));
+    assert_eq!(h.state().canvas_throbbing(), Some(out), "and points at it");
+}
+
+/// The crossfader's rect, the middle of its cap's travel at a share of it, and its value.
+fn fade(h: &Harness<'_, App>) -> egui::Rect {
+    h.get_by_label_contains("A / B balance ").rect()
+}
+
+fn fade_at(h: &Harness<'_, App>, share: f32) -> Pos2 {
+    let (track, _) = supersilvia::ui::number::fader_track(fade(h));
+    Pos2::new(track.left() + track.width() * share, track.center().y)
+}
+
+fn balance(h: &Harness<'_, App>) -> f32 {
+    h.state().mixer().balance
+}
+
+/// Hold modifiers down, or none, for the frames that follow.
+fn hold_modifiers(h: &mut Harness<'_, App>, held: egui::Modifiers) {
+    h.input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(held));
+    h.step();
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+/// **`Shift` moves the crossfader by tenths of the hand's travel** from where the drag had
+/// brought it, and letting go of it goes on from there rather than jumping to the pointer.
+#[test]
+fn a_shift_drag_moves_the_crossfader_finely() {
+    let mut h = tall_harness();
+    h.step();
+    let (from, to) = (fade_at(&h, 0.2), fade_at(&h, 0.5));
+    press_at(&mut h, from);
+    move_to(&mut h, to);
+    assert!((balance(&h) - 0.0).abs() < 0.02, "{}", balance(&h));
+    let began = balance(&h);
+    hold_modifiers(&mut h, egui::Modifiers::SHIFT);
+    let far = fade_at(&h, 1.0);
+    move_to(&mut h, far);
+    let moved = balance(&h) - began;
+    assert!(
+        (moved - 0.1).abs() < 0.03,
+        "half the travel at a tenth is a twentieth of it: {moved}"
+    );
+    hold_modifiers(&mut h, egui::Modifiers::NONE);
+    release_at(&mut h, far);
+    assert!((balance(&h) - began - moved).abs() < 0.03);
+}
+
+/// **With the cursor locked while scrubbing the crossfader moves by the hand's raw motion**,
+/// and stops at its ends rather than running past them.
+#[test]
+fn a_locked_cursor_drags_the_crossfader_by_its_motion() {
+    let mut h = tall_harness();
+    let mut prefs = supersilvia::preferences::Store::in_memory();
+    prefs.set_flag(supersilvia::preferences::Flag::CursorLock, true);
+    h.state_mut().use_preferences(prefs);
+    h.run_steps(2);
+    let (track, _) = supersilvia::ui::number::fader_track(fade(&h));
+    let at = fade_at(&h, 0.25);
+    press_at(&mut h, at);
+    move_to(&mut h, at + egui::vec2(8.0, 0.0));
+    let push = |h: &mut Harness<'_, App>, x: f32| {
+        h.input_mut()
+            .events
+            .push(egui::Event::MouseMoved(egui::vec2(x, 0.0)));
+        h.step();
+    };
+    let before = balance(&h);
+    push(&mut h, track.width() * 0.25);
+    assert!((balance(&h) - before - 0.5).abs() < 0.03, "{}", balance(&h));
+    push(&mut h, track.width() * 3.0);
+    assert_eq!(balance(&h), 1.0, "held at the end");
+    push(&mut h, -track.width() * 0.5);
+    assert!(
+        (balance(&h) - 0.0).abs() < 0.03,
+        "and it leaves the end at once"
+    );
+}
+
+/// **The wheel, the arrow keys and the reset keys all move a hovered crossfader**, with
+/// `Shift` and `Ctrl` as on any number, and none of it reaches the canvas or the undo history.
+#[test]
+fn the_wheel_and_the_keys_move_the_crossfader() {
+    let mut h = tall_harness();
+    h.step();
+    let zoom = h.state().canvas_transform().zoom;
+    let undo = h.state().undo_len();
+    let at = fade_at(&h, 0.5);
+    let line = egui::MouseWheelUnit::Line;
+    scroll_at(&mut h, at, line, egui::vec2(0.0, 1.0));
+    assert!(balance(&h) > -1.0, "a notch up");
+    h.run_steps(20);
+    let up = balance(&h);
+    scroll_at(&mut h, at, line, egui::vec2(0.0, -1.0));
+    h.run_steps(20);
+    assert!(balance(&h) < up, "and a notch down");
+    assert_eq!(h.state().canvas_transform().zoom, zoom, "not the canvas's");
+
+    h.key_press(egui::Key::CloseBracket);
+    h.step();
+    assert_eq!(balance(&h), 1.0, "] is B's end");
+    h.key_press(egui::Key::OpenBracket);
+    h.step();
+    assert_eq!(balance(&h), -1.0, "[ is A's");
+    h.key_press(egui::Key::ArrowUp);
+    h.step();
+    assert!(near(balance(&h), -0.99), "{}", balance(&h));
+    h.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::ArrowUp);
+    h.step();
+    assert!(near(balance(&h), -0.89), "{}", balance(&h));
+    h.key_press_modifiers(egui::Modifiers::NONE, egui::Key::ArrowDown);
+    h.step();
+    assert!(near(balance(&h), -0.90), "{}", balance(&h));
+    for key in [egui::Key::D, egui::Key::R] {
+        h.state_mut().set_balance(0.4);
+        h.step();
+        h.key_press(key);
+        h.step();
+        assert_eq!(balance(&h), -1.0, "{key:?} puts it back on A");
+    }
+    assert_eq!(h.state().undo_len(), undo, "a mix is not an edit");
+}
+
+/// **A click on the crossfader types its value**, a double click the same: Enter sets it,
+/// `Escape` leaves it, the arrows step inside the field, and nothing under it moves while the
+/// field is open.
+#[test]
+fn a_click_types_the_crossfaders_value() {
+    let mut h = tall_harness();
+    h.step();
+    let below = h.get_by_label("Blackout").rect();
+    let at = fade_at(&h, 0.5);
+    let type_in = |h: &mut Harness<'_, App>, text: &str| {
+        click_at(h, at);
+        h.run_steps(2);
+        h.input_mut()
+            .events
+            .push(egui::Event::Text(text.to_string()));
+        h.step();
+    };
+    type_in(&mut h, "0.25");
+    assert_eq!(h.get_by_label("Blackout").rect(), below, "the panel jumped");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(near(balance(&h), 0.25), "{}", balance(&h));
+
+    type_in(&mut h, "0.9");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(near(balance(&h), 0.25), "Escape keeps what was there");
+
+    click_at(&mut h, at);
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(2);
+    assert!(near(balance(&h), 0.26), "{}", balance(&h));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+
+    double_click(&mut h, "A / B balance 0.26");
+    h.run_steps(2);
+    h.input_mut()
+        .events
+        .push(egui::Event::Text("-0.5".to_string()));
+    h.step();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(near(balance(&h), -0.5), "{}", balance(&h));
+}
+
+/// **The crossfader's two steppers** step it by a hundredth, `Shift` and `Ctrl` as elsewhere
+/// where they are a move, and they show while the pointer is on it and take their room always:
+/// arriving moves neither the cap nor the letters.
+#[test]
+fn the_crossfaders_steppers_step_it_and_show_under_the_pointer() {
+    let mut h = tall_harness();
+    h.step();
+    let (track, [dec, inc]) = supersilvia::ui::number::fader_track(fade(&h));
+    assert!(dec.right() <= track.left() && track.right() <= inc.left());
+    let letters = |h: &Harness<'_, App>| -> Vec<Pos2> {
+        painted_shapes(h)
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t)
+                    if matches!(t.galley.text(), "A" | "B") && fade(h).contains(t.pos) =>
+                {
+                    Some(t.pos)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let still = letters(&h);
+    assert_eq!(still.len(), 2, "a letter at each end");
+    let shapes = |h: &Harness<'_, App>| {
+        painted_shapes(h)
+            .iter()
+            .filter(|s| dec.contains_rect(s.visual_bounding_rect()))
+            .count()
+    };
+    assert_eq!(shapes(&h), 0, "no minus at rest");
+    move_to(&mut h, inc.center());
+    h.step();
+    assert!(shapes(&h) > 0, "a minus under the pointer");
+    assert_eq!(letters(&h), still);
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::PointingHand,
+        "a stepper is a button"
+    );
+    click_at(&mut h, inc.center());
+    assert!(near(balance(&h), -0.99), "{}", balance(&h));
+    click_at(&mut h, inc.center());
+    click_at(&mut h, dec.center());
+    assert!(near(balance(&h), -0.99), "{}", balance(&h));
+    let middle = track.center();
+    move_to(&mut h, middle);
+    h.step();
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeHorizontal,
+        "and the groove is a track"
+    );
+}
+
+/// The crossfader has no range of its own to edit, so a right click on it opens nothing and
+/// changes nothing; its hover says its value, its ends and its step.
+#[test]
+fn a_right_click_leaves_the_crossfader_alone_and_its_hover_says_its_value() {
+    let mut h = tall_harness();
+    h.state_mut().set_balance(0.2);
+    h.run_steps(2);
+    let at = fade_at(&h, 0.5);
+    right_click(&mut h, at);
+    h.run_steps(3);
+    assert!(near(balance(&h), 0.2));
+    assert!(h.state().open_control().is_none(), "no range editor");
+    assert!(h.query_by_label_contains("(learning MIDI)").is_none());
+    move_to(&mut h, at + egui::vec2(3.0, 0.0));
+    h.run_steps(6);
+    assert!(
+        painted_text(&h)
+            .iter()
+            .any(|t| t.starts_with("A / B balance 0.20") && t.contains("step")),
+        "{:?}",
+        painted_text(&h)
+    );
+}
+
+/// **The whole panel is on screen in a 1280 by 720 window**, in the order a show reads it: the
+/// mix over the two decks, side by side over the crossfader, then the presses, the crossfade and
+/// the projection.
+#[test]
+fn the_mixer_panel_fits_a_720_window_with_the_mix_first() {
+    let mut h = Harness::builder()
+        .renderer(renderer())
+        .with_size(egui::vec2(1280.0, 720.0))
+        .build_eframe(app);
+    h.run_steps(3);
+    let a = h.get_by_label("Channel A: no Output assigned").rect();
+    let b = h.get_by_label("Channel B: no Output assigned").rect();
+    let fade = fade(&h);
+    assert_eq!((a.top(), a.size()), (b.top(), b.size()), "side by side");
+    assert!(a.right() < b.left());
+    let mix = h.get_by_label("Mix").rect();
+    assert!(mix.bottom() + 150.0 < a.top(), "a large picture over them");
+    let mut above = a.bottom();
+    assert!(above < fade.top());
+    above = fade.bottom();
+    for name in [
+        "Blackout",
+        "mix resolution Match display",
+        "pop out the mix",
+        "send the mix over NDI",
+    ] {
+        let at = h.get_by_label(name).rect();
+        assert!(at.top() > above, "{name} at {at:?} over {above}");
+        above = at.bottom();
+    }
+    assert!(above < 720.0, "the last row ends at {above}");
+    h.snapshot("mixer_panel_720");
+}
+
+/// **The panel holds at every width a hand leaves it and at every interface size**: nothing in
+/// it reaches past its edges or over what is beside it, a long workspace name is cut to its deck,
+/// and the crossfader still travels end to end.
+#[test]
+fn the_mixer_panel_holds_when_it_is_narrow_and_scaled() {
+    for scale in [0.9, 1.0, 1.25, 1.5] {
+        for width in [170.0, 240.0, 380.0, 520.0] {
+            let mut h = Harness::builder()
+                .renderer(renderer())
+                .with_size(egui::vec2(1280.0, 1000.0) / scale)
+                .with_pixels_per_point(scale)
+                .build_eframe(move |cc| {
+                    supersilvia::video::ndi::pretend_missing(true);
+                    supersilvia::platform::syphon::pretend_unavailable(true);
+                    let mut store = supersilvia::preferences::Store::in_memory();
+                    store.set_mixer_width(width);
+                    App::new(cc, store)
+                });
+            h.step();
+            add_node(&mut h, ADD_OUTPUT);
+            let (out, _) = h.state().graph().iter().next().expect("the Output");
+            let id = h.state().graph().default_workspace();
+            let name = "Friday night opening set, second half";
+            h.state_mut()
+                .apply(Command::RenameWorkspace {
+                    id,
+                    name: name.to_string(),
+                })
+                .unwrap();
+            h.state_mut().press(PortRef::new(out, "show_a"), true);
+            h.run_steps(4);
+            let at = format!("{width} wide at {scale}");
+            let bar = h.get_by_label("Hide Main Mixer").rect();
+            let (left, right) = (bar.left(), bar.right());
+            let link = h.get_by_label(name).rect();
+            let b = h.get_by_label("Channel B").rect();
+            assert!(link.right() <= b.left(), "{at}: {link:?} over B at {b:?}");
+            assert!(
+                link.left() > left + 8.0,
+                "{at}: the name is over its letter"
+            );
+            for label in [
+                "Channel B: no Output assigned",
+                "A / B balance -1.00",
+                "Blackout",
+                "Freeze",
+                "mix resolution Match display",
+                "pop out the mix",
+                "fullscreen the mix",
+                "send the mix over NDI",
+            ] {
+                let rect = h.get_by_label(label).rect();
+                assert!(
+                    rect.left() >= left - 0.5 && rect.right() <= right + 0.5,
+                    "{at}: {label} at {rect:?} past {left}..{right}"
+                );
+            }
+            // The words in an empty deck stay in its box.
+            let deck = h.get_by_label("Channel B: no Output assigned").rect();
+            let words = painted_shapes(&h)
+                .iter()
+                .find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == "No Output assigned" => {
+                        Some(s.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .expect("the words");
+            assert!(deck.contains_rect(words), "{at}: {words:?} in {deck:?}");
+            let end = fade_at(&h, 1.0);
+            let start = fade_at(&h, 0.5);
+            press_at(&mut h, start);
+            move_to(&mut h, end + egui::vec2(6.0, 0.0));
+            release_at(&mut h, end);
+            assert_eq!(balance(&h), 1.0, "{at}: B's end is reached");
+        }
+    }
 }
 
 /// **There is no projector.** The mix is a picture like any other, and the Main Mixer

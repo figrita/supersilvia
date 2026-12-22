@@ -134,6 +134,6 @@ fn ground(r: &mut RegionUi<'_>, picture: Picture, fit: crate::render::Fit) -> Re
         rect: r.rect,
         slot: r.ui.painter().add(eframe::egui::Shape::Noop),
         fit,
-        corner: r.corner,
+        corners: r.corner.into(),
     })
 }

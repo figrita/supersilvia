@@ -2,11 +2,13 @@
 
 //! The Main Mixer panel: silvia's right panel over the two decks and the fade.
 //!
-//! Channel A and Channel B, each a live picture of the Output on it with the name of the
-//! workspace it lives on beside its heading, or *No Output assigned* inside the box; the balance as an `s-number`, because it is a
-//! control and gets what every control gets; **Blackout** and **Freeze**, the two presses a
-//! show is caught with; the crossfade method; and the mix's
-//! resolution, *Project to background*, and the mix's own pop-out marks. What it draws over is [`crate::mixer::Mixer`], the rig's, and like every
+//! The mix first and largest, since it is what the audience sees; A and B side by side under it,
+//! each a live picture of the Output on it with the name of the workspace it lives on beside its
+//! letter, or *No Output assigned* inside the box; the balance as a crossfader, which answers to
+//! everything an `s-number` answers to; **Blackout** and **Freeze**, the two presses a show is
+//! caught with; the crossfade method; and the mix's resolution, *Project to background*, and the
+//! mix's own pop-out marks. All of it fits a window 720 points tall at the panel's own width.
+//! What it draws over is [`crate::mixer::Mixer`], the rig's, and like every
 //! surface in `ui/` it draws and returns what was asked for — a [`MixerAction`] per gesture,
 //! and a slot per picture for `App` to fill with a paint callback, since `ui/` has no GPU.
 //!
@@ -19,7 +21,7 @@ use crate::ui::Thumbnail;
 use crate::ui::number;
 use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed, heading};
 use crate::ui::theme::{self, Theme};
-use eframe::egui::{Align2, ComboBox, FontId, Modifiers, Rect, Sense, Ui, vec2};
+use eframe::egui::{ComboBox, FontId, Modifiers, Rect, Sense, Ui, vec2};
 
 /// A picture mark's painter: what `node_widget` draws a mark on a picture with.
 type Mark = fn(&eframe::egui::Painter, Rect, eframe::egui::Color32);
@@ -117,6 +119,8 @@ pub struct MixerOutput {
     /// Where each deck's picture goes. `App` fills the slot with a paint callback blitting
     /// that Output's published frame, exactly as it fills a node's on-body render.
     pub previews: Vec<Thumbnail>,
+    /// Where the mix's picture goes, and its slot. `None` while the panel is folded.
+    pub mix: Option<(Rect, eframe::egui::layers::ShapeIdx)>,
 }
 
 /// What the panel is called, in its header and up its spine.
@@ -196,8 +200,7 @@ fn resolution_picker(
     picked
 }
 
-/// Draw the panel. The mix's own preview is drawn under it by the caller, in the space
-/// this leaves.
+/// Draw the panel. The mix's own picture is a slot the caller fills, as each deck's is.
 pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool) -> MixerOutput {
     let mut out = MixerOutput::default();
     if view.collapsed {
@@ -210,13 +213,15 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
         out.actions.push(MixerAction::SetCollapsed(true));
     }
 
-    for (name, channel) in [("Channel A", &view.a), ("Channel B", &view.b)] {
-        channel_preview(ui, name, channel.as_ref(), theme, &mut out);
-        ui.add_space(SECTION_GAP);
-    }
-
-    let mix = heading(ui, "Mix", theme);
-    midi_mark(ui, mix, view.bound.as_deref(), theme);
+    heading(ui, "Mix", theme);
+    out.mix = Some(panel::screen(ui, theme));
+    ui.add_space(ROW_GAP);
+    decks(ui, view, theme, &mut out);
+    ui.add_space(ROW_GAP);
+    balance(ui, view, theme, lock_cursor, &mut out.actions);
+    ui.add_space(ROW_GAP);
+    holds(ui, view, theme, &mut out.actions);
+    ui.add_space(ROW_GAP);
     panel::row(ui, "Crossfade", theme, |ui| {
         let mut method = view.method;
         ComboBox::from_id_salt("crossfade-method")
@@ -233,10 +238,6 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
             out.actions.push(MixerAction::SetMethod(method));
         }
     });
-    ui.add_space(ROW_GAP);
-    balance(ui, view, theme, lock_cursor, &mut out.actions);
-    ui.add_space(ROW_GAP);
-    holds(ui, view, theme, &mut out.actions);
     ui.add_space(SECTION_GAP);
 
     heading(ui, "Projection", theme);
@@ -263,6 +264,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
     // says the window is up, fullscreen says it is fullscreen.
     panel::row(ui, "Window", theme, |ui| {
         let [left, right] = halves(ui);
+        let worded = words_fit(ui, right, &["Pop out", "Fullscreen"]);
         for (rect, fullscreen, word, draw) in [
             (
                 left,
@@ -293,6 +295,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
                 },
                 word,
                 draw,
+                worded,
                 lit,
                 theme,
             )
@@ -316,6 +319,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
     // first half.
     panel::row(ui, "Send", theme, |ui| {
         let [left, right] = halves(ui);
+        let worded = words_fit(ui, right, &[crate::platform::syphon::NAME, "NDI®"]);
         let ndi_at = if let Some(on) = view.syphon {
             let w = worded_mark(
                 ui,
@@ -324,6 +328,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
                 &format!("publish the mix over {}", crate::platform::syphon::NAME),
                 crate::platform::syphon::NAME,
                 crate::ui::node_widget::syphon_mark,
+                worded,
                 on,
                 theme,
             )
@@ -346,6 +351,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
             "send the mix over NDI",
             "NDI®",
             crate::ui::node_widget::ndi_mark,
+            worded,
             view.ndi == Ok(true),
             theme,
         )
@@ -363,18 +369,46 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
     out
 }
 
-/// A deck: its heading with the name of its workspace at the far end of the same line, and
-/// its picture 16:9 across the panel. A deck with nothing on it is the same black with
-/// *No Output assigned* in it, named `Channel A: no Output assigned` for the tree.
+/// The two decks side by side, each half the panel, over the crossfader's two ends.
+fn decks(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, out: &mut MixerOutput) {
+    let room = ui.available_rect_before_wrap();
+    let half = ((room.width() - HOLD_GAP) / 2.0).max(1.0);
+    let mut foot = room.min.y;
+    for (i, (letter, name, channel)) in [("A", "Channel A", &view.a), ("B", "Channel B", &view.b)]
+        .into_iter()
+        .enumerate()
+    {
+        let left = room.min.x + (half + HOLD_GAP) * i as f32;
+        let column = Rect::from_min_size(
+            eframe::egui::pos2(left, room.min.y),
+            vec2(half, room.height()),
+        );
+        let deck = ui.scope_builder(
+            eframe::egui::UiBuilder::new()
+                .id_salt(name)
+                .max_rect(column),
+            |ui| channel_preview(ui, letter, name, channel.as_ref(), theme, out),
+        );
+        foot = foot.max(deck.response.rect.max.y);
+    }
+    ui.advance_cursor_after_rect(room.with_max_y(foot));
+}
+
+/// A deck: its letter with the name of its workspace at the far end of the same line, cut to
+/// the room, and its picture 16:9 under them. A deck with nothing on it is the same black with
+/// *No Output assigned* in it. `name` is the deck in the tree: `Channel A`, and
+/// `Channel A: no Output assigned`.
 fn channel_preview(
     ui: &mut Ui,
+    letter: &str,
     name: &str,
     channel: Option<&ChannelView<'_>>,
     theme: &Theme,
     out: &mut MixerOutput,
 ) {
     ui.horizontal(|ui| {
-        heading(ui, name, theme);
+        let head = heading(ui, letter, theme);
+        crate::ui::accessible(&head, eframe::egui::WidgetType::Label, name);
         ui.with_layout(
             eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
             |ui| workspace_link(ui, channel, theme, out),
@@ -407,6 +441,8 @@ fn workspace_link(
                 eframe::egui::Label::new(
                     eframe::egui::RichText::new(*ws_name).color(theme.primary()),
                 )
+                .truncate()
+                .show_tooltip_when_elided(false)
                 .sense(Sense::click()),
             );
             let response = response
@@ -422,15 +458,19 @@ fn workspace_link(
         Some(ChannelView {
             workspace: None, ..
         }) => {
-            ui.label(eframe::egui::RichText::new("On no workspace").color(theme.text_muted()));
+            ui.add(
+                eframe::egui::Label::new(
+                    eframe::egui::RichText::new("On no workspace").color(theme.text_muted()),
+                )
+                .truncate(),
+            );
         }
         None => {}
     }
 }
 
-/// The fade, as the `s-number` it is: `A` at one end, `B` at the other, the control between.
-/// No caption of its own: the section is the mix, and the letters at its two ends say the
-/// rest.
+/// The fade, as a crossfader under the two decks it fades between: `A` at one end, `B` at the
+/// other, and a cap on a groove between them.
 fn balance(
     ui: &mut Ui,
     view: &MixerView<'_>,
@@ -439,30 +479,14 @@ fn balance(
     actions: &mut Vec<MixerAction>,
 ) {
     let width = ui.available_width();
-    let (row, _) = ui.allocate_exact_size(vec2(width, number::HEIGHT), Sense::hover());
-    let side = 14.0;
-    let font = FontId::proportional(theme::FONT_BASE);
-    ui.painter().text(
-        row.left_center(),
-        Align2::LEFT_CENTER,
-        "A",
-        font.clone(),
-        theme.text_secondary(),
-    );
-    ui.painter().text(
-        row.right_center(),
-        Align2::RIGHT_CENTER,
-        "B",
-        font,
-        theme.text_secondary(),
-    );
-    let control = Rect::from_min_max(row.min + vec2(side, 0.0), row.max - vec2(side, 0.0));
+    let (control, _) = ui.allocate_exact_size(vec2(width, number::FADER_HEIGHT), Sense::hover());
     // The one control that is not a node's port and still answers to a knob: the map has an
     // address for it, `midi::Target::Balance`. See docs/media.md.
     match panel::fader(
         ui,
         control,
         "A / B balance",
+        ("A", "B"),
         (view.balance, -1.0),
         BALANCE,
         theme,
@@ -473,6 +497,19 @@ fn balance(
         Some(Scrubbed::Set(v)) => actions.push(MixerAction::SetBalance(v)),
         Some(Scrubbed::Learn) => actions.push(MixerAction::LearnMidi(crate::midi::Target::Balance)),
         None => {}
+    }
+    // The dot every bound control wears, on the corner as Blackout's and Freeze's are. Unbinding
+    // is in the MIDI window, on the fade's own row.
+    if let Some(trigger) = &view.bound {
+        crate::ui::midi_mark(
+            ui,
+            crate::ui::MarkAt::Corner(control),
+            1.0,
+            theme,
+            "A / B balance",
+            trigger,
+            "unbind it in Project ▸ MIDI",
+        );
     }
 }
 
@@ -494,10 +531,28 @@ fn halves(ui: &mut Ui) -> [Rect; 2] {
     ]
 }
 
+/// Whether every one of `words` fits a button as wide as `rect` with its icon before it. Asked of
+/// a row's words together, so a narrow panel's row loses all of them and not the longest.
+fn words_fit(ui: &Ui, rect: Rect, words: &[&str]) -> bool {
+    let font = theme::ui_font(theme::FONT_BASE);
+    words.iter().all(|word| {
+        let width = ui
+            .painter()
+            .layout_no_wrap(
+                (*word).to_string(),
+                font.clone(),
+                eframe::egui::Color32::WHITE,
+            )
+            .size()
+            .x;
+        rect.height() + width + 10.0 <= rect.width()
+    })
+}
+
 /// A picture mark with its word beside it, as a button filling `rect`: the field every press
 /// here wears, the icon and the word centerd in it together. Lit, it is ringed and inked in
 /// the primary hue, which is what a lit mark on a picture is. Named `name` in the tree, which
-/// is the name the mark carries everywhere else.
+/// is the name the mark carries everywhere else. Not `worded`, it is the icon alone.
 #[allow(clippy::too_many_arguments)]
 fn worded_mark(
     ui: &mut Ui,
@@ -506,6 +561,7 @@ fn worded_mark(
     name: &str,
     word: &str,
     draw: fn(&eframe::egui::Painter, Rect, eframe::egui::Color32),
+    worded: bool,
     lit: bool,
     theme: &Theme,
 ) -> eframe::egui::Response {
@@ -537,6 +593,15 @@ fn worded_mark(
     let icon = rect.height();
     let gap = 2.0;
     let width = icon + gap + galley.size().x;
+    if !worded {
+        let side = icon.min(rect.width());
+        draw(
+            ui.painter(),
+            Rect::from_center_size(rect.center(), vec2(side, side)),
+            ink,
+        );
+        return response;
+    }
     let left = rect.center().x - width * 0.5;
     draw(
         ui.painter(),
@@ -709,23 +774,4 @@ fn hold(
     } else {
         None
     }
-}
-
-/// The mark a bound fade wears: the dot every bound control wears, after the section's
-/// heading rather than beside the slot, since the fade's slot has `A` and `B` on its two sides. Named as a
-/// node's is, `A / B balance bound to CC 1 ch 1`. Unbinding is in the MIDI window, on the
-/// fade's own row. See [`crate::ui::midi_mark`].
-fn midi_mark(ui: &Ui, caption: Rect, bound: Option<&str>, theme: &Theme) {
-    let Some(trigger) = bound else {
-        return;
-    };
-    crate::ui::midi_mark(
-        ui,
-        crate::ui::MarkAt::After(caption),
-        1.0,
-        theme,
-        "A / B balance",
-        trigger,
-        "unbind it in Project ▸ MIDI",
-    );
 }

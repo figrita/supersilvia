@@ -186,11 +186,9 @@ pub enum MarkAt {
     Beside(Rect),
     /// On the slot's top-left corner, in the gutter: a number in a region's grid, whose cells
     /// stand a few points apart on every side, so the only room is where four rounded
-    /// corners leave it.
+    /// corners leave it, and the Main Mixer's crossfader and presses, which are as wide as the
+    /// panel.
     Corner(Rect),
-    /// After a caption, on its middle: the mixer's fade, whose slot has `A` and `B` on its
-    /// two sides and whose caption stands over it.
-    After(Rect),
 }
 
 impl MarkAt {
@@ -198,7 +196,6 @@ impl MarkAt {
         match self {
             Self::Beside(slot) => Pos2::new(slot.min.x - radius * 2.0, slot.center().y),
             Self::Corner(slot) => slot.min - vec2(radius, radius) * 0.8,
-            Self::After(caption) => caption.right_center() + vec2(radius * 3.0, 0.0),
         }
     }
 }
@@ -841,9 +838,9 @@ pub struct Thumbnail {
     /// aspect and asks for `Cover`; a fixed-shape box an Output of any resolution is shown
     /// in, like the mixer panel's channel preview, asks for `Letterbox`.
     pub fit: Fit,
-    /// The body's corner radius in points; the renderer rounds the picture's bottom corners
-    /// by it so the picture can sit flush.
-    pub corner: f32,
+    /// The radii in points the renderer rounds the picture's corners by, so it sits flush: the
+    /// body's at its foot, a frame's of its own all round.
+    pub corners: crate::render::viewer::Corners,
 }
 
 /// What the cost strip under a node says: a line of text and how full its bar is.
@@ -2569,7 +2566,7 @@ fn range_editor(
         };
         Some(number::NumberSpec {
             label: def.input(key)?.label,
-            fader: false,
+            fader: None,
             value,
             default,
             range: n

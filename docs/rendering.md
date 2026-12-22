@@ -2158,12 +2158,13 @@ on screen — see [paint callbacks](#paint-callbacks-and-the-viewport-they-are-g
 
 **An Output node's picture is flush with its body**, sides and bottom, as silvia's
 `.output-canvas` is, and the body's bottom corners are round. The blit rounds the picture's
-own two bottom corners to match: its uniform block carries the rect and the radius in pixels,
+own two bottom corners to match, or all four where it stands in a frame of its own as a side
+panel's do (`viewer::Corners`): its uniform block carries the rect and the radii in pixels,
 and the fragment discards what lies inside a corner's square but outside its arc, measuring
 from the rect's bottom edge, since a target's row 0 is its top. The alternative — holding the picture off the sides and bottom by
 `r · (1 − 1/√2)` so its square corners landed inside the body's arc — left a visible margin
 of body around the picture, which read as black around the video. A radius
-of zero, a picture window's and the channel previews', rounds nothing.
+of zero, a picture window's, rounds nothing.
 
 ## Linking happens off the synth thread
 

@@ -3267,7 +3267,7 @@ fills its row. **Every bindable control wears the same one**, drawn by `ui::midi
 wherever the control is: a row's number, swatch or press button has it just left of its slot;
 a number a region draws — `cosinegradient`'s twelve, `euclideanrhythm`'s lane numbers — has it
 on the cell's top-left corner, in the gutter, since a grid's cells stand too close for a dot
-beside one; and the Main Mixer's fade has it after its caption. It is a named widget rather
+beside one, as the Main Mixer's crossfader and presses do, which are as wide as the panel. It is a named widget rather
 than paint alone: what drives a control is a fact about it, and `checkerboard1 frequency bound
 to CC 21 ch 3`, `cosinegradient2 freqG bound to CC 21 ch 3` or `A / B balance bound to CC 1
 ch 1` is what a test and the agent-driven layer read.
@@ -3801,19 +3801,32 @@ id used both ways comes back from its folded turn remembering the spine's width.
 ## The Main Mixer panel
 
 The right panel is silvia's Main Mixer, drawn by `ui/mixer.rs` over
-[the mixer](rendering.md#the-mixer): **Channel A** and **Channel B**, each a live picture of
-the Output on it — a slot the panel reserves and `App` fills with a paint callback, exactly
-as a node's on-body render is filled — with the name of the workspace it lives on at the far
-end of the channel's heading, which is a link to that workspace centerd on that Output; or,
-in the box, *No Output assigned*, named `Channel A: no Output assigned` for the tree. Then
-**Mix**: the **Crossfade** method first, above the fade it governs, then the balance as an
-`s-number` from −1 to +1, `A` and `B` at its two ends and no caption of its own — the tree
-names it `A / B balance`, and a binding's dot stands after the *Mix* heading. **Its drag is a
-fader's and not a scrub's**: the balance is where the pointer is along the track between the two
-steppers, from the press to the release and back from past either end, since the control is as
-long as the panel and is aimed at (`NumberSpec::fader`). `Shift` moves it by tenths. The
-fade is a control besides and gets what every control gets — `Alt` + click binds it to a MIDI knob,
-see [the MIDI window](#the-midi-window) — then **Blackout** and **Freeze**.
+[the mixer](rendering.md#the-mixer), and it reads downwards as a show does: what the audience
+sees, the two decks it is made of, the hand's fade between them, then the settings. **All of it is
+on screen in a window 720 points tall** at the panel's own 380 points of width; a shorter window
+or a wider panel scrolls.
+
+**Mix** is first and largest, the mix's own picture across the panel. **A** and **B** stand side
+by side under it, each a live picture of the Output on it — a slot the panel reserves and `App`
+fills with a paint callback, exactly as a node's on-body render is filled — with the name of the
+workspace it lives on at the far end of the deck's heading, cut to the room, which is a link to
+that workspace centered on that Output; or, in the box, *No Output assigned*, which wraps and
+steps down a size as the box shrinks. The tree names them `Channel A` and `Channel A: no Output
+assigned`. Every picture is 16:9 with bars where the source is another shape, and it is rounded
+with its frame (`render::viewer::Corners`).
+
+**The balance is a crossfader** under the decks it fades between, 36 points tall: a cap on a
+ticked groove, `A` and `B` at its two ends. The groove is lit either side of the cap and the
+letters with it, each by how much of that deck the mix holds. It has no digits, since the cap says
+where it is; its hover says the value, and a click opens a field over the groove to type one. It
+is drawn by `ui::number` (`NumberSpec::fader`) and it is an `s-number` in everything but its look:
+the wheel, the arrows, `D`, `R`, `[` and `]` under the pointer, `Shift` for tenths, `Escape`
+putting a drag back, and `−` and `+` at the groove's ends, painted while the pointer is on it and
+keeping their room while it is not. **Its drag is a fader's and not a scrub's**: the cap is where
+the pointer is, from the press to the release and back from past either end, since the control is
+as long as the panel and is aimed at. The tree names it `A / B balance`, from −1 to +1. `Alt` +
+click binds it to a MIDI knob, see [the MIDI window](#the-midi-window), and a binding's dot stands
+on its corner.
 
 **Blackout and Freeze are two presses side by side under the fade**, each half the panel and
 an `s-number`'s height. **Blackout** takes the mix to black until it is pressed again;
@@ -3827,16 +3840,16 @@ Blackout with [the danger color](design-system.md#one-danger-color) inside a two
 a black show is an alarm and a frozen one is a state. Each is a named `Response`, *Blackout* and *Freeze*, selected
 while it holds. They are rig controls, as the fade is: not saved, not undo steps, off at every
 launch and on every Open and New, and `Alt` + click binds one to a MIDI note — it learns, wears
-the learning ring and then the dot on its top-left corner, and does not press on the way. Then **Projection**: the mix's
-resolution, the [resolution picker](#options-and-the-file-button) with two entries above its
+the learning ring and then the dot on its top-left corner, and does not press on the way. Then
+the **Crossfade** method, and **Projection**: the mix's resolution, the [resolution picker](#options-and-the-file-button) with two entries above its
 strip — *Match display*, the default, which names the smallest display's size beside it
 ([rendering.md](rendering.md#the-mixer)), and *Match viewport*. Its closed row reads at the
 panel's own text size and chevron, the Crossfade `ComboBox`'s rather than a node's tiny one —
 `mixer::CLOSED_ZOOM`, the ratio between them, is the one place the picker is asked for a size
 off a node's canvas. Then *Project to background*,
-**Window** — *Pop out* and *Fullscreen*, the two marks every picture carries, worded here since
-the panel has the room — and **Send** — *NDI®*, and *Syphon* on a Mac or *Spout* on Windows — each lit while what it
-asks for holds, and the mix itself, the picture those rows project, with no rule over it. The status line is not here: it is in the Status box, and it still
+**Window** — *Pop out* and *Fullscreen*, the two marks every picture carries, worded here while
+the panel has the room and icons alone when it is narrow — and **Send** — *NDI®*, and *Syphon* on a Mac or *Spout* on Windows — each lit while what it
+asks for holds. The status line is not here: it is in the Status box, and it still
 describes the selected Output.
 
 **`mixer::show` draws and returns `MixerOutput`; it never mutates**, the same shape as the
@@ -4239,8 +4252,7 @@ egui-hosted window stopped painting with the editor. A window paced by its own d
 observe what the editor is doing at all.
 
 **There is no projector.** The mix is a picture like any other and wears the same pair of
-marks, drawn in the Main Mixer panel's **Window** row because the panel has no picture of its
-own to hang them on. *Open projector*, View ▸ Projector and the projector's own kind of
+marks, drawn in the Main Mixer panel's **Window** row, where they can be named in words. *Open projector*, View ▸ Projector and the projector's own kind of
 window are gone; what they did is the mix's pop-out. **A window of the mix shows Blackout and
 Freeze** as every other way the mix is shown does — see [the Main Mixer
 panel](#the-main-mixer-panel). While any picture window is open, Quit, Open and New ask

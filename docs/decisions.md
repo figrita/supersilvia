@@ -5411,7 +5411,8 @@ shut; the window opens from its menu entry alone.
 **Chosen.** `ui::midi_mark` draws the dot, its tooltip and its accessible name for every
 bindable control there is — a row's number, swatch and press button, a number a region draws,
 the Main Mixer's fade — and `ui::MarkAt` says where it sits against what the control is drawn
-in: beside a row's slot, on a grid cell's top-left corner, after the fade's caption. The mark
+in: beside a row's slot, on the top-left corner of a grid's cell or of the
+fade. The mark
 belongs to the control, not to the row, so a control drawn anywhere wears it.
 
 **What lost: a copy per site.** The row and the fade each drew a dot of their own and a region

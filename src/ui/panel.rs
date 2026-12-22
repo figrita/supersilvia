@@ -24,12 +24,16 @@
 
 use crate::graph::{ControlRange, NodeId};
 use crate::render::Fit;
+use crate::render::viewer::Corners;
 use crate::ui::Thumbnail;
 use crate::ui::icon::{self, Icon};
 use crate::ui::number::{self, NumberAction, NumberSpec};
 use crate::ui::theme::{self, Theme};
+use eframe::egui::layers::ShapeIdx;
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align2, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
+    Align, Align2, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
+    Ui, vec2,
 };
 
 /// How wide a folded panel is. Room for the arrow, and for the name written up it.
@@ -183,14 +187,12 @@ pub fn spine(ui: &mut Ui, title: &str, side: Side, theme: &Theme) -> bool {
 }
 
 /// A section's heading inside a panel: the strong face at the text size, in the primary ink.
-/// Returns where it was drawn, for a mark that belongs to the whole section.
-pub fn heading(ui: &mut Ui, text: &str, theme: &Theme) -> Rect {
+pub fn heading(ui: &mut Ui, text: &str, theme: &Theme) -> Response {
     ui.label(
         eframe::egui::RichText::new(text)
             .font(theme::strong_font(theme::FONT_BASE))
             .color(theme.text_primary()),
     )
-    .rect
 }
 
 /// One labeled row: `label` in the label column, in the secondary ink, and whatever `add`
@@ -223,48 +225,78 @@ pub fn row<R>(ui: &mut Ui, label: &str, theme: &Theme, add: impl FnOnce(&mut Ui)
     .inner
 }
 
-/// A picture 16:9 across the panel: the screen's black ground and a border, and where
-/// `shown` names a picture, the slot `App` fills with a paint callback blitting it.
+/// A picture's box, 16:9 across the room there is: the screen's black ground, the slot `App`
+/// fills with a paint callback, and the border over it. Rounded at [`PICTURE_RADIUS`], and the
+/// picture with it.
 ///
-/// The box is a fixed 16:9 and a source may be any shape, so the whole frame is shown with
-/// bars rather than cropped to the box. With nothing to show it is the same black, so the
-/// panel's shape never changes, and `empty` says why **inside** the box: a line of its own
-/// under it would be one more row saying what the black already shows. `empty` is the words
-/// drawn and the name the accessibility tree reads, which may say more, since two boxes can
-/// be empty for the same reason.
+/// The box is a fixed 16:9 and a source may be any shape, so the whole frame is shown with bars
+/// rather than cropped to the box: whoever fills the slot asks for `Fit::Letterbox`.
+pub fn screen(ui: &mut Ui, theme: &Theme) -> (Rect, ShapeIdx) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, width * 9.0 / 16.0), Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, PICTURE_RADIUS, theme.screen_off());
+    let slot = painter.add(Shape::Noop);
+    painter.rect_stroke(
+        rect,
+        PICTURE_RADIUS,
+        Stroke::new(1.0, theme.border_subtle()),
+        StrokeKind::Inside,
+    );
+    (rect, slot)
+}
+
+/// The radius of a panel's picture box.
+const PICTURE_RADIUS: u8 = theme::RADIUS_MD;
+
+/// What the renderer rounds a picture in a [`screen`] by: the box's own radius all round.
+pub fn picture_corners() -> Corners {
+    Corners::all(f32::from(PICTURE_RADIUS))
+}
+
+/// A node's picture in a [`screen`], and where `shown` names one, the slot `App` fills with a
+/// paint callback blitting it.
+///
+/// With nothing to show it is the same black, so the panel's shape never changes, and `empty`
+/// says why **inside** the box: a line of its own under it would be one more row saying what the
+/// black already shows. The words wrap to the box, and are a step smaller where it is too small
+/// for them. `empty` is the words drawn and the name the accessibility tree reads, which may say
+/// more, since two boxes can be empty for the same reason.
 pub fn picture(
     ui: &mut Ui,
     shown: Option<(NodeId, Option<&'static str>)>,
     empty: Option<(&str, &str)>,
     theme: &Theme,
 ) -> Option<Thumbnail> {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, width * 9.0 / 16.0), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, theme::RADIUS_SM, theme.screen_off());
+    let (rect, slot) = screen(ui, theme);
     let thumbnail = shown.map(|(node, port)| Thumbnail {
         port,
         node,
         rect,
-        slot: painter.add(Shape::Noop),
+        slot,
         fit: Fit::Letterbox,
-        // The box draws its own square-cornered frame; nothing to round.
-        corner: 0.0,
+        corners: picture_corners(),
     });
-    painter.rect_stroke(
-        rect,
-        theme::RADIUS_SM,
-        Stroke::new(1.0, theme.border_subtle()),
-        StrokeKind::Inside,
-    );
     if let (None, Some((words, name))) = (&thumbnail, empty) {
-        painter.text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            words,
-            theme::ui_font(theme::FONT_BASE),
-            theme.text_muted(),
-        );
+        let room = rect.shrink(4.0);
+        let lay = |size: f32| {
+            let mut job = LayoutJob::simple(
+                words.to_string(),
+                theme::ui_font(size),
+                theme.text_muted(),
+                room.width(),
+            );
+            job.halign = Align::Center;
+            ui.painter().layout_job(job)
+        };
+        let mut galley = lay(theme::FONT_BASE);
+        if galley.size().y > room.height() {
+            galley = lay(theme::FONT_TINY);
+        }
+        let at = rect.center() - vec2(0.0, galley.size().y * 0.5);
+        ui.painter()
+            .with_clip_rect(rect.intersect(ui.clip_rect()))
+            .galley(at, galley, theme.text_muted());
         let response = ui.interact(rect, ui.id().with(("empty-picture", name)), Sense::hover());
         crate::ui::accessible(&response, eframe::egui::WidgetType::Label, name);
     }
@@ -300,13 +332,14 @@ pub fn number(
     scrubbed(ui, rect, name, &spec, theme, lock_cursor)
 }
 
-/// [`number`] as a fader, whose drag puts the value under the pointer: the Main Mixer's fade. It
-/// wears the ghost mark where a bound fader is out of soft takeover's pick-up.
+/// [`number`] as a fader, [`number::FADER_HEIGHT`] tall, whose drag puts the cap under the
+/// pointer: the Main Mixer's crossfade between the two decks named at its `ends`. It wears the ghost mark where a bound fader is out of soft takeover's pick-up.
 #[allow(clippy::too_many_arguments)]
 pub fn fader(
     ui: &mut Ui,
     rect: Rect,
     name: &str,
+    ends: (&'static str, &'static str),
     (value, default): (f32, f32),
     range: ControlRange,
     theme: &Theme,
@@ -315,7 +348,7 @@ pub fn fader(
     ghost: Option<f32>,
 ) -> Option<Scrubbed> {
     let spec = NumberSpec {
-        fader: true,
+        fader: Some(ends),
         ghost,
         ..spec(value, default, range, learning)
     };
@@ -326,7 +359,7 @@ pub fn fader(
 fn spec(value: f32, default: f32, range: ControlRange, learning: bool) -> NumberSpec {
     NumberSpec {
         label: "",
-        fader: false,
+        fader: None,
         value,
         default,
         range,

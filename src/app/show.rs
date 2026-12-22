@@ -221,7 +221,7 @@ impl App {
     /// The paint callback that puts the mix in a rect, covering it: the background.
     pub(super) fn mix_cover(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
         let viewer = self.viewer.as_ref()?;
-        Some(viewer.mixer_callback(self.link.published(), rect, crate::render::Fit::Cover))
+        Some(viewer.mixer_callback(self.link.published(), rect, crate::render::Fit::Cover, 0.0))
     }
 
     /// The toasts: a line each at the bottom of the window, above everything, the newest at
