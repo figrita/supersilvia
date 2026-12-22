@@ -21,6 +21,7 @@
 use super::Synth;
 use crate::app::render::{Format, Outcome, RenderSettings};
 use crate::clock::{Clock, Stepper, Warmup};
+use crate::compile::UniformProvider;
 use crate::graph::NodeId;
 use crate::video::png;
 use std::collections::{HashMap, HashSet};
@@ -95,8 +96,9 @@ pub struct Render {
     /// The frame stepped last is held for a clip's decoder, since this moment: it is ticked
     /// again where it is, and drawn once every clip has the frame it asked for.
     waiting: Option<Instant>,
-    /// No frame is stepped while the program it would be drawn with is still on its way,
-    /// since this moment: see `Synth::program_ready`.
+    /// No frame is stepped while the program it would be drawn with is still on its way, nor
+    /// drawn while a simulation's is, since this moment: see `Synth::program_ready` and
+    /// `Synth::worlds_ready`.
     linking: Option<Instant>,
     canceled: bool,
     writer: Writer,
@@ -553,10 +555,16 @@ impl Synth {
             // transport where it was, so it sees no advance and asks for the same frame, and
             // nothing else takes a second step.
             let waiting: HashSet<NodeId> = self.waiting().into_iter().collect();
-            self.tick_only(f32::INFINITY, Some(&waiting));
+            if !waiting.is_empty() || self.main_input.waiting() {
+                self.tick_only(f32::INFINITY, Some(&waiting));
+            }
             if (!self.waiting().is_empty() || self.main_input.waiting())
                 && since.elapsed() < WAIT_LIMIT
             {
+                return false;
+            }
+            if !self.worlds_ready() {
+                self.hold_for_link("a simulation's program never linked");
                 return false;
             }
             if full {
@@ -567,16 +575,7 @@ impl Synth {
                 return false;
             }
             if !self.program_ready() {
-                let Some(r) = &mut self.offline else {
-                    return false;
-                };
-                if r.linking.get_or_insert_with(Instant::now).elapsed() > LINK_LIMIT {
-                    let output = r.output;
-                    self.set_capturing(output, false);
-                    self.finish_render(Outcome::Failed(
-                        "the Output's program never linked".to_string(),
-                    ));
-                }
+                self.hold_for_link("the Output's program never linked");
                 return false;
             }
             if let Some(r) = &mut self.offline {
@@ -599,37 +598,103 @@ impl Synth {
                 }
                 return false;
             }
+            if !self.worlds_ready() {
+                // The worlds' kernels are known once they have ticked, and their inlets are
+                // sent to link by the job this hold draws nothing with.
+                if let Some(r) = &mut self.offline {
+                    r.waiting = Some(Instant::now());
+                }
+                return false;
+            }
         }
         let Some(r) = &mut self.offline else {
             return false;
         };
         r.waiting = None;
+        r.linking = None;
         r.stepped += 1;
         true
     }
 
-    /// Whether the next frame would be drawn with the program the plan names: no program
-    /// still crossing to, or linking for, the Output or any Output it reads. A render's hold
-    /// hands a waiting program over without drawing (`Synth::job`), and a link in flight
-    /// would otherwise draw the program it replaces into the film.
-    fn program_ready(&self) -> bool {
+    /// Hold a render for a program on its way, and give it up after [`LINK_LIMIT`], saying
+    /// `why`.
+    fn hold_for_link(&mut self, why: &str) {
+        let Some(r) = &mut self.offline else {
+            return;
+        };
+        if r.linking.get_or_insert_with(Instant::now).elapsed() > LINK_LIMIT {
+            let output = r.output;
+            self.set_capturing(output, false);
+            self.finish_render(Outcome::Failed(why.to_string()));
+        }
+    }
+
+    /// Every Output a render draws: its own, every Output that one reads, and every Output a
+    /// simulation's inlet reads, with what it reads in turn. Empty with no render.
+    pub(super) fn rendered(&self) -> HashSet<NodeId> {
         let Some(r) = &self.offline else {
-            return true;
+            return HashSet::new();
         };
-        let Some(plan) = self.plan.outputs.iter().find(|o| o.node == r.output) else {
-            return true;
-        };
-        std::iter::once(r.output)
-            .chain(plan.needs.iter().copied())
-            .all(|id| {
-                let crossing = self.plan.outputs.iter().any(|o| {
-                    o.node == id
-                        && o.shader.is_some()
-                        && matches!(o.mode, super::Mode::Idle | super::Mode::Draw { .. })
-                });
-                let linking = self.renderer.as_ref().is_some_and(|rr| rr.is_linking(id));
-                !crossing && !linking
+        let fed = self.plan.inlets.iter().flat_map(|i| {
+            i.uniforms.iter().filter_map(|(_, p)| match p {
+                UniformProvider::NodeTexture { node, .. } => Some(*node),
+                _ => None,
             })
+        });
+        std::iter::once(r.output)
+            .chain(fed)
+            .filter_map(|id| self.plan.outputs.iter().find(|o| o.node == id))
+            .flat_map(|o| std::iter::once(o.node).chain(o.needs.iter().copied()))
+            .collect()
+    }
+
+    /// Whether the next frame would be drawn with the programs the plan names: none still
+    /// crossing to, or linking for, any Output the render draws ([`Synth::rendered`]), or a
+    /// pass measuring for it. A render's hold hands a waiting program over without drawing
+    /// (`Synth::job`), and a link in flight would otherwise draw the program it replaces into
+    /// the film.
+    fn program_ready(&self) -> bool {
+        let rendered = self.rendered();
+        let outputs = rendered.iter().all(|id| {
+            let crossing = self.plan.outputs.iter().any(|o| {
+                o.node == *id
+                    && o.shader.is_some()
+                    && matches!(o.mode, super::Mode::Idle | super::Mode::Draw { .. })
+            });
+            let linking = self.renderer.as_ref().is_some_and(|rr| rr.is_linking(*id));
+            !crossing && !linking
+        });
+        outputs
+            && self
+                .plan
+                .passes
+                .iter()
+                .filter(|p| p.measures || p.wanted_by.iter().any(|o| rendered.contains(o)))
+                .all(|p| {
+                    p.shader.is_none()
+                        && !self
+                            .renderer
+                            .as_ref()
+                            .is_some_and(|rr| rr.is_pass_linking(p.key))
+                })
+    }
+
+    /// Whether every simulation can take this frame's steps on this frame's job: every kernel
+    /// its passes name and every inlet's program linked, or failed for good. A world that had
+    /// to wait would step later in the film than its clock says, and differently each time.
+    fn worlds_ready(&mut self) -> bool {
+        let Some(renderer) = &mut self.renderer else {
+            return true;
+        };
+        let kernels = renderer.link_simulations(self.sims.values());
+        let ticking: HashSet<NodeId> = self.sims.keys().map(|port| port.node).collect();
+        kernels
+            && self
+                .plan
+                .inlets
+                .iter()
+                .filter(|i| ticking.contains(&i.node))
+                .all(|i| renderer.is_inlet_linked(i.node, i.name, i.source))
     }
 
     /// Set every CPU node's live instance aside and put a fresh one in its place, for a render
@@ -677,6 +742,11 @@ impl Synth {
         // frames the nodes published and what the taps last measured.
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.restore_live();
+        }
+        // The render's steps, where it ended holding a frame it had ticked: not the live
+        // worlds' work.
+        for sim in self.sims.values_mut() {
+            sim.passes.clear();
         }
         self.frames = r.frames;
         self.readbacks = r.readbacks;

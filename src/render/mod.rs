@@ -1127,6 +1127,30 @@ impl Renderer {
             .collect()
     }
 
+    /// Whether a program of this workspace's pass is linking.
+    pub fn is_pass_linking(&self, key: PassKey) -> bool {
+        self.passes
+            .get(&key)
+            .is_some_and(OutputRenderer::is_linking)
+    }
+
+    /// Whether the program of `source` for this inlet has linked, or failed to: what a world
+    /// waits for before it steps.
+    pub fn is_inlet_linked(&self, node: NodeId, name: &'static str, source: u64) -> bool {
+        self.inlets
+            .get(&(node, name))
+            .is_some_and(|i| i.source == Some(source) && !i.renderer.is_linking())
+    }
+
+    /// Send every kernel these worlds name to link, and say whether none is still on its way:
+    /// see [`sims::Sims::link`].
+    pub fn link_simulations<'a>(
+        &mut self,
+        sims: impl Iterator<Item = &'a crate::nodes::Simulation>,
+    ) -> bool {
+        self.sims.link(&self.gpu, sims)
+    }
+
     /// **Test accessor.** Whether this workspace's pass has a program to draw with.
     #[doc(hidden)]
     pub fn pass_linked(&self, key: PassKey) -> bool {

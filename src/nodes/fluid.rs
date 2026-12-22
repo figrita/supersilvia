@@ -629,8 +629,8 @@ impl Fluid {
         let mut passes = Vec::new();
         if !self.born {
             self.born = true;
-            passes.push(Pass::of(&STILL));
-            passes.push(Pass::of(&CLEAN));
+            passes.push(Pass::of(&STILL).keep());
+            passes.push(Pass::of(&CLEAN).keep());
         }
         if r.clear {
             self.clearing = 1.0;

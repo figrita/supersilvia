@@ -1631,6 +1631,10 @@ fn a_slime_mold_is_the_same_world_twice_for_one_seed_and_one_clock() {
     let run = || {
         let (mut app, id, _) = mold_on_the_gpu(false);
         let port = PortRef::new(id, "trail");
+        // Every kernel linked on the first tick's steps: a live world lets the steps of a long
+        // wait go, and how long it is differs.
+        app.tick(dts[0]);
+        settled(&mut app, port);
         for _ in 0..6 {
             for dt in dts {
                 app.tick(dt);
@@ -2928,6 +2932,119 @@ fn a_stroke_stirs_a_fluid_through_the_whole_app() {
         at("motion", 0.5)[0] > 0.1,
         "the fluid moves the way the point went"
     );
+}
+
+/// **A render waits for a simulation's kernels and inlets.** Rendered on the first tick after
+/// they are added, a Stroke's Shape dyeing a Fluid is, frame for frame and to the byte, the
+/// film a second render of it makes with everything linked.
+#[test]
+fn a_render_waits_for_a_simulations_programs() {
+    use supersilvia::graph::PortRef;
+    use supersilvia::{App, Command};
+
+    let root = std::env::temp_dir().join(format!("supersilvia-sim-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let stroke = add_node(&mut app, "stroke");
+    let rgba = add_node(&mut app, "rgba");
+    let between = add_node(&mut app, "output");
+    let fluid = add_node(&mut app, "fluid");
+    let out = add_node(&mut app, "output");
+    for (from, to) in [
+        (PortRef::new(stroke, "shape"), PortRef::new(rgba, "r")),
+        (PortRef::new(stroke, "shape"), PortRef::new(rgba, "a")),
+        // Through an Output that only the Fluid's inlet reads.
+        (PortRef::new(rgba, "output"), PortRef::new(between, "input")),
+        (PortRef::new(between, "frame"), PortRef::new(fluid, "dyeIn")),
+        (PortRef::new(fluid, "dye"), PortRef::new(out, "input")),
+    ] {
+        app.apply(Command::Connect { from, to }).unwrap();
+    }
+    let first = render_frames(&mut app, out, 30.0, 8, &root.join("first"));
+    let again = render_frames(&mut app, out, 30.0, 8, &root.join("again"));
+    for i in 0..8 {
+        assert!(first(i) == again(i), "frame {i} differs");
+    }
+    assert!(first(2) != first(7), "the dye builds up");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **A simulation steps on its own frame's clip picture.** A clip through Motion renders the
+/// same film every time, to the byte: while a render holds a frame for the decoder its worlds
+/// hold too, rather than stepping on the picture the clip showed last.
+#[test]
+fn a_clip_through_a_simulation_renders_the_same_twice() {
+    use supersilvia::graph::PortRef;
+    use supersilvia::{App, Command};
+    const FRAMES: u32 = 12;
+
+    let root = std::env::temp_dir().join(format!("supersilvia-clip-sim-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let Some(source) = ball_clip(&root) else {
+        eprintln!("no hardware codec pair here; skipping");
+        return;
+    };
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let video = add_node(&mut app, "video");
+    let motion = add_node(&mut app, "motion");
+    let rgba = add_node(&mut app, "rgba");
+    let out = add_node(&mut app, "output");
+    for (from, to) in [
+        (
+            PortRef::new(video, "frame"),
+            PortRef::new(motion, "picture"),
+        ),
+        (PortRef::new(motion, "amount"), PortRef::new(rgba, "r")),
+        (PortRef::new(motion, "flowx"), PortRef::new(rgba, "g")),
+        (PortRef::new(rgba, "output"), PortRef::new(out, "input")),
+    ] {
+        app.apply(Command::Connect { from, to }).unwrap();
+    }
+    app.apply(Command::SetOption {
+        node: video,
+        key: "file",
+        value: source.display().to_string(),
+    })
+    .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while app
+        .frame(PortRef::new(video, "frame"))
+        .is_none_or(|f| f.width <= 2)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the clip never played"
+        );
+        app.publish_plan();
+        app.tick(1.0 / 60.0);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    // Each render after a different while of live play, which leaves the clip elsewhere.
+    let films = [20, 45, 7].map(|preroll| {
+        for _ in 0..preroll {
+            app.publish_plan();
+            app.tick(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let frame = render_frames(
+            &mut app,
+            out,
+            30.0,
+            FRAMES,
+            &root.join(format!("{preroll}")),
+        );
+        (0..FRAMES).map(frame).collect::<Vec<_>>()
+    });
+    let [once, twice, thrice] = films;
+    for (i, frame) in once.iter().enumerate() {
+        assert!(*frame == twice[i], "frame {i} of the second film");
+        assert!(*frame == thrice[i], "frame {i} of the third film");
+    }
+    assert!(once[3] != once[4], "the ball moves");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// **A render waits for its words.** Changed in the breath the render starts in, the words are

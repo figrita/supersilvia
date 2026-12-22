@@ -612,11 +612,12 @@ impl Particles {
         if !self.born {
             self.born = true;
             self.thrown = 0;
-            passes.push(Pass::of(&CLEAN));
+            passes.push(Pass::of(&CLEAN).keep());
         }
         if count > self.thrown {
             passes.push(
                 Pass::of(&BIRTH)
+                    .keep()
                     .over(self.thrown, count, 1)
                     .seeded(self.rng.next_u32()),
             );

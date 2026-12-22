@@ -274,10 +274,25 @@ fn a_step_deposits_one_scent_per_agent_and_the_decay_takes_its_share() {
     );
 }
 
+/// Wait until every kernel `sim` names has linked, before a tick needs one.
+fn linked(renderer: &mut Renderer, sim: &Simulation) {
+    let deadline = Instant::now() + LINK_WAIT;
+    while !renderer.link_simulations(std::iter::once(sim)) {
+        assert!(Instant::now() < deadline, "the kernels never linked");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Silvia's default world: 192 on a side, a fifth of it alive, born and stepped over `ticks`
 /// ticks of `per_tick` steps each, every tick drawn.
 fn default_world(renderer: &mut Renderer, ticks: u32, per_tick: u32) -> SimReadback {
     let (size, agents) = (192u32, 7372u32);
+    let every = world(size, agents, 0.05, {
+        let mut passes = birth(agents, 11);
+        passes.extend(steps(1, 0));
+        drawn(passes)
+    });
+    linked(renderer, &every);
     let mut last = None;
     for t in 0..ticks {
         let mut passes = if t == 0 {
@@ -331,11 +346,13 @@ fn a_slime_mold_is_the_same_world_twice_for_one_seed_and_one_clock() {
 
 /// **A tick whose kernels are still linking waits; it is never skipped.** Ticks published one
 /// after another from the very first draw, before anything can have linked, step the world
-/// exactly as one tick holding all of their passes does.
+/// exactly as one tick holding all of their passes does. While a render runs, that is: a live
+/// world lets a long wait's steps go, which [`a_live_worlds_backlog_is_a_few_ticks`] holds.
 #[test]
 fn ticks_published_while_the_kernels_link_all_run_in_order() {
     let (size, agents) = (64u32, 819u32);
     let mut early = renderer();
+    early.park_live();
     let mut ticks = vec![birth(agents, 3)];
     ticks.extend((0..8).map(|t| drawn(steps(2, 50 + 4 * t))));
     for passes in &ticks {
@@ -1226,6 +1243,65 @@ fn an_inlet_reads_the_frame_an_output_drew_this_tick() {
     );
     assert!(mid[1].abs() < 1e-6, "green {}: last tick's frame", mid[1]);
     assert_eq!(renderer.errors.get(&id), None);
+}
+
+/// One on the sixteenth word of the state for every tick run, and one on the fifteenth for a
+/// tick's kept pass.
+static TICKED: Kernel = Kernel {
+    name: "ticked",
+    over: Domain::Once,
+    layer: "motion",
+    wgsl_common: "",
+    wgsl: "fn run_once() { atomicAdd(&state[15], 1u); }",
+    flips: &[],
+};
+static MADE: Kernel = Kernel {
+    name: "made",
+    over: Domain::Once,
+    layer: "motion",
+    wgsl_common: "",
+    wgsl: "fn run_once() { atomicAdd(&state[14], 1u); }",
+    flips: &[],
+};
+
+/// Fifty ticks of a world whose inlets are not there to step on, and then their inlets: how
+/// many ran whole, and how many kept passes did.
+fn backlog(rendering: bool) -> (u32, u32) {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    if rendering {
+        renderer.park_live();
+    }
+    let sim = water(
+        still_water(),
+        vec![Pass::of(&MADE).keep(), Pass::of(&TICKED)],
+    );
+    linked(&mut renderer, &sim);
+    for _ in 0..50 {
+        renderer.draw(&FrameJob {
+            sims: vec![water_job(id, sim.clone(), Vec::new())],
+            ..FrameJob::default()
+        });
+    }
+    let rest = Simulation {
+        passes: Vec::new(),
+        ..sim
+    };
+    let read = settle_at(&mut renderer, PortRef::new(id, "dye"), &|| FrameJob {
+        sims: vec![water_job(id, rest.clone(), inlets_of(&g, id))],
+        ..FrameJob::default()
+    });
+    assert_eq!(renderer.errors.get(&id), None);
+    (read.state[15], read.state[14])
+}
+
+/// **A live world's backlog is a few ticks.** Fifty ticks waiting for an inlet's program run
+/// as the newest four when it lands, rather than all in one draw, and every pass that made the
+/// world still runs; a render runs all fifty.
+#[test]
+fn a_live_worlds_backlog_is_a_few_ticks() {
+    assert_eq!(backlog(false), (4, 50), "live");
+    assert_eq!(backlog(true), (50, 50), "a render");
 }
 
 /// **A Fluid's Dye fed back into its own Dye compiles and runs.** The cable is legal — the

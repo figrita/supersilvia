@@ -314,7 +314,7 @@ impl Motion {
         let mut passes = Vec::new();
         if !self.born {
             self.born = true;
-            passes.push(Pass::of(&KEEP));
+            passes.push(Pass::of(&KEEP).keep());
         } else if r.dt > 0.0 {
             passes.push(Pass::of(&MEASURE));
             passes.push(Pass::of(&SMOOTH));

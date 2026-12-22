@@ -1574,18 +1574,9 @@ impl Synth {
             .map(|r| (r.output(), r.scale()))
             .filter(|(_, scale)| *scale > 1);
         let drawing = self.drawing();
-        // What a render draws: the Output and every Output it reads, whose programs it waits
-        // for before it steps a frame (`program_ready`).
-        let rendered: HashSet<NodeId> = self
-            .offline
-            .as_ref()
-            .and_then(|r| self.plan.outputs.iter().find(|o| o.node == r.output()))
-            .map(|o| {
-                std::iter::once(o.node)
-                    .chain(o.needs.iter().copied())
-                    .collect()
-            })
-            .unwrap_or_default();
+        // What a render draws, whose programs it waits for before it steps a frame
+        // (`program_ready`).
+        let rendered = self.rendered();
         // In the plan's order, which is the graph's: a producer before its consumers.
         let mut outputs = Vec::with_capacity(self.plan.outputs.len());
         for o in &mut self.plan.outputs {
@@ -1703,13 +1694,19 @@ impl Synth {
             .collect();
         // A simulation's passes are this tick's work and are run once, so the job takes
         // them; the shape stays, so a node that did not tick keeps its world and its picture.
+        // While a render holds they wait for the job that draws the frame: a world steps on
+        // the pictures of its own frame, not on what a clip's port still shows of the last.
         let mut sims: Vec<SimJob> = self
             .sims
             .iter_mut()
             .map(|(port, sim)| SimJob {
                 port: *port,
                 sim: Simulation {
-                    passes: std::mem::take(&mut sim.passes),
+                    passes: if hold {
+                        Vec::new()
+                    } else {
+                        std::mem::take(&mut sim.passes)
+                    },
                     ..sim.clone()
                 },
                 sampling: sim

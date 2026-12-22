@@ -625,14 +625,19 @@ dye while this tick's steps write the next. The workspace passes and the probes 
 the worlds as they now stand. Nothing is read back and nothing is uploaded: the only CPU work
 is the tick and the submission.
 
-**A kernel links off the thread.** Creating a compute pipeline compiles it before it returns,
-so the first pass naming a kernel sends it to a thread of its own, `sim-linker`; one pipeline
-per kernel, the numbers it is handed and the arrangement of the world it runs in, for the life
-of the renderer. A tick whose kernels have not linked — or whose world's inlets have no
-program yet — is **queued** with the rest, in order, and run when they have, so a world steps
-late on its first frames and never skips a step, which is what keeps the same clock making the
-same world. A kernel that fails to link empties the queue and is the node's status line; an
-inlet that fails to link is too, and the world steps on reading black there.
+**A kernel links off the thread.** Creating a compute pipeline compiles it before it returns, so
+the first pass naming a kernel sends it to a thread of its own, `sim-linker`; one pipeline per
+kernel, the numbers it is handed and the arrangement of the world it runs in, for the life of
+the renderer. A tick whose kernels have not linked — or whose world's inlets have no program yet
+— is **queued** with the rest, in order, and run when they have, so a world steps late on its
+first frames. **Live, only the newest four of them run whole** (`LIVE_BACKLOG`): they all run in
+one draw, and the steps of a link that took seconds would hold the picture still for as long
+again. An older tick keeps the passes its node marked (`Pass::kept`) — what makes the world, new
+agents, a press — and lets its steps go. **A render waits for every kernel and inlet before it
+draws the frame that needs them** ([the render job](#the-render-job)) and never lets a step go,
+which is what keeps the same clock making the same world. A kernel that fails to link empties
+the queue and is the node's status line; an inlet that fails to link is too, and the world steps
+on reading black there.
 
 **A change of shape reallocates before the passes that asked for it.** A layer of a new size
 is the old one carried as its table says — *what is on screen while this happens* is the old
@@ -1029,23 +1034,28 @@ clip. Supersampled, what they are shown is the larger frame, fitted as any pictu
 film's own frames, in order.
 
 **A frame that was not stepped draws nothing.** The job suspends every Output on it, so a
-feedback ring advances once per frame of the film rather than once per frame of the screen,
-and a recompile elsewhere is left in place for the next stepped frame the way it is for a
-closed workspace; the rendered Output, or an Output it reads, with a program on its way is
-handed it on that tick without drawing. **No frame is
-stepped while the program it would be drawn with is on its way**: while the plan still holds
-an unsent source for the Output or an Output it reads, or the renderer is linking one
-(`Synth::program_ready`), the render waits — for up to a minute, then gives up — where a
-link in flight would have drawn the program it replaces into the film. Once every frame is
-drawn the capture is turned off and the last reads drain.
+feedback ring advances once per frame of the film rather than once per frame of the screen, and
+a recompile elsewhere is left in place for the next stepped frame the way it is for a closed
+workspace; the rendered Output, or an Output it reads, with a program on its way is handed it on
+that tick without drawing. **No frame is stepped while the program it would be drawn with is on
+its way**: while the plan still holds an unsent source for the Output, an Output it reads, an
+Output a simulation's inlet reads or a pass measuring for them, or the renderer is linking one
+(`Synth::program_ready`), the render waits — for up to a minute, then gives up — where a link in
+flight would have drawn the program it replaces into the film. **And no frame is drawn while a
+simulation's program is on its way**: the kernels a world needs are known once it has ticked, so
+a frame just ticked is held until every one of them, and every inlet, has linked
+(`Synth::worlds_ready`), under the same minute. Once every frame is drawn the capture is turned
+off and the last reads drain.
 
 **A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
-not delivered holds the frame: only what waits ticks again, with the transport where it is,
-so it sees no advance and asks for the same frame, and nothing else takes a second step.
-The frame is drawn once every clip has the frame it asked for, or after five seconds
-(`WAIT_LIMIT`), a decoder that has stopped. Live play never waits; it shows what the decoder
-has. The Main Input's clip and sound file are driven to each frame's time with the clock, so
-an audio-reactive patch renders against the file — [media.md](media.md#the-main-input).
+not delivered holds the frame: only what waits ticks again, with the transport where it is, so
+it sees no advance and asks for the same frame, and nothing else takes a second step. A
+simulation's passes wait with it, handed over in the job that draws the frame, so a world steps
+on that frame's picture and not on the clip's last. The frame is drawn once every clip has the
+frame it asked for, or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. Live play
+never waits; it shows what the decoder has. The Main Input's clip and sound file are driven to
+each frame's time with the clock, so an audio-reactive patch renders against the file —
+[media.md](media.md#the-main-input).
 
 The three warm-ups are `clock::Warmup`: **Black** blanks every Output before frame zero
 (`OutputJob::clear`) and runs nothing before it; **Hold** runs the warm-up frames at `t = 0`
