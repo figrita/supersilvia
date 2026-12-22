@@ -20,7 +20,8 @@
           "Text": "Many small, nearly white Particles fall by Gravity Y, sway by Wander and are blown about by the Fluid the three points stir, at Speed 0.4 of its pace. They live forever \u2014 Life 0 \u2014 and Edges is Wrap, so what falls out of the bottom comes in at the top. A quick Fade keeps each flake a dot. These are Plume's Snow settings. Try Gravity X for a wind."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

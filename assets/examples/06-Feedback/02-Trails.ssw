@@ -20,7 +20,8 @@
           "Text": "A small dot runs a figure of eight, and every frame it is drawn over the last frame, turned a little, shifted in hue and dimmed, so it leaves a fading rainbow trail. The Color Shift's Value is how long the trail lasts: 0.99 is very long, 0.9 short. Turn its Hue Shift, or the Rotate's Angle the other way."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

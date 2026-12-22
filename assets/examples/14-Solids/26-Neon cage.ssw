@@ -20,7 +20,8 @@
           "Text": "With Glow above zero, every ray that passes close to a surface without hitting it picks up the glow color, so thin bright shapes on a dark ground burn. Three Box Frames of different sizes turn by Ratio Gears of 1, 2 and 1 against the loop, the last in Reverse, and a Torus rides inside them. Try Glow Amount and Glow Reach, or the Glow Color, in Render 3D's Light section."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

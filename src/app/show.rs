@@ -15,6 +15,7 @@
 //! marks read, and the asks that cross to the thread.
 
 use super::App;
+use crate::graph::NodeId;
 use crate::render::picture::Told;
 use eframe::egui;
 
@@ -60,6 +61,8 @@ struct Toast {
     /// Where its **▸ go** takes the view: what an undo or a redo changed, where that is not
     /// on screen.
     go: Option<Go>,
+    /// The Output its **Show on A** puts on deck A: one that arrived while A was in use.
+    deck: Option<NodeId>,
 }
 
 /// Where a toast's ▸ go takes the view.
@@ -75,15 +78,19 @@ pub enum Go {
 enum Pressed {
     Show(std::path::PathBuf),
     Go(Go),
+    ShowOnA(NodeId),
 }
 
 /// How long a toast stays, in seconds: long enough to read a line that came while the eyes
 /// were on the canvas. Under the pointer any toast stays until the pointer leaves.
 const TOAST_SECONDS: f64 = 4.0;
 
-/// How long a toast with a Show button, a ▸ go or a failure stays, in seconds: long enough
+/// How long a toast with a button or a failure stays, in seconds: long enough
 /// to read and to reach.
 const SHOW_SECONDS: f64 = 8.0;
+
+/// The accessible name of a toast's **Show on A**, which an Output's own button is not.
+pub const SHOW_ON_A: &str = "show the new Output on A";
 
 /// How many toasts stand at once. A fourth pushes the oldest off.
 pub const TOASTS: usize = 3;
@@ -145,6 +152,7 @@ impl App {
             shows: None,
             kind: Kind::State,
             go: None,
+            deck: None,
         });
     }
 
@@ -163,6 +171,21 @@ impl App {
             shows: None,
             kind: Kind::News,
             go,
+            deck: None,
+        });
+    }
+
+    /// Say that a picture arrived, with a **Show on A** beside it that puts `output` on deck A:
+    /// for one that found the deck in use.
+    pub(super) fn say_with_deck(&mut self, text: impl Into<String>, output: NodeId) {
+        let until = self.clock().elapsed() + SHOW_SECONDS;
+        self.toast_up(Toast {
+            text: text.into(),
+            until,
+            shows: None,
+            kind: Kind::News,
+            go: None,
+            deck: Some(output),
         });
     }
 
@@ -176,6 +199,7 @@ impl App {
             shows: None,
             kind: Kind::Failed,
             go: None,
+            deck: None,
         });
     }
 
@@ -190,6 +214,7 @@ impl App {
             shows: Some(file),
             kind: Kind::Written,
             go: None,
+            deck: None,
         });
     }
 
@@ -203,7 +228,8 @@ impl App {
     /// the foot. Drawn where they are asked for, so the clock decides rather than a timer.
     ///
     /// A piece of news is gone in four seconds. One that says a file was written carries a
-    /// **Show** after its text, one that says what an undo changed off screen a **▸ go**, and
+    /// **Show** after its text, one that says what an undo changed off screen a **▸ go**, one
+    /// that says an example arrived while deck A was in use a **Show on A**, and
     /// one that says something failed wears the `⚠` and an edge in the accent; those stay
     /// eight. Any toast stays for as long as the pointer is on it. They float over the canvas, so
     /// they move nothing under them, and each is one line whatever it says.
@@ -243,11 +269,16 @@ impl App {
                 self.go(to);
                 self.show.toasts.retain(|t| t.go != Some(to));
             }
+            Some(Pressed::ShowOnA(output)) => {
+                self.show_on(crate::mixer::Channel::A, output);
+                self.show.toasts.retain(|t| t.deck != Some(output));
+            }
             None => {}
         }
     }
 
-    /// One toast's line, and what was pressed on it: its **Show** or its **go**.
+    /// One toast's line, and what was pressed on it: its **Show**, its **go** or its
+    /// **Show on A**.
     fn toast_line(&self, ui: &mut egui::Ui, toast: &Toast) -> Option<Pressed> {
         let failed = toast.kind == Kind::Failed;
         let edge = if failed {
@@ -295,6 +326,18 @@ impl App {
                         .clicked()
                     {
                         pressed = Some(Pressed::Go(to));
+                    }
+                    if let Some(output) = toast.deck {
+                        let button = ui
+                            .button("Show on A")
+                            .on_hover_text("Put its picture on channel A of the Main Mixer");
+                        // An Output on screen has a button of the same words.
+                        button.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, SHOW_ON_A)
+                        });
+                        if button.clicked() {
+                            pressed = Some(Pressed::ShowOnA(output));
+                        }
                     }
                 });
             });

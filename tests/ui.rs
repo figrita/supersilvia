@@ -1591,6 +1591,11 @@ fn the_last_run_is_noticed_before_the_recovery_question() {
             .is_some(),
         "the reason is said"
     );
+    assert!(
+        h.query_by_label_contains("was kept, up to its last half minute")
+            .is_some(),
+        "and what became of the work"
+    );
     assert!(h.query_by_label("Show log").is_some());
     assert!(
         h.state().recovery_offered().is_some(),
@@ -1630,6 +1635,11 @@ fn a_last_run_with_no_reason_says_what_that_means() {
     assert!(
         h.query_by_label_contains("it wrote no reason").is_some(),
         "the notice says there is none"
+    );
+    assert!(
+        h.query_by_label_contains("no unsaved work was found")
+            .is_some(),
+        "nor anything to recover"
     );
     h.get_by_label("OK").click();
     h.run_steps(2);
@@ -6885,17 +6895,17 @@ fn the_browser_searches_this_kinds_nodes_until_its_box_is_ticked() {
 
     h.key_press(egui::Key::Slash);
     h.run_steps(2);
-    type_text(&mut h, "sphere");
+    type_text(&mut h, "checker");
     h.run_steps(2);
     assert!(
-        h.query_by_label("add sphere").is_none(),
-        "a solid is found on a video workspace"
+        h.query_by_label("add checker3d").is_none(),
+        "a solid is listed beside the video node that answers"
     );
     let tick = every_kind_name(WorkspaceKind::Video);
     h.get_by_label(&tick).click();
     h.run_steps(2);
     assert!(
-        h.query_by_label("add sphere").is_some(),
+        h.query_by_label("add checker3d").is_some(),
         "the box did not widen the search"
     );
     h.key_press(egui::Key::Escape);
@@ -6926,6 +6936,26 @@ fn the_browser_searches_this_kinds_nodes_until_its_box_is_ticked() {
     type_text(&mut h, "master");
     h.run_steps(2);
     assert!(h.query_by_label("add mastergear").is_some());
+}
+
+/// A word nothing but a solid answers to lists the solids with the box off, and says what they
+/// are.
+#[test]
+fn the_browser_shows_solids_where_nothing_else_answers() {
+    use supersilvia::graph::WorkspaceKind;
+    let mut h = harness();
+    h.run_steps(2);
+    h.key_press(egui::Key::Slash);
+    h.run_steps(2);
+    type_text(&mut h, "cube");
+    h.run_steps(3);
+    assert!(h.query_by_label("add box").is_some(), "no cube is found");
+    let said = supersilvia::ui::browse::other_words(WorkspaceKind::Video);
+    assert!(h.query_by_label(said).is_some(), "it does not say so");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    let slugs: Vec<_> = h.state().graph().iter().map(|(_, n)| n.def.slug).collect();
+    assert_eq!(slugs, ["box"]);
 }
 
 /// Escape closes it, and nothing was added.
@@ -7372,8 +7402,10 @@ fn a_drag_on_the_track_jumps_to_that_position() {
     let id = h.state().graph().iter().next().expect("one node").0;
 
     let rect = h.get_by_label_contains("checkerboard1.frequency 8").rect();
-    // Three quarters along a 1..64 track, clear of both the steppers and the number.
-    let from = Pos2::new(rect.left() + rect.width() * 0.75, rect.center().y);
+    // Nine tenths along a 0.1..64 track, which is the bar between the steppers, and clear
+    // of the number.
+    let track = rect.shrink2(egui::vec2(supersilvia::ui::number::BUTTON_WIDTH, 0.0));
+    let from = Pos2::new(track.left() + track.width() * 0.9, track.center().y);
     drag_with(
         &mut h,
         from,
@@ -7382,7 +7414,7 @@ fn a_drag_on_the_track_jumps_to_that_position() {
     );
     let jumped = float(&h, id, "frequency");
     assert!(
-        (jumped - 48.0).abs() <= 2.0,
+        (jumped - 57.6).abs() <= 2.0,
         "a press on the track lands where it was pressed, got {jumped}"
     );
 
@@ -11479,6 +11511,13 @@ fn the_picture_moves_to_the_image_node_and_the_meters_to_the_main_input() {
             ],
         })
         .expect("nodes that are there");
+    // A sound chosen, since with nothing chosen the meters' band says where to choose one.
+    h.state_mut()
+        .handle_main_input(supersilvia::ui::maininput::MainInputAction::SetAudio(
+            supersilvia::maininput::AudioSource::File {
+                asset: "nowhere.wav".to_owned(),
+            },
+        ));
     // Enough frames for the synth to have ticked both and for its snapshot to have come
     // back: the meters draw what `CpuNode::scope` published, and a node that has not ticked
     // has published nothing.

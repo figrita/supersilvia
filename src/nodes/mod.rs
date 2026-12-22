@@ -116,6 +116,7 @@ pub mod triggeredrandom;
 pub mod video;
 pub mod wallpaper;
 pub mod wavefold;
+pub mod words;
 pub mod worldcoordinates;
 pub mod xypad;
 

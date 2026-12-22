@@ -627,4 +627,59 @@ mod tests {
             }
         }
     }
+
+    /// The bundled examples' notes, and the first project's, show their whole text: each box is
+    /// tall enough for its lines, which `scripts/examples/lib.py` counts without the font, and
+    /// not so tall that the count is wrong the other way.
+    #[test]
+    fn every_bundled_note_shows_all_of_its_text() {
+        let ctx = Context::default();
+        for _ in 0..2 {
+            let mut output = ctx.run_ui(eframe::egui::RawInput::default(), |ctx| {
+                theme::apply(ctx, &Theme::default());
+            });
+            output.textures_delta.clear();
+        }
+        let spacing = ctx.global_style().spacing.extra_text_line_spacing;
+        let mut wrong = Vec::new();
+        let mut notes = 0;
+        let files = crate::examples::EXAMPLES
+            .iter()
+            .map(|e| (e.title, e.file))
+            .chain([("the first project", crate::examples::FIRST_PROJECT)]);
+        for (title, json) in files {
+            let file: serde_json::Value = serde_json::from_str(json).expect("a bundled file");
+            for node in file["nodes"].as_array().expect("its nodes") {
+                if node["slug"] != "note" {
+                    continue;
+                }
+                notes += 1;
+                let mut g = crate::graph::Graph::new();
+                let id = crate::nodes::add_to_graph(&mut g, "note", Pos2::ZERO).expect("a note");
+                let note = g.get_mut(id).expect("the note");
+                note.dragged_width = node["width"].as_f64().map(|w| w as f32);
+                note.dragged_height = node["height"].as_f64().map(|h| h as f32);
+                let text = node["values"]["text"]["Text"].as_str().expect("its text");
+                let body = Rect::from_min_size(Pos2::ZERO, vec2(canvas::node_width(note), 4000.0));
+                let width = canvas::row_block(body, canvas::Row::Value(0), 0.0, 100.0).width();
+                let room = canvas::value_height(note, 0) - 2.0 * PAD_Y;
+                let galley = box_galley(&ctx, text, width, 1.0, Color32::WHITE, spacing);
+                let needs = galley.size().y;
+                let line = needs / galley.rows.len() as f32;
+                if needs > room || room - needs > 3.0 * line {
+                    wrong.push(format!(
+                        "{width} {} {title}: {needs} of text in {room}, a line {line}",
+                        galley.rows.len()
+                    ));
+                }
+            }
+        }
+        assert!(notes > 100, "{notes} notes");
+        assert!(
+            wrong.is_empty(),
+            "{} of {notes}:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+    }
 }

@@ -20,7 +20,8 @@
           "Text": "A row of Stroke points sways along the bottom of the frame and Rise lifts the dense dye. Two Simplex noises, turning slowly, are the X and Y of an Offset that wobbles the dye a little at its edges. The density goes through a Ramp from deep red to white-yellow, a Range of hues and a Range of lightnesses into one HSLA, and Bloom gives it the glow. Try Rise, the noise Scale, or the heat ramp's Count."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

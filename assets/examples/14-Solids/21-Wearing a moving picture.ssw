@@ -20,7 +20,8 @@
           "Text": "A Texture puts a picture on a solid's skin, and the picture can be any patch beside it. Stripes bent by a Wave, whose Phase is the Master Gear's Wrapped, ripple round the planet through a Texture on Sphere mapping; a Checkerboard wraps the moon the same way. The ring is a plain Torus. Try the Wave's Amplitude and Frequency, the Stripes' Frequency, or a Texture's Mapping set to Box."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

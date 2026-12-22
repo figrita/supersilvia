@@ -20,7 +20,8 @@
           "Text": "The Output's own last frame, zoomed and shifted in hue, is added under a turning star, every frame. Added light only grows, so on its own the loop runs to white; Auto Exposure measures it and scales it so its mean sits at its Target. Turn the Target, or cable the Color Shift straight into the Layer Blend to watch it burn out."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

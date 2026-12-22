@@ -102,6 +102,8 @@ pub struct TabBar<'a> {
     /// A node is being dragged on the canvas, as it reported last frame. A tab under the
     /// pointer lights up while it is, because dropping one there is the gesture people use.
     pub dragging: bool,
+    /// The project holds edits no save has written: the project tab wears a dot.
+    pub unsaved: bool,
     /// Width the caller keeps free at the bar's right end, for what it draws there.
     pub reserve: f32,
 }
@@ -225,6 +227,26 @@ fn tab(
     );
     response
 }
+
+/// What the unsaved mark says, under the pointer and in the tree.
+pub const UNSAVED: &str = "Unsaved changes";
+
+/// The dot that says the project holds edits no save has written. It stands in the padding at
+/// the tab's right, which is there with it or without it, so a save moves nothing on the bar.
+fn unsaved_mark(ui: &Ui, tab: eframe::egui::Rect, theme: &Theme) {
+    let center = pos2(tab.max.x - TAB_PAD * 0.5 - 0.5, tab.center().y);
+    ui.painter()
+        .circle_filled(center, UNSAVED_RADIUS, theme.accent());
+    let hit = eframe::egui::Rect::from_center_size(center, vec2(TAB_PAD, TAB_HEIGHT));
+    let mark = ui.interact(hit, ui.id().with("unsaved"), Sense::hover());
+    mark.widget_info(|| {
+        eframe::egui::WidgetInfo::labeled(eframe::egui::WidgetType::Label, true, UNSAVED)
+    });
+    mark.on_hover_text(UNSAVED);
+}
+
+/// The unsaved mark's radius, inside the padding it stands in.
+const UNSAVED_RADIUS: f32 = 2.5;
 
 /// The square a tab's icon is painted in, and the space between it and the tab's name.
 const TAB_ICON: f32 = 12.0;
@@ -376,6 +398,9 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
             false,
             theme,
         );
+        if bar.unsaved {
+            unsaved_mark(ui, project.rect, theme);
+        }
         if project.clicked() {
             actions.push(TabAction::Activate(Active::Project));
         }

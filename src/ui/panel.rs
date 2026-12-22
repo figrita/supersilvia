@@ -296,23 +296,14 @@ pub fn number(
     lock_cursor: bool,
     learning: bool,
 ) -> Option<Scrubbed> {
-    ghosted(
-        ui,
-        rect,
-        name,
-        (value, default),
-        range,
-        theme,
-        lock_cursor,
-        learning,
-        None,
-    )
+    let spec = spec(value, default, range, learning);
+    scrubbed(ui, rect, name, &spec, theme, lock_cursor)
 }
 
-/// [`number`], wearing the ghost mark where a bound fader is out of soft takeover's pick-up:
-/// the Main Mixer's fade.
+/// [`number`] as a fader, whose drag puts the value under the pointer: the Main Mixer's fade. It
+/// wears the ghost mark where a bound fader is out of soft takeover's pick-up.
 #[allow(clippy::too_many_arguments)]
-pub fn ghosted(
+pub fn fader(
     ui: &mut Ui,
     rect: Rect,
     name: &str,
@@ -324,6 +315,18 @@ pub fn ghosted(
     ghost: Option<f32>,
 ) -> Option<Scrubbed> {
     let spec = NumberSpec {
+        fader: true,
+        ghost,
+        ..spec(value, default, range, learning)
+    };
+    scrubbed(ui, rect, name, &spec, theme, lock_cursor)
+}
+
+/// A panel's number: no unit, no cable and no range of its own.
+fn spec(value: f32, default: f32, range: ControlRange, learning: bool) -> NumberSpec {
+    NumberSpec {
+        label: "",
+        fader: false,
         value,
         default,
         range,
@@ -334,11 +337,22 @@ pub fn ghosted(
         list: None,
         picture: None,
         learning,
-        ghost,
-    };
-    match number::scrub(ui, rect, name, &spec, theme, true, lock_cursor, 1.0)? {
+        ghost: None,
+    }
+}
+
+/// Draw the control and read what was done to it as the panels do.
+fn scrubbed(
+    ui: &mut Ui,
+    rect: Rect,
+    name: &str,
+    spec: &NumberSpec,
+    theme: &Theme,
+    lock_cursor: bool,
+) -> Option<Scrubbed> {
+    match number::scrub(ui, rect, name, spec, theme, true, lock_cursor, 1.0)? {
         NumberAction::Set(v) | NumberAction::Cancel(v) => Some(Scrubbed::Set(v)),
-        NumberAction::ResetAll => Some(Scrubbed::Set(default)),
+        NumberAction::ResetAll => Some(Scrubbed::Set(spec.default)),
         NumberAction::Learn => Some(Scrubbed::Learn),
         NumberAction::SetStep(_) | NumberAction::OpenRange => None,
     }

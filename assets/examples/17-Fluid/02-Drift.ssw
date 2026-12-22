@@ -20,7 +20,8 @@
           "Text": "Circle Points lays three points round a circle; the gear turns the circle once every six seconds and the oscillator breathes its radius in and out, so the three points trace loops through the frame. Stroke reads them as three brushes, always down, and the Fluid is stirred by all three. Try more points, or Rise on the Fluid for smoke."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

@@ -930,10 +930,7 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
         // The declared label, falling back to the key when that port is not on the
         // definition, so a port the instance carries and the kind does not still draws
         // something rather than nothing.
-        let label = in_def
-            .map(|i| i.label)
-            .or_else(|| out_def.map(|o| o.label))
-            .unwrap_or(port.key);
+        let label = port_label(node, port.key, !is_output);
         let room = label_room(
             band.width(),
             is_output,
@@ -1249,6 +1246,7 @@ fn regions(
                 crate::widgets::RegionEvent::Number { key, action, at } => {
                     number_action(cx, key, action, cx.world(at), fx, open);
                 }
+                crate::widgets::RegionEvent::RevealMainInput => fx.reveal_main_input = true,
                 crate::widgets::RegionEvent::Touch(touch) => fx.touches.push((cx.id, touch)),
                 // A swatch a node keeps for itself opens the picker a row's swatch opens.
                 crate::widgets::RegionEvent::Color { key, at } => {
@@ -2004,6 +2002,8 @@ fn number_spec(node: &Node, key: &str, value: f32, varying: bool) -> crate::ui::
     });
     let range = crate::nodes::control_range(def, node, key).unwrap_or(declared);
     crate::ui::number::NumberSpec {
+        label: def.input(key).map_or("", |i| i.label),
+        fader: false,
         value,
         default,
         range,
@@ -4194,6 +4194,20 @@ pub struct PortLook {
     /// decaying to 0. Zero on every port that is not an action, and on every frame nothing
     /// has happened on.
     pub fire: f32,
+    /// The conversion menu or the browser is up, beside the port a cable was let go on: no hover,
+    /// which would lie over the list.
+    pub quiet: bool,
+}
+
+/// What a port's row is called: its declared label, or its key where that port is not on the
+/// definition, so a port the instance carries and the kind does not still has a name.
+fn port_label(node: &Node, key: &'static str, is_input: bool) -> &'static str {
+    if is_input {
+        node.def.input(key).map(|i| i.label)
+    } else {
+        node.def.output(key).map(|o| o.label)
+    }
+    .unwrap_or(key)
 }
 
 /// Draw one port dot and return its response.
@@ -4214,6 +4228,7 @@ pub fn port(
         published,
         published_color,
         fire,
+        quiet,
     } = *look;
     let r = canvas::PORT_RADIUS * t.zoom;
     let hit = port_hit(slot.center, t);
@@ -4248,6 +4263,25 @@ pub fn port(
         }
         if convertible {
             text.push_str(" (convertible)");
+        }
+        text
+    };
+    let hover = || {
+        let mut text = format!(
+            "{}: {}",
+            port_label(node, slot.port.key, slot.is_input),
+            crate::ui::takes_or_gives(slot.ty, slot.is_input)
+        );
+        if let Some(value) = published {
+            let mut number = String::new();
+            let integral = node.def.output(slot.port.key).is_some_and(|o| o.integral);
+            readout(&mut number, value, integral);
+            text.push_str(", ");
+            text.push_str(&number);
+        }
+        if let Some(value) = published_color {
+            text.push_str(", ");
+            text.push_str(&crate::ui::color::to_hex(value));
         }
         text
     };
@@ -4331,13 +4365,10 @@ pub fn port(
             .with(("port", slot.port.node, slot.port.key, slot.is_input)),
         Sense::click_and_drag(),
     );
-    if response.hovered() {
-        // `describe()` is also the accessibility name, unchanged, so a locator built on it
-        // keeps working; the second line is only for the hover, since the row now paints the
-        // label and the key it patches by is otherwise nowhere on the node.
-        response
-            .clone()
-            .on_hover_text(format!("{}\nkey: {}", describe(), slot.port.key));
+    if !quiet && response.hovered() {
+        // The words a person reads, not `describe()`: that is the name in the tree, which
+        // carries the slug and the key a test finds the port by.
+        response.clone().on_hover_text(hover());
     }
     // Labeled so the agent clicks `checkerboard1.frequency (varying number input)` by name
     // rather than guessing coordinates. Layers 2 and 4 both read this.

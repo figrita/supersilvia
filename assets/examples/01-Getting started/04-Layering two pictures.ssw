@@ -20,7 +20,8 @@
           "Text": "Layer Blend draws its Foreground over its Background the way a paint program stacks layers. Try its Blend Mode \u2014 Screen, Multiply, Difference \u2014 and drag Opacity. To crossfade from one picture to another instead, put a Mix in its place: Amount 0 is all A, 1 is all B."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

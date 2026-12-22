@@ -157,6 +157,11 @@ impl Default for MainInput {
 }
 
 impl MainInput {
+    /// Neither a picture nor a sound is chosen.
+    pub fn is_unset(&self) -> bool {
+        self.video == VideoSource::None && self.audio == AudioSource::None
+    }
+
     /// The Main Input as Open brings it back from the file: silvia's `deserialize`.
     ///
     /// A clip, a Syphon server, an NDI source, a sound file, the video source's sound, the gain,

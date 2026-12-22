@@ -20,7 +20,8 @@
           "Text": "The picture is subtractive: a paper color with a Perlin grain multiplied in, and over it a Multiply of the pigment. The pigment is the dye's hue mixed from white by its density, plus a little extra wherever Slope finds the edge, so each wash has a darker rim as drying leaves it. Dye Fade is low, so the washes last. Try the rim's multiplier, the paper color, or Motion Fade."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

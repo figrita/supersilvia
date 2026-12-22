@@ -20,7 +20,8 @@
           "Text": "Fold Plane mirrors space across a plane, so the side its normal points to is drawn on both. Two of them a quarter turn apart make four of everything: a torus, a box and a crystal sit in one quarter, and the planes show them in the other three. Oscillators from the Master Gear slide the box and the crystal about their quarter, and each reflection moves with them, so the four rearrange as one. Try the second plane's Yaw at 0.125, or an Offset on either plane."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 100.0
     },
     {
       "id": 2,

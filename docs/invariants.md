@@ -145,6 +145,8 @@ the table below is that the second list is short, and that you know exactly what
 | An asset an import cannot find is reported and the rest still arrives | `ImportReport::missing` | `tests/project.rs` |
 | Importing is one undo step, and the command log says where the nodes came from | `Command::ImportWorkspace` | `tests/project.rs` |
 | Every bundled example imports with no warning and every cable connected, holds a note and an Output, opens no device, names no file, and compiles with no diagnostic through the shader gate; the list is the folder, in order | `examples::EXAMPLES`, `Command::AddExample` | `tests/examples.rs`, `tests/shader_targets.rs` |
+| Every note in a bundled example, and in the first project, shows its whole text | `note_height` in `scripts/examples/lib.py` | `src/ui/text.rs` |
+| An added example opens with its Output in view, and takes deck A only where that changes nothing on show | `App::add_example`, `Mixer::a_is_free`, `Graph::shown_output` | `tests/menus.rs`, `src/mixer.rs` |
 | An added example is a strip where Auto-arrange at the height its command carries puts it, its note at the first column's top, in one undo step that a redo replays to the same positions | `Command::AddExample`, `ui::layout::arrange` | `tests/examples.rs`, `tests/menus.rs` |
 | Removing an asset is refused while anything references it, and otherwise takes its cache entries with it | `Project::remove_asset`, `clip::cache_entries` | `tests/assets.rs`, `tests/ui.rs` |
 | A PNG written is the PNG read back | `video/png.rs` through `pngenc`/`pngdec` | `tests/video.rs` |

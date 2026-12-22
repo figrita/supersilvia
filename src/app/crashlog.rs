@@ -737,12 +737,32 @@ impl App {
         }
     }
 
+    /// What became of the edits the last run had not saved, as far as this project's autosave
+    /// says: whether there is one, which is what the recovery question asks about, and that it
+    /// is written at most every [`INTERVAL_S`](super::autosave::INTERVAL_S), so the last of them
+    /// may not be in it.
+    fn kept_words(&self) -> String {
+        let name = self.project.name();
+        if self.recovery.is_some() {
+            format!(
+                "Your unsaved work in {name} was kept, up to its last half minute. The next \
+                 question brings it back."
+            )
+        } else {
+            format!(
+                "{name} is open as it was last saved, and no unsaved work was found for it. \
+                 Changes made in the last half minute may be lost."
+            )
+        }
+    }
+
     /// *supersilvia closed unexpectedly*: why, as the last run's log says, with Show log and
     /// OK. Modal, like the recovery question, which waits behind it.
     fn last_run_window(&mut self, ui: &egui::Ui) {
         let Some(last) = self.last_run_noticed().cloned() else {
             return;
         };
+        let kept = self.kept_words();
         let mut ok = false;
         egui::Modal::new(egui::Id::new("closed-unexpectedly")).show(ui.ctx(), |ui| {
             ui.set_width(420.0);
@@ -754,6 +774,8 @@ impl App {
                          system stops it, or when a driver fails underneath it."
                     .to_owned(),
             });
+            ui.add_space(4.0);
+            ui.label(&kept);
             ui.add_space(4.0);
             ui.label("Help ▸ Report a problem… puts its log in a bug report.");
             ui.add_space(8.0);

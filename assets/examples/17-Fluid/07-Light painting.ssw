@@ -20,7 +20,8 @@
           "Text": "Choose your camera under Main Input (the left panel) before you look. Hold up one light or several, torches or a phone screen, and move them: the bright pixels themselves are the ink, in a color that walks round a Cosine Gradient with time, and Motion of the bright picture is what stirs the Fluid, so each light drags its own trail and nothing needs to find it. Unlike the Tap's version this takes any number of lights. If the room is too bright, raise the Threshold; Dye Fade is how long the ink lasts."
         }
       },
-      "width": 440.0
+      "width": 440.0,
+      "height": 100.0
     },
     {
       "id": 2,

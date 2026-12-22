@@ -20,7 +20,8 @@
           "Text": "The Mandelbrot set, the black shape in the middle. Its Smooth output, how fast each point escapes, runs a Cosine Gradient, and the Master Gear cycles the palette so color streams out of the set. Drag Center X, Center Y and Zoom to explore; raise Iterations as you zoom in."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

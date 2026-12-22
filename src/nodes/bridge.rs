@@ -22,6 +22,7 @@
 //! The menu that shows these is `ui/bridge.rs`; `can_bridge` below is the port state it draws.
 
 use crate::graph::{Graph, PortRef, PortType};
+use crate::nodes::solids::render::RENDER;
 use crate::nodes::{NodeDef, decompose, list, rgba, tap};
 
 /// One casting: the node that performs it, the input or inputs the cable fans out to, the
@@ -134,13 +135,16 @@ static LIST_TO_NUMBER: &[Bridge] = &[
     cast!("Loudest Index", "📢", list::REDUCE, ["list"] => "value", "mode" = "argmax"),
 ];
 
+/// A solid onto a picture: what turns the one into the other, and the only node that does.
+static SOLID_TO_COLOR: &[Bridge] = &[cast!("Render 3D", "🎥", RENDER, ["solid"] => "output")];
+
 /// The castings offered for a cable of type `from` released on an input of type `to`.
 ///
 /// Empty where `from` feeds `to`, since a cable is then the whole answer — a uniform number
 /// into a varying number input promotes with nothing in between — and empty where either
 /// side is an `Action`, which has nothing to cast to or from.
 pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
-    use PortType::{ListNumber, UniformColor, UniformNumber, VaryingColor, VaryingNumber};
+    use PortType::{ListNumber, Solid, UniformColor, UniformNumber, VaryingColor, VaryingNumber};
     match (from, to) {
         // A uniform color is a color that already fits every one of these nodes' inputs, so
         // it reads the same two tables a varying color does, for the same reason a uniform
@@ -152,6 +156,7 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
         (VaryingNumber, UniformNumber) => FRAGMENT_TO_UNIFORM,
         (VaryingColor, UniformColor) => COLOR_TO_UNIFORM_COLOR,
         (ListNumber, UniformNumber | VaryingNumber) => LIST_TO_NUMBER,
+        (Solid, VaryingColor) => SOLID_TO_COLOR,
         _ => &[],
     }
 }
@@ -254,6 +259,7 @@ mod tests {
             PortType::VaryingNumber,
             LIST_TO_NUMBER,
         ),
+        (PortType::Solid, PortType::VaryingColor, SOLID_TO_COLOR),
     ];
 
     /// A hand-written table can name a port that is not there, which a registry query never

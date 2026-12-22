@@ -20,7 +20,8 @@
           "Text": "Blend on a shape is how far it melts into what is already built: 0 is a hard seam and a larger number a longer, softer neck. The big ball, the drop and the ring each melt into the Ground. Two Oscillators, a sine and a cosine from the Master Gear, are the drop's X and Z, so it circles the ball and each pass pulls a neck out of it. Try the drop's Blend from 0 up to 1, or the ring's."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

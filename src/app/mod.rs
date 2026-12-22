@@ -64,8 +64,8 @@ use frame::Meters;
 use link::SynthLink;
 use media::Media;
 use midi::MidiDesk;
-pub use show::Go;
 use show::Show;
+pub use show::{Go, SHOW_ON_A};
 
 use crate::clock::Clock;
 use crate::command::Command;
@@ -111,6 +111,8 @@ const MIX_STREAM: &str = crate::nodes::output::MIX_NAME;
 /// instead of on top of one another. Wider than a node body plus a gap.
 pub(super) const DROP_STAGGER: egui::Vec2 = egui::Vec2::new(216.0, 32.0);
 
+// Four facts that are read apart and imply nothing of each other, so there is no state to name.
+#[allow(clippy::struct_excessive_bools)]
 pub struct App {
     /// The graph, its undo ring and the clipboard. [`Document::apply`] is the one door
     /// into it.
@@ -213,6 +215,9 @@ pub struct App {
     help: crate::ui::about::HelpWindows,
     /// The last run's notice, and Help ▸ Report a problem…'s report while it is gathered.
     crashlog: crashlog::Desk,
+    /// A field or a menu had the keyboard when the last frame ended: see
+    /// [`App::close_on_escape`].
+    keyboard_held: bool,
     /// Edit ▸ Undo History… while it is open. `None` is closed.
     undo_history: Option<crate::ui::history::HistoryState>,
     /// Every adapter the machine offered and the one the editor and the synth draw on, for the
@@ -469,6 +474,7 @@ impl App {
             help: crate::ui::about::HelpWindows::default(),
             crashlog: crashlog::Desk::default(),
             undo_history: None,
+            keyboard_held: false,
             gpu_choice: None,
             gpu_started: gpu::Setting::default(),
             restart: restart::Restart::default(),

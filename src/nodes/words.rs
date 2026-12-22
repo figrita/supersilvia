@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The ordinary words each node is searched by, beside its label and its slug.
+//!
+//! A label names what a node is and a person types what they want: *webcam*, *vhs*, *beat*. The
+//! words are the effect, the use, the everyday name and the name other tools give it, the most
+//! telling first, since `ui::browse` ranks an earlier word above a later one. Each is one
+//! lowercase word. A tag that would bring a node up for something it does not do is left off,
+//! because a wrong first hit is what the words are here to end.
+//!
+//! One table rather than a field on every definition, so the vocabulary reads as a whole and a
+//! word is given to every node it fits at once. A test holds every node to having words.
+
+/// Every node's words, by slug, in slug order so [`of`] can search it by halves.
+const WORDS: &[(&str, &str)] = &[
+    ("abs", "positive magnitude unsigned"),
+    ("add", "plus sum bias"),
+    (
+        "adsr",
+        "envelope attack decay sustain release gate fade synth",
+    ),
+    ("alpha", "transparency opacity mask channel"),
+    (
+        "animation",
+        "move tween ease keyframe ramp transition travel",
+    ),
+    ("atan2", "angle direction arctangent"),
+    (
+        "audioin",
+        "sound music mic microphone audio beat bass level volume line reactive",
+    ),
+    (
+        "autoexposure",
+        "brightness feedback exposure level automatic normalize",
+    ),
+    ("autogain", "normalize level automatic range compressor"),
+    ("automation", "record gesture playback loop knob keyframe"),
+    ("average", "gray grayscale mono black white mean"),
+    (
+        "bands",
+        "spectrum equalizer eq frequency music sound bars analyzer",
+    ),
+    ("bend", "curve arc bow deform"),
+    ("bloom", "glow shine halo light neon haze"),
+    ("blue", "channel"),
+    ("blur", "soft smooth defocus gaussian smear focus"),
+    ("box", "cube block brick rectangle 3d shape"),
+    ("boxframe", "cube wireframe wire cage edges 3d shape"),
+    ("brickgame", "breakout arkanoid pong arcade play"),
+    ("button", "press trigger tap push hit strobe manual"),
+    (
+        "camcordercrt",
+        "vhs crt tv television feedback retro analog monitor scanlines tape echo",
+    ),
+    ("camera", "webcam cam live capture usb face"),
+    ("capsule", "pill rounded cylinder 3d shape"),
+    ("cast", "project projection texture picture wrap"),
+    ("ceil", "round up integer"),
+    (
+        "cellularautomata",
+        "life conway cells grow pixels simulation",
+    ),
+    ("channelsplitter", "rgb split separate red green blue"),
+    ("checker3d", "checkerboard squares pattern"),
+    ("checkerboard", "chess squares tiles pattern test"),
+    ("chroma", "colorfulness vivid saturation"),
+    (
+        "chromakey",
+        "greenscreen green screen key keyer bluescreen background remove",
+    ),
+    (
+        "chromaticaberration",
+        "rgb split fringe lens glitch vhs shift",
+    ),
+    ("circle", "disc dot round ball shape spot"),
+    ("circlepoints", "ring round positions copies radial points"),
+    ("clock", "time hour minute day date real"),
+    (
+        "clockdivider",
+        "divide slower every beat tempo rhythm trigger",
+    ),
+    ("color", "solid fill flat paint swatch background"),
+    ("colorize", "tint duotone sepia monochrome"),
+    (
+        "colormapping",
+        "grade grading duotone tritone gradient shadows highlights lut",
+    ),
+    (
+        "colorshift",
+        "hue rainbow psychedelic rotate cycle saturation",
+    ),
+    ("columnsunion", "join merge combine columns"),
+    ("cone", "spike 3d shape"),
+    ("contrast", "brightness punch harder flat"),
+    ("cosine", "wave cos lfo oscillate"),
+    (
+        "cosinegradient",
+        "palette rainbow gradient colormap colors iq psychedelic",
+    ),
+    ("counter", "count step number trigger increment"),
+    ("cycle", "repeat loop rotate stripe"),
+    ("cylinder", "tube column pipe can 3d shape"),
+    ("dilate", "grow thicken expand bright morphology"),
+    ("displace", "ripple waves bumps wobble deform"),
+    ("distancebands", "contour rings lines topography"),
+    ("dither", "retro gameboy bayer 1bit pixel print"),
+    ("divide", "over ratio half"),
+    ("dodecahedron", "d12 dice crystal gem 3d shape"),
+    (
+        "domainwarp",
+        "distort liquid melt marble warp smoke displace",
+    ),
+    ("drawingcanvas", "draw paint pen brush sketch doodle"),
+    ("edgedetection", "outline lines sketch sobel contour"),
+    ("ellipsoid", "egg oval ball 3d shape"),
+    ("elongate", "stretch longer extend"),
+    ("emboss", "relief bump stamp engrave metal"),
+    ("erode", "shrink thin dark morphology"),
+    (
+        "euclideanrhythm",
+        "beat drum sequencer pattern tempo trigger music",
+    ),
+    ("extrude", "3d logo letters depth slab"),
+    ("facing", "sides top light shade directions"),
+    ("fisheye", "lens bulge barrel wide distort"),
+    ("floor", "round down integer step"),
+    ("fluid", "liquid water smoke ink dye flow simulation"),
+    ("fold", "kaleidoscope fractal repeat symmetry"),
+    ("foldplane", "mirror reflect symmetry"),
+    ("fractal", "noise clouds fbm smoke texture fire"),
+    ("gamepad", "controller joystick xbox playstation game"),
+    ("gamma", "brightness midtones exposure"),
+    (
+        "geissflow",
+        "feedback milkdrop winamp trails swirl echo visualizer",
+    ),
+    ("get", "item pick choose index"),
+    ("glitch", "datamosh corrupt broken digital error vhs blocks"),
+    ("green", "channel"),
+    ("grid", "lines graph net mesh squares"),
+    ("gridpoints", "positions copies rows columns lattice points"),
+    ("ground", "floor plane horizon land"),
+    ("gyroid", "lattice organic infinite sponge 3d"),
+    ("halftone", "comic dots print newspaper popart cmyk"),
+    ("heightfield", "terrain mountains landscape relief"),
+    ("heightgradient", "gradient color vertical sunset"),
+    ("heighttonormal", "bump relief light normals"),
+    ("helix", "spring coil spiral dna 3d shape"),
+    ("hexprism", "hexagon nut column 3d shape"),
+    ("houndstooth", "fabric tweed textile fashion pattern"),
+    ("hsla", "hsl hue rainbow color make"),
+    ("hue", "color wheel rainbow"),
+    ("icosahedron", "d20 dice crystal gem 3d shape"),
+    (
+        "imagegif",
+        "photo picture png jpg jpeg image file logo animated",
+    ),
+    ("inflate", "soften bevel puff rounded"),
+    ("intersect", "overlap common boolean combine"),
+    ("invert", "negative opposite xray inverse"),
+    ("join", "append combine merge concatenate"),
+    ("juliaset", "fractal psychedelic math"),
+    (
+        "kaleidoscope",
+        "mirror symmetry mandala segments psychedelic radial",
+    ),
+    ("kuwahara", "oil painting watercolor painterly brush"),
+    ("lag", "smooth slow ease delay"),
+    (
+        "layerblend",
+        "overlay screen multiply composite blend layers merge",
+    ),
+    ("length", "count size many"),
+    ("lerp", "interpolate mix between blend"),
+    ("levels", "brightness contrast exposure tone curves"),
+    ("lightness", "brightness gray grayscale"),
+    ("lineargradient", "ramp fade gradient sky"),
+    ("link", "chain ring 3d shape"),
+    ("list", "numbers values bars table array"),
+    ("lookup", "read table curve"),
+    ("luminosity", "brightness luma gray grayscale black white"),
+    ("lyapunov", "fractal organic chaos"),
+    (
+        "maininput",
+        "webcam music beat movie sound mic camera cam microphone audio bass video clip live reactive",
+    ),
+    ("mandelbrot", "fractal zoom math psychedelic"),
+    ("mandelbulb", "fractal alien organic 3d"),
+    ("mastergear", "tempo beat bpm loop clock speed timing"),
+    ("max", "larger highest maximum lighten"),
+    ("menger", "fractal cube sponge 3d"),
+    ("min", "smaller lowest minimum darken"),
+    ("mirror", "flip reflect symmetry reverse"),
+    ("mix", "crossfade blend fade combine merge dissolve"),
+    ("modulo", "wrap remainder repeat loop mod"),
+    ("morph", "blend transform between melt"),
+    ("mosaic", "pixelate tiles stained glass censor hexagon"),
+    ("motion", "movement detect optical flow difference"),
+    ("motionblur", "speed streak smear directional"),
+    ("mouseinput", "pointer cursor click touch interactive"),
+    ("multiply", "times scale amount product gain"),
+    ("muxevent", "switch cut select strobe sequencer choose"),
+    ("muxnumber", "switch select crossfade choose slideshow"),
+    ("ndi", "network stream obs receive remote"),
+    ("noisedisplace", "rock terrain rough bumps organic"),
+    ("note", "text comment label write remember"),
+    ("number", "value knob slider constant fader"),
+    ("octahedron", "d8 dice diamond crystal gem 3d shape"),
+    ("offset", "displace distort shift map glass"),
+    (
+        "oscillator",
+        "lfo wave sine square pulse saw triangle strobe wobble",
+    ),
+    (
+        "output",
+        "feedback screen display render record export save show gif",
+    ),
+    ("paint", "color fill material"),
+    ("palette", "colors scheme harmony swatches"),
+    ("particles", "sparks dust snow stars fire points confetti"),
+    ("perlin", "clouds smoke fog organic texture"),
+    ("perspective", "tilt depth plane starwars lean"),
+    ("phyllotaxis", "sunflower fibonacci golden seeds flower"),
+    ("pixelsort", "glitch melt drip databend sort"),
+    ("place", "move position rotate spin turn translate scale"),
+    ("polarcoords", "sunburst circular radial tunnel round"),
+    ("polkadot", "dots circles spots pattern"),
+    (
+        "polygon",
+        "triangle hexagon square pentagon rectangle shape",
+    ),
+    ("posterize", "reduce levels poster banding retro"),
+    ("power", "exponent curve ease square root"),
+    ("prideflag", "rainbow lgbt lgbtq trans queer gay"),
+    ("proximity", "near distance glow touch"),
+    ("pyramid", "triangle egypt 3d shape"),
+    ("pythagorean", "distance hypotenuse length"),
+    ("radialblur", "zoom rays god streak burst"),
+    ("radialgradient", "glow spotlight circle fade gradient sun"),
+    ("ramp", "gradient palette colormap colors"),
+    ("random", "dice chance seed"),
+    ("randomfire", "chance trigger sparse glitch strobe"),
+    ("randomhurl", "noise snow static confetti rgb"),
+    ("randomlist", "dice scatter values chance"),
+    ("range", "sequence steps even spread"),
+    (
+        "ratiogear",
+        "tempo beat speed divide multiply clock polyrhythm loop",
+    ),
+    ("red", "channel"),
+    ("reduce", "sum average total mean loudest"),
+    ("reframerange", "remap map scale rescale fit"),
+    ("regionabsolute", "crop cut window rectangle"),
+    ("regionsized", "crop cut window rectangle"),
+    ("repeataround", "copies clone radial array circle ring"),
+    ("repeater", "copies clone grid duplicate tile array"),
+    ("repeatgrid", "copies clone array grid infinite duplicate"),
+    ("resample", "resize interpolate smooth"),
+    ("reverse", "backwards flip"),
+    ("revolve", "vase lathe spin bottle"),
+    ("rgba", "rgb red green blue combine color make"),
+    ("rotate", "spin turn angle twirl"),
+    ("rotozoom", "spin zoom demoscene rotate oldschool"),
+    ("sample", "eyedropper pick color measure pixel"),
+    ("saturate", "vivid colorful grayscale desaturate"),
+    ("saturation", "colorful vivid gray"),
+    ("scatter", "copies confetti random clone strew spread"),
+    ("scattersphere", "copies ball planet spikes spread"),
+    (
+        "screencapture",
+        "desktop monitor window game browser record screen",
+    ),
+    ("shakycam", "shake handheld earthquake wobble jitter"),
+    ("sharpen", "crisp detail unsharp focus"),
+    ("shell", "hollow skin empty thin"),
+    ("sierpinski", "fractal triangles gasket"),
+    ("simplelight", "lamp shading bump lighting relief"),
+    ("simplex", "clouds smoke organic texture lava"),
+    ("sincfilter", "soft resample lanczos antialias"),
+    ("sine", "wave sin lfo oscillate wobble"),
+    ("slab", "plane wall layer flat"),
+    ("slew", "smooth slow ease lag inertia delay"),
+    ("slice", "part cut range"),
+    ("sliderule", "convert degrees remap units bytes"),
+    (
+        "slimemold",
+        "physarum organic trails ants simulation veins preset",
+    ),
+    ("slope", "gradient flow derivative direction"),
+    ("smoothcounter", "count glide ease step slide"),
+    ("smoothstep", "ease fade soft edge"),
+    ("solidmirror", "mirror symmetry reflect flip"),
+    ("solidrender", "3d solid camera picture scene light glow"),
+    ("solidsubtract", "cut carve hole boolean difference"),
+    ("solidxor", "boolean difference hollow"),
+    ("sort", "order rank ascending"),
+    ("sphere", "ball globe planet round 3d shape"),
+    ("spiral", "swirl hypnotic vortex coil hypnosis"),
+    ("stairsunion", "steps join merge combine"),
+    ("stamp", "copies clone duplicate instances repeat particles"),
+    ("star", "shape sparkle points"),
+    ("stargate", "feedback slit tunnel 2001 trails echo space"),
+    ("static", "tv snow noise grain blocks"),
+    (
+        "stepsequencer",
+        "beat drum pattern tempo music trigger rhythm",
+    ),
+    ("streaks", "lic smear wind hair flow paint"),
+    ("stretch", "squash scale longer"),
+    ("stretchskew", "squash shear lean italic scale"),
+    ("stripes", "lines bars pattern zebra"),
+    ("stripes3d", "lines bands zebra pattern"),
+    ("stroke", "brush line draw path dye stir"),
+    ("subtract", "minus difference less"),
+    ("superellipsoid", "squircle rounded blob 3d shape"),
+    ("supersampling", "antialias aa smooth jaggies quality"),
+    ("surfacetexture", "picture image skin wrap decal map"),
+    ("syphon", "resolume obs share receive spout"),
+    ("tap", "measure average brightness analyze level"),
+    ("text", "words letters font title type name lyrics"),
+    ("threshold", "gate cut step binary trigger"),
+    ("tile", "copies repeat wrap pattern grid"),
+    ("time", "seconds clock elapsed animate"),
+    ("torus", "donut doughnut ring 3d shape"),
+    ("translate", "move position slide scroll pan shift"),
+    ("triggeredcolor", "random beat flash change"),
+    ("triggeredrandom", "dice beat change sample hold"),
+    ("tunnel3d", "wormhole fly pipe vortex zoom"),
+    ("twist", "screw spiral wring deform"),
+    ("union", "combine merge join add together melt metaballs"),
+    ("value", "brightness hsv brightest"),
+    ("vibrance", "vivid colorful saturation"),
+    ("video", "movie film clip mp4 mov footage file loop"),
+    ("vignette", "dark corners edges cinema frame"),
+    ("wallpaper", "symmetry pattern ornament tiles islamic"),
+    ("warp", "wobble organic melt deform noise"),
+    ("wave", "ripple wobble water distort sine"),
+    ("wavefold", "bands contour psychedelic repeat"),
+    ("whirlandpinch", "swirl twirl vortex twist spin pinch"),
+    ("worldcoordinates", "xy position uv pixel coordinates"),
+    ("worley", "voronoi cells cellular cracks stones"),
+    ("wrap", "ring bend circle curl"),
+    ("xypad", "touchpad joystick puck throw controller preset"),
+    ("zoom", "scale magnify bigger smaller size"),
+];
+
+/// The words the node of this slug is searched by, the most telling first; none for a slug the
+/// table does not hold.
+pub fn of(slug: &str) -> impl Iterator<Item = &'static str> + Clone + use<> {
+    WORDS
+        .binary_search_by(|(at, _)| (*at).cmp(slug))
+        .map_or("", |i| WORDS[i].1)
+        .split_whitespace()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nodes::REGISTRY;
+
+    /// Every node has words, every row names a node, and the rows are in the order [`of`]
+    /// searches them in.
+    #[test]
+    fn every_node_has_the_words_it_is_searched_by() {
+        let probe = crate::nodes::test_support::DEF.slug;
+        for def in REGISTRY.iter().filter(|d| d.slug != probe) {
+            assert!(
+                of(def.slug).next().is_some(),
+                "{} has no words: add a row to nodes/words.rs",
+                def.slug
+            );
+        }
+        for (slug, words) in WORDS {
+            assert!(
+                REGISTRY.iter().any(|d| d.slug == *slug),
+                "{slug} is no node"
+            );
+            let mut seen = std::collections::HashSet::new();
+            for word in words.split_whitespace() {
+                assert!(seen.insert(word), "{slug} has {word} twice");
+                assert_eq!(word, word.to_lowercase(), "{slug}: {word} is not lowercase");
+            }
+        }
+        assert!(
+            WORDS.windows(2).all(|w| w[0].0 < w[1].0),
+            "the rows are in slug order, each slug once"
+        );
+    }
+}

@@ -20,7 +20,8 @@
           "Text": "Houndstooth weaves two colors, and either can be a picture. Its Color A here is a Pride Flag, so the flag's bands run through the weave; a Master Gear drifts the cloth along. Pick another Flag Type, or turn the Houndstooth's Frequency."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 64.0
     },
     {
       "id": 2,

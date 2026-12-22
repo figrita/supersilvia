@@ -20,7 +20,8 @@
           "Text": "Halftone prints the picture as dots, each one as big as the ink under it is strong. In CMYK mode every ink gets its own screen at its own angle, the way a press prints a magazine, so step back from the screen and the colors come back. Turn Dot Size, or set Mode to Mono for newsprint."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

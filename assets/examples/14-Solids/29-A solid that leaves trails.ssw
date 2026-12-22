@@ -20,7 +20,8 @@
           "Text": "The Output's Frame is last frame's picture, so cabling it back through a Zoom and a Color Shift and under the new render with a Layer Blend on Add leaves an echo of every frame, fading and drifting in hue. Because it is a picture, the solid is marched once however many echoes show. The pair of capsules turns by the Master Gear. Try the Zoom above or below 1, or the Color Shift's Value, which sets how long the trail lasts."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 100.0
     },
     {
       "id": 2,

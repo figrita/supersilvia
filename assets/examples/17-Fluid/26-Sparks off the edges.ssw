@@ -20,7 +20,8 @@
           "Text": "Choose your camera under Main Input, in the panel on the left. Edge Detection finds the outlines in the picture, and that is Particles' Spawn: a spark is born only where an edge is bright. They float up by Gravity Y, Wander sways them, and each lives about Life seconds before it is born again on an edge. Fade is how fast the streaks they leave go. Try Count, Size, or Gravity Y below zero to rain them down."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

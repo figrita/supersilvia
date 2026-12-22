@@ -20,7 +20,8 @@
           "Text": "The Output's Frame is cabled back into its own patch: each frame is the last one, zoomed in a little, turned and dimmed, with the triangle drawn over it \u2014 so the triangle leaves trails. Feedback always reads the frame before, which is what makes the loop allowed. Turn Color Shift's Value toward 1 for longer trails, or the Zoom below 1 to pull them inward."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

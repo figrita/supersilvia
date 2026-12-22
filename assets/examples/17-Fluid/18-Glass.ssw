@@ -20,7 +20,8 @@
           "Text": "The dye is a lens and not a color. Slope reads which way the density rises, and Offset reads the picture behind it, a gradient under a reeded stripe, at that slope's distance from each point, so the stripes bend only where the fluid is thick. Chromatic Aberration, after an Output's Frame, pulls red and blue apart at the edges. Try the Offset's Amount, Slope's Distance, or the stripes' Frequency."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

@@ -20,7 +20,8 @@
           "Text": "Shell hollows a solid into a skin, Thickness thick. A Box set to cut away one top corner by Subtract opens it, and the camera looks down in through the gap as it turns, to the Sphere inside whose Radius an Oscillator swells and shrinks. The core and the ring are chained on after the cut, so they are not cut. Try Shell's Thickness, or the Tilt on Render 3D."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

@@ -96,6 +96,10 @@ a solids one a Sphere at the left, an Output at the right and Render 3D centered
 canvas as it was; on a canvas narrower than the nodes side by side they stand a fixed step
 apart, a node's width and a margin, and a wider node overlaps the next.
 
+**The project tab wears a dot while there is anything to save**, in the accent, in the padding at
+its right that is there either way, so a save or an edit moves nothing on the bar. Its hover is
+*Unsaved changes*. The window title carries the same mark for the desktop's own lists.
+
 **A tab's name is one line.** A tab is at most `TAB_MAX` wide, and a name longer than that
 ends in `…` rather than wrapping: a wrapped name makes its tab two lines tall in a bar one line
 tall. The whole name is under the pointer. The bar has no margin under it: a tab sits on the
@@ -470,7 +474,12 @@ The notice is ***supersilvia closed unexpectedly***, on the launch after a run t
 and it comes first: the recovery question waits behind it until **OK**, since the notice says
 why there is anything to recover. It says why the last run went down, as that run's log says
 — *The last time it ran, it stopped with:* and the reason, cut at 300 characters — or that it
-wrote no reason, which is the system stopping it or a driver failing underneath it. **Show
+wrote no reason, which is the system stopping it or a driver failing underneath it. Under the
+reason it says what became of the work, from the autosave itself (`App::kept_words`): *Your
+unsaved work in Set A was kept, up to its last half minute. The next question brings it
+back.*, or, with no autosave to offer, that the project is open as it was last saved and that
+the last half minute of changes may be lost, half a minute being how often the autosave is
+written. **Show
 log** opens the folder holding that log with the file selected. A line under the reason says
 Help ▸ Report a problem… puts the log in a bug report. See [What a tester can
 send](#what-a-tester-can-send). Nothing else asks anything.
@@ -507,6 +516,14 @@ The height is the strip this window has, `CanvasState::strip_height` — the can
 strip, less the rail on a plane, measured on the project tab too — and it rides in
 `Command::AddExample` as `AutoArrange`'s does, so a redo lands every node where the first run
 did. The note, which no cable reaches, heads the first column: the first thing on the left.
+
+**It opens with its Output in view, and on the mix where that takes nothing off it.** The view
+moves along the strip only as far as shows the whole Output, so a short example is still seen
+from its start. The Output is `Graph::shown_output`: the first that no other node reads, or else
+the first. It goes on deck A where A holds nothing and either B holds nothing or the crossfader
+is all the way over on B (`Mixer::a_is_free`), and the toast says *Added Your first patch,
+showing on A*. Otherwise the mix is left alone, and the toast says *Added Your first patch* with
+a **Show on A** beside it. An undo takes the example back and leaves the deck empty.
 
 ### Undo by name
 
@@ -560,14 +577,18 @@ the port glyphs the node would arrive with, in port colors and shapes, a circle,
 square as the node draws them, in the node's own left-to-right order. Choosing by shape is how anyone patching at speed reads a menu, and the same row
 function draws the Nodes menu's submenus, so the two lists cannot drift apart.
 
-**The scoring is silvia's, kept whole because it is tuned.** A query matches when its
-characters appear in order in `"{label} {slug}"`; each matched character scores the length of
-the run it lands in, so `chkr` beats the same letters scattered; and then three bonuses
-decide the order anyone actually notices — what *starts* with the query, then what has a word
-starting with it, then what merely starts with its first letter. Ties keep label order,
-because the list starts sorted and the sort is stable. `Enter` takes the top of the list,
-which is what makes typing three letters and pressing `Enter` the fastest way to place a
-node.
+**A node is searched by name and by the ordinary words for it.** A label says what a node is
+called and a person types what they want, so every node has a row of words in
+`nodes/words.rs` — *webcam*, *vhs*, *beat* — with the most telling first, and a registry test
+holds every node to having some. What *starts* with the query comes first, then a label with a
+later word that does, then a word of the node's typed whole, then one begun, then three or more
+letters found together inside a name. Every word of a query of several has to match. The
+letters in order but apart, `chkr` for a Checkerboard, are looked for only when nothing answers
+to a word, so a loose match never stands among real ones
+([decisions.md](decisions.md#the-browser-searches-words-and-scattered-letters-are-its-last-resort)).
+Ties keep label order, because the list starts sorted and the sort is stable. `Enter` takes the
+top of the list, which is what makes typing three letters and pressing `Enter` the fastest way
+to place a node.
 
 **All three lead with the workspace's own library.** On a video workspace that is the video
 nodes, on a solids workspace the solids and Render 3D, and on both the nodes that drive
@@ -579,7 +600,10 @@ Solids nodes too` or `search Video nodes too` — which searches every node. The
 editor's memory for the session, not the document's and not a preference: it stays as it was
 left on every workspace and every opening of the browser until the app quits, and a toggle
 gives the search field the keyboard back. The kind never decides what can be placed: a node
-from the other library lands and cables as on its own kind's workspace.
+from the other library lands and cables as on its own kind's workspace. **A query only the
+other library answers to lists it with the box off**, under a line that says whose nodes they
+are: *cube* on a video workspace finds the solids under *These are solids. A Render 3D shows
+one as a picture.*
 
 **A cable let go over empty canvas opens the same browser** at the pointer, narrowed to the
 kinds that can take the cable, and the kind chosen lands wired: see
@@ -794,6 +818,10 @@ whose folder is gone is shown **disabled** rather than dropped: the list is what
 and a missing entry says more than an absence does. It is also what the next launch reads:
 **the most recent project that is still there is the one that opens**, and a machine with
 none gets a new `Untitled` in the projects folder, with the status line naming its whole path.
+**That project opens on a patch and not on an empty canvas**: Simplex Noise into a Kaleidoscope
+into an Output, moving, with a note that says which control to drag, and the Output already on
+deck A. It is `assets/first-project.ssw`, in the project's first save, so nothing is unsaved and
+there is nothing to undo. New project… and a new workspace are as they are.
 A launch that finds [an unfinished save](architecture.md#saving-and-opening) brings it into a
 project of its own, says so in a toast with a **Show**, and puts it on this list. `App::save_project`, `App::open_project` and `App::new_project`
 are what push to it, so every route in — the dialog, the command line, the launch — is
@@ -1470,12 +1498,17 @@ than as an absent measurement.
   it *through a node* is neither of those two states: see
   [The conversion menu](#the-conversion-menu).
 - **A dimmed port under the pointer says why.** The dim says no; a line beside the pointer,
-  where a tooltip goes, says which no: *would make a loop*, *a node can't feed itself*, or
-  what each side carries — *a number can't take a picture*, *a picture can't take an
-  event*. It is `ConnectError` in the words a hand reads, a port named for what it carries:
+  where a tooltip goes, says which no: *This would make a loop*, *A node can't feed itself*, or
+  what each side carries — *This takes a number, not a picture*. It is `ConnectError` in the words a hand reads, a port named for what it carries:
   a picture, a field, a number, a color or an event (`ui::refusal_words`). The line passes the
   pointer through, so the canvas under it is still where the cable lands. A legal port needs
-  no words and a convertible one has its ring.
+  no words and a convertible one has its ring. **Let go there, the words stay four seconds** at
+  the place it was let go, or until the next press, so a hand that let go before it had read
+  them is not left guessing. A cable let go on a node but on none of its ports says *Let go on
+  one of its ports*.
+- **A cable carried onto the Main Mixer is told how a picture gets there**, in the same line:
+  *Cable this into an Output, then press Show on A there*, or, from an Output, *Press Show on A
+  on this Output*.
 - **A port answers the pointer in one shape.** Its square — three times the dot's radius on a
   side, the dot inside it, and short of the rows above and below — is where its widget takes
   a click or starts a drag, where it lights under the pointer, and where a cable let go lands
@@ -1680,8 +1713,8 @@ toggling each into the opposite of what it was and scrambling them.
 | `Delete` or `Backspace` | delete the selection on this workspace, one undo step |
 | `Ctrl`+D | duplicate it beside itself, as the menu's Duplicate does; the copies become the selection |
 | `Ctrl`+A | select every node on this workspace |
-| `Escape` | put back a node drag, or drop a held cable; with nothing in hand, clear the selection |
-| `Home` | Frame All: glide the view to fit every node on this workspace |
+| `Escape` | put back a node drag, or drop a held cable; with nothing in hand, close the front one of Keyboard shortcuts, Preferences and Undo History; with none of them open, clear the selection |
+| `Home` | Frame All: glide the view to fit every node on this workspace; a strip too long for the window shows its Output |
 | `.` | Frame Selected: glide it to fit the selection |
 
 `Cmd` stands for `Ctrl` on a Mac, as it does for every shortcut here. Each key is a constant
@@ -1721,7 +1754,9 @@ margin. Both hand `CanvasState::pan_target` a whole view, pan and zoom, which ea
 in a straight line to where it is going. The zoom fits both axes, held between the canvas's
 least zoom and 1, since a frame is for seeing where things are rather than for reading one
 node up close. A strip has one zoom and one height, so there a frame is the pan along it,
-held to its ends, and where the nodes are longer than the view it shows their start. The
+held to its ends. Where the nodes are longer than the view, Frame All starts at the strip's
+start and pans on only as far as brings the Output into view, since the Output is what a
+person lost on a long strip is looking for; Frame Selected shows the selection's start. The
 wheel, a drag on the background and every other hand on the view cancel the glide.
 
 ## The clipboard
@@ -2263,7 +2298,11 @@ it where it was dropped.
 
 **Only one node, and one with no cables of its own**, is offered a cable
 (`nodes::attach::splice_ports`): a selection has no one input and one output to put into a
-cable, and a node already patched would be rewired by a drop meant only to move it. Which of
+cable, and a node already patched would be rewired by a drop meant only to move it. **A picture
+is not carried through a tint**: a node whose only picture inputs are swatches it paints with, a
+Slime Mold or a Circle, is put down beside the cable rather than into it. A swatch in the Color
+category, a Layer Blend's layer or a Palette's color, is what that node works on and does take
+it. Which of
 its ports carry the cable is asked of a copy of the graph with the old cable out and both new
 ones in, inputs and outputs in declaration order with the time rows last; the answer is
 kept for the node and the cable under the hand and forgotten when the hand opens, since a
@@ -2280,13 +2319,13 @@ and the one chosen inserted between the two and wired both sides.
 | state | drawn | what a release does |
 | --- | --- | --- |
 | legal | as it always is | the cable lands |
-| **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port |
-| illegal | dimmed | nothing |
+| **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port, and the ports' hovers stay down under it |
+| illegal | dimmed | nothing lands, and the words why stay a while |
 
 The ring is twelve short segments on one radius — egui has no dashed circle and a dozen
 two-point dashes read as dotted at every zoom a port is legible at — drawn only on the frames
-a drag is in flight, so it costs nothing the rest of the time. A convertible port's hover text
-and its accessibility name both gain `(convertible)`, which is how a test and an agent see the
+a drag is in flight, so it costs nothing the rest of the time. A convertible port's
+accessibility name gains `(convertible)`, which is how a test and an agent see the
 state a picture shows.
 
 **A convertible port is one that `nodes::can_bridge` accepts**, and that is one question with
@@ -2297,7 +2336,7 @@ and a node between the two would close no loop.
 **The rows are a curated table**, `nodes::bridge`, and the curation is the feature. Each row
 is a **casting** — a way of reading this value as that type, named for what it does rather
 than for the node that does it, with silvia's own label and icon: *Luminosity*, *Red Channel*,
-*Grayscale*. Six pairs, and the twelve rows of the first two are silvia's, row for row:
+*Grayscale*. Seven pairs, and the twelve rows of the first two are silvia's, row for row:
 
 | released on | rows |
 | --- | --- |
@@ -2306,6 +2345,7 @@ than for the node that does it, with silvia's own label and icon: *Luminosity*, 
 | a color onto a **uniform number** | *Average*, *Brightest*, *Darkest* — the `tap`, reading the frame |
 | a field onto a **uniform number** | *Average*, *Highest*, *Lowest* — the same `tap`, through its `number` sidechain |
 | a picture onto a **uniform color** | *Mean Color* — the same `tap`, and only the one row |
+| a solid onto a **color** | *Render 3D* — a `solidrender`, and only the one row |
 | a number list onto a **uniform number** or a **field** | *Item*, a `get`; *Average*, *Highest*, *Lowest* and *Sum*, a `reduce` each; *Count*, a `length`; *Loudest Index*, a `reduce` |
 
 *Mean Color* is one row where the others are three because the extremes are extremes of a
@@ -2497,7 +2537,7 @@ quick gesture and this is the findable one — a modifier nobody has been told a
 feature. See [the MIDI window](#the-midi-window).
 
 The control itself answers the range question without opening the popup at all: hovering it
-adds the range to the tooltip — `frequency 8/⬓ (0.1-64, step 0.1)` — which is what silvia's
+adds the range to the tooltip — `Frequency 8 /⬓ (0.1-64, step 0.1)`, by the row's label — which is what silvia's
 `Ctrl` + hover actually bought. See
 [decisions.md](decisions.md#the-s-numbers-range-editor-is-a-two-column-table-not-a-list-of-dragvalues).
 
@@ -2505,9 +2545,10 @@ adds the range to the tooltip — `frequency 8/⬓ (0.1-64, step 0.1)` — which
 
 **A port row paints `InputDef::label` or `OutputDef::label`**, not the port's key — `Sample
 Distance`, not `sampleDistance` — falling back to the key for a port whose definition cannot
-be found. The key stays what a cable, a saved file and the accessibility name use; it is on
-the row too, as a second line of the port dot's hover text, since it is what a patch file and
-an export report name. A label too long for its row is elided at the end with `…`, the same
+be found. The key stays what a cable, a saved file and the accessibility name use. **A port
+dot's hover is the label and what the port takes or gives**, in the words a refused cable uses:
+*Gate: takes an event*, *Output: gives a picture*, *Level: gives a number, 0.40*. A field is said
+by what it adds to a number: *Zoom: takes a number, or one for every pixel*. A label too long for its row is elided at the end with `…`, the same
 `fit` a select's value is cut with.
 
 Every `UniformNumber` output draws what it published this frame, right-aligned against its own
@@ -3380,7 +3421,8 @@ repository is public. The window closes by its ✕ and keeps no place between ru
 `app/show.rs`: a line at the foot of the window, floating over the canvas so it moves nothing,
 each one line whatever it says. Three kinds:
 
-- **News of the editor itself** — *Editor hidden — press H to show*, *Undid Delete 3 nodes* —
+- **News of the editor itself** — *Editor hidden — press H to show*, *Undid Delete 3 nodes*,
+  *Saved Friday* —
   gone in four seconds. What `H` says replaces what it said last, since `H` twice is one state
   and not two; other news stacks, so three undos show three lines. One after an undo or a redo
   carries a **▸ go** where the change is out of view, and stays as long as a file written
@@ -3395,7 +3437,7 @@ each one line whatever it says. Three kinds:
   writes the status line, the toast and the list together; a render's outcome, which `Media`
   reads itself, goes through `Media::fail`, which the toast hears before it draws.
 
-A file written, a failure and a toast with a ▸ go stay eight seconds. Every toast stays as long
+A file written, a failure and a toast with a ▸ go or a **Show on A** stay eight seconds. Every toast stays as long
 as the pointer is on it.
 
 **A short queue.** Up to three stand at once, stacked, the newest at the foot; a fourth pushes
@@ -3461,6 +3503,12 @@ is. Two tests hold it: one reads `menu::keys` out of the source and fails, by na
 constant no row names, and one fails on any key a menu entry prints that the table does not
 list. So a key constant added to `menu::keys` reaches the window as one row in the group it
 is answered in, and its entry as one `.shortcut(...)`.
+
+**`Escape` closes it, and Preferences and Undo History**, the front one first
+(`App::close_on_escape`), read after everything drawn has had the key: a field, a menu, a
+popup, a scrub and a held cable each take it first, and a press one of them took closes no
+window. The canvas leaves its selection alone while one of the three is open. The other
+windows close by their ✕: a report half typed is not a key press away from gone.
 
 ## The Status box
 
@@ -3761,8 +3809,11 @@ end of the channel's heading, which is a link to that workspace centerd on that 
 in the box, *No Output assigned*, named `Channel A: no Output assigned` for the tree. Then
 **Mix**: the **Crossfade** method first, above the fade it governs, then the balance as an
 `s-number` from −1 to +1, `A` and `B` at its two ends and no caption of its own — the tree
-names it `A / B balance`, and a binding's dot stands after the *Mix* heading — because the
-fade is a control and gets what every control gets — `Alt` + click binds it to a MIDI knob,
+names it `A / B balance`, and a binding's dot stands after the *Mix* heading. **Its drag is a
+fader's and not a scrub's**: the balance is where the pointer is along the track between the two
+steppers, from the press to the release and back from past either end, since the control is as
+long as the panel and is aimed at (`NumberSpec::fader`). `Shift` moves it by tenths. The
+fade is a control besides and gets what every control gets — `Alt` + click binds it to a MIDI knob,
 see [the MIDI window](#the-midi-window) — then **Blackout** and **Freeze**.
 
 **Blackout and Freeze are two presses side by side under the fade**, each half the panel and

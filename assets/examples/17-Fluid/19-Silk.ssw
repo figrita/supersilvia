@@ -20,7 +20,8 @@
           "Text": "Streaks smears a picture along two number fields, here Flow X and Flow Y, so the fine Perlin grain is combed into threads that run the way the fluid runs. The threads multiply the dye's own hue, and the dye's density says where they show. The grain goes through an Output's Frame first, so it is drawn once and read many times. Try Streaks' Length and Samples, the grain's Scale, or Swirl."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

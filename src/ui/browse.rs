@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The node browser: every node in the registry in one fuzzy-searched list.
+//! The node browser: every node in the registry in one list, searched by name and by the words
+//! a person would use for it ([`words`]).
 //!
 //! Two ways in and one list. A right-click on the canvas opens it at the pointer and the
 //! node lands where the pointer was; `/`, `~` or `` ` `` opens it at the top of the canvas
@@ -14,13 +15,15 @@
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
 //! solids workspace the solids, Render 3D and the same shared ones ([`library::belongs`]). A
 //! checkbox to the right of the search field widens it to every node, and stays as it was left
-//! for the rest of the session: it is the editor's memory, not the document's. A cable's list
+//! for the rest of the session: it is the editor's memory, not the document's. Where nothing in
+//! the workspace's own library answers a query and the other does, the list is the other's and
+//! says so, box or no box: an empty list would read as *there is no such node*. A cable's list
 //! is its takers whatever the workspace, since the cable has already said what it wants.
 
 use crate::graph::{PortRef, WorkspaceKind};
 use crate::nodes::attach::Taker;
-use crate::nodes::library;
 use crate::nodes::{NodeDef, REGISTRY};
+use crate::nodes::{library, words};
 use crate::ui::popup;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
@@ -129,44 +132,85 @@ pub struct Outcome {
     pub paste: bool,
 }
 
-/// How well `pattern` describes this node, `0` for no match at all.
+/// What the first letters of a name score: a label or a slug that starts with the query.
+const NAME: u32 = 10_000;
+/// What the first letters of any later word of a label score.
+const LABEL_WORD: u32 = 8_000;
+/// What one of the node's own words scores, typed whole.
+const WORD: u32 = 6_000;
+/// What the first letters of one of the node's own words score.
+const WORD_START: u32 = 4_000;
+/// What letters found together inside a name score.
+const INSIDE: u32 = 2_000;
+/// How much each word a node has ahead of the one that matched takes off, since a node's words
+/// are the most telling first ([`crate::nodes::words`]).
+const LATER: u32 = 10;
+
+/// How well `query` describes a node of this label, slug and words, `0` for not at all.
 ///
-/// silvia's scoring, kept whole because it is tuned: a subsequence match over the label and
-/// the slug together, scoring a run of consecutive characters by its length so `chkr` beats
-/// the same letters scattered, and then the bonuses that decide the order anyone actually
-/// notices — what *starts* with what you typed comes first.
-pub fn score(pattern: &str, label: &str, slug: &str) -> u32 {
-    let pattern = pattern.to_lowercase();
-    let label = label.to_lowercase();
-    let slug = slug.to_lowercase();
-    if pattern.is_empty() {
+/// What starts with the query comes first, then a label with a word that does, then the words
+/// the node is searched by, then the letters found together inside its name. Every word of a
+/// query of several has to match, and the poorest match is what the query scores. The letters
+/// merely in order are [`scattered`], which is asked only when nothing here answers.
+pub fn score<'a>(
+    query: &str,
+    label: &str,
+    slug: &str,
+    words: &(impl Iterator<Item = &'a str> + Clone),
+) -> u32 {
+    let (query, label) = (query.trim().to_lowercase(), label.to_lowercase());
+    if query.is_empty() {
         return 0;
     }
-    let base = subsequence(&pattern, &format!("{label} {slug}"));
-    if base == 0 {
-        return 0;
+    if label.starts_with(&query) || slug.starts_with(&query) {
+        return NAME;
     }
-    let bonus = if label.starts_with(&pattern) || slug.starts_with(&pattern) {
-        10_000
-    } else if label
+    query
         .split_whitespace()
-        .any(|word| word.starts_with(&pattern))
-    {
-        5_000
-    } else if label.starts_with(first(&pattern)) || slug.starts_with(first(&pattern)) {
-        1_000
-    } else {
-        0
-    };
-    base + bonus
+        .map(|part| score_word(part, &label, slug, words))
+        .min()
+        .unwrap_or(0)
 }
 
-/// The pattern's first character as a string, for the weakest of the three bonuses.
-fn first(pattern: &str) -> &str {
-    pattern
-        .char_indices()
-        .nth(1)
-        .map_or(pattern, |(i, _)| &pattern[..i])
+/// [`score`], for one word of a query that names no node by itself.
+fn score_word<'a>(
+    part: &str,
+    label: &str,
+    slug: &str,
+    words: &(impl Iterator<Item = &'a str> + Clone),
+) -> u32 {
+    if label.split_whitespace().any(|word| word.starts_with(part)) {
+        return LABEL_WORD;
+    }
+    let place = |hit: &dyn Fn(&str) -> bool| {
+        let at = words.clone().position(hit)?;
+        Some(LATER * at as u32)
+    };
+    if let Some(later) = place(&|word| word == part) {
+        return WORD - later;
+    }
+    // One letter begins some word of most nodes, and two or three inside a name are a
+    // coincidence sooner than a search.
+    let letters = part.chars().count();
+    if letters >= 2
+        && let Some(later) = place(&|word| word.starts_with(part))
+    {
+        return WORD_START - later;
+    }
+    if letters >= 3 && (label.contains(part) || slug.contains(part)) {
+        return INSIDE;
+    }
+    0
+}
+
+/// How well the letters of `query`, in order but anywhere, describe this node: `chkr` for a
+/// Checkerboard. A run of consecutive letters scores by its length. It is asked only of a query
+/// nothing answers to by a word, so a loose match never stands beside a real one.
+fn scattered(query: &str, label: &str, slug: &str) -> u32 {
+    subsequence(
+        &query.trim().to_lowercase(),
+        &format!("{} {slug}", label.to_lowercase()),
+    )
 }
 
 /// Is `pattern` a subsequence of `text`, and how well does it sit in it?
@@ -193,40 +237,61 @@ fn subsequence(pattern: &str, text: &str) -> u32 {
     score
 }
 
+/// What a query found.
+pub struct Found {
+    /// The nodes, best first.
+    pub nodes: Vec<&'static NodeDef>,
+    /// They are from the other kind's library: nothing in the one that was searched answers to
+    /// the query and these do.
+    pub other: bool,
+}
+
 /// Every node this query describes, best first; every node in label order when it is empty.
 /// Only what this machine offers (`NodeDef::offered`).
-///
-/// The sort is stable and the list starts in label order, so nodes that score the same come
-/// out alphabetically rather than in registry order.
 pub fn matches(query: &str) -> Vec<&'static NodeDef> {
-    matches_within(query, None, None)
+    find(query, None, None).nodes
 }
 
 /// [`matches`], narrowed to the kinds in `only` where it is given — a cable's takers — and to
 /// the library of a workspace of `kind` where that is.
-pub fn matches_within(
-    query: &str,
-    only: Option<&[Taker]>,
-    kind: Option<WorkspaceKind>,
-) -> Vec<&'static NodeDef> {
+///
+/// A query with no answer in that library is asked of the rest of the registry before its
+/// letters are looked for in any order, so *cube* on a video workspace finds the solids it
+/// means rather than a video node spelled with those letters.
+pub fn find(query: &str, only: Option<&[Taker]>, kind: Option<WorkspaceKind>) -> Found {
     let mut all: Vec<&'static NodeDef> = REGISTRY
         .iter()
         .copied()
         .filter(|d| (d.offered)())
         .filter(|d| only.is_none_or(|takers| takers.iter().any(|t| t.slug == d.slug)))
-        .filter(|d| kind.is_none_or(|k| library::belongs(d, k)))
         .collect();
     all.sort_by_key(|d| d.label);
-    let query = query.trim();
-    if query.is_empty() {
-        return all;
-    }
-    let mut scored: Vec<(u32, &'static NodeDef)> = all
+    let (own, rest): (Vec<_>, Vec<_>) = all
         .into_iter()
-        .filter_map(|d| {
-            let s = score(query, d.label, d.slug);
-            (s > 0).then_some((s, d))
-        })
+        .partition(|d| kind.is_none_or(|k| library::belongs(d, k)));
+    let found = |nodes, other| Found { nodes, other };
+    if query.trim().is_empty() {
+        return found(own, false);
+    }
+    let by_word = |d: &NodeDef| score(query, d.label, d.slug, &words::of(d.slug));
+    let nodes = ranked(&own, by_word);
+    if !nodes.is_empty() {
+        return found(nodes, false);
+    }
+    let others = ranked(&rest, by_word);
+    if !others.is_empty() {
+        return found(others, true);
+    }
+    found(ranked(&own, |d| scattered(query, d.label, d.slug)), false)
+}
+
+/// The nodes that score, best first. The sort is stable, so of nodes in label order those that
+/// score the same stay in it.
+fn ranked(nodes: &[&'static NodeDef], score: impl Fn(&NodeDef) -> u32) -> Vec<&'static NodeDef> {
+    let mut scored: Vec<(u32, &'static NodeDef)> = nodes
+        .iter()
+        .map(|d| (score(d), *d))
+        .filter(|(s, _)| *s > 0)
         .collect();
     scored.sort_by_key(|(s, _)| std::cmp::Reverse(*s));
     scored.into_iter().map(|(_, d)| d).collect()
@@ -250,6 +315,14 @@ fn other(kind: WorkspaceKind) -> &'static str {
     }
 }
 
+/// What the browser says over a list from the other kind's library, on a workspace of `kind`.
+pub fn other_words(kind: WorkspaceKind) -> &'static str {
+    match kind {
+        WorkspaceKind::Video => "These are solids. A Render 3D shows one as a picture.",
+        WorkspaceKind::Solids => "These are video nodes.",
+    }
+}
+
 /// Draw the browser and return what it asked for. `within` is the canvas, which the panel
 /// is kept inside, and `kind` the kind of the workspace it is open on.
 pub fn show(
@@ -265,7 +338,7 @@ pub fn show(
         .ctx()
         .data(|d| d.get_temp::<bool>(every_kind_id()))
         .unwrap_or(false);
-    let hits = matches_within(
+    let Found { nodes: hits, other } = find(
         &browser.query,
         browser.cable.as_ref().map(|c| &c.takers[..]),
         (browser.cable.is_none() && !every).then_some(kind),
@@ -365,7 +438,14 @@ pub fn show(
             ui.add_space(4.0);
             if hits.is_empty() {
                 ui.label(
-                    eframe::egui::RichText::new("no node by that name")
+                    eframe::egui::RichText::new("No node matches that.")
+                        .size(theme::FONT_TINY)
+                        .color(theme.text_muted()),
+                );
+            }
+            if other {
+                ui.label(
+                    eframe::egui::RichText::new(other_words(kind))
                         .size(theme::FONT_TINY)
                         .color(theme.text_muted()),
                 );
@@ -373,7 +453,7 @@ pub fn show(
             // Shrinks vertically: two hits are a two-row panel, not a tall one with
             // a hole under it.
             ScrollArea::vertical()
-                .max_height(height - 48.0)
+                .max_height(height - if other { 66.0 } else { 48.0 })
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
@@ -566,16 +646,81 @@ fn glyph(painter: &eframe::egui::Painter, c: Pos2, ty: crate::graph::PortType, t
 mod tests {
     use super::*;
 
-    /// The three tiers, in order: what starts with the query, what has a word starting with
-    /// it, and what merely contains its letters in order.
+    /// The tiers, in order: a name that starts with the query, a later word of the label, one
+    /// of the node's words whole, one begun, and the letters inside a name.
     #[test]
-    fn a_prefix_beats_a_word_start_beats_a_scattered_match() {
-        let prefix = score("che", "Checkerboard", "checkerboard");
-        let word = score("che", "Edge checker", "edgechecker");
-        let scattered = score("che", "Color hue edges", "colorhueedges");
-        assert!(scattered > 0, "c-h-e in order is a match");
-        assert!(word > scattered, "{word} must beat {scattered}");
-        assert!(prefix > word, "{prefix} must beat {word}");
+    fn a_name_beats_a_word_beats_letters_inside_one() {
+        let at =
+            |label, slug, words: &'static str| score("che", label, slug, &words.split_whitespace());
+        let tiers = [
+            at("Checkerboard", "checkerboard", ""),
+            at("Edge checker", "edgechecker", ""),
+            at("Tiles", "tiles", "che"),
+            at("Tiles", "tiles", "squares che"),
+            at("Tiles", "tiles", "chess"),
+            at("Psyche", "psyche", ""),
+        ];
+        assert!(tiers.windows(2).all(|w| w[0] > w[1]), "{tiers:?}");
+        assert!(tiers[5] > 0);
+        assert_eq!(at("Color hue edges", "colorhueedges", ""), 0);
+    }
+
+    /// Every word of a query of several has to match.
+    #[test]
+    fn a_query_of_two_words_needs_both() {
+        let hits: Vec<_> = matches("green screen").iter().map(|d| d.slug).collect();
+        assert_eq!(hits, ["chromakey"]);
+    }
+
+    /// The words a person making pictures types, and a node each has to bring up at the head
+    /// of the list on a video workspace.
+    #[test]
+    fn the_ordinary_words_find_their_node() {
+        for (query, wanted) in [
+            ("webcam", "maininput"),
+            ("music", "maininput"),
+            ("cube", "box"),
+            ("feedback", "output"),
+            ("movie", "maininput"),
+            ("vhs", "camcordercrt"),
+            ("tempo", "mastergear"),
+            ("beat", "mastergear"),
+            ("3d", "solidrender"),
+            ("loop", "mastergear"),
+            ("mic", "maininput"),
+            ("photo", "imagegif"),
+            ("lfo", "oscillator"),
+            ("strobe", "oscillator"),
+            ("echo", "camcordercrt"),
+            ("sound", "maininput"),
+            ("glow", "bloom"),
+            ("spin", "rotate"),
+            ("copies", "tile"),
+            ("preset", "slimemold"),
+        ] {
+            let hits: Vec<_> = find(query, None, Some(WorkspaceKind::Video))
+                .nodes
+                .iter()
+                .map(|d| d.slug)
+                .collect();
+            let place = hits.iter().position(|s| *s == wanted);
+            assert!(place.is_some_and(|i| i < 5), "{query}: {hits:?}");
+        }
+    }
+
+    /// Letters in order but apart are a match only for a query nothing answers by a word.
+    #[test]
+    fn scattered_letters_are_the_last_resort() {
+        let slugs = |query| -> Vec<&str> { matches(query).iter().map(|d| d.slug).collect() };
+        assert!(slugs("chkr").contains(&"checkerboard"));
+        assert!(scattered("spin", "Displace noise", "displacenoise") > 0);
+        for slug in slugs("spin") {
+            let def = crate::nodes::find(slug).unwrap();
+            assert!(
+                score("spin", def.label, def.slug, &words::of(slug)) > 0,
+                "{slug} is only spelled with those letters"
+            );
+        }
     }
 
     #[test]
@@ -587,13 +732,13 @@ mod tests {
 
     #[test]
     fn what_is_not_a_subsequence_does_not_match() {
-        assert_eq!(score("zzz", "Checkerboard", "checkerboard"), 0);
-        assert_eq!(score("", "Checkerboard", "checkerboard"), 0);
+        assert_eq!(scattered("zzz", "Checkerboard", "checkerboard"), 0);
+        assert_eq!(scattered("", "Checkerboard", "checkerboard"), 0);
     }
 
     #[test]
     fn the_slug_is_searched_as_well_as_the_label() {
-        assert!(score("audioin", "Audio in", "audioin") > 0);
+        assert!(score("audioin", "Audio in", "audioin", &"".split_whitespace()) > 0);
     }
 
     #[test]
@@ -633,29 +778,30 @@ mod tests {
                 key: "input",
             },
         ];
-        let all: Vec<_> = matches_within("", Some(&only), None)
+        let all: Vec<_> = find("", Some(&only), None)
+            .nodes
             .iter()
             .map(|d| d.slug)
             .collect();
         assert_eq!(all, ["invert", "output"], "label order, and only these");
-        let hits: Vec<_> = matches_within("out", Some(&only), None)
+        let hits: Vec<_> = find("out", Some(&only), None)
+            .nodes
             .iter()
             .map(|d| d.slug)
             .collect();
         assert_eq!(hits, ["output"]);
     }
 
-    /// A workspace's own library and the shared one: a solid is not found on a video
-    /// workspace, a video node is not found on a solids one, and the Output is on both.
+    /// A workspace's own library and the shared one: a video node that answers leaves the
+    /// solids out, a solid that answers leaves the video nodes out, and the Output is on both.
     #[test]
     fn a_kind_narrows_the_search_to_its_own_library() {
         let slugs = |query, kind| -> Vec<&str> {
-            matches_within(query, None, Some(kind))
-                .iter()
-                .map(|d| d.slug)
-                .collect()
+            let found = find(query, None, Some(kind));
+            assert!(!found.other, "{query}");
+            found.nodes.iter().map(|d| d.slug).collect()
         };
-        assert!(!slugs("sphere", WorkspaceKind::Video).contains(&"sphere"));
+        assert!(!slugs("checker", WorkspaceKind::Video).contains(&"checker3d"));
         assert!(slugs("sphere", WorkspaceKind::Solids).contains(&"sphere"));
         assert!(!slugs("checker", WorkspaceKind::Solids).contains(&"checkerboard"));
         assert!(slugs("checker", WorkspaceKind::Solids).contains(&"checker3d"));
@@ -663,6 +809,29 @@ mod tests {
             assert!(slugs("output", *kind).contains(&"output"));
             assert!(slugs("master", *kind).contains(&"mastergear"));
         }
+    }
+
+    /// A word only the other library answers to finds it there, and says whose it is.
+    #[test]
+    fn what_only_the_other_library_has_is_found_in_it() {
+        for query in ["cube", "sphere"] {
+            let found = find(query, None, Some(WorkspaceKind::Video));
+            assert!(found.other, "{query}");
+            assert!(
+                found
+                    .nodes
+                    .iter()
+                    .all(|d| !library::belongs(d, WorkspaceKind::Video))
+            );
+        }
+        let found = find("webcam", None, Some(WorkspaceKind::Solids));
+        assert!(found.other && found.nodes.iter().any(|d| d.slug == "camera"));
+        // A cable's list is its takers whatever they are, so there is no other library.
+        let only = [Taker {
+            slug: "output",
+            key: "input",
+        }];
+        assert!(find("cube", Some(&only), None).nodes.is_empty());
     }
 
     #[test]

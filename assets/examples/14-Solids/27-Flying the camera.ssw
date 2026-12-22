@@ -20,7 +20,8 @@
           "Text": "Render 3D's Orbit, Tilt and Distance are ports, so a gear flies the camera. The Master Gear's Wrapped turns Orbit once a loop; a Ratio Gear of 2 : 1 drives an Oscillator that bobs Tilt twice, and a second Oscillator swings Distance in and out so the camera dives close to the sponge and backs away. The Facing paints its upward faces pale and its sides warm. Try the Oscillators' Amplitude, or Render 3D's Lens."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

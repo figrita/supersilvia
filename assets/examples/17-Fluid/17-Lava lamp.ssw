@@ -20,7 +20,8 @@
           "Text": "Dye Fade is almost nothing and Swirl nearly so, so the wax stays and moves slowly. Threshold cuts the density into a hard-edged blob; where it is on, the picture is the dye lit by Simple Light, so the rim catches the light, and where it is off, a Linear Gradient shows. Try the Threshold's level and Smooth, Rise, or the gradient's colors."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 76.0
     },
     {
       "id": 2,

@@ -20,7 +20,8 @@
           "Text": "Plug in a game controller. The left stick moves the brush around the frame: where the stick points, the brush goes, and letting go springs it back to the middle with a splash. With the stick at rest the brush still circles slowly, so the fluid never stops. The right trigger widens the brush. Squeeze the left trigger all the way to lift the brush, and let go to burst it back down. The right stick left and right walks the ink's color, up and down makes the ink rise or sink like smoke. A (Cross) clears the fluid."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 112.0
     },
     {
       "id": 2,

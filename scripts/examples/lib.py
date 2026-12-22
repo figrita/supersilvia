@@ -22,6 +22,7 @@ import json
 import shutil
 import re
 import subprocess
+import textwrap
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -54,6 +55,24 @@ def load_registry(path):
     return json.loads(out.stdout)
 
 
+# A note's box in world units, as `src/ui/text.rs` and `src/ui/canvas.rs` draw it: what the box
+# loses of the node's width to its inset and its padding, a line's height, the padding above and
+# below, and a character's width, a little over the interface font's own so a line is never
+# counted short.
+NOTE_SIDES = 8 + 20
+NOTE_LINE = 12
+NOTE_PAD = 16
+NOTE_CHARACTER = 5.6
+
+
+def note_height(text, width):
+    """How tall a note's box is for all of `text` to show at `width`. The app's
+    `every_bundled_note_shows_all_of_its_text` measures it with the font."""
+    across = int((width - NOTE_SIDES) / NOTE_CHARACTER)
+    lines = sum(len(textwrap.wrap(p, across)) or 1 for p in text.split("\n"))
+    return lines * NOTE_LINE + NOTE_PAD
+
+
 def hex_color(h):
     h = h.lstrip("#")
     if len(h) == 6:
@@ -80,7 +99,7 @@ class Workspace:
         self.loop = LOOP
         self.id = project.next_workspace()
 
-    def add(self, slug, x, y, controls=None, options=None, values=None, width=None):
+    def add(self, slug, x, y, controls=None, options=None, values=None, width=None, height=None):
         assert slug in self.reg, f"no node {slug} in the registry"
         d = self.reg[slug]
         node_id = self.project.next_node()
@@ -114,12 +133,15 @@ class Workspace:
             saved["values"] = values
         if width:
             saved["width"] = float(width)
+        if height:
+            saved["height"] = float(height)
         self.nodes.append(saved)
         self.project.owner[node_id] = (self, saved)
         return node_id
 
     def note(self, x, y, text, width=380):
-        return self.add("note", x, y, values={"text": {"Text": text}}, width=width)
+        """A note, its box as tall as its text."""
+        return self.add("note", x, y, values={"text": {"Text": text}}, width=width, height=note_height(text, width))
 
     def cable(self, a, out, b, into):
         self.project.cable(a, out, b, into)

@@ -20,7 +20,8 @@
           "Text": "A list is many numbers on one cable, the double diamond. The List node's are drawn by hand: drag up and down across its bars. Its List goes into the Stamp's Count, so there is a copy for each bar, and into Scale Y under Per copy, so copy i is as tall as bar i. The Oscillator swings the List's Max, and every bar follows. Redraw the bars, set Count to 24, or cable the List into Turn as well."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,
