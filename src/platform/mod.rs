@@ -70,6 +70,19 @@ pub mod clock {
     pub use crate::platform::windows::clock::thread_cpu;
 }
 
+/// The terminal the app was started from. `attach` makes what is printed reach it, on Windows,
+/// where a program that opens no console window of its own has to join its parent's; on Linux
+/// and macOS it does nothing. `main` calls it for a command-line flag, and where `RUST_LOG`
+/// asks for the log on the terminal.
+pub mod console {
+    #[cfg(target_os = "linux")]
+    pub use crate::platform::linux::console::attach;
+    #[cfg(target_os = "macos")]
+    pub use crate::platform::macos::console::attach;
+    #[cfg(target_os = "windows")]
+    pub use crate::platform::windows::console::attach;
+}
+
 /// Screen capture: the desktop's own picker, and the session that must outlive whatever reads
 /// its answer.
 ///
@@ -355,18 +368,21 @@ pub mod files {
 /// status line, `NOT_IN_NAMES` the characters a folder's name cannot hold here, and
 /// `DENIED_HINT` what to do about a folder this user is not allowed into, where there is
 /// something to say.
+///
+/// `sync` waits until a folder's entries — a rename, a new file — are on the disk, where the
+/// system lets a program ask for that.
 pub mod dirs {
     #[cfg(target_os = "linux")]
     pub use crate::platform::linux::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, sync,
     };
     #[cfg(target_os = "macos")]
     pub use crate::platform::macos::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, sync,
     };
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, sync,
     };
 }
 

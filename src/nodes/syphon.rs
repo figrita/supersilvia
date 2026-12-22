@@ -19,8 +19,8 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::VaryingColor;
 use crate::nodes::{
-    Category, CpuDef, CpuNode, Frame, NodeDef, OptionDef, OptionKind, OutputDef, OutputKind,
-    TickContext,
+    Category, CpuDef, CpuNode, Frame, FrameOf, NodeDef, OptionDef, OptionKind, OutputDef,
+    OutputKind, TickContext,
 };
 use crate::platform::syphon::{Look, NAME};
 use crate::video::syphon::{NONE, Receiver, menu};
@@ -43,6 +43,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Frame",
         ty: VaryingColor,
         kind: OutputKind::Texture,
+        frame: Some(FrameOf::Texture("frame")),
         // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
         // aspect, v flipped because the copy leaves the rows top first, and mirrored outward
         // past its own edge by the texture's own wrap mode.

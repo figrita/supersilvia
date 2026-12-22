@@ -33,8 +33,8 @@ use crate::compile::{CompileContext, TAP_WORDS, TapKind};
 use crate::graph::NodeId;
 use crate::graph::PortType::{UniformColor, UniformNumber, VaryingColor};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OutputDef, OutputKind, TickContext,
-    decompose, tap,
+    Category, Control, CpuDef, CpuNode, FrameOf, InputDef, NodeDef, OutputDef, OutputKind,
+    TickContext, decompose, tap,
 };
 
 /// The sample's measurement: the color of its input at the point its two uniform numbers
@@ -93,6 +93,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Pass-Through",
             ty: VaryingColor,
             kind: OutputKind::Shader,
+            frame: Some(FrameOf::Input("input")),
             wgsl: |node, ctx, _func| {
                 let input = ctx.input(node, "input", "uv");
                 format!("    return {input};")

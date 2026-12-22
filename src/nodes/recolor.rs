@@ -64,6 +64,7 @@ node! {
               what a mix against a solid color cannot do.",
     // "Preserve Luminance" does not fit the default 200.
     width: 216.0,
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingColor "tint" "Tint Color" = Control::color("#ff00ffff"),
@@ -113,6 +114,7 @@ node! {
     tooltip: "Grades the picture by its brightness: dark toward Shadows, bright toward \
               Highlights, the middle blending through Midtones. A colorful source keeps some \
               of its own color, by how saturated it already is. Its value is that brightness.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingColor "shadows" "Shadows" = Control::color("#0000ffff"),
@@ -153,6 +155,7 @@ node! {
     category: Color,
     tooltip: "Turns the picture's hue around the wheel and scales how colorful and how \
               bright it is. One turn of Hue Shift is the whole wheel.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "hue" "Hue Shift" = Control::turn(0.0, -2.0, 2.0, 0.001),

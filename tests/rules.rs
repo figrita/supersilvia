@@ -221,7 +221,7 @@ fn the_os_crates_are_named_only_in_their_backends() {
 /// is added to the list, and to CONTRIBUTING.md's and docs/invariants.md's.
 #[test]
 fn unsafe_is_allowed_only_where_the_rule_names() {
-    const ALLOWED: [&str; 17] = [
+    const ALLOWED: [&str; 18] = [
         "src/render/mod.rs: dmabuf",
         "src/render/picture/mod.rs: thread",
         "src/render/picture/mod.rs: wayland",
@@ -235,6 +235,7 @@ fn unsafe_is_allowed_only_where_the_rule_names() {
         "src/platform/macos/mod.rs: syphon",
         "src/platform/windows/mod.rs: check",
         "src/platform/windows/mod.rs: clock",
+        "src/platform/windows/mod.rs: console",
         "src/platform/windows/mod.rs: d3d12",
         "src/platform/windows/mod.rs: dirs",
         "src/platform/windows/mod.rs: fonts",

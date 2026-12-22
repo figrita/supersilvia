@@ -8,6 +8,7 @@ use emath::Pos2;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use supersilvia::graph::{ControlValue, NodeId, PortRef};
 use supersilvia::nodes::Frame;
@@ -786,6 +787,71 @@ fn an_encoder_writes_a_clip_frame_by_frame() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Two frames pushed at `dest`, ready to finish.
+fn two_frames(dest: &std::path::Path) -> supersilvia::video::encode::Encoder {
+    let (w, h) = (320, 180);
+    let mut encoder =
+        supersilvia::video::encode::Encoder::start(dest, w, h, 24.0).expect("a hardware encoder");
+    for _ in 0..2 {
+        let frame = [90, 40, 200, 255].repeat((w * h) as usize);
+        encoder.push(&frame).unwrap();
+    }
+    encoder
+}
+
+/// A finished file that cannot take its name is kept, and the error says where: here a folder
+/// with something in it has the name.
+#[test]
+fn a_finished_file_that_cannot_take_its_name_is_kept() {
+    if codec().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("supersilvia-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dest = dir.join("take.mp4");
+    let encoder = two_frames(&dest);
+    std::fs::create_dir_all(dest.join("in the way")).unwrap();
+    let error = encoder.finish().expect_err("the name is taken");
+    let kept = dest.with_extension("part");
+    assert!(kept.is_file(), "the recording is still there: {error}");
+    assert!(
+        error.contains(&kept.display().to_string()),
+        "and the error names it: {error}"
+    );
+    let info = supersilvia::video::clip::discover(&kept).expect("a whole clip");
+    assert_eq!(info.frames, 2, "{info:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A name that comes free a moment later is taken: a virus scanner or a player lets go.
+#[test]
+fn a_name_held_for_a_moment_is_waited_for() {
+    if codec().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("supersilvia-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dest = dir.join("take.mp4");
+    let encoder = two_frames(&dest);
+    let blocker = dest.join("in the way");
+    std::fs::create_dir_all(&blocker).unwrap();
+    let partial = dest.with_extension("part");
+    let freed = {
+        let dest = dest.clone();
+        std::thread::spawn(move || {
+            // The first rename has been refused once the encoder's file is whole and the name
+            // is still held a moment after.
+            std::thread::sleep(Duration::from_millis(300));
+            std::fs::remove_dir_all(&dest).unwrap();
+        })
+    };
+    assert_eq!(encoder.finish().expect("the name came free"), dest);
+    freed.join().unwrap();
+    assert!(dest.is_file());
+    assert!(!partial.exists(), "the partial is gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// **What a dropped clip says while it is being prepared**, and where it says it.
 ///
 /// A first import transcodes the file into the cache, which on a long clip is minutes, and
@@ -1066,4 +1132,106 @@ fn changing_the_string_rebuilds_no_shader() {
         after.source(),
         "a keystroke is a new picture, never a new program"
     );
+}
+
+/// Set the words of a text node.
+fn say(app: &mut App, id: NodeId, words: &str) {
+    app.apply(Command::SetValue {
+        node: id,
+        key: "words",
+        value: supersilvia::graph::Value::Text(words.to_string()),
+    })
+    .unwrap();
+}
+
+/// The Ink port's whole picture, as a fraction of ink.
+fn ink_shown(app: &App, id: NodeId) -> f32 {
+    let frame = app.frame(PortRef::new(id, "ink")).expect("always a frame");
+    ink(frame, (0.0, 0.0), (1.0, 1.0))
+}
+
+/// **Zero flash**: the letters stay up until the ones that replace them are drawn, through a
+/// change of the words, the font and the size.
+#[test]
+fn a_change_of_words_never_shows_black() {
+    let (mut app, id) = app_with_words("MMMM", &[("texsize", "640x360")]);
+    tick_until_drawn(&mut app, id);
+    for change in 0..3 {
+        let was = Arc::clone(app.frame(PortRef::new(id, "ink")).unwrap());
+        match change {
+            0 => say(&mut app, id, "WWWW"),
+            1 | 2 => {
+                let (key, value) = [("font", "Monospace"), ("size", "128")][change - 1];
+                app.apply(Command::SetOption {
+                    node: id,
+                    key,
+                    value: value.to_string(),
+                })
+                .unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            app.tick(1.0 / 60.0);
+            assert!(ink_shown(&app, id) > 0.0, "change {change} showed black");
+            if !Arc::ptr_eq(&was, app.frame(PortRef::new(id, "ink")).unwrap()) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "change {change} never landed");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+/// Words that change every tick are drawn as they go by with no black between, and the last of
+/// them is what stays.
+#[test]
+fn words_changing_every_tick_are_shown() {
+    let options = [("texsize", "640x360"), ("font", "Monospace")];
+    let (mut app, id) = app_with_words("0", &options);
+    let mut pictures = std::collections::HashSet::new();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut n = 0;
+    while pictures.len() < 5 {
+        n += 1;
+        say(&mut app, id, &format!("{n}"));
+        app.tick(1.0 / 60.0);
+        let lit = ink_shown(&app, id) > 0.0;
+        assert!(lit || pictures.is_empty(), "black between two pictures");
+        if lit {
+            pictures.insert(Arc::as_ptr(app.frame(PortRef::new(id, "ink")).unwrap()));
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{} pictures over {n} changes",
+            pictures.len()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    say(&mut app, id, "LAST");
+    let (mut alone, only) = app_with_words("LAST", &options);
+    let last = tick_until_drawn(&mut alone, only);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while app.frame(PortRef::new(id, "ink")).unwrap().bytes() != last.bytes() {
+        assert!(Instant::now() < deadline, "the last words never settled");
+        app.tick(1.0 / 60.0);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Emptied, the node goes blank rather than holding the words it had.
+#[test]
+fn emptied_words_are_blank() {
+    let (mut app, id) = app_with_words("MMMM", &[("texsize", "640x360")]);
+    tick_until_drawn(&mut app, id);
+    assert!(ink_shown(&app, id) > 0.0);
+    say(&mut app, id, "");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while ink_shown(&app, id) > 0.0 {
+        assert!(Instant::now() < deadline, "the old words stayed");
+        app.tick(1.0 / 60.0);
+        std::thread::sleep(Duration::from_millis(1));
+    }
 }

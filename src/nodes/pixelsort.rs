@@ -96,6 +96,7 @@ node! {
               is under Threshold alone. The classic glitch smear, and the most expensive node \
               here: Chunk Size is how many samples of everything upstream each fragment \
               takes, and it sorts them on top of that. Its mask is where it sorted.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "psUV" = Control::None,
         VaryingNumber "threshold" "Threshold" = Control::num(0.3, 0.0, 1.0, 0.01, ""),

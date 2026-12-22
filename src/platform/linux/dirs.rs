@@ -83,6 +83,11 @@ fn documents_in(text: &str, home: &Path) -> Option<PathBuf> {
     })
 }
 
+/// Wait until a folder's entries — a rename, a new file — are on the disk.
+pub fn sync(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

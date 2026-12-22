@@ -2632,6 +2632,19 @@ whole or as this one whole. **Rejected: renaming each workspace file into place 
 manifest.** Every file is then whole, but a save cut off between two of them opens as a mix
 of both saves, and a shared node that moved files at that save loads twice.
 
+**Chosen: a save that never committed is kept and never opened in place.** Its files may be
+some of the save or all of it, and nothing on disk tells the two apart. So the project opens as
+its last whole save, and the files go to `unfinished/`, from which Open project… makes a new
+project. **Rejected: deleting them**, which loses the only copy of the work where it was the
+commit that failed. **Rejected: finishing that save on open**, which could mix two saves.
+**Rejected: a mark in the folder an unfinished save was recovered from**, so the launch does not
+repeat it: that folder is evidence, and is only read. The projects folder holds the list.
+
+**Chosen: a workspace file that cannot be read stays listed and untouched.** **Rejected:
+refusing to save** while one is unreadable, which holds the rest of the project hostage to it.
+**Rejected: moving it aside**, which takes it out of the project for a fault that may be a
+permission or a newer build's file.
+
 ### No backwards compatibility and no migration
 
 **Chosen.** supersilvia is pre-alpha and its file format is not yet stable, so a loader that
@@ -4894,7 +4907,7 @@ The editor looks the way you like it, whichever project is open. Carry a project
 machine and it does not re-tint that machine's editor.
 
 That is the tier test read in the right direction. Two people can open the same project,
-disagree about the four colors, and the project still means the same thing.
+disagree about the five colors, and the project still means the same thing.
 
 **Rejected: letting a project carry its own theme.**
 
@@ -4911,7 +4924,7 @@ two questions: which one is in force right now, and which one did I just change?
 
 **Chosen.** Drag a color and the whole editor re-tints in the same frame.
 
-The point of "a whole re-theme is four numbers" is watching what those four numbers do. A
+The point of "a whole re-theme is five colors" is watching what those five colors do. A
 dialog that hides the result until you press OK makes you guess instead.
 
 **So there is nothing to cancel**, and that part is worth saying out loud. A preference saves
@@ -4936,7 +4949,7 @@ Files would be shareable, which is what people actually do with looks. That is w
 *for now* rather than settled.
 
 If presets become importable, the table becomes the built-in ones and the folder holds the
-rest. Nothing here blocks that. A preset is four colors and a name either way.
+rest. Nothing here blocks that. A preset is five colors and a name either way.
 
 **The sixteen are silvia's own**, ported from `js/settings.js` rather than invented.
 
@@ -5938,11 +5951,16 @@ copy nothing, so there is one way to the clipboard and it is the one the person 
 
 **How a run ended is read out of its own log.** The log's last line is `== closed` and a
 reason is a line starting `!! `, so one file answers both whether the run went down and why.
-The file is held under an exclusive lock for the life of the process, which the operating
-system lets go of however it ends, so a second supersilvia started beside the first is told
-apart from a run that died: it finds the lock held and writes a log of its own.
+An empty file beside it is held under an exclusive lock for the life of the process, which the
+operating system lets go of however it ends, so a second supersilvia started beside the first is
+told apart from a run that died: it finds the lock held and writes a log of its own.
 
-**Rejected: a marker file beside the log**, written at start and deleted at exit. Two files
+**Rejected: the lock on the log itself.** Linux and macOS let every other handle read a locked
+file and Windows lets none, so there Report a problem could not read the log of the run it was
+opened in.
+
+**Rejected: a marker file beside the log**, written at start and deleted at exit, whose being
+there is the message, as the lock file's never is. Two files
 whose meaning depends on each other, and a second instance reads the first's marker as a
 crash unless a process id is checked, which is a guess after a reboot.
 
@@ -6329,7 +6347,7 @@ that the rig already owns?* — and the two answers are opposite.
 graphical dependency and a font rasterizer is one, which is what kept a text node out of the
 library until now. It never needed a new crate: the **pango** plugin that draws subtitles is
 in the box, so the letters come out of a pipeline like any other source's and reach the frame
-as a texture through the triple buffer a camera's frames come through.
+as a texture, drawn off the tick.
 
 **`textoverlay`, not `textrender`.** One plugin, one rasterizer; what differs is the canvas.
 `textrender` sizes its output to the text it was given, so Size would be a resolution rather
@@ -7101,9 +7119,6 @@ a repeat is the same solid in every cell, or the same picture in every tile, cel
   list cycles where the hash never repeated. Scatter keeps its Seed, which places its copies.
 - **Count either side**: a Counted Repeat's Count laid that many copies each side of the
   middle, so the count was always odd and a list of sixteen could not be sixteen copies.
-- **A storage buffer for the lists**, one binding per module: every kind of program — an
-  Output's, a probe's, a pass's — would carry a new binding. A list rides in the uniform block
-  instead, at 4 KB a list, under the 64 KB a uniform binding allows.
 - **Measuring the neighbors only where a list moves or sizes the copies.** A row of bars
   inside a ring is bigger than the ring's wedge with no list on the ring at all, and was cut at
   the wedge's edge. A repeat cannot see its input's size without bounds, so with none it measures
@@ -7113,6 +7128,30 @@ a repeat is the same solid in every cell, or the same picture in every tile, cel
 - **Holding each step to the cell's wall**, so a ray could not step into a taller neighbor. It
   held a ray running beside a wall to steps of a few hundredths until it ran out of them, and
   painted the sky with specks.
+
+### A list's items are in a storage buffer
+
+**Chosen.** Every list a module reads has its items in one read-only storage buffer, one after
+another, bound at the draw's own offset in a buffer the whole tick shares, and a `vec4f` header
+in the uniform block (`render/uniforms.rs`, [nodes.md](nodes.md#repetition)). Only the items a
+list has go up, not the cap's worth.
+
+**What is left with a limit is refused at the link**, by `render::program`'s `fits`, with a
+message on the Output: a bind group is made at the draw, outside the link's error scope, where a
+binding too big for the device was an error in the log and a picture that never came. The limits
+are the uniform struct against the device's largest uniform binding, which 4,096 `vec4f`s of
+knobs and cables reach on Direct3D 12, and the lists, counted at 1,024 colors each, against its
+largest storage binding, which is 8,192 lists at WebGPU's floor of 128 MB. The GPU tests' device
+is held to a 64 KB uniform binding whatever the adapter offers (`tests/common/gpu.rs`).
+
+**What lost: the lists whole in the uniform block**, `array<vec4f, 257>` each. It saved every
+kind of program — an Output's, a probe's, a pass's — a binding, but they are all bound by one
+function from one table, so the binding is one arm of each. It cost 4 KB a list however short,
+and sixteen lists filled the 64 KB a uniform binding is on Direct3D 12: three Stamps with a list
+in every row drew nothing there, and a workspace's pass, which holds a whole tab, ran out sooner.
+It also cut a color list at 256.
+
+**What lost: splitting a module by its size.** A pass can be split and an Output cannot.
 
 ### No mipmaps on a solid's textures
 

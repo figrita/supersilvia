@@ -73,6 +73,7 @@ node! {
     tooltip: "A box blur in pixels, with X and Y scaled apart so it can smear in one \
               direction. Kernel is the half-width: 3x3 is nine samples of everything \
               upstream, 5x5 is twenty-five, 7x7 is forty-nine.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingNumber "blurX" "Blur X" = Control::num(1.0, 0.0, 50.0, 0.1, "px"),
@@ -172,6 +173,7 @@ node! {
               nine-sample cross, Unsharp Mask a forty-nine-sample Gaussian whose radius is \
               its width, High Pass a twenty-five-sample one whose radius is its reach. \
               Threshold leaves flat areas alone; its value is the detail it found.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingNumber "amount" "Amount" = Control::num(1.0, 0.0, 10.0, 0.1, "x"),
@@ -211,6 +213,7 @@ node! {
     tooltip: "Reads the picture as a height field and lights it from an angle, so edges \
               across the light stand up and the flat parts go to the offset gray. Deboss \
               lights it from the other side.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingNumber "strength" "Strength" = Control::num(1.0, 0.0, 5.0, 0.1, "x"),
@@ -271,6 +274,7 @@ node! {
     tooltip: "Gathers everything brighter than the threshold from a disc around each fragment \
               and adds it back, so highlights glow. Quality is the sample count — 16, 24 or \
               64 reads of everything upstream. Its value is how much glow landed here.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingNumber "threshold" "Threshold" = Control::num(0.7, 0.0, 1.0, 0.01, ""),
@@ -372,6 +376,7 @@ macro_rules! morphology_node {
             label: $label,
             category: Effect,
             tooltip: $tip,
+            frame: "input",
             inputs: [
                 VaryingColor "input" "Input" at "uv + offset" = Control::None,
                 VaryingNumber "radius" "Radius" = Control::num(0.005, 0.001, 0.2, 0.001, "⬓"),
@@ -453,6 +458,7 @@ node! {
     tooltip: "Reads the picture's brightness as a height field and hands back the direction \
               the surface faces at every point, packed the way a normal map packs it. \
               Strength is how steep it treats the slopes. Its value is the height it read.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input (Height)" at "uv + offset" = Control::None,
         VaryingNumber "strength" "Strength" = Control::num(2.0, 0.0, 10.0, 0.1, "x"),

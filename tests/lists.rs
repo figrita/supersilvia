@@ -763,3 +763,37 @@ fn a_color_list_lands_on_a_repeats_color() {
     })
     .expect("a color list into a repeat's Color");
 }
+
+/// A color list reaches a shader whole: as many colors as the row's count says, to the cap.
+#[test]
+fn a_color_list_reaches_a_shader_whole() {
+    use supersilvia::render::UniformValue;
+    let mut app = App::headless();
+    let range = added(&mut app, "range");
+    let hsla = added(&mut app, "hsla");
+    let stamp = added(&mut app, "stamp");
+    let out = added(&mut app, "output");
+    set(&mut app, range, "count", nodes::list::CAP as f32);
+    for (from, key, to, input) in [
+        (range, "list", hsla, "h"),
+        (hsla, "output", stamp, "copyColor"),
+        (stamp, "output", out, "input"),
+    ] {
+        app.apply(Command::Connect {
+            from: PortRef::new(from, key),
+            to: PortRef::new(to, input),
+        })
+        .unwrap();
+    }
+    app.tick(0.016);
+    let shader = supersilvia::compile::wgsl::build(app.graph(), out).expect("connected");
+    let lengths: Vec<usize> = app
+        .resolve_uniforms(&shader)
+        .iter()
+        .filter_map(|(_, v)| match v {
+            UniformValue::ColorList(items) => Some(items.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(lengths, [nodes::list::CAP]);
+}

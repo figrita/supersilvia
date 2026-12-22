@@ -19,17 +19,20 @@
 //! that failed underneath it. That run's log is kept as `previous.log`, and the editor puts
 //! the notice up before it asks anything else ([`App::notice_last_run`]).
 //!
-//! **One log per running app.** The file is held under an exclusive lock for as long as the
-//! process lives, and the operating system lets go of it however the process ends. A second
-//! supersilvia started beside the first finds it locked, writes `supersilvia-<pid>.log`
-//! instead and judges nothing; the next launch to hold the main log deletes those whose
-//! process has gone.
+//! **One log per running app.** A file beside the log, `supersilvia.lock`, is held under an
+//! exclusive lock for as long as the process lives, and the operating system lets go of it
+//! however the process ends. A second supersilvia started beside the first finds it locked,
+//! writes `supersilvia-<pid>.log` instead, under a lock of its own, and judges nothing; the
+//! next launch to hold the main log deletes those whose process has gone. The lock is never
+//! the log's own: Windows refuses every other handle a read of a locked file, and Report a
+//! problem reads the log while its run goes on. The lock file is empty and says nothing by
+//! being there; only the lock on it counts.
 
 use super::App;
 use crate::check::{Line, Verdict};
 use eframe::egui;
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read as _, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -51,6 +54,8 @@ pub const WHY: &str = "!! ";
 /// The most the file grows to in one run, in bytes. Past it no record is written; a reason and
 /// the closing line still are.
 pub const CAP: u64 = 16 << 20;
+/// What a log's lock file ends in, where the log ends in `.log`.
+const LOCK: &str = "lock";
 /// How many of a log's last lines a report carries.
 pub const TAIL_LINES: usize = 60;
 /// The Discord's bug report channel, which Help ▸ Report a problem… opens.
@@ -97,9 +102,11 @@ struct Sink {
     written: u64,
 }
 
-/// One run's log: the file, held locked, and what was found of the run before.
+/// One run's log: the file, the lock that says its run is going on, and what was found of the
+/// run before.
 pub struct Log {
     sink: Arc<Mutex<Sink>>,
+    held: File,
     path: PathBuf,
     last_run: Option<Unexpected>,
 }
@@ -117,22 +124,22 @@ impl Log {
     pub fn open(dir: &Path) -> io::Result<Self> {
         std::fs::create_dir_all(dir)?;
         let path = dir.join(LOG);
-        let file = OpenOptions::new()
-            .read(true)
-            .append(true)
-            .create(true)
-            .open(&path)?;
-        match file.try_lock() {
-            Ok(()) => Self::take_over(dir, path, file),
+        let held = lock_file(&path)?;
+        match held.try_lock() {
+            Ok(()) => Self::take_over(dir, path, held),
             Err(std::fs::TryLockError::WouldBlock) => Self::beside(dir),
             Err(std::fs::TryLockError::Error(e)) => Err(e),
         }
     }
 
-    /// The main log, locked: the last run's kept and judged, and the file emptied for this one.
-    fn take_over(dir: &Path, path: PathBuf, mut file: File) -> io::Result<Self> {
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
+    /// The main log, its lock held: the last run's kept and judged, and the file emptied for
+    /// this one.
+    fn take_over(dir: &Path, path: PathBuf, held: File) -> io::Result<Self> {
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e),
+        };
         let previous = dir.join(PREVIOUS);
         let last_run = match judge(&String::from_utf8_lossy(&bytes)) {
             Ended::Nothing => None,
@@ -145,10 +152,11 @@ impl Log {
                 Some(Unexpected { why, log: previous })
             }
         };
-        file.set_len(0)?;
+        let file = emptied(&path)?;
         sweep(dir);
         Ok(Self {
             sink: Arc::new(Mutex::new(Sink { file, written: 0 })),
+            held,
             path,
             last_run,
         })
@@ -157,12 +165,15 @@ impl Log {
     /// A log of this process's own, beside the one another supersilvia holds.
     fn beside(dir: &Path) -> io::Result<Self> {
         let path = dir.join(format!("supersilvia-{}.log", std::process::id()));
-        let file = OpenOptions::new().append(true).create(true).open(&path)?;
-        file.set_len(0)?;
         // Held so the next main log's sweep knows this process is still running.
-        let _ = file.try_lock();
+        let held = lock_file(&path)?;
+        let _ = held.try_lock();
         Ok(Self {
-            sink: Arc::new(Mutex::new(Sink { file, written: 0 })),
+            sink: Arc::new(Mutex::new(Sink {
+                file: emptied(&path)?,
+                written: 0,
+            })),
+            held,
             path,
             last_run: None,
         })
@@ -197,11 +208,11 @@ impl Log {
         self.line(CLOSED);
     }
 
-    /// Let go of the file's lock before the process ends, so a run started from this one —
+    /// Let go of the log's lock before the process ends, so a run started from this one —
     /// a restart — takes the main log over. Nothing is written after it, since that run
     /// empties the file it now holds.
     pub fn release(&self) {
-        let _ = lock(&self.sink).file.unlock();
+        let _ = self.held.unlock();
     }
 
     /// What env_logger writes records through: the same file, up to [`CAP`].
@@ -210,7 +221,24 @@ impl Log {
     }
 }
 
-/// Delete the logs of second instances that have gone: those whose lock can be had.
+/// The file whose lock says the run writing `log` is going on, made if it is not there.
+fn lock_file(log: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(log.with_extension(LOCK))
+}
+
+/// The log at `path`, made or emptied, open to append. Emptied as it is created rather than
+/// through the appending handle, which on Windows has no right to shorten a file.
+fn emptied(path: &Path) -> io::Result<File> {
+    File::create(path)?;
+    OpenOptions::new().append(true).open(path)
+}
+
+/// Delete the logs of second instances that have gone, with their lock files: those whose lock
+/// can be had, or that have none.
 fn sweep(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -221,9 +249,14 @@ fn sweep(dir: &Path) {
         if !(name.starts_with("supersilvia-") && name.ends_with(".log")) {
             continue;
         }
-        let gone = File::open(entry.path()).is_ok_and(|f| f.try_lock().is_ok());
+        let held = entry.path().with_extension(LOCK);
+        let gone = match File::open(&held) {
+            Ok(f) => f.try_lock().is_ok(),
+            Err(e) => e.kind() == io::ErrorKind::NotFound,
+        };
         if gone {
             let _ = std::fs::remove_file(entry.path());
+            let _ = std::fs::remove_file(held);
         }
     }
 }
@@ -856,7 +889,55 @@ mod tests {
 
         let next = Log::open(&dir).unwrap();
         assert!(!own.exists(), "a gone instance's log is deleted");
+        assert!(
+            !own.with_extension(LOCK).exists(),
+            "and its lock file with it"
+        );
         drop(next);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Nothing holds a log itself while its run goes on, main or beside: Windows lets no other
+    /// handle read a file under a lock, and a report reads the log through one.
+    #[test]
+    fn a_running_log_is_never_the_locked_file() {
+        let dir = dir("unlocked");
+        let held = Log::open(&dir).unwrap();
+        let beside = Log::open(&dir).unwrap();
+        assert_ne!(beside.path(), held.path());
+        for log in [&held, &beside] {
+            log.line("a line");
+            assert_eq!(tail(log.path(), 1), "a line");
+            let other = OpenOptions::new().read(true).open(log.path()).unwrap();
+            assert!(
+                other.try_lock().is_ok(),
+                "{} is locked",
+                log.path().display()
+            );
+        }
+        drop((held, beside));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A log longer than this run's is emptied for it, and what is written after goes at its
+    /// start.
+    #[test]
+    fn a_log_starts_empty_whatever_was_in_it() {
+        let dir = dir("emptied");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(LOG), "an older run\n".repeat(50)).unwrap();
+        let own = dir.join(format!("supersilvia-{}.log", std::process::id()));
+        std::fs::write(&own, "another process once had this id\n").unwrap();
+        // The main log's sweep deletes what no process holds, so it is written again after.
+        let held = Log::open(&dir).unwrap();
+        assert!(!own.exists(), "a log nothing holds is swept");
+        std::fs::write(&own, "another process once had this id\n").unwrap();
+        let beside = Log::open(&dir).unwrap();
+        for log in [&held, &beside] {
+            log.line("this run");
+            assert_eq!(std::fs::read_to_string(log.path()).unwrap(), "this run\n");
+        }
+        drop((held, beside));
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -296,9 +296,11 @@ fn a_render_is_identical_twice_and_exact_at_any_fps() {
 /// opened into an app that was paused away from zero opens playing, at zero.
 #[test]
 fn a_project_opens_playing_at_zero() {
+    let root = std::env::temp_dir().join(format!("ssv-transport-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
     let mut app = App::headless();
+    app.new_project(root.clone());
     app.save_project().unwrap();
-    let root = app.project().root().to_path_buf();
     let manifest = root.join(supersilvia::project::MANIFEST);
     let text = std::fs::read_to_string(&manifest).unwrap();
     let json: serde_json::Value = serde_json::from_str(&text).unwrap();

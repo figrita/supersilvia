@@ -4,7 +4,7 @@
 //! log, which is where Apple asks an application to keep files it manages itself, and
 //! `~/Documents` for projects, which are the person's own and where they browse to.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// What a person sets for [`documents`] to answer.
 pub const DOCUMENTS_UNSET: &str = "set HOME";
@@ -35,4 +35,9 @@ pub fn data() -> Option<PathBuf> {
 /// `$HOME/Documents`. `None` without `$HOME`.
 pub fn documents() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Documents"))
+}
+
+/// Wait until a folder's entries — a rename, a new file — are on the disk.
+pub fn sync(dir: &Path) -> std::io::Result<()> {
+    std::fs::File::open(dir)?.sync_all()
 }

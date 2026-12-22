@@ -4,8 +4,8 @@
 //!
 //! Everything a module binds is in group 0 and follows from its `compile::Shader` alone
 //! (`compile::wgsl`): the uniform struct at 0, the tap buffer at 1 where there are taps, the
-//! four samplers from 2 where there is a texture, and a texture per `NodeTexture` uniform from
-//! 6 up. [`Program::create`] reads `wgsl::bindings` for the group's layout and keeps
+//! four samplers from 2 where there is a texture, a texture per `NodeTexture` uniform from
+//! 6 up, and the lists' items at 104 where it reads a list. [`Program::create`] reads `wgsl::bindings` for the group's layout and keeps
 //! `wgsl::uniform_layout` to pack the struct each draw — "uniform locations are cached on
 //! link" becomes "a block layout is computed on link". The uniform struct is bound with a
 //! dynamic offset into the tick's one uniform buffer ([`super::uniforms`]).
@@ -16,6 +16,11 @@
 //! so it holds that link's errors and no other thread's — and comes back as the message, for
 //! the status line; the program before it keeps drawing. See `proposals/wgpu.md`, 1.8 and
 //! 1.13.
+//!
+//! **What a draw binds is held to the device's limits here**, since a bind group is made at the
+//! draw, outside the scope: a uniform struct past the device's largest uniform binding — 64 KB
+//! on Direct3D 12, and larger on many other adapters — or more list items than its largest
+//! storage binding is refused as a link is ([`fits`]).
 //!
 //! **A module whose repeats list their copies** (`compile::instances`) also makes a compute
 //! pipeline per pass of the list's build, over the same group, and the program owns the four
@@ -60,6 +65,7 @@ impl Program {
         let device = gpu.device();
         let bindings = wgsl::bindings(shader);
         let uniforms = wgsl::uniform_layout(shader);
+        fits(&device.limits(), uniforms.size, shader.lists())?;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("output"),
@@ -184,6 +190,28 @@ fn instances(
     }
 }
 
+/// Whether a draw of a module with a uniform struct of `uniforms` bytes and this many `lists`,
+/// each as long as a list may be, binds no more than `limits` allow; or what is too big.
+fn fits(limits: &wgpu::Limits, uniforms: u32, lists: usize) -> Result<(), String> {
+    let most = limits.max_uniform_buffer_binding_size;
+    if u64::from(uniforms) > most {
+        return Err(format!(
+            "too many controls and cables in one picture for this GPU: their values take \
+             {uniforms} bytes and it reads at most {most}. Draw part of it on an Output of its own"
+        ));
+    }
+    let items = (lists * crate::nodes::list::CAP * 16) as u64;
+    // A list's start is an `f32` in its header, whole to 2^24 elements of 16 bytes.
+    let most = limits.max_storage_buffer_binding_size.min(16 << 24);
+    if items > most {
+        return Err(format!(
+            "too many lists in one picture for this GPU: {lists} of them may take {items} bytes \
+             and it reads at most {most}. Draw part of it on an Output of its own"
+        ));
+    }
+    Ok(())
+}
+
 /// How one binding is declared to the pipeline.
 fn layout_entry(
     binding: u32,
@@ -214,6 +242,11 @@ fn layout_entry(
                 min_binding_size: None,
             }
         }
+        Resource::Items => wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
     };
     // The compute passes listing a repeat's copies bind the picture's group.
     wgpu::BindGroupLayoutEntry {
@@ -221,5 +254,22 @@ fn layout_entry(
         visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE,
         ty,
         count: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// WebGPU's floor is a 64 KB uniform binding and 128 MB of storage: the first is 4,096
+    /// `vec4f`s of controls and the second 8,192 lists as long as a list may be.
+    #[test]
+    fn a_module_past_what_the_device_binds_is_refused_by_name() {
+        let limits = wgpu::Limits::default();
+        assert_eq!(fits(&limits, 65_536, 8_192), Ok(()));
+        let controls = fits(&limits, 65_552, 0).unwrap_err();
+        assert!(controls.starts_with("too many controls"), "{controls}");
+        let lists = fits(&limits, 64, 8_193).unwrap_err();
+        assert!(lists.starts_with("too many lists"), "{lists}");
     }
 }

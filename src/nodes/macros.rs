@@ -22,7 +22,7 @@
 
 use crate::compile::CompileContext;
 use crate::graph::NodeId;
-use crate::nodes::EvalFn;
+use crate::nodes::{EvalFn, FrameOf};
 
 /// Fill every `{key}` hole in `source` from the graph.
 ///
@@ -73,6 +73,16 @@ pub const fn eval_of(named: &'static [EvalFn]) -> Option<EvalFn> {
         None
     } else {
         Some(named[0])
+    }
+}
+
+/// Where every output's frame comes from: the input the node names, or nowhere. `range_of`'s
+/// shape, for the same reason.
+pub const fn frame_of(named: &'static [&'static str]) -> Option<FrameOf> {
+    if named.is_empty() {
+        None
+    } else {
+        Some(FrameOf::Input(named[0]))
     }
 }
 
@@ -149,6 +159,9 @@ pub fn varying<F: FnOnce(NodeId, &CompileContext<'_>) -> String>(f: F) -> Varyin
 /// **dual**: the same formula in Rust, which `tick` evaluates where every input of the node
 /// resolves to a uniform number. See [Dual outputs](../../docs/nodes.md#dual-outputs).
 ///
+/// `frame: "input",` before `inputs:` says every output leaves that input's picture where its
+/// frame was ([`FrameOf::Input`]).
+///
 /// An option's row is a closed list of its `choices` unless it says `free "placeholder"`
 /// after them, which draws a typed field with the choices as presets; `checked by f` after
 /// that names the `fn(&str) -> bool` the row's border reads.
@@ -175,6 +188,7 @@ macro_rules! node {
         $( width: $width:literal, )?
         $( timing: $timing:expr, )?
         $( timing_xy: $timing_xy:expr, )?
+        $( frame: $frame:literal, )?
         inputs: [ $(
             $ity:ident $ikey:literal $ilabel:literal $(at $iat:literal)? = $ictl:expr
         ),* $(,)? ],
@@ -220,6 +234,9 @@ macro_rules! node {
                 // fragment, because a value with no port has nowhere else to be read at.
                 $($( ($hkey, "uv"), )*)?
             ];
+            /// Every output's frame, hoisted as `INPUTS` is.
+            const FRAME_OF: Option<$crate::nodes::FrameOf> =
+                $crate::nodes::macros::frame_of(&[$($frame)?]);
             /// `wgsl_common`, or nothing. A function rather than the expression inline, for
             /// the reason `INPUTS` is hoisted: it is matched outside the outputs' repetition.
             #[allow(dead_code, unused_mut, unused_variables)]
@@ -313,6 +330,7 @@ macro_rules! node {
                     label: $plabel,
                     ty: $pty,
                     kind: OutputKind::Shader,
+                    frame: FRAME_OF,
                     range: $crate::nodes::macros::range_of(&[$($prange)?]),
                     eval: $crate::nodes::macros::eval_of(&[$($peval)?]),
                     wgsl: |node, ctx, _func| {

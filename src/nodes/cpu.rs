@@ -448,7 +448,7 @@ pub trait CpuNode {
     }
 
     /// Is the picture this tick published not yet the one it asked for: a clip whose decoder
-    /// has not delivered the frame its position names. A render holds its frame until no
+    /// has not delivered the frame its position names, or words still being drawn. A render holds its frame until no
     /// node is waiting, which is what makes a render of a clip the same film twice; live
     /// play never asks, and shows whatever has arrived.
     fn waiting(&self) -> bool {

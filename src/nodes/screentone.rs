@@ -113,6 +113,7 @@ node! {
     tooltip: "Prints the picture as dots on a rotated screen, each dot sized by the \
               brightness under it. CMYK and RGB print one screen per ink at the angles a \
               press uses. Its mask is the ink coverage.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "dotSize" "Dot Size" = Control::num(5.0, 2.0, 40.0, 0.1, "px"),
@@ -253,6 +254,7 @@ node! {
               jitters each center off the grid. Its mask is the inside of a cell.",
     // "Border Color" and "Border Width" do not fit the default 200.
     width: 216.0,
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "cellCenter" = Control::None,
         VaryingNumber "cellSize" "Cell Freq" = Control::num(10.0, 2.0, 50.0, 0.5, "/⬓"),

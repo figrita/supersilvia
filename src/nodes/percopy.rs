@@ -173,16 +173,43 @@ fn value(
     let Some(stem) = ctx.list_input(node, key) else {
         return ctx.input(node, key, "p");
     };
-    format!("{stem}_at({}, {fallback})", at(&stem, item))
+    format!("{stem}_at({}, {fallback})", at(ctx, &stem, item))
 }
 
+/// The item of a list `n` long that copy `i` of `m` reads: [`crate::nodes::list::stretch`] in
+/// WGSL. In integers, where the quotient is exact: WGSL lets an `f32` division miss by 2.5 ULP,
+/// and one that lands under a whole quotient reads the item before. A count a cable leaves
+/// between two whole numbers is as many copies as it starts, a thousandth of a copy being none.
+/// Past the count where the product still fits a `u32`, the division is an `f32`'s, as the
+/// copy's own number is by then.
+pub const STRETCH_WGSL: &str = "fn list_stretch(i: f32, m: f32, n: f32) -> f32 {
+    let copies = u32(max(ceil(m - 1.0e-3), 1.0));
+    if (copies > 4194303u) { return floor(i / m * n); }
+    let copy = min(u32(max(i + 1.0e-3, 0.0)), copies);
+    return f32(copy * u32(n) / copies);
+}";
+
+/// The item of a list `n` long that the cell numbered `sum` of an endless repeat reads: `sum`
+/// round `n`, above zero. The remainder is taken in integers from an `f32` quotient, which is
+/// at most one out while `sum` is within four million of zero, and put right by one `n` either
+/// way.
+pub const CYCLE_WGSL: &str = "fn list_cycle(sum: f32, n: f32) -> f32 {
+    let items = max(i32(n), 1);
+    let left = i32(sum) - items * i32(floor(sum / f32(items)));
+    return f32(select(select(left, left - items, left >= items), left + items, left < 0));
+}";
+
 /// The index expression of the item `item` names, in a list whose stem is `stem`.
-fn at(stem: &str, item: Item<'_>) -> String {
+fn at(ctx: &mut CompileContext, stem: &str, item: Item<'_>) -> String {
     match item {
         Item::Counted { index, count } => {
-            format!("floor(({index}) * {stem}_len() / max({count}, 1.0))")
+            ctx.util(STRETCH_WGSL);
+            format!("list_stretch({index}, {count}, {stem}_len())")
         }
-        Item::Endless { sum } => format!("floor_mod({sum}, max({stem}_len(), 1.0))"),
+        Item::Endless { sum } => {
+            ctx.util(CYCLE_WGSL);
+            format!("list_cycle({sum}, {stem}_len())")
+        }
     }
 }
 
@@ -203,7 +230,7 @@ pub fn read(ctx: &mut CompileContext, node: NodeId, item: Item<'_>) -> Copy {
         v(SCALE_Z.key, "1.0")
     );
     let color = match ctx.list_input(node, COLOR.key) {
-        Some(stem) => format!("{stem}_at({}, vec4f(1.0)).rgb", at(&stem, item)),
+        Some(stem) => format!("{stem}_at({}, vec4f(1.0)).rgb", at(ctx, &stem, item)),
         None => format!("{}.rgb", ctx.input(node, COLOR.key, "p")),
     };
     Copy {
@@ -293,7 +320,7 @@ pub fn read_2d(ctx: &mut CompileContext, node: NodeId, item: Item<'_>) -> Copy2 
         v(SCALE_Y.key, "1.0")
     );
     let color = match ctx.list_input(node, COLOR.key) {
-        Some(stem) => format!("{stem}_at({}, vec4f(1.0))", at(&stem, item)),
+        Some(stem) => format!("{stem}_at({}, vec4f(1.0))", at(ctx, &stem, item)),
         None => ctx.input(node, COLOR.key, "uv"),
     };
     Copy2 {

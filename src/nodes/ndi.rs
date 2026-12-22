@@ -13,8 +13,8 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::VaryingColor;
 use crate::nodes::{
-    Category, CpuDef, CpuNode, Frame, NodeDef, OptionDef, OptionKind, OutputDef, OutputKind,
-    TickContext,
+    Category, CpuDef, CpuNode, Frame, FrameOf, NodeDef, OptionDef, OptionKind, OutputDef,
+    OutputKind, TickContext,
 };
 use crate::video::ndi::{NONE, Receiver, menu};
 use std::sync::Arc;
@@ -32,6 +32,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Frame",
         ty: VaryingColor,
         kind: OutputKind::Texture,
+        frame: Some(FrameOf::Texture("frame")),
         // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
         // aspect, v flipped because the rows arrive top first, and mirrored outward past its
         // own edge by the texture's own wrap mode.

@@ -30,8 +30,8 @@ use crate::compile::{CompileContext, TAP_WORDS, TapKind};
 use crate::graph::NodeId;
 use crate::graph::PortType::{UniformNumber, VaryingColor};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OutputDef, OutputKind, TickContext,
-    decompose, tap,
+    Category, Control, CpuDef, CpuNode, FrameOf, InputDef, NodeDef, OutputDef, OutputKind,
+    TickContext, decompose, tap,
 };
 
 pub static DEF: NodeDef = NodeDef {
@@ -81,6 +81,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Output",
             ty: VaryingColor,
             kind: OutputKind::Shader,
+            frame: Some(FrameOf::Input("input")),
             wgsl: |node, ctx, _func| {
                 let input = ctx.input(node, "input", "uv");
                 let gain = ctx.own_uniform(node, "gain");

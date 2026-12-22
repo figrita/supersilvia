@@ -11,16 +11,12 @@ pub enum UniformType {
     Int,
     Vec2,
     Vec4,
-    /// A number list: `array<vec4f, LIST_VEC4S>`, its length in the first element's `.x`, the
-    /// largest of its items' magnitudes in `.y`, and its items packed four to an element from
-    /// the second on.
+    /// A list's header, a `vec4f`: its length in `.x`, the largest of a number list's
+    /// magnitudes in `.y`, and in `.z` where its items start in the module's one buffer of
+    /// them, [`super::wgsl::ITEMS`].
     List,
     Sampler2D,
 }
-
-/// How many `vec4f`s a list uniform holds: one for the length, and [`crate::nodes::list::CAP`]
-/// items packed four to each after it.
-pub const LIST_VEC4S: usize = 1 + crate::nodes::list::CAP / 4;
 
 impl UniformType {
     /// Its type as a member of a WGSL module's uniform struct, or `None` for a texture,
@@ -30,19 +26,11 @@ impl UniformType {
             Self::Float => Some("f32"),
             Self::Int => Some("i32"),
             Self::Vec2 => Some("vec2f"),
-            Self::Vec4 => Some("vec4f"),
-            Self::List => Some(LIST_WGSL),
+            Self::Vec4 | Self::List => Some("vec4f"),
             Self::Sampler2D => None,
         }
     }
 }
-
-/// The most colors of a color list a shader sees: one `vec4f` each after the length, in the
-/// same array a number list packs four to an element.
-pub const COLOR_LIST_CAP: usize = LIST_VEC4S - 1;
-
-/// A list uniform's WGSL type. Kept in step with [`LIST_VEC4S`] by a test.
-pub const LIST_WGSL: &str = "array<vec4f, 257>";
 
 /// Who supplies a uniform's value. The renderer walks these once per frame.
 ///
@@ -72,8 +60,9 @@ pub enum UniformProvider {
     /// (`nodes::phasor::split`) — a gear's Cycles, the Time node's Seconds, an unplugged
     /// Time's ambient reading, or any other number cabled in.
     NodeCount { node: NodeId, port: &'static str },
-    /// A number list a CPU node published, carried whole in the uniform block: a shader reads
-    /// an item by index, and a length change rebuilds nothing.
+    /// A list a CPU node published: its header in the uniform block and its items in the
+    /// module's storage buffer. A shader reads an item by index, and a length change rebuilds
+    /// nothing.
     NodeList { node: NodeId, port: &'static str },
     /// The index of an `OptionKind::Uniform` option's chosen value among its choices.
     ///

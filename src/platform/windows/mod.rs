@@ -16,8 +16,9 @@
 //! per-process counters are not read: `gpu` says so.
 //!
 //! **`unsafe` is allowed file by file**, where each is declared below: `clock`, whose
-//! `GetThreadTimes` is `unsafe` by its binding; `dirs`, whose `SHGetKnownFolderPath` hands back
-//! a string the caller frees; `check`, whose `RtlGetVersion` fills a structure it is handed;
+//! `GetThreadTimes` is `unsafe` by its binding; `console`, whose calls join the parent's console
+//! and name the process's output streams; `dirs`, whose `SHGetKnownFolderPath` hands back a
+//! string the caller frees; `check`, whose `RtlGetVersion` fills a structure it is handed;
 //! `fonts`, whose DirectWrite calls are COM methods, `unsafe` by their bindings; `d3d12`,
 //! GStreamer's Direct3D 12 library, declared by hand and called in C; and `syphon`, Spout's
 //! named shared memory, mutexes and semaphores, and the Direct3D 11 and 12 calls that share its
@@ -29,6 +30,8 @@ pub mod audio;
 pub mod check;
 #[allow(unsafe_code)]
 pub mod clock;
+#[allow(unsafe_code)]
+pub mod console;
 #[allow(unsafe_code)]
 pub mod d3d12;
 #[allow(unsafe_code)]

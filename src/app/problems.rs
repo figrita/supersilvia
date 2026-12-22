@@ -50,6 +50,11 @@ impl Problems {
         self.opened = warnings;
     }
 
+    /// More to say beside what the project on screen opened with.
+    pub(super) fn also_opened(&mut self, warnings: Vec<LoadWarning>) {
+        self.opened.extend(warnings);
+    }
+
     /// A workspace was exported, and this is what stayed behind.
     pub(super) fn exported(&mut self, report: ExportReport) {
         self.exported = Some(report);
@@ -82,7 +87,9 @@ fn warned_node(warning: &LoadWarning) -> Option<NodeId> {
         | LoadWarning::DroppedConnection { .. }
         | LoadWarning::MissingWorkspace { .. }
         | LoadWarning::AdoptedWorkspace { .. }
-        | LoadWarning::UnreadableWorkspace { .. } => None,
+        | LoadWarning::UnreadableWorkspace { .. }
+        | LoadWarning::UnfinishedSave { .. }
+        | LoadWarning::Recovered { .. } => None,
     }
 }
 

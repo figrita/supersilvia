@@ -54,8 +54,8 @@ use crate::compile::{CompileContext, TAP_WORDS, TapKind};
 use crate::graph::NodeId;
 use crate::graph::PortType::{UniformColor, UniformNumber, VaryingColor, VaryingNumber};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, OutputDef,
-    OutputKind, TickContext, decompose,
+    Category, Control, CpuDef, CpuNode, FrameOf, InputDef, NodeDef, OptionDef, OptionKind,
+    OutputDef, OutputKind, TickContext, decompose,
 };
 
 /// What a tap measures when nothing is plugged into `number`: the reading it published
@@ -264,6 +264,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Pass-Through",
             ty: VaryingColor,
             kind: OutputKind::Shader,
+            frame: Some(FrameOf::Input("input")),
             wgsl: |node, ctx, _func| {
                 let input = ctx.input(node, "input", "uv");
                 format!("    return {input};")

@@ -36,7 +36,7 @@ use crate::graph::PortType::{Action, UniformNumber, VaryingColor, VaryingNumber}
 use crate::nodes::action::level_after;
 use crate::nodes::rng::Rng;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Edge, Frame, Gate, InputDef, NodeDef, OutputDef,
+    Category, Control, CpuDef, CpuNode, Edge, Frame, FrameOf, Gate, InputDef, NodeDef, OutputDef,
     OutputKind, Pixels, TickContext,
 };
 use std::sync::Arc;
@@ -127,6 +127,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Field",
             ty: VaryingColor,
             kind: OutputKind::Texture,
+            frame: Some(FrameOf::Texture("field")),
             // The game as it was drawn. Worldspace into the frame's own [0,1] by its real
             // aspect, v flipped because rows are uploaded top first — the same mapping the
             // Output's `frame` port uses, which on a square frame is silvia's own
@@ -148,6 +149,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Output",
             ty: VaryingColor,
             kind: OutputKind::Shader,
+            frame: Some(FrameOf::Texture("field")),
             // silvia's: the background outside the field's own edge, and the two colors
             // mixed by the ink inside it.
             wgsl: |node, ctx, _func| {
@@ -173,6 +175,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Mask",
             ty: VaryingNumber,
             kind: OutputKind::Shader,
+            frame: Some(FrameOf::Texture("field")),
             // Coverage: the ink the game drew, and nothing outside the field.
             wgsl: |node, ctx, _func| {
                 let tex = ctx.texture_uniform(node, "field");

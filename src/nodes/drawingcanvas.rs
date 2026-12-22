@@ -40,7 +40,7 @@
 use crate::graph::PortType::{Action, VaryingColor, VaryingNumber};
 use crate::graph::{ControlValue, Node, NodeId, Painting, Value};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Edge, Frame, Gate, InputDef, NodeDef, OptionDef,
+    Category, Control, CpuDef, CpuNode, Edge, Frame, FrameOf, Gate, InputDef, NodeDef, OptionDef,
     OptionKind, OutputDef, OutputKind, Pixels, Region, TickContext, ValueDef, ValueKind, alpha,
 };
 use std::sync::Arc;
@@ -132,6 +132,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Output",
             ty: VaryingColor,
             kind: OutputKind::Texture,
+            frame: Some(FrameOf::Texture(OUTPUT)),
             wgsl: |node, ctx, _func| format!("{}\n    return c;", sample(node, ctx)),
             ..OutputDef::EMPTY
         },
@@ -140,6 +141,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Mask",
             ty: VaryingNumber,
             kind: OutputKind::Shader,
+            frame: Some(FrameOf::Texture(OUTPUT)),
             // silvia's: the picture's luminance, by Rec.601's weights, times its alpha — an
             // erased pixel is transparent, and transparent is no mask. The premultiplied
             // picture's luminance is that product already.

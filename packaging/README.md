@@ -47,7 +47,7 @@ fall back to the desktop's unknown-window icon — which is what happened before
 | [`linux/`](linux/) | desktop entries — the app, and one each for the two kinds of picture window — MIME type for `.ssw`, AppStream metadata, the crates' notices, `install.sh` into any prefix, and [the page for testers](linux/TESTERS.md) | works |
 | [`appimage/`](appimage/) | `build.sh`: the binary built on Ubuntu 24.04 in a container (`Containerfile`), its glibc and linked libraries checked, its symbols split off, the AppDir, `AppRun`, `.DirIcon`, appimagetool; `symbolize.sh` names a backtrace from those symbols | built here; unpacked, resolved and `--check`ed in clean Fedora 44, Ubuntu 24.04 and Arch containers; never opened on a tester's desktop |
 | [`flatpak/`](flatpak/) | the Flathub manifest, `io.github.figrita.supersilvia` | skeleton; needs `cargo-sources.json`, a tag and a current runtime |
-| [`windows/`](windows/) | `build.sh`: cross-compiled from Linux with cargo-xwin against GStreamer's MSVC release, set up by `env.sh`, the relocatable folder and its `.zip`; `wine.sh` to run it; the icon and version from `build.rs`; `spout-interop/`, Spout between supersilvia and the Spout SDK on GitHub's Windows machines | built here; `--check`ed and opened under Wine 11; never run on Windows |
+| [`windows/`](windows/) | `build.sh`: cross-compiled from Linux with cargo-xwin against GStreamer's MSVC release, set up by `env.sh`, the relocatable folder and its `.zip`; `wine.sh` to run it; the icon and version from `build.rs`; [the page for testers](windows/TESTERS.md); `spout-interop/`, Spout between supersilvia and the Spout SDK on GitHub's Windows machines | built here; `--check`ed and opened under Wine 11; never run on Windows |
 | [`macos/`](macos/) | `build-app.sh`: the `.app` with GStreamer and Syphon inside, its `.dmg` and `.zip`, signed ad hoc or with a Developer ID, and the page for testers | works; tested on one Apple Silicon Mac |
 
 ## The AppImage
@@ -134,8 +134,11 @@ the files `nodes::Accepts` lets in, and the device providers a menu lists, each 
 plugin it is in and the machines it is for. Each script carries the plugin of every row for its
 machine, the plugin scanner, and every library those and the binary link, followed until
 nothing new appears: from each DLL's import table on Windows, with `llvm-objdump -p`, and with
-`otool -L` on the Mac. A plugin no row names is not carried, so neither is anything only it
-links. NDI®'s elements are compiled into the binary, and the release's own `ndi` plugin is
+`otool -L` on the Mac. On Windows an import that is neither carried nor in
+[`windows/system-dlls.txt`](windows/system-dlls.txt), the list of what Windows itself has,
+stops the build; the Visual C++ runtime is the one exception
+([windows/README.md](windows/README.md)). A plugin no row names is not carried, so neither is
+anything only it links. NDI®'s elements are compiled into the binary, and the release's own `ndi` plugin is
 never carried.
 
 **The plugin is written down rather than looked up**, because a hardware codec's elements are
@@ -166,7 +169,9 @@ Then each download is built on GitHub's machines by the same script as by hand: 
 and the Windows folder on Ubuntu 24.04, the Windows one with Wine there for GStreamer's
 installer alone, and the `.app` on an Apple Silicon Mac. Each is started once on its own
 operating system — the AppImage on the Ubuntu machine, the Windows `.zip` unpacked on Windows
-Server 2025, the `.app` on the Mac — and has to answer `--version`. `--check` runs after it and
+Server 2025, the `.app` on the Mac — and has to answer `--version`. On Windows the app is then
+started twice, to stand at its *cannot start* box, and has to write a log that can be read
+while it runs and keep the first run's at the second. `--check` runs after it and
 is printed, not judged: these machines have no GPU worth the name and no hardware codec pair,
 so its FAILs there say nothing about a tester's. When all of that passes, the AppImage, the
 Windows `.zip`, the `.dmg`, the Mac `.zip` and `gstreamer-<version>-source.tar` — GStreamer's

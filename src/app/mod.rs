@@ -165,8 +165,8 @@ pub struct App {
     /// The workspace the last `ImportWorkspace` landed under, for the caller to open. Not
     /// session state that outlives a frame: it is taken the moment it is read.
     imported: Option<crate::graph::WorkspaceId>,
-    /// The four anchors every color in `ui/` derives from. One per app, so a re-theme is
-    /// four numbers and nothing below has a default of its own to disagree with.
+    /// The five anchors every color in `ui/` derives from. One per app, so a re-theme is
+    /// five colors and nothing below has a default of its own to disagree with.
     theme: crate::ui::theme::Theme,
     /// Where the next node from the toolbar lands.
     next_drop: egui::Pos2,
@@ -183,8 +183,12 @@ pub struct App {
     /// question whether to recover it is on screen.
     recovery: Option<project::Recovered>,
     /// Whether the project on screen has a folder of its own, or is the scratch one in the
-    /// system temp folder because the launch had nowhere to make `Untitled`.
+    /// system temp folder that every run starts on.
     home: Home,
+    /// The edit serial whose unsaved edits the confirm's Discard gave up, until another project
+    /// replaces them. Cancelling what the confirm stood in front of leaves them on screen and
+    /// autosaved.
+    discarded: Option<u64>,
     /// **Test hook.** Every file dialog answered at once with this, rather than put up.
     dialog_answer: Option<Canned>,
     /// Project ▸ New project…'s or Save as…'s window while it is up: the name being typed.
@@ -253,9 +257,9 @@ pub struct App {
 enum Home {
     /// A folder of its own, which Save writes.
     Folder,
-    /// The scratch project in the system temp folder, the launch having had nowhere to make
-    /// `Untitled`: a Save asks for a folder instead, so nothing is ever saved into the temp
-    /// folder.
+    /// The scratch project in the system temp folder, until a project replaces it: a launch
+    /// that opened none and could make none is still on it. A Save asks for a folder instead,
+    /// so nothing is ever saved into the temp folder.
     Scratch,
 }
 
@@ -343,7 +347,7 @@ impl App {
             .as_ref()
             .and_then(crate::render::timing::PaintTimer::new)
             .map(Arc::new);
-        // The person's four numbers, not the built-in default: the editor opens wearing
+        // The person's five colors, not the built-in default: the editor opens wearing
         // whatever it was last left wearing — and at the scale it was left at.
         let theme = prefs.get().theme;
         let gpu_started = gpu::Setting::of(prefs.get());
@@ -450,7 +454,8 @@ impl App {
             waiting: None,
             recovery: None,
             project_name_ask: None,
-            home: Home::Folder,
+            home: Home::Scratch,
+            discarded: None,
             dialog_answer: None,
             autosave: autosave::Autosave::default(),
             closing: false,
@@ -1337,6 +1342,11 @@ impl App {
             self.waiting = Some(pending);
             return;
         }
+        if matches!(pending, Pending::Quit | Pending::Restart)
+            && self.discarded == Some(self.doc.edit())
+        {
+            self.discard_edits();
+        }
         match pending {
             Pending::Quit => {
                 self.closing = true;
@@ -1429,8 +1439,8 @@ impl App {
         self.dialog_answer = Some(Canned(answer));
     }
 
-    /// Whether a Save asks for a folder: the project on screen is the launch's scratch one in
-    /// the temp folder, there having been nowhere to make `Untitled`.
+    /// Whether a Save asks for a folder: the project on screen is the scratch one in the temp
+    /// folder, the launch having neither opened a project nor made one.
     pub fn save_asks_for_a_folder(&self) -> bool {
         self.home == Home::Scratch
     }
@@ -1505,9 +1515,7 @@ impl App {
                 self.confirm = Some((pending, Some(failed)));
                 return;
             }
-            if !save && dirty {
-                self.discard_edits();
-            }
+            self.discarded = (!save && dirty).then(|| self.doc.edit());
             self.confirm = None;
             self.do_pending(ui, pending);
         }
@@ -1590,13 +1598,19 @@ impl App {
     /// Record the document for the autosave, and start a write where one is due: once a
     /// frame, with the frame's clock in seconds. See [`autosave`].
     pub fn autosave_tick(&mut self, now: f64) {
-        self.autosave.update(
+        let failed = self.autosave.update(
             now,
             self.doc.dirty(),
             self.doc.edit(),
             self.doc.shared(),
             &self.project,
         );
+        if let Some(why) = failed {
+            self.fail(format!(
+                "autosave failed, so unsaved edits have no backup; trying again every {} seconds: {why}",
+                autosave::INTERVAL_S
+            ));
+        }
     }
 
     /// Wait for an autosave in flight to land.

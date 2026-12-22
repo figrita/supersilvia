@@ -451,7 +451,8 @@ closes one, which is [the key for it](#pictures-in-windows-of-their-own). A Save
 there that fails does none of what the question stood in front of: nothing quits, opens or
 starts, the edits stay on screen, and the question stays up with the reason under it to be
 answered again. Discard throws the [autosave](architecture.md#saving-and-opening) away with
-the edits and writes no more of them, so the next launch asks nothing: a recovery is only
+the edits once the app quits or the other project is on screen — Cancel in the dialog between
+leaves both — so the next launch asks nothing: a recovery is only
 ever offered for edits a crash, a kill or a lost GPU took. The window title is the project's folder name with a marker while there are
 unsaved edits, so the question is never a surprise.
 
@@ -732,7 +733,7 @@ the same thing.
 | `show_costs` | the cost strip under every node, View ▸ Costs, the same way |
 | `show_time` | [the time readout](#the-time-readout) beside the frame-rate meter, View ▸ Time. On by default, since pause lives there |
 | `lock_cursor_while_scrubbing` | grab and hide the pointer while a number control is dragged, so the scrub is relative motion with no screen edge. Off by default — see [below](#the-number-control) |
-| `theme` | the four anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
+| `theme` | the five anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
 | `port_hover_highlight` | hovering a port lights every cable it carries and the port at the far end of each, and hovering a cable the ports at both its ends. On |
 | `cable_droop` | let a cable sag between its ports. On, as in silvia |
 | `phi_cables` | color every cable by a golden-angle walk of the hue circle rather than by what it carries, and outline each connected port to match. Off, where silvia has it on |
@@ -792,7 +793,9 @@ always has; egui keeps it on the screen if the screen has shrunk since.
 whose folder is gone is shown **disabled** rather than dropped: the list is what was opened,
 and a missing entry says more than an absence does. It is also what the next launch reads:
 **the most recent project that is still there is the one that opens**, and a machine with
-none gets a new `Untitled` in the projects folder, with the status line naming its whole path. `App::save_project`, `App::open_project` and `App::new_project`
+none gets a new `Untitled` in the projects folder, with the status line naming its whole path.
+A launch that finds [an unfinished save](architecture.md#saving-and-opening) brings it into a
+project of its own, says so in a toast with a **Show**, and puts it on this list. `App::save_project`, `App::open_project` and `App::new_project`
 are what push to it, so every route in — the dialog, the command line, the launch — is
 covered by the three that already exist.
 
@@ -806,7 +809,7 @@ hand-written `widget_info` anywhere in it.
 
 **Four tabs: Appearance, Editing, Performance and Files.** The strip along the top is the
 Licences window's, a row of egui's selectable labels, the tab showing lit. Appearance holds the
-interface size, the four colors, the presets and how nodes and cables are drawn; Editing, how
+interface size, the five colors, the presets and how nodes and cables are drawn; Editing, how
 the editor answers a hand and a controller; Performance, the tick rate, the two frame-pacing
 readouts and the GPU; Files, where things are kept.
 
@@ -820,7 +823,7 @@ the strip.
 **The window opens on the tab it was closed on**, for the rest of the run; a new run opens on
 Appearance. The tab is not a preference.
 
-**The four colors are four `s-color` swatches.**
+**The five colors are five `s-color` swatches.**
 
 They are the real control, the same one a color port carries: same popup, same hex field,
 same bevel. Learn to pick a color once and you have learned it everywhere.
@@ -837,9 +840,10 @@ color.
 **Sixteen presets**, silvia's own, ported from `js/settings.js`.
 
 silvia gives each look six colors. Two of them are for port types this editor does not have,
-so they are dropped rather than given a use.
+so they are dropped rather than given a use. The solid ports' color is this editor's own, chosen
+by hand in each look to stand apart from its number, color and event ports.
 
-The look currently on screen is marked. It stays marked only while the four colors are still
+The look currently on screen is marked. It stays marked only while the five colors are still
 that preset's. Drag one and nothing is marked, because none of the sixteen is what the editor
 is wearing any more.
 
@@ -932,7 +936,7 @@ preference.
 
 `tests/ui.rs` holds two things here. That a theme change adds no undo step. And the design
 system's headline claim, as two pictures: the same graph under two presets. Any pixel that
-differs, differs because of those four colors — so a hardcoded color anywhere in the editor
+differs, differs because of those five colors — so a hardcoded color anywhere in the editor
 shows up as a pixel that refused to move.
 
 **Three answers on the Performance tab, over the GPU.**
@@ -3124,7 +3128,7 @@ render sits in.
 | `● Rendering` / `● Recording` / `○ Ready` | a render, or a live recording, of **this** Output is running |
 
 **Color says the same thing twice and never says it alone.** silvia's cells are green, gray,
-amber and red; the palette here derives from four anchors and carries no green and no red, so
+amber and red; the palette here derives from five anchors and keeps no fixed green or red, so
 the hue cannot be ported. The filled and hollow dots carry the state — `●` against `○`, which
 reads with the hue turned off — and the ink under them is the neutral ladder. The one
 exception is the capture cell, which takes the accent while a render or a recording runs: that
@@ -3322,8 +3326,9 @@ once a box has said why the app could not start; a line starting `!! ` is a reas
 went down — a panic, a lost GPU, a start that cannot go on. The next launch reads the file
 before writing a line of its own, keeps it as `previous.log`, and a log with no closing line
 is a run that closed unexpectedly, for the reason it wrote last. While one supersilvia runs,
-its log is locked; a second one started beside it writes `supersilvia-<pid>.log` and judges
-nothing, and the next launch to hold the main log deletes those whose process has gone. A
+it holds a lock on `supersilvia.lock` beside the log; a second one started beside it writes
+`supersilvia-<pid>.log` and judges nothing, and the next launch to hold the main log deletes
+those whose process has gone. A
 Restart to apply writes `== closed` and lets go of the lock before it starts the next run, so
 that run holds the main log.
 

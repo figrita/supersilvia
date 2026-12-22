@@ -117,6 +117,7 @@ node! {
     category: Color,
     tooltip: "Scales the input away from mid gray. Above 1 hardens the picture, below 1 \
               flattens it; brightness is added afterwards.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "contrast" "Contrast" = Control::num(1.0, 0.0, 3.0, 0.01, "x"),
@@ -138,6 +139,7 @@ node! {
     category: Color,
     tooltip: "Bends the midtones without moving black or white. Above 1 brightens them, \
               below 1 darkens them. Alpha is untouched.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "gamma" "Gamma" = Control::num(1.0, 0.1, 5.0, 0.01, ""),
@@ -159,6 +161,7 @@ node! {
     tooltip: "Remaps the tonal range. In Black and In White clip and stretch what arrives, \
               Midtones bends what is between them, and Out Black and Out White are where the \
               ends land.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "inBlack" "In Black" = Control::num(0.0, 0.0, 1.0, 0.001, ""),
@@ -187,6 +190,7 @@ node! {
     category: Color,
     tooltip: "The photographic negative. Mix fades between the original and the inverted \
               picture; alpha is untouched.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "mix" "Mix" = Control::num(1.0, 0.0, 1.0, 0.01, ""),
@@ -209,6 +213,7 @@ node! {
               breaks up instead of banding, and Pattern is what that offset comes off — a \
               hash, a Bayer grid, or a hexagonal or triangular cell. Scale is how many pixels \
               wide one cell of the pattern is.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "posterizeUV" = Control::None,
         VaryingNumber "levels" "Levels" at "posterizeUV" = Control::num(4.0, 2.0, 32.0, 1.0, ""),
@@ -255,6 +260,7 @@ node! {
     tooltip: "Darkens the frame away from its center. Radius is where the falloff starts, \
               softness how wide it is, and a negative strength brightens instead. Its mask is \
               that falloff, 1 in the middle.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "strength" "Strength" = Control::num(0.8, -2.0, 2.0, 0.01, ""),

@@ -16,7 +16,7 @@
 //! going gray.
 //!
 //! **A list is read in the uniform block** whole ([`CompileContext::list_input`]), at most
-//! [`COLOR_LIST_CAP`](crate::compile::uniform::COLOR_LIST_CAP) colors. With nothing cabled into
+//! [`CAP`](crate::nodes::list::CAP) colors. With nothing cabled into
 //! Colors the node walks [`DEFAULT`], five colors from violet through magenta and orange to
 //! cream, so a new Ramp shows a picture; a single color cabled in is a list of one.
 

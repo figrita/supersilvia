@@ -326,14 +326,20 @@ fn preferences_tab(h: &mut Harness<'_, App>, tab: &str) {
 }
 
 #[test]
-fn preferences_opens_from_the_edit_menu_with_the_four_anchors() {
+fn preferences_opens_from_the_edit_menu_with_the_five_anchors() {
     let mut h = harness();
     h.step();
     open_preferences(&mut h);
 
     // Each anchor is a caption and a swatch, and both carry the caption's words — so the
     // swatch is matched by the color `color::swatch` appends to it, which only it has.
-    for label in ["Main UI", "Number ports", "Color ports", "Event ports"] {
+    for label in [
+        "Main UI",
+        "Number ports",
+        "Color ports",
+        "Event ports",
+        "Solid ports",
+    ] {
         assert!(
             h.query_by_label_contains(&format!("{label} #")).is_some(),
             "{label} has no swatch in the window",
@@ -1684,7 +1690,7 @@ fn every_preferences_checkbox_writes_its_own_preference() {
     }
 }
 
-/// The headline claim of the design system, as a test: *a whole re-theme is four numbers*.
+/// The headline claim of the design system, as a test: *a whole re-theme is five colors*.
 ///
 /// Two images of the same graph under two presets. Nothing else is touched between them —
 /// no node moves, no text changes — so every pixel that differs differs because a color
@@ -1699,7 +1705,7 @@ fn one_graph_under_two_presets_moves_every_themed_pixel() {
 
     open_preferences(&mut h);
     h.get_by_label_contains("🍦 Vanilla").click();
-    // One frame to take the click, one to draw with the four new numbers.
+    // One frame to take the click, one to draw with the five new colors.
     h.run_steps(2);
 
     let theme = h.state().preferences().theme;
@@ -1714,7 +1720,7 @@ fn one_graph_under_two_presets_moves_every_themed_pixel() {
 
     // Shut the window before the second picture. Both images are then the same graph with
     // nothing else on screen, which is the whole point: every pixel that differs differs
-    // because of the four numbers, not because a window is sitting over the node.
+    // because of the five colors, not because a window is sitting over the node.
     h.get_by_label_contains("Close").click();
     h.run_steps(2);
     h.snapshot("theme_vanilla");
@@ -1739,7 +1745,7 @@ fn an_anchors_swatch_opens_the_real_picker_and_typing_a_hex_retints_everything()
         egui::Color32::from_rgb(0xff, 0x00, 0x00),
         "the anchor is what was typed",
     );
-    // And it is no longer any preset, because the four numbers are nobody's look now.
+    // And it is no longer any preset, because the five colors are nobody's look now.
     assert!(
         !supersilvia::ui::theme::PRESETS
             .iter()
@@ -8150,6 +8156,55 @@ fn a_save_that_fails_under_the_confirm_keeps_the_question_and_the_edits() {
     assert_eq!(h.state().project().root(), other, "and saturday is open");
     let (_, graph, _) = supersilvia::project::Project::open(root).unwrap();
     assert_eq!(graph.len(), 1, "with friday's edit on disk");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// **Discard gives the edits up only once another project is on screen.** Discard on the way to
+/// New project…, then Cancel in its window, leaves the edits where they were and autosaved;
+/// Discard on the way to a Recent project takes the autosave with them.
+#[test]
+fn discard_then_cancel_leaves_the_edits_autosaved() {
+    let dir = std::env::temp_dir().join(format!("ssw-ui-discard-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let (root, other) = (dir.join("friday"), dir.join("saturday"));
+    let mut h = harness_with(supersilvia::preferences::Preferences {
+        projects_dir: Some(dir.clone()),
+        ..Default::default()
+    });
+    h.step();
+    h.state_mut().new_project(other.clone());
+    h.state_mut().new_project(root.clone());
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    h.step();
+    h.state_mut().wait_for_autosave();
+    let autosave = root.join(supersilvia::project::AUTOSAVE);
+    assert!(autosave.exists());
+
+    let ask = |h: &mut Harness<'_, App>, path: &[&str]| {
+        h.get_by_label("Project").click();
+        h.run_steps(2);
+        for label in path {
+            h.get_by_label_contains(label).click();
+            h.run_steps(2);
+        }
+        h.get_by_label("Discard").click();
+        h.run_steps(3);
+    };
+    ask(&mut h, &["New project…"]);
+    h.get_by_label("Cancel").click();
+    h.run_steps(2);
+    assert!(h.state().dirty(), "the edits are on screen");
+    assert!(autosave.exists(), "and backed up");
+    add_node(&mut h, ADD_OUTPUT);
+    h.state_mut().autosave_tick(1000.0);
+    h.state_mut().wait_for_autosave();
+    let (_, kept, _) = supersilvia::project::Project::open(autosave.clone()).unwrap();
+    assert_eq!(kept.len(), 2, "and so is the next one");
+
+    ask(&mut h, &["Recent", "saturday"]);
+    assert_eq!(h.state().project().root(), other);
+    assert!(!autosave.exists(), "given up with the project they were in");
     std::fs::remove_dir_all(&dir).ok();
 }
 

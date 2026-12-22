@@ -295,7 +295,7 @@ the folder.
 | `audio/` | `cpal`, `realfft`, `triple_buffer`, GStreamer, `platform/` | the audio thread and its analysis. Publishes uniform numbers; owns no node. Two capture backends — cpal for the default input, a GStreamer pipeline for a named source, whose element and names are `platform::audio`'s: PulseAudio's on Linux, which is the only way there to reach a monitor. |
 | `video/` | GStreamer, `platform/` | capture and decode pipelines. Publishes frames as the source's own buffer, mapped in its own layout, or as a DMA-BUF descriptor; owns no GPU object. The elements at a pipeline's ends — a camera's source, a screen's, the hardware codecs, the DMA-BUF export — are `platform::video`'s and `platform::screen`'s; everything between them is here. |
 | `midi/` | `graph/`, `platform/` | the wire's vocabulary — a message, a source — and the map from a message to a control. Owns no node and no window. The device and its reader thread are `platform::midi`'s; the reader's queue belongs to the synth, which drains it inside the tick. |
-| `platform/` | `linux/`: `alsa`, `ashpd`, `tokio`, `rfd`, `fontconfig`, `libloading`, GStreamer, `render/dmabuf.rs`; `macos/`: `rfd`, `midir`, GStreamer, `objc2` and Apple's bindings on it (ScreenCaptureKit, CoreVideo, CoreMedia, `objc2-core-audio`, `objc2-core-foundation`, `objc2-app-kit`), `dispatch2`; `windows/`: `rfd`, `midir`, `windows`, GStreamer and its Direct3D 12 library, `render/dmabuf.rs` | everything the app asks of the operating system that is not the same on each one, outside `render/`: one module per service in `platform/mod.rs` — `midi`, `screen`, `files`, `dirs`, `fonts`, `gpu`, `audio`, `video`, `menu`, `check` — whose names are re-exported from `linux/`, `macos/` or `windows/` by the build's target. `linux/` holds the ALSA sequencer, the xdg-desktop-portal conversations and the one tokio runtime they happen on (`linux/portal.rs`, because `ashpd` caches one D-Bus connection for the process and its socket has to keep being pumped), PipeWire, PulseAudio, V4L2, VA-API and NVENC, DMA-BUF, fontconfig, the XDG base directories, the kernel's DRM counters and the NDI® runtime opened by its path ahead of the plugin (`linux/ndi.rs`, where `ld.so` would not find it by name). `macos/` answers every service natively, apart from the GPU's per-process counters, which it has none of: the folders and the file manager need nothing but the standard library, the file dialogs are `NSOpenPanel` through `rfd`, the cameras and hardware codecs are AVFoundation's and VideoToolbox's, the named audio inputs and the loopback are Core Audio's, screen capture is ScreenCaptureKit's picker and a stream whose frames skip GStreamer, MIDI is CoreMIDI through `midir`, the Font menu is AppKit's font collection, and the menu bar is AppKit's own, built from menus `App` makes out of `ui::menu`'s model — Linux has none, and draws the egui bar. `windows/` answers every service through GStreamer's official MSVC release and the Win32 API: the file dialogs and the error box are `rfd`'s, the file manager is Explorer, the folders are the shell's Known Folders, MIDI is WinMM through `midir`, the Font menu is DirectWrite's system collection, the cameras are Media Foundation's, saved by device path, the named inputs and the loopbacks are WASAPI's through `wasapi2src`, screen capture is the primary monitor through `d3d11screencapturesrc`, answered with no picker, and the hardware codecs are NVENC's, Quick Sync's, AMF's and Direct3D 12's, and a clip's frame reaches the renderer as GStreamer's Direct3D 12 texture on the renderer's adapter, and pictures cross to other apps over Spout, spoken natively by `windows/syphon.rs` as the answer to `platform::syphon`; like Linux it draws the egui bar, and it reads no GPU counter. A service hands back the app's own plain data and owns no node, graph or window; each machine's crates are declared for that machine alone and named in its own backend alone, `rfd` in all three, `midir` in `macos/` and `windows/`, Apple's bindings in `macos/` and `render/`, and `windows` in `windows/` and `render/` (`tests/rules.rs`). `linux/` allows `unsafe` in `ndi.rs` and `filedrop.rs`, `macos/` in six, `audio.rs`, `screen.rs`, `pixels.rs`, `gpu.rs`, `menu.rs` and `syphon.rs`, and `windows/` in six, `check.rs`, `clock.rs`, `d3d12.rs`, `dirs.rs`, `fonts.rs` and `syphon.rs`, each where its `mod.rs` declares it. |
+| `platform/` | `linux/`: `alsa`, `ashpd`, `tokio`, `rfd`, `fontconfig`, `libloading`, GStreamer, `render/dmabuf.rs`; `macos/`: `rfd`, `midir`, GStreamer, `objc2` and Apple's bindings on it (ScreenCaptureKit, CoreVideo, CoreMedia, `objc2-core-audio`, `objc2-core-foundation`, `objc2-app-kit`), `dispatch2`; `windows/`: `rfd`, `midir`, `windows`, GStreamer and its Direct3D 12 library, `render/dmabuf.rs` | everything the app asks of the operating system that is not the same on each one, outside `render/`: one module per service in `platform/mod.rs` — `midi`, `screen`, `files`, `dirs`, `fonts`, `gpu`, `audio`, `video`, `menu`, `check`, `console` — whose names are re-exported from `linux/`, `macos/` or `windows/` by the build's target. `linux/` holds the ALSA sequencer, the xdg-desktop-portal conversations and the one tokio runtime they happen on (`linux/portal.rs`, because `ashpd` caches one D-Bus connection for the process and its socket has to keep being pumped), PipeWire, PulseAudio, V4L2, VA-API and NVENC, DMA-BUF, fontconfig, the XDG base directories, the kernel's DRM counters and the NDI® runtime opened by its path ahead of the plugin (`linux/ndi.rs`, where `ld.so` would not find it by name). `macos/` answers every service natively, apart from the GPU's per-process counters, which it has none of: the folders and the file manager need nothing but the standard library, the file dialogs are `NSOpenPanel` through `rfd`, the cameras and hardware codecs are AVFoundation's and VideoToolbox's, the named audio inputs and the loopback are Core Audio's, screen capture is ScreenCaptureKit's picker and a stream whose frames skip GStreamer, MIDI is CoreMIDI through `midir`, the Font menu is AppKit's font collection, and the menu bar is AppKit's own, built from menus `App` makes out of `ui::menu`'s model — Linux has none, and draws the egui bar. `windows/` answers every service through GStreamer's official MSVC release and the Win32 API: the file dialogs and the error box are `rfd`'s, the file manager is Explorer, the folders are the shell's Known Folders, MIDI is WinMM through `midir`, the Font menu is DirectWrite's system collection, the cameras are Media Foundation's, saved by device path, the named inputs and the loopbacks are WASAPI's through `wasapi2src`, screen capture is the primary monitor through `d3d11screencapturesrc`, answered with no picker, and the hardware codecs are NVENC's, Quick Sync's, AMF's and Direct3D 12's, and a clip's frame reaches the renderer as GStreamer's Direct3D 12 texture on the renderer's adapter, and pictures cross to other apps over Spout, spoken natively by `windows/syphon.rs` as the answer to `platform::syphon`; like Linux it draws the egui bar, and it reads no GPU counter. A service hands back the app's own plain data and owns no node, graph or window; each machine's crates are declared for that machine alone and named in its own backend alone, `rfd` in all three, `midir` in `macos/` and `windows/`, Apple's bindings in `macos/` and `render/`, and `windows` in `windows/` and `render/` (`tests/rules.rs`). `linux/` allows `unsafe` in `ndi.rs` and `filedrop.rs`, `macos/` in six, `audio.rs`, `screen.rs`, `pixels.rs`, `gpu.rs`, `menu.rs` and `syphon.rs`, and `windows/` in six, `check.rs`, `clock.rs`, `d3d12.rs`, `dirs.rs`, `fonts.rs` and `syphon.rs`, each where its `mod.rs` declares it. |
 | `maininput.rs` | `audio/` | which source the rig is pointed at. State only; the devices it costs are `synth/maininput.rs`, exactly as `mixer.rs` is to `render/mixer.rs`. |
 | `render/` | `wgpu`, `wgpu_hal` (for the DMA-BUF, `IOSurface` and Direct3D 12 imports), `eframe`, `egui` and `egui_wgpu` (for eframe's device, its display handle and the editor's paint callbacks), `compile/` (for the WGSL `Shader` and `compile::wgsl`'s bindings and uniform layout), `nodes/` (for `nodes::Frame` and `nodes::Simulation`), `wayland-client`, `smithay-client-toolkit`, `calloop` on Linux, `winit` on macOS and Windows, `objc2`, `objc2-metal` and `objc2-io-surface` on macOS, `windows` on Windows | the renderer the app draws with — [rendering.md](rendering.md) — and what it shares with the rest of the crate: the job types, `render::adapter` — the one rule every wgpu device is made through — and `render/picture/`, the pictures thread, which is the Wayland surfaces every picture window is and why the Wayland crates are here rather than in `app/`. `render::picture::run` is how `main.rs` starts eframe: `eframe::run_native` on Linux, and on macOS and Windows eframe inside a winit event loop of our own, which is why winit is named here. What the rest of the crate holds of it is `render::Gpu`, a `Renderer`, a `Viewer`, a `Published` naming `render::Texture`s, and the paint callbacks `render::viewer` builds for the editor. One device and one queue behind `Gpu`, a completion serial for what the GPU has finished, and the synth submitting one Output at a time with at most `QUEUED_AHEAD` of its submissions queued ahead. Allowed `unsafe`, every block with a `// SAFETY:` line, in two modules: `render::picture`, for the borrowed `wl_display` and each window's wgpu surface over raw handles, and `render::dmabuf`, for the imports through wgpu-hal, a DMA-BUF on Vulkan, an `IOSurface` on Metal and a texture on Direct3D 12, and the shared surfaces drawn into, a Syphon server's `IOSurface` and a Spout sender's Direct3D 12 bridge. |
 | `ui/` | `egui` | draws, and returns `Command`s. Never mutates the graph. The canvas is one pass, `ui::show`, handed a `CanvasFrame` — everything it reads this frame, borrowed — and handing back `Effects`, the commands and every request beside them, which `App::apply_canvas` performs in one place. Each node on screen is drawn from a `NodeCtx` and the `canvas::NodeLayout` the pass made of it once. |
@@ -919,6 +919,9 @@ friday/
   snaps/
     output3-20261001-201500.png   a Snap, named by its Output and the UTC time it was taken
   .autosave/           the unsaved edits: a project folder of its own, while there are any
+  unfinished/
+    save-8/            what a save that never committed had written, kept until someone deletes it
+    autosave/          the same of an autosave
 ```
 
 `renders/`, `recordings/` and `snaps/` are the person's own pictures, written beside the patch
@@ -1166,8 +1169,38 @@ category and title, so a node change that breaks an example says which.
   commit. After it the workspace files are renamed into place and the removed ones deleted,
   and Open does the same first, before it reads anything, for a save that was cut off after
   its commit. So a save cut off at any file opens as the last save whole or as this one
-  whole. Any other temporary workspace file is what a save that never committed left, and
-  both delete it. Save as… copies the folder — the media, the pictures, `renders/`,
+  whole. A temporary file numbered up to the save on disk is a leftover, and both delete it.
+- **What a later save wrote and never committed is kept.** Open moves the temporary files
+  numbered above the manifest's save into `unfinished/save-<n>/workspaces/`, which no save
+  touches, and says so once, in a toast and the problems list. They may be some of that save's
+  files or all of them, and nothing on disk says which, so it claims no more than *maybe only
+  part of it*. Open project… on that folder brings it in, as below. **An `.autosave/` whose own
+  manifest never landed is moved the same way**, whole and with its paintings, to
+  `unfinished/autosave`, since the next autosave empties that folder: on open, and again by the
+  autosave itself, which fails rather than delete one it cannot move. One whose files all match
+  the project's saved ones holds nothing new and is left to be emptied.
+- **A folder with temporary workspace files and no `project.ssp` opens as a new project**
+  (`project::UnfinishedSave`): a first save cut off, or refused at its last step. Its
+  `.autosave/` is read too, and of each workspace file name the copy written last that can be
+  read is taken, by its time and not its save number, since each folder counts its own. It is
+  imported into a project in the projects folder called after that folder — *Untitled
+  recovered*, or *Recovered* for one in the temp folder — with the media beside it. Empty workspaces are skipped, and the folder itself is only read.
+  The glue never reached the disk, so the problems list says that cables between workspaces,
+  the MIDI map and the Main Input are not in it. **The launch does the same by itself** for
+  `Untitled` in the projects folder and every `supersilvia-scratch-*` in the system temp
+  folder, each into a project of its own, and only once: `.recovered` in the projects folder
+  holds a hash of each one brought in, so the same work is not brought in again and newer work
+  in the same folder is. The last project still opens where there is one; where there is none,
+  the newest recovered one does.
+- **A workspace file that is there and cannot be read is left alone.** The project opens
+  without it and says so in a toast. Every save lists it again at its place in project order,
+  under its own id, and no workspace is given its file's name, so it is back once the file can
+  be read. Its cables to other workspaces are dropped, with a warning each, and a save does not
+  bring them back. A listed file that is *gone* is dropped from the next save.
+- **A workspace file's name works on every machine**: no two in a project differ only in case,
+  which Windows and most Macs take for one file, and a name Windows keeps for a device — `CON`,
+  `NUL`, `COM1` — takes a `_` before it.
+- Save as… copies the folder — the media, the pictures, `renders/`,
   `recordings/` and `snaps/`, which are the person's own work — but not `cache/`, which the copy
   makes again on demand the first time a clip plays, nor `.autosave/`.
 - **Save also asks for a picture of every open workspace** — the workspace's first Output in id
@@ -1188,12 +1221,15 @@ category and title, so a node change that breaks an example says which.
   successful Save — Save as deletes the old folder's too and copies none — and a Discard in
   the confirm. The autosave's own file names are its own, since only its graph, session,
   MIDI map and Main Input are ever read back, and it copies no media: it refers to
-  `assets/` as the project does.
+  `assets/` as the project does. Discard on the way to Open or New deletes it only once the
+  other project is on screen, so cancelling the dialog in between leaves the edits backed up.
+  A write that fails is said once, as every failure is, and tried again every thirty seconds
+  until one lands.
   **Open offers it back** when it is newer than `project.ssp` and differs from what that
   opened as (`Graph::same_document`) — [the recovery question](ui.md#the-menu-bar)
   — and deletes one that is neither; one that cannot be read is left where it is and not
-  offered. A project has a folder from the moment it exists (below), so there is no document
-  the autosave cannot reach.
+  offered. A project has a folder from the moment it exists (below); only the scratch project
+  a launch can be left on has none, and it is not autosaved.
 - **A stray file in `workspaces/` is adopted on open**: a `.ssw` the project file does not
   list is imported with an id remap, every cable inside it re-pointed, and reported. Someone
   who drops a workspace into the folder from a file manager gets what they meant.
@@ -1215,18 +1251,19 @@ category and title, so a node change that breaks an example says which.
   mix; a window on a node closes. The Main Input is not dropped either, but it follows the new
   project's choice, which the project opens with as it was saved, less any device. Open and
   New are refused while a render runs, since the render is reading the document.
-- **A project always has a folder.** There is no unsaved-anywhere state, so Save never asks
-  where. The first launch on a machine, with nothing recent, makes `Untitled/` in **the
+- **A project always has a folder**, so Save does not ask where. The first launch on a machine, with nothing recent, makes `Untitled/` in **the
   projects folder** — `supersilvia` in the person's documents folder unless the Preferences
   window chose another: on Linux `XDG_DOCUMENTS_DIR` as `user-dirs.dirs` names it, else
   `~/Documents`, `~/Documents` on macOS, and the Documents Known Folder on Windows, through
   `platform::dirs` — with one empty video
-  workspace, and the status line names its whole path; Save as… copies the folder wherever it
+  workspace, and the status line names its whole path. An `Untitled` that is somebody's folder
+  and not a project is passed over for `Untitled 2`. Save as… copies the folder wherever it
   should live and switches to it. Open project… starts in the projects folder. **A projects
   folder that cannot be made or read is said, never swapped for another**
-  (`project::projects_dir_problem`): the launch comes up on the empty document it started
-  with — a scratch project in the system temp folder, whose Save is Save as…, so a Save never
-  writes into the temp folder — and the status line says what failed and, on a Mac, what to
+  (`project::projects_dir_problem`): the launch comes up on the empty document every run
+  starts with — a scratch project in the system temp folder, whose Save is Save as…, so a Save
+  never writes into the temp folder; a launch whose last project will not open is left on the
+  same one — and the status line says what failed and, on a Mac, what to
   allow in System Settings ▸ Privacy & Security ▸ Files and Folders; New project says it in its window, Open project…
   on the status line before its dialog opens wherever the desktop opens it, and the
   Preferences window under the folder's path.
@@ -1237,8 +1274,8 @@ category and title, so a node change that breaks an example says which.
 
 Failures split the way [the compiler's do](#degrade-loudly-never-silently). `LoadError` means
 the project could not be read at all and what is on screen is untouched; `LoadWarning` means
-it opened with something dropped or answered another way — a listed file that is gone, a stray
-adopted, a cable refused, a node kind rebuilt out of cables — and each one is reported rather
+it opened with something dropped or answered another way — a listed file that is gone or
+cannot be read, a later save that never finished, a stray adopted, a cable refused, a node kind rebuilt out of cables — and each one is reported rather
 than swallowed.
 
 **Unsaved edits get one confirm**: Quit, Open and New

@@ -813,11 +813,12 @@ impl Synth {
     }
 
     /// The nodes whose picture is not yet the one they asked for: see
-    /// [`crate::nodes::CpuNode::waiting`].
+    /// [`crate::nodes::CpuNode::waiting`]. A suspended node is not one of them: it does not
+    /// tick, so what it waits for never arrives.
     pub(super) fn waiting(&self) -> Vec<NodeId> {
         self.cpu
             .iter()
-            .filter(|(_, (_, state))| state.waiting())
+            .filter(|(id, (_, state))| self.awake.contains(id) && state.waiting())
             .map(|(id, _)| *id)
             .collect()
     }
@@ -1882,7 +1883,7 @@ impl Synth {
                             |items| {
                                 items
                                     .iter()
-                                    .take(crate::compile::uniform::COLOR_LIST_CAP)
+                                    .take(crate::nodes::list::CAP)
                                     .map(|c| alpha::premultiply(*c))
                                     .collect()
                             },

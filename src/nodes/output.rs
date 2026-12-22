@@ -6,7 +6,8 @@
 
 use crate::graph::PortType::{Action, UniformNumber, VaryingColor};
 use crate::nodes::{
-    Category, Control, InputDef, NodeDef, OFF, ON, OptionDef, OptionKind, OutputDef, OutputKind,
+    Category, Control, FrameOf, InputDef, NodeDef, OFF, ON, OptionDef, OptionKind, OutputDef,
+    OutputKind,
 };
 
 /// The render's three numbers, in the order their rows are drawn: silvia's offline output's
@@ -122,6 +123,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Frame Out",
         ty: VaryingColor,
         kind: OutputKind::Texture,
+        frame: Some(FrameOf::Texture("frame")),
         // Remaps worldspace uv into the texture's own [0,1] space using its real aspect, so
         // an Output of one resolution can sample an Output of another.
         wgsl: |node, ctx, _func| {

@@ -11,7 +11,8 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::VaryingColor;
 use crate::nodes::{
-    Category, CpuDef, CpuNode, Frame, NodeDef, OptionDef, OutputDef, OutputKind, TickContext,
+    Category, CpuDef, CpuNode, Frame, FrameOf, NodeDef, OptionDef, OutputDef, OutputKind,
+    TickContext,
 };
 use crate::video::silence::{NOT_RESPONDING_SAYS, Silence};
 use crate::video::{Camera, Source};
@@ -29,6 +30,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Frame",
         ty: VaryingColor,
         kind: OutputKind::Texture,
+        frame: Some(FrameOf::Texture("frame")),
         // Worldspace to the frame's own [0,1], using the frame's real aspect, so a 4:3
         // camera in a 16:9 Output sits centerd and mirrors outward past its own edge — the
         // texture's own wrap mode, set in render/mod.rs. Rows are uploaded top first, so v

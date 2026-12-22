@@ -73,8 +73,8 @@
 /// How many `uint`s `state[]` holds.
 pub const STATE_WORDS: usize = 16;
 
-/// The most `vec4f`s [`Simulation::table`] hands a kernel: as many as a color list holds.
-pub const TABLE_CAP: usize = crate::compile::uniform::COLOR_LIST_CAP;
+/// The most `vec4f`s [`Simulation::table`] hands a kernel, in a uniform block.
+pub const TABLE_CAP: usize = 256;
 
 /// Cells on a side of the workgroup a [`Domain::Cells`] or [`Domain::Tiles`] kernel runs in,
 /// which a kernel reads as `SIM_TILE`.

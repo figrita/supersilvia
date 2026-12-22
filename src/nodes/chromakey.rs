@@ -55,6 +55,7 @@ node! {
               and Spill Suppression pulls the key's own channel off what is left. Its mask is \
               the key, 1 where the picture stays.",
     width: 216.0,
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingColor "background" "Background" = Control::color("#ff00ffff"),

@@ -1,0 +1,41 @@
+# Every DLL a file in the Windows folder may import and find in Windows itself, on 64-bit
+# Windows 10 and 11: read by build.sh, which stops on an import that is neither carried nor
+# here. One name a line, lower case. An `api-ms-win-*` or `ext-ms-*` name is Windows' own too
+# and is not listed: build.sh takes it as it is.
+#
+# A name goes in only when Windows installs it. mf.dll, mfplat.dll and mfreadwrite.dll are
+# missing from the N editions until Microsoft's Media Feature Pack is installed; the cameras'
+# plugin alone imports them, and does not load there.
+advapi32.dll
+avrt.dll
+bcrypt.dll
+bcryptprimitives.dll
+combase.dll
+d2d1.dll
+d3d11.dll
+d3d12.dll
+dnsapi.dll
+dwmapi.dll
+dwrite.dll
+dxgi.dll
+gdi32.dll
+imm32.dll
+iphlpapi.dll
+kernel32.dll
+mf.dll
+mfplat.dll
+mfreadwrite.dll
+mmdevapi.dll
+msimg32.dll
+ntdll.dll
+ole32.dll
+oleaut32.dll
+opengl32.dll
+setupapi.dll
+shell32.dll
+shlwapi.dll
+uiautomationcore.dll
+user32.dll
+uxtheme.dll
+winmm.dll
+ws2_32.dll

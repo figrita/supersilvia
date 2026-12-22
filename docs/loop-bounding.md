@@ -563,7 +563,7 @@ fragment is in: every fragment looks at every copy, `for (var j = 0; j < 256; j+
 Count knob's top end (`nodes::stamp::CAP`); a list longer than that into Count draws its first
 256 copies on Points, while Grid, Ring and Line fold and draw any count.
 
-A copy costs its rows — up to five list items read from the uniform block and a color — and a
+A copy costs its rows — up to five list items read from the lists' storage buffer and a color — and a
 box test, and the picture is read only for a copy whose box holds the fragment. So the loop
 costs what the Count asks, not what the cap allows: twenty points cost twenty rounds. At the cap
 it runs half as many rounds as `phyllotaxis`'s 500, each heavier by its reads. That is an

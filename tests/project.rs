@@ -409,10 +409,14 @@ fn a_save_cut_off_after_any_file_opens_as_one_save_whole() {
     let moved = new.on_workspace(first).map(|(id, _)| id).last().unwrap();
     new.get_mut(moved).unwrap().pos = Pos2::new(-50.0, -50.0);
 
-    let reopened = |root: &std::path::Path| {
+    let opened = |root: &std::path::Path| {
         let (_, graph, warnings) = Project::open(root.to_path_buf()).unwrap();
+        (shape(&graph), warnings)
+    };
+    let reopened = |root: &std::path::Path| {
+        let (shape, warnings) = opened(root);
         assert!(warnings.is_empty(), "{warnings:?}");
-        shape(&graph)
+        shape
     };
     let whole = |name: &str, graph: &Graph| {
         let root = dir(name).join("friday");
@@ -435,7 +439,23 @@ fn a_save_cut_off_after_any_file_opens_as_one_save_whole() {
                 Ok(())
             }
         });
-        let back = reopened(&root);
+        // Cut off before its commit, the save it opens as is the old one, and what the new one
+        // had written is kept and said; from the commit on there is nothing to say.
+        let staged = staged_files(&root);
+        let (back, warnings) = opened(&root);
+        if cut < 3 {
+            assert!(
+                matches!(&warnings[..], [LoadWarning::UnfinishedSave { folder, failed: None }]
+                    if folder == "unfinished/save-2"),
+                "{warnings:?}"
+            );
+            assert_eq!(staged_files(&root.join("unfinished/save-2")), staged);
+            assert_eq!(staged.len(), cut + 1);
+        } else {
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert!(!root.join(project::UNFINISHED).exists());
+        }
+        assert_eq!(reopened(&root), back, "and it is said once");
         assert!(
             back == whole_old || back == whole_new,
             "cut after {cut} files opens as neither save: {back}"
@@ -453,6 +473,522 @@ fn a_save_cut_off_after_any_file_opens_as_one_save_whole() {
     // Three workspace files, the manifest, and the three renamed into place: the manifest's
     // rename is the commit, and every cut from there on opens as the new save.
     assert_eq!(seen, [false, false, false, true, true, true, true, true]);
+}
+
+/// Every temporary workspace file under a folder's `workspaces/`, with what it holds.
+fn staged_files(root: &std::path::Path) -> std::collections::BTreeMap<String, String> {
+    let dir = root.join(project::WORKSPACES);
+    workspace_files(root)
+        .into_iter()
+        .filter(|name| name.contains(".tmp"))
+        .map(|name| {
+            let text = std::fs::read_to_string(dir.join(&name)).unwrap();
+            (name, text)
+        })
+        .collect()
+}
+
+/// Every file under a folder, with its bytes.
+fn everything(root: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(everything(&path));
+        } else {
+            let bytes = std::fs::read(&path).unwrap();
+            out.insert(path, bytes);
+        }
+    }
+    out
+}
+
+/// A folder as a save that never reached its manifest leaves it: every workspace file under
+/// its temporary name, numbered `save`, and no project file.
+fn failed_save(root: &std::path::Path, graph: &Graph, save: u64) {
+    std::fs::remove_dir_all(root.join(project::WORKSPACES)).ok();
+    self::save(root, graph);
+    std::fs::remove_file(root.join(project::MANIFEST)).unwrap();
+    let dir = root.join(project::WORKSPACES);
+    for name in workspace_files(root) {
+        std::fs::rename(dir.join(&name), dir.join(format!("{name}.{save}.tmp"))).unwrap();
+    }
+}
+
+/// **A workspace file that is there and cannot be read is never written over, deleted or
+/// forgotten.** The project opens without it and says so; saving, a new workspace of the same
+/// name in another case included, leaves its bytes alone and lists it still, so it is back in
+/// its place once it can be read.
+#[test]
+fn a_workspace_file_that_cannot_be_read_survives_every_save() {
+    let root = dir("unreadable").join("friday");
+    let (graph, [_, cameras, _], _) = three_workspaces();
+    save(&root, &graph);
+    let path = root.join(project::WORKSPACES).join("Cameras.ssw");
+    let good = std::fs::read(&path).unwrap();
+    std::fs::write(&path, "{ damaged").unwrap();
+
+    let mut app = App::headless();
+    app.open_project(root.clone());
+    assert!(
+        app.toasts()
+            .iter()
+            .any(|t| t.contains("could not read workspace \"Cameras.ssw\", so it is not shown")),
+        "{:?}",
+        app.toasts()
+    );
+    for name in ["Cameras", "cameras"] {
+        app.apply(Command::AddWorkspace {
+            name: name.to_string(),
+            kind: WorkspaceKind::Video,
+            layout: supersilvia::graph::LayoutMode::default(),
+            seed: supersilvia::command::Seed::Empty,
+        })
+        .unwrap();
+        app.save_project().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"{ damaged");
+    }
+
+    // Read again, and saved again, it is still listed; and mended, it is back where it was.
+    let (mut project, graph, warnings) = Project::open(root.clone()).unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    project.save(&graph).unwrap();
+    std::fs::write(&path, good).unwrap();
+    let (_, back, warnings) = Project::open(root).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back.workspaces()[1].id, cameras);
+    assert_eq!(back.workspaces()[1].name, "Cameras");
+    assert_eq!(back.workspaces().len(), 5);
+}
+
+/// With no workspace file readable the project opens on an empty workspace of its own, and a
+/// save leaves every one of them listed and as it was.
+#[test]
+fn a_project_with_nothing_readable_still_keeps_every_file() {
+    let unreadable = |warnings: &[LoadWarning]| {
+        let is = |w: &&LoadWarning| matches!(w, LoadWarning::UnreadableWorkspace { .. });
+        warnings.iter().filter(is).count()
+    };
+    let root = dir("all-unreadable").join("friday");
+    let (graph, _, _) = three_workspaces();
+    save(&root, &graph);
+    let files = workspace_files(&root);
+    for name in &files {
+        std::fs::write(root.join(project::WORKSPACES).join(name), "{ damaged").unwrap();
+    }
+    let (mut project, graph, warnings) = Project::open(root.clone()).unwrap();
+    assert_eq!(unreadable(&warnings), 3, "{warnings:?}");
+    project.save(&graph).unwrap();
+    for name in &files {
+        let path = root.join(project::WORKSPACES).join(name);
+        assert_eq!(std::fs::read(path).unwrap(), b"{ damaged");
+    }
+    let (_, back, warnings) = Project::open(root).unwrap();
+    assert_eq!(unreadable(&warnings), 3, "{warnings:?}");
+    assert_eq!(back.workspaces().len(), 1);
+}
+
+/// Two names that differ only in case are one file on Windows and most Macs, so two workspaces
+/// called that never take them, whether they are saved together or one replaces the other.
+#[test]
+fn names_differing_only_in_case_are_never_two_files() {
+    let folded = |root: &std::path::Path| {
+        let files = workspace_files(root);
+        let lower: BTreeSet<String> = files.iter().map(|f| f.to_lowercase()).collect();
+        assert_eq!(lower.len(), files.len(), "{files:?}");
+        files.len()
+    };
+    for (upper, lower) in [("Tunnel", "tunnel"), ("ÉTÉ", "été")] {
+        let root = dir(&format!("case-{lower}")).join("friday");
+        let mut graph = Graph::new();
+        let first = graph.default_workspace();
+        graph.rename_workspace(first, upper.to_string());
+        let second = graph.add_workspace(lower.to_string(), WorkspaceKind::Video);
+        let mut project = save(&root, &graph);
+        assert_eq!(folded(&root), 2);
+
+        // One gone and another made under its name in the other case, in one save.
+        graph.remove_workspace(second);
+        let third = graph.add_workspace(lower.to_string(), WorkspaceKind::Video);
+        graph.remove_workspace(first);
+        project.save(&graph).unwrap();
+        assert_eq!(folded(&root), 1);
+        let (_, back, warnings) = Project::open(root).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(back.workspaces().len(), 1);
+        assert_eq!(back.workspaces()[0].id, third);
+    }
+}
+
+/// A project already holding two such files, made where case counts, is given two names that
+/// travel by its next save, with neither workspace lost nor taken in twice.
+#[test]
+fn a_project_holding_two_names_differing_in_case_is_mended_by_a_save() {
+    let root = dir("case-mended").join("friday");
+    let mut graph = Graph::new();
+    let first = graph.default_workspace();
+    graph.rename_workspace(first, "Tunnel".to_string());
+    graph.add_workspace("Other".to_string(), WorkspaceKind::Video);
+    save(&root, &graph);
+    let files = root.join(project::WORKSPACES);
+    if files.join("tunnel.ssw").exists() {
+        eprintln!("this filesystem ignores case; skipping");
+        return;
+    }
+    std::fs::rename(files.join("Other.ssw"), files.join("tunnel.ssw")).unwrap();
+    let text = std::fs::read_to_string(root.join(project::MANIFEST)).unwrap();
+    std::fs::write(
+        root.join(project::MANIFEST),
+        text.replace("Other.ssw", "tunnel.ssw"),
+    )
+    .unwrap();
+
+    let (mut project, graph, _) = Project::open(root.clone()).unwrap();
+    project.save(&graph).unwrap();
+    assert_eq!(workspace_files(&root), ["Other.ssw", "Tunnel.ssw"]);
+    let (_, back, warnings) = Project::open(root).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(back.workspaces().len(), 2);
+}
+
+/// Windows keeps some names for devices, whatever follows their first dot and in any case, so
+/// no workspace is written under one, on any machine.
+#[test]
+fn a_workspace_named_after_a_device_takes_a_file_name_windows_can_hold() {
+    for (name, file) in [
+        ("CON", "_CON.ssw"),
+        ("nul", "_nul.ssw"),
+        ("Aux.mix.two", "_Aux.mix.two.ssw"),
+        ("prn", "_prn.ssw"),
+        ("COM1", "_COM1.ssw"),
+        ("lpt9.a", "_lpt9.a.ssw"),
+        ("COM0", "COM0.ssw"),
+        ("COM10", "COM10.ssw"),
+        ("Console", "Console.ssw"),
+    ] {
+        let root = dir(&format!("device-{name}")).join("friday");
+        let mut graph = Graph::new();
+        graph.rename_workspace(graph.default_workspace(), name.to_string());
+        save(&root, &graph);
+        assert_eq!(workspace_files(&root), [file]);
+    }
+}
+
+/// **A folder whose only save never finished opens as a new project**, made of the newest copy
+/// of each workspace that has something on it, with its media; the folder itself is read and
+/// nothing more.
+#[test]
+fn a_save_that_never_finished_opens_as_a_new_project() {
+    let base = dir("never-finished");
+    let projects = base.join("projects");
+    let source = base.join("friday");
+    let clip = media(&base, "clip.webm", b"a clip");
+    let (project, mut graph, _) = project_with_media(&source, &base);
+    project.import_asset(&clip).unwrap();
+    graph.add_workspace("Nothing here".to_string(), WorkspaceKind::Video);
+    failed_save(&source, &graph, 12);
+    // An older copy of the same workspace, which the newest wins over, and a damaged one.
+    let files = source.join(project::WORKSPACES);
+    let newest = workspace_files(&source)
+        .into_iter()
+        .find(|f| !f.starts_with("Nothing"))
+        .unwrap();
+    let older = newest.replace(".12.tmp", ".9.tmp");
+    std::fs::write(files.join(older), "{ older").unwrap();
+    std::fs::write(files.join("Lost.ssw.12.tmp"), "{ cut o").unwrap();
+    let before = everything(&source);
+
+    let mut app = app_keeping_projects_in(&projects);
+    app.open_project(source.clone());
+    assert_eq!(app.project().root(), projects.join("friday recovered"));
+    assert_eq!(
+        app.file_status(),
+        "recovered 1 workspace from an unfinished save into friday recovered"
+    );
+    assert_eq!(
+        app.graph().workspaces().len(),
+        1,
+        "the empty one is left out"
+    );
+    assert_eq!(app.graph().len(), graph.len());
+    assert!(!app.project().assets().is_empty(), "with its media");
+    assert!(
+        app.problems()
+            .iter()
+            .any(|p| p.text.contains("It may not be everything") && p.text.contains("Lost.ssw")),
+        "{:?}",
+        app.problems()
+    );
+    assert_eq!(everything(&source), before, "the source is only read");
+}
+
+/// The launch brings in what `Untitled` and the temp folder's scratch projects hold, once: the
+/// next launch opens the project made of it and makes no other. The newest is on screen.
+#[test]
+fn the_launch_recovers_unfinished_saves_once() {
+    let base = dir("launch-recovers");
+    let (projects, temp) = (base.join("projects"), base.join("temp"));
+    // Of the three, Cameras shows only a node Tunnel's file holds, so its own is empty.
+    let (graph, _, _) = three_workspaces();
+    let scratch = temp.join("supersilvia-scratch-41-0");
+    failed_save(&projects.join("Untitled"), &Graph::new(), 1);
+    failed_save(&scratch, &graph, 1);
+    // The same work again under another run's number is the same work.
+    failed_save(&temp.join("supersilvia-scratch-42-0"), &graph, 1);
+    failed_save(&temp.join("somebody-elses"), &graph, 1);
+    let before = everything(&temp);
+
+    let mut app = app_keeping_projects_in(&projects);
+    app.launch(&temp);
+    assert_eq!(app.project().root(), projects.join("Recovered"));
+    assert_eq!(app.graph().len(), graph.len());
+    assert_eq!(
+        app.file_status(),
+        "recovered 2 workspaces from an unfinished save into Recovered"
+    );
+    assert_eq!(everything(&temp), before);
+
+    let made = || std::fs::read_dir(&projects).unwrap().count();
+    let count = made();
+    let mut again = App::headless();
+    again.use_preferences(supersilvia::preferences::Store::of(
+        app.preferences().clone(),
+    ));
+    again.launch(&temp);
+    assert_eq!(again.project().root(), projects.join("Recovered"));
+    assert_eq!(again.file_status(), "opened Recovered");
+    assert_eq!(made(), count, "and nothing is brought in twice");
+}
+
+/// A launch with a project to reopen reopens it, and says what it recovered beside it.
+#[test]
+fn a_launch_that_recovers_still_opens_the_last_project() {
+    let base = dir("launch-recovers-beside");
+    let (projects, temp) = (base.join("projects"), base.join("temp"));
+    let (graph, _, _) = three_workspaces();
+    failed_save(&projects.join("Untitled"), &graph, 1);
+    let friday = projects.join("friday");
+    save(&friday, &Graph::new());
+    let mut app = App::headless();
+    app.use_preferences(supersilvia::preferences::Store::of(
+        supersilvia::preferences::Preferences {
+            projects_dir: Some(projects.clone()),
+            recent: vec![friday.clone()],
+            ..Default::default()
+        },
+    ));
+    app.launch(&temp);
+    assert_eq!(app.project().root(), friday);
+    assert!(Project::is_project(&projects.join("Untitled recovered")));
+    assert!(
+        app.preferences()
+            .recent
+            .contains(&projects.join("Untitled recovered"))
+    );
+    assert!(
+        app.toast().unwrap().contains("into Untitled recovered"),
+        "{:?}",
+        app.toast()
+    );
+}
+
+/// What a later save had written is kept through every save after it, and the folder it is
+/// kept in opens as a new project of its own.
+#[test]
+fn a_later_saves_files_outlive_the_next_saves_and_open_as_a_project() {
+    let base = dir("later-save");
+    let projects = base.join("projects");
+    let root = projects.join("friday");
+    let (graph, _, _) = three_workspaces();
+    let mut project = save(&root, &Graph::new());
+    let mut left = 3;
+    project
+        .save_with(&graph, &mut || {
+            left -= 1;
+            if left == 0 {
+                return Err(std::io::Error::other("cut off"));
+            }
+            Ok(())
+        })
+        .unwrap_err();
+
+    let mut app = app_keeping_projects_in(&projects);
+    app.open_project(root.clone());
+    assert_eq!(app.graph().len(), 0);
+    let said = "a later save did not finish; what it wrote, maybe only part of it, is in \
+                unfinished/save-2, which Open project… can open";
+    assert!(app.toasts().contains(&said), "{:?}", app.toasts());
+    let aside = root.join("unfinished/save-2");
+    let kept = everything(&aside);
+    for _ in 0..3 {
+        app.save_project().unwrap();
+    }
+    assert_eq!(everything(&aside), kept);
+
+    app.open_project(aside.clone());
+    assert_eq!(app.project().root(), projects.join("friday recovered"));
+    assert_eq!(app.graph().len(), graph.len());
+    assert_eq!(everything(&aside), kept);
+}
+
+/// Every temporary workspace file of a folder last written `ago` seconds back.
+fn written(root: &std::path::Path, ago: u64) {
+    let when = std::time::SystemTime::now() - std::time::Duration::from_secs(ago);
+    for name in staged_files(root).keys() {
+        std::fs::File::options()
+            .write(true)
+            .open(root.join(project::WORKSPACES).join(name))
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
+    }
+}
+
+/// **A folder with no project file is recovered from its autosave as well as its own files**,
+/// the copy written last winning whichever folder it is in and whatever its number, since each
+/// counts its saves for itself. Media is the outer folder's, and a painting is wherever it was
+/// written. Nothing in the source changes.
+#[test]
+fn the_newest_copy_wins_between_a_failed_save_and_a_failed_autosave() {
+    for autosave_is_newer in [true, false] {
+        let base = dir(&format!("autosave-newest-{autosave_is_newer}"));
+        let (projects, source) = (base.join("projects"), base.join("friday"));
+        let (_, saved, _) = project_with_media(&source, &base);
+        let mut edited = saved.clone();
+        let canvas = add(&mut edited, "drawingcanvas", Pos2::new(300.0, 10.0));
+        let painting = supersilvia::graph::Painting::new(2, 2, vec![255; 16], 0);
+        let key = nodes::drawingcanvas::PAINTING;
+        let value = supersilvia::graph::Value::Painting(painting);
+        edited.get_mut(canvas).unwrap().values.insert(key, value);
+        let autosave = source.join(project::AUTOSAVE);
+        // The older copy has the higher number, whichever it is.
+        failed_save(&source, &saved, if autosave_is_newer { 9 } else { 1 });
+        failed_save(&autosave, &edited, if autosave_is_newer { 1 } else { 9 });
+        written(&source, if autosave_is_newer { 600 } else { 60 });
+        written(&autosave, if autosave_is_newer { 60 } else { 600 });
+        let before = everything(&source);
+
+        let mut app = app_keeping_projects_in(&projects);
+        app.open_project(source.clone());
+        assert_eq!(app.project().root(), projects.join("friday recovered"));
+        let newest = if autosave_is_newer { &edited } else { &saved };
+        assert_eq!(app.graph().len(), newest.len());
+        assert_eq!(app.graph().workspaces().len(), 1, "one copy, not both");
+        assert!(
+            app.project()
+                .assets()
+                .iter()
+                .any(|a| a.name == "gumbasia.webm"),
+            "the clip came from the outer assets/"
+        );
+        assert!(
+            !app.problems().iter().any(|p| p.text.contains("painting")),
+            "{:?}",
+            app.problems()
+        );
+        assert_eq!(everything(&source), before, "only read");
+    }
+}
+
+/// A launch finds work that only an autosave holds, in `Untitled` and in a scratch folder.
+#[test]
+fn the_launch_recovers_what_only_an_autosave_holds() {
+    let base = dir("autosave-only-launch");
+    let (projects, temp) = (base.join("projects"), base.join("temp"));
+    let mut graph = Graph::new();
+    add(&mut graph, "checkerboard", Pos2::ZERO);
+    failed_save(
+        &projects.join("Untitled").join(project::AUTOSAVE),
+        &graph,
+        1,
+    );
+    add(&mut graph, "circle", Pos2::ZERO);
+    let scratch = temp.join("supersilvia-scratch-7-0");
+    failed_save(&scratch.join(project::AUTOSAVE), &graph, 1);
+
+    let mut app = app_keeping_projects_in(&projects);
+    app.launch(&temp);
+    let (_, untitled, _) = Project::open(projects.join("Untitled recovered")).unwrap();
+    let (_, recovered, _) = Project::open(projects.join("Recovered")).unwrap();
+    assert_eq!((untitled.len(), recovered.len()), (1, 2));
+}
+
+/// **An autosave that never finished outlives the next one.** Opening its project moves it
+/// aside with its paintings and says so, the first new autosave leaves it alone, and it opens
+/// as a project of its own with the media of the project around it.
+#[test]
+fn an_autosave_that_never_finished_is_kept_out_of_the_next_ones_way() {
+    let base = dir("autosave-aside");
+    let projects = base.join("projects");
+    let root = projects.join("friday");
+    let (_, mut graph, _) = project_with_media(&root, &base);
+    let canvas = add(&mut graph, "drawingcanvas", Pos2::new(300.0, 10.0));
+    let painting = supersilvia::graph::Painting::new(2, 2, vec![255; 16], 0);
+    let value = supersilvia::graph::Value::Painting(painting);
+    let key = nodes::drawingcanvas::PAINTING;
+    graph.get_mut(canvas).unwrap().values.insert(key, value);
+    let autosave = root.join(project::AUTOSAVE);
+    failed_save(&autosave, &graph, 1);
+    let held: Vec<Vec<u8>> = everything(&autosave).into_values().collect();
+
+    let mut app = app_keeping_projects_in(&projects);
+    app.open_project(root.clone());
+    let said = "a later save did not finish; what it wrote, maybe only part of it, is in \
+                unfinished/autosave, which Open project… can open";
+    assert!(app.toasts().contains(&said), "{:?}", app.toasts());
+    let edit = |app: &mut App, now: f64| {
+        app.apply(Command::AddNode {
+            slug: "circle",
+            at: Pos2::ZERO,
+            workspace: app.graph().default_workspace(),
+        })
+        .unwrap();
+        app.autosave_tick(now);
+        app.wait_for_autosave();
+    };
+    edit(&mut app, 0.0);
+    assert!(
+        autosave.join(project::MANIFEST).is_file(),
+        "autosaving works"
+    );
+    app.save_project().unwrap();
+    let aside = root.join("unfinished/autosave");
+    let kept = |dir: &std::path::Path| everything(dir).into_values().collect::<Vec<_>>();
+    assert_eq!(kept(&aside), held);
+
+    // One that turns up with the project already open is moved by the write that would have
+    // deleted it.
+    failed_save(&autosave, &graph, 1);
+    edit(&mut app, 100.0);
+    assert_eq!(kept(&root.join("unfinished/autosave-2")), held);
+
+    app.save_project().unwrap();
+    app.open_project(aside);
+    assert_eq!(app.project().root(), projects.join("friday recovered"));
+    assert_eq!(app.graph().len(), graph.len());
+    assert!(
+        app.project()
+            .assets()
+            .iter()
+            .any(|a| a.name == "gumbasia.webm")
+    );
+    assert!(
+        !app.problems().iter().any(|p| p.text.contains("painting")),
+        "{:?}",
+        app.problems()
+    );
+}
+
+/// An unfinished autosave holding only what the project has saved is nothing to keep.
+#[test]
+fn an_unfinished_autosave_the_same_as_the_save_is_not_kept() {
+    let root = dir("autosave-same").join("friday");
+    let (graph, _, _) = three_workspaces();
+    save(&root, &graph);
+    failed_save(&root.join(project::AUTOSAVE), &graph, 1);
+    let (_, _, warnings) = Project::open(root.clone()).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(!root.join(project::UNFINISHED).exists());
 }
 
 /// Someone drops a workspace into the folder from a file manager. Its ids come from another
@@ -1289,6 +1825,46 @@ fn the_first_launch_makes_untitled_in_the_projects_folder_and_says_where() {
     let mut again = app_keeping_projects_in(&projects);
     again.open_last_or_untitled();
     assert_eq!(again.project().root(), untitled, "{}", again.file_status());
+}
+
+/// **A launch with `Untitled` taken by a folder that is no project makes `Untitled 2`**, and the
+/// next opens that one rather than making a third.
+#[test]
+fn a_launch_passes_over_an_untitled_that_is_not_a_project() {
+    let base = dir("untitled-taken");
+    let projects = base.join("projects");
+    std::fs::create_dir_all(projects.join("Untitled")).unwrap();
+    std::fs::write(projects.join("Untitled").join("notes.txt"), "mine").unwrap();
+    for _ in 0..2 {
+        let mut app = app_keeping_projects_in(&projects);
+        app.launch(&base.join("temp"));
+        assert_eq!(app.project().root(), projects.join("Untitled 2"));
+        assert!(!app.save_asks_for_a_folder());
+    }
+    assert!(!projects.join("Untitled 3").exists());
+}
+
+/// **A launch whose last project will not open is still on the scratch project, and a Save
+/// there asks for a folder** rather than writing into the temp folder and saying it saved.
+#[test]
+fn a_save_after_the_last_project_would_not_open_asks_for_a_folder() {
+    let base = dir("last-broken");
+    let broken = base.join("broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join(project::MANIFEST), "{ not a project").unwrap();
+    let mut app = App::headless();
+    app.use_preferences(supersilvia::preferences::Store::of(
+        supersilvia::preferences::Preferences {
+            projects_dir: Some(base.join("projects")),
+            recent: vec![broken],
+            ..Default::default()
+        },
+    ));
+    app.answer_file_dialogs(None);
+    app.launch(&base.join("temp"));
+    assert!(app.save_asks_for_a_folder());
+    app.save_project().unwrap_err();
+    assert!(!app.project().root().exists(), "nothing in the temp folder");
 }
 
 /// A folder nobody may read or enter, for as long as this lives, and readable again after so

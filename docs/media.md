@@ -9,7 +9,7 @@ One shape is common to all of them. **Capture happens on somebody else's thread*
 callback or GStreamer's streaming threads, and the synth thread never waits on it. The handoff
 keeps only the newest value: the producer writes it, the consumer takes it, the consumer never
 blocks, and a slow consumer drops intermediate values rather than accumulating them. A synth
-that is late is worse than a synth that skipped. For audio, a clip and the letters it is a
+that is late is worse than a synth that skipped. For audio and a clip it is a
 `triple_buffer`; for a camera or a screen it is a one-frame slot, because those frames are the
 source's own buffers — see [Cameras](#cameras).
 
@@ -294,7 +294,7 @@ no row — because a number row beside the square would only say what the square
 `volumeLevel`, the microphone's own fourth threshold, has no meter and stays a port.
 
 Band colors are literal — `theme::Theme::band` is red, green and blue — and they are the one
-place in the editor a color does not derive from the four anchors. Low-mid-high as
+place in the editor a color does not derive from the five anchors. Low-mid-high as
 red-green-blue is a convention, and a convention is what makes a dot legible without a
 label; a themed triple would rotate with the anchors and stop meaning anything.
 
@@ -689,14 +689,28 @@ NDI® is a registered trademark of Vizrt NDI AB.
 **pango**, through GStreamer's own `textoverlay`. `nodes/` may take no graphical dependency
 and a font rasterizer is one, so the letters are rendered by a pipeline like any other source's
 — `videotestsrc pattern=black num-buffers=1 ! textoverlay ! videoconvert ! appsink` — and the
-frame comes back through a triple buffer, as packed RGBA (`Delivery::Rgba`) because the tests
+frame comes back over a channel, as packed RGBA (`Delivery::Rgba`) because the tests
 read its ink on the CPU and it is drawn once.
 
-**One frame per string.** The pipeline carries `num-buffers=1`: it renders once and goes to
-end of stream, the node keeps the `Arc` it produced, and every tick after that republishes the
+**One frame per string.** The pipeline carries `num-buffers=1`: it renders once and is taken
+down, all on a worker thread, since building a pipeline and stopping one each take milliseconds
+the tick does not have. The node keeps the `Arc` it produced, and every tick after that republishes the
 same one — which the renderer skips, having seen it. A still string costs one upload in its
 life. A keystroke, a font, a size or an alignment builds a new pipeline; nothing rebuilds a
 shader, because the words are a value and the colors are ports.
+
+**The last finished picture stays up until the next is ready.** One pipeline runs at a time,
+whatever is asked for meanwhile, and when it lands the node starts on the newest words. So
+words that change faster than they can be drawn are shown as often as they can be, the ones
+between are skipped, and the last of them is what stays. A string that could not be drawn puts
+its error on the node over the last good picture and is not tried again until something
+changes. A render holds its frame for the words as it does for a clip
+([cpu.md](cpu.md#the-transport)), and stops holding any for a string that was refused or a
+drawing ten seconds old.
+
+**The words are literal.** `textoverlay` reads its `text` property as pango markup and has no
+property that turns that off, so the string is escaped on its way in: an ampersand and an angle
+bracket draw as themselves, and a tag draws as its letters.
 
 **It is `textoverlay` rather than `textrender`,** which are one plugin and one rasterizer.
 `textrender` sizes its output to the text it was handed, which would make Size a resolution
@@ -827,7 +841,8 @@ encoder's own keyframe interval, since a render is a thing you send someone and 
 scrubs it here. Frames go in one at a time as RGBA8 rows-top-first, each stamped with its
 index over the frame rate, so the file's clock is the render's and not the wall's; the file
 is written to a `.part` beside its name and renamed at the end, so a half-written render is
-never mistaken for a clip. The Output's **Writer** select chooses this over the PNG sequence,
+never mistaken for a clip. A rename that is refused is tried again for a second, and then the
+finished file stays as the `.part`, which the error names. The Output's **Writer** select chooses this over the PNG sequence,
 which stays the lossless hand-off to an editor. See
 [rendering.md](rendering.md#the-render-job).
 

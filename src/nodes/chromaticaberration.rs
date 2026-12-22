@@ -21,7 +21,9 @@
 //! brighter than its own coverage wherever the fringe crosses an edge of alpha.
 
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
-use crate::nodes::{Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind};
+use crate::nodes::{
+    Category, Control, FrameOf, InputDef, NodeDef, OptionDef, OutputDef, OutputKind,
+};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "chromaticaberration",
@@ -68,6 +70,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Output",
         ty: VaryingColor,
         kind: OutputKind::Shader,
+        frame: Some(FrameOf::Input("input")),
         wgsl: |node, ctx, _func| {
             let offset = ctx.input(node, "offset", "uv");
             let mode = ctx.option(node, "mode").to_string();

@@ -47,15 +47,15 @@ const LYING: Axes = Axes {
 };
 use crate::nodes::{Category, Control, Family, InputDef, NodeDef, OptionDef};
 
-/// The picture's frame, 16/9 wide each side of the center and one unit tall each side: the
+/// The picture's frame, `aspect` wide each side of the center and one unit tall each side: the
 /// signed distance from a picture-space `uv` to its edge, and the nearest point of it to `uv`,
 /// which is `uv` itself inside it.
-const FRAME: &str = "fn sd_profile_frame(uv: vec2f) -> f32 {
-    let b = abs(uv) - vec2f(16.0 / 9.0, 1.0);
+const FRAME: &str = "fn sd_profile_frame(uv: vec2f, aspect: f32) -> f32 {
+    let b = abs(uv) - vec2f(aspect, 1.0);
     return length(max(b, vec2f(0.0))) + min(max(b.x, b.y), 0.0);
 }
-fn sd_profile_clamp(uv: vec2f) -> vec2f {
-    return clamp(uv, vec2f(-16.0 / 9.0, -1.0), vec2f(16.0 / 9.0, 1.0));
+fn sd_profile_clamp(uv: vec2f, aspect: f32) -> vec2f {
+    return clamp(uv, vec2f(-aspect, -1.0), vec2f(aspect, 1.0));
 }";
 
 const PROFILE: InputDef = InputDef {
@@ -163,7 +163,7 @@ pub static EXTRUDE: NodeDef = NodeDef {
             node,
             ctx,
             "profile",
-            "sd_profile_clamp(uv)",
+            "sd_profile_clamp(uv, aspect)",
             "frame <= t * s / k && gap <= t * s / k",
             "        d2 = max((t - v) * s / k, frame);\n",
         );
@@ -175,6 +175,7 @@ pub static EXTRUDE: NodeDef = NodeDef {
             picture
         };
         let f = framed(ctx, node, "profile");
+        let aspect = ctx.frame_aspect(node, "profile");
         fill(
             node,
             ctx,
@@ -186,7 +187,8 @@ pub static EXTRUDE: NodeDef = NodeDef {
     let r = clamp({{bevel}}, 0.0, min(half, 0.5 * (1.0 - t) * s / k));
     let f = {f};
     let uv = f.xy / s;
-    let frame = sd_profile_frame(uv) * s;
+    let aspect = {aspect};
+    let frame = sd_profile_frame(uv, aspect) * s;
     let gap = abs(f.z) - half;
     var d2 = frame;
 {block}    let w = vec2f(d2 + r, gap + r);
@@ -195,15 +197,14 @@ pub static EXTRUDE: NodeDef = NodeDef {
         )
     })],
     bounds: Some(|n, ctx| {
-        crate::nodes::solids::shape_bounds(
-            n,
-            ctx,
-            &crate::nodes::solids::half(
-                &ctx.node(n)
-                    .map_or(Axes::FRONT, |node| node.axes_of("profile"))
-                    .sizes_out("vec3f({scale} * 1.7777778, {scale}, max({depth}, 0.0) * 0.5)"),
-            ),
-        )
+        let aspect = ctx.frame_aspect(n, "profile");
+        let size = ctx
+            .node(n)
+            .map_or(Axes::FRONT, |node| node.axes_of("profile"))
+            .sizes_out(&format!(
+                "vec3f({{scale}} * {aspect}, {{scale}}, max({{depth}}, 0.0) * 0.5)"
+            ));
+        crate::nodes::solids::shape_bounds(n, ctx, &crate::nodes::solids::half(&size))
     }),
     axes: &[("profile", Axes::FRONT)],
     wgsl_utils: &[super::SDF, FRAME],
@@ -239,10 +240,11 @@ pub static REVOLVE: NodeDef = NodeDef {
             node,
             ctx,
             "profile",
-            "sd_profile_clamp(uv)",
+            "sd_profile_clamp(uv, aspect)",
             "frame <= t * s / k",
             "        d = max((t - v) * s / k, frame);\n",
         );
+        let aspect = ctx.frame_aspect(node, "profile");
         fill(
             node,
             ctx,
@@ -251,19 +253,22 @@ pub static REVOLVE: NodeDef = NodeDef {
     let k = max({{steepness}}, 1.0e-3);
     let t = clamp({{threshold}}, 0.0, 1.0);
     let uv = vec2f(length(p.xz) - {{offset}}, p.y) / s;
-    let frame = sd_profile_frame(uv) * s;
+    let aspect = {aspect};
+    let frame = sd_profile_frame(uv, aspect) * s;
     var d = frame;
 {block}    return vec4f(d, {c});"
             ),
         )
     })],
     bounds: Some(|n, ctx| {
+        let across = format!(
+            "abs({{offset}}) + {{scale}} * {}",
+            ctx.frame_aspect(n, "profile")
+        );
         crate::nodes::solids::shape_bounds(
             n,
             ctx,
-            &crate::nodes::solids::half(
-                "vec3f(abs({offset}) + {scale} * 1.7777778, {scale}, abs({offset}) + {scale} * 1.7777778)",
-            ),
+            &crate::nodes::solids::half(&format!("vec3f({across}, {{scale}}, {across})")),
         )
     }),
     wgsl_utils: &[super::SDF, FRAME],

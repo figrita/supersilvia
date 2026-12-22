@@ -133,12 +133,46 @@ jobs:
         run: |
           $zip = Get-ChildItem supersilvia-*-windows-x86_64.zip | Select-Object -First 1
           Expand-Archive $zip.FullName -DestinationPath unpacked
-          $exe = "unpacked\supersilvia\bin\supersilvia.exe"
-          & $exe --version
-          if ($LASTEXITCODE -ne 0) { throw "supersilvia --version exited $LASTEXITCODE" }
-          & $exe --check
-          "--check exited $LASTEXITCODE"
-          exit 0
+          $exe = (Resolve-Path "unpacked\supersilvia\bin\supersilvia.exe").Path
+          # The executable opens no console, so `&` neither waits for it nor sets $LASTEXITCODE:
+          # started as a process, waited for, and what it printed read from the files it was
+          # sent to.
+          function Invoke-Flag($flag) {
+            $p = Start-Process -FilePath $exe -ArgumentList $flag -NoNewWindow -Wait -PassThru `
+              -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+            Get-Content out.txt, err.txt -Encoding utf8 | Out-Host
+            $p.ExitCode
+          }
+          $code = Invoke-Flag "--version"
+          if ($code -ne 0) { throw "supersilvia --version exited $code" }
+          if ((Get-Content out.txt -Raw) -notmatch '^supersilvia \d') { throw "--version printed nothing" }
+          "--check exited $(Invoke-Flag '--check')"
+      # Two starts of the app itself, each stopped from outside. This machine has no GPU the app
+      # takes, so it stands at the box that says so, its log written and open. The log has to be
+      # there and readable while it runs, and the second start has to keep the first's.
+      - name: It keeps a log
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "unpacked\supersilvia\bin\supersilvia.exe").Path
+          $logs = Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "supersilvia\logs"
+          foreach ($run in 1, 2) {
+            $p = Start-Process -FilePath $exe -PassThru
+            $first = $null
+            foreach ($i in 1..60) {
+              Start-Sleep -Milliseconds 500
+              $first = Get-Content "$logs\supersilvia.log" -TotalCount 1 -ErrorAction SilentlyContinue
+              if ($first -match "\(pid $($p.Id)\)$") { break }
+            }
+            Get-Content "$logs\supersilvia.log" | Out-Host
+            if ($first -notmatch "\(pid $($p.Id)\)$") { throw "run $run wrote no log" }
+            if ($run -eq 2) {
+              $kept = Get-Content "$logs\previous.log" -TotalCount 1
+              if ($kept -notmatch "\(pid $before\)$") { throw "the first run's log was not kept" }
+            }
+            $before = $p.Id
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            $p.WaitForExit()
+          }
 
   macos:
     name: macOS app

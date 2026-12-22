@@ -87,6 +87,7 @@ node! {
     tooltip: "Steepens what arrives and folds it back where it passes the ceiling, so one \
               gradient becomes repeating bands. Drive is how many folds, Bias moves where \
               they sit, and Mix fades back toward the original.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "drive" "Drive" = Control::num(2.0, 1.0, 20.0, 0.1, "x"),

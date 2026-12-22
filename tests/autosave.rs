@@ -324,3 +324,50 @@ fn a_lost_device_writes_the_newest_edits_at_once() {
     );
     assert_eq!(autosaved(&root).len(), 2, "the newest edits are on disk");
 }
+
+/// **An autosave that fails is said, once for each run of failures, and tried again** every
+/// interval with no edit in between, until it lands.
+#[test]
+fn a_failing_autosave_is_said_once_a_run_and_tried_again() {
+    let root = root("failing");
+    let mut app = App::headless();
+    app.new_project(root.clone());
+    add(&mut app, "checkerboard");
+    let block = || std::fs::write(autosave(&root), "in the way").unwrap();
+    let status = |app: &mut App, now: f64| {
+        tick(app, now);
+        // What a write said is taken by the frame after it.
+        app.autosave_tick(now + 0.1);
+        app.file_status().to_string()
+    };
+
+    block();
+    let said = status(&mut app, 0.0);
+    assert!(
+        said.starts_with(
+            "autosave failed, so unsaved edits have no backup; trying again every 30 seconds: "
+        ),
+        "{said}"
+    );
+    assert_eq!(app.toast(), Some(said.as_str()));
+
+    // Something else on the status line, which a second failure leaves there.
+    app.save_project_as(root.clone());
+    let other = app.file_status().to_string();
+    assert_ne!(other, said);
+    assert_eq!(
+        status(&mut app, 31.0),
+        other,
+        "the same run is not said again"
+    );
+
+    std::fs::remove_file(autosave(&root)).unwrap();
+    assert_eq!(status(&mut app, 62.0), other);
+    assert_eq!(autosaved(&root).len(), 1, "with no edit since, it landed");
+
+    std::fs::remove_dir_all(autosave(&root)).unwrap();
+    block();
+    add(&mut app, "circle");
+    let again = status(&mut app, 93.0);
+    assert!(again.starts_with("autosave failed"), "a new run: {again}");
+}

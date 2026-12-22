@@ -244,14 +244,15 @@ pub static CYCLE: NodeDef = NodeDef {
 /// `list` repeated round to `count` items, item `i` the list's item `i - shift` round its
 /// length, so a larger Shift moves the pattern towards the end. Nothing from an empty list.
 pub fn cycle(list: &[f64], count: usize, shift: f64) -> impl Iterator<Item = f64> + '_ {
-    let n = list.len() as i64;
-    let shift = if shift.is_finite() {
-        shift.round() as i64
+    let n = list.len();
+    let count = if n == 0 { 0 } else { count };
+    // Taken round the length as an `f64`: a cable's number may be past what an integer holds.
+    let back = if n > 0 && shift.is_finite() {
+        (-shift.round()).rem_euclid(n as f64) as usize
     } else {
         0
     };
-    let count = if n == 0 { 0 } else { count };
-    (0..count).map(move |i| list[(i as i64 - shift).rem_euclid(n) as usize])
+    (0..count).map(move |i| list[(i % n + back) % n])
 }
 
 struct Cycle;
@@ -326,5 +327,27 @@ mod tests {
         );
         assert_eq!(cycle(&list, 3, -1.0).collect::<Vec<_>>(), [2.0, 3.0, 1.0]);
         assert_eq!(cycle(&[], 4, 0.0).count(), 0);
+        assert_eq!(cycle(&[], 4, 1.0e300).count(), 0);
+    }
+
+    /// A Shift is a cable's number, and may be past what an integer holds: the pattern turns
+    /// by what is left of it round the length.
+    #[test]
+    fn cycle_takes_a_shift_of_any_size() {
+        let list = [1.0, 2.0, 3.0];
+        let two_to = |n: i32| 2.0_f64.powi(n);
+        // 2^63 is 2 round 3, and -2^63 is 1.
+        for (shift, first) in [
+            (two_to(63), 2.0),
+            (-two_to(63), 3.0),
+            (two_to(80), 3.0),
+            (f64::MAX, list[(3 - (f64::MAX % 3.0) as usize) % 3]),
+            (f64::INFINITY, 1.0),
+            (f64::NAN, 1.0),
+        ] {
+            let cycled: Vec<f64> = cycle(&list, 6, shift).collect();
+            assert_eq!(cycled[0], first, "{shift}");
+            assert_eq!(cycled[..3], cycled[3..], "{shift}");
+        }
     }
 }

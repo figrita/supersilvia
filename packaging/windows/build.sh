@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Build dist/windows/supersilvia, a folder that runs on 64-bit Windows with nothing installed
-# but the Visual C++ runtime, and the .zip that carries it. Cross-compiled from Linux against
+# but the Visual C++ runtime, which it can carry, and the .zip that carries it. Cross-compiled from Linux against
 # Microsoft's own C runtime and SDK, which cargo-xwin downloads, and GStreamer's official
 # MSVC release.
 #
@@ -31,6 +31,10 @@
 #   SUPERSILVIA_FEATURES        Cargo features for the binary, e.g. `inspection`, so an
 #                               inspection client can drive it when it is started with
 #                               EGUI_INSPECTION=1. Never for a build that is handed out.
+#   SUPERSILVIA_VC_REDIST       a Visual Studio's VC\Redist\MSVC\<version>\x64\
+#                               Microsoft.VC<version>.CRT folder, whose DLLs the folder then
+#                               carries. Only its licensed user may hand those out: README.md.
+#                               Unset, the folder needs the Visual C++ Redistributable installed.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -44,12 +48,15 @@ say() { echo "== $*"; }
 
 profile=${SUPERSILVIA_PROFILE:-dist}
 features=${SUPERSILVIA_FEATURES:-}
+vc_redist=${SUPERSILVIA_VC_REDIST:-}
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 [[ -n $version ]] || die "no version in Cargo.toml"
 dist=$root/dist/windows
 out=$dist/supersilvia
 zip=$dist/supersilvia-$version-windows-x86_64.zip
+
+[[ -z $vc_redist || -d $vc_redist ]] || die "no folder $vc_redist (SUPERSILVIA_VC_REDIST)"
 
 for tool in llvm-objdump zip; do
   command -v "$tool" >/dev/null || die "$tool not found"
@@ -89,14 +96,21 @@ cp "$gst/libexec/gstreamer-1.0/gst-plugin-scanner.exe" "$out/libexec/gstreamer-1
 cp -r "$gst/etc" "$out/"
 
 say "carrying the libraries they link"
-# Every DLL any carried file imports that the release has, followed to the end; what the
-# release does not have is Windows' own, or the Visual C++ runtime.
+# Every DLL any carried file imports that the release has, followed to the end. One the release
+# does not have is the Visual C++ runtime's, or Windows' own by system-dlls.txt; anything else
+# is a file a tester's machine would not have, and stops the build.
 queue=("$out/bin/supersilvia.exe" "$out/libexec/gstreamer-1.0/gst-plugin-scanner.exe" \
        "$out"/lib/gstreamer-1.0/*.dll)
-declare -A seen=()
+declare -A seen=() windows=()
+while read -r dll _; do
+  [[ -z $dll || $dll == \#* ]] || windows[$dll]=1
+done <"$here/system-dlls.txt"
+runtime=() unresolved=()
 while ((${#queue[@]})); do
   file=${queue[0]}
   queue=("${queue[@]:1}")
+  imports=$(llvm-objdump -p "$file" | sed -n 's/^ *DLL Name: //p')
+  [[ -n $imports ]] || die "llvm-objdump read no imports in $file"
   while read -r dll; do
     key=${dll,,}
     [[ -n ${seen[$key]:-} ]] && continue
@@ -104,11 +118,29 @@ while ((${#queue[@]})); do
     # The release names a library in whatever case its linker wrote; the file is lower case
     # or not, and Windows does not care which.
     found=$(find "$gst/bin" -maxdepth 1 -iname "$dll" -print -quit)
-    [[ -n $found ]] || continue
-    cp "$found" "$out/bin/"
-    queue+=("$out/bin/$(basename "$found")")
-  done < <(llvm-objdump -p "$file" | sed -n 's/^ *DLL Name: //p')
+    if [[ -z $found && $key =~ ^(vcruntime|msvcp|concrt|vcomp)[0-9]+(_[a-z0-9_]+)?\.dll$ ]]; then
+      runtime+=("$key")
+      [[ -n $vc_redist ]] || continue
+      found=$(find "$vc_redist" -maxdepth 1 -iname "$dll" -print -quit)
+      # A Wine prefix has files of these names that are Wine's own.
+      [[ -z $found ]] || ! head -c 96 "$found" | grep -qa "Wine builtin DLL" ||
+        die "$found is Wine's, not Microsoft's"
+    fi
+    if [[ -n $found ]]; then
+      cp "$found" "$out/bin/"
+      queue+=("$out/bin/$(basename "$found")")
+    elif [[ -z ${windows[$key]:-} && $key != api-ms-win-* && $key != ext-ms-* ]]; then
+      unresolved+=("$dll, which $(basename "$file") imports")
+    fi
+  done <<<"$imports"
 done
+if ((${#unresolved[@]})); then
+  printf '  %s\n' "${unresolved[@]}" >&2
+  die "neither carried nor Windows' own by packaging/windows/system-dlls.txt"
+fi
+if [[ -z $vc_redist ]]; then
+  say "not carried, so a machine needs the Visual C++ Redistributable: ${runtime[*]}"
+fi
 
 say "writing licences"
 cp "$root/LICENSE" "$out/licenses/supersilvia-AGPL-3.0.txt"
@@ -133,10 +165,23 @@ cp "$here/dxc-LICENSE.txt" "$out/licenses/DirectXShaderCompiler-LICENSE.txt"
   (cd "$out/lib/gstreamer-1.0" && ls -1 *.dll | sed 's/^/  /')
   echo
   echo "Libraries (bin):"
-  (cd "$out/bin" && ls -1 *.dll | sed 's/^/  /')
+  (cd "$out/bin" && ls -1 *.dll | grep -vixF "$(printf '%s\n' "${runtime[@]}")" | sed 's/^/  /')
   echo
   echo "The plugin scanner (libexec/gstreamer-1.0/gst-plugin-scanner.exe)."
 } >"$out/licenses/GStreamer-libraries.txt"
+
+if [[ -n $vc_redist ]]; then
+  {
+    echo "The Visual C++ runtime, as carried in bin/:"
+    echo
+    printf '  %s\n' "${runtime[@]}"
+    echo
+    echo "These files are Microsoft's, unmodified, from Visual Studio's Distributable Code"
+    echo "(https://aka.ms/vs/17/redistribution). They are not under supersilvia's licence: they"
+    echo "are licensed to be used with supersilvia, under terms that protect them as Visual"
+    echo "Studio's do, and not to be modified, reverse engineered or handed out on their own."
+  } >"$out/licenses/Microsoft-Visual-Cpp-runtime.txt"
+fi
 
 say "zipping $zip"
 (cd "$dist" && zip -qr "$zip" supersilvia)

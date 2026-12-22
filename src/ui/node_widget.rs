@@ -1500,7 +1500,7 @@ fn row_heading_of(def: &'static nodes::NodeDef, key: &'static str) -> Option<nod
 /// An Output's status line: silvia's three cells, above its own picture.
 ///
 /// **Color says the same thing twice and never says it alone.** The palette here derives
-/// from four anchors and carries no green and no red, so silvia's green/gray/amber cannot be
+/// from five anchors and keeps no fixed green or red, so silvia's green/gray/amber cannot be
 /// ported as color. The filled and hollow dots are what carry the state — `●` against `○`,
 /// which is legible with the hue turned off — and the ink is the neutral ladder under them,
 /// with the accent kept for the one cell that is a live capture.

@@ -156,12 +156,12 @@ fn sd_hue(h: f32) -> vec3f {
     return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
 }
 
-fn sd_profile_frame(uv: vec2f) -> f32 {
-    let b = abs(uv) - vec2f(16.0 / 9.0, 1.0);
+fn sd_profile_frame(uv: vec2f, aspect: f32) -> f32 {
+    let b = abs(uv) - vec2f(aspect, 1.0);
     return length(max(b, vec2f(0.0))) + min(max(b.x, b.y), 0.0);
 }
-fn sd_profile_clamp(uv: vec2f) -> vec2f {
-    return clamp(uv, vec2f(-16.0 / 9.0, -1.0), vec2f(16.0 / 9.0, 1.0));
+fn sd_profile_clamp(uv: vec2f, aspect: f32) -> vec2f {
+    return clamp(uv, vec2f(-aspect, -1.0), vec2f(aspect, 1.0));
 }
 
 // The point a solid is reading a field at; w is 0 in a picture.
@@ -243,10 +243,11 @@ fn revolve1_solid_d_own(p: vec3f) -> vec4f {
     let k = max(revolve1_steepness_at(p), 1.0e-3);
     let t = clamp(revolve1_threshold_at(p), 0.0, 1.0);
     let uv = vec2f(length(p.xz) - revolve1_offset_at(p), p.y) / s;
-    let frame = sd_profile_frame(uv) * s;
+    let aspect = (16.0 / 9.0);
+    let frame = sd_profile_frame(uv, aspect) * s;
     var d = frame;
     if (frame <= t * s / k) {
-        let c = checkerboard4_output(sd_profile_clamp(uv));
+        let c = checkerboard4_output(sd_profile_clamp(uv, aspect));
         let v = clamp(dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
         d = max((t - v) * s / k, frame);
     }
@@ -356,10 +357,11 @@ fn revolve1_solid_own(p: vec3f) -> vec4f {
     let k = max(revolve1_steepness_at(p), 1.0e-3);
     let t = clamp(revolve1_threshold_at(p), 0.0, 1.0);
     let uv = vec2f(length(p.xz) - revolve1_offset_at(p), p.y) / s;
-    let frame = sd_profile_frame(uv) * s;
+    let aspect = (16.0 / 9.0);
+    let frame = sd_profile_frame(uv, aspect) * s;
     var d = frame;
     if (frame <= t * s / k) {
-        let c = checkerboard4_output(sd_profile_clamp(uv));
+        let c = checkerboard4_output(sd_profile_clamp(uv, aspect));
         let v = clamp(dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
         d = max((t - v) * s / k, frame);
     }
