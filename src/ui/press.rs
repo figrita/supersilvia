@@ -89,7 +89,7 @@ pub fn button(
     let border = if held {
         action
     } else {
-        theme.border_normal().lerp_to_gamma(action, glow)
+        theme.edge().lerp_to_gamma(action, glow)
     };
     crate::ui::field(painter, rect, fill, None, border);
     if learning {
@@ -167,7 +167,7 @@ pub fn click_response(
         rect,
         fill,
         progress.map(|p| (p, action)),
-        theme.border_normal(),
+        theme.edge(),
     );
     painter.text(
         rect.center(),
@@ -226,7 +226,7 @@ pub fn choice(
         rect,
         theme.bg_interactive(),
         None,
-        theme.border_normal(),
+        theme.edge(),
     );
     let radius = eframe::egui::CornerRadius::same(theme::RADIUS_SM);
     let mut picked = None;

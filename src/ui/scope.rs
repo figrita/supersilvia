@@ -275,7 +275,7 @@ fn handle(
             if response.dragged() {
                 theme.text_primary()
             } else {
-                theme.bg_primary()
+                theme.well()
             },
         ),
     );
@@ -373,7 +373,7 @@ fn meter(
     );
     let radius = CornerRadius::same(theme::RADIUS_SM);
     let painter = ui.painter();
-    painter.rect_filled(bar, radius, theme.bg_primary());
+    painter.rect_filled(bar, radius, theme.well());
 
     let level = scope.levels[band];
     let w = bar.width() * level.clamp(0.0, 1.0);

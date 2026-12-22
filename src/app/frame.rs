@@ -10,6 +10,7 @@ use super::{App, Pending, document::UNDO_DEPTH, files::FileAsk};
 use crate::clock::Figure;
 use crate::render::timing::PaintMark;
 use crate::ui::menu::{self, MenuState};
+use crate::ui::surface::RaisedButton as _;
 use crate::ui::tabs::{self, TabBar};
 use eframe::egui;
 
@@ -611,19 +612,18 @@ impl eframe::App for App {
         let mut menu_actions = Vec::new();
         let fps = menu_state.fps;
         let problems = menu_state.problems;
-        match &mut self.native_menu {
-            Some(bar) => {
-                self.native_actions.clear();
-                bar.show(&native_menus(
-                    &menu::model(&menu_state),
-                    &mut self.native_actions,
-                ));
-            }
-            None => {
-                egui::Panel::top("menubar").show(ui, |ui| {
-                    menu_actions = menu::show(ui, &menu_state, &self.theme);
-                });
-            }
+        if let Some(bar) = &mut self.native_menu {
+            self.native_actions.clear();
+            bar.show(&native_menus(
+                &menu::model(&menu_state),
+                &mut self.native_actions,
+            ));
+        } else {
+            let bar = egui::Frame::side_top_panel(ui.style()).fill(self.theme.bg_primary());
+            let panel = egui::Panel::top("menubar").show_separator_line(false);
+            panel.frame(bar).show(ui, |ui| {
+                menu_actions = menu::show(ui, &menu_state, &self.theme);
+            });
         }
         let native_menu = self.native_menu.is_some();
 
@@ -635,13 +635,19 @@ impl eframe::App for App {
         let time = menu_state.time;
         // No margin under the tabs: a tab is joined to the canvas below it, and the panel's
         // default two points of air under the row read as a gap between them.
-        let tabs_frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin {
-            left: 8,
-            right: 8,
-            top: 2,
-            bottom: 0,
-        });
-        egui::Panel::top("tabs").frame(tabs_frame).show(ui, |ui| {
+        let tabs_frame = egui::Frame::side_top_panel(ui.style())
+            .fill(self.theme.bg_primary())
+            .inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 2,
+                bottom: 0,
+            });
+        let tabs_panel = egui::Panel::top("tabs").show_separator_line(false);
+        tabs_panel.frame(tabs_frame).show(ui, |ui| {
+            // The seam the bar ends in, under the tabs, so the one showing opens through it.
+            let seam = ui.painter().add(egui::Shape::Noop);
+            let (left, right) = (ui.clip_rect().min.x, ui.clip_rect().max.x);
             // The bar's own state out of `self` while the bar borrows the rest of it.
             let mut state = std::mem::take(&mut self.tabs);
             ui.horizontal(|ui| {
@@ -668,6 +674,10 @@ impl eframe::App for App {
                 }
             });
             self.tabs = state;
+            let y = ui.min_rect().max.y - 0.5;
+            let stroke = egui::Stroke::new(1.0, self.theme.edge());
+            ui.painter()
+                .set(seam, egui::Shape::hline(left..=right, y, stroke));
         });
         if let Some(command) = asked {
             self.transport(command);
@@ -746,12 +756,14 @@ impl eframe::App for App {
         let mut input_actions = Vec::new();
         let input_collapsed = self.prefs.get().main_input_collapsed;
         let input_width = self.prefs.get().main_input_width;
+        let chrome = self.theme;
         let input_resized = side_panel(
             ui,
             crate::ui::panel::Side::Left,
             input_collapsed,
             ("main-input", "main-input-spine"),
             input_width.unwrap_or(300.0),
+            &chrome,
             |ui| {
                 // Read before the view borrows `self`, which is what keeps the panel a pure
                 // draw-and-return with nothing of the app's mutable in its hand.
@@ -789,6 +801,7 @@ impl eframe::App for App {
             mixer_collapsed,
             ("preview", "preview-spine"),
             mixer_width.unwrap_or(380.0),
+            &chrome,
             |ui| {
                 // The Main Mixer: the decks, the fade and the method over the mix. It draws
                 // and returns; the pictures are slots it reserved, filled here the way a
@@ -984,10 +997,10 @@ impl eframe::App for App {
                 ui.label("Arrange to fit the strip?");
                 ui.label("Some nodes sit outside a linear workspace's height.");
                 ui.horizontal(|ui| {
-                    if ui.button("Arrange").clicked() {
+                    if ui.raised_button("Arrange").clicked() {
                         answered = Some(true);
                     }
-                    if ui.button("Leave them").clicked() {
+                    if ui.raised_button("Leave them").clicked() {
                         answered = Some(false);
                     }
                 });
@@ -1522,6 +1535,7 @@ fn side_panel(
     collapsed: bool,
     (open_id, spine_id): (&'static str, &'static str),
     open_size: f32,
+    theme: &crate::ui::theme::Theme,
     add: impl FnOnce(&mut egui::Ui),
 ) -> Option<f32> {
     use egui::containers::panel::PanelState;
@@ -1543,8 +1557,22 @@ fn side_panel(
     };
     let width = |ui: &egui::Ui| PanelState::load(ui.ctx(), egui::Id::new(id)).map(|p| p.size().x);
     let before = width(ui);
-    panel.show(ui, |ui| {
-        egui::ScrollArea::vertical().show(ui, add);
+    // No margin of the panel's own: its bars run from side to side, and what stands in from
+    // them does so inside the scroll area, whose clip would cut a bar short otherwise.
+    let frame = egui::Frame::side_top_panel(ui.style())
+        .fill(theme.bg_primary())
+        .inner_margin(0);
+    let margin = if collapsed {
+        0.0
+    } else {
+        crate::ui::panel::MARGIN
+    };
+    panel.frame(frame).show(ui, |ui| {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(margin as i8, 0))
+                .show(ui, add);
+        });
     });
     let after = width(ui)?;
     let moved = before.is_some_and(|b| (b - after).abs() > 0.5);

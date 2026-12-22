@@ -415,7 +415,8 @@ pub fn lit_button(r: &mut RegionUi<'_>, rect: Rect, caption: &str, part: &str, l
     crate::ui::pointing(&w);
     let radius = eframe::egui::CornerRadius::same(crate::ui::theme::RADIUS_SM);
     let painter = r.ui.painter();
-    painter.rect(
+    crate::ui::surface::raised(
+        painter,
         rect,
         radius,
         if lit {
@@ -425,15 +426,11 @@ pub fn lit_button(r: &mut RegionUi<'_>, rect: Rect, caption: &str, part: &str, l
         } else {
             r.theme.bg_interactive()
         },
-        eframe::egui::Stroke::new(
-            (1.0 * r.zoom).max(1.0),
-            if lit {
-                r.theme.primary_muted()
-            } else {
-                r.theme.border_normal()
-            },
-        ),
-        eframe::egui::StrokeKind::Inside,
+        if lit {
+            r.theme.primary_muted()
+        } else {
+            r.theme.edge()
+        },
     );
     painter.text(
         rect.center(),
@@ -601,41 +598,20 @@ pub fn heading_row(
         strip.max - vec2(edge[1], 0.0),
     );
     let painter = ui.painter();
-    painter.rect_filled(
+    crate::ui::surface::face(
+        painter,
         bar,
-        0.0,
-        theme
-            .bg_secondary()
-            .lerp_to_gamma(theme.bg_hover(), hot * 0.7),
+        0,
+        theme.title_bar().lerp_to_gamma(theme.bg_hover(), hot * 0.7),
     );
-    // No sides, since the node's own edge is there: a dim hairline along the top and a brighter
-    // one along the bottom, which catches the light the top does not and makes the bar a slab
-    // in the body rather than a hole cut in it.
+    // No sides, since the node's own edge is there: the dark seam at its foot ends it.
     let hair = (1.0 * zoom).max(1.0);
-    painter.line_segment(
-        [
-            pos2(bar.min.x, bar.min.y + hair * 0.5),
-            pos2(bar.max.x, bar.min.y + hair * 0.5),
-        ],
-        eframe::egui::Stroke::new(
-            hair,
-            theme
-                .border_subtle()
-                .gamma_multiply(0.45)
-                .lerp_to_gamma(theme.border_normal(), hot * 0.7),
-        ),
-    );
     painter.line_segment(
         [
             pos2(bar.min.x, bar.max.y - hair * 0.5),
             pos2(bar.max.x, bar.max.y - hair * 0.5),
         ],
-        eframe::egui::Stroke::new(
-            hair,
-            theme
-                .border_subtle()
-                .lerp_to_gamma(theme.border_normal(), hot),
-        ),
+        eframe::egui::Stroke::new(hair, theme.edge()),
     );
 
     let tint = theme
@@ -738,8 +714,8 @@ pub fn segments(
         crate::ui::theme::FONT_TINY,
         zoom,
     ));
-    ui.painter()
-        .rect_filled(frame, radius, theme.bg_interactive());
+    ui.painter().rect_filled(frame, radius, theme.well());
+    crate::ui::surface::inner_shade(ui.painter(), frame, radius);
     let mut clicked = None;
     for (i, (value, label)) in choices.iter().enumerate() {
         let rect = Rect::from_min_size(
@@ -758,14 +734,14 @@ pub fn segments(
         };
         let painter = ui.painter();
         if lit {
-            painter.rect_filled(rect, corners, theme.bg_active());
+            crate::ui::surface::face(painter, rect, corners, theme.bg_active());
         } else if w.hovered() {
             painter.rect_filled(rect, corners, theme.bg_hover());
         }
         if i > 0 {
             painter.line_segment(
                 [rect.left_top(), rect.left_bottom()],
-                Stroke::new(hair, theme.border_normal()),
+                Stroke::new(hair, theme.edge()),
             );
         }
         painter.text(
@@ -787,7 +763,7 @@ pub fn segments(
     ui.painter().rect_stroke(
         frame,
         radius,
-        Stroke::new(hair, theme.border_normal()),
+        Stroke::new(hair, theme.edge()),
         StrokeKind::Inside,
     );
     clicked

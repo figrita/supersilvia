@@ -13867,17 +13867,16 @@ fn hover_at(h: &mut Harness<'_, App>, at: Pos2) {
 fn a_folded_panels_edge_is_not_a_resize_handle() {
     let mut h = harness();
     h.step();
-    // The Main Input starts folded. The panel's outer edge is `SPINE` from the window's, not
-    // the spine widget's own right-hand side — that sits inside the frame's margin, where the
-    // cursor was never going to change whatever the panel said.
+    // The Main Input starts folded. The panel's outer edge is `SPINE` from the window's.
     let spine = h.get_by_label("Show Main Input").rect();
     hover_at(
         &mut h,
         Pos2::new(supersilvia::ui::panel::SPINE, spine.center().y),
     );
+    // The spine is a button all the way out to its edge, so what it offers there is a press.
     assert_eq!(
         h.output().platform_output.cursor_icon,
-        egui::CursorIcon::Default,
+        egui::CursorIcon::PointingHand,
         "a folded panel's edge is not a handle"
     );
 
@@ -14813,20 +14812,25 @@ fn a_step_sequencers_cells_light_one_click_at_a_time() {
 }
 
 /// **A window cleared to the ground paints no ground of its own.** eframe clears the editor's
-/// window to the panels' color before each frame, so no panel and not the canvas fills that
-/// color again over a screenful — and the canvas is still drawn on it. Under kittest, which
+/// window to the canvas's color before each frame, so neither the panel the canvas is in nor the
+/// canvas fills it again over a screenful — and the canvas is still drawn on it. Under kittest, which
 /// clears to a color of its own, every ground is painted as before.
 #[test]
 fn a_window_cleared_to_the_ground_paints_no_ground() {
     let grounds = |h: &Harness<'_, App>| {
-        let ground = supersilvia::ui::theme::Theme::default().bg_primary();
+        let theme = supersilvia::ui::theme::Theme::default();
+        let grounds = [theme.canvas(), theme.bg_primary()];
+        // The bars and the side panels fill their own, so only what lies under the middle.
+        let middle = h.ctx.content_rect().center();
         let big = h.ctx.content_rect().area() / 8.0;
         h.output()
             .shapes
             .iter()
             .filter(|c| {
                 matches!(&c.shape, egui::Shape::Rect(r)
-                    if r.fill == ground && r.rect.area() > big)
+                    if grounds.contains(&r.fill)
+                        && r.rect.area() > big
+                        && r.rect.contains(middle))
             })
             .count()
     };

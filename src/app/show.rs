@@ -17,6 +17,7 @@
 use super::App;
 use crate::graph::NodeId;
 use crate::render::picture::Told;
+use crate::ui::surface::RaisedButton as _;
 use eframe::egui;
 
 /// How big a picture window opens when its picture has published nothing yet: a 16:9 window
@@ -311,7 +312,7 @@ impl App {
                     );
                     if let Some(file) = &toast.shows
                         && ui
-                            .button("Show")
+                            .raised_button("Show")
                             .on_hover_text(format!(
                                 "The file, in {}",
                                 crate::platform::files::MANAGER
@@ -335,7 +336,7 @@ impl App {
                     }
                     if let Some(output) = toast.deck {
                         let button = ui
-                            .button("Show on A")
+                            .raised_button("Show on A")
                             .on_hover_text("Put its picture on channel A of the Main Mixer");
                         // An Output on screen has a button of the same words.
                         button.widget_info(|| {

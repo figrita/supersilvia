@@ -335,36 +335,36 @@ impl Theme {
     }
 
     pub fn bg_primary(&self) -> Color32 {
-        self.neutral(0.118)
+        self.neutral(0.158)
     }
     pub fn bg_secondary(&self) -> Color32 {
-        self.neutral(0.165)
+        self.neutral(0.172)
     }
     pub fn bg_tertiary(&self) -> Color32 {
-        self.neutral(0.182)
+        self.neutral(0.198)
     }
     pub fn bg_interactive(&self) -> Color32 {
-        self.neutral(0.235)
+        self.neutral(0.262)
     }
     pub fn bg_hover(&self) -> Color32 {
-        self.neutral(0.285)
+        self.neutral(0.312)
     }
     pub fn bg_active(&self) -> Color32 {
-        self.neutral(0.330)
+        self.neutral(0.360)
     }
     /// Node body and floating chrome sit below `bg_primary`.
     pub fn bg_sunken(&self) -> Color32 {
-        self.neutral(0.095)
+        self.neutral(0.105)
     }
     /// The bottom of a groove and the edge of a cap, darker still.
     pub fn bg_header(&self) -> Color32 {
-        self.neutral(0.085)
+        self.neutral(0.060)
     }
 
     /// A node's title bar: plain gray, a step up from the body it heads. What the node makes is
     /// said by its ports, not by its bar.
     pub fn title_bar(&self) -> Color32 {
-        self.bg_secondary()
+        self.neutral(0.245)
     }
 
     /// An Output's slot before its first frame: a screen that is off.
@@ -372,14 +372,35 @@ impl Theme {
         self.neutral(0.0)
     }
 
+    /// The canvas, and what the window is cleared to: the lowest surface there is, so whatever
+    /// lies on it stands off it.
+    pub fn canvas(&self) -> Color32 {
+        self.neutral(0.090)
+    }
+
+    /// A node's own ground, showing in the gaps between its blocks of rows.
+    pub fn body(&self) -> Color32 {
+        self.neutral(0.150)
+    }
+
+    /// The ground of what is cut into a surface: a number, a text field, a dial, a track.
+    pub fn well(&self) -> Color32 {
+        self.neutral(0.105)
+    }
+
+    /// The dark outline of a raised surface, and the seam between two of them.
+    pub fn edge(&self) -> Color32 {
+        self.neutral(0.055)
+    }
+
     pub fn border_subtle(&self) -> Color32 {
-        self.neutral(0.230)
+        self.neutral(0.245)
     }
     pub fn border_normal(&self) -> Color32 {
-        self.neutral(0.290)
+        self.neutral(0.310)
     }
     pub fn border_strong(&self) -> Color32 {
-        self.neutral(0.400)
+        self.neutral(0.430)
     }
 
     pub fn text_primary(&self) -> Color32 {
@@ -606,12 +627,12 @@ pub fn font_size(base: f32, zoom: f32) -> f32 {
 /// and the canvas stand on, opaque, in the gamma-space floats eframe hands `glClear`.
 ///
 /// A clear is nearly free where a fill is not: each full-window fill is a read and a write
-/// of every pixel it covers, and the panels' grounds and the canvas's are a screenful of
-/// them. With the window cleared to this color,
-/// [`apply_cleared`] takes the panels' fills away and the canvas leaves its ground out, and
-/// the pixels are the ones the fills wrote.
+/// of every pixel it covers, and the canvas's ground is most of a screenful. With the window
+/// cleared to this color, [`apply_cleared`] takes egui's own panel fill away and the canvas
+/// leaves its ground out, and the pixels are the ones the fills wrote. The bars and the side
+/// panels stand above the canvas in a lighter gray, so each fills its own.
 pub fn clear_color(theme: &Theme) -> [f32; 4] {
-    theme.bg_primary().to_normalized_gamma_f32()
+    theme.canvas().to_normalized_gamma_f32()
 }
 
 /// [`apply`], for a window cleared to [`clear_color`]: every panel's fill is transparent,
@@ -622,19 +643,28 @@ pub fn apply_cleared(ctx: &eframe::egui::Context, theme: &Theme) {
     ctx.all_styles_mut(|style| style.visuals.panel_fill = Color32::TRANSPARENT);
 }
 
+/// The theme `ctx` was last given.
+pub fn of(ctx: &eframe::egui::Context) -> Theme {
+    ctx.data(|d| d.get_temp(eframe::egui::Id::NULL))
+        .unwrap_or_default()
+}
+
 /// Apply the theme to egui's own chrome, so panels and buttons match the canvas.
+///
+/// The theme goes with it, for what is drawn over egui's own widgets: see [`of`].
 pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
+    ctx.data_mut(|d| d.insert_temp(eframe::egui::Id::NULL, *theme));
     let mut visuals = Visuals::dark();
     visuals.panel_fill = theme.bg_primary();
     visuals.window_fill = theme.bg_primary();
-    visuals.extreme_bg_color = theme.bg_sunken();
+    visuals.extreme_bg_color = theme.well();
     visuals.faint_bg_color = theme.bg_secondary();
     visuals.override_text_color = Some(theme.text_primary());
     visuals.hyperlink_color = theme.primary();
     visuals.error_fg_color = theme.danger();
     visuals.selection.bg_fill = theme.primary().gamma_multiply(0.35);
     visuals.selection.stroke = Stroke::new(1.0, theme.primary());
-    visuals.window_stroke = Stroke::new(1.0, theme.border_subtle());
+    visuals.window_stroke = Stroke::new(1.0, theme.edge());
     // egui's own buttons, menu entries and selectable rows: the pointing hand, as every
     // hand-drawn button wears through `ui::cursor`.
     visuals.interact_cursor = Some(eframe::egui::CursorIcon::PointingHand);
@@ -644,7 +674,7 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
         (
             &mut visuals.widgets.noninteractive,
             theme.bg_secondary(),
-            theme.border_subtle(),
+            theme.edge(),
         ),
         (
             &mut visuals.widgets.inactive,
@@ -667,7 +697,8 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
             theme.border_normal(),
         ),
     ] {
-        widget.bg_fill = fill;
+        // A tick box and a radio button are cut into what they stand on; a button is not.
+        widget.bg_fill = theme.well();
         widget.weak_bg_fill = fill;
         widget.bg_stroke = Stroke::new(1.0, stroke);
         widget.corner_radius = radius;
@@ -689,6 +720,9 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
             (TextStyle::Small, ui_font(FONT_TINY)),
         ]
         .into();
+
+        // Room around a button's words, so it is a thing with a face and not a lit word.
+        style.spacing.button_padding = eframe::egui::vec2(7.0, 1.0);
 
         // **No label anywhere selects its text.** egui defaults this on, for document-like
         // UIs; here it is nothing but a way to lose clicks. A selectable label senses click
@@ -955,7 +989,7 @@ mod tests {
                 PortType::Action,
                 PortType::Solid,
             ] {
-                let ratio = contrast(t.wire(ty), t.bg_primary());
+                let ratio = contrast(t.wire(ty), t.canvas());
                 if ratio < 3.0 {
                     dim.push(format!("{} {ty:?} {ratio:.2}", preset.key));
                 }
@@ -965,8 +999,8 @@ mod tests {
     }
 
     /// The danger color reads on every ground it is drawn on in every look: the bar's, a
-    /// list's, a node's two row bands and a toast's own tint, where it is the glyph and the
-    /// words are the ordinary ink; and dark ink reads on it, Blackout's caption.
+    /// list's, a node's two row bands, and a title bar and a toast's own tint, where it is the
+    /// glyph and the words are the ordinary ink; and dark ink reads on it, Blackout's caption.
     #[test]
     fn the_danger_color_reads_in_every_preset() {
         for preset in &PRESETS {
@@ -976,6 +1010,7 @@ mod tests {
                 (t.bg_primary(), 4.5),
                 (t.bg_secondary(), 4.5),
                 (t.bg_tertiary(), 4.0),
+                (t.title_bar(), 3.0),
                 (t.danger_ground(), 3.0),
             ] {
                 let ratio = contrast(t.danger(), ground);

@@ -21,6 +21,7 @@
 //! between songs.
 
 use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
+use crate::ui::surface::RaisedButton as _;
 use crate::ui::tabs;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
@@ -168,18 +169,23 @@ pub fn show(
         ui.add_space(PAD);
 
         ui.horizontal(|ui| {
-            ui.label("Workspaces");
+            crate::ui::panel::heading(ui, "Workspaces", theme);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.menu_button("New workspace", |ui| {
+                let kinds = |ui: &mut Ui| {
                     for kind in WorkspaceKind::ALL.iter().copied() {
                         if ui.button(tabs::label_of(kind)).clicked() {
                             actions.push(ProjectAction::Add(kind));
                             ui.close();
                         }
                     }
-                });
+                };
+                crate::ui::surface::on_raised(
+                    ui,
+                    |ui| ui.menu_button("New workspace", kinds),
+                    |shown| &shown.response,
+                );
                 // A workspace enters the project at the list it joins, which is this one.
-                if ui.button("Import…").clicked() {
+                if ui.raised_button("Import…").clicked() {
                     actions.push(ProjectAction::ImportWorkspace);
                 }
             });
@@ -225,7 +231,7 @@ fn card(
     let is_open = page.open.contains(&id);
 
     let frame = eframe::egui::Frame::new()
-        .fill(theme.bg_sunken())
+        .fill(theme.bg_primary())
         .stroke(Stroke::new(
             1.0,
             if state.dragging == Some(id) {
@@ -285,27 +291,27 @@ fn card(
                                     // Deleting a workspace removes the nodes shown only on it, so it
                                     // asks — inline, because a modal stops the instrument.
                                     ui.label("Delete it and its nodes?");
-                                    if ui.button("Delete").clicked() {
+                                    if ui.raised_button("Delete").clicked() {
                                         actions.push(ProjectAction::Delete(id));
                                         state.confirming = None;
                                     }
-                                    if ui.button("Keep").clicked() {
+                                    if ui.raised_button("Keep").clicked() {
                                         state.confirming = None;
                                     }
                                     return;
                                 }
                                 if is_open {
-                                    if ui.button("Close").clicked() {
+                                    if ui.raised_button("Close").clicked() {
                                         actions.push(ProjectAction::Close(id));
                                     }
-                                } else if ui.button("Open").clicked() {
+                                } else if ui.raised_button("Open").clicked() {
                                     actions.push(ProjectAction::Open(id));
                                 }
-                                if ui.button("Rename").clicked() {
+                                if ui.raised_button("Rename").clicked() {
                                     state.renaming = Some((id, workspace.name.clone(), false));
                                 }
                                 if named(
-                                    ui.button("Duplicate"),
+                                    ui.raised_button("Duplicate"),
                                     &format!("duplicate {}", workspace.name),
                                 )
                                 .clicked()
@@ -314,12 +320,15 @@ fn card(
                                 }
                                 // Export leaves from the thing, so it is on the card as
                                 // well as on the Workspace menu.
-                                if named(ui.button("Export"), &format!("export {}", workspace.name))
-                                    .clicked()
+                                if named(
+                                    ui.raised_button("Export"),
+                                    &format!("export {}", workspace.name),
+                                )
+                                .clicked()
                                 {
                                     actions.push(ProjectAction::Export(id));
                                 }
-                                if ui.button("Delete").clicked() {
+                                if ui.raised_button("Delete").clicked() {
                                     state.confirming = Some(id);
                                 }
                             });
@@ -465,9 +474,9 @@ fn rename_editor(ui: &mut Ui, state: &mut ProjectState, id: WorkspaceId) -> Opti
 /// The Assets section: every file in `assets/`, used or not.
 fn assets(ui: &mut Ui, page: &ProjectPage<'_>, theme: &Theme, actions: &mut Vec<ProjectAction>) {
     ui.horizontal(|ui| {
-        ui.label("Assets");
+        crate::ui::panel::heading(ui, "Assets", theme);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if named(ui.button("Import…"), "import asset").clicked() {
+            if named(ui.raised_button("Import…"), "import asset").clicked() {
                 actions.push(ProjectAction::ImportAsset);
             }
         });
@@ -485,7 +494,7 @@ fn assets(ui: &mut Ui, page: &ProjectPage<'_>, theme: &Theme, actions: &mut Vec<
 /// One asset's card: its picture or its icon, its name and size, and who is using it.
 fn asset_card(ui: &mut Ui, asset: &AssetCard, theme: &Theme, actions: &mut Vec<ProjectAction>) {
     let frame = eframe::egui::Frame::new()
-        .fill(theme.bg_sunken())
+        .fill(theme.bg_primary())
         .stroke(Stroke::new(1.0, theme.border_subtle()))
         .corner_radius(theme::RADIUS_MD)
         .inner_margin(PAD as i8);
@@ -517,18 +526,27 @@ fn asset_card(ui: &mut Ui, asset: &AssetCard, theme: &Theme, actions: &mut Vec<P
                             });
                         }
                         ui.horizontal(|ui| {
-                            if named(ui.button("Export"), &format!("export {}", asset.name))
-                                .clicked()
+                            if named(
+                                ui.raised_button("Export"),
+                                &format!("export {}", asset.name),
+                            )
+                            .clicked()
                             {
                                 actions.push(ProjectAction::ExportAsset(asset.reference.clone()));
                             }
-                            if named(ui.button("Reveal"), &format!("reveal {}", asset.name))
-                                .clicked()
+                            if named(
+                                ui.raised_button("Reveal"),
+                                &format!("reveal {}", asset.name),
+                            )
+                            .clicked()
                             {
                                 actions.push(ProjectAction::RevealAsset(asset.reference.clone()));
                             }
-                            if named(ui.button("Remove"), &format!("remove {}", asset.name))
-                                .clicked()
+                            if named(
+                                ui.raised_button("Remove"),
+                                &format!("remove {}", asset.name),
+                            )
+                            .clicked()
                             {
                                 actions.push(ProjectAction::RemoveAsset(asset.reference.clone()));
                             }

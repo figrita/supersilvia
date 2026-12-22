@@ -16,6 +16,7 @@
 //! makes the project, or the copy.
 
 use super::theme::Theme;
+use crate::ui::surface::RaisedButton as _;
 use eframe::egui::{self, Button, Context, Key, Modal, RichText, TextEdit};
 use std::path::{Path, PathBuf};
 
@@ -149,17 +150,17 @@ pub fn show(
         );
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let entry = ui.add_enabled(view.verdict.is_ok(), Button::new(purpose.button()));
+            let entry = ui.raised_enabled(view.verdict.is_ok(), Button::new(purpose.button()));
             crate::ui::pointing(&entry);
             if entry.clicked()
                 && let Ok(root) = view.verdict
             {
                 asked = Some(ProjectNameAction::Chosen(root.clone()));
             }
-            if ui.button("Choose location…").clicked() {
+            if ui.raised_button("Choose location…").clicked() {
                 asked = Some(ProjectNameAction::ChooseLocation);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.raised_button("Cancel").clicked() {
                 asked = Some(ProjectNameAction::Cancel);
             }
         });

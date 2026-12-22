@@ -20,8 +20,7 @@
 use crate::transport::{Command, Report};
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    self, Align2, Color32, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetType, pos2,
-    vec2,
+    self, Align2, Color32, FontId, Rect, Response, Sense, Stroke, Ui, WidgetType, pos2, vec2,
 };
 
 /// Characters the time is laid out for: `000:00.00`.
@@ -88,19 +87,13 @@ fn text_width(ui: &Ui, chars: usize) -> f32 {
 /// A piece's ground and hairline, the tab's own: sunken at rest, lit on a hover.
 fn ground(ui: &Ui, rect: Rect, response: &Response, theme: &Theme) {
     let fill = if response.hovered() && ui.is_enabled() {
-        theme.bg_secondary()
+        theme.bg_interactive()
     } else {
-        theme.bg_sunken()
+        theme.well()
     };
     let radius = egui::CornerRadius::same(theme::RADIUS_SM);
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, fill);
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0, theme.border_subtle()),
-        StrokeKind::Inside,
-    );
+    crate::ui::surface::recessed(painter, rect, radius, fill, theme.edge());
 }
 
 /// The ink a piece's text or icon is drawn in.

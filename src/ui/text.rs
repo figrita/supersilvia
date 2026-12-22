@@ -202,7 +202,7 @@ pub fn edit(
     } else {
         theme.danger()
     };
-    crate::ui::field(ui.painter(), rect, theme.bg_interactive(), None, border);
+    crate::ui::surface::recessed(ui.painter(), rect, theme::RADIUS_SM, theme.well(), border);
 
     let family = if mono {
         FontFamily::Monospace
@@ -443,8 +443,8 @@ pub fn number(
     }
 
     let radius = eframe::egui::CornerRadius::same(theme::RADIUS_SM);
-    ui.painter()
-        .rect_filled(rect, radius, theme.bg_interactive());
+    ui.painter().rect_filled(rect, radius, theme.well());
+    crate::ui::surface::inner_shade(ui.painter(), rect, radius);
 
     // A row's size on a row, and the popup's own on an inset field, so its number reads the
     // same size as the default printed beside it.
@@ -575,8 +575,8 @@ pub fn line(
     };
 
     let radius = eframe::egui::CornerRadius::same(theme::RADIUS_SM);
-    ui.painter()
-        .rect_filled(rect, radius, theme.bg_interactive());
+    ui.painter().rect_filled(rect, radius, theme.well());
+    crate::ui::surface::inner_shade(ui.painter(), rect, radius);
     let font = FontId::proportional(theme::font_size(theme::FONT_TINY, zoom));
     let row = ui.ctx().fonts_mut(|f| f.row_height(&font));
     let pad = Margin::symmetric(

@@ -15,6 +15,7 @@
 //! Cargo.lock. The Mac keeps AppKit's own About panel in place of both windows; see
 //! `platform::macos::menu`. docs/ui.md has the rest.
 
+use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::Theme;
 use eframe::egui::{
     self, Align2, Color32, ColorImage, Context, FontId, RichText, ScrollArea, TextStyle,
@@ -145,7 +146,7 @@ pub fn show_about(
         ui.separator();
         ui.add_space(4.0);
         // The caption is a line of its own under the button, wrapped to the window's width.
-        if ui.button("Licences…").clicked() {
+        if ui.raised_button("Licences…").clicked() {
             actions.push(AboutAction::OpenLicences);
         }
         ui.label(

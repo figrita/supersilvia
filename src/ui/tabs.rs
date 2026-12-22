@@ -162,11 +162,11 @@ fn tab(
     let fill = if offered {
         theme.bg_active()
     } else if active {
-        theme.bg_tertiary()
+        theme.canvas()
     } else if hovered {
-        theme.bg_secondary()
+        theme.bg_hover()
     } else {
-        theme.bg_sunken()
+        theme.bg_secondary()
     };
     // One radius for the fill and the border both: a tab is round at the top and square
     // where it meets the canvas, and a border rounded on a corner the fill left square
@@ -178,9 +178,13 @@ fn tab(
         se: 0,
     };
     let painter = ui.painter();
-    painter.rect_filled(rect, corner, fill);
-    // The active tab is joined to the canvas below it by a lit top edge, which is what says
-    // "this one" without a second color. Held in by the corner radius at each end, so it
+    // The one showing is the canvas come up through the bar, and the others lie on the bar.
+    if active && !offered {
+        painter.rect_filled(rect, corner, fill);
+    } else {
+        crate::ui::surface::face(painter, rect, corner, fill);
+    }
+    // A lit top edge says "this one" without a second color. Held in by the corner radius at each end, so it
     // stops where the arc starts rather than squaring the two corners off again.
     if active {
         let inset = f32::from(theme::RADIUS_SM);
@@ -192,16 +196,24 @@ fn tab(
             Stroke::new(2.0, theme.primary()),
         );
     }
-    painter.rect_stroke(
-        rect,
-        corner,
-        if offered {
-            Stroke::new(2.0, theme.primary())
-        } else {
-            Stroke::new(1.0, theme.border_subtle())
-        },
-        StrokeKind::Inside,
-    );
+    if offered {
+        painter.rect_stroke(
+            rect,
+            corner,
+            Stroke::new(2.0, theme.primary()),
+            StrokeKind::Inside,
+        );
+    } else {
+        // No line under the one showing: that is where it opens onto the canvas.
+        painter
+            .with_clip_rect(rect.expand2(vec2(1.0, 1.0)).with_max_y(rect.max.y))
+            .rect_stroke(
+                rect.with_max_y(rect.max.y + if active { 2.0 } else { 0.0 }),
+                corner,
+                Stroke::new(1.0, theme.edge()),
+                StrokeKind::Outside,
+            );
+    }
     let ink = if active {
         theme.text_primary()
     } else {

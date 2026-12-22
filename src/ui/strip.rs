@@ -73,27 +73,20 @@ pub fn controls(ui: &mut Ui, within: Rect, theme: &Theme) -> bool {
 
     let lit = response.hovered();
     let radius = CornerRadius::same(theme::RADIUS_SM);
-    ui.painter().rect_filled(
+    crate::ui::surface::raised(
+        ui.painter(),
         rect,
         radius,
         if lit {
             theme.bg_hover()
         } else {
-            theme.bg_secondary()
+            theme.bg_interactive()
         },
-    );
-    ui.painter().rect_stroke(
-        rect,
-        radius,
-        Stroke::new(
-            1.0,
-            if lit {
-                theme.primary_muted()
-            } else {
-                theme.border_subtle()
-            },
-        ),
-        StrokeKind::Inside,
+        if lit {
+            theme.primary_muted()
+        } else {
+            theme.edge()
+        },
     );
     let ink = theme.text_primary();
     // The icon keeps its box at the right-hand end, so it stays where it was while the name

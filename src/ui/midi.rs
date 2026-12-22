@@ -17,6 +17,7 @@
 use crate::graph::{Graph, NodeId};
 use crate::midi::{Kind, Message, Target, Trigger};
 use crate::ui::icon::{self, Icon};
+use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::Theme;
 use eframe::egui::{Context, Modifiers, RichText, ScrollArea, Ui, Window};
 
@@ -97,11 +98,11 @@ pub fn show(
 
         heading(ui, "Devices");
         ui.horizontal(|ui| {
-            if ui.button("Rescan").clicked() {
+            if ui.raised_button("Rescan").clicked() {
                 actions.push(MidiAction::Rescan);
             }
             if ui
-                .button("Release all")
+                .raised_button("Release all")
                 .on_hover_text(
                     "Let go of every button a held note is pressing. A device that goes away \
                      lets go of its own.",
@@ -119,7 +120,7 @@ pub fn show(
 
         ui.horizontal(|ui| {
             heading(ui, "Mappings");
-            if !view.bindings.is_empty() && ui.button("Clear all").clicked() {
+            if !view.bindings.is_empty() && ui.raised_button("Clear all").clicked() {
                 actions.push(MidiAction::ClearAll);
             }
         });
@@ -136,7 +137,7 @@ pub fn show(
             if monitor.changed() {
                 actions.push(MidiAction::SetMonitor(watching));
             }
-            if !view.log.is_empty() && ui.button("Clear").clicked() {
+            if !view.log.is_empty() && ui.raised_button("Clear").clicked() {
                 actions.push(MidiAction::ClearLog);
             }
         });
@@ -170,7 +171,7 @@ fn learning(
             ))
             .color(theme.accent()),
         );
-        if ui.button("Cancel").clicked() {
+        if ui.raised_button("Cancel").clicked() {
             actions.push(MidiAction::CancelLearn);
         }
     });

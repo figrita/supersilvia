@@ -27,6 +27,7 @@
 use crate::graph::ControlRange;
 use crate::nodes::NumberField;
 use crate::ui::icon::{self, Icon};
+use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontId, Key, Pos2, Rect, Response, Sense, Stroke,
@@ -398,7 +399,7 @@ fn chrome(
     }
     let radius = CornerRadius::same(theme::RADIUS_SM);
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, theme.bg_interactive());
+    painter.rect_filled(rect, radius, theme.well());
 
     // Whether the steppers have room, decided before either the fill or the caps are drawn:
     // the fill's trough is confined between them exactly as silvia's `left:19px; right:19px`
@@ -430,9 +431,9 @@ fn chrome(
         // the two things this bar is before the number is read: cyan is a knob, violet is a
         // meter.
         let ground = if enabled {
-            theme.primary().gamma_multiply(0.30)
+            theme.primary().gamma_multiply(0.38)
         } else {
-            theme.readout().gamma_multiply(0.15)
+            theme.readout().gamma_multiply(0.20)
         };
         painter.rect_filled(fill, 0, ground);
     }
@@ -443,12 +444,18 @@ fn chrome(
         crate::ui::color::picture(painter, trough, corners, texture);
     }
 
+    crate::ui::surface::inner_shade(
+        painter,
+        trough,
+        if steppers { CornerRadius::ZERO } else { radius },
+    );
+
     if steppers {
         // The steppers carry the disabled state. They are the parts a hand reaches for, so
         // an inert control says so where the pressing would happen rather than by making
         // its number hard to read.
         let (button, mark_color) = if enabled {
-            (theme.bg_tertiary(), theme.text_secondary())
+            (theme.bg_interactive(), theme.text_secondary())
         } else {
             (
                 theme.bg_tertiary().gamma_multiply(0.4),
@@ -480,7 +487,11 @@ fn chrome(
                 Icon::Plus,
             ),
         ] {
-            painter.rect_filled(r, cap_radius, button);
+            if enabled {
+                crate::ui::surface::face(painter, r, cap_radius, button);
+            } else {
+                painter.rect_filled(r, cap_radius, button);
+            }
             icon::paint(
                 painter,
                 Rect::from_center_size(r.center(), vec2(MARK, MARK) * zoom),
@@ -574,20 +585,32 @@ fn fader_cap(painter: &eframe::egui::Painter, at: Pos2, height: f32, over: bool,
     } else {
         theme.text_secondary()
     };
-    painter.rect(
-        cap,
+    // What the cap hides of the groove behind it, soft on the side away from the light.
+    painter.rect_filled(
+        cap.translate(vec2(0.0, 1.5)).expand(1.5),
+        theme::RADIUS_MD,
+        Color32::from_black_alpha(90),
+    );
+    crate::ui::surface::raised(
+        painter,
+        cap.expand(1.0),
         theme::RADIUS_SM,
         fill,
-        Stroke::new(1.0, theme.bg_header()),
-        eframe::egui::StrokeKind::Outside,
+        theme.edge(),
     );
-    painter.line_segment(
-        [
-            Pos2::new(at.x, cap.min.y + 4.0),
-            Pos2::new(at.x, cap.max.y - 4.0),
-        ],
-        Stroke::new(2.0, theme.bg_header()),
-    );
+    // Two grips either side of the line the value is read at.
+    for (dx, ink) in [(-3.5, 70), (3.5, 70), (0.0, 230)] {
+        painter.line_segment(
+            [
+                Pos2::new(at.x + dx, cap.min.y + 4.0),
+                Pos2::new(at.x + dx, cap.max.y - 4.0),
+            ],
+            Stroke::new(
+                if dx == 0.0 { 2.0 } else { 1.0 },
+                Color32::from_black_alpha(ink),
+            ),
+        );
+    }
 }
 
 /// A fader's chrome: a sunken strip with a name at each end, a ticked groove between them, and
@@ -611,13 +634,8 @@ fn fader_chrome(
     let x_of = |fraction: f32| track.min.x + track.width() * fraction;
     let share = spec.fraction();
 
-    painter.rect_filled(rect, radius, theme.bg_sunken());
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0, theme.border_normal()),
-        eframe::egui::StrokeKind::Inside,
-    );
+    crate::ui::surface::recessed(painter, rect, radius, theme.well(), theme.edge());
+    crate::ui::surface::lip(painter, rect, theme);
 
     for (word, x, held) in [
         (low, rect.min.x + FADER_END * 0.5 + 1.0, 1.0 - share),
@@ -1178,7 +1196,7 @@ fn typed_entry(
     if spec.fader.is_some() {
         // A recess of its own over the groove, since a fader has no digits to edit in place.
         ui.painter()
-            .rect_filled(field, theme::RADIUS_SM, theme.bg_interactive());
+            .rect_filled(field, theme::RADIUS_SM, theme.well());
         bevel_border(ui.painter(), field, zoom, theme);
     }
 
@@ -1446,21 +1464,21 @@ pub fn range_popup(
                     ui.separator();
                     ui.horizontal(|ui| {
                         ui.label(tiny(trigger, theme.accent()));
-                        if ui.button("Unbind").clicked() {
+                        if ui.raised_button("Unbind").clicked() {
                             out.unbind = true;
                         }
                     });
                 }
                 MidiRow::Unbound => {
                     ui.separator();
-                    if ui.button("Bind MIDI…").clicked() {
+                    if ui.raised_button("Bind MIDI…").clicked() {
                         out.learn = true;
                     }
                 }
                 MidiRow::Unbindable => {}
             }
             ui.separator();
-            if ui.button("Reset").clicked() {
+            if ui.raised_button("Reset").clicked() {
                 out.reset = true;
             }
         });

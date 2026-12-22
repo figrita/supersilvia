@@ -59,6 +59,7 @@ mod stopped;
 mod tabs;
 mod undo;
 
+use crate::ui::surface::RaisedButton as _;
 use document::Document;
 use files::FileAsk;
 use frame::Meters;
@@ -1491,10 +1492,10 @@ impl App {
                 }
                 ui.label(air.question(&pending));
                 ui.horizontal(|ui| {
-                    if ui.button(onair::go_on_label(&pending)).clicked() {
+                    if ui.raised_button(onair::go_on_label(&pending)).clicked() {
                         answered = Some(false);
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.raised_button("Cancel").clicked() {
                         self.confirm = None;
                     }
                 });
@@ -1515,13 +1516,13 @@ impl App {
                 crate::ui::icon::failure(ui, failed, egui::TextWrapMode::Wrap, &self.theme);
             }
             ui.horizontal(|ui| {
-                if ui.button("Save").clicked() {
+                if ui.raised_button("Save").clicked() {
                     answered = Some(true);
                 }
-                if ui.button("Discard").clicked() {
+                if ui.raised_button("Discard").clicked() {
                     answered = Some(false);
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.raised_button("Cancel").clicked() {
                     self.confirm = None;
                 }
             });
@@ -1562,10 +1563,10 @@ impl App {
                 self.project.name()
             ));
             ui.horizontal(|ui| {
-                if ui.button("Recover").clicked() {
+                if ui.raised_button("Recover").clicked() {
                     answered = Some(true);
                 }
-                if ui.button("Discard").clicked() {
+                if ui.raised_button("Discard").clicked() {
                     answered = Some(false);
                 }
             });
