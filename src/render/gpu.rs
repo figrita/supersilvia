@@ -232,13 +232,19 @@ impl Gpu {
     }
 }
 
-/// Log every error on `device` that no error scope captured, rather than panic, and call
-/// `lost` with wgpu's reason if the device is lost.
+/// Log every error on `device` that no error scope captured, rather than panic, one that comes
+/// back every frame a few times and not every time, and call `lost` with wgpu's reason if the
+/// device is lost.
 ///
 /// Setting either again replaces it: a test's device panics on a validation error after
 /// this, and the app's lost-device callback is set over this one.
 pub fn watch(device: &wgpu::Device, lost: impl Fn(String) + Send + 'static) {
-    device.on_uncaptured_error(Arc::new(|e| log::error!("wgpu: {e}")));
+    let said = crate::repeats::Repeats::default();
+    device.on_uncaptured_error(Arc::new(move |e| {
+        if let Some(line) = said.say(&e.to_string()) {
+            log::error!("wgpu: {line}");
+        }
+    }));
     device.set_device_lost_callback(move |reason, message| {
         lost(format!("{reason:?}: {message}"));
     });

@@ -1716,8 +1716,9 @@ live window says the throttle costs frames; see
 **A lost device saves the work and says so; it is not recovered.** wgpu's own defaults panic
 on an error no error scope captured and on a lost device, which ended the process with the
 unsaved work in it. So `Gpu::open` puts `render::gpu::watch` on every device it makes: an
-uncaptured error — a validation error included — is a line in the log and nothing more, and a
-loss reaches a callback. The app's is set in `App::new`, over that one, and it cannot ask
+uncaptured error — a validation error included — is a line in the log and nothing more, said
+when it is new and then at every tenfold of its count (`repeats.rs`), since one that comes back
+every frame would fill the log; and a loss reaches a callback. The app's is set in `App::new`, over that one, and it cannot ask
 anything on screen: **the editor paints on the same device**, so a lost device is a lost
 editor as well as a lost synth and every picture window. It writes the newest unsaved
 document into [`.autosave/`](architecture.md#saving-and-opening) at once, whatever the
