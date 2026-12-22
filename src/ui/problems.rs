@@ -294,7 +294,7 @@ fn row(ui: &mut Ui, i: usize, problem: &Problem, theme: &Theme) -> Option<Proble
     let node = problem.go?;
     let go_rect = Rect::from_min_max(pos2(rect.max.x - go_width, rect.min.y), rect.max);
     let go = ui.put(go_rect, |ui: &mut Ui| {
-        icon::labeled(ui, Icon::TriangleRight, "go", Some(theme.primary()), false)
+        icon::labeled(ui, Icon::TriangleRight, "go", Some(theme.link()), false)
     });
     crate::ui::accessible(
         &go,

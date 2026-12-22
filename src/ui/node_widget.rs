@@ -1182,8 +1182,12 @@ fn port_thumb(
     let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
     ui.painter().image(texture.id(), rect, uv, Color32::WHITE);
     let number = thumb.number;
-    // By the pointer rather than by a widget's hover, since the row's own widgets sit on top.
-    let Some(at) = ui.ctx().pointer_hover_pos().filter(|p| rect.contains(*p)) else {
+    // By the pointer rather than by a widget's hover, since the row's own widgets sit on top;
+    // and not through a window or a menu that covers the row.
+    if !ui.rect_contains_pointer(rect) {
+        return;
+    }
+    let Some(at) = ui.ctx().pointer_hover_pos() else {
         return;
     };
     eframe::egui::Area::new(thumb_id(port).with("big"))

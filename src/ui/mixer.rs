@@ -439,12 +439,10 @@ fn workspace_link(
             workspace: Some((workspace, ws_name)),
         }) => {
             let response = ui.add(
-                eframe::egui::Label::new(
-                    eframe::egui::RichText::new(*ws_name).color(theme.primary()),
-                )
-                .truncate()
-                .show_tooltip_when_elided(false)
-                .sense(Sense::click()),
+                eframe::egui::Label::new(eframe::egui::RichText::new(*ws_name).color(theme.link()))
+                    .truncate()
+                    .show_tooltip_when_elided(false)
+                    .sense(Sense::click()),
             );
             let response = response
                 .on_hover_text(format!("Show {ws_name}"))

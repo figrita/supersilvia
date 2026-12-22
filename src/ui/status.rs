@@ -1567,7 +1567,7 @@ fn ink(theme: &Theme, ink: Ink) -> Color32 {
         Ink::Heading => theme.text_secondary(),
         Ink::Accent => theme.accent(),
         Ink::Danger => theme.danger(),
-        Ink::Link => theme.primary(),
+        Ink::Link => theme.link(),
         Ink::Rule => theme.border_strong(),
         Ink::Bar => theme.primary_muted(),
         Ink::Empty => theme.border_normal(),

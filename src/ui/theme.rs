@@ -318,6 +318,15 @@ impl Theme {
     pub fn primary_muted(&self) -> Color32 {
         self.main.saturate(0.50).lighten(0.8).color()
     }
+    /// Words that go somewhere: [`Self::primary`], lifted in a look whose main color is too
+    /// dark to read as text on a panel.
+    pub fn link(&self) -> Color32 {
+        let mut ink = self.main;
+        while ink.l < 1.0 && contrast(ink.color(), self.bg_primary()) < LINK_CONTRAST {
+            ink.l += 0.01;
+        }
+        ink.color()
+    }
     pub fn accent(&self) -> Color32 {
         Hsl::new(self.main.h + 30.0, self.sat(0.50), 0.55).color()
     }
@@ -539,6 +548,9 @@ const FAR_TINT: f32 = 0.38;
 /// little over.
 const FAR_CONTRAST: f32 = 4.8;
 
+/// What [`Theme::link`] reaches on a panel: the least WCAG asks of small text.
+const LINK_CONTRAST: f32 = 4.5;
+
 /// The WCAG contrast ratio of two opaque colors, 1 to 21.
 pub fn contrast(a: Color32, b: Color32) -> f32 {
     let luminance = |c: Color32| {
@@ -660,7 +672,7 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
     visuals.extreme_bg_color = theme.well();
     visuals.faint_bg_color = theme.bg_secondary();
     visuals.override_text_color = Some(theme.text_primary());
-    visuals.hyperlink_color = theme.primary();
+    visuals.hyperlink_color = theme.link();
     visuals.error_fg_color = theme.danger();
     visuals.selection.bg_fill = theme.primary().gamma_multiply(0.35);
     visuals.selection.stroke = Stroke::new(1.0, theme.primary());
@@ -996,6 +1008,19 @@ mod tests {
             }
         }
         assert!(dim.is_empty(), "{dim:?}");
+    }
+
+    /// A link reads on a panel in every look, and is the main color itself where that does.
+    #[test]
+    fn a_link_reads_on_a_panel_in_every_preset() {
+        for preset in &PRESETS {
+            let t = preset.theme;
+            let ratio = contrast(t.link(), t.bg_primary());
+            assert!(ratio >= LINK_CONTRAST, "{}: {ratio}", preset.key);
+            if contrast(t.primary(), t.bg_primary()) >= LINK_CONTRAST {
+                assert_eq!(t.link(), t.primary(), "{}", preset.key);
+            }
+        }
     }
 
     /// The danger color reads on every ground it is drawn on in every look: the bar's, a

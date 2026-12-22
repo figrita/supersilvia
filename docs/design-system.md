@@ -64,6 +64,10 @@ shadow is the only blur on the canvas.
 
 **A menu's entries stay flat on the menu.** They are a list, not buttons.
 
+**A link is the main color, lifted where it is too dark to read.** `Theme::link` raises its
+lightness until it is 4.5:1 on a panel, which a test holds in every look. A deck's workspace, a
+problem's *go*, a name in the Status box and egui's own links wear it.
+
 **And they are five colors you can actually reach**, which was not true until the
 Preferences window existed.
 

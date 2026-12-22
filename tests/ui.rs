@@ -3212,6 +3212,57 @@ fn fed_by_varying_values(
     (fed, color, number)
 }
 
+/// **An output's thumbnail opens large under the pointer, and not through a window over it.**
+#[test]
+fn a_thumbnail_under_a_window_does_not_open() {
+    use supersilvia::compile::{THUMB_H, THUMB_W};
+    use supersilvia::synth::PortThumb;
+    let mut h = wide_harness();
+    h.step();
+    let (_, color, _) = fed_by_varying_values(&mut h);
+    h.state_mut().put_thumb(
+        color,
+        PortThumb {
+            number: false,
+            words: vec![0xff80_4020; THUMB_W * THUMB_H],
+        },
+    );
+    h.run_steps(3);
+    // The pictures painted at a size: the row's own, and the large one.
+    let pictures = |h: &Harness<'_, App>, wide: std::ops::Range<f32>| -> Vec<egui::Rect> {
+        h.output()
+            .shapes
+            .iter()
+            .filter(|c| c.shape.texture_id() != egui::TextureId::default())
+            .map(|c| c.shape.visual_bounding_rect())
+            .filter(|r| wide.contains(&r.width()))
+            .collect()
+    };
+    let large = THUMB_W as f32 * 5.0;
+    let large = large - 2.0..large + 2.0;
+    let row = pictures(&h, 20.0..40.0)
+        .into_iter()
+        .min_by(|a, b| a.min.x.total_cmp(&b.min.x))
+        .expect("the output's row draws its thumbnail");
+    assert!(pictures(&h, large.clone()).is_empty(), "nothing is hovered");
+
+    hover_at(&mut h, row.center());
+    assert_eq!(pictures(&h, large.clone()).len(), 1, "it opens large");
+
+    open_preferences(&mut h);
+    h.run_steps(2);
+    let over = h.get_by_label("Appearance").rect();
+    assert!(
+        egui::Rect::from_min_size(over.min, egui::vec2(400.0, 300.0)).contains(row.center()),
+        "the window covers the row"
+    );
+    hover_at(&mut h, row.center());
+    assert!(
+        pictures(&h, large).is_empty(),
+        "and stays shut under the window"
+    );
+}
+
 /// **With no thumbnail of what arrives, a control fed by a varying value says `varying`**:
 /// the swatch across its whole face and the s-number in place of its digits. kittest hands
 /// the app no renderer, so no pass draws a thumbnail here, which is what thumbnails off
