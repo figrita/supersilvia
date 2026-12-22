@@ -1202,7 +1202,7 @@ fn forty_minutes_at_speed_4(g: &Graph, under: NodeId) -> f64 {
 /// which a picture that comes back over part of the frame, or blurred, would be. Every whole
 /// cell is held from early in a show, and every seventh from a start that runs up to the
 /// count's whole wrap at `phasor::WHOLE_WRAP`; Static, every roll for its first 3000, every
-/// thirteenth and every 355th — where a sine hash comes back nearest, 355 being 113π — to
+/// thirteenth and every 355th to
 /// 57600, from the same two starts. webgl-noise's permutation brings its lattice back every 289
 /// cells, 867 along the simplex lattice's skew, and a whole part wrapped at 40320 would bring
 /// Static back 28 minutes on at Speed 4. The tunnel at Depth Wrap None is not here: it flies on

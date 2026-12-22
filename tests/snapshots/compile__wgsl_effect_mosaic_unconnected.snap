@@ -20,10 +20,29 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
-fn mosaicJitter(cell: vec2f) -> vec2f {
-    return vec2f(
-        fract(sin(dot(cell, vec2f(12.9898, 78.233))) * 43758.5453),
-        fract(sin(dot(cell, vec2f(269.5, 183.3))) * 43758.5453));
+fn cellMix(v: u32) -> u32 {
+    var x = v;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+fn cellBits(cell: vec2f, key: f32) -> u32 {
+    let c = bitcast<vec2u>(vec2i(cell));
+    let k = select(bitcast<u32>(key), 0u, key == 0.0);
+    return cellMix(c.x + cellMix(c.y + cellMix(k + 0x9e3779b9u)));
+}
+
+fn cellUnit(bits: u32) -> f32 { return f32(bits >> 8u) / 16777216.0; }
+
+fn cellHash(cell: vec2f, key: f32) -> f32 { return cellUnit(cellBits(cell, key)); }
+
+fn cellHash2(cell: vec2f, key: f32) -> vec2f {
+    let bits = cellBits(cell, key);
+    return vec2f(cellUnit(bits), cellUnit(cellMix(bits + 0x9e3779b9u)));
 }
 
 fn mosaic1_color(uv: vec2f) -> vec4f {
@@ -34,7 +53,7 @@ fn mosaic1_color(uv: vec2f) -> vec4f {
     let p = uv * cellSize;
     let cell = floor(p);
     let f = fract(p);
-    let cellCenter = (cell + 0.5 + (mosaicJitter(cell) - 0.5) * randomness) / cellSize;
+    let cellCenter = (cell + 0.5 + (cellHash2(cell, 0.0) - 0.5) * randomness) / cellSize;
     let edge = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
     let mask = smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge);
     return mix(u.u_control_mosaic1_borderColor, defaultUvMap(cellCenter), mask);
@@ -48,7 +67,7 @@ fn mosaic1_mask(uv: vec2f) -> f32 {
     let p = uv * cellSize;
     let cell = floor(p);
     let f = fract(p);
-    let cellCenter = (cell + 0.5 + (mosaicJitter(cell) - 0.5) * randomness) / cellSize;
+    let cellCenter = (cell + 0.5 + (cellHash2(cell, 0.0) - 0.5) * randomness) / cellSize;
     let edge = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
     let mask = smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge);
     return mask;

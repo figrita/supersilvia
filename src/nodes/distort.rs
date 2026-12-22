@@ -55,8 +55,8 @@ use crate::graph::NodeId;
 use crate::graph::PortType::{self, VaryingColor, VaryingNumber};
 use crate::nodes::macros::{node, varying};
 use crate::nodes::noise::{
-    FBM_LOOP_WGSL, FBM_WGSL, LATTICE_HASH_WGSL, LOOP_CIRCLE_WGSL, SIMPLEX3D_WGSL, SIMPLEX4D_WGSL,
-    fbm_time, noise_timing,
+    CELL_HASH_WGSL, FBM_LOOP_WGSL, FBM_WGSL, LATTICE_HASH_WGSL, LOOP_CIRCLE_WGSL, SIMPLEX3D_WGSL,
+    SIMPLEX4D_WGSL, fbm_time, noise_timing,
 };
 use crate::nodes::percopy::{self, Item};
 use crate::nodes::{
@@ -236,13 +236,22 @@ fn wave_position_wgsl(mode: &str) -> &'static str {
     }
 }
 
+/// The Noise waveform: a height drawn afresh for each thirty-fifth of a pixel along the wave at
+/// 720p, finer than any picture's rows, so it is grain at every Frequency and boils as Phase
+/// moves. An odd share puts the pixels' centers in the middle of a step, where the last bits of
+/// the coordinate, which each GPU rounds its own way, do not reach the next.
+const WAVE_NOISE_WGSL: &str =
+    "    let grain = floor(wavePos / max(abs(frequency), 1e-3) * 12600.0);
+    let wave = cellHash(vec2f(grain, 0.0), 0.0) * 2.0 - 1.0;
+";
+
 /// The waveform, over -1 to 1.
 fn waveform_wgsl(shape: &str) -> &'static str {
     match shape {
         "triangle" => "    let wave = 2.0 * abs(floor_mod(wavePos / PI, 2.0) - 1.0) - 1.0;\n",
         "square" => "    let wave = sign(sin(wavePos));\n",
         "sawtooth" => "    let wave = 2.0 * fract(wavePos / (2.0 * PI)) - 1.0;\n",
-        "noise" => "    let wave = fract(sin(wavePos * 12.9898) * 43758.5453) * 2.0 - 1.0;\n",
+        "noise" => WAVE_NOISE_WGSL,
         _ => "    let wave = sin(wavePos);\n",
     }
 }
@@ -303,6 +312,7 @@ node! {
             "ripple" => "Ripple",
         ],
     ],
+    wgsl_utils: [CELL_HASH_WGSL],
     wgsl_common: varying(|node, ctx| {
         let mode = ctx.option(node, "mode");
         [

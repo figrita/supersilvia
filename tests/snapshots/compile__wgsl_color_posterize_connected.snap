@@ -20,6 +20,31 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
+fn cellMix(v: u32) -> u32 {
+    var x = v;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+fn cellBits(cell: vec2f, key: f32) -> u32 {
+    let c = bitcast<vec2u>(vec2i(cell));
+    let k = select(bitcast<u32>(key), 0u, key == 0.0);
+    return cellMix(c.x + cellMix(c.y + cellMix(k + 0x9e3779b9u)));
+}
+
+fn cellUnit(bits: u32) -> f32 { return f32(bits >> 8u) / 16777216.0; }
+
+fn cellHash(cell: vec2f, key: f32) -> f32 { return cellUnit(cellBits(cell, key)); }
+
+fn cellHash2(cell: vec2f, key: f32) -> vec2f {
+    let bits = cellBits(cell, key);
+    return vec2f(cellUnit(bits), cellUnit(cellMix(bits + 0x9e3779b9u)));
+}
+
 fn checkerboard3_output(uv: vec2f) -> vec4f {
     let frequency = u.u_control_checkerboard3_frequency;
     let scaled_uv = uv * (frequency / 2.0);
@@ -63,7 +88,7 @@ fn posterize1_output(uv: vec2f) -> vec4f {
     let pixel = uv * (720.0 * 0.5);
     let cellPixel = floor(pixel / scale);
     let posterizeUV = (cellPixel * scale + scale * 0.5) / (720.0 * 0.5);
-    let threshold = fract(sin(dot(posterizeUV * 1000.0, vec2f(12.9898, 78.233))) * 43758.5453);
+    let threshold = cellHash(cellPixel, 0.0);
     let color = unpremultiply(checkerboard3_output(posterizeUV));
     let levels = max(vignette4_mask(posterizeUV), 1.0);
     let gammaVal = max(vignette6_mask(posterizeUV), 1e-4);

@@ -676,3 +676,37 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let wrong = drawn.as_chunks::<4>().0.iter().filter(|c| c[0] != 1.0);
     assert_eq!(wrong.count(), 0, "numbers that wrapped wrong");
 }
+
+/// **A noise's cells are the same on every GPU.** Each cell of a Static, worked out here in
+/// integers, is what the GPU drew, to the byte.
+#[test]
+fn a_static_draws_the_cells_its_hash_gives_in_integers() {
+    fn mix(mut x: u32) -> u32 {
+        x ^= x >> 16;
+        x = x.wrapping_mul(0x7feb_352d);
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x846c_a68b);
+        x ^ (x >> 16)
+    }
+    let (g, _, out) = gpu::one_node("static");
+    let (shader, values) = gpu::compiled(&g, out);
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    // Ten cells to a unit and two units of height: twenty cells of ten pixels.
+    let jobs = |send, mode| vec![job(out, (200, 200), &shader, send, mode, values.clone())];
+    gpu::link_all(&mut renderer, &jobs);
+    renderer.draw(&tick(0.0, jobs(false, DRAW)));
+    let drawn = gpu::rgba_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+    for (row, y) in (-10i32..10).enumerate() {
+        for (column, x) in (-10i32..10).enumerate() {
+            let key = mix(0x9e37_79b9);
+            let hash = mix((x as u32).wrapping_add(mix((y as u32).wrapping_add(key))));
+            let tone = f64::from(hash >> 8) / 16_777_216.0 * 255.0;
+            let pixel = drawn[(row * 10 + 5) * 200 + column * 10 + 5];
+            assert!(
+                (f64::from(pixel[0]) - tone).abs() <= 1.0,
+                "cell {x}, {y}: {pixel:?}, not {tone}"
+            );
+        }
+    }
+}

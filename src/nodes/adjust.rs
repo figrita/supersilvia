@@ -44,6 +44,7 @@
 
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::macros::{node, varying};
+use crate::nodes::noise::CELL_HASH_WGSL;
 use crate::nodes::screentone::{dither_threshold_wgsl, pixel_grid_wgsl};
 use crate::nodes::{
     Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind, REFERENCE_HEIGHT,
@@ -58,10 +59,10 @@ use crate::nodes::{
 /// Posterize, so they land here rather than as a second node that snaps to the same ladder —
 /// [decisions.md](../../../docs/decisions.md) has the argument.
 ///
-/// The three Bayer matrices are [`dither_threshold_wgsl`]'s, the `dither` node's own. Hash Noise is
-/// the pattern `posterize` already had, kept expression for expression and read at the cell
-/// instead of at the fragment. Hexagonal and Triangular are silvia's, and their lattices are
-/// `mosaic`'s written over the pixel grid rather than over a cell frequency.
+/// The three Bayer matrices are [`dither_threshold_wgsl`]'s, the `dither` node's own. Hash Noise
+/// is a hash of the pixel cell, `dither`'s without its lean to the dark. Hexagonal and Triangular
+/// are silvia's, and their lattices are `mosaic`'s written over the pixel grid rather than over a
+/// cell frequency.
 fn posterize_pattern_wgsl(pattern: &str) -> String {
     let square = format!(
         "{}    let cellPixel = floor(pixel / scale);
@@ -79,9 +80,9 @@ fn posterize_pattern_wgsl(pattern: &str) -> String {
     let a = floor_mod2(p, r) - hs;
     let b = floor_mod2(p - hs, r) - hs;
     let gv = select(b, a, dot(a, a) < dot(b, b));
-    let id = round(p - gv);
-    let posterizeUV = id / cellFreq;
-    let threshold = fract(sin(dot(id, vec2f(12.9898, 78.233))) * 43758.5453);
+    let middle = p - gv;
+    let posterizeUV = middle / cellFreq;
+    let threshold = cellHash(round(middle / hs), 0.0);
 "
         }
         "tri" => {
@@ -93,12 +94,12 @@ fn posterize_pattern_wgsl(pattern: &str) -> String {
     let tri = cell + (1.0 - upper);
     let middle = tri + mix(vec2f(-0.333), vec2f(0.333), upper);
     let posterizeUV = vec2f(middle.x + middle.y / 0.866 * 0.5, middle.y / 0.866) / cellFreq;
-    let threshold = fract(sin(dot(tri, vec2f(12.9898, 78.233))) * 43758.5453);
+    let threshold = cellHash(tri, 0.0);
 "
         }
         "noise" => {
             square
-                + "    let threshold = fract(sin(dot(posterizeUV * 1000.0, vec2f(12.9898, 78.233))) * 43758.5453);
+                + "    let threshold = cellHash(cellPixel, 0.0);
 "
         }
         bayer => square + dither_threshold_wgsl(bayer),
@@ -231,6 +232,7 @@ node! {
             "tri" => "Triangular",
         ],
     ],
+    wgsl_utils: [CELL_HASH_WGSL],
     // The dither is added whatever its amount, where silvia guards it with an `if`: zero
     // times the threshold is zero, and a branch every fragment takes or does not is not free.
     wgsl_common: varying(|node, ctx| {

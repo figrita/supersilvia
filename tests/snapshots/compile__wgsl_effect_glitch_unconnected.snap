@@ -20,9 +20,34 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
+fn cellMix(v: u32) -> u32 {
+    var x = v;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+fn cellBits(cell: vec2f, key: f32) -> u32 {
+    let c = bitcast<vec2u>(vec2i(cell));
+    let k = select(bitcast<u32>(key), 0u, key == 0.0);
+    return cellMix(c.x + cellMix(c.y + cellMix(k + 0x9e3779b9u)));
+}
+
+fn cellUnit(bits: u32) -> f32 { return f32(bits >> 8u) / 16777216.0; }
+
+fn cellHash(cell: vec2f, key: f32) -> f32 { return cellUnit(cellBits(cell, key)); }
+
+fn cellHash2(cell: vec2f, key: f32) -> vec2f {
+    let bits = cellBits(cell, key);
+    return vec2f(cellUnit(bits), cellUnit(cellMix(bits + 0x9e3779b9u)));
+}
+
 fn glitchBlock(coord: f32, blockSize: f32, stepIndex: f32) -> f32 {
     let coarse = floor(coord / (blockSize * 4.0));
-    let scale = fract(sin(coarse * 127.1 + stepIndex * 0.37) * 43758.5453);
+    let scale = cellHash(vec2f(coarse, stepIndex), 0.0);
     if (scale < 0.3) {
         return coarse;
     }
@@ -37,15 +62,15 @@ fn glitch1_color(uv: vec2f) -> vec4f {
     let stepIndex = floor(u.u_control_glitch1_step);
     let intensity = u.u_control_glitch1_intensity;
     let blockCoord = glitchBlock(uv.y, blockSize, stepIndex);
-    let blockRand = fract(sin(dot(vec2f(blockCoord, stepIndex), vec2f(12.9898, 78.233))) * 43758.5453);
+    let blockRand = cellHash(vec2f(blockCoord, stepIndex), 1.0);
     let mask = 1.0 - step(intensity, blockRand);
     var glitchUV = uv;
     if (mask < 0.5) {
         return defaultUvMap(glitchUV);
     }
-    let shiftAmt = (fract(sin(dot(vec2f(blockCoord * 3.17, stepIndex * 1.71), vec2f(45.233, 94.117))) * 23421.631) - 0.5) * u.u_control_glitch1_shift;
+    let shiftAmt = (cellHash(vec2f(blockCoord, stepIndex), 2.0) - 0.5) * u.u_control_glitch1_shift;
     let shiftedUV = uv + vec2f(shiftAmt, 0.0);
-    let splitRand = fract(sin(dot(vec2f(blockCoord * 7.31, stepIndex * 2.13), vec2f(67.891, 12.345))) * 54321.987);
+    let splitRand = cellHash(vec2f(blockCoord, stepIndex), 3.0);
     let splitOffset = vec2f(splitRand * (u.u_control_glitch1_rgbSplit), 0.0);
     glitchUV = shiftedUV;
     let center = unpremultiply(defaultUvMap(glitchUV));
@@ -61,7 +86,7 @@ fn glitch1_mask(uv: vec2f) -> f32 {
     let stepIndex = floor(u.u_control_glitch1_step);
     let intensity = u.u_control_glitch1_intensity;
     let blockCoord = glitchBlock(uv.y, blockSize, stepIndex);
-    let blockRand = fract(sin(dot(vec2f(blockCoord, stepIndex), vec2f(12.9898, 78.233))) * 43758.5453);
+    let blockRand = cellHash(vec2f(blockCoord, stepIndex), 1.0);
     let mask = 1.0 - step(intensity, blockRand);
     return mask;
 }

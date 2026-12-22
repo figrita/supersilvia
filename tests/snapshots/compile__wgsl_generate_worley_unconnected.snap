@@ -21,6 +21,31 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
+fn cellMix(v: u32) -> u32 {
+    var x = v;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+fn cellBits(cell: vec2f, key: f32) -> u32 {
+    let c = bitcast<vec2u>(vec2i(cell));
+    let k = select(bitcast<u32>(key), 0u, key == 0.0);
+    return cellMix(c.x + cellMix(c.y + cellMix(k + 0x9e3779b9u)));
+}
+
+fn cellUnit(bits: u32) -> f32 { return f32(bits >> 8u) / 16777216.0; }
+
+fn cellHash(cell: vec2f, key: f32) -> f32 { return cellUnit(cellBits(cell, key)); }
+
+fn cellHash2(cell: vec2f, key: f32) -> vec2f {
+    let bits = cellBits(cell, key);
+    return vec2f(cellUnit(bits), cellUnit(cellMix(bits + 0x9e3779b9u)));
+}
+
 fn worley1_color(uv: vec2f) -> vec4f {
     let noiseScale = u.u_control_worley1_scale;
     let randomness = clamp(u.u_control_worley1_randomness, 0.0, 1.0);
@@ -31,21 +56,19 @@ fn worley1_color(uv: vec2f) -> vec4f {
     let cellFract = fract(p);
     var nearest = 10.0;
     var second = 10.0;
-    var nearestPoint = vec2f(0.0);
+    var nearestCell = vec2f(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let neighbor = vec2f(f32(x), f32(y));
             let cell = cellIndex + neighbor;
-            let jitter = vec2f(
-                fract(sin(dot(cell, vec2f(12.9898, 78.233))) * 43758.5453),
-                fract(sin(dot(cell, vec2f(269.5, 183.3))) * 43758.5453));
+            let jitter = cellHash2(cell, 0.0);
             let point = neighbor + mix(vec2f(0.5), jitter, randomness);
             let diff = point - cellFract;
             let dist = pow(pow(abs(diff.x), metric) + pow(abs(diff.y), metric), 1.0 / metric);
             if (dist < nearest) {
                 second = nearest;
                 nearest = dist;
-                nearestPoint = cell + jitter;
+                nearestCell = cell;
             } else if (dist < second) {
                 second = dist;
             }
@@ -66,21 +89,19 @@ fn worley1_value(uv: vec2f) -> f32 {
     let cellFract = fract(p);
     var nearest = 10.0;
     var second = 10.0;
-    var nearestPoint = vec2f(0.0);
+    var nearestCell = vec2f(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let neighbor = vec2f(f32(x), f32(y));
             let cell = cellIndex + neighbor;
-            let jitter = vec2f(
-                fract(sin(dot(cell, vec2f(12.9898, 78.233))) * 43758.5453),
-                fract(sin(dot(cell, vec2f(269.5, 183.3))) * 43758.5453));
+            let jitter = cellHash2(cell, 0.0);
             let point = neighbor + mix(vec2f(0.5), jitter, randomness);
             let diff = point - cellFract;
             let dist = pow(pow(abs(diff.x), metric) + pow(abs(diff.y), metric), 1.0 / metric);
             if (dist < nearest) {
                 second = nearest;
                 nearest = dist;
-                nearestPoint = cell + jitter;
+                nearestCell = cell;
             } else if (dist < second) {
                 second = dist;
             }
