@@ -632,6 +632,13 @@ impl Live {
         self.silent = silence.not_responding(now) && (self.heard.is_none() || self.streams);
     }
 
+    /// The played file's next read starts afresh, as [`audio::Reader::rewind`] has it.
+    pub fn rewind_sound(&mut self) {
+        if let Sound::Ready(reader) = &mut self.sound {
+            reader.rewind();
+        }
+    }
+
     fn tick_audio(&mut self, want: &MainInput) {
         if let Sound::Decoding(rx) = &self.sound {
             match rx.try_recv() {
