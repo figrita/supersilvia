@@ -952,6 +952,12 @@ two sizes are equal, the filter never runs, and the pass is a nearest copy. A
 multiplier that does not divide the Output's resolution is refused back to 1x rather than
 rounded, so the film is never a pixel off what the preview was.
 
+**A size the GPU cannot hold is refused before the file is opened** (`ring::holds`): a side past
+its largest texture, or frames its memory has no room for, found by making the three a render
+needs at least. The reason says the size drawn at, the limit and what to lower — *5120x1440 at 4x
+supersampling is 20480x5760, and this GPU draws at most 16384 on a side: lower the supersampling
+or the resolution*.
+
 **Alpha is the writer's.** `set_capturing` takes a `readback::Alpha` with the multiplier: a
 PNG sequence and a GIF are written straight, divided by alpha in the pass that writes the film,
 after the halvings — every halving averages premultiplied colors, so an edge against

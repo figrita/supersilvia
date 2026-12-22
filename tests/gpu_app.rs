@@ -1254,6 +1254,49 @@ fn add_node(app: &mut supersilvia::App, slug: &'static str) -> supersilvia::grap
     app.graph().iter().map(|(id, _)| id).max().unwrap()
 }
 
+/// **A render of a size the GPU cannot draw is refused, with the size and the limit**, and no
+/// folder is made for it.
+#[test]
+fn a_render_too_large_for_the_gpu_is_refused() {
+    use supersilvia::app::render::{Format, Outcome, RenderSettings};
+    let (mut app, out, root) = recording_patch("render-large", 30.0);
+    app.apply(supersilvia::Command::SetOption {
+        node: out,
+        key: "resolution",
+        value: "16384x16".to_string(),
+    })
+    .unwrap();
+    let dir = root.join("renders").join("large");
+    app.start_render(
+        out,
+        &RenderSettings {
+            fps: 30.0,
+            frames: 2,
+            warmup: supersilvia::clock::Warmup::Black,
+            supersample: 4,
+            format: Format::PngSequence,
+            destination: dir.clone(),
+        },
+    )
+    .expect("asked of the synth");
+    app.publish_plan();
+    app.tick(1.0 / 60.0);
+    let Some(Outcome::Failed(why)) = app.render_outcome() else {
+        panic!("{:?}", app.render_outcome());
+    };
+    assert!(
+        why.starts_with("16384x16 at 4x supersampling is 65536x64, and this GPU draws at most "),
+        "{why}"
+    );
+    assert!(
+        why.ends_with("lower the supersampling or the resolution"),
+        "{why}"
+    );
+    assert!(!dir.exists(), "nothing was made");
+    assert!(!app.rendering());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Render `frames` frames of `out` at `fps` from playhead zero, with a black warm-up, as a PNG
 /// sequence into `dir`: a reader of frame `i`'s bytes.
 fn render_frames(

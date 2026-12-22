@@ -325,6 +325,22 @@ impl Synth {
             .map_or(crate::nodes::output::DEFAULT_RESOLUTION, |n| {
                 crate::nodes::output::resolution_of(n)
             });
+        // 1, 2 or 4, and never a size the Output's own resolution does not divide by: the
+        // film is `size` and the capture brings the drawn frame down to exactly that.
+        let scale = match settings.supersample {
+            2 if size.0.is_multiple_of(2) && size.1.is_multiple_of(2) => 2,
+            4 if size.0.is_multiple_of(4) && size.1.is_multiple_of(4) => 4,
+            _ => 1,
+        };
+        // Before the file is opened, since every frame of a size the GPU refuses is blank.
+        let held = self
+            .renderer
+            .as_ref()
+            .map_or(Ok(()), |r| crate::render::ring::holds(r.gpu(), size, scale));
+        if let Err(e) = held {
+            self.outcome = Some((seq, Outcome::Failed(e)));
+            return;
+        }
         let writer = match Writer::spawn(
             settings.destination.clone(),
             size,
@@ -336,13 +352,6 @@ impl Synth {
                 self.outcome = Some((seq, Outcome::Failed(e)));
                 return;
             }
-        };
-        // 1, 2 or 4, and never a size the Output's own resolution does not divide by: the
-        // film is `size` and the capture brings the drawn frame down to exactly that.
-        let scale = match settings.supersample {
-            2 if size.0.is_multiple_of(2) && size.1.is_multiple_of(2) => 2,
-            4 if size.0.is_multiple_of(4) && size.1.is_multiple_of(4) => 4,
-            _ => 1,
         };
         let parked = self.set_aside_cpu();
         // And what the live show reads next off the GPU: every world a node steps there, which
