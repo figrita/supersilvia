@@ -672,18 +672,19 @@ fn a_solid_on_a_picture_input_offers_a_render() {
 fn a_node_that_would_take_the_picture_as_a_tint_is_not_spliced_in() {
     let mut h = harness();
     on_a_plane(&mut h);
-    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 60.0));
-    let out = add_at(&mut h, "output", Pos2::new(560.0, 60.0));
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(700.0, 200.0));
     connect(&mut h, (cb, "output"), (out, "input"));
-    let mold = add_at(&mut h, "circle", Pos2::new(300.0, 500.0));
-    let a = port(
-        &h,
-        &format!("checkerboard{cb}.output (varying color output)"),
-    );
-    let b = port(&h, &format!("output{out}.input (varying color input)"));
-    let from = header(&h, "circle", mold);
-    let to = a + (b - a) * 0.5;
-    hold_and_move(&mut h, from, to);
-    release_at(&mut h, to);
+    let mold = add_at(&mut h, "slimemold", Pos2::new(300.0, 420.0));
+    let cable = h
+        .get_by_label(&format!(
+            "cable checkerboard{cb}.output to output{out}.input"
+        ))
+        .rect()
+        .center();
+    let grip = header(&h, "slimemold", mold);
+    hold_and_move(&mut h, grip, cable);
+    move_to(&mut h, cable);
+    release_at(&mut h, cable);
     assert_eq!(h.state().graph().connections().len(), 1, "it went in");
 }
