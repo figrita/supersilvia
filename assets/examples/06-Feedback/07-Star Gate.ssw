@@ -20,7 +20,8 @@
           "Text": "Star Gate shows the live picture only in a thin slit and its Last Frame everywhere else, pushed away from the slit on both sides. Each frame the slit's colors are dragged a little further out, so the drifting noise streams into a corridor of light, the way the last reel of 2001 was shot. Turn Angle and Drift, or add some Perspective."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

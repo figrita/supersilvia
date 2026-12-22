@@ -20,7 +20,8 @@
           "Text": "Every number on a solid takes a cable from an oscillator, and a Ratio Gear sets how many times it swings in a loop of the Master Gear: the ball's Radius once, the ring's Tube twice and the box's Height three times, so the whole shape comes round together. Pulling the three Oscillators' Amplitudes up turns breathing into writhing. Try them, or an Offset on one to put it out of step."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

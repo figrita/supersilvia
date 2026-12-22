@@ -20,7 +20,8 @@
           "Text": "Rotozoom turns and scales the picture on one pair of waves, so turning and zooming breathe together, and Shaky Cam slides it on four waves that never line up, like a hand-held camera. Both run on the Master Gear, so the loop closes. Turn Rotozoom's Sin and Cos Coefficients, or Shaky Cam's Amplitude."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

@@ -2611,6 +2611,11 @@ save path then has to branch on. The first launch makes `Untitled/` in the proje
 `supersilvia` in the documents folder, and names its whole path on the status line; Save as…
 moves it wherever it should live.
 
+**Chosen: the first project holds a patch.** A small moving picture is on the canvas and on deck
+A at the first launch, since an empty canvas beside a black mix says nothing about what the app
+does. **Rejected: a tour or a welcome window**, which stands in front of the thing it describes,
+and **a starting patch in every new project**, which a person who knows the app deletes each time.
+
 **Chosen: projects in the documents folder**, `~/Documents/supersilvia` — on Linux the
 documents folder `user-dirs.dirs` names, in the person's own language — with a `projects_dir`
 preference for another. **Rejected: the machine's data folder**,
@@ -7052,6 +7057,19 @@ categories of picture nodes before the one it wanted. **A kind that restricts th
 solid nodes only on a solids workspace — lost too: Render 3D's picture would reach a video
 node only across a tab, and an imported or hand-edited file could hold a node its own
 workspace refuses, a state with no good answer.
+
+### The browser searches words, and scattered letters are its last resort
+
+**Chosen.** Every node has a row of the ordinary words for it in one table, `nodes/words.rs`,
+and a query is matched against names and words before anything looser
+([ui.md](ui.md#three-ways-to-the-library)).
+
+**What lost: silvia's scoring kept whole**, a subsequence match over the label and the slug.
+Someone who does not know the names gets nothing for *webcam* and a list spelled with the right
+letters for *cube*, and either reads as *there is no such node*. **A field on every definition**
+lost to the table: a word is given to every node it fits at once, and the vocabulary is judged by
+reading it down a page. **Searching the tooltips** lost because they name their neighbors, so a
+word brings up nodes that mention it.
 
 ### A solid compiles to two functions, not one
 

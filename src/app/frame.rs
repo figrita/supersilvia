@@ -88,6 +88,7 @@ impl App {
             open: &self.project.session().open,
             active: self.project.session().active,
             dragging: self.canvas.dragging_nodes(),
+            unsaved: self.dirty(),
             // Where the menu bar is the operating system's, the readout and the meter stand at
             // the bar's right end.
             reserve: if self.native_menu.is_some()
@@ -162,6 +163,62 @@ impl App {
         if actions.contains(&crate::ui::shortcuts::ShortcutsAction::Close) {
             self.help.shortcuts = false;
         }
+    }
+
+    /// The windows `Escape` closes that are open: the ones a person opens to look at or set
+    /// something and then puts away.
+    fn closable(&self) -> impl Iterator<Item = &'static str> {
+        use crate::ui::placed;
+        [
+            (placed::SHORTCUTS, self.help.shortcuts),
+            (placed::PREFERENCES, self.prefs_window.is_some()),
+            (placed::UNDO_HISTORY, self.undo_history.is_some()),
+            (placed::ABOUT, self.help.about),
+            (placed::LICENCES, self.help.licences.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(title, open)| open.then_some(title))
+    }
+
+    /// `Escape` closes the front window of [`Self::closable`], once everything drawn this frame
+    /// has had the key: a popup, a scrub, a held cable and a field each take it first, and so
+    /// does a question over the lot.
+    ///
+    /// A field and a menu let go of the keyboard on the press itself, before this is reached, so
+    /// what stops the same press from closing the window under them is what held it last frame.
+    fn close_on_escape(&mut self, ctx: &egui::Context) {
+        use crate::ui::placed;
+        let holds = ctx.egui_wants_keyboard_input()
+            || egui::Popup::is_any_open(ctx)
+            || self.canvas.popup_open();
+        let held = std::mem::replace(&mut self.keyboard_held, holds);
+        if held || holds || self.dialog_up() {
+            return;
+        }
+        let front = ctx.memory(|m| {
+            let order: Vec<_> = m.layer_ids().map(|l| l.id).collect();
+            let depth = |title: &&str| order.iter().position(|id| *id == egui::Id::new(*title));
+            self.closable().max_by_key(depth)
+        });
+        let Some(front) = front else {
+            return;
+        };
+        let pressed = ctx.input_mut(|i| {
+            i.viewport().focused.unwrap_or(true)
+                && !i.pointer.any_down()
+                && i.consume_shortcut(&menu::keys::CANCEL)
+        });
+        if !pressed {
+            return;
+        }
+        match front {
+            placed::SHORTCUTS => self.help.shortcuts = false,
+            placed::PREFERENCES => self.prefs_window = None,
+            placed::ABOUT => self.help.about = false,
+            placed::LICENCES => self.help.licences = None,
+            _ => self.undo_history = None,
+        }
+        ctx.request_repaint();
     }
 
     /// Help ▸ Licences…, while it is open.
@@ -723,6 +780,7 @@ impl eframe::App for App {
         self.set_pointer(crate::pointer::Surface::Canvas, None);
 
         let mut mixer_actions = Vec::new();
+        let mut mixer_rect = None;
         let mixer_collapsed = self.prefs.get().mixer_collapsed;
         let mixer_width = self.prefs.get().mixer_width;
         let mixer_resized = side_panel(
@@ -735,6 +793,7 @@ impl eframe::App for App {
                 // The Main Mixer: the decks, the fade and the method over the mix. It draws
                 // and returns; the pictures are slots it reserved, filled here the way a
                 // node's on-body render is.
+                mixer_rect = (!mixer_collapsed).then(|| ui.clip_rect());
                 let view = self.mixer_view();
                 let panel = crate::ui::mixer::show(
                     ui,
@@ -863,6 +922,9 @@ impl eframe::App for App {
                 render: render_view,
                 clipboard: can_paste,
                 nodes_menu_open: self.start.is_open(),
+                window_open: self.closable().next().is_some(),
+                mixer: mixer_rect,
+                main_input_unset: self.project.main_input().is_unset(),
                 prefs: crate::ui::CanvasPrefs {
                     lock_cursor: prefs.lock_cursor_while_scrubbing,
                     scroll_x_inverted: prefs.scroll_x_inverted,
@@ -950,6 +1012,7 @@ impl eframe::App for App {
         self.show_licences(ui.ctx());
         self.show_shortcuts(ui.ctx());
         self.show_undo_history(ui.ctx());
+        self.close_on_escape(ui.ctx());
         self.poll_pictures();
         self.send_out();
         self.show_toast(ui.ctx());

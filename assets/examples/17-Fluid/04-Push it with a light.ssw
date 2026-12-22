@@ -20,7 +20,8 @@
           "Text": "Choose your camera under Main Input (the left panel) before you look. Hold one bright light to the lens, a phone's torch is plenty, and move it: it stirs the fluid and lays ink that changes color as it travels, over a dimmed picture of you. Threshold keeps only the light, the Tap says where it is and whether it is there at all (its X and Y are the centre of the bright pixels, its Max is zero with none), and a Stroke turns that point into the push. If it does not find the light, lower the Threshold's Threshold; if it finds lamps and windows too, raise it. Swirl keeps the eddies alive."
         }
       },
-      "width": 440.0
+      "width": 440.0,
+      "height": 124.0
     },
     {
       "id": 2,

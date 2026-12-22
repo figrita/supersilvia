@@ -20,7 +20,8 @@
           "Text": "With Reflections set to One bounce under Quality, a ray that hits a surface sends a second ray along its reflection, so the balls and the torus mirror one another and the floor. Reflectivity is how much of that is mixed in, and a picture cabled into Sky is what a ray that hits nothing sees. Here the Sky is a gradient, and the camera turns once a loop. Try Reflectivity from 0 to 1, or the floor set to Plain."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

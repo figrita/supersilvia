@@ -2,7 +2,7 @@
 
 //! Layer 2: the menu bar's own help — undo by name, the Undo History, the keyboard shortcuts
 //! window, a greyed entry's reason, the editor's zoom, the Nodes button's keys and the Example
-//! Library — driven
+//! Library, and the windows `Escape` closes — driven
 //! headless through the accessibility tree, as `tests/ui.rs` drives the rest.
 //!
 //! No test here takes a snapshot, so no harness reaches the GPU: kittest's lazy renderer is
@@ -69,6 +69,202 @@ fn checkerboard(h: &mut Harness<'_, App>) -> supersilvia::graph::NodeId {
         .map(|(id, _)| id)
         .max()
         .expect("just added")
+}
+
+/// The project tab wears a dot while there is something to save, in room the tab has without
+/// it, and a Save says it saved, by the project's name, and takes the dot away.
+#[test]
+fn a_save_says_so_and_unsaved_work_wears_a_dot() {
+    let mut h = harness();
+    let base = std::env::temp_dir().join(format!("ssv-menus-{}-friday", std::process::id()));
+    std::fs::remove_dir_all(&base).ok();
+    h.state_mut().new_project(base.clone());
+    h.run_steps(2);
+    let mark = supersilvia::ui::tabs::UNSAVED;
+    let tab = h.get_by_label("tab project").rect();
+    assert!(h.query_by_label(mark).is_none());
+
+    checkerboard(&mut h);
+    assert!(
+        h.query_by_label(mark).is_some(),
+        "nothing says it is unsaved"
+    );
+    assert_eq!(h.get_by_label("tab project").rect(), tab, "the tab moved");
+
+    chord(&mut h, egui::Modifiers::COMMAND, egui::Key::S);
+    let name = base.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(h.state().toast(), Some(&*format!("Saved {name}")));
+    assert!(h.query_by_label(mark).is_none());
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// `Escape` closes the front one of Shortcuts, Preferences, Undo History, About and Licences, one a
+/// press, and leaves the selection until they are gone; a menu open over them takes the key first.
+#[test]
+fn escape_closes_the_front_window_before_it_clears_the_selection() {
+    use supersilvia::ui::placed::{ABOUT, LICENCES, PREFERENCES, SHORTCUTS, UNDO_HISTORY};
+
+    let mut h = harness();
+    let node = checkerboard(&mut h);
+    h.state_mut().select_only(&[node]);
+    let escape = |h: &mut Harness<'_, App>| {
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+    };
+    let up = |h: &Harness<'_, App>, title: &str| {
+        h.ctx.memory(|m| {
+            m.areas().is_visible(&egui::LayerId::new(
+                egui::Order::Middle,
+                egui::Id::new(title),
+            ))
+        })
+    };
+    open(&mut h, "Edit");
+    h.get_by_label("Undo History…").click();
+    h.run_steps(3);
+    open(&mut h, "Help");
+    h.get_by_label_contains("Keyboard shortcuts…").click();
+    h.run_steps(3);
+    assert!(up(&h, UNDO_HISTORY) && up(&h, SHORTCUTS));
+
+    open(&mut h, "Edit");
+    escape(&mut h);
+    assert!(up(&h, UNDO_HISTORY) && up(&h, SHORTCUTS), "the menu's key");
+
+    escape(&mut h);
+    assert!(!up(&h, SHORTCUTS), "the front one");
+    assert!(up(&h, UNDO_HISTORY), "and only that one");
+    escape(&mut h);
+    assert!(!up(&h, UNDO_HISTORY));
+    assert_eq!(h.state().canvas_selection(), [node]);
+    escape(&mut h);
+    assert!(h.state().canvas_selection().is_empty());
+
+    chord(&mut h, egui::Modifiers::COMMAND, egui::Key::Comma);
+    if !up(&h, PREFERENCES) {
+        open(&mut h, "Edit");
+        h.get_by_label("Preferences…").click();
+        h.run_steps(3);
+    }
+    assert!(up(&h, PREFERENCES));
+    escape(&mut h);
+    assert!(!up(&h, PREFERENCES));
+
+    for (item, title) in [("About supersilvia", ABOUT), ("Licences", LICENCES)] {
+        open(&mut h, "Help");
+        h.get_by_label_contains(item).click();
+        h.run_steps(3);
+        assert!(up(&h, title), "{title}");
+        escape(&mut h);
+        assert!(!up(&h, title), "{title}");
+    }
+}
+
+/// The crossfader is under the pointer for the whole of a drag, from anywhere on its track to
+/// past its ends, and `Escape` puts it back.
+#[test]
+fn the_crossfader_follows_the_pointer() {
+    let mut h = harness();
+    let fade = h.get_by_label("A / B balance -1.00").rect();
+    // The track is what lies between the two caps.
+    let cap = supersilvia::ui::number::BUTTON_WIDTH;
+    let (left, width) = (fade.left() + cap, fade.width() - cap * 2.0);
+    let at = |share: f32| Pos2::new(left + width * share, fade.center().y);
+    let event = |h: &mut Harness<'_, App>, pos, pressed| {
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    };
+    let travel = |h: &mut Harness<'_, App>, pos| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        h.run_steps(2);
+    };
+    travel(&mut h, at(0.1));
+    event(&mut h, at(0.1), true);
+    for share in [0.3, 0.75, 0.5, 0.9] {
+        travel(&mut h, at(share));
+        let want = share * 2.0 - 1.0;
+        let is = h.state().mixer().balance;
+        assert!((is - want).abs() < 0.02, "at {share}: {is}, not {want}");
+    }
+    travel(&mut h, at(1.2));
+    assert_eq!(h.state().mixer().balance, 1.0);
+    travel(&mut h, at(0.95));
+    assert!(
+        h.state().mixer().balance < 0.95,
+        "it leaves the end at once"
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().mixer().balance, -1.0, "put back");
+    event(&mut h, at(0.95), false);
+}
+
+/// The place of an example in the list by its title.
+fn example(title: &str) -> usize {
+    supersilvia::examples::EXAMPLES
+        .iter()
+        .position(|e| e.title == title)
+        .expect("an example of that title")
+}
+
+/// An example's Output is in view as it opens, however long its strip is, and is on deck A
+/// where A is free. Where an example has an Output that another node reads and one that
+/// nothing does, it is the last.
+#[test]
+fn an_example_opens_on_its_output_and_shows_it() {
+    use supersilvia::ui::canvas::Layouts;
+    for title in ["Your first patch", "Render once, read twice"] {
+        let mut h = harness();
+        h.state_mut().add_example(example(title));
+        h.run_steps(3);
+        let app = h.state();
+        let output = app.mixer().a.expect("its Output is on A");
+        assert!(
+            !app.graph()
+                .connections()
+                .iter()
+                .any(|c| c.from.node == output)
+        );
+        let (view, origin) = (app.canvas_transform(), app.canvas_origin());
+        let node = Layouts::one(app.graph(), output).find(output).unwrap().rect;
+        let left = view.to_screen(origin, node.min).x;
+        let right = view.to_screen(origin, node.max).x;
+        assert!(
+            left >= origin.x && right <= origin.x + app.canvas_width(),
+            "{title}: {left}..{right} of {}",
+            app.canvas_width()
+        );
+        assert_eq!(app.toast(), Some(&*format!("Added {title}, showing on A")));
+    }
+}
+
+/// An example that arrives while deck A is in use leaves the mix as it is and offers itself
+/// in its toast.
+#[test]
+fn an_example_leaves_a_mix_in_use_alone_and_offers_show_on_a() {
+    let mut h = harness();
+    h.state_mut().add_example(example("Your first patch"));
+    h.run_steps(2);
+    let playing = h.state().mixer().a.expect("on A");
+    h.state_mut().add_example(example("A second Output"));
+    h.run_steps(3);
+    assert_eq!(h.state().mixer().a, Some(playing), "the mix is untouched");
+    assert_eq!(h.state().toast(), Some("Added A second Output"));
+
+    h.get_by_label(supersilvia::app::SHOW_ON_A).click();
+    h.run_steps(2);
+    let here = h.state().active_workspace().unwrap();
+    assert_eq!(h.state().mixer().a, h.state().graph().shown_output(here));
+    assert_ne!(h.state().mixer().a, Some(playing));
+    assert!(
+        h.query_by_label(supersilvia::app::SHOW_ON_A).is_none(),
+        "the offer is taken"
+    );
 }
 
 /// Edit's Undo says what it would take back, and `Ctrl+Z` says what it took back in a toast

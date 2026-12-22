@@ -20,7 +20,8 @@
           "Text": "First choose a sound in the Main Input panel on the left, under Audio: a microphone, a Sound file, or System audio (what you hear). The Main Input's Oscilloscope is the sound's own wave as a line, flat in silence; Polar Coordinates bends it into a ring that an Oscillator breathes. The Output's last frame, zoomed in and shifted in hue, comes back under it as echoes. Try the Zoom below 1 to send the echoes inward."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

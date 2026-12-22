@@ -20,7 +20,8 @@
           "Text": "Perspective divides the picture by a leaning plane, so the checkerboard lies down into a floor whose far edge runs off to a horizon. The Translate before it slides the floor toward you one row a loop. Turn Tilt Y, or give it some Tilt X to bank the floor."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

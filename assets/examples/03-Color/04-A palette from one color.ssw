@@ -20,7 +20,8 @@
           "Text": "Palette takes one color and gives eight that go with it, A to H, its hue fanned along an arc. Here the one color is an HSLA whose hue the Master Gear turns, and the eight are drawn as rings, A outside to H in the middle. Turn the Palette's Spread, L Spread and C Spread."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

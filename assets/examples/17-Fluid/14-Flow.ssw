@@ -20,7 +20,8 @@
           "Text": "Nothing here is dyed. Flow X and Flow Y are the fluid's motion as two number fields: Atan2 turns them into the direction it is moving, which a cycling Ramp turns into a hue, and Pythagorean is the speed, which is how bright it is. Where the fluid is still the picture is black. Try Motion Fade, for how long a push is felt, or the shoulder's multiplier on speed."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

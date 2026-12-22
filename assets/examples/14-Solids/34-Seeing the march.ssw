@@ -20,7 +20,8 @@
           "Text": "The same carved Menger Sponge through two Render 3Ds: Lit on the left, and on the right Shading on Steps, which paints how hard the march worked for each pixel, blue for few steps to red for many. The edges of the holes, where a ray grazes a surface, read hottest, and a ray that goes straight through reads cool. The Master Gear's Wrapped turns both cameras. Try the Sphere's Radius, the Sponge's Iterations, or the Steps under Quality on each render."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 100.0
     },
     {
       "id": 2,

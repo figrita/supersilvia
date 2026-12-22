@@ -20,7 +20,8 @@
           "Text": "Press and hold Press on the Button. The ADSR rises over its Attack, falls to its Sustain over its Decay and holds there while you hold; let go and it falls away over its Release. Its Value grows the light and its glow, through two Reframe Ranges. Its trace draws the shape: try a long Attack or a Sustain of 0."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

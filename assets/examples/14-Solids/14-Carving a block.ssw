@@ -20,7 +20,8 @@
           "Text": "Read the row left to right: a Box, trimmed by a Sphere set to Intersect into a rounded die, then three Cylinders set to Subtract bore it through along X, Y and Z, and a last Sphere scoops one corner, melted by its Blend. Each cut face takes its cutter's color. An Oscillator swells all three bores together. Try a Cylinder's Radius, the scoop's Blend, or a cutter's Mode set to Union to see it as the cutter."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 100.0
     },
     {
       "id": 2,

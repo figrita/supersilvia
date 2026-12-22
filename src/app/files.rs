@@ -839,6 +839,7 @@ impl App {
                 self.mark_thumbnails();
                 let status = self.media.saved_status(&self.project);
                 self.media.set_status(status);
+                self.say(format!("Saved {}", self.project.name()));
                 Ok(())
             }
             Err(e) => {
@@ -1072,6 +1073,12 @@ impl App {
     /// A folder with anything in it is refused. Writing a project over whatever someone
     /// picked by accident is not a thing to do on a folder pick.
     pub fn new_project(&mut self, root: std::path::PathBuf) {
+        self.make_project(root, None);
+    }
+
+    /// Make a project at `root` and open it: one empty workspace, or the workspace this file's
+    /// text holds in its place.
+    fn make_project(&mut self, root: std::path::PathBuf, first: Option<&str>) {
         if self.refuse_while_rendering() {
             return;
         }
@@ -1080,7 +1087,16 @@ impl App {
             return;
         }
         let mut project = Project::new(root.clone());
-        let graph = Graph::new();
+        let mut graph = Graph::new();
+        if let Some(text) = first {
+            let empty = graph.default_workspace();
+            match project.import_workspace_text(text, "", None, &mut graph) {
+                Ok(_) => {
+                    graph.remove_workspace(empty);
+                }
+                Err(e) => log::error!("the first project's patch would not load: {e}"),
+            }
+        }
         if let Err(e) = project.save(&graph) {
             self.fail(format!("new project failed: {e}"));
             return;
@@ -1167,6 +1183,8 @@ impl App {
     /// Take one of the Example Library's workspaces into the project on screen, open it and
     /// show it: Help ▸ Example Library.
     ///
+    /// Its Output is brought into view and put on deck A where that is free ([`Self::present`]).
+    ///
     /// The same path as [`Self::import_workspace_file`], one `Command` and so one undo step,
     /// with the file out of the binary and no media beside it. It arrives as a strip arranged
     /// for the strip this window has.
@@ -1179,6 +1197,23 @@ impl App {
         }
         if let Some(id) = self.imported.take() {
             self.open_workspace(id);
+            self.present(id, crate::examples::EXAMPLES[index].title);
+        }
+    }
+
+    /// Bring a workspace's Output into view and its picture onto deck A, where that takes
+    /// nothing off a mix somebody is watching. Where it would, the mix is left alone and the
+    /// toast offers it.
+    fn present(&mut self, workspace: crate::graph::WorkspaceId, title: &str) {
+        let Some(output) = self.doc.graph().shown_output(workspace) else {
+            return;
+        };
+        self.canvas.bring_into_view(output);
+        if self.project.mixer().a_is_free() {
+            self.show_on(crate::mixer::Channel::A, output);
+            self.say(format!("Added {title}, showing on A"));
+        } else {
+            self.say_with_deck(format!("Added {title}"), output);
         }
     }
 
@@ -1352,8 +1387,14 @@ impl App {
         if Project::is_project(&root) {
             self.open_project(root);
         } else {
-            self.new_project(root.clone());
+            // The first thing a new person sees, so it is a picture that moves and not an empty
+            // canvas. Every other new project is empty.
+            self.make_project(root.clone(), Some(crate::examples::FIRST_PROJECT));
             if self.project.root() == root {
+                let first = self.doc.graph().default_workspace();
+                if let Some(output) = self.doc.graph().shown_output(first) {
+                    self.show_on(crate::mixer::Channel::A, output);
+                }
                 self.media
                     .set_status(format!("new project at {}", root.display()));
             }

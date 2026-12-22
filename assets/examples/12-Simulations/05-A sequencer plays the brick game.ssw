@@ -20,7 +20,8 @@
           "Text": "Brick Game is played with events. Lane 1 of the Step Sequencer holds Paddle Left for half a bar and Lane 2 holds Paddle Right for the other half, so the paddle sweeps back and forth, catching the ball now and then, and Auto Reset starts a new game when it misses. Each broken brick fires Brick Broken, which picks a new color; click cells to play better, or turn on Auto Play."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

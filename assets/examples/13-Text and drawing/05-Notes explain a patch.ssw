@@ -20,7 +20,8 @@
           "Text": "A Note connects to nothing and changes nothing: it is words on the canvas, saved with the patch, for whoever opens it next \u2014 you included. Add one from the library like any node, type into it, and drag its edge to widen it. Arranging puts notes first, so here the one for each node follows this one, in the order the picture flows."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,
@@ -156,7 +157,8 @@
           "Text": "Master Gear: the clock, one turn every eight seconds, so the noise comes back where it started."
         }
       },
-      "width": 240.0
+      "width": 240.0,
+      "height": 52.0
     },
     {
       "id": 8,
@@ -172,7 +174,8 @@
           "Text": "Perlin Noise: walks one circle a turn of the gear. Its Value is a number per pixel."
         }
       },
-      "width": 240.0
+      "width": 240.0,
+      "height": 52.0
     },
     {
       "id": 9,
@@ -188,7 +191,8 @@
           "Text": "Cosine Gradient: turns that number into a color, one cosine wave per channel."
         }
       },
-      "width": 240.0
+      "width": 240.0,
+      "height": 52.0
     },
     {
       "id": 10,
@@ -204,7 +208,8 @@
           "Text": "Kaleidoscope: folds the picture into eight mirrored wedges."
         }
       },
-      "width": 240.0
+      "width": 240.0,
+      "height": 40.0
     },
     {
       "id": 11,
@@ -220,7 +225,8 @@
           "Text": "Output: draws whatever reaches its Input, and renders it to a file."
         }
       },
-      "width": 240.0
+      "width": 240.0,
+      "height": 40.0
     }
   ],
   "connections": [

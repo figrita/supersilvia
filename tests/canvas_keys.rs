@@ -366,6 +366,54 @@ fn home_frames_everything_and_period_frames_the_selection() {
     );
 }
 
+/// On a strip longer than the window Home stops where the Output is in view, from either end of
+/// it.
+#[test]
+fn home_on_a_long_strip_shows_the_output() {
+    let mut h = harness();
+    let index = supersilvia::examples::EXAMPLES
+        .iter()
+        .position(|e| e.title == "Render once, read twice")
+        .unwrap();
+    h.state_mut().add_example(index);
+    h.run_steps(3);
+    let workspace = h.state().active_workspace().unwrap();
+    let output = h.state().graph().shown_output(workspace).unwrap();
+    let canvas = egui::Rect::from_min_size(
+        h.state().canvas_origin(),
+        egui::vec2(h.state().canvas_width(), h.state().canvas_height()),
+    );
+    for far in [20_000.0, -20_000.0] {
+        // A drag of the background, a long way toward one end.
+        let from = canvas.left_bottom() + egui::vec2(canvas.width() * 0.5, -6.0);
+        hold_and_move(&mut h, from, from + egui::vec2(far, 0.0));
+        release_at(&mut h, from + egui::vec2(far, 0.0));
+        h.run_steps(30);
+        key(&mut h, egui::Key::Home);
+        h.run_steps(60);
+        let body = h.get_by_label(&format!("output{output}")).rect();
+        assert!(
+            body.left() >= canvas.left() && body.right() <= canvas.right(),
+            "{body:?} in {canvas:?}"
+        );
+    }
+}
+
+/// A Main Input node with nothing chosen says so where its meters go, and the button there
+/// unfolds the panel the choosing is done in.
+#[test]
+fn an_empty_main_input_node_opens_the_panel_its_source_is_chosen_in() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let node = add_at(&mut h, "maininput", Pos2::new(40.0, 60.0));
+    let spine = "Show Main Input";
+    assert!(h.query_by_label(spine).is_some(), "it starts folded");
+    h.get_by_label(&format!("maininput{node}.choose")).click();
+    h.run_steps(3);
+    assert!(h.query_by_label(spine).is_none(), "the panel stayed folded");
+    assert!(h.query_by_label("Hide Main Input").is_some());
+}
+
 /// **A cable let go in the open asks what it lands on.** The browser opens at the pointer
 /// holding only what can take the cable; the kind chosen lands wired, and one undo takes the
 /// node and its cable both.
@@ -469,6 +517,44 @@ fn a_node_dropped_on_a_cable_splices_in() {
     );
 }
 
+/// A port's hover says what it is called and what it takes or gives, in a person's words, and
+/// its name in the tree is still its slug and its key.
+#[test]
+fn a_ports_hover_is_its_label_and_what_it_takes() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    for (name, words) in [
+        (
+            format!("checkerboard{cb}.color1 (varying color input)"),
+            "Odd Color: takes a picture",
+        ),
+        (
+            format!("checkerboard{cb}.frequency (varying number input)"),
+            "Frequency: takes a number, or one for every pixel",
+        ),
+        (
+            format!("checkerboard{cb}.output (varying color output)"),
+            "Output: gives a picture",
+        ),
+    ] {
+        let at = port(&h, &name);
+        // The tip waits for the pointer to rest.
+        move_to(&mut h, at);
+        h.run_steps(60);
+        assert!(h.query_by_label(words).is_some(), "no {words:?}");
+        assert!(h.query_by_label_contains("key:").is_none());
+    }
+    // A number control is named the same way.
+    let control = h
+        .get_by_label_contains(&format!("checkerboard{cb}.frequency 8"))
+        .rect()
+        .center();
+    move_to(&mut h, control);
+    h.run_steps(60);
+    assert!(h.query_by_label_contains("Frequency 8 ").is_some());
+}
+
 /// **A refused port says why.** Held over a port it cannot land on, a cable is told in words:
 /// a loop, a node feeding itself.
 #[test]
@@ -483,15 +569,123 @@ fn a_dimmed_port_says_why_it_will_not_take_the_cable() {
     hold_and_move(&mut h, from, back);
     h.run_steps(2);
     assert!(
-        h.query_by_label("would make a loop").is_some(),
+        h.query_by_label("This would make a loop").is_some(),
         "the loop is named"
     );
 
     let own = port(&h, &format!("invert{b}.input (varying color input)"));
     move_to(&mut h, own);
     h.run_steps(2);
-    assert!(h.query_by_label("would make a loop").is_none());
-    assert!(h.query_by_label("a node can't feed itself").is_some());
+    assert!(h.query_by_label("This would make a loop").is_none());
+    assert!(h.query_by_label("A node can't feed itself").is_some());
     release_at(&mut h, own);
     assert_eq!(h.state().graph().connections().len(), 1, "nothing landed");
+}
+
+/// The words outlast the cable: a hand that let go on a port that will not take it is still
+/// told why, until it presses again or the seconds pass.
+#[test]
+fn a_refused_cable_says_why_after_it_is_let_go() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(400.0, 200.0));
+    let from = port(
+        &h,
+        &format!("checkerboard{cb}.output (varying color output)"),
+    );
+    let to = port(&h, &format!("output{out}.show_a (action input)"));
+    hold_and_move(&mut h, from, to);
+    release_at(&mut h, to);
+    let words = "This takes an event, not a picture";
+    assert!(h.query_by_label(words).is_some(), "gone with the cable");
+    press_at(&mut h, Pos2::new(300.0, 700.0));
+    release_at(&mut h, Pos2::new(300.0, 700.0));
+    assert!(h.query_by_label(words).is_none(), "a press puts it away");
+
+    // On the node and not on a port of it.
+    let body = header(&h, "output", out);
+    hold_and_move(&mut h, from, body);
+    release_at(&mut h, body);
+    assert!(h.query_by_label("Let go on one of its ports").is_some());
+    assert!(h.state().graph().connections().is_empty());
+}
+
+/// A cable carried over the Main Mixer is told how a picture gets there, and still told once
+/// it is let go.
+#[test]
+fn a_cable_on_the_mixer_is_told_how_a_picture_gets_there() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(260.0, 200.0));
+    let mixer = Pos2::new(1000.0, 400.0);
+    let cases = [
+        (
+            format!("checkerboard{cb}.output (varying color output)"),
+            "Cable this into an Output, then press Show on A there",
+        ),
+        (
+            format!("output{out}.frame (varying color output)"),
+            "Press Show on A on this Output",
+        ),
+    ];
+    for (name, words) in cases {
+        let from = port(&h, &name);
+        hold_and_move(&mut h, from, mixer);
+        h.run_steps(2);
+        assert!(h.query_by_label(words).is_some(), "{name} is told nothing");
+        release_at(&mut h, mixer);
+        assert!(h.query_by_label(words).is_some(), "{name}: gone at once");
+    }
+    assert!(h.state().graph().connections().is_empty());
+}
+
+/// A solid let go on a picture input offers a Render 3D between the two, and choosing it cables
+/// both sides in one step.
+#[test]
+fn a_solid_on_a_picture_input_offers_a_render() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let ball = add_at(&mut h, "sphere", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(400.0, 200.0));
+    let from = port(&h, &format!("sphere{ball}.solid (solid output)"));
+    let to = port(&h, &format!("output{out}.input (varying color input)"));
+    hold_and_move(&mut h, from, to);
+    release_at(&mut h, to);
+    h.run_steps(60);
+    assert!(
+        h.query_by_label("Input: takes a picture").is_none(),
+        "the port's hover lies over the offer"
+    );
+    h.get_by_label("convert with solidrender.solid to output")
+        .click();
+    h.run_steps(2);
+    assert_eq!(h.state().graph().connections().len(), 2);
+    assert_eq!(h.state().graph().len(), 3);
+    h.state_mut().undo();
+    assert_eq!(h.state().graph().len(), 2, "one undo takes it all back");
+}
+
+/// A Slime Mold let go on a cable is put down, not into it: the only pictures it takes are the
+/// colors it paints with.
+#[test]
+fn a_node_that_would_take_the_picture_as_a_tint_is_not_spliced_in() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(700.0, 200.0));
+    connect(&mut h, (cb, "output"), (out, "input"));
+    let mold = add_at(&mut h, "slimemold", Pos2::new(300.0, 420.0));
+    let cable = h
+        .get_by_label(&format!(
+            "cable checkerboard{cb}.output to output{out}.input"
+        ))
+        .rect()
+        .center();
+    let grip = header(&h, "slimemold", mold);
+    hold_and_move(&mut h, grip, cable);
+    move_to(&mut h, cable);
+    release_at(&mut h, cable);
+    assert_eq!(h.state().graph().connections().len(), 1, "it went in");
 }

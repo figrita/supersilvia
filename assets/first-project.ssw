@@ -1,0 +1,108 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Workspace 1",
+  "kind": "video",
+  "layout": "canvas",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Drag Segments on the Kaleidoscope and watch the picture change."
+        }
+      },
+      "width": 400.0,
+      "height": 40.0
+    },
+    {
+      "id": 2,
+      "slug": "simplex",
+      "pos": {
+        "x": 40.0,
+        "y": 140.0
+      },
+      "controls": {
+        "foreground": {
+          "Color": [
+            1.0,
+            0.5412,
+            0.2353,
+            1.0
+          ]
+        },
+        "background": {
+          "Color": [
+            0.1098,
+            0.102,
+            0.4314,
+            1.0
+          ]
+        },
+        "scale": {
+          "Float": 3.0
+        },
+        "speed": {
+          "Float": 0.4
+        },
+        "contrast": {
+          "Float": 2.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "slug": "kaleidoscope",
+      "pos": {
+        "x": 260.0,
+        "y": 140.0
+      },
+      "controls": {
+        "segments": {
+          "Float": 8.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "output",
+      "pos": {
+        "x": 500.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "color"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    }
+  ]
+}

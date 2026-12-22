@@ -20,7 +20,8 @@
           "Text": "The brush paints a checkerboard where the stroke is, and an Output's Frame is the picture so far. Each frame Offset reads that picture a little way back along Flow X and Flow Y, so the paint is carried by the fluid, and a Mix with black fades it. The Fluid shows nothing itself: it is only the wind. Try the Offset's Amount, the fade, the Checkerboard's Frequency, or Swirl."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

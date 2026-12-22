@@ -563,6 +563,16 @@ impl Graph {
             .map(|(id, node)| (*id, node.as_ref()))
     }
 
+    /// The Output whose picture stands for a workspace: the first by id that no node on it
+    /// reads, since one that is read is a step on the way to another, or else the first.
+    pub fn shown_output(&self, id: WorkspaceId) -> Option<NodeId> {
+        let outputs = || self.on_workspace(id).filter(|(_, n)| n.def.is_output);
+        outputs()
+            .find(|(o, _)| !self.connections().iter().any(|c| c.from.node == *o))
+            .or_else(|| outputs().next())
+            .map(|(o, _)| o)
+    }
+
     /// Where a link that shows this node goes: `active` where the node is on it, else the
     /// first workspace in project order that the node is on and `open` has a tab for, else
     /// the first it is on at all. `None` for a node that is not there.

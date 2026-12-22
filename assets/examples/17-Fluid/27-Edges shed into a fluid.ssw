@@ -20,7 +20,8 @@
           "Text": "Choose your camera under Main Input, in the panel on the left. The edges of the picture do two things: they are where Particles are born, and where they are, an orange is added to a Fluid's Dye. Rise lifts the dense dye like smoke, so the edges shed plumes, and Flow X and Flow Y carry the sparks up with it. Try Rise on the Fluid, Swirl for curlier plumes, or Speed on the Particles."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

@@ -1202,7 +1202,9 @@ examples — through `scripts/examples/lib.py`: every node, control, option and 
 against the registry as it is added (`cargo run --example registry` dumps it), each example is
 written as a strip laid out by its dataflow — positions only an import of the file or the
 preview project shows, since the menu arranges its own — and each is held to holding a note
-and an Output, no node that opens a device or a file, and no cable that leaves it. A category
+and an Output, no node that opens a device or a file, and no cable that leaves it. A note's
+box is written as tall as its text (`note_height`, which counts lines without the font; a test
+in `src/ui/text.rs` measures every one with it). A category
 module may list examples that a module beside it writes: `cat_solids.py` lists
 `sculpt.py`'s, `sculpt_looks.py`'s and `sculpt_pieces.py`'s. `--only` rewrites some categories,
 `--preview <folder>` also writes a project holding every example as a tab, for the app or
@@ -1317,8 +1319,8 @@ category and title, so a node change that breaks an example says which.
   projects folder** — `supersilvia` in the person's documents folder unless the Preferences
   window chose another: on Linux `XDG_DOCUMENTS_DIR` as `user-dirs.dirs` names it, else
   `~/Documents`, `~/Documents` on macOS, and the Documents Known Folder on Windows, through
-  `platform::dirs` — with one empty video
-  workspace, and the status line names its whole path. An `Untitled` that is somebody's folder
+  `platform::dirs` — with one video workspace holding the patch of `assets/first-project.ssw`
+  ([ui.md](ui.md#preferences)), and the status line names its whole path. An `Untitled` that is somebody's folder
   and not a project is passed over for `Untitled 2`. Save as… copies the folder wherever it
   should live and switches to it. Open project… starts in the projects folder. **A projects
   folder that cannot be made or read is said, never swapped for another**

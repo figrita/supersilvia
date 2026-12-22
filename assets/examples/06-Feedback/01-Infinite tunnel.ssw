@@ -20,7 +20,8 @@
           "Text": "The Output's Frame Out is the frame it drew last, and here it comes back in: shrunk by the Zoom, turned a hair by the Rotate, and drawn under a new square ring each frame. Every old ring shrinks a little further, so they fall away into a tunnel, colored by the palette as it was when each was drawn. Turn the Zoom toward 1 for a longer tunnel, or the Rotate's Angle for a twist."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

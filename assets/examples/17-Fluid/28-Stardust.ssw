@@ -20,7 +20,8 @@
           "Text": "Three points on a turning circle stir a Fluid, which shows nothing of itself: its Flow X and Flow Y carry a hundred and fifty thousand Particles. A point is faint while it is still and bright while it moves \u2014 Speed Glow \u2014 so the stir is drawn in the dust it moves. These are Plume's Stardust settings. Try Speed Glow at 0, Fade lower for longer streaks, or Color By."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

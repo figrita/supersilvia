@@ -20,7 +20,8 @@
           "Text": "A Tap's numbers are a frame old, so one may feed a node upstream of the Tap itself. Here its Mean, the frame's brightness, sizes the dark disc drawn into that frame: brighter noise grows the disc, which darkens the frame, which shrinks it again, so the disc breathes with the noise. The Slew eases each reading in; turn its Rise and Fall up and the disc answers faster."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

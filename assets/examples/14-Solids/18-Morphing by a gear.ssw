@@ -20,7 +20,8 @@
           "Text": "Morph blends solid A into solid B by Amount, shape and color both. The Master Gear's Ping-pong runs 0 up to 1 and back over two of its turns, so the torus melts into the Dodecahedron and returns, and the colors blend with it; a Ratio Gear of 1 : 2 turns the camera once in that time. The Height Gradient after it paints whatever shape it is. Try an Oscillator in place of the gear, or another shape for B."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

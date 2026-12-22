@@ -10,7 +10,8 @@
 
 use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::Node;
-use crate::ui::canvas;
+use crate::ui::{canvas, theme};
+use eframe::egui::{Align2, CornerRadius, FontId, Sense, Stroke, StrokeKind, pos2, vec2};
 
 /// An audio source's scope, behind a heading a hand closes.
 pub const SCOPE: RegionDef = RegionDef {
@@ -45,7 +46,64 @@ fn meters_size(_node: &Node, _: crate::nodes::Region) -> f32 {
     canvas::METERS_HEIGHT
 }
 
+/// What the node says where its meters would be while the Main Input has nothing chosen.
+pub const CHOOSE: &str = "Choose a camera, sound or clip";
+
+/// The meters' band with nothing to measure: a button that opens the Main Input panel, since
+/// the node has no source of its own to choose, and under it where that panel is. It fills the
+/// band the meters fill, so choosing a source changes what is drawn and not where.
+fn choose(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
+    let button = eframe::egui::Rect::from_center_size(
+        r.rect.center() - vec2(0.0, r.rect.height() * 0.14),
+        vec2(200.0, 22.0) * r.zoom,
+    );
+    let response = r.ui.interact(
+        button,
+        r.ui.id().with((r.id, "choose-source")),
+        Sense::click(),
+    );
+    crate::ui::pointing(&response);
+    let name = r.name("choose");
+    response.widget_info(|| {
+        eframe::egui::WidgetInfo::labeled(eframe::egui::WidgetType::Button, true, &name)
+    });
+    let painter = r.ui.painter();
+    painter.rect(
+        button,
+        CornerRadius::same((f32::from(theme::RADIUS_SM) * r.zoom) as u8),
+        if response.hovered() {
+            r.theme.bg_hover()
+        } else {
+            r.theme.bg_interactive()
+        },
+        Stroke::new(1.0, r.theme.border_normal()),
+        StrokeKind::Inside,
+    );
+    let text = |at, words: &str, ink| {
+        painter.text(
+            at,
+            Align2::CENTER_CENTER,
+            words,
+            FontId::proportional(theme::FONT_TINY * r.zoom),
+            ink,
+        );
+    };
+    text(button.center(), CHOOSE, r.theme.text_primary());
+    text(
+        pos2(button.center().x, button.max.y + 12.0 * r.zoom),
+        "in the Main Input panel, at the left",
+        r.theme.text_muted(),
+    );
+    if response.clicked() {
+        return vec![RegionEvent::RevealMainInput];
+    }
+    Vec::new()
+}
+
 fn meters_show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
+    if r.live.main_input_unset {
+        return choose(r);
+    }
     let Some(scope) = r.live.scope else {
         return Vec::new();
     };

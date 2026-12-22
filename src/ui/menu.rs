@@ -273,7 +273,7 @@ pub mod keys {
     pub const SELECT_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::A);
     /// Put back a node drag, or drop a held cable; with nothing in hand, clear the selection.
     pub const CANCEL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Escape);
-    /// Glide the view to fit everything on this workspace.
+    /// Glide the view to fit everything on this workspace, or to a long strip's Output.
     pub const FRAME_ALL: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::Home);
     /// Glide the view to fit the selection.
     pub const FRAME_SELECTED: KeyboardShortcut =

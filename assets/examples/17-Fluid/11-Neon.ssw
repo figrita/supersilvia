@@ -20,7 +20,8 @@
           "Text": "Slope reads how steeply the density rises, so only the edges of the dye light up: a thin ink shows nothing and a sharp front shows a bright line, in the dye's own hue with a hotter core. The picture goes through an Output's Frame before Bloom so the chain behind it is paid once. Try Bloom's Intensity and Radius, Slope's Distance, or Swirl on the Fluid for more edges to light."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

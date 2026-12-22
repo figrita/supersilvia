@@ -20,7 +20,8 @@
           "Text": "Needs no camera. The Main Input plays its test track until you choose another source under Main Input; any music will do, or the system audio. Each bass event opens an envelope, and while it is up a Stroke is down on a ring of six points, so every kick bursts outward from the ring in a color that walks on. The bass level also turns the Fluid's Swirl up and down. Try the Stroke's Burst, and the ring's Radius."
         }
       },
-      "width": 440.0
+      "width": 440.0,
+      "height": 88.0
     },
     {
       "id": 2,

@@ -459,7 +459,7 @@ fn balance(
     let control = Rect::from_min_max(row.min + vec2(side, 0.0), row.max - vec2(side, 0.0));
     // The one control that is not a node's port and still answers to a knob: the map has an
     // address for it, `midi::Target::Balance`. See docs/media.md.
-    match panel::ghosted(
+    match panel::fader(
         ui,
         control,
         "A / B balance",

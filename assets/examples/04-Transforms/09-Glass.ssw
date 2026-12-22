@@ -20,7 +20,8 @@
           "Text": "Slope reads how steeply a noise rises, as two numbers: X going right and Y going up. Offset reads the stripes where those numbers point, so they bend the way a pattern does through uneven glass, most where the noise is steepest. The Master Gear walks the noise one cell a loop. Turn Offset's Amount for thicker glass, or Slope's Distance: short follows fine ripples, long smooths them."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

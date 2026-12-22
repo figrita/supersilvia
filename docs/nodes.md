@@ -116,6 +116,8 @@ Every definition also names a `Category`, which `NodeDef::EMPTY` supplies a defa
 `every_node_declares_a_category` insists is a real one. The Nodes menu is `Category::ALL`
 crossed with `REGISTRY`, so a new node appears in it by existing — silvia keeps a list of
 slugs beside its menu, and that list is the one place a new node there has to be added twice.
+The one thing a new node needs outside its definition is a row in `nodes/words.rs`, the ordinary
+words the browser finds it by; a registry test fails without it.
 
 A definition may also carry `hidden` controls: inputs with **no port and no row**, stored on
 the node, saved and undoable like any control, and edited somewhere other than a row of the
@@ -1734,6 +1736,11 @@ on the band it measures rather than at the far left of the window. The bars are 
 the threshold is the rig's one number — and the two ticks over them are `audioin`'s
 **Uniforms** and **Events**, so a Main Input used for its picture alone is a short node with
 one row rather than ten.
+
+**With nothing chosen in the panel it says where to choose.** The band the bars fill holds a
+button, *Choose a camera, sound or clip*, with *in the Main Input panel, at the left* under
+it, and the button unfolds that panel. It is the bars' own band, so choosing a source moves
+nothing on the node.
 
 It therefore has **no tuning and no thresholds of its own**, and no `monitor`. Those are the
 panel's, and not as a matter of taste: the bands are measured and the thresholds crossed on

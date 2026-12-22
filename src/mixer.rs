@@ -256,6 +256,12 @@ impl Mixer {
         }
     }
 
+    /// Whether a picture put on deck A changes nothing anyone is watching: A holds no Output,
+    /// and either B holds none or the fade is hard over on it.
+    pub fn a_is_free(&self) -> bool {
+        self.a.is_none() && (self.b.is_none() || mix_amount(self.balance) >= 1.0)
+    }
+
     /// Which decks this Output is on: `(A, B)`.
     pub fn decks_of(&self, node: NodeId) -> (bool, bool) {
         (self.a == Some(node), self.b == Some(node))
@@ -329,6 +335,21 @@ mod tests {
             0.0,
             "a NaN fade is deck A, not a black frame"
         );
+    }
+
+    /// Deck A is free where nothing on it or behind it is on show.
+    #[test]
+    fn a_is_free_only_where_nobody_would_see_it_change() {
+        let mut m = Mixer::default();
+        assert!(m.a_is_free());
+        m.claim(Channel::B, NodeId(1));
+        assert!(!m.a_is_free(), "a black A is half of this mix");
+        m.set_balance(0.0);
+        assert!(!m.a_is_free());
+        m.set_balance(1.0);
+        assert!(m.a_is_free(), "B alone is showing");
+        m.claim(Channel::A, NodeId(2));
+        assert!(!m.a_is_free());
     }
 
     #[test]

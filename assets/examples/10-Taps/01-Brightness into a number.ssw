@@ -20,7 +20,8 @@
           "Text": "A Tap passes its picture through and measures it: its Mean is the average brightness, a frame later. Auto Gain follows that number's floor and ceiling and stretches it to 0 to 1, and a Reframe Range makes it the light's radius: the brighter the noise, the bigger the light. Swap the noise for a Main Input to measure your camera."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

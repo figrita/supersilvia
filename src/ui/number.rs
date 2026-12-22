@@ -37,7 +37,7 @@ use eframe::egui::{
 /// five-character value and a pair of `−` `+` targets a hand still hits.
 pub const WIDTH: f32 = 84.0;
 pub const HEIGHT: f32 = 20.0;
-const BUTTON_WIDTH: f32 = 14.0;
+pub const BUTTON_WIDTH: f32 = 14.0;
 /// The square each cap's `−` or `+` is painted in.
 const MARK: f32 = 12.0;
 
@@ -53,7 +53,15 @@ const STEP_FLOOR: f32 = 0.001;
 /// something a drag can grab.
 const VALUE_PAD: f32 = 4.0;
 
+// What a control is told about itself, each read alone.
+#[allow(clippy::struct_excessive_bools)]
 pub struct NumberSpec {
+    /// What a person calls this control, for its tooltip. Empty where the name it is found by
+    /// is one a person reads already.
+    pub label: &'static str,
+    /// A fader rather than a scrub: a drag puts the value where the pointer is along the trough,
+    /// so the hand and the fill travel together. For a control long enough to be aimed at.
+    pub fader: bool,
     pub value: f32,
     /// What the definition says this control is when nothing has been dialed: `D`.
     pub default: f32,
@@ -222,7 +230,12 @@ impl NumberSpec {
     /// Any number at this control's own precision, so a readout, a typed buffer and a
     /// default shown beside a field cannot disagree about how many places to give it.
     fn shown(&self, v: f32) -> String {
-        format!("{:.*}", self.decimals(), v)
+        let text = format!("{:.*}", self.decimals(), v);
+        // A value a hair under zero rounds to a zero wearing a minus.
+        match text.strip_prefix('-') {
+            Some(zero) if zero.bytes().all(|b| matches!(b, b'0' | b'.')) => zero.to_owned(),
+            _ => text,
+        }
     }
 
     /// The value as text, for the readout and for seeding a typed edit.
@@ -545,7 +558,9 @@ pub fn scrub(
     }
 
     let Chrome {
-        dec_rect, inc_rect, ..
+        trough,
+        dec_rect,
+        inc_rect,
     } = chrome(ui, rect, spec, theme, enabled, zoom);
     let painter = ui.painter();
 
@@ -593,7 +608,12 @@ pub fn scrub(
     // format three strings every frame for every control to show one of them on hover.
     let response = response.on_hover_ui(|ui| {
         ui.set_max_width(ui.spacing().tooltip_width);
-        ui.add(eframe::egui::Label::new(hover_text(&label, spec)));
+        let text = if spec.label.is_empty() {
+            hover_text(&label, spec)
+        } else {
+            hover_text(&spec.label, spec)
+        };
+        ui.add(eframe::egui::Label::new(text));
     });
     if !enabled {
         crate::ui::refused(&response);
@@ -632,6 +652,11 @@ pub fn scrub(
     }
 
     if response.drag_started() {
+        // Where the drag began, not where the pointer was once it was decided.
+        let press = ui
+            .ctx()
+            .input(|i| i.pointer.press_origin())
+            .or_else(|| response.interact_pointer_pos());
         ui.data_mut(|d| {
             d.insert_temp(
                 response.id,
@@ -639,6 +664,7 @@ pub fn scrub(
                     start: spec.value,
                     carried: 0.0,
                     fine: modifiers.shift,
+                    x: press.map_or(trough.center().x, |p| p.x),
                 },
             );
         });
@@ -654,17 +680,15 @@ pub fn scrub(
             ctx.send_viewport_cmd(eframe::egui::ViewportCommand::CursorVisible(false));
         }
         // A drag that began on the track jumps to where it landed, and scrubs on from there.
-        // The press is what the split is read from, not the pointer where the drag was
-        // decided: a scrub that started on the number stays a scrub once it leaves it.
-        if let Some(pos) = ui
-            .ctx()
-            .input(|i| i.pointer.press_origin())
-            .or_else(|| response.interact_pointer_pos())
+        // The press is what the split is read from: a scrub that started on the number stays a
+        // scrub once it leaves it. A fader has no such split, since all of it is track.
+        if let Some(pos) = press
+            && !spec.fader
             && !value_rect.contains(pos)
             && !dec_rect.contains(pos)
             && !inc_rect.contains(pos)
         {
-            let next = spec.at_fraction((pos.x - rect.left()) / rect.width());
+            let next = spec.at_fraction((pos.x - trough.left()) / trough.width());
             if next != spec.value {
                 return Some(NumberAction::Set(next));
             }
@@ -713,6 +737,22 @@ pub fn scrub(
         } else {
             response.drag_delta().x
         };
+        if spec.fader {
+            // From where the pointer is, or from its raw motion where it is held still: the
+            // place is kept rather than read, so `Shift` can move it by tenths. Held, it stops
+            // at the ends of the trough, where the hand would see a pointer stop.
+            let began = response.drag_started();
+            drag.x = match response.interact_pointer_pos() {
+                Some(p) if began && !lock_cursor => p.x,
+                _ => drag.x + raw_x * multiplier.min(1.0),
+            };
+            if lock_cursor {
+                drag.x = drag.x.clamp(trough.left(), trough.right());
+            }
+            ui.data_mut(|d| d.insert_temp(response.id, drag));
+            let next = spec.at_fraction((drag.x - trough.left()) / trough.width());
+            return (next != spec.value).then_some(NumberAction::Set(next));
+        }
         let delta = raw_x / (PIXELS_PER_STEP * zoom) * multiplier;
         let mut next = None;
         if delta != 0.0 {
@@ -827,6 +867,8 @@ struct Drag {
     carried: f32,
     /// Whether `Shift` was held, the last frame it was read.
     fine: bool,
+    /// Where along the trough a fader has been carried to, in screen points.
+    x: f32,
 }
 
 /// Shift is a fine step, Ctrl a coarse one — the module's own rule, in one place, because a
@@ -1244,16 +1286,16 @@ fn describe(response: &Response, label: &impl std::fmt::Display, spec: &NumberSp
     });
 }
 
-/// The label, the value and the range, for the tooltip: `frequency 8/⬓ (0.1-64, step 0.1)`.
+/// The label, the value and the range, for the tooltip: `Frequency 8 /⬓ (0.1-64, step 0.1)`.
 /// `f32`'s `Display` drops a trailing `.0`, so a whole-number end reads as one.
 fn hover_text(label: &impl std::fmt::Display, spec: &NumberSpec) -> String {
     // The ends are still this control's ends, but they are not what somebody hovering a
     // varying value wants told: what it says is why there is no number.
     if spec.varying {
-        return format!("{label} — a varying value arrives here: one per pixel, not a number");
+        return format!("{label}: a different number arrives here for every pixel");
     }
     if let Some(n) = spec.list {
-        return format!("{label} — a list of {n} arrives here: the node runs once per item");
+        return format!("{label}: a list of {n} arrives here, and the node runs once per item");
     }
     format!(
         "{label} {} ({}-{}, step {})",
@@ -1271,6 +1313,8 @@ mod tests {
     fn ranged(value: f32, min: f32, max: f32, step: f32, log: bool) -> NumberSpec {
         let range = ControlRange { min, max, step };
         NumberSpec {
+            label: "Frequency",
+            fader: false,
             value,
             default: min,
             range,
@@ -1312,6 +1356,16 @@ mod tests {
             (spec(32.0).fraction() - 0.5).abs() < 0.02,
             "the same spec unfed"
         );
+    }
+
+    /// A value that rounds to zero is written as one, from whichever side it came.
+    #[test]
+    fn zero_never_wears_a_minus() {
+        let fade = |v| ranged(v, -1.0, 1.0, 0.01, false).text();
+        assert_eq!(fade(-0.0), "0.00");
+        assert_eq!(fade(-0.004), "0.00");
+        assert_eq!(fade(-0.01), "-0.01");
+        assert_eq!(ranged(-0.2, -5.0, 5.0, 1.0, false).text(), "0");
     }
 
     fn spec(value: f32) -> NumberSpec {

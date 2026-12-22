@@ -20,7 +20,8 @@
           "Text": "The Text node draws its words as a picture: type into its box. Its Text Color here is a Cosine Gradient cycling across the letters, and a Wave ripples the result. Pick another Font or Weight, or cable a pattern into Background Color."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 64.0
     },
     {
       "id": 2,

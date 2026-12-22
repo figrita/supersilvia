@@ -20,7 +20,8 @@
           "Text": "Twenty-eight stars go round a Stamp on Ring, the length of a Range into its Count, and two Ranges of twenty-eight give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star past the one before; a Range into an HSLA's Hue paints them red round to violet. Overlap lets a grown star show whole over its neighbors. The Oscillator swings the size Range's To, so the ring swells and settles. Try a Range from 0 to 0.5 into Turn, which twists each star about its own center, or the Ring's Radius."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 124.0
     },
     {
       "id": 2,

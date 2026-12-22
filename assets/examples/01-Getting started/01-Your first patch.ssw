@@ -20,7 +20,8 @@
           "Text": "A patch is pictures flowing left to right into an Output. This checkerboard is cabled into the Output's Input, and the Output draws it. Drag Frequency on the checkerboard and watch the Output change; pick its colors with the swatches."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 64.0
     },
     {
       "id": 2,

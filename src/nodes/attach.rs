@@ -15,7 +15,8 @@
 //! there.
 
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};
-use crate::nodes::{REGISTRY, is_time_row};
+use crate::nodes::sim::InletReads;
+use crate::nodes::{Category, Control, NodeDef, REGISTRY, is_time_row};
 use emath::Pos2;
 
 /// One kind a loose cable could land on, and the port on it the cable would take.
@@ -88,6 +89,9 @@ pub fn takers(graph: &Graph, end: PortRef, workspace: WorkspaceId) -> Vec<Taker>
 /// something that was already patched. Each pairing is tried on a copy with the old cable
 /// taken out and both new ones landed, in declaration order with the time rows last, for the
 /// reason [`takers`] gives — so the answer is the graph's, a dual node's flip included.
+///
+/// **A picture is not carried through a tint** ([`is_tint`]): it would go into a Slime Mold's
+/// Trail Color and come out as the mold, which is losing the picture and not working on it.
 pub fn splice_ports(
     graph: &Graph,
     node: NodeId,
@@ -106,6 +110,7 @@ pub fn splice_ports(
         return None;
     }
     let folded = |key: &str| n.def.timing.is_some() && is_time_row(key);
+    let carries = |key: &&'static str| !is_tint(n.def, key);
     let ordered = |ports: &[crate::graph::PortDef]| -> Vec<&'static str> {
         ports
             .iter()
@@ -119,7 +124,7 @@ pub fn splice_ports(
     if !cut.disconnect_edge(from, to) {
         return None;
     }
-    for input in &inputs {
+    for input in inputs.iter().filter(|k| carries(k)) {
         // The first half alone, before a copy is spent on the second.
         if cut.can_connect(from, PortRef::new(node, input)).is_err() {
             continue;
@@ -135,6 +140,24 @@ pub fn splice_ports(
         }
     }
     None
+}
+
+/// Whether an input is a swatch a node paints with, rather than a picture it works on.
+///
+/// A swatch with no cable is a color of its own, so a node has its picture without one. The
+/// Color category's swatches are the exception: a Layer Blend's layers, a Mux's inputs and a
+/// Palette's color are what the node is for. So is one a simulation's inlet reads, a Fluid's
+/// Dye and Motion's picture.
+fn is_tint(def: &NodeDef, key: &str) -> bool {
+    let read_whole = def
+        .inlets
+        .iter()
+        .any(|i| matches!(i.reads, InletReads::Color(read) if read == key));
+    def.category != Category::Color
+        && !read_whole
+        && def
+            .input(key)
+            .is_some_and(|input| matches!(input.control, Control::Color { .. }))
 }
 
 #[cfg(test)]
@@ -185,6 +208,29 @@ mod tests {
         let before = g.len();
         let _ = takers(&g, PortRef::new(cb, "output"), g.default_workspace());
         assert_eq!(g.len(), before);
+    }
+
+    /// A node whose only picture inputs are tints is not put into a cable, and one that works
+    /// on the picture is, through the input it works on.
+    #[test]
+    fn a_picture_is_not_spliced_through_a_tint() {
+        let (mut g, cb, out) = wired();
+        let (from, to) = (PortRef::new(cb, "output"), PortRef::new(out, "input"));
+        for slug in ["slimemold", "circle", "perlin", "text", "dither"] {
+            let node = add_to_graph(&mut g, slug, Pos2::ZERO).unwrap();
+            assert_eq!(splice_ports(&g, node, from, to), None, "{slug}");
+        }
+        for (slug, input) in [
+            ("layerblend", "background"),
+            ("palette", "input"),
+            ("tile", "input"),
+            ("camcordercrt", "input"),
+            ("fluid", "dyeIn"),
+        ] {
+            let node = add_to_graph(&mut g, slug, Pos2::ZERO).unwrap();
+            let ports = splice_ports(&g, node, from, to);
+            assert_eq!(ports.map(|p| p.0), Some(input), "{slug}");
+        }
     }
 
     /// A free node that carries the picture splices in; one already cabled does not.

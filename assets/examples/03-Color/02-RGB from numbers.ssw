@@ -20,7 +20,8 @@
           "Text": "RGBA builds a color from how much red, green and blue light it has, each 0 to 1. Red rises left to right and green bottom to top, from World Coordinates; an Oscillator swings the blue up and down once a loop. Pull a cable out and drag that channel by hand, or swap the X and Y cables."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

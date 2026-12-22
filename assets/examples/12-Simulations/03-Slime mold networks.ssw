@@ -20,7 +20,8 @@
           "Text": "Thousands of agents wander the grid, each sniffing three ways ahead and turning toward the strongest scent, then dropping their own, so trails become veins and veins a network. This is preset 7 of the nine numbered buttons on the node; try the others, or Randomize for sensing angles nobody chose."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

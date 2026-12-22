@@ -20,7 +20,8 @@
           "Text": "Conway's Game of Life: a cell is born with three live neighbors and lives on with two or three. Auto-Run steps it thirty times a second, and Trail Decay leaves a fading ghost where cells died. When it settles into blinkers, press Randomize; Init Threshold, read on that press, is how empty the new grid starts. The world wraps round at its edges, so its picture tiles; the Zoom brings one tile up to the frame's height."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 112.0
     },
     {
       "id": 2,
