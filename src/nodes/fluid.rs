@@ -261,9 +261,10 @@ pub static DEF: NodeDef = NodeDef {
 /// Steps a second for each unit of Rate: the other simulations' thirtieths.
 const HZ: f64 = 30.0;
 
-/// The most steps one tick pays: a tenth of a second of the fastest Rate, which is as long as
-/// a live tick's `dt` is ever clamped to.
-const MAX_STEPS_PER_TICK: u64 = 24;
+/// The most steps one tick pays: a whole second of the fastest Rate, which is a render's
+/// longest frame, an Output's FPS going down to 1. A live tick's `dt` is held to
+/// `transport::MAX_DT`, a tenth of a second, so it never owes more than a tenth of this.
+const MAX_STEPS_PER_TICK: u64 = 240;
 
 /// How much of the last step's pressure the next starts from: Plume's.
 const WARM: f32 = 0.8;
@@ -782,6 +783,38 @@ mod tests {
             ..Reading::default()
         });
         assert_eq!(count(&still, &CURL), 0, "no time, no step");
+    }
+
+    /// A render's frame of a whole second, the longest there is, takes every step it owes at the
+    /// fastest Rate.
+    #[test]
+    fn a_second_long_frame_drops_no_step() {
+        let sim = Fluid::new().plan(&Reading {
+            dt: 1.0,
+            rate: 8.0,
+            ..Reading::default()
+        });
+        assert_eq!(count(&sim, &CARRY_DYE), 240);
+    }
+
+    /// The push is added once a tick for the tick's own time, whether or not a step falls in
+    /// it, and not at all in a tick of none.
+    #[test]
+    fn the_push_is_added_for_every_ticks_own_time() {
+        let mut fluid = Fluid::new();
+        for dt in [0.01, 0.004, 0.004, 0.1, 0.0] {
+            let sim = fluid.plan(&Reading {
+                dt,
+                ..Reading::default()
+            });
+            let pushed: Vec<f32> = sim
+                .passes
+                .iter()
+                .filter(|p| std::ptr::eq(p.kernel, &raw const PUSH))
+                .map(|p| p.arg)
+                .collect();
+            assert_eq!(pushed, if dt > 0.0 { vec![dt] } else { vec![] });
+        }
     }
 
     /// The same `dt`s are the same passes: what makes the GPU's fluid the same one twice.
