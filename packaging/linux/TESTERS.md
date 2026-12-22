@@ -67,7 +67,7 @@ sudo pacman -S vulkan-intel intel-media-driver   # Intel
 sudo pacman -S vulkan-radeon                     # AMD
 ```
 
-**NVIDIA** is untested. supersilvia renders on the strongest GPU the machine has — a discrete
+**NVIDIA** has had less testing than Intel. supersilvia renders on the strongest GPU the machine has — a discrete
 card, NVIDIA or AMD, before an integrated one — so a machine with an NVIDIA card renders on it
 by default. To render on another GPU, choose it in Preferences ▸ Performance ▸ Use GPU and
 press Restart to apply, or start it with `SUPERSILVIA_ADAPTER` in front of the command (below),
@@ -111,7 +111,7 @@ for each. On an Ubuntu 24.04 machine with an Intel GPU and the packages above, t
 looks like this:
 
 ```
-supersilvia 0.9.0-alpha.5 --check
+supersilvia 0.9.0-alpha.6 --check
 
   PASS  GStreamer         1.24.2
   PASS  pipelines         all 16

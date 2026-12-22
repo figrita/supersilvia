@@ -58,6 +58,11 @@
   -->
   <!-- TODO: a release per tag. Keep the newest first; Flathub shows the top one. -->
   <releases>
+    <release version="0.9.0-alpha.6" type="development" date="2026-12-21">
+      <description>
+        <p>Saving works on Windows, where every build before this one failed to save. Work those builds left half saved is looked for when the app starts and brought back in a project of its own. A workspace that cannot be read is kept and never overwritten, an autosave that fails says so, and a Save with no folder yet asks for one. On Windows the log is kept, no console window opens beside the app, and a finished video is kept when another program is holding its name. Extrude and Revolve are as wide as the picture they are given. Text draws an ampersand and an angle bracket as typed and no longer flashes black when its words change. A picture reading many lists draws on Windows, and a color list is read to its end. Solid ports have a color of their own in every color scheme.</p>
+      </description>
+    </release>
     <release version="0.9.0-alpha.5" type="development" date="2026-10-21">
       <description>
         <p>Solids: a new kind of workspace and fifty-eight nodes for building 3D shapes from signed distances, chaining, repeating, folding, warping and coloring them, rendered by Render 3D with a camera, light, shadows, glow and a sky. Lists: numbers and colors by the list, from List, Range, Random, Circle Points, Grid Points and every audio source's Spectrum, with maths run on every item, and the repeats (Tile, Repeater, Kaleidoscope, Scatter, the new Stamp, and the solid repeats) moving, turning, sizing and coloring each copy from a list. Help has an Example Library of 146 patches in sixteen categories, each added as a tab of its own. On Windows, Outputs send and receive Spout. A cable to another workspace shows a tag on both ends. Fixed: on NVIDIA, resizing, opening or closing a picture window could stop the GPU.</p>
