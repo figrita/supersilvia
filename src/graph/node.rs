@@ -2,6 +2,7 @@
 
 //! A node instance. Pure data: no GPU, no egui, no code generation.
 
+use crate::formula::Formula;
 use crate::graph::WorkspaceId;
 use crate::graph::port::PortDef;
 use crate::nodes::{Frame, NodeDef};
@@ -78,6 +79,8 @@ pub enum Value {
     Painting(Painting),
     /// Numbers a hand drew as bars, each its share of a range, `0` to `1`: the List node's.
     Numbers(Vec<f32>),
+    /// A formula: its text, and the last of it that worked, which is what runs.
+    Formula(Formula),
 }
 
 /// A picture a hand painted, `drawingcanvas`'s: RGBA8, rows top first.
@@ -277,7 +280,8 @@ impl Value {
             | Self::Points(_)
             | Self::Cells(_)
             | Self::Painting(_)
-            | Self::Numbers(_) => None,
+            | Self::Numbers(_)
+            | Self::Formula(_) => None,
         }
     }
 
@@ -289,7 +293,8 @@ impl Value {
             | Self::Points(_)
             | Self::Cells(_)
             | Self::Painting(_)
-            | Self::Numbers(_) => None,
+            | Self::Numbers(_)
+            | Self::Formula(_) => None,
         }
     }
 
@@ -301,7 +306,8 @@ impl Value {
             | Self::Range(_)
             | Self::Cells(_)
             | Self::Painting(_)
-            | Self::Numbers(_) => None,
+            | Self::Numbers(_)
+            | Self::Formula(_) => None,
         }
     }
 
@@ -313,7 +319,8 @@ impl Value {
             | Self::Range(_)
             | Self::Points(_)
             | Self::Cells(_)
-            | Self::Numbers(_) => None,
+            | Self::Numbers(_)
+            | Self::Formula(_) => None,
         }
     }
 
@@ -325,7 +332,8 @@ impl Value {
             | Self::Range(_)
             | Self::Points(_)
             | Self::Painting(_)
-            | Self::Numbers(_) => None,
+            | Self::Numbers(_)
+            | Self::Formula(_) => None,
         }
     }
 
@@ -337,7 +345,21 @@ impl Value {
             | Self::Range(_)
             | Self::Points(_)
             | Self::Cells(_)
-            | Self::Painting(_) => None,
+            | Self::Painting(_)
+            | Self::Formula(_) => None,
+        }
+    }
+
+    /// The formula, where this value is one.
+    pub fn formula(&self) -> Option<&Formula> {
+        match self {
+            Self::Formula(f) => Some(f),
+            Self::Text(_)
+            | Self::Range(_)
+            | Self::Points(_)
+            | Self::Cells(_)
+            | Self::Painting(_)
+            | Self::Numbers(_) => None,
         }
     }
 
@@ -437,6 +459,16 @@ pub struct Node {
 }
 
 impl Node {
+    /// The formula the node holds, where its kind has one. A kind has at most one.
+    pub fn formula(&self) -> Option<&Formula> {
+        self.values.values().find_map(Value::formula)
+    }
+
+    /// Whether the node is a field whatever is cabled in: its formula asks where the pixel is.
+    pub(super) fn reads_point(&self) -> bool {
+        self.formula().is_some_and(|f| f.program().reads_point())
+    }
+
     /// The axes one input reads along ([`super::Axes`]): its own where it has been given
     /// some, otherwise what its kind starts it at, otherwise Front.
     pub fn axes_of(&self, key: &str) -> super::Axes {

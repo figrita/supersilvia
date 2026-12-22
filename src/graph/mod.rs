@@ -37,6 +37,7 @@ pub use node::{ControlRange, ControlValue, Node, PAINTING_FOLDER, Painting, Poin
 pub use port::{ConnectError, Connection, Kind, PortDef, PortRef, PortType, Rate};
 pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 
+use crate::formula::Formula;
 use crate::nodes::NodeDef;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -919,11 +920,14 @@ impl Graph {
     /// `Uniform` while every one resolves to a uniform, `List` while one carries a list and
     /// none a field, `Varying` while one carries a field. A list and a field at once is
     /// refused at the cable, and a file that holds both settles as a field, which drops the
-    /// list.
+    /// list. A node whose formula asks where the pixel is, is `Varying` whatever comes in.
     fn effective_rate(&self, id: NodeId) -> Rate {
         let Some(node) = self.nodes.get(&id) else {
             return Rate::Varying;
         };
+        if node.reads_point() {
+            return Rate::Varying;
+        }
         let mut rate = Rate::Uniform;
         for p in node.inputs.iter().filter(|p| p.dual) {
             match self.brings(id, node, p.key) {
@@ -1015,6 +1019,9 @@ impl Graph {
             if !declared(consumer, input).is_varying() {
                 no_field.insert(c.from.node);
             }
+            if consumer.reads_point() {
+                no_list.insert(c.from.node);
+            }
             // A consumer fed the other rate elsewhere would be both.
             for other in consumer
                 .inputs
@@ -1069,9 +1076,10 @@ impl Graph {
                     Rate::Uniform if declared.is_varying() && !no_field.contains(&id) => declared,
                     Rate::Uniform => declared.with_rate(Rate::Uniform),
                 };
-                let field_elsewhere = brought
-                    .iter()
-                    .any(|(key, rate)| *key != p.key && *rate == Rate::Varying);
+                let field_elsewhere = node.reads_point()
+                    || brought
+                        .iter()
+                        .any(|(key, rate)| *key != p.key && *rate == Rate::Varying);
                 (ty, !no_list.contains(&id) && !field_elsewhere)
             };
             let answers: Vec<(PortType, bool)> = node
@@ -1180,6 +1188,92 @@ impl Graph {
             self.invalidate();
             dropped.extend(removed);
         }
+    }
+
+    // ---------------------------------------------------------------- formulas
+
+    /// Why `id` cannot be a field where it stands, in a formula's own words, or `None` where
+    /// it can: a list comes in, or what it feeds reads one number a frame ([`Graph::repin`]).
+    /// A node with no dual output is never refused.
+    fn refuses_point(&self, id: NodeId) -> Option<&'static str> {
+        let node = self.nodes.get(&id).filter(|n| Self::is_dual(n))?;
+        if node
+            .inputs
+            .iter()
+            .any(|p| p.dual && self.brings(id, node, p.key) == Rate::List)
+        {
+            return Some("A list is cabled in, and x and y are one place: use item, or unplug it");
+        }
+        node.inputs
+            .iter()
+            .any(|p| p.dual && !p.ty.is_varying())
+            .then_some("What this feeds takes one number a frame, so there is no x or y here")
+    }
+
+    /// Write the formula `id` holds under `key`, and say whether the code that runs is another
+    /// from before. `None` where the node has no such value.
+    ///
+    /// A formula with a mistake in it is held beside the last that worked, which goes on
+    /// running, and so is one that would make a field of a node whose cables do not allow it:
+    /// [`Graph::settle_formulas`] takes that one up when they do.
+    pub fn write_formula(&mut self, id: NodeId, key: &'static str, text: &str) -> Option<bool> {
+        let node = self.nodes.get(&id)?;
+        let dialect = node.def.value(key)?.dialect()?;
+        let mut formula = node
+            .values
+            .get(key)
+            .and_then(Value::formula)
+            .cloned()
+            .unwrap_or_else(|| Formula::new("", dialect));
+        let was = formula.program().code();
+        formula.write(text.to_string(), dialect, self.refuses_point(id));
+        let changed = formula.program().code() != was;
+        self.get_mut(id)?
+            .values
+            .insert(key, Value::Formula(formula));
+        if changed {
+            self.recompute_effective_types(&[id]);
+        }
+        Some(changed)
+    }
+
+    /// Take up every formula that was waiting for its cables and no longer has to, and name
+    /// the nodes whose code that changed. What a change to the graph's shape ends with.
+    pub fn settle_formulas(&mut self) -> Vec<NodeId> {
+        let waiting: Vec<NodeId> = self
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.formula().is_some_and(Formula::waits))
+            .map(|(id, _)| *id)
+            .collect();
+        let mut changed = Vec::new();
+        for id in waiting {
+            let refused = self.refuses_point(id);
+            let Some(node) = self.nodes.get(&id) else {
+                continue;
+            };
+            let Some((key, mut formula)) = node
+                .values
+                .iter()
+                .find_map(|(key, v)| Some((*key, v.formula()?.clone())))
+            else {
+                continue;
+            };
+            let was = formula.clone();
+            formula.retry(refused);
+            if formula == was {
+                continue;
+            }
+            let runs = formula.program().code() != was.program().code();
+            if let Some(node) = self.get_mut(id) {
+                node.values.insert(key, Value::Formula(formula));
+            }
+            if runs {
+                self.recompute_effective_types(&[id]);
+                changed.push(id);
+            }
+        }
+        changed
     }
 
     /// Does any node here have a dual output? A graph with no uniform-number maths pays

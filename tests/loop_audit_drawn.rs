@@ -241,6 +241,9 @@ fn values(
                     };
                     UniformValue::Vec2(nodes::phasor::split(count))
                 }
+                UniformProvider::Formula { node, index, .. } => UniformValue::Float(
+                    g.get(*node)?.formula()?.program().constants()[*index] as f32,
+                ),
                 UniformProvider::Option { node, key } => {
                     let n = g.get(*node)?;
                     let value = n.options.get(key).map_or("", |v| v.as_str());

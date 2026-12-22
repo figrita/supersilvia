@@ -1,0 +1,110 @@
+---
+source: tests/compile.rs
+expression: wgsl
+---
+
+struct Uniforms {
+    u_resolution: vec2f,
+    u_time: f32,
+    u_control_checkerboard3_color1: vec4f,
+    u_control_checkerboard3_color2: vec4f,
+    u_control_checkerboard3_frequency: f32,
+    u_control_vignette7_radius: f32,
+    u_control_vignette7_softness: f32,
+    u_formula_1_604d1a5478b58bcf_0: f32,
+    u_formula_1_604d1a5478b58bcf_1: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+fn formulaDiv(a: f32, b: f32) -> f32 {
+    let none = abs(b) < 1e-9;
+    return select(a / select(b, 1.0, none), 0.0, none);
+}
+fn formulaMod(a: f32, b: f32) -> f32 {
+    let none = abs(b) < 1e-5;
+    let by = select(b, 1.0, none);
+    return select(a - by * floor(a / by), 0.0, none);
+}
+fn formulaPow(b: f32, e: f32) -> f32 {
+    if (abs(e) < 1e-9) { return 1.0; }
+    if (abs(b) < 1e-30) { return 0.0; }
+    let size = min(exp2(clamp(clamp(e, -1e9, 1e9) * log2(abs(b)), -120.0, 59.8)), 1e18);
+    if (b > 0.0) { return size; }
+    let whole = floor(e + 0.5);
+    if (abs(e - whole) > 1e-4) { return 0.0; }
+    let half = whole * 0.5;
+    return select(-size, size, half == floor(half));
+}
+fn formulaTile(p: vec2f, wide: f32) -> vec2f {
+    let size = vec2f(wide * 2.0, 2.0);
+    let q = p + size * 0.5;
+    return q - size * floor(q / size) - size * 0.5;
+}
+fn formulaAtan2(y: f32, x: f32) -> f32 {
+    if (y == 0.0 && x == 0.0) { return 0.0; }
+    return atan2(y, x);
+}
+fn formulaLn(a: f32) -> f32 {
+    if (a > 1e-30) { return log(a); }
+    return 0.0;
+}
+fn formulaSmooth(a: f32, b: f32, x: f32) -> f32 {
+    if (abs(b - a) < 1e-5) { return select(0.0, 1.0, x >= a); }
+    let t = clamp((x - a) / (b - a), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+fn vignette7_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette7_radius;
+    let softness = max(u.u_control_vignette7_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn checkerboard3_output(uv: vec2f) -> vec4f {
+    let frequency = u.u_control_checkerboard3_frequency;
+    let scaled_uv = uv * (frequency / 2.0);
+    let grid = floor(scaled_uv);
+    let checker = floor_mod(grid.x + grid.y, 2.0);
+    let c1 = u.u_control_checkerboard3_color1;
+    let c2 = u.u_control_checkerboard3_color2;
+    return mix(c1, c2, checker);
+}
+
+fn colorformula1_output(uv: vec2f) -> vec4f {
+    let v0 = clamp(uv.x, -1e9, 1e9);
+    let v1 = u.u_formula_1_604d1a5478b58bcf_0;
+    let v2 = clamp(uv.y, -1e9, 1e9);
+    let v3 = u.u_formula_1_604d1a5478b58bcf_1;
+    let v5 = clamp(vignette7_mask(uv), -1e9, 1e9);
+    let v6 = 6.2831855;
+    let v22 = 0.0;
+    let v23 = 1.0;
+    let v4 = v2 * v3;
+    let v7 = v5 * v6;
+    let v8 = v4 + v7;
+    let v9 = sin(v8);
+    let v10 = v1 * v9;
+    let v11 = v0 + v10;
+    let v12 = clamp(v11, -1e6, 1e6);
+    let v13 = clamp(v2, -1e6, 1e6);
+    let v14 = clamp(checkerboard3_output(vec2f(v12, v13)), vec4f(-1e9), vec4f(1e9));
+    let v15 = v14.x;
+    let v16 = v14.y;
+    let v17 = v14.z;
+    let v18 = v14.w;
+    let v19 = clamp(v15, -1e4, 1e4);
+    let v20 = clamp(v16, -1e4, 1e4);
+    let v21 = clamp(v17, -1e4, 1e4);
+    let v24 = max(v18, v22);
+    let v25 = min(v24, v23);
+    return vec4f(v19, v20, v21, v25);
+}
+
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let screenUV = frag_coord.xy / u.u_resolution;
+    let aspectRatio = u.u_resolution.x / u.u_resolution.y;
+    let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
+    return colorformula1_output(uv);
+}

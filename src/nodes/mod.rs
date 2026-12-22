@@ -44,6 +44,7 @@ pub mod drawingcanvas;
 pub mod edgedetection;
 pub mod euclideanrhythm;
 pub mod fluid;
+pub mod formula;
 pub mod fractals;
 pub mod gamepad;
 pub mod gear;
@@ -738,6 +739,15 @@ pub enum ValueKind {
     /// Numbers a hand drags as bars in one of the node's own regions: the List node's. Takes
     /// no row. A new node holds no value here, which is every bar at the bottom.
     Numbers,
+    /// A formula in a box of its own, `rows` lines tall, with a line under it that says what is
+    /// wrong: Formula's and Color Formula's. A new node holds `default`, which works. Written
+    /// by [`crate::command::Command::SetFormula`] alone, since what it says can change the
+    /// shader and the node's own ports.
+    Formula {
+        rows: u8,
+        default: &'static str,
+        dialect: crate::formula::Dialect,
+    },
 }
 
 /// One piece of state a node declares for itself: not a port's value, and not a choice out of
@@ -754,6 +764,14 @@ pub struct ValueDef {
 }
 
 impl ValueDef {
+    /// Which formulas it holds, where it holds one.
+    pub const fn dialect(&self) -> Option<crate::formula::Dialect> {
+        match self.kind {
+            ValueKind::Formula { dialect, .. } => Some(dialect),
+            _ => None,
+        }
+    }
+
     /// How many rows of the node's body this value takes before its field has drawn, which is
     /// what `canvas` sizes it from until the field says how tall its text came out.
     ///
@@ -761,7 +779,7 @@ impl ValueDef {
     /// in is declared in `NodeDef::regions` and sized there.
     pub const fn rows(&self) -> u8 {
         match self.kind {
-            ValueKind::Text { rows, .. } => rows,
+            ValueKind::Text { rows, .. } | ValueKind::Formula { rows, .. } => rows,
             ValueKind::Points { .. }
             | ValueKind::Cells { .. }
             | ValueKind::Painting
@@ -773,7 +791,7 @@ impl ValueDef {
     /// is a box showing its placeholder.
     pub const fn default(&self) -> &'static str {
         match self.kind {
-            ValueKind::Text { default, .. } => default,
+            ValueKind::Text { default, .. } | ValueKind::Formula { default, .. } => default,
             // A curve starts with no points; the default is `Value::Points(Vec::new())`,
             // built at the call site since it is not `&'static str`.
             ValueKind::Points { .. }
@@ -1500,6 +1518,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &distort::TUNNEL3D,
     &wallpaper::WALLPAPER,
     &geissflow::DEF,
+    &formula::FORMULA,
+    &formula::COLOR,
     &math::ADD,
     &math::SUBTRACT,
     &math::MULTIPLY,
@@ -1691,7 +1711,11 @@ pub fn apply_defaults(graph: &mut Graph, id: NodeId) {
     // — is stamped here beside the options, so it is ordinary document data from the first
     // frame: saved, undoable, and editable to nothing.
     for value in def.values {
-        if !value.default().is_empty() {
+        if let Some(dialect) = value.dialect() {
+            let formula = crate::formula::Formula::new(value.default(), dialect);
+            node.values
+                .insert(value.key, crate::graph::Value::Formula(formula));
+        } else if !value.default().is_empty() {
             node.values.insert(
                 value.key,
                 crate::graph::Value::Text(value.default().to_string()),

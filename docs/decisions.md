@@ -7249,3 +7249,23 @@ a cable dragged out of the input starts from the output.
 
 **What lost: a `PortRef` that carries its side.** Every cable, file and command names a port by
 node and key, and one rule over the registry costs none of them anything.
+
+### A formula is a language of ours, and never WGSL
+
+**Chosen.** `formula` and `colorformula` take a small language and write the WGSL themselves
+([nodes.md](nodes.md#formulas)). It has numbers, points and colors, and no declarations: a value
+is whatever its line gives.
+
+**What lost: WGSL typed by hand**, checked by the compiler that takes it anyway. A project from
+a stranger could then loop for a minute, and a hung GPU takes the desktop with it. It would also
+never run on the CPU, so a formula could not be a number a frame or a list.
+
+**What lost: memory in a formula**, a value kept from the frame before. A node that counts frames
+draws something else on another machine and in a render. `before` keeps one along a list, which is
+within the frame.
+
+**What lost: four-part arithmetic on a color**, where `c * 0.9` fades the picture as well as
+darkening it. It is what a shader does and never what was meant.
+
+**What lost: a shader for every key.** Each is a shader linked on another thread, some milliseconds for a short one and more for a long,
+and half a word is a mistake far more often than it is a formula.

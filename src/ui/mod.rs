@@ -293,6 +293,12 @@ pub enum OpenControl {
         at: Pos2,
         width: f32,
     },
+    /// The list of what a formula can use, `node_widget::functions_popup`.
+    Functions {
+        node: NodeId,
+        key: &'static str,
+        at: Pos2,
+    },
     /// An `Asset` option asked for a file. Not a popup: `ui::show` turns it into a
     /// `Effects::file_requests` entry and the app opens the dialog on its thread.
     File { node: NodeId, key: &'static str },
@@ -2440,6 +2446,17 @@ fn popups(
                     }
                     (false, popped.dismissed)
                 }
+                None => (true, false),
+            }
+        }
+        Some(OpenControl::Functions { node, key, at }) => {
+            let at = t.to_screen(origin, at);
+            let dialect = graph
+                .get(node)
+                .and_then(|n| n.def.value(key))
+                .and_then(crate::nodes::ValueDef::dialect);
+            match dialect {
+                Some(dialect) => (false, node_widget::functions_popup(ui, at, dialect, theme)),
                 None => (true, false),
             }
         }

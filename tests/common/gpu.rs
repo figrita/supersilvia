@@ -341,6 +341,9 @@ pub fn resolved(g: &Graph, shader: &Shader) -> Vec<(Arc<str>, UniformValue)> {
                 },
                 UniformProvider::NodeList { .. } => UniformValue::List(Vec::new()),
                 UniformProvider::NodeCount { .. } => UniformValue::Vec2([0.0; 2]),
+                UniformProvider::Formula { node, index, .. } => UniformValue::Float(
+                    g.get(*node)?.formula()?.program().constants()[*index] as f32,
+                ),
                 UniformProvider::Option { node, key } => {
                     let n = g.get(*node)?;
                     let value = n.options.get(key).map_or("", |v| v.as_str());

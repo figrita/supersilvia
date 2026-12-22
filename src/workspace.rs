@@ -444,9 +444,17 @@ impl WorkspaceFile {
                     // later a pad's position or a grid's pattern. It is checked against the
                     // definition's own list rather than against the ports.
                     match def.value(&key) {
-                        Some(v) => {
-                            node.values.insert(v.key, value);
-                        }
+                        Some(v) => match (v.dialect(), value) {
+                            (Some(dialect), crate::graph::Value::Formula(mut formula)) => {
+                                formula.settle(dialect);
+                                node.values
+                                    .insert(v.key, crate::graph::Value::Formula(formula));
+                            }
+                            (None, value) if value.formula().is_none() => {
+                                node.values.insert(v.key, value);
+                            }
+                            _ => warnings.push(LoadWarning::WrongValue { id, key }),
+                        },
                         None => warnings.push(LoadWarning::UnknownControl { id, key }),
                     }
                     continue;
@@ -554,6 +562,7 @@ pub(crate) fn connect(
 /// the alternative is an edge in the graph that no gesture could have made.
 pub(crate) fn settle(graph: &mut Graph) -> Vec<LoadWarning> {
     let dropped = graph.settle_effective_types();
+    graph.settle_formulas();
     dropped
         .into_iter()
         .map(|c| {
