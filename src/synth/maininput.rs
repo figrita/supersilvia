@@ -408,7 +408,7 @@ impl Live {
             return;
         };
         let settings = clip::Settings {
-            max_height: 1080,
+            short_side: 1080,
             codec,
         };
         self.picture = match clip::cache_path(cache, source, settings) {

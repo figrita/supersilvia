@@ -1337,8 +1337,8 @@ for the old one.
 diff, so showing frame *n* means decoding from the last keyframe forward — which is why
 scrubbing, reverse and speed changes fall apart in a browser. On first use a file is
 re-encoded with a group-of-pictures size of one by the hardware encoder (`vah264enc`, CQP, on
-Linux; `vtenc_h264_hw` at constant quality on a Mac), capped at 720p or 1080p by the node's
-`size` option, into the project's own `cache/<fingerprint>.mp4`. From then on any frame costs the same to reach in any order, and
+Linux; `vtenc_h264_hw` at constant quality on a Mac), capped at 720p or 1080p, on the
+shorter side, by the node's `size` option, into the project's own `cache/<fingerprint>.mp4`. From then on any frame costs the same to reach in any order, and
 reverse is asking for *n − 1*.
 
 The cache lives in the project's own folder — see [assets and the

@@ -290,7 +290,7 @@ fn removing_an_asset_takes_its_cache_entries_with_it() {
         return;
     };
     let settings = supersilvia::video::clip::Settings {
-        max_height: 1080,
+        short_side: 1080,
         codec,
     };
     let transcode = supersilvia::video::clip::cache_path(&cache, &source, settings).unwrap();

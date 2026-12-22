@@ -94,7 +94,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Size",
             default: "1080",
             choices: &[("720", "Up to 720p"), ("1080", "Up to 1080p")],
-            // Read by `tick` to pick the transcode's height cap. It re-transcodes; it
+            // Read by `tick` to pick the transcode's cap on the shorter side. It re-transcodes; it
             // generates nothing.
             kind: crate::nodes::OptionKind::Runtime,
             ..OptionDef::EMPTY
@@ -149,8 +149,8 @@ fn clock(elapsed: std::time::Duration) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// The transcode's height cap for a `size` option value.
-fn max_height(size: &str) -> u32 {
+/// The transcode's cap on the shorter side for a `size` option value.
+fn short_side(size: &str) -> u32 {
     match size {
         "720" => 720,
         _ => 1080,
@@ -400,7 +400,7 @@ impl CpuNode for VideoNode {
             (Some(source), Some(Some(codec))) => Some(Wanted {
                 source,
                 settings: Settings {
-                    max_height: max_height(ctx.option(id, "size")),
+                    short_side: short_side(ctx.option(id, "size")),
                     codec,
                 },
             }),

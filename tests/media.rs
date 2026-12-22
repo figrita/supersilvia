@@ -126,7 +126,7 @@ fn number(frame: &Frame) -> usize {
 
 fn prepare(source: &Path, dest: &Path, codec: Codec) -> Result<PathBuf, String> {
     let settings = Settings {
-        max_height: 1080,
+        short_side: 1080,
         codec,
     };
     let job = Transcode::start(source.to_path_buf(), dest.to_path_buf(), settings);
@@ -585,4 +585,34 @@ fn a_playlist_is_refused_and_nothing_is_fetched() {
     }
     std::thread::sleep(Duration::from_millis(500));
     assert!(listener.accept().is_err(), "something reached the network");
+}
+
+/// **An upright clip is prepared at the pixels it has**, as the same clip on its side is.
+#[test]
+fn an_upright_clip_keeps_its_pixels() {
+    let _turn = turn();
+    let Some(codec) = codec() else { return };
+    let dir = scratch("upright-size");
+    for (width, height) in [(1080, 1920), (1920, 1080)] {
+        let source = dir.join(format!("{width}.mp4"));
+        let pipeline = gst::parse::launch(&format!(
+            "videotestsrc num-buffers=10 ! video/x-raw,width={width},height={height} \
+             ! videoconvert ! {} ! mp4mux ! filesink location=\"{}\"",
+            codec.encode_chain(),
+            source.display()
+        ))
+        .unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let end = pipeline.bus().unwrap().timed_pop_filtered(
+            gst::ClockTime::from_seconds(60),
+            &[gst::MessageType::Eos, gst::MessageType::Error],
+        );
+        pipeline.set_state(gst::State::Null).unwrap();
+        let end = end.expect("encoded in time");
+        assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
+        let prepared = prepare(&source, &dir.join(format!("{width}-out.mp4")), codec).unwrap();
+        let info = Player::open_with(&prepared, Delivery::Rgba).unwrap().info();
+        assert_eq!((info.width, info.height), (width, height));
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }

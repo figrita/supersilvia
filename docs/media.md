@@ -798,7 +798,9 @@ on every machine. Where they keep the rate the file names, that is the rate. Oth
 finest step they are laid on (`file::cadence`), at most 240 a second, and `videorate` repeats a
 frame where there is a gap: every source frame has a place, and none is skipped. A phone also
 films upright by storing the picture on its side with a tag, which `videoflip` turns by. The size
-cap is on the height as it stands, so an upright 1080x1920 clip is prepared at 608x1080.
+cap is on the shorter side of the picture as it stands, so an upright 1080x1920 clip is prepared
+at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the
+H.264 encoders take, so a strip wider than that is prepared smaller.
 
 **A frame that is not there is answered once.** The original is played as it is for a poster, and
 it can still be uneven. A seek that lands on another frame is tried again, and when two agree the
