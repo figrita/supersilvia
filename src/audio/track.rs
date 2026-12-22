@@ -369,6 +369,12 @@ impl Reader {
         &self.scratch
     }
 
+    /// Make the next move a jump, however near it lands. For a render's start and a reset,
+    /// which must not hear what was playing before them.
+    pub fn rewind(&mut self) {
+        self.at = None;
+    }
+
     /// Move the playhead to `t` and analyze what was passed over.
     ///
     /// A short forward move feeds every sample between where it was and where it is, so the
@@ -553,6 +559,32 @@ mod tests {
             moved <= FFT_SIZE as u64,
             "a jump analyzes one window, not the minute it skipped: {moved}"
         );
+    }
+
+    #[test]
+    fn what_follows_a_rewind_is_the_same_whatever_was_playing() {
+        let track = Arc::new(tone(97.0, 10.0));
+        let film = |before: &[f64]| {
+            let mut r = Reader::new(Arc::clone(&track));
+            r.analyzer_mut().thresholds[0] = 0.05;
+            for t in before {
+                r.advance_to(*t);
+            }
+            r.rewind();
+            (0..30)
+                .map(|i| {
+                    let read = r.advance_to(f64::from(i) / 60.0);
+                    let a = read.analysis;
+                    (a.rms, a.bands, a.spectrum, a.waveform, read.crossings)
+                })
+                .collect::<Vec<_>>()
+        };
+        let fresh = film(&[]);
+        assert!(fresh.iter().any(|f| !f.4.is_empty()), "the band fires");
+        // Just before the start, inside the reach of a continuous move; and far into the track,
+        // on a step that leaves a hop part filled.
+        assert_eq!(film(&[0.0]), fresh);
+        assert_eq!(film(&[3.0, 3.0131, 3.0333]), fresh);
     }
 
     #[test]

@@ -206,7 +206,7 @@ pub struct Analyzer {
     pub thresholds: [f32; BANDS + 1],
     gates: [bool; BANDS + 1],
     /// The sample each threshold last fired down on, for the hold-off.
-    last_fired: [u64; BANDS + 1],
+    last_fired: [Option<u64>; BANDS + 1],
     /// How long a threshold ignores a second crossing after firing.
     pub debounce: std::time::Duration,
     crossings: Crossings,
@@ -247,7 +247,7 @@ impl Analyzer {
             // that opened with three events already firing would be a graph nobody asked for.
             thresholds: [f32::INFINITY; BANDS + 1],
             gates: [false; BANDS + 1],
-            last_fired: [0; BANDS + 1],
+            last_fired: [None; BANDS + 1],
             debounce: std::time::Duration::from_millis(50),
             crossings: Crossings::default(),
             since_step: 0,
@@ -271,8 +271,14 @@ impl Analyzer {
     }
 
     /// Forget the window and everything measured from it. For a seek: what came before a
-    /// jump is not what the track was doing before the place it jumped to.
+    /// jump is not what the track was doing before the place it jumped to. **Everything but the
+    /// running counts goes**, the filter's memory and the place inside a hop with it, so what is
+    /// measured after a reset is the same to the bit whatever came before it. A render needs it.
     pub fn reset(&mut self) {
+        self.dc_in = 0.0;
+        self.dc_out = 0.0;
+        self.since_step = 0;
+        self.last_fired = [None; BANDS + 1];
         self.smoothed_bins.fill(0.0);
         self.ring.fill(0.0);
         self.gates = [false; BANDS + 1];
@@ -399,10 +405,10 @@ impl Analyzer {
         }
         if over {
             let hold = (self.debounce.as_secs_f32() * self.sample_rate) as u64;
-            if at.saturating_sub(self.last_fired[index]) < hold {
+            if self.last_fired[index].is_some_and(|fired| at.saturating_sub(fired) < hold) {
                 return;
             }
-            self.last_fired[index] = at;
+            self.last_fired[index] = Some(at);
         }
         self.gates[index] = over;
         self.crossings.push(Crossing {

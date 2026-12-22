@@ -1512,6 +1512,7 @@ impl Synth {
         // A reading from live play would feed an `autogain` on frame zero.
         self.readbacks.clear();
         self.thumbs.clear();
+        self.main_input.rewind_sound();
     }
 
     /// Another project's graph arrived: every node's state, everything published, the plan,

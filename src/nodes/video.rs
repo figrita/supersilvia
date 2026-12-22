@@ -374,6 +374,9 @@ impl CpuNode for VideoNode {
     fn reset(&mut self) {
         self.shown = 0.0;
         self.asked = None;
+        if let Sound::Ready(reader) = &mut self.sound {
+            reader.rewind();
+        }
     }
 
     fn waiting(&self) -> bool {
