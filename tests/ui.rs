@@ -1579,6 +1579,11 @@ fn the_last_run_is_noticed_before_the_recovery_question() {
             .is_some(),
         "the reason is said"
     );
+    assert!(
+        h.query_by_label_contains("was kept, up to its last half minute")
+            .is_some(),
+        "and what became of the work"
+    );
     assert!(h.query_by_label("Show log").is_some());
     assert!(
         h.state().recovery_offered().is_some(),
@@ -1618,6 +1623,11 @@ fn a_last_run_with_no_reason_says_what_that_means() {
     assert!(
         h.query_by_label_contains("it wrote no reason").is_some(),
         "the notice says there is none"
+    );
+    assert!(
+        h.query_by_label_contains("no unsaved work was found")
+            .is_some(),
+        "nor anything to recover"
     );
     h.get_by_label("OK").click();
     h.run_steps(2);

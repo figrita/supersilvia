@@ -474,7 +474,12 @@ The notice is ***supersilvia closed unexpectedly***, on the launch after a run t
 and it comes first: the recovery question waits behind it until **OK**, since the notice says
 why there is anything to recover. It says why the last run went down, as that run's log says
 — *The last time it ran, it stopped with:* and the reason, cut at 300 characters — or that it
-wrote no reason, which is the system stopping it or a driver failing underneath it. **Show
+wrote no reason, which is the system stopping it or a driver failing underneath it. Under the
+reason it says what became of the work, from the autosave itself (`App::kept_words`): *Your
+unsaved work in Set A was kept, up to its last half minute. The next question brings it
+back.*, or, with no autosave to offer, that the project is open as it was last saved and that
+the last half minute of changes may be lost, half a minute being how often the autosave is
+written. **Show
 log** opens the folder holding that log with the file selected. A line under the reason says
 Help ▸ Report a problem… puts the log in a bug report. See [What a tester can
 send](#what-a-tester-can-send). Nothing else asks anything.
