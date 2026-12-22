@@ -192,6 +192,8 @@ impl Preset {
 /// `solid` is this editor's own, chosen by hand in each look to stand apart from its other three
 /// port colors.
 ///
+/// `gothic`'s event is this editor's own too: silvia's navy is too dark to see on a node.
+///
 /// `vapor` is the exception to "ported verbatim": it carries this editor's own colors,
 /// which are silvia's vapor rounded when the palette was first brought across. Keeping them
 /// means [`Theme::default`] *is* a preset rather than something near one, so a person who
@@ -225,7 +227,7 @@ pub const PRESETS: [Preset; 16] = [
         .main(220.0, 0.09, 0.46)
         .number(215.0, 0.14, 0.34)
         .color(0.0, 1.00, 0.28)
-        .event(215.0, 0.28, 0.17)
+        .event(215.0, 0.40, 0.72)
         .solid(288.0, 0.55, 0.62),
     Preset::new("av", "AV", "👨‍🔧")
         .main(0.0, 0.00, 0.46)
