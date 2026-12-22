@@ -116,6 +116,8 @@ Every definition also names a `Category`, which `NodeDef::EMPTY` supplies a defa
 `every_node_declares_a_category` insists is a real one. The Nodes menu is `Category::ALL`
 crossed with `REGISTRY`, so a new node appears in it by existing — silvia keeps a list of
 slugs beside its menu, and that list is the one place a new node there has to be added twice.
+The one thing a new node needs outside its definition is a row in `nodes/words.rs`, the ordinary
+words the browser finds it by; a registry test fails without it.
 
 A definition may also carry `hidden` controls: inputs with **no port and no row**, stored on
 the node, saved and undoable like any control, and edited somewhere other than a row of the

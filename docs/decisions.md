@@ -7047,6 +7047,19 @@ workspace refuses, a state with no good answer.
 **Chosen.** Every solid node's generator runs twice: once for the whole solid, distance and
 color, and once for its distance alone, named with a `_d` suffix
 ([nodes.md](nodes.md#two-functions-per-solid)). A march reads a solid's distance dozens to
+### The browser searches words, and scattered letters are its last resort
+
+**Chosen.** Every node has a row of the ordinary words for it in one table, `nodes/words.rs`,
+and a query is matched against names and words before anything looser
+([ui.md](ui.md#three-ways-to-the-library)).
+
+**What lost: silvia's scoring kept whole**, a subsequence match over the label and the slug.
+Someone who does not know the names gets nothing for *webcam* and a list spelled with the right
+letters for *cube*, and either reads as *there is no such node*. **A field on every definition**
+lost to the table: a word is given to every node it fits at once, and the vocabulary is judged by
+reading it down a page. **Searching the tooltips** lost because they name their neighbors, so a
+word brings up nodes that mention it.
+
 hundreds of times a pixel and its color once.
 
 **What lost: one function returning both.** A march would carry every color at every step: a

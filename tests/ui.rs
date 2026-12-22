@@ -6873,17 +6873,17 @@ fn the_browser_searches_this_kinds_nodes_until_its_box_is_ticked() {
 
     h.key_press(egui::Key::Slash);
     h.run_steps(2);
-    type_text(&mut h, "sphere");
+    type_text(&mut h, "checker");
     h.run_steps(2);
     assert!(
-        h.query_by_label("add sphere").is_none(),
-        "a solid is found on a video workspace"
+        h.query_by_label("add checker3d").is_none(),
+        "a solid is listed beside the video node that answers"
     );
     let tick = every_kind_name(WorkspaceKind::Video);
     h.get_by_label(&tick).click();
     h.run_steps(2);
     assert!(
-        h.query_by_label("add sphere").is_some(),
+        h.query_by_label("add checker3d").is_some(),
         "the box did not widen the search"
     );
     h.key_press(egui::Key::Escape);
@@ -6914,6 +6914,26 @@ fn the_browser_searches_this_kinds_nodes_until_its_box_is_ticked() {
     type_text(&mut h, "master");
     h.run_steps(2);
     assert!(h.query_by_label("add mastergear").is_some());
+}
+
+/// A word nothing but a solid answers to lists the solids with the box off, and says what they
+/// are.
+#[test]
+fn the_browser_shows_solids_where_nothing_else_answers() {
+    use supersilvia::graph::WorkspaceKind;
+    let mut h = harness();
+    h.run_steps(2);
+    h.key_press(egui::Key::Slash);
+    h.run_steps(2);
+    type_text(&mut h, "cube");
+    h.run_steps(3);
+    assert!(h.query_by_label("add box").is_some(), "no cube is found");
+    let said = supersilvia::ui::browse::other_words(WorkspaceKind::Video);
+    assert!(h.query_by_label(said).is_some(), "it does not say so");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    let slugs: Vec<_> = h.state().graph().iter().map(|(_, n)| n.def.slug).collect();
+    assert_eq!(slugs, ["box"]);
 }
 
 /// Escape closes it, and nothing was added.

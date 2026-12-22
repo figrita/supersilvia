@@ -560,14 +560,18 @@ the port glyphs the node would arrive with, in port colors and shapes, a circle,
 square as the node draws them, in the node's own left-to-right order. Choosing by shape is how anyone patching at speed reads a menu, and the same row
 function draws the Nodes menu's submenus, so the two lists cannot drift apart.
 
-**The scoring is silvia's, kept whole because it is tuned.** A query matches when its
-characters appear in order in `"{label} {slug}"`; each matched character scores the length of
-the run it lands in, so `chkr` beats the same letters scattered; and then three bonuses
-decide the order anyone actually notices — what *starts* with the query, then what has a word
-starting with it, then what merely starts with its first letter. Ties keep label order,
-because the list starts sorted and the sort is stable. `Enter` takes the top of the list,
-which is what makes typing three letters and pressing `Enter` the fastest way to place a
-node.
+**A node is searched by name and by the ordinary words for it.** A label says what a node is
+called and a person types what they want, so every node has a row of words in
+`nodes/words.rs` — *webcam*, *vhs*, *beat* — with the most telling first, and a registry test
+holds every node to having some. What *starts* with the query comes first, then a label with a
+later word that does, then a word of the node's typed whole, then one begun, then three or more
+letters found together inside a name. Every word of a query of several has to match. The
+letters in order but apart, `chkr` for a Checkerboard, are looked for only when nothing answers
+to a word, so a loose match never stands among real ones
+([decisions.md](decisions.md#the-browser-searches-words-and-scattered-letters-are-its-last-resort)).
+Ties keep label order, because the list starts sorted and the sort is stable. `Enter` takes the
+top of the list, which is what makes typing three letters and pressing `Enter` the fastest way
+to place a node.
 
 **All three lead with the workspace's own library.** On a video workspace that is the video
 nodes, on a solids workspace the solids and Render 3D, and on both the nodes that drive
@@ -579,7 +583,10 @@ Solids nodes too` or `search Video nodes too` — which searches every node. The
 editor's memory for the session, not the document's and not a preference: it stays as it was
 left on every workspace and every opening of the browser until the app quits, and a toggle
 gives the search field the keyboard back. The kind never decides what can be placed: a node
-from the other library lands and cables as on its own kind's workspace.
+from the other library lands and cables as on its own kind's workspace. **A query only the
+other library answers to lists it with the box off**, under a line that says whose nodes they
+are: *cube* on a video workspace finds the solids under *These are solids. A Render 3D shows
+one as a picture.*
 
 **A cable let go over empty canvas opens the same browser** at the pointer, narrowed to the
 kinds that can take the cable, and the kind chosen lands wired: see
