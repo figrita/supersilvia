@@ -480,6 +480,16 @@ clock from the open by `video::silence` — and its `error` says so, which is th
 header ([ui.md](ui.md#problems)): a camera warms up in a second or two, and one wedged on its
 first stream looked, until then, exactly like one warming up.
 
+**A camera that goes comes back** (`video::steady`), at the Camera node and the Main Input
+alike. While a camera is stopped, not responding or was never there, it is opened again once a
+second, and its last picture stays up. A camera that was running says *the camera stopped: it
+comes back when it is plugged in again* until a new frame arrives. Every try is on a thread of
+its own, which first lets go of the pipeline that died, since a device still held is busy; the
+tick reads the answer from a channel and waits on nothing. On Linux a path that is not there is
+refused before anything is listed or opened. *Auto* comes back as the camera it was, and not as
+whichever other one is plugged in. A pipeline that has failed is joined by no new reader. A
+screen cast is not opened again: the desktop ended it, and asking for another puts up its picker.
+
 A camera's texture output is **delayed**, like an Output's `frame` port: a consumer samples
 what the camera last published rather than descending into it. That is what makes a loop
 through a camera legal.
