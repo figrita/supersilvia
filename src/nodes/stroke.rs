@@ -9,8 +9,12 @@
 //! the brightest of them, and **Push X** and **Push Y** each one's velocity times its
 //! capsule, times [`STIR`] — Plume's rate, at which a brush passing over the fluid carries it
 //! along — summed, with the **Burst** added on the tick **Down** goes up: an outward kick of
-//! `Burst` units a second at the brush's edge, held for that one tick. **Travel** is how far
-//! the points have gone between them, for walking a palette as Plume's hue walks.
+//! `Burst` units a second at the brush's edge, spread over that one tick's length, which a
+//! Fluid adds whole at any tick rate ([`crate::nodes::fluid::PUSH`]). A tick of no length —
+//! paused, a seek — can carry no kick, so it waits for the first tick that has one, and the
+//! points of a press let go before then are drawn on that tick, where they were pressed.
+//! **Travel** is how far the points have gone between them, for walking a palette as Plume's
+//! hue walks.
 //!
 //! **X and Y take lists**, of at most [`MOST`] points, stretched over each other where their
 //! lengths differ: one point from Mouse Input, three from three oscillator pairs, a ring
@@ -173,6 +177,8 @@ pub struct Stroke {
     /// Whether Down was up last tick; `None` before the first, which is no press.
     was_down: Option<bool>,
     travel: f64,
+    /// Where the points of a press were, while its Burst waits for a tick of some length.
+    pressed: Option<Vec<[f64; 2]>>,
 }
 
 impl Stroke {
@@ -180,28 +186,37 @@ impl Stroke {
     /// up, the Burst and the tick's `dt`; and where the points are kept for the next.
     pub fn segments(&mut self, at: &[[f64; 2]], down: bool, burst: f64, dt: f64) -> Vec<f64> {
         let rising = down && self.was_down == Some(false);
-        let mut out = Vec::with_capacity(at.len() * STRIDE);
-        if down {
-            for (i, here) in at.iter().enumerate() {
-                let was = if rising {
-                    *here
-                } else {
-                    self.last.get(i).copied().unwrap_or(*here)
-                };
-                let moved = [here[0] - was[0], here[1] - was[1]];
-                self.travel += moved[0].hypot(moved[1]);
-                let mut v = if dt > 0.0 {
-                    [moved[0] / dt, moved[1] / dt]
-                } else {
-                    [0.0; 2]
-                };
-                let speed = v[0].hypot(v[1]);
-                if speed > FASTEST {
-                    v = [v[0] * FASTEST / speed, v[1] * FASTEST / speed];
-                }
-                let kick = if rising && dt > 0.0 { burst / dt } else { 0.0 };
-                out.extend([was[0], was[1], here[0], here[1], v[0], v[1], kick, 0.0]);
+        if rising && !at.is_empty() {
+            self.pressed = Some(at.to_vec());
+        }
+        let kicked = self.pressed.take_if(|_| dt > 0.0);
+        let kick = if kicked.is_some() { burst / dt } else { 0.0 };
+        // The points held down, or those of a press let go before its Burst had a tick.
+        let let_go = kicked.filter(|_| !down || at.is_empty());
+        let drawn = match &let_go {
+            Some(pressed) => pressed.as_slice(),
+            None if down => at,
+            None => &[],
+        };
+        let mut out = Vec::with_capacity(drawn.len() * STRIDE);
+        for (i, here) in drawn.iter().enumerate() {
+            let was = if rising || let_go.is_some() {
+                *here
+            } else {
+                self.last.get(i).copied().unwrap_or(*here)
+            };
+            let moved = [here[0] - was[0], here[1] - was[1]];
+            self.travel += moved[0].hypot(moved[1]);
+            let mut v = if dt > 0.0 {
+                [moved[0] / dt, moved[1] / dt]
+            } else {
+                [0.0; 2]
+            };
+            let speed = v[0].hypot(v[1]);
+            if speed > FASTEST {
+                v = [v[0] * FASTEST / speed, v[1] * FASTEST / speed];
             }
+            out.extend([was[0], was[1], here[0], here[1], v[0], v[1], kick, 0.0]);
         }
         self.last = at.to_vec();
         self.was_down = Some(down);
@@ -275,6 +290,24 @@ mod tests {
         assert_eq!(held[6], 0.0);
         let mut fresh = Stroke::default();
         assert_eq!(fresh.segments(&[[0.0, 0.0]], true, 2.0, 0.01)[6], 0.0);
+    }
+
+    /// A press on a tick of no length keeps its Burst for the first tick that has one: held, the
+    /// points kick from where they are; let go, they are drawn there once more.
+    #[test]
+    fn a_burst_waits_for_a_tick_of_some_length() {
+        for held in [true, false] {
+            let mut stroke = Stroke::default();
+            stroke.segments(&[[0.5, 0.5]], false, 2.0, 0.01);
+            let pressed = stroke.segments(&[[0.5, 0.5]], true, 2.0, 0.0);
+            assert_eq!(pressed[6], 0.0, "no time to kick in");
+            let s = stroke.segments(&[[0.5, 0.5]], held, 2.0, 0.01);
+            assert_eq!(&s[..4], &[0.5, 0.5, 0.5, 0.5]);
+            assert!((s[6] - 200.0).abs() < 1e-9, "the burst, late: {s:?}");
+            let after = stroke.segments(&[[0.5, 0.5]], held, 2.0, 0.01);
+            assert_eq!(after.len(), if held { STRIDE } else { 0 });
+            assert!(after.iter().skip(6).all(|k| *k == 0.0), "once");
+        }
     }
 
     /// A point is held to Plume's fastest.

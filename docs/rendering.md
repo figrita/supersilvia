@@ -476,7 +476,10 @@ format change, the first bytes after an import — is made and written in the sa
 the submission that samples it, so there is no frame on which the texture is empty, and bytes
 never go into an import's memory. **Nothing changes until a frame is known to fit**: every
 plane's length and stride is checked first, so a frame that does not fit leaves the texture
-holding the last one that did.
+holding the last one that did. **A frame wider or taller than the device's largest texture is
+refused there too**, and logged once: asking for the texture would be a validation error in the
+submission every picture shares. A picture file that large is refused by its node before it is
+decoded ([media.md](media.md#images-and-gifs)).
 
 **Bytes go up as they lie, through `queue.write_texture`**, which copies them once into
 wgpu's staging and queues the copy ahead of the next submission. That copy is the only CPU
@@ -616,23 +619,28 @@ into its Dye no longer fills a picture of its Detail with nothing every tick.
 **Where it sits in the draw.** A world with no inlets steps in the prelude, after the uploads
 and before the first Output, so every Output samples the world this tick left. **A world with
 inlets steps in the coda**, after every Output and before the workspace passes, in the job's
-order: each of its inlets is drawn first, reading every Output's frame as this tick drew it
-and every world as it stood when the tick began, and then its queued ticks run on those
-textures. So a fluid's push may be any picture — a Stroke, a camera's motion, another Output's
-frame — and its outputs are the world the tick before left, as an Output's `frame` is: its own
-Dye may go through picture nodes and back into its Dye input, and the inlet reads last tick's
-dye while this tick's steps write the next. The workspace passes and the probes after it bind
-the worlds as they now stand. Nothing is read back and nothing is uploaded: the only CPU work
-is the tick and the submission.
+order: every inlet of every such world is drawn first, reading every Output's frame as this tick
+drew it and every world with inlets as it stood when the tick began, and then each world's
+queued ticks run on those textures. So a fluid's push may be any picture — a Stroke, a camera's
+motion, another Output's frame — and its outputs are the world the tick before left, as an
+Output's `frame` is: its own Dye may go through picture nodes and back into its Dye input, and
+the inlet reads last tick's dye while this tick's steps write the next. The workspace passes and
+the probes after it bind the worlds as they now stand. Nothing is read back and nothing is
+uploaded: the only CPU work is the tick and the submission.
 
-**A kernel links off the thread.** Creating a compute pipeline compiles it before it returns,
-so the first pass naming a kernel sends it to a thread of its own, `sim-linker`; one pipeline
-per kernel, the numbers it is handed and the arrangement of the world it runs in, for the life
-of the renderer. A tick whose kernels have not linked — or whose world's inlets have no
-program yet — is **queued** with the rest, in order, and run when they have, so a world steps
-late on its first frames and never skips a step, which is what keeps the same clock making the
-same world. A kernel that fails to link empties the queue and is the node's status line; an
-inlet that fails to link is too, and the world steps on reading black there.
+**A kernel links off the thread.** Creating a compute pipeline compiles it before it returns, so
+the first pass naming a kernel sends it to a thread of its own, `sim-linker`; one pipeline per
+kernel, the numbers it is handed and the arrangement of the world it runs in, for the life of
+the renderer. A tick whose kernels have not linked — or whose world's inlets have no program yet
+— is **queued** with the rest, in order, and run when they have, so a world steps late on its
+first frames. **Live, only the newest four of them run whole** (`LIVE_BACKLOG`): they all run in
+one draw, and the steps of a link that took seconds would hold the picture still for as long
+again. An older tick keeps the passes its node marked (`Pass::kept`) — what makes the world, new
+agents, a press — and lets its steps go. **A render waits for every kernel and inlet before it
+draws the frame that needs them** ([the render job](#the-render-job)) and never lets a step go,
+which is what keeps the same clock making the same world. A kernel that fails to link empties
+the queue and is the node's status line; an inlet that fails to link is too, and the world steps
+on reading black there.
 
 **A change of shape reallocates before the passes that asked for it.** A layer of a new size
 is the old one carried as its table says — *what is on screen while this happens* is the old
@@ -998,6 +1006,13 @@ frame. A render gives up on an Output that holds a stepped frame undrawn for 600
 spent waiting on the writer — a GIF quantizing, a slow disk, the last frames being closed into
 a file — is the writer's time and counts towards nothing.
 
+**A render is done when its file is.** Handing over the last frame closes the writer's queue, and
+the writer closes the file on its own thread and checks that it is there and not empty, every
+frame of a sequence included. The synth polls for that, and the render ends as done, or as
+failed with the writer's reason. A canceled render's file closes the same way, so the document
+opens again once it has. `a_render_with_no_file_at_the_end_failed` in `tests/gpu_app.rs` holds it
+to encoders that take every frame and leave no film.
+
 **Time in a shader is a number, so a render builds nothing of its own.** A node that moves
 with time declares `NodeDef::timing`, its rate at rest, its pace and its period. With nothing
 cabled into its Time (key `clock`, no knob), the compiler reads the input as a published count
@@ -1029,23 +1044,28 @@ clip. Supersampled, what they are shown is the larger frame, fitted as any pictu
 film's own frames, in order.
 
 **A frame that was not stepped draws nothing.** The job suspends every Output on it, so a
-feedback ring advances once per frame of the film rather than once per frame of the screen,
-and a recompile elsewhere is left in place for the next stepped frame the way it is for a
-closed workspace; the rendered Output, or an Output it reads, with a program on its way is
-handed it on that tick without drawing. **No frame is
-stepped while the program it would be drawn with is on its way**: while the plan still holds
-an unsent source for the Output or an Output it reads, or the renderer is linking one
-(`Synth::program_ready`), the render waits — for up to a minute, then gives up — where a
-link in flight would have drawn the program it replaces into the film. Once every frame is
-drawn the capture is turned off and the last reads drain.
+feedback ring advances once per frame of the film rather than once per frame of the screen, and
+a recompile elsewhere is left in place for the next stepped frame the way it is for a closed
+workspace; the rendered Output, or an Output it reads, with a program on its way is handed it on
+that tick without drawing. **No frame is stepped while the program it would be drawn with is on
+its way**: while the plan still holds an unsent source for the Output, an Output it reads, an
+Output a simulation's inlet reads or a pass measuring for them, or the renderer is linking one
+(`Synth::program_ready`), the render waits — for up to a minute, then gives up — where a link in
+flight would have drawn the program it replaces into the film. **And no frame is drawn while a
+simulation's program is on its way**: the kernels a world needs are known once it has ticked, so
+a frame just ticked is held until every one of them, and every inlet, has linked
+(`Synth::worlds_ready`), under the same minute. Once every frame is drawn the capture is turned
+off and the last reads drain.
 
 **A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
-not delivered holds the frame: only what waits ticks again, with the transport where it is,
-so it sees no advance and asks for the same frame, and nothing else takes a second step.
-The frame is drawn once every clip has the frame it asked for, or after five seconds
-(`WAIT_LIMIT`), a decoder that has stopped. Live play never waits; it shows what the decoder
-has. The Main Input's clip and sound file are driven to each frame's time with the clock, so
-an audio-reactive patch renders against the file — [media.md](media.md#the-main-input).
+not delivered holds the frame: only what waits ticks again, with the transport where it is, so
+it sees no advance and asks for the same frame, and nothing else takes a second step. A
+simulation's passes wait with it, handed over in the job that draws the frame, so a world steps
+on that frame's picture and not on the clip's last. The frame is drawn once every clip has the
+frame it asked for, or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. Live play
+never waits; it shows what the decoder has. The Main Input's clip and sound file are driven to
+each frame's time with the clock, so an audio-reactive patch renders against the file —
+[media.md](media.md#the-main-input).
 
 The three warm-ups are `clock::Warmup`: **Black** blanks every Output before frame zero
 (`OutputJob::clear`) and runs nothing before it; **Hold** runs the warm-up frames at `t = 0`
@@ -1134,8 +1154,8 @@ with all three still on the GPU, the slot gets nothing. What lands goes to a thr
 `recorder` through a queue four pictures deep, by `try_send`, and a picture with no room is
 refused. That thread writes one frame per slot through `video/encode.rs`, the hardware encoder
 the render's video writer uses, a slot with nothing in it as `Encoder::repeat` — the frame
-before at the next frame's time, its memory shared rather than copied — and holds the
-encoder's own queue to a few frames, so a slow encoder backs up into refusals rather than
+before at the next frame's time, its memory shared rather than copied — and a push waits while
+the encoder has four frames before it, so a slow encoder backs up into refusals rather than
 into memory. One picture is held back until the next arrives or the stop says how long the
 file is, so a slot the stop cuts off is never written. **Opaque**, as a video render is: the
 picture premultiplied, its alpha dropped by the encoder, which is the picture over black.
@@ -1155,7 +1175,8 @@ folder it is in. A stop lets the reads still on the
 GPU land, for at most two seconds of the clock, then closes the queue; the writer finishes the
 file on its own thread and the synth polls it. A crash leaves the `.part`, and so does a
 finished file that cannot take its name, whose reason says where it is. A writer that fails —
-no encoder, a full disk — ends the recording, and its reason is the row's.
+a size the encoder does not take, an encoder that stops, a full disk — ends the recording, and
+its reason is the row's ([media.md](media.md#rendering-to-a-file)).
 
 **A render and a recording never run at once.** A render steps the clock a recording follows,
 and suspends every Output but its own, so whichever is running refuses the other: the Render

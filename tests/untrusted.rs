@@ -598,46 +598,210 @@ mod links {
         }
     }
 
-    /// Media that is a link out of the project, or no file at all, is neither played nor
-    /// copied, and the project says so; a link to another file of the project is one of its
-    /// files.
+    /// A picture on a node, saved with the project: `reference` in its file option.
+    fn naming(root: &Path, reference: &str) -> (Project, supersilvia::graph::Graph) {
+        saved(root);
+        let file = only_workspace(root);
+        std::fs::write(&file, picture_workspace(reference)).unwrap();
+        let (project, graph, _) = Project::open(root.to_path_buf()).unwrap();
+        (project, graph)
+    }
+
+    /// Media kept on another drive plays through a link to it or to its folder, and is listed; a
+    /// pipe or a device in `assets/` is never opened, and the project says so.
     #[test]
-    fn media_is_the_projects_own() {
+    fn media_on_another_drive_is_read_through_a_link() {
         let d = dir("linked-media");
         let root = d.join("project");
         saved(&root);
         let assets = root.join("assets");
         std::fs::create_dir_all(assets.join("more")).unwrap();
-        std::fs::create_dir_all(d.join("private")).unwrap();
-        std::fs::write(d.join("private/key.png"), "private").unwrap();
+        std::fs::create_dir_all(d.join("drive")).unwrap();
+        std::fs::write(d.join("drive/big.png"), "a big one").unwrap();
         std::fs::write(assets.join("own.png"), "own").unwrap();
         symlink("own.png", assets.join("alias.png")).unwrap();
-        symlink(d.join("private/key.png"), assets.join("more/out.png")).unwrap();
-        symlink(d.join("private"), assets.join("folder")).unwrap();
+        symlink(d.join("drive/big.png"), assets.join("big.png")).unwrap();
+        symlink(d.join("drive/big.png"), assets.join("more/out.png")).unwrap();
+        symlink(d.join("drive"), assets.join("folder")).unwrap();
+        symlink("..", assets.join("more/round")).unwrap();
         symlink("nowhere", assets.join("dead.png")).unwrap();
+        symlink("/dev/zero", assets.join("endless.png")).unwrap();
         pipe(&assets.join("pipe.png"));
         let (project, _, warnings) = Project::open(root.clone()).unwrap();
         let paths = project.asset_paths();
-        for name in ["more/out.png", "folder/key.png", "pipe.png", "dead.png"] {
+        for name in ["pipe.png", "endless.png", "dead.png"] {
             let reference = format!("assets/{name}");
             assert!(!project.resolve(&reference).exists(), "{name}");
             assert!(!paths.resolve(&reference).exists(), "{name}");
         }
-        assert!(paths.resolve("assets/alias.png").is_file());
-        assert_eq!(warnings.len(), 3, "{warnings:?}");
-
-        // Save as copies what is the project's, and is not stopped by the rest.
-        let copy = d.join("copy");
-        promptly({
-            let copy = copy.clone();
-            move || project.fork_to(copy).unwrap()
-        });
+        for name in ["alias.png", "big.png", "more/out.png", "folder/big.png"] {
+            assert!(paths.resolve(&format!("assets/{name}")).is_file(), "{name}");
+        }
+        let said: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said.iter().all(|s| s.contains("not an ordinary file")));
+        let listed: Vec<(String, u64)> = project
+            .assets()
+            .into_iter()
+            .map(|a| (a.name, a.size))
+            .collect();
         assert_eq!(
-            files(&copy.join("assets")),
-            ["alias.png", "own.png"],
-            "and no link"
+            listed,
+            [
+                ("alias.png".to_string(), 3),
+                ("big.png".to_string(), 9),
+                ("own.png".to_string(), 3)
+            ]
         );
-        assert!(!copy.join("assets/folder").exists());
+    }
+
+    /// `assets/` itself may be a link to a folder on another drive, whose media is listed and
+    /// plays; nothing is written in it, or removed from it.
+    #[test]
+    fn a_linked_assets_folder_is_read_and_never_written() {
+        let d = dir("linked-assets");
+        let root = d.join("project");
+        std::fs::create_dir_all(d.join("drive")).unwrap();
+        std::fs::write(d.join("drive/big.png"), "a big one").unwrap();
+        naming(&root, "assets/big.png");
+        symlink(d.join("drive"), root.join("assets")).unwrap();
+        let (mut project, graph, warnings) = Project::open(root).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert!(project.resolve("assets/big.png").is_file());
+        assert_eq!(project.assets().len(), 1);
+        project.save(&graph).unwrap();
+        let loose = d.join("loose.png");
+        std::fs::write(&loose, "loose").unwrap();
+        let refused = project.import_asset(&loose).unwrap_err().to_string();
+        assert!(refused.contains("nothing is written there"), "{refused}");
+        let unused = supersilvia::graph::Graph::new();
+        assert!(project.remove_asset(&unused, "assets/big.png").is_err());
+        assert_eq!(files(&d.join("drive")), ["big.png"]);
+    }
+
+    /// What a link leads to leaves with no copy nobody picked it for: not with Save as, an
+    /// export, an import or a paste. Removing the asset removes the link.
+    #[test]
+    fn a_links_target_is_never_copied_or_deleted() {
+        let d = dir("linked-copies");
+        let private = d.join("private.png");
+        std::fs::write(&private, "private").unwrap();
+        let root = d.join("project");
+        naming(&root, "assets/out.png");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        symlink(&private, root.join("assets/out.png")).unwrap();
+        let (project, graph, _) = Project::open(root.clone()).unwrap();
+        assert_eq!(project.linked_out(&graph), ["assets/out.png"]);
+
+        let id = graph.workspaces()[0].id;
+        let report = project.export_workspace(&graph, id, &d.join("out"));
+        assert_eq!(report.unwrap().missing, ["assets/out.png"]);
+        assert!(!d.join("out/assets").exists());
+
+        // A loose workspace with the same link beside it.
+        let beside = d.join("beside");
+        std::fs::create_dir_all(beside.join("assets")).unwrap();
+        std::fs::write(beside.join("a.ssw"), picture_workspace("assets/out.png")).unwrap();
+        symlink(&private, beside.join("assets/out.png")).unwrap();
+        let (into, _, report) = project::import(&beside.join("a.ssw"), &d.join("into")).unwrap();
+        assert_eq!(report.missing, ["assets/out.png"]);
+        assert!(into.assets().is_empty());
+
+        let mut app = App::headless();
+        app.open_project(root.clone());
+        let nodes = app.graph().iter().map(|(id, _)| id).collect();
+        app.clipboard_action(supersilvia::ui::ClipAction::Copy(nodes));
+        app.new_project(d.join("other"));
+        app.clipboard_action(supersilvia::ui::ClipAction::Paste { at: None });
+        assert_eq!(app.graph().iter().count(), 1);
+        assert!(app.project().assets().is_empty(), "a paste copied it");
+        assert!(
+            app.file_status().contains("not copied, a link"),
+            "{}",
+            app.file_status()
+        );
+
+        app.open_project(root);
+        app.save_project_as(d.join("copy"));
+        assert!(files(&d.join("copy/assets")).is_empty());
+        assert!(
+            app.file_status().contains("saved without assets/out.png"),
+            "{}",
+            app.file_status()
+        );
+
+        // Picked by hand it is a file like any other, and the link is not taken for its copy.
+        let picked = project.import_asset(&private).unwrap();
+        assert_eq!(picked, "assets/private.png");
+        assert!(!project.resolve(&picked).is_symlink());
+
+        let unused = supersilvia::graph::Graph::new();
+        project.remove_asset(&unused, "assets/out.png").unwrap();
+        assert!(private.is_file());
+        assert_eq!(files(&d.join("project/assets")), ["private.png"]);
+    }
+
+    /// A painting is a picture the next save writes out, so one that is a link to a picture
+    /// elsewhere is not read, unless its name says it is that picture.
+    #[test]
+    fn a_painting_is_not_somebodys_picture() {
+        let d = dir("linked-painting");
+        let picture = |shade: u8| supersilvia::graph::Painting::new(2, 2, vec![shade; 16], 0);
+        let named = |reference: &str| {
+            let mut file: serde_json::Value = serde_json::from_str(&picture_workspace("")).unwrap();
+            file["nodes"][0]["slug"] = "drawingcanvas".into();
+            file["nodes"][0]["options"] = serde_json::json!({});
+            file["nodes"][0]["values"] =
+                serde_json::json!({ "painting": { "Painting": { "file": reference } } });
+            file.to_string()
+        };
+        let png = |path: &Path| {
+            let image = supersilvia::video::png::Image {
+                width: 2,
+                height: 2,
+                rgba: vec![255; 16],
+            };
+            supersilvia::video::png::write(path, &image).unwrap();
+        };
+        let private = d.join("private.png");
+        png(&private);
+        let own = picture(255).file().to_string();
+        for (reference, read) in [
+            ("assets/painting-0123456789abcdef.png", false),
+            (&own, true),
+        ] {
+            let root = d.join(if read { "own" } else { "theirs" });
+            saved(&root);
+            std::fs::write(only_workspace(&root), named(reference)).unwrap();
+            std::fs::create_dir_all(root.join("assets")).unwrap();
+            symlink(&private, root.join(reference)).unwrap();
+            let (_, graph, warnings) = Project::open(root).unwrap();
+            let is_read = graph
+                .iter()
+                .flat_map(|(_, n)| n.values.values())
+                .filter_map(supersilvia::graph::Value::painting)
+                .map(supersilvia::graph::Painting::is_read)
+                .collect::<Vec<_>>();
+            assert_eq!(is_read, [read], "{warnings:?}");
+            assert_eq!(warnings.is_empty(), read, "{warnings:?}");
+        }
+    }
+
+    /// An import writes over no link planted at the name it copies under.
+    #[test]
+    fn an_import_is_copied_through_no_link() {
+        let d = dir("linked-part");
+        let root = d.join("project");
+        let (project, _) = naming(&root, "");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::write(d.join("precious.txt"), "precious").unwrap();
+        symlink(d.join("precious.txt"), root.join("assets/.a.mov.part")).unwrap();
+        std::fs::write(d.join("a.mov"), "a clip").unwrap();
+        project.import_asset(&d.join("a.mov")).unwrap();
+        assert_eq!(files(&root.join("assets")), ["a.mov"]);
+        assert!(!root.join("assets/a.mov").is_symlink());
+        let precious = std::fs::read_to_string(d.join("precious.txt")).unwrap();
+        assert_eq!(precious, "precious");
     }
 
     /// An option may name any path, and one that is a pipe holds up nothing that reads media.

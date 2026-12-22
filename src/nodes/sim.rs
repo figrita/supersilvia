@@ -217,6 +217,9 @@ pub struct Pass {
     pub seed: u32,
     /// One number the pass carries for itself — a scale, a fade.
     pub arg: f32,
+    /// It makes the world, or answers a press, rather than stepping it: run however late, where
+    /// a live world whose kernels were long in linking lets its old steps go.
+    pub kept: bool,
 }
 
 impl Pass {
@@ -229,7 +232,14 @@ impl Pass {
             stride: 1,
             seed: 0,
             arg: 0.0,
+            kept: false,
         }
+    }
+
+    /// A pass that is run however late: see [`Pass::kept`].
+    #[must_use]
+    pub fn keep(self) -> Self {
+        Self { kept: true, ..self }
     }
 
     #[must_use]
@@ -264,6 +274,7 @@ impl PartialEq for Pass {
             && self.stride == other.stride
             && self.seed == other.seed
             && self.arg.to_bits() == other.arg.to_bits()
+            && self.kept == other.kept
     }
 }
 

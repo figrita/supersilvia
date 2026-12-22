@@ -7,7 +7,9 @@
 //! joined onto a folder only where [`names_one_in`] says so, by one rule on every machine, so
 //! a project refused on Windows is refused on the machine that would have sent it there.
 //! **A file is the project's only where it is in the project's folder** once every link on the
-//! way is followed ([`is_held`]): the folder itself may be reached through a link.
+//! way is followed ([`is_held`]): the folder itself may be reached through a link. Media may be
+//! *read* through a link to anywhere on this machine, since big clips are kept on another drive;
+//! it is never written, deleted or copied out of the project through one.
 //! **Nothing is opened before it is known to be a file** ([`check`]): opening a pipe waits for
 //! whoever writes it, and a device can be read without end.
 
@@ -59,7 +61,7 @@ pub fn is_held(root: &Path, path: &Path) -> bool {
 }
 
 /// Is what `path` names under `root`, both with every link followed?
-fn is_inside(root: &Path, path: &Path) -> bool {
+pub fn is_inside(root: &Path, path: &Path) -> bool {
     // With no link below the root there is nothing to follow, and some drives cannot say
     // where a path really is.
     if let Ok(below) = path.strip_prefix(root)
@@ -101,7 +103,7 @@ pub fn own(dir: &Path) -> std::io::Result<()> {
     }
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
     Err(std::io::Error::other(format!(
-        "its {name} folder is a link to a folder outside the project"
+        "its {name} folder is a link to a folder outside the project, and nothing is written there"
     )))
 }
 
@@ -181,38 +183,87 @@ pub fn clear_the_way(path: &Path) {
     }
 }
 
-/// What lies in the folder `dir` of the project at `root` that is not one of its files or
-/// folders: a pipe, a device, and every link but one to a file of the project, each by its path
-/// from `dir` with forward slashes. The whole folder is `""`.
+/// What lies in the media folder `dir` of the project at `root` that is never opened: a pipe, a
+/// device, and a link that [leads to another machine](leads_away). Each is named by its path
+/// from `dir` with forward slashes, and the whole folder is `""`. Any other link is media on
+/// another drive, which is read where it is. A folder outside the project is not searched.
 pub fn strangers(root: &Path, dir: &Path) -> BTreeSet<String> {
-    if own(dir).is_err() {
+    if leads_away(root, dir) {
         return BTreeSet::from([String::new()]);
     }
     let mut found = BTreeSet::new();
+    let mut seen = HashSet::new();
     let mut folders = vec![String::new()];
     while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(dir.join(&folder))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
+        let at = dir.join(&folder);
+        if !is_inside(root, &at) || at.canonicalize().is_ok_and(|at| !seen.insert(at)) {
+            continue;
+        }
+        for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             let name = if folder.is_empty() {
                 name
             } else {
                 format!("{folder}/{name}")
             };
-            if kind.is_dir() {
-                folders.push(name);
-            } else if !kind.is_file() && !is_held(root, &entry.path()) {
+            // Whether it leads away is asked before anything follows it.
+            let linked = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            if linked && leads_away(root, &entry.path()) {
                 found.insert(name);
+                continue;
+            }
+            match std::fs::metadata(entry.path()) {
+                Ok(it) if it.is_dir() => folders.push(name),
+                Ok(it) if !it.is_file() => {
+                    found.insert(name);
+                }
+                _ => {}
             }
         }
     }
     found
+}
+
+/// Does a link on the way from `root` to `path` lead to another machine, by [`is_remote`]?
+/// Nothing is asked of where the links lead: on Windows the asking signs in there.
+pub fn leads_away(root: &Path, path: &Path) -> bool {
+    passes(root, path, is_remote)
+}
+
+/// Does a link on the way from `root` to `path` name a target `is` is true of? A chain too long
+/// to follow counts as one.
+fn passes(root: &Path, path: &Path, is: impl Fn(&Path) -> bool) -> bool {
+    /// More links than any system follows for one path.
+    const MOST_LINKS: usize = 64;
+    let parts = |path: &Path| -> Vec<PathBuf> {
+        let parts = path.components().rev();
+        parts.map(|c| PathBuf::from(c.as_os_str())).collect()
+    };
+    let Ok(below) = path.strip_prefix(root) else {
+        return is(path);
+    };
+    let mut at = root.to_path_buf();
+    let mut ahead = parts(below);
+    let mut links = 0;
+    while let Some(part) = ahead.pop() {
+        if part.as_os_str() == ".." {
+            // The folder a link led to, rather than the one the link is in, since `at` holds
+            // no link.
+            at.pop();
+            continue;
+        }
+        let next = at.join(part);
+        let Ok(target) = std::fs::read_link(&next) else {
+            at = next;
+            continue;
+        };
+        links += 1;
+        if is(&target) || links > MOST_LINKS {
+            return true;
+        }
+        ahead.extend(parts(&target));
+    }
+    false
 }
 
 /// Does joining `part` onto a folder stay in it: no `..`, no root and no drive?
@@ -223,12 +274,17 @@ pub fn stays(part: &str) -> bool {
 }
 
 /// Is this a path to another machine or to a device, as Windows writes one? Never elsewhere.
-/// Opening `\\server\share` signs in to that server.
+/// Opening `\\server\share` signs in to that server. A drive mounted in a folder is named
+/// `\\?\Volume{…}`, and is on this machine.
 pub fn is_remote(path: &Path) -> bool {
-    matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(
-        p.kind(),
-        Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_) | Prefix::Verbatim(_)
-    ))
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    match prefix.kind() {
+        Prefix::UNC(..) | Prefix::VerbatimUNC(..) | Prefix::DeviceNS(_) => true,
+        Prefix::Verbatim(name) => !name.to_string_lossy().starts_with("Volume{"),
+        Prefix::VerbatimDisk(_) | Prefix::Disk(_) => false,
+    }
 }
 
 #[cfg(test)]
@@ -273,6 +329,74 @@ mod tests {
             "a\nb",
         ] {
             assert!(!is_plain(name), "{name:?}");
+        }
+    }
+
+    /// Every link on the way is asked about by the target it names, in whichever part of the
+    /// path it lies and however many follow one another, and links in a ring end.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_leads_away_is_found_wherever_it_is() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("supersilvia-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("project");
+        std::fs::create_dir_all(root.join("assets/more")).unwrap();
+        std::fs::create_dir_all(dir.join("drive")).unwrap();
+        for (target, at) in [
+            ("/server/share", "assets/folder"),
+            ("../assets/folder/a.mov", "assets/second.mov"),
+            ("second.mov", "assets/third.mov"),
+            ("../../assets/folder", "assets/more/up"),
+            ("ring-b", "assets/ring-a"),
+            ("ring-a", "assets/ring-b"),
+            ("../../drive", "assets/drive"),
+            ("nowhere", "assets/dead"),
+        ] {
+            symlink(target, root.join(at)).unwrap();
+        }
+        let away = |at: &str| passes(&root, &root.join(at), |to| to.starts_with("/server"));
+        for at in [
+            "assets/folder",
+            "assets/folder/a.mov",
+            "assets/second.mov",
+            "assets/third.mov",
+            "assets/more/up/a.mov",
+            "assets/ring-a",
+        ] {
+            assert!(away(at), "{at}");
+        }
+        for at in [
+            "assets/drive/a.mov",
+            "assets/dead",
+            "assets/a.mov",
+            "assets",
+        ] {
+            assert!(!away(at), "{at}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Another machine and a device are refused, and a drive is not, mounted in a folder or
+    /// lettered.
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_is_not_another_machine() {
+        for path in [
+            r"\\server\share\a.mov",
+            r"\\?\UNC\server\share",
+            r"\\.\pipe\a",
+            r"\\?\GLOBALROOT\Device\Mup\server",
+        ] {
+            assert!(is_remote(Path::new(path)), "{path}");
+        }
+        for path in [
+            r"D:\media\a.mov",
+            r"\\?\D:\media",
+            r"\\?\Volume{0a1b2c3d-0000-0000-0000-100000000000}\media",
+            r"media\a.mov",
+        ] {
+            assert!(!is_remote(Path::new(path)), "{path}");
         }
     }
 }

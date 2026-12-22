@@ -48,18 +48,7 @@ impl Hold {
         }
         let path = key.join(LOCK);
         crate::folder::clear_the_way(&path);
-        let file = File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path);
-        let taken = file.and_then(|file| match file.try_lock() {
-            Ok(()) => Ok(Some(file)),
-            Err(std::fs::TryLockError::WouldBlock) => Ok(None),
-            Err(std::fs::TryLockError::Error(e)) => Err(e),
-        });
-        match taken {
+        match crate::platform::dirs::claim(&path) {
             Ok(Some(file)) => {
                 let lock = Arc::new(file);
                 held.insert(key, Arc::downgrade(&lock));

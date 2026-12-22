@@ -349,3 +349,29 @@ fn a_saved_workspace_writes_the_reference_with_forward_slashes() {
     );
     assert!(!written.contains(root.to_str().unwrap()));
 }
+
+/// Files of one name imported at once, as a small one is while a big one is still copying, all
+/// arrive whole under names of their own.
+#[test]
+fn files_of_one_name_imported_at_once_are_all_kept() {
+    let dir = dir("at-once");
+    let project = Project::new(dir.join("friday"));
+    let sources: Vec<PathBuf> = (0..8u8)
+        .map(|n| file(&dir, &format!("{n}/clip.mov"), &vec![n; 4 << 20]))
+        .collect();
+    let mut references: Vec<String> = std::thread::scope(|s| {
+        let copies: Vec<_> = sources
+            .iter()
+            .map(|source| s.spawn(|| project.import_asset(source).unwrap()))
+            .collect();
+        copies.into_iter().map(|c| c.join().unwrap()).collect()
+    });
+    for (n, reference) in references.iter().enumerate() {
+        let kept = std::fs::read(project.resolve(reference)).unwrap();
+        assert!(kept.len() == 4 << 20 && kept.iter().all(|b| usize::from(*b) == n));
+    }
+    references.sort();
+    references.dedup();
+    assert_eq!(references.len(), 8);
+    assert_eq!(names(&project).len(), 8);
+}

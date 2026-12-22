@@ -1280,19 +1280,24 @@ fn a_frame_that_does_not_fit_leaves_the_last_one_up() {
         Yuv::default(),
         vec![vec![255; 64], vec![255; 16], vec![255; 8]],
     );
-    for bad in [short, truncated, sheared, thin_chroma] {
+    // One texel wider than the device's textures: the driver is never asked for it.
+    let side = gpu.device().limits().max_texture_dimension_2d;
+    let vast = Arc::new(Frame::solid(side + 1, 1, [255; 4]));
+    for bad in [short, truncated, sheared, thin_chroma, vast] {
         upload_only(&gpu, &mut renderer, port, &bad);
         assert_eq!(
             renderer.texture_of(port.node).expect("kept"),
             texture,
-            "{:?}",
-            bad.pixels
+            "{}x{}",
+            bad.width,
+            bad.height
         );
         assert_eq!(
             uploaded(&gpu, &renderer, port.node)[..4],
             [30, 60, 90, 255],
-            "{:?}",
-            bad.pixels
+            "{}x{}",
+            bad.width,
+            bad.height
         );
     }
 }

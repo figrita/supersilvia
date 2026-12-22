@@ -419,19 +419,21 @@ pub mod files {
 ///
 /// `sync` waits until a folder's entries — a rename, a new file — are on the disk, where the
 /// system lets a program ask for that. `is_ours` tells this user's own folder from one another
-/// user of the machine left, which is what a shared temp folder can hold.
+/// user of the machine left, which is what a shared temp folder can hold. `claim` opens a file
+/// and locks it against every other process, leaving it readable to them all, so a folder it is in
+/// can still be copied.
 pub mod dirs {
     #[cfg(target_os = "linux")]
     pub use crate::platform::linux::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, is_ours, sync,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, claim, config, data, documents, is_ours, sync,
     };
     #[cfg(target_os = "macos")]
     pub use crate::platform::macos::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, is_ours, sync,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, claim, config, data, documents, is_ours, sync,
     };
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, is_ours, sync,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, claim, config, data, documents, is_ours, sync,
     };
 }
 

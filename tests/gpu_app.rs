@@ -1023,6 +1023,51 @@ fn recording_patch(
     (app, out, root)
 }
 
+/// **A render is done only once its file is.** An encoder that fails as the film ends, and one
+/// that gives nothing back, take every frame and leave no film: each is a failed render with
+/// the reason, and nothing under the film's name.
+#[test]
+fn a_render_with_no_file_at_the_end_failed() {
+    use supersilvia::app::render::{Format, Outcome, RenderSettings};
+    use supersilvia::video::hardware::{StandIn, pretend};
+    for (chain, reason) in [
+        // Fails on the last frame, which is still in the pipeline when it is handed over.
+        ("identity sleep-time=20000 error-after=6", "identity: "),
+        ("identity drop-probability=1", "empty"),
+    ] {
+        let (mut app, out, root) = recording_patch("render-broken", 30.0);
+        let destination = root.join("renders/film.mp4");
+        pretend(Some(StandIn::Chain(chain)));
+        app.start_render(
+            out,
+            &RenderSettings {
+                fps: 30.0,
+                frames: 6,
+                warmup: supersilvia::clock::Warmup::Black,
+                supersample: 1,
+                format: Format::Video,
+                destination: destination.clone(),
+            },
+        )
+        .expect("a connected Output renders");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while app.rendering() {
+            assert!(std::time::Instant::now() < deadline, "never finished");
+            app.publish_plan();
+            app.tick(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        pretend(None);
+        let Some(Outcome::Failed(why)) = app.render_outcome().cloned() else {
+            panic!("{chain}: {:?}", app.render_outcome());
+        };
+        assert!(why.contains(reason), "{chain}: {why}");
+        assert_eq!(app.file_status(), format!("render failed: {why}"));
+        assert!(!destination.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Tick until the recording of `out` has ended and say how.
 fn recording_ends(
     app: &mut supersilvia::App,
@@ -1631,6 +1676,10 @@ fn a_slime_mold_is_the_same_world_twice_for_one_seed_and_one_clock() {
     let run = || {
         let (mut app, id, _) = mold_on_the_gpu(false);
         let port = PortRef::new(id, "trail");
+        // Every kernel linked on the first tick's steps: a live world lets the steps of a long
+        // wait go, and how long it is differs.
+        app.tick(dts[0]);
+        settled(&mut app, port);
         for _ in 0..6 {
             for dt in dts {
                 app.tick(dt);
@@ -2928,6 +2977,205 @@ fn a_stroke_stirs_a_fluid_through_the_whole_app() {
         at("motion", 0.5)[0] > 0.1,
         "the fluid moves the way the point went"
     );
+}
+
+/// A Stroke with a still brush, its pushes into a small Fluid with no swirl and no fades, ticked
+/// at `hz` until every program has linked, and `phase` ticks more; then pressed for one tick,
+/// or for one tick of no time where `paused`, and ticked until the Fluid has taken eight steps:
+/// how fast it moves in all, over its grid.
+fn burst_at(hz: f32, phase: u32, paused: bool) -> f64 {
+    use supersilvia::graph::{ControlValue, PortRef};
+    use supersilvia::{App, Command};
+
+    let dt = 1.0 / hz;
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let stroke = add_node(&mut app, "stroke");
+    let fluid = add_node(&mut app, "fluid");
+    for key in ["pushx", "pushy"] {
+        app.apply(Command::Connect {
+            from: PortRef::new(stroke, key),
+            to: PortRef::new(fluid, key),
+        })
+        .unwrap();
+    }
+    for (key, value) in [("grid", "72"), ("detail", "512")] {
+        app.apply(Command::SetOption {
+            node: fluid,
+            key,
+            value: value.to_string(),
+        })
+        .unwrap();
+    }
+    let set = |app: &mut App, node, key, value| {
+        app.apply(Command::SetControl {
+            node,
+            key,
+            value: ControlValue::Float(value),
+        })
+        .unwrap();
+    };
+    set(&mut app, stroke, "down", 0.0);
+    set(&mut app, stroke, "burst", 10.0);
+    set(&mut app, fluid, "swirl", 0.0);
+    set(&mut app, fluid, "motionFade", 0.0);
+    app.publish_plan();
+    for _ in 0..5 {
+        app.tick(1.0 / 60.0);
+    }
+    let port = PortRef::new(fluid, "dye");
+    settled(&mut app, port);
+    for _ in 0..phase {
+        app.tick(dt);
+    }
+    let before = app.simulation(port).expect("published").steps;
+    set(&mut app, stroke, "down", 1.0);
+    app.tick(if paused { 0.0 } else { dt });
+    set(&mut app, stroke, "down", 0.0);
+    while app.simulation(port).expect("published").steps < before + 8 {
+        app.tick(dt);
+    }
+    settled(&mut app, port)
+        .halves("motion")
+        .iter()
+        .map(|v| f64::from(v[0].hypot(v[1])))
+        .sum()
+}
+
+/// **A Burst lands whole at any tick rate.** A press of one tick, the brush still, kicks the
+/// fluid as hard at 30, 100 and 144 ticks a second as at 60, whichever tick of the Fluid's
+/// sixty steps a second it falls on: above 60 some ticks owe no step at all.
+#[test]
+fn a_burst_kicks_a_fluid_the_same_at_any_tick_rate() {
+    let usual = burst_at(60.0, 0, false);
+    assert!(usual > 1.0, "a burst to compare with: {usual}");
+    for hz in [30.0, 100.0, 144.0] {
+        for phase in 0..5 {
+            let kicked = burst_at(hz, phase, false);
+            assert!(
+                (kicked - usual).abs() < 0.02 * usual,
+                "{kicked} at {hz} Hz, phase {phase}, against {usual}"
+            );
+        }
+    }
+    let late = burst_at(100.0, 0, true);
+    assert!(
+        (late - usual).abs() < 0.02 * usual,
+        "{late} for a press on a tick of no time, against {usual}"
+    );
+}
+
+/// **A render waits for a simulation's kernels and inlets.** Rendered on the first tick after
+/// they are added, a Stroke's Shape dyeing a Fluid is, frame for frame and to the byte, the
+/// film a second render of it makes with everything linked.
+#[test]
+fn a_render_waits_for_a_simulations_programs() {
+    use supersilvia::graph::PortRef;
+    use supersilvia::{App, Command};
+
+    let root = std::env::temp_dir().join(format!("supersilvia-sim-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let stroke = add_node(&mut app, "stroke");
+    let rgba = add_node(&mut app, "rgba");
+    let between = add_node(&mut app, "output");
+    let fluid = add_node(&mut app, "fluid");
+    let out = add_node(&mut app, "output");
+    for (from, to) in [
+        (PortRef::new(stroke, "shape"), PortRef::new(rgba, "r")),
+        (PortRef::new(stroke, "shape"), PortRef::new(rgba, "a")),
+        // Through an Output that only the Fluid's inlet reads.
+        (PortRef::new(rgba, "output"), PortRef::new(between, "input")),
+        (PortRef::new(between, "frame"), PortRef::new(fluid, "dyeIn")),
+        (PortRef::new(fluid, "dye"), PortRef::new(out, "input")),
+    ] {
+        app.apply(Command::Connect { from, to }).unwrap();
+    }
+    let first = render_frames(&mut app, out, 30.0, 8, &root.join("first"));
+    let again = render_frames(&mut app, out, 30.0, 8, &root.join("again"));
+    for i in 0..8 {
+        assert!(first(i) == again(i), "frame {i} differs");
+    }
+    assert!(first(2) != first(7), "the dye builds up");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **A simulation steps on its own frame's clip picture.** A clip through Motion renders the
+/// same film every time, to the byte: while a render holds a frame for the decoder its worlds
+/// hold too, rather than stepping on the picture the clip showed last.
+#[test]
+fn a_clip_through_a_simulation_renders_the_same_twice() {
+    use supersilvia::graph::PortRef;
+    use supersilvia::{App, Command};
+    const FRAMES: u32 = 12;
+
+    let root = std::env::temp_dir().join(format!("supersilvia-clip-sim-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let Some(source) = ball_clip(&root) else {
+        eprintln!("no hardware codec pair here; skipping");
+        return;
+    };
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let video = add_node(&mut app, "video");
+    let motion = add_node(&mut app, "motion");
+    let rgba = add_node(&mut app, "rgba");
+    let out = add_node(&mut app, "output");
+    for (from, to) in [
+        (
+            PortRef::new(video, "frame"),
+            PortRef::new(motion, "picture"),
+        ),
+        (PortRef::new(motion, "amount"), PortRef::new(rgba, "r")),
+        (PortRef::new(motion, "flowx"), PortRef::new(rgba, "g")),
+        (PortRef::new(rgba, "output"), PortRef::new(out, "input")),
+    ] {
+        app.apply(Command::Connect { from, to }).unwrap();
+    }
+    app.apply(Command::SetOption {
+        node: video,
+        key: "file",
+        value: source.display().to_string(),
+    })
+    .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while app
+        .frame(PortRef::new(video, "frame"))
+        .is_none_or(|f| f.width <= 2)
+    {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the clip never played"
+        );
+        app.publish_plan();
+        app.tick(1.0 / 60.0);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    // Each render after a different while of live play, which leaves the clip elsewhere.
+    let films = [20, 45, 7].map(|preroll| {
+        for _ in 0..preroll {
+            app.publish_plan();
+            app.tick(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let frame = render_frames(
+            &mut app,
+            out,
+            30.0,
+            FRAMES,
+            &root.join(format!("{preroll}")),
+        );
+        (0..FRAMES).map(frame).collect::<Vec<_>>()
+    });
+    let [once, twice, thrice] = films;
+    for (i, frame) in once.iter().enumerate() {
+        assert!(*frame == twice[i], "frame {i} of the second film");
+        assert!(*frame == thrice[i], "frame {i} of the third film");
+    }
+    assert!(once[3] != once[4], "the ball moves");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// **A render waits for its words.** Changed in the breath the render starts in, the words are

@@ -177,9 +177,9 @@ pub enum LoadWarning {
     /// The project file names a workspace's file by something that is not a file name: a path
     /// to somewhere else. It is not read, and dropped.
     NotAWorkspaceFile { file: String },
-    /// Something in `assets/` that is not one of the project's files: `linked`, to a folder or
-    /// to a place outside the project, or a pipe or a device. Nothing reads it.
-    NotOfTheProject { file: String, linked: bool },
+    /// Something in `assets/` that nothing opens: a link that leads `away`, to another
+    /// computer, or a pipe or a device.
+    NeverOpened { file: String, away: bool },
     /// Another process has the project open.
     OpenElsewhere { project: String },
     /// A file in `workspaces/` the project file does not list, taken in with fresh ids.
@@ -239,9 +239,9 @@ impl std::fmt::Display for LoadWarning {
                     "{file:?} is not the name of a workspace file, so it was not opened"
                 )
             }
-            Self::NotOfTheProject { file, linked } => {
-                let what = if *linked {
-                    "a link and not a file of the project's own"
+            Self::NeverOpened { file, away } => {
+                let what = if *away {
+                    "a link to another computer"
                 } else {
                     "not an ordinary file"
                 };

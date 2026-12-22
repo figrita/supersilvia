@@ -68,7 +68,7 @@ use crate::workspace::{self, Ids, LoadError, LoadWarning, SavedConnection, Works
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// The project file, at the root of the folder.
 pub const MANIFEST: &str = "project.ssp";
@@ -259,8 +259,8 @@ pub struct Project {
     /// The painting files that save names, `assets/painting-<print>.png`: what the next save
     /// deletes if it no longer names them.
     paintings: BTreeSet<String>,
-    /// What lies in `assets/` that is not the project's, by [`folder::strangers`]: read when
-    /// the project opens, since a reference is resolved on every tick.
+    /// What lies in `assets/` that is never opened, by [`folder::strangers`]: read when the
+    /// project opens, since a reference is resolved on every tick.
     strangers: Arc<BTreeSet<String>>,
     /// Which workspaces are open, which tab is showing, and each one's view.
     session: Session,
@@ -289,15 +289,16 @@ pub struct Project {
 }
 
 impl Project {
-    /// A project at this root. Touches no disk: the folder is written by [`Project::save`].
+    /// A project at this root. Writes nothing: the folder is written by [`Project::save`].
     pub fn new(root: PathBuf) -> Self {
+        let strangers = folder::strangers(&root, &root.join(ASSETS));
         Self {
             root,
             files: BTreeMap::new(),
             unread: Vec::new(),
             saved: 0,
             paintings: BTreeSet::new(),
-            strangers: Arc::default(),
+            strangers: Arc::new(strangers),
             session: Session::default(),
             mixer: Mixer::default(),
             main_input: MainInput::default(),
@@ -529,16 +530,17 @@ impl Project {
 
         let assets = root.join(ASSETS);
         let strangers = folder::strangers(&root, &assets);
-        warnings.extend(
-            strangers
-                .iter()
-                .map(|name| assets.join(name))
-                .filter(|path| path.exists())
-                .map(|path| LoadWarning::NotOfTheProject {
-                    linked: path.is_symlink(),
-                    file: name_from(&root, &path),
-                }),
-        );
+        warnings.extend(strangers.iter().map(|name| {
+            let path = if name.is_empty() {
+                assets.clone()
+            } else {
+                assets.join(name)
+            };
+            LoadWarning::NeverOpened {
+                away: folder::leads_away(&root, &path),
+                file: name_from(&root, &path),
+            }
+        }));
         // A file derived from media is written here and nowhere else, so a link in it is not
         // one, and a transcode would be written through it.
         let cache = root.join(CACHE);
@@ -1037,7 +1039,9 @@ impl Project {
         // `assets/` beside the file either way: in a project that is the project's own, and
         // in a plain folder it is what makes the exported `assets/<name>` resolve.
         let assets = dest.join(ASSETS);
-        std::fs::create_dir_all(&dir).map_err(|e| ExportError::File(LoadError::Io(e)))?;
+        folder::own(&dir)
+            .and_then(|()| std::fs::create_dir_all(&dir))
+            .map_err(|e| ExportError::File(LoadError::Io(e)))?;
 
         let nodes: BTreeSet<NodeId> = graph.on_workspace(id).map(|(node, _)| node).collect();
         let mut file = WorkspaceFile::of(graph, workspace, &nodes);
@@ -1083,8 +1087,12 @@ impl Project {
                         painting_held(&self.root.join(ASSETS), &reference),
                         painting_path(&assets, &reference),
                     ) {
-                        (Some(from), Some(to)) => std::fs::create_dir_all(&assets)
-                            .and_then(|()| std::fs::copy(from, to))
+                        (Some(from), Some(to)) => folder::own(&assets)
+                            .and_then(|()| std::fs::create_dir_all(&assets))
+                            .and_then(|()| {
+                                folder::clear_the_way(&to);
+                                std::fs::copy(from, to)
+                            })
                             .map(|_| ()),
                         _ => Err(std::io::ErrorKind::InvalidInput.into()),
                     }
@@ -1136,8 +1144,10 @@ impl Project {
         workspace::write(&file, &path).map_err(ExportError::File)?;
         // The picture travels beside the file, so the card in the other project has one
         // before that project has ever rendered this workspace.
-        if let Some(from) = self.thumbnail_path(id).filter(|p| p.is_file()) {
-            let _ = std::fs::copy(from, dir.join(thumbnail_name(&name)));
+        if let Some(from) = (self.thumbnail_path(id)).filter(|p| folder::is_held(&self.root, p)) {
+            let to = dir.join(thumbnail_name(&name));
+            folder::clear_the_way(&to);
+            let _ = std::fs::copy(from, to);
         }
         report.file = path;
         Ok(report)
@@ -1269,8 +1279,9 @@ impl Project {
     /// that is gone is bytes nobody will ever ask for.
     ///
     /// # Errors
-    /// Something references it, the reference is not one of this project's assets, or the
-    /// file could not be deleted.
+    /// Something references it, the reference is not one of this project's assets, it is in a
+    /// folder that is a link out of the project, or the file could not be deleted. An asset that
+    /// is itself a link goes, and what it leads to stays.
     pub fn remove_asset(&self, graph: &Graph, reference: &str) -> Result<(), String> {
         let users = asset_users(graph);
         if let Some(using) = users.get(reference).filter(|u| !u.is_empty()) {
@@ -1294,10 +1305,21 @@ impl Project {
             return Err(format!("{reference} is not one of this project's assets"));
         }
         let path = self.resolve(reference);
+        if !path
+            .parent()
+            .is_some_and(|p| folder::is_inside(&self.root, p))
+        {
+            return Err(format!(
+                "{reference} is kept in a folder outside the project, so it is not removed"
+            ));
+        }
         // Before the file goes: what was derived from it is named after it, and the name
         // needs the file to still be there.
         let derived = crate::video::clip::cache_entries(&self.cache_dir(), &path);
         std::fs::remove_file(&path).map_err(|e| format!("{reference}: {e}"))?;
+        if folder::own(&self.cache_dir()).is_err() {
+            return Ok(());
+        }
         for entry in derived {
             let _ = std::fs::remove_file(entry);
         }
@@ -1315,6 +1337,10 @@ impl Project {
     /// whose bytes are already there under another name: the same content is one asset. A
     /// name already taken gets a numeric suffix, so `clip.webm` from two folders becomes
     /// `clip.webm` and `clip-2.webm`.
+    ///
+    /// # Errors
+    /// The file is not an ordinary one or could not be copied, or this project's `assets/` is a
+    /// link out of it, which nothing is written through.
     pub fn import_asset(&self, source: &Path) -> std::io::Result<String> {
         let dir = self.root.join(ASSETS);
         let name = file_name(source);
@@ -1337,9 +1363,16 @@ impl Project {
         }
 
         std::fs::create_dir_all(&dir)?;
-        let name = unique_asset_name(&dir, &name);
-        std::fs::copy(source, dir.join(&name))?;
-        Ok(reference(&name))
+        let landing = Landing::take(&dir, &name);
+        // Under another name until it is whole, so a copy cut short is never an asset.
+        let part = dir.join(format!(".{}{PART}", landing.name));
+        folder::clear_the_way(&part);
+        std::fs::copy(source, &part)
+            .and_then(|_| std::fs::rename(&part, dir.join(&landing.name)))
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&part);
+            })?;
+        Ok(reference(&landing.name))
     }
 
     /// Whether this project is the one in `root`, compared as folders rather than as
@@ -1354,10 +1387,12 @@ impl Project {
     /// content, so only a candidate that could be is read.
     fn same_content(&self, dir: &Path, size: u64, print: u64) -> Option<String> {
         for asset in self.assets() {
-            if asset.size != size {
+            // One that is a link out of the project would not travel with it.
+            let path = dir.join(&asset.name);
+            if asset.size != size || !folder::is_held(&self.root, &path) {
                 continue;
             }
-            if fingerprint(&dir.join(&asset.name)).is_ok_and(|p| p == print) {
+            if fingerprint(&path).is_ok_and(|p| p == print) {
                 return Some(asset.name);
             }
         }
@@ -1371,8 +1406,9 @@ impl Project {
     /// an absolute path somebody typed into the option by hand — is its own answer.
     ///
     /// A reference that would climb out of `assets/`, one to another machine, and one to what
-    /// was not the project's own when it opened ([`folder::strangers`]) resolve to a file in
-    /// `assets/` that is not there.
+    /// is never opened ([`folder::strangers`]) resolve to a file in `assets/` that is not there.
+    /// One that is a link to media elsewhere on this machine resolves as any other: it is read
+    /// where it is, and what copies or deletes asks [`Project::is_linked_out`] or `own_asset`.
     pub fn resolve(&self, reference: &str) -> PathBuf {
         resolve_in(&self.root, &self.strangers, reference)
     }
@@ -1382,6 +1418,24 @@ impl Project {
     fn own_asset(&self, reference: &str) -> Option<PathBuf> {
         reference.strip_prefix(ASSETS)?.strip_prefix('/')?;
         Some(self.resolve(reference)).filter(|p| folder::is_held(&self.root, p))
+    }
+
+    /// Is this a reference under `assets/` to a file that is there, and out of the project
+    /// through a link? It plays, and no copy of the project carries it.
+    pub fn is_linked_out(&self, reference: &str) -> bool {
+        reference
+            .strip_prefix(ASSETS)
+            .is_some_and(|r| r.starts_with('/'))
+            && self.resolve(reference).is_file()
+            && self.own_asset(reference).is_none()
+    }
+
+    /// The assets the patch and the Main Input name that [are linked out](Self::is_linked_out).
+    pub fn linked_out(&self, graph: &Graph) -> Vec<String> {
+        let mut used: BTreeSet<String> = asset_users(graph).into_keys().collect();
+        used.extend(self.main_input.assets().map(str::to_string));
+        used.retain(|reference| self.is_linked_out(reference));
+        used.into_iter().collect()
     }
 
     /// Where the files derived from this project's media go: `cache/` beside `assets/`.
@@ -1394,22 +1448,31 @@ impl Project {
         self.root.join(CACHE)
     }
 
-    /// Every file in `assets/`, used or not, in name order. An empty list where there is no
-    /// folder yet, which is a project nobody has imported into.
+    /// Every file in `assets/`, used or not, in name order, a link to one among them. An empty
+    /// list where there is no folder yet, which is a project nobody has imported into.
     pub fn assets(&self) -> Vec<AssetInfo> {
+        if self.strangers.contains("") {
+            return Vec::new();
+        }
         let Ok(entries) = std::fs::read_dir(self.root.join(ASSETS)) else {
             return Vec::new();
         };
         let mut out: Vec<AssetInfo> = entries
             .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .map(|e| {
+            .filter_map(|e| {
                 let name = e.file_name().to_string_lossy().into_owned();
-                AssetInfo {
-                    size: e.metadata().map_or(0, |m| m.len()),
+                let part = name.starts_with('.') && name.ends_with(PART);
+                if part || self.strangers.contains(&name) {
+                    return None;
+                }
+                let it = std::fs::metadata(e.path())
+                    .ok()
+                    .filter(std::fs::Metadata::is_file)?;
+                Some(AssetInfo {
+                    size: it.len(),
                     reference: reference(&name),
                     name,
-                }
+                })
             })
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1443,7 +1506,8 @@ pub struct ExportReport {
     pub shared: Vec<(NodeId, Vec<String>)>,
     /// The media copied under `assets/` beside the file, as references.
     pub assets: Vec<String>,
-    /// References this project could not resolve to a file, so nothing was copied for them.
+    /// References to no file of this project's own, so nothing was copied for them: the file is
+    /// gone, or is a link out of the project.
     pub missing: Vec<String>,
     /// MIDI bindings onto a node being exported. The map is the project's and no `.ssw`
     /// holds any of it, so every one of them stays behind.
@@ -1699,6 +1763,10 @@ fn is_painting_name(reference: &str) -> bool {
 /// Read every painting a workspace file names out of `assets`, in place: from here each one is
 /// its pixels. One that cannot be read stays the name it was, opens as a blank canvas, and says
 /// so.
+///
+/// One that is a link out of the project is read only where its name is its content, as a save
+/// names it: a painting's pixels are written into the next save, and so into any copy of the
+/// project, which a private picture somebody else's file links to must never be.
 fn read_paintings(file: &mut WorkspaceFile, assets: &[&Path]) -> Vec<LoadWarning> {
     let mut warnings = Vec::new();
     for node in &mut file.nodes {
@@ -1707,8 +1775,14 @@ fn read_paintings(file: &mut WorkspaceFile, assets: &[&Path]) -> Vec<LoadWarning
                 continue;
             };
             let reference = painting.file().to_string();
-            let read = (assets.iter().find_map(|a| painting_held(a, &reference)))
-                .or_else(|| assets.iter().find_map(|a| painting_path(a, &reference)))
+            let held = assets.iter().find_map(|a| painting_held(a, &reference));
+            let is_held = held.is_some();
+            let near = |a: &&Path| {
+                let path = painting_path(a, &reference)?;
+                (!folder::leads_away(a.parent()?, &path)).then_some(path)
+            };
+            let read = held
+                .or_else(|| assets.iter().find_map(near))
                 .ok_or_else(|| {
                     if assets.is_empty() {
                         "no assets/ came with it".to_string()
@@ -1719,12 +1793,17 @@ fn read_paintings(file: &mut WorkspaceFile, assets: &[&Path]) -> Vec<LoadWarning
                 .and_then(|path| crate::video::png::read(&path));
             match read {
                 Ok(image) if image.width > 0 && image.height > 0 => {
-                    *value = crate::graph::Value::Painting(crate::graph::Painting::new(
-                        image.width,
-                        image.height,
-                        image.rgba,
-                        0,
-                    ));
+                    let read =
+                        crate::graph::Painting::new(image.width, image.height, image.rgba, 0);
+                    if is_held || *read.file() == *reference {
+                        *value = crate::graph::Value::Painting(read);
+                    } else {
+                        warnings.push(LoadWarning::UnreadPainting {
+                            id: node.id,
+                            file: reference,
+                            reason: "it is a link to a picture outside the project".to_string(),
+                        });
+                    }
                 }
                 Ok(_) => warnings.push(LoadWarning::UnreadPainting {
                     id: node.id,
@@ -1861,12 +1940,18 @@ fn inside(path: &Path, dir: &Path) -> bool {
     path.starts_with(&dir)
 }
 
-/// A file name that nothing in `assets/` already has. `clip.webm` becomes `clip-2.webm`.
-fn unique_asset_name(dir: &Path, name: &str) -> String {
+/// What a file being copied into `assets/` ends in, behind a dot, until it is whole.
+const PART: &str = ".part";
+
+/// A file name that nothing in `assets/`, and nothing being copied there, already has.
+/// `clip.webm` becomes `clip-2.webm`.
+fn unique_asset_name(dir: &Path, name: &str, landing: &BTreeSet<PathBuf>) -> String {
     let mut candidate = name.to_string();
     let mut n = 1;
     // A link to nothing is a name taken: a copy to it would be written where it leads.
-    while std::fs::symlink_metadata(dir.join(&candidate)).is_ok() {
+    while landing.contains(&dir.join(&candidate))
+        || std::fs::symlink_metadata(dir.join(&candidate)).is_ok()
+    {
         n += 1;
         candidate = match name.rsplit_once('.') {
             Some((stem, ext)) if !stem.is_empty() => format!("{stem}-{n}.{ext}"),
@@ -1874,6 +1959,33 @@ fn unique_asset_name(dir: &Path, name: &str) -> String {
         };
     }
     candidate
+}
+
+/// The names files being copied into some `assets/` will have.
+static LANDING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// A name kept for one copy into `assets/` until it is there, so a second file of that name,
+/// imported while a big one is still copying, takes another.
+struct Landing {
+    path: PathBuf,
+    name: String,
+}
+
+impl Landing {
+    fn take(dir: &Path, name: &str) -> Self {
+        let mut landing = LANDING.lock().unwrap_or_else(PoisonError::into_inner);
+        let name = unique_asset_name(dir, name, &landing);
+        let path = dir.join(&name);
+        landing.insert(path.clone());
+        Self { path, name }
+    }
+}
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        let mut landing = LANDING.lock().unwrap_or_else(PoisonError::into_inner);
+        landing.remove(&self.path);
+    }
 }
 
 /// Bring a loose `.ssw` into a project of its own, named after the file, under `into`.
@@ -2122,6 +2234,7 @@ fn copy_asset(source: &Path, dir: &Path) -> std::io::Result<String> {
             format!("{} names no file", source.display()),
         ));
     }
+    folder::own(dir)?;
     let size = std::fs::metadata(source)?.len();
     let print = fingerprint(source)?;
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -2134,9 +2247,9 @@ fn copy_asset(source: &Path, dir: &Path) -> std::io::Result<String> {
         }
     }
     std::fs::create_dir_all(dir)?;
-    let name = unique_asset_name(dir, &name);
-    std::fs::copy(source, dir.join(&name))?;
-    Ok(name)
+    let landing = Landing::take(dir, &name);
+    std::fs::copy(source, &landing.path)?;
+    Ok(landing.name.clone())
 }
 
 /// Put a committed save's workspace files in place.

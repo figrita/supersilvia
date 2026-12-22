@@ -87,7 +87,7 @@ fn warned_node(warning: &LoadWarning) -> Option<NodeId> {
         | LoadWarning::DroppedConnection { .. }
         | LoadWarning::MissingWorkspace { .. }
         | LoadWarning::NotAWorkspaceFile { .. }
-        | LoadWarning::NotOfTheProject { .. }
+        | LoadWarning::NeverOpened { .. }
         | LoadWarning::OpenElsewhere { .. }
         | LoadWarning::AdoptedWorkspace { .. }
         | LoadWarning::UnreadableWorkspace { .. }
@@ -113,7 +113,7 @@ fn left_behind(report: &ExportReport) -> Vec<(String, Option<NodeId>)> {
         ));
     }
     for missing in &report.missing {
-        lines.push((format!("export could not find {missing}"), None));
+        lines.push((format!("export could not copy {missing}"), None));
     }
     match report.midi {
         0 => {}

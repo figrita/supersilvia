@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! A media file, opened: what is in it, and what it may not do.
+//!
+//! Every pipeline that reads a file the app was handed is made by [`launch`], and what a clip
+//! is — its size as it stands, its rate, its length — is read by [`probe`].
+//!
+//! **A media file never makes the app fetch anything.** A playlist or a manifest — HLS, DASH,
+//! Smooth Streaming, SDP — is a small text that names addresses, and `decodebin` answers one by
+//! opening them, whatever the file is called. So `decodebin` asks here before it takes a stream
+//! any further, at every depth, since a playlist can sit behind an ID3 tag: a type in
+//! [`PLAYLISTS`], or one whose demuxer is of a kind that reads other files ([`REACHES`]), is
+//! refused with an error on the bus before that demuxer exists. That is also why nothing here is
+//! `GstDiscoverer`, whose own `uridecodebin` has nowhere to ask.
+//!
+//! **The rate of an uneven clip is read off its frames.** A phone drops frames and slows down
+//! in the dark, and a container then gives an average, which is the time of no frame in it.
+//! [`cadence`] finds the finest step the frames are really laid on, so that a clip prepared at
+//! that rate has a place for every one of them.
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_pbutils::MissingPluginMessage;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Types that name other files or addresses and hold no media.
+const PLAYLISTS: &[&str] = &[
+    "application/x-hls",
+    "application/dash+xml",
+    "application/vnd.ms-sstr+xml",
+    "application/sdp",
+    "application/smil",
+    "application/xspf+xml",
+    "application/xges",
+    "text/uri-list",
+];
+
+/// What the class of an element that reads more than the file it was given says.
+const REACHES: &[&str] = &["Adaptive", "Network", "Editing", "Source"];
+
+/// How long a file may take to say what it is.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The rate of a file that names none and whose frames say nothing.
+const UNSAID: (i32, i32) = (30, 1);
+
+/// A file's name, as a message says it.
+fn name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Whether a stream of these caps would have the app read something other than the file.
+fn reaches(caps: &gst::CapsRef) -> bool {
+    if caps.iter().any(|s| PLAYLISTS.contains(&s.name().as_str())) {
+        return true;
+    }
+    let caps = caps.to_owned();
+    gst::ElementFactory::factories_with_type(
+        gst::ElementFactoryType::DECODABLE,
+        gst::Rank::MARGINAL,
+    )
+    .iter()
+    .filter(|f| f.can_sink_any_caps(&caps) && !caps.is_any())
+    .any(|f| {
+        f.metadata("klass")
+            .is_some_and(|class| class.split('/').any(|part| REACHES.contains(&part)))
+    })
+}
+
+/// A pipeline that reads the file at `path`: `filesrc`, a `decodebin` or a `parsebin` named
+/// `dec`, and `rest`, which links from `dec.`. The one way a file reaches a decoder, and only an
+/// ordinary file does: a pipe would be waited on for good.
+pub(crate) fn launch(path: &Path, bin: &str, rest: &str) -> Result<gst::Pipeline, String> {
+    crate::folder::check(path).map_err(|e| format!("{}: {e}", name(path)))?;
+    gst::init().map_err(|e| format!("gstreamer: {e}"))?;
+    let description = format!("filesrc name=in ! {bin} name=dec {rest}");
+    let pipeline = gst::parse::launch(&description)
+        .map_err(|e| e.to_string())?
+        .downcast::<gst::Pipeline>()
+        .map_err(|_| "not a pipeline".to_string())?;
+    crate::video::locate(&pipeline, "in", path)?;
+    let dec = pipeline.by_name("dec").ok_or("no decodebin")?;
+    let refusal = format!(
+        "{} is a playlist, not a media file. supersilvia does not open what it points to.",
+        name(path)
+    );
+    dec.connect("autoplug-continue", false, move |args| {
+        let caps = args.get(2).and_then(|v| v.get::<gst::Caps>().ok())?;
+        let refused = reaches(&caps);
+        if refused && let Ok(dec) = args[0].get::<gst::Element>() {
+            gst::element_error!(dec, gst::StreamError::WrongType, ("{refusal}"), ["{caps}"]);
+        }
+        Some((!refused).to_value())
+    });
+    Ok(pipeline)
+}
+
+/// What a pipeline on a file has said against it: the decoders it wanted and did not find, and
+/// the error that ended it.
+pub(crate) struct Trouble<'a> {
+    path: &'a Path,
+    /// Each missing decoder as GStreamer names it, `H.265 (Main Profile) decoder`.
+    missing: Vec<String>,
+}
+
+impl<'a> Trouble<'a> {
+    pub(crate) fn new(path: &'a Path) -> Self {
+        Self {
+            path,
+            missing: Vec::new(),
+        }
+    }
+
+    /// Take one message in. The error to show, where it is one that ends the pipeline.
+    pub(crate) fn heard(&mut self, message: &gst::MessageRef) -> Option<String> {
+        match message.view() {
+            gst::MessageView::Element(_) => {
+                if let Ok(missing) = MissingPluginMessage::parse(message) {
+                    self.missing.push(missing.description().to_string());
+                }
+                None
+            }
+            gst::MessageView::Error(e) => Some(
+                if e.error().matches(gst::StreamError::WrongType)
+                    && e.src().is_some_and(|s| s.name() == "dec")
+                {
+                    e.error().message().to_string()
+                } else {
+                    self.lacks()
+                        .unwrap_or_else(|| format!("{}: {}", name(self.path), e.error()))
+                },
+            ),
+            _ => None,
+        }
+    }
+
+    /// Which decoders the file needs that this machine has not, or `None`.
+    pub(crate) fn lacks(&self) -> Option<String> {
+        (!self.missing.is_empty()).then(|| {
+            format!(
+                "{} needs a decoder that is not installed: {}",
+                name(self.path),
+                self.missing.join(", ")
+            )
+        })
+    }
+}
+
+/// What a file holds, before a frame of it is kept.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Probed {
+    /// Its picture's size as it stands, turned where the file says to turn it.
+    pub width: u32,
+    pub height: u32,
+    /// Whether the file says its picture is to be turned or mirrored.
+    pub turned: bool,
+    /// Frames per second as the container gives them, if it does.
+    pub rate: Option<gst::Fraction>,
+    pub duration: Duration,
+}
+
+/// Every pad of `dec` into a sink of its own that keeps nothing and waits for nobody but, where
+/// `holds`, the first picture's. Returns the first picture's pad once there is one.
+fn drain(
+    pipeline: &gst::Pipeline,
+    holds: bool,
+    picture: impl Fn(&gst::Pad) + Send + Sync + 'static,
+) -> Arc<Mutex<Option<gst::Pad>>> {
+    let first: Arc<Mutex<Option<gst::Pad>>> = Arc::default();
+    if let Some(dec) = pipeline.by_name("dec") {
+        let (first, pipeline) = (Arc::clone(&first), pipeline.downgrade());
+        dec.connect_pad_added(move |_, pad| {
+            let Some(pipeline) = pipeline.upgrade() else {
+                return;
+            };
+            let mut first = first.lock().unwrap_or_else(PoisonError::into_inner);
+            let video = pad
+                .current_caps()
+                .or_else(|| Some(pad.query_caps(None)))
+                .and_then(|c| c.structure(0).map(|s| s.name().starts_with("video/")))
+                .unwrap_or(false);
+            let chosen = video && first.is_none();
+            let Ok(sink) = gst::ElementFactory::make("fakesink")
+                .property("async", chosen && holds)
+                .property("sync", false)
+                .build()
+            else {
+                return;
+            };
+            if chosen {
+                picture(pad);
+                *first = Some(pad.clone());
+            }
+            drop(first);
+            if pipeline.add(&sink).is_ok()
+                && let Some(into) = sink.static_pad("sink")
+                && pad.link(&into).is_ok()
+            {
+                let _ = sink.sync_state_with_parent();
+            }
+        });
+    }
+    first
+}
+
+/// Read what a file holds. Blocks for up to [`PATIENCE`] on a slow disk.
+///
+/// # Errors
+/// It is a playlist, it needs a decoder this machine has not, it holds no picture, or it is no
+/// media at all.
+pub(crate) fn probe(path: &Path) -> Result<Probed, String> {
+    let pipeline = launch(path, "decodebin", "")?;
+    let picture = drain(&pipeline, true, |_| {});
+    let read = settle(&pipeline, path).and_then(|lacks| {
+        let pad = picture
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or_else(|| lacks.unwrap_or_else(|| format!("{}: no video stream", name(path))))?;
+        let caps = pad.current_caps().ok_or("no caps")?;
+        let shape = caps.structure(0).ok_or("no caps")?;
+        let side = |key| {
+            shape
+                .get::<i32>(key)
+                .ok()
+                .and_then(|side| u32::try_from(side).ok())
+                .unwrap_or(0)
+        };
+        let (width, height) = (side("width"), side("height"));
+        let orientation = orientation(&pad).unwrap_or_default();
+        let on_its_side = orientation.ends_with("90") || orientation.ends_with("270");
+        let (width, height) = if on_its_side {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        Ok(Probed {
+            width,
+            height,
+            turned: !orientation.is_empty() && orientation != "rotate-0",
+            rate: shape
+                .get::<gst::Fraction>("framerate")
+                .ok()
+                .filter(|r| r.numer() > 0 && r.denom() > 0),
+            duration: length(&pipeline),
+        })
+    });
+    let _ = pipeline.set_state(gst::State::Null);
+    read
+}
+
+/// Take a probe's pipeline to its first frame, or say why it has none. What it lacks is handed
+/// back where it settled without everything the file holds.
+fn settle(pipeline: &gst::Pipeline, path: &Path) -> Result<Option<String>, String> {
+    let bus = pipeline.bus().ok_or("no bus")?;
+    let started = pipeline.set_state(gst::State::Paused);
+    // A start that failed has said why already.
+    let patience = if started.is_ok() {
+        PATIENCE
+    } else {
+        Duration::from_millis(200)
+    };
+    let deadline = Instant::now() + patience;
+    let mut trouble = Trouble::new(path);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Some(message) = bus.timed_pop(gst::ClockTime::from_nseconds(
+            u64::try_from(left.as_nanos()).unwrap_or(0),
+        )) else {
+            return Err(format!("{}: it could not be read in time", name(path)));
+        };
+        if let Some(e) = trouble.heard(&message) {
+            return Err(e);
+        }
+        if started.is_ok()
+            && matches!(
+                message.view(),
+                gst::MessageView::AsyncDone(_) | gst::MessageView::Eos(_)
+            )
+        {
+            return Ok(trouble.lacks());
+        }
+    }
+}
+
+/// The turn a stream's tags ask for, in GStreamer's words: `rotate-90`, `flip-rotate-0`.
+fn orientation(pad: &gst::Pad) -> Option<String> {
+    let mut found = None;
+    pad.sticky_events_foreach(|event| {
+        if let gst::EventView::Tag(tag) = event.view()
+            && let Some(turn) = tag.tag().get::<gst::tags::ImageOrientation>()
+        {
+            found = Some(turn.get().to_string());
+        }
+        std::ops::ControlFlow::Continue(gst::EventForeachAction::Keep)
+    });
+    found
+}
+
+/// How long a settled pipeline's file is. A stream with no index says only once it has played a
+/// little, so it is let run for up to a second.
+fn length(pipeline: &gst::Pipeline) -> Duration {
+    let deadline = Instant::now() + Duration::from_secs(1);
+    loop {
+        if let Some(d) = pipeline.query_duration::<gst::ClockTime>() {
+            return Duration::from_nanos(d.nseconds());
+        }
+        if Instant::now() > deadline || pipeline.set_state(gst::State::Playing).is_err() {
+            return Duration::ZERO;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// How many of a clip's frames [`rate_of`] reads the times of: eleven minutes at 30 fps. A
+/// count and not a time, so that a clip has one rate on every machine.
+const FRAMES_READ: usize = 20_000;
+
+/// The rate a clip is prepared at: the container's where its frames keep it, and otherwise the
+/// one its frames are laid on. The file is read through and nothing of it is decoded.
+pub(crate) fn rate_of(
+    path: &Path,
+    said: Option<gst::Fraction>,
+    stopped: &dyn Fn() -> bool,
+) -> Result<gst::Fraction, String> {
+    let pipeline = launch(path, "parsebin", "")?;
+    let times: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let kept = Arc::clone(&times);
+    let picture = drain(&pipeline, false, move |pad| {
+        let times = Arc::clone(&kept);
+        pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            if let Some(gst::PadProbeData::Buffer(buffer)) = &info.data
+                && let Some(pts) = buffer.pts()
+            {
+                times
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(pts.nseconds());
+            }
+            gst::PadProbeReturn::Ok
+        });
+    });
+    let bus = pipeline.bus().ok_or("no bus")?;
+    let _ = pipeline.set_state(gst::State::Playing);
+    let mut trouble = Trouble::new(path);
+    let read = loop {
+        if stopped() {
+            break Err("canceled".to_string());
+        }
+        if let Some(message) = bus.timed_pop(gst::ClockTime::from_mseconds(20)) {
+            if let Some(e) = trouble.heard(&message) {
+                break Err(e);
+            }
+            if matches!(message.view(), gst::MessageView::Eos(_)) {
+                break Ok(());
+            }
+        }
+        if times.lock().unwrap_or_else(PoisonError::into_inner).len() >= FRAMES_READ {
+            break Ok(());
+        }
+    };
+    let _ = pipeline.set_state(gst::State::Null);
+    drop(picture);
+    read?;
+    let mut times = std::mem::take(&mut *times.lock().unwrap_or_else(PoisonError::into_inner));
+    times.truncate(FRAMES_READ);
+    Ok(cadence(times, said))
+}
+
+/// The rates cameras and screens run at, which a measured one is taken to where it is within
+/// three parts in a hundred.
+const KNOWN: &[(i32, i32)] = &[
+    (24_000, 1001),
+    (24, 1),
+    (25, 1),
+    (30_000, 1001),
+    (30, 1),
+    (48, 1),
+    (50, 1),
+    (60_000, 1001),
+    (60, 1),
+    (120_000, 1001),
+    (120, 1),
+    (240, 1),
+];
+
+/// The fastest rate an uneven clip is prepared at, in frames a second.
+const FASTEST: f64 = 240.0;
+
+/// The rate frames shown at `times`, in nanoseconds and any order, are laid on.
+///
+/// `said` where every frame keeps it, within a tenth of a frame or a container's millisecond.
+/// Otherwise the finest step that is more than a stray: the tenth percentile of the gaps, and
+/// the mean step of every gap that is a few of them to within a quarter, so that a dropped frame
+/// counts as the two steps it is and a timer's jitter cancels.
+fn cadence(mut times: Vec<u64>, said: Option<gst::Fraction>) -> gst::Fraction {
+    times.sort_unstable();
+    times.dedup();
+    let mut gaps: Vec<f64> = times
+        .windows(2)
+        .map(|pair| (pair[1] - pair[0]) as f64 / 1e9)
+        .collect();
+    let unsaid = gst::Fraction::new(UNSAID.0, UNSAID.1);
+    if gaps.is_empty() {
+        return said.unwrap_or(unsaid);
+    }
+    if let Some(said) = said {
+        let frame = f64::from(said.denom()) / f64::from(said.numer());
+        let slack = (frame * 0.1).max(0.0011);
+        if gaps.iter().all(|gap| (gap - frame).abs() <= slack) {
+            return said;
+        }
+    }
+    gaps.sort_unstable_by(f64::total_cmp);
+    // Twice, since the first starts from a gap that is itself early. A gap of a few steps
+    // counts as so many: a container that rounds its times rounds a whole run of them as one.
+    let step = (0..2).fold(gaps[gaps.len() / 10], |step, _| {
+        let (sum, count) = gaps
+            .iter()
+            .map(|gap| (gap, (gap / step).round()))
+            .filter(|(gap, steps)| {
+                (1.0..=4.0).contains(steps) && (*gap - steps * step).abs() <= step / 4.0
+            })
+            .fold((0.0, 0.0), |(sum, count), (gap, steps)| {
+                (sum + gap, count + steps)
+            });
+        if count == 0.0 { step } else { sum / count }
+    });
+    let fps = (1.0 / step).min(FASTEST);
+    let off = |&(n, d): &(i32, i32)| (fps * f64::from(d) / f64::from(n)).ln().abs();
+    let (n, d) = KNOWN
+        .iter()
+        .copied()
+        .min_by(|a, b| off(a).total_cmp(&off(b)))
+        .filter(|known| off(known) < 0.03)
+        .unwrap_or(if fps >= 1.0 {
+            (fps.round() as i32, 1)
+        } else {
+            (1, (1.0 / fps).round().min(3600.0) as i32)
+        });
+    gst::Fraction::new(n, d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rate(times_ms: impl IntoIterator<Item = f64>, said: Option<(i32, i32)>) -> (i32, i32) {
+        gst::init().unwrap();
+        let times = times_ms.into_iter().map(|ms| (ms * 1e6) as u64).collect();
+        let r = cadence(times, said.map(|(n, d)| gst::Fraction::new(n, d)));
+        (r.numer(), r.denom())
+    }
+
+    /// A clip whose frames keep the rate it names plays at that rate, whatever it is.
+    #[test]
+    fn an_even_clip_keeps_the_rate_it_names() {
+        let even = |fps: f64| (0..200).map(move |i| f64::from(i) * 1000.0 / fps);
+        assert_eq!(rate(even(17.0), Some((17, 1))), (17, 1));
+        assert_eq!(rate(even(1000.0), Some((1000, 1))), (1000, 1));
+        assert_eq!(rate(even(0.5), Some((1, 2))), (1, 2));
+        assert_eq!(
+            rate(even(29.97).map(f64::round), Some((30_000, 1001))),
+            (30_000, 1001),
+            "a container that counts in milliseconds"
+        );
+        assert_eq!(rate([], Some((25, 1))), (25, 1));
+        assert_eq!(rate([0.0], None), (30, 1));
+    }
+
+    /// An uneven clip plays at the rate its frames are laid on, not at the average named.
+    #[test]
+    fn an_uneven_clip_takes_the_rate_its_frames_are_laid_on() {
+        let thirty = (0..300).map(|i| f64::from(i) * 100.0 / 3.0);
+        let dropped = thirty.clone().enumerate().filter(|(i, _)| i % 17 != 16);
+        assert_eq!(rate(dropped.map(|(_, t)| t), Some((2824, 100))), (30, 1));
+        let ntsc = (0..300).filter(|i| i % 5 != 4);
+        let ntsc = ntsc.map(|i| (f64::from(i) * 1001.0 / 30.0).round());
+        assert_eq!(rate(ntsc, None), (30_000, 1001));
+        let slowing = (0..100).map(|i| f64::from(i) * 50.0 / 3.0);
+        let slowed = (0..200).map(|i| 1700.0 + f64::from(i) * 100.0 / 3.0);
+        assert_eq!(rate(slowing.chain(slowed), Some((37, 1))), (60, 1));
+        let fifteen = (0..100).filter(|i| i % 3 != 2);
+        assert_eq!(
+            rate(fifteen.map(|i| f64::from(i) * 1000.0 / 15.0), None),
+            (15, 1)
+        );
+        let sparse = (0..50).filter(|i| i % 4 != 3);
+        assert_eq!(rate(sparse.map(|i| f64::from(i) * 5000.0), None), (1, 5));
+        let jitter = (0..120u32).map(|i| f64::from(i * 50 / 3 + [0, 1, 2, 1, 0][i as usize % 5]));
+        assert_eq!(rate(jitter, None), (60, 1));
+        let burst = (0..400).map(|i| f64::from(i) + f64::from(i % 3));
+        assert_eq!(rate(burst, None), (240, 1), "no faster than this");
+    }
+
+    /// The decoder a file wants is named, and a type that reads other files is told by its
+    /// demuxer's class as well as by its own name.
+    #[test]
+    fn a_missing_decoder_is_named_and_a_playlist_is_known() {
+        gst::init().unwrap();
+        let caps = |s: &str| s.parse::<gst::Caps>().unwrap();
+        let mut trouble = Trouble::new(Path::new("/a/b/clip.mp4"));
+        let missing =
+            MissingPluginMessage::builder_for_decoder(&caps("video/x-h265, profile=main"))
+                .src(&gst::Bin::new())
+                .build();
+        assert_eq!(trouble.heard(&missing), None);
+        let said = trouble.lacks().unwrap();
+        assert!(
+            said.starts_with("clip.mp4 needs a decoder that is not installed: H.265")
+                && said.ends_with("decoder"),
+            "{said}"
+        );
+        for playlist in PLAYLISTS {
+            assert!(reaches(&caps(playlist)), "{playlist}");
+        }
+        for media in [
+            "video/quicktime",
+            "video/x-matroska",
+            "video/mpegts, systemstream=true",
+            "video/x-h264",
+            "video/x-raw",
+            "audio/mpeg, mpegversion=1",
+            "application/ogg",
+            "application/x-id3",
+            "image/png",
+        ] {
+            assert!(!reaches(&caps(media)), "{media}");
+        }
+    }
+}

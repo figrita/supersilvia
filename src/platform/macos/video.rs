@@ -155,6 +155,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "h264",
         encoder: "vtenc_h264_hw",
+        plugin: "applemedia",
         decoder: "vtdec_hw",
         parser: "h264parse",
         intra: "max-keyframe-interval=1 quality=0.7",
@@ -163,6 +164,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "h265",
         encoder: "vtenc_h265_hw",
+        plugin: "applemedia",
         decoder: "vtdec_hw",
         parser: "h265parse",
         intra: "max-keyframe-interval=1 quality=0.7",

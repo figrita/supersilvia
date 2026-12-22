@@ -47,11 +47,15 @@
 
 pub mod clip;
 pub mod encode;
+pub(crate) mod fault;
+pub(crate) mod file;
 pub mod gif;
+pub mod hardware;
 pub mod ndi;
 pub mod png;
 pub mod record;
 pub mod silence;
+pub mod steady;
 pub mod syphon;
 pub mod text;
 
@@ -332,7 +336,15 @@ impl Source {
     /// screen the machine delivers without GStreamer, the capture's own slots.
     fn head(&self) -> Result<Head, String> {
         Ok(Head::Element(match self {
-            Self::Device(name) => platform::video::device_element(name)?,
+            Self::Device(path) => {
+                let element = platform::video::device_element(path)?;
+                // Where a camera is saved by its path, one that is not there is told by that,
+                // and nothing is listed or opened to find out.
+                if !platform::video::NAMED_CAMERAS && !std::path::Path::new(path).exists() {
+                    return Err(format!("{path} is not there: is the camera plugged in?"));
+                }
+                element
+            }
             Self::Auto => return self.resolved()?.head(),
             Self::Screen(stream) => return Ok(stream.head()),
             Self::Syphon(stream) => return Ok(stream.head()),
@@ -373,6 +385,35 @@ struct Capture {
     size: Option<(u32, u32)>,
     description: String,
     delivery: Delivery,
+}
+
+impl Capture {
+    /// An error since start-up, from the sink or the bus. Polled, since there is no GLib main
+    /// loop to watch the bus for us.
+    fn error(&self) -> Option<String> {
+        let mut error = self.error.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bus) = self.pipeline.bus() {
+            // End-of-stream counts. A camera unplugged and a screen cast the desktop stopped —
+            // its own "stop sharing" button — both arrive as EOS rather than as an error, and
+            // without this the source simply freezes on its last frame and says nothing.
+            if bus.pop_filtered(&[gst::MessageType::Eos]).is_some() {
+                *error = Some("the source stopped".to_string());
+            }
+            if let Some(msg) = bus.pop_filtered(&[gst::MessageType::Error])
+                && let gst::MessageView::Error(e) = msg.view()
+            {
+                *error = Some(format!(
+                    "{}: {}",
+                    e.src().map_or_else(
+                        || "pipeline".into(),
+                        gstreamer::prelude::GstObjectExt::path_string
+                    ),
+                    e.error()
+                ));
+            }
+        }
+        error.clone()
+    }
 }
 
 impl Drop for Capture {
@@ -455,11 +496,21 @@ impl Camera {
         // once.
         let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
         open.retain(|capture| capture.strong_count() > 0);
-        if let Some(capture) = open
+        let running = open
             .iter()
             .filter_map(Weak::upgrade)
-            .find(|capture| capture.key.as_deref() == Some(key.as_str()))
-        {
+            .find(|capture| capture.key.as_deref() == Some(key.as_str()));
+        // A pipeline that has failed is read by nobody new. It is stopped here, whoever still
+        // holds it, since the device cannot be opened until it is let go of.
+        let running = running.filter(|capture| {
+            let failed = capture.error().is_some();
+            if failed {
+                let _ = capture.pipeline.set_state(gst::State::Null);
+                open.retain(|other| !std::ptr::eq(other.as_ptr(), Arc::as_ptr(capture)));
+            }
+            !failed
+        });
+        if let Some(capture) = running {
             if size.is_some() && size != capture.size {
                 return Err(source.busy(capture.size));
             }
@@ -711,34 +762,19 @@ impl Camera {
     }
 
     /// An error since start-up, from the sink, the bus, or a capture that writes its own.
-    /// Polled, since there is no GLib main loop to watch the bus for us.
     pub fn error(&self) -> Option<String> {
-        let bus = self.pipeline().and_then(gst::Pipeline::bus);
-        // End-of-stream counts. A camera unplugged and a screen cast the desktop stopped —
-        // its own "stop sharing" button — both arrive as EOS rather than as an error, and
-        // without this the source simply freezes on its last frame and says nothing.
-        if let Some(bus) = &bus
-            && let Some(msg) = bus.pop_filtered(&[gst::MessageType::Eos])
-            && matches!(msg.view(), gst::MessageView::Eos(_))
-            && let Ok(mut slot) = self.error.lock()
-        {
-            *slot = Some("the source stopped".to_string());
+        match &self.capture {
+            Some(capture) => capture.error(),
+            None => self.error.lock().ok().and_then(|s| s.clone()),
         }
-        if let Some(bus) = &bus
-            && let Some(msg) = bus.pop_filtered(&[gst::MessageType::Error])
-            && let gst::MessageView::Error(e) = msg.view()
-            && let Ok(mut slot) = self.error.lock()
-        {
-            *slot = Some(format!(
-                "{}: {}",
-                e.src().map_or_else(
-                    || "pipeline".into(),
-                    gstreamer::prelude::GstObjectExt::path_string
-                ),
-                e.error()
-            ));
+    }
+
+    /// Give up on this camera's pipeline, for `why`: every reader of it is told, and the next
+    /// to open the device opens it afresh.
+    fn condemn(&self, why: &str) {
+        if let Ok(mut slot) = self.error.lock() {
+            slot.get_or_insert_with(|| why.to_string());
         }
-        self.error.lock().ok().and_then(|s| s.clone())
     }
 
     /// The factory names of every element in the pipeline, decodebin's own included, and
@@ -762,6 +798,26 @@ use clip::frame_from;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What a file names as a camera is a camera first, whatever is at that path, and one that
+    /// is not there is told by its path without being opened.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_camera_is_a_device_and_one_not_there_is_said() {
+        let refused = |path: &str| {
+            Source::Device(path.to_string())
+                .head()
+                .map(|_| ())
+                .unwrap_err()
+        };
+        assert_eq!(
+            refused("/dev/video4096"),
+            "/dev/video4096 is not there: is the camera plugged in?"
+        );
+        for path in ["/dev/null", "/dev/video0 ! fakesink", "/dev/video/../null"] {
+            assert!(refused(path).ends_with("is not a camera"), "{path}");
+        }
+    }
 
     /// A delivery in the GPU's own memory reads "Zero copy" where a person sees it, on both
     /// systems, rather than the name of Linux's buffer.

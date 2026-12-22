@@ -50,8 +50,9 @@ impl App {
     ///
     /// # Errors
     /// A render is running, `output` is not an Output, is on no open workspace, has nothing
-    /// cabled into it, or is already recording. A machine's refusal — no encoder, a folder
-    /// that cannot be made — arrives later as its end, because the synth opens the file.
+    /// cabled into it, or is already recording, or no video encoder here works. Any other
+    /// refusal of the machine's — a size, a folder that cannot be made — arrives later as its
+    /// end, because the synth opens the file.
     pub fn start_recording(&mut self, output: NodeId) -> Result<(), String> {
         if self.rendering() {
             return Err("a render is running: stop it first".to_string());
@@ -82,6 +83,7 @@ impl App {
         if self.recording_of(output).is_some() {
             return Err("already recording".to_string());
         }
+        encoder_here()?;
         let fps = match node.controls.get(crate::nodes::output::RECORD_FPS) {
             Some(crate::graph::ControlValue::Float(v)) => f64::from(v.max(1.0)),
             _ => 30.0,
@@ -216,6 +218,21 @@ impl App {
             self.project.root(),
         )
     }
+}
+
+/// Whether a video can be written here, as far as is known: while the encoders are still being
+/// tried the synth's own start finds out. A machine that had none is tried again, for the next
+/// press.
+///
+/// # Errors
+/// No encoder here works, and why.
+pub(super) fn encoder_here() -> Result<(), String> {
+    use crate::video::hardware;
+    if let hardware::State::Absent(why) = hardware::state() {
+        hardware::again();
+        return Err(why.to_string());
+    }
+    Ok(())
 }
 
 /// The folder recordings go into: `chosen`, or `recordings/` in the project at `root`.

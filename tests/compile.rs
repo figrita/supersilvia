@@ -1857,10 +1857,10 @@ fn the_axes_chip_is_only_where_the_axes_are_read() {
     assert!(takes_axes(&g, bend, "input"), "Bend names its solid");
 }
 
-/// A color list cabled into a Ramp is read through the uniform block, not the built-in five:
+/// A color list cabled into a Ramp is read from the lists' storage buffer, not the built-in five:
 /// its length and its colors by index, under both Ends.
 #[test]
-fn a_ramp_over_a_cabled_color_list_reads_it_from_the_uniform_block() {
+fn a_ramp_over_a_cabled_color_list_reads_it_from_the_list_buffer() {
     for ends in ["clamp", "cycle"] {
         let mut g = Graph::new();
         let range = add(&mut g, "range");
@@ -1885,7 +1885,7 @@ fn a_ramp_over_a_cabled_color_list_reads_it_from_the_uniform_block() {
                 .uniforms
                 .values()
                 .any(|p| matches!(p, UniformProvider::NodeList { .. })),
-            "the list is a uniform"
+            "the list is resolved each tick"
         );
         let wgsl = shader.body.strip_prefix(compile::wgsl::PRELUDE).unwrap();
         insta::assert_snapshot!(format!("ramp_over_a_color_list_{ends}"), wgsl);

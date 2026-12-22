@@ -8,29 +8,33 @@ struct Uniforms {
     u_time: f32,
     u_control_rgba3_a: f32,
     u_control_stroke1_radius: f32,
-    u_list_stroke1_segments: array<vec4f, 257>,
+    u_list_stroke1_segments: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(104) var<storage, read> list_items: array<vec4f>;
 
 fn list_stroke1_segments_len() -> f32 {
-    return u.u_list_stroke1_segments[0].x;
+    return u.u_list_stroke1_segments.x;
 }
 
 fn list_stroke1_segments_most() -> f32 {
-    return u.u_list_stroke1_segments[0].y;
+    return u.u_list_stroke1_segments.y;
 }
 
 fn list_stroke1_segments_at(item: f32, fallback: f32) -> f32 {
-    let n = u32(u.u_list_stroke1_segments[0].x);
+    let n = u32(u.u_list_stroke1_segments.x);
     if (n == 0u) {
         return fallback;
     }
     let k = min(u32(max(item, 0.0)), n - 1u);
-    return u.u_list_stroke1_segments[1u + k / 4u][k % 4u];
+    return list_items[u32(u.u_list_stroke1_segments.z) + k / 4u][k % 4u];
 }
 
 fn list_stroke1_segments_quad(q: i32) -> vec4f {
-    return u.u_list_stroke1_segments[1 + clamp(q, 0, 255)];
+    if (q < 0 || 4 * q >= i32(u.u_list_stroke1_segments.x)) {
+        return vec4f(0.0);
+    }
+    return list_items[u32(u.u_list_stroke1_segments.z) + u32(q)];
 }
 
 fn stroke1_shape(uv: vec2f) -> f32 {

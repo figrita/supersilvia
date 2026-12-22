@@ -3057,7 +3057,9 @@ ground rather than on a banded row, and it takes no turn in the row alternation,
 under it keep the banding they had. The button reads **Render**, and while that Output's render runs it reads
 **Cancel n / N** with the progress filling it from the left: the button is the progress bar,
 which is where silvia puts its own. A click is a `RenderRequest` — not a command, since a
-render is done to the instrument — and `App` starts or cancels from it.
+render is done to the instrument — and `App` starts or cancels from it. Where the Writer is a
+video and no hardware encoder here [works](media.md#which-encoder-works), it reads **No video
+encoder**, with the reason under the pointer, and a press says the reason rather than starting.
 
 **Supersampling is the render's alone.** silvia's three — **1x (off)**, **2x**, **4x** — over
 the Output's own `resolution`, which stays what it says and stays what is on screen. For the
@@ -3112,7 +3114,8 @@ other two; not `record`, which is the Record button's name.) Under it, two rows:
 | --- | --- | --- |
 | *off* | `○` | **Record** |
 | *0:12 · 0 dropped* — how long on the show's clock, and the frames that repeat the one before for lack of a picture | `●`, in the accent | **Stop** |
-| why the last press or recording failed — *the Output has nothing connected*, *no hardware video encoder…* — until the next press | `○` | **Record** |
+| why the last press or recording failed — *the Output has nothing connected*, *the disk is full* — until the next press | `○` | **Record** |
+| *no video encoder*, before any press, where no hardware encoder here [works](media.md#which-encoder-works): the reason is under the pointer, and a press says it | `○` | **Record** |
 | *not while rendering*, while any render runs | `○` | **Record**, inert |
 
 Its rows are `canvas::Row::Record` under `canvas::Row::RecordHeading`. The render's other

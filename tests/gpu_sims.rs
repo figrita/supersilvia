@@ -274,10 +274,25 @@ fn a_step_deposits_one_scent_per_agent_and_the_decay_takes_its_share() {
     );
 }
 
+/// Wait until every kernel `sim` names has linked, before a tick needs one.
+fn linked(renderer: &mut Renderer, sim: &Simulation) {
+    let deadline = Instant::now() + LINK_WAIT;
+    while !renderer.link_simulations(std::iter::once(sim)) {
+        assert!(Instant::now() < deadline, "the kernels never linked");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Silvia's default world: 192 on a side, a fifth of it alive, born and stepped over `ticks`
 /// ticks of `per_tick` steps each, every tick drawn.
 fn default_world(renderer: &mut Renderer, ticks: u32, per_tick: u32) -> SimReadback {
     let (size, agents) = (192u32, 7372u32);
+    let every = world(size, agents, 0.05, {
+        let mut passes = birth(agents, 11);
+        passes.extend(steps(1, 0));
+        drawn(passes)
+    });
+    linked(renderer, &every);
     let mut last = None;
     for t in 0..ticks {
         let mut passes = if t == 0 {
@@ -331,11 +346,13 @@ fn a_slime_mold_is_the_same_world_twice_for_one_seed_and_one_clock() {
 
 /// **A tick whose kernels are still linking waits; it is never skipped.** Ticks published one
 /// after another from the very first draw, before anything can have linked, step the world
-/// exactly as one tick holding all of their passes does.
+/// exactly as one tick holding all of their passes does. While a render runs, that is: a live
+/// world lets a long wait's steps go, which [`a_live_worlds_backlog_is_a_few_ticks`] holds.
 #[test]
 fn ticks_published_while_the_kernels_link_all_run_in_order() {
     let (size, agents) = (64u32, 819u32);
     let mut early = renderer();
+    early.park_live();
     let mut ticks = vec![birth(agents, 3)];
     ticks.extend((0..8).map(|t| drawn(steps(2, 50 + 4 * t))));
     for passes in &ticks {
@@ -1226,6 +1243,221 @@ fn an_inlet_reads_the_frame_an_output_drew_this_tick() {
     );
     assert!(mid[1].abs() < 1e-6, "green {}: last tick's frame", mid[1]);
     assert_eq!(renderer.errors.get(&id), None);
+}
+
+/// The mean of the motion over the grid, across.
+fn drift(read: &SimReadback) -> f64 {
+    let texels = read.halves("motion");
+    texels.iter().map(|t| f64::from(t[0])).sum::<f64>() / texels.len() as f64
+}
+
+/// **A push held for one tick is added whole, once.** A wind of `1 / dt` on Push X for a single
+/// tick, wrapping round with no swirl and no fade, leaves the fluid moving at one unit a second,
+/// whatever the tick's length and wherever the tick falls among the steps.
+#[test]
+fn a_push_of_one_tick_moves_the_fluid_by_all_of_it() {
+    let reading = Reading {
+        wrap: true,
+        ..still_water()
+    };
+    let mut renderer = renderer();
+    for hz in [24.0f32, 100.0, 144.0] {
+        for phase in 0..3 {
+            renderer.forget_project();
+            let (mut g, id) = fluid_graph();
+            let mut wind = |across: f32| {
+                g.get_mut(id)
+                    .expect("the fluid")
+                    .controls
+                    .insert("pushx", ControlValue::Float(across));
+                g.clone()
+            };
+            let (calm, blowing) = (wind(0.0), wind(hz));
+            let mut fluid = Fluid::new();
+            let mut tick = |g: &Graph| {
+                let sim = fluid.plan(&Reading {
+                    dt: 1.0 / hz,
+                    ..reading
+                });
+                step_water(&mut renderer, g, id, sim)
+            };
+            for _ in 0..phase {
+                tick(&calm);
+            }
+            tick(&blowing);
+            let moved = drift(&tick(&calm));
+            assert!(
+                (moved - 1.0).abs() < 0.01,
+                "{moved} at {hz} Hz, phase {phase}"
+            );
+        }
+    }
+}
+
+/// One on the sixteenth word of the state for every tick run, and one on the fifteenth for a
+/// tick's kept pass.
+static TICKED: Kernel = Kernel {
+    name: "ticked",
+    over: Domain::Once,
+    layer: "motion",
+    wgsl_common: "",
+    wgsl: "fn run_once() { atomicAdd(&state[15], 1u); }",
+    flips: &[],
+};
+static MADE: Kernel = Kernel {
+    name: "made",
+    over: Domain::Once,
+    layer: "motion",
+    wgsl_common: "",
+    wgsl: "fn run_once() { atomicAdd(&state[14], 1u); }",
+    flips: &[],
+};
+
+/// Fifty ticks of a world whose inlets are not there to step on, and then their inlets: how
+/// many ran whole, and how many kept passes did.
+fn backlog(rendering: bool) -> (u32, u32) {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    if rendering {
+        renderer.park_live();
+    }
+    let sim = water(
+        still_water(),
+        vec![Pass::of(&MADE).keep(), Pass::of(&TICKED)],
+    );
+    linked(&mut renderer, &sim);
+    for _ in 0..50 {
+        renderer.draw(&FrameJob {
+            sims: vec![water_job(id, sim.clone(), Vec::new())],
+            ..FrameJob::default()
+        });
+    }
+    let rest = Simulation {
+        passes: Vec::new(),
+        ..sim
+    };
+    let read = settle_at(&mut renderer, PortRef::new(id, "dye"), &|| FrameJob {
+        sims: vec![water_job(id, rest.clone(), inlets_of(&g, id))],
+        ..FrameJob::default()
+    });
+    assert_eq!(renderer.errors.get(&id), None);
+    (read.state[15], read.state[14])
+}
+
+/// **A live world's backlog is a few ticks.** Fifty ticks waiting for an inlet's program run
+/// as the newest four when it lands, rather than all in one draw, and every pass that made the
+/// world still runs; a render runs all fifty.
+#[test]
+fn a_live_worlds_backlog_is_a_few_ticks() {
+    assert_eq!(backlog(false), (4, 50), "live");
+    assert_eq!(backlog(true), (50, 50), "a render");
+}
+
+/// **An inlet that fails to link is its node's status line**, on every draw, while the world
+/// steps on reading black there.
+#[test]
+fn an_inlet_that_fails_to_link_is_its_nodes_error() {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    let broken = || {
+        let mut inlets = inlets_of(&g, id);
+        let mut shader = (*inlets[0].shader).clone();
+        shader.body.push_str("\nthis is not wgsl");
+        inlets[0].source = compile::source_hash(&shader.body);
+        inlets[0].shader = Arc::new(shader);
+        inlets
+    };
+    let mut fluid = Fluid::new();
+    let mut tick = |renderer: &mut Renderer| {
+        let sim = fluid.plan(&Reading {
+            dt: 1.0 / 60.0,
+            ..still_water()
+        });
+        renderer.draw(&FrameJob {
+            sims: vec![water_job(id, sim, broken())],
+            ..FrameJob::default()
+        });
+    };
+    let deadline = Instant::now() + LINK_WAIT;
+    loop {
+        tick(&mut renderer);
+        let read = renderer.read_simulation(PortRef::new(id, "dye")).unwrap();
+        if read.queued == 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the world never stepped");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for draw in 0..10 {
+        tick(&mut renderer);
+        assert!(
+            renderer.errors.contains_key(&id),
+            "nothing said on draw {draw}"
+        );
+    }
+}
+
+/// **A world reads another as it stood when the tick began.** A first Fluid full of dye is
+/// cleaned in the tick a second Fluid's Dye reads it, by one pass or by two: either way the
+/// second takes the dye the first held before.
+#[test]
+fn a_world_reads_another_as_the_tick_found_it() {
+    /// The whole layer full.
+    static FULL: Kernel = Kernel {
+        name: "full",
+        over: Domain::Cells,
+        layer: "dye",
+        wgsl_common: "",
+        wgsl: "fn run_cell(c: vec2i) { textureStore(dye_next, c, vec4f(1.0)); }",
+        flips: &["dye"],
+    };
+    let taken = |cleans: usize| {
+        let (mut g, first) = fluid_graph();
+        let second = supersilvia::nodes::add_to_graph(&mut g, "fluid", emath::Pos2::ZERO).unwrap();
+        g.connect(PortRef::new(first, "dye"), PortRef::new(second, "dyeIn"))
+            .unwrap();
+        let mut renderer = renderer();
+        let mut fluid = Fluid::new();
+        let birth = fluid.plan(&Reading {
+            dt: 0.0,
+            ..still_water()
+        });
+        let step = fluid.plan(&Reading {
+            dt: 1.0 / 60.0,
+            ..still_water()
+        });
+        linked(&mut renderer, &step);
+        let job = |a: Simulation, b: Simulation| FrameJob {
+            sims: vec![
+                water_job(first, a, inlets_of(&g, first)),
+                water_job(second, b, inlets_of(&g, second)),
+            ],
+            ..FrameJob::default()
+        };
+        let rest = water(still_water(), Vec::new());
+        renderer.draw(&job(
+            water(still_water(), vec![Pass::of(&FULL)]),
+            birth.clone(),
+        ));
+        for id in [first, second] {
+            settle_at(&mut renderer, PortRef::new(id, "dye"), &|| {
+                job(rest.clone(), rest.clone())
+            });
+        }
+        renderer.draw(&job(
+            water(still_water(), vec![Pass::of(&fluid::CLEAN); cleans]),
+            step,
+        ));
+        let read = renderer
+            .read_simulation(PortRef::new(second, "dye"))
+            .unwrap();
+        assert_eq!(read.queued, 0, "the step ran on its own tick");
+        let (w, h) = read.size("dye");
+        read.halves("dye")[(h / 2 * w + w / 2) as usize][3]
+    };
+    let (one, two) = (taken(1), taken(2));
+    assert!((one - 1.0 / 60.0).abs() < 1e-4, "after one pass: {one}");
+    assert!((two - 1.0 / 60.0).abs() < 1e-4, "after two passes: {two}");
 }
 
 /// **A Fluid's Dye fed back into its own Dye compiles and runs.** The cable is legal — the

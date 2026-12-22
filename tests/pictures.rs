@@ -160,6 +160,45 @@ fn the_mold_publishes_a_world_for_the_gpu_and_no_frame() {
     );
 }
 
+/// A Color of (1, 0.5, 0.25) at an alpha of a tenth reaches the Particles' kernels
+/// premultiplied, as every color inside the graph is, on the tick it is cabled into points
+/// already running.
+#[test]
+fn particles_take_their_colors_premultiplied() {
+    let (mut app, points) = app_with("particles");
+    let workspace = app.graph().default_workspace();
+    app.apply(Command::AddNode {
+        slug: "color",
+        at: Pos2::ZERO,
+        workspace,
+    })
+    .unwrap();
+    let color = app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let port = app.graph().get(color).unwrap().outputs[0].key;
+    let key = app.graph().get(color).unwrap().def.inputs[0].key;
+    app.apply(Command::SetControl {
+        node: color,
+        key,
+        value: ControlValue::Color([1.0, 0.5, 0.25, 0.1]),
+    })
+    .unwrap();
+    app.apply(Command::Connect {
+        from: PortRef::new(color, port),
+        to: PortRef::new(points, "colors"),
+    })
+    .unwrap();
+    app.tick(FRAME);
+    let sim = app.simulation(PortRef::new(points, "trail")).unwrap();
+    assert_eq!(
+        sim.table.len(),
+        1,
+        "the list cabled in, not the first tick's"
+    );
+    for (got, want) in sim.table[0].iter().zip([0.1, 0.05, 0.025, 0.1]) {
+        assert!((got - want).abs() < 1e-6, "{:?}", sim.table[0]);
+    }
+}
+
 /// silvia's rate — `Speed` steps thirty times a second — owed to the clock and paid on the
 /// tick it falls due, so a second is 180 steps at the default whatever the ticks were.
 #[test]

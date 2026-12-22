@@ -16,12 +16,19 @@
 //! renderer has issued is what tells a drawn frame from a stepped one, and only while the
 //! writer has room, which is the back-pressure that slows the stepper rather than losing a
 //! frame. The document is closed for the length of it: `App::apply` refuses every command.
+//!
+//! **A render is done when its file is.** With the last frame handed over the writer's queue is
+//! closed, and the writer closes the file on its own thread and looks at what is on disk; only
+//! then does the render end, as done or as failed with the reason. The synth polls for that and
+//! never waits, a canceled render's file closing the same way.
 //! See [docs/rendering.md](../../docs/rendering.md#the-render-job).
 
 use super::Synth;
 use crate::app::render::{Format, Outcome, RenderSettings};
 use crate::clock::{Clock, Stepper, Warmup};
+use crate::compile::UniformProvider;
 use crate::graph::NodeId;
+use crate::video::fault::whole;
 use crate::video::png;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -95,10 +102,13 @@ pub struct Render {
     /// The frame stepped last is held for a clip's decoder, since this moment: it is ticked
     /// again where it is, and drawn once every clip has the frame it asked for.
     waiting: Option<Instant>,
-    /// No frame is stepped while the program it would be drawn with is still on its way,
-    /// since this moment: see `Synth::program_ready`.
+    /// No frame is stepped while the program it would be drawn with is still on its way, nor
+    /// drawn while a simulation's is, since this moment: see `Synth::program_ready` and
+    /// `Synth::worlds_ready`.
     linking: Option<Instant>,
     canceled: bool,
+    /// How it ends once the writer has closed what was written.
+    ending: Option<Outcome>,
     writer: Writer,
 }
 
@@ -108,12 +118,12 @@ impl Render {
         self.stepper.warmup() == Warmup::Black && self.issued == 0
     }
 
-    /// Is there nothing to draw: the last frame stepped has been drawn, or none has. A job
-    /// built now suspends every Output, so a tick that stepped nothing — the writer was
-    /// full, the run is over — draws nothing, and a feedback ring advances once per frame of
-    /// the film rather than once per tick.
+    /// Is there nothing to draw: the last frame stepped has been drawn, or none has, or the
+    /// render is over and its file is closing. A job built now suspends every Output, so a tick
+    /// that stepped nothing — the writer was full, the run is over — draws nothing, and a
+    /// feedback ring advances once per frame of the film rather than once per tick.
     pub fn holding(&self) -> bool {
-        self.issued >= u64::from(self.stepped)
+        self.ending.is_some() || self.issued >= u64::from(self.stepped)
     }
 
     pub fn cancel(&mut self) {
@@ -206,9 +216,12 @@ impl Writer {
                 }
                 // The channel closed: the render is over, or canceled, and what was pushed
                 // is closed into a file either way.
-                if let Some(encoder) = encoder.take()
-                    && let Err(e) = encoder.finish()
-                {
+                let closed = match encoder.take() {
+                    Some(encoder) => encoder.finish().and_then(|file| whole(&file)),
+                    None => (0..count.load(Ordering::Acquire))
+                        .try_for_each(|i| whole(&destination.join(format!("{i:05}.png")))),
+                };
+                if let Err(e) = closed {
                     fail(e);
                 }
             })
@@ -254,12 +267,22 @@ impl Writer {
         }
     }
 
-    /// Close the channel and wait for what is queued: at most `WRITER_DEPTH` frames.
-    fn finish(&mut self) {
+    /// No more frames: the writer writes what is queued and closes the file on its own thread.
+    fn close(&mut self) {
         self.tx = None;
-        if let Some(h) = self.handle.take() {
-            let _ = h.join();
+    }
+
+    /// Once closed, whether the file is too, or why it is not. `None` until then.
+    fn closed(&mut self) -> Option<Result<(), String>> {
+        if self.handle.as_ref().is_some_and(|h| !h.is_finished()) {
+            return None;
         }
+        let died = self.handle.take().is_some_and(|h| h.join().is_err());
+        Some(match self.error() {
+            Some(e) => Err(e),
+            None if died => Err("the writer stopped without a word".to_string()),
+            None => Ok(()),
+        })
     }
 }
 
@@ -369,6 +392,7 @@ impl Synth {
             waiting: None,
             linking: None,
             canceled: false,
+            ending: None,
             writer,
         });
         self.outcome = None;
@@ -394,6 +418,10 @@ impl Synth {
     fn render_collect(&mut self) {
         let Some(r) = &mut self.offline else { return };
         let output = r.output;
+        if r.ending.is_some() {
+            self.render_close();
+            return;
+        }
         if self.renderer.is_none() {
             // Nothing will ever draw it. A cancel still lands, and a render nothing can draw
             // is given up on rather than holding the document closed for good.
@@ -502,14 +530,37 @@ impl Synth {
             }
         }
         let Some(r) = &self.offline else { return };
-        let film = r.stepper.frames();
-        if r.captured >= r.stepper.len() && r.writer.written() >= film {
-            let destination = r.destination.clone();
-            self.finish_render(Outcome::Done {
-                frames: film,
-                destination,
-            });
+        if r.captured >= r.stepper.len() {
+            let done = Outcome::Done {
+                frames: r.stepper.frames(),
+                destination: r.destination.clone(),
+            };
+            self.finish_render(done);
         }
+    }
+
+    /// Take no more frames, and end the render as `outcome` once the writer has closed the file.
+    fn finish_render(&mut self, outcome: Outcome) {
+        if let Some(r) = &mut self.offline {
+            r.writer.close();
+            r.ending = Some(outcome);
+        }
+        self.render_close();
+    }
+
+    /// End a render whose writer has finished. A film its writer could not finish is a failure,
+    /// whatever the frames did, and a render that failed already keeps its own reason.
+    fn render_close(&mut self) {
+        let Some(r) = &mut self.offline else { return };
+        let Some(closed) = r.writer.closed() else {
+            return;
+        };
+        let outcome = match (r.ending.take(), closed) {
+            (Some(Outcome::Done { .. }) | None, Err(e)) => Outcome::Failed(e),
+            (Some(outcome), _) => outcome,
+            (None, Ok(())) => Outcome::Canceled,
+        };
+        self.end_render(outcome);
     }
 
     fn set_capturing(&mut self, output: NodeId, on: bool) -> bool {
@@ -537,6 +588,7 @@ impl Synth {
         };
         if !r.capturing
             || r.canceled
+            || r.ending.is_some()
             || r.stepped >= r.stepper.len()
             || r.issued < u64::from(r.stepped)
         {
@@ -553,10 +605,16 @@ impl Synth {
             // transport where it was, so it sees no advance and asks for the same frame, and
             // nothing else takes a second step.
             let waiting: HashSet<NodeId> = self.waiting().into_iter().collect();
-            self.tick_only(f32::INFINITY, Some(&waiting));
+            if !waiting.is_empty() || self.main_input.waiting() {
+                self.tick_only(f32::INFINITY, Some(&waiting));
+            }
             if (!self.waiting().is_empty() || self.main_input.waiting())
                 && since.elapsed() < WAIT_LIMIT
             {
+                return false;
+            }
+            if !self.worlds_ready() {
+                self.hold_for_link("a simulation's program never linked");
                 return false;
             }
             if full {
@@ -567,16 +625,7 @@ impl Synth {
                 return false;
             }
             if !self.program_ready() {
-                let Some(r) = &mut self.offline else {
-                    return false;
-                };
-                if r.linking.get_or_insert_with(Instant::now).elapsed() > LINK_LIMIT {
-                    let output = r.output;
-                    self.set_capturing(output, false);
-                    self.finish_render(Outcome::Failed(
-                        "the Output's program never linked".to_string(),
-                    ));
-                }
+                self.hold_for_link("the Output's program never linked");
                 return false;
             }
             if let Some(r) = &mut self.offline {
@@ -599,37 +648,103 @@ impl Synth {
                 }
                 return false;
             }
+            if !self.worlds_ready() {
+                // The worlds' kernels are known once they have ticked, and their inlets are
+                // sent to link by the job this hold draws nothing with.
+                if let Some(r) = &mut self.offline {
+                    r.waiting = Some(Instant::now());
+                }
+                return false;
+            }
         }
         let Some(r) = &mut self.offline else {
             return false;
         };
         r.waiting = None;
+        r.linking = None;
         r.stepped += 1;
         true
     }
 
-    /// Whether the next frame would be drawn with the program the plan names: no program
-    /// still crossing to, or linking for, the Output or any Output it reads. A render's hold
-    /// hands a waiting program over without drawing (`Synth::job`), and a link in flight
-    /// would otherwise draw the program it replaces into the film.
-    fn program_ready(&self) -> bool {
+    /// Hold a render for a program on its way, and give it up after [`LINK_LIMIT`], saying
+    /// `why`.
+    fn hold_for_link(&mut self, why: &str) {
+        let Some(r) = &mut self.offline else {
+            return;
+        };
+        if r.linking.get_or_insert_with(Instant::now).elapsed() > LINK_LIMIT {
+            let output = r.output;
+            self.set_capturing(output, false);
+            self.finish_render(Outcome::Failed(why.to_string()));
+        }
+    }
+
+    /// Every Output a render draws: its own, every Output that one reads, and every Output a
+    /// simulation's inlet reads, with what it reads in turn. Empty with no render.
+    pub(super) fn rendered(&self) -> HashSet<NodeId> {
         let Some(r) = &self.offline else {
-            return true;
+            return HashSet::new();
         };
-        let Some(plan) = self.plan.outputs.iter().find(|o| o.node == r.output) else {
-            return true;
-        };
-        std::iter::once(r.output)
-            .chain(plan.needs.iter().copied())
-            .all(|id| {
-                let crossing = self.plan.outputs.iter().any(|o| {
-                    o.node == id
-                        && o.shader.is_some()
-                        && matches!(o.mode, super::Mode::Idle | super::Mode::Draw { .. })
-                });
-                let linking = self.renderer.as_ref().is_some_and(|rr| rr.is_linking(id));
-                !crossing && !linking
+        let fed = self.plan.inlets.iter().flat_map(|i| {
+            i.uniforms.iter().filter_map(|(_, p)| match p {
+                UniformProvider::NodeTexture { node, .. } => Some(*node),
+                _ => None,
             })
+        });
+        std::iter::once(r.output)
+            .chain(fed)
+            .filter_map(|id| self.plan.outputs.iter().find(|o| o.node == id))
+            .flat_map(|o| std::iter::once(o.node).chain(o.needs.iter().copied()))
+            .collect()
+    }
+
+    /// Whether the next frame would be drawn with the programs the plan names: none still
+    /// crossing to, or linking for, any Output the render draws ([`Synth::rendered`]), or a
+    /// pass measuring for it. A render's hold hands a waiting program over without drawing
+    /// (`Synth::job`), and a link in flight would otherwise draw the program it replaces into
+    /// the film.
+    fn program_ready(&self) -> bool {
+        let rendered = self.rendered();
+        let outputs = rendered.iter().all(|id| {
+            let crossing = self.plan.outputs.iter().any(|o| {
+                o.node == *id
+                    && o.shader.is_some()
+                    && matches!(o.mode, super::Mode::Idle | super::Mode::Draw { .. })
+            });
+            let linking = self.renderer.as_ref().is_some_and(|rr| rr.is_linking(*id));
+            !crossing && !linking
+        });
+        outputs
+            && self
+                .plan
+                .passes
+                .iter()
+                .filter(|p| p.measures || p.wanted_by.iter().any(|o| rendered.contains(o)))
+                .all(|p| {
+                    p.shader.is_none()
+                        && !self
+                            .renderer
+                            .as_ref()
+                            .is_some_and(|rr| rr.is_pass_linking(p.key))
+                })
+    }
+
+    /// Whether every simulation can take this frame's steps on this frame's job: every kernel
+    /// its passes name and every inlet's program linked, or failed for good. A world that had
+    /// to wait would step later in the film than its clock says, and differently each time.
+    fn worlds_ready(&mut self) -> bool {
+        let Some(renderer) = &mut self.renderer else {
+            return true;
+        };
+        let kernels = renderer.link_simulations(self.sims.values());
+        let ticking: HashSet<NodeId> = self.sims.keys().map(|port| port.node).collect();
+        kernels
+            && self
+                .plan
+                .inlets
+                .iter()
+                .filter(|i| ticking.contains(&i.node))
+                .all(|i| renderer.is_inlet_linked(i.node, i.name, i.source))
     }
 
     /// Set every CPU node's live instance aside and put a fresh one in its place, for a render
@@ -649,12 +764,15 @@ impl Synth {
         parked
     }
 
-    fn finish_render(&mut self, outcome: Outcome) {
-        let Some(mut r) = self.offline.take() else {
+    /// Hand the synth back to the live show.
+    fn end_render(&mut self, outcome: Outcome) {
+        let Some(r) = self.offline.take() else {
             return;
         };
         let seq = r.seq;
-        r.writer.finish();
+        if let Outcome::Failed(why) = &outcome {
+            log::warn!("render of output {}: {why}", r.output);
+        }
         // The live clock was put aside at the start of the render and its `last` is still
         // the wall time it was put aside at. Restoring it as it stands would hand the first
         // live tick an interval the length of the whole render, and the transport would play
@@ -677,6 +795,11 @@ impl Synth {
         // frames the nodes published and what the taps last measured.
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.restore_live();
+        }
+        // The render's steps, where it ended holding a frame it had ticked: not the live
+        // worlds' work.
+        for sim in self.sims.values_mut() {
+            sim.passes.clear();
         }
         self.frames = r.frames;
         self.readbacks = r.readbacks;

@@ -2567,9 +2567,9 @@ const RECORD_LABEL: &str = "Record";
 
 /// The live recording's row, under the recording's FPS: its label, a dot and one line saying
 /// what it is doing — *off*, how long and how many dropped while it records, the reason the
-/// last press failed, or why not while a render runs — and the one button, **Record** or
-/// **Stop**. A way out's row, in shape and in size: the line is cut short and never wrapped,
-/// so the row is one height whatever it says.
+/// last press failed, that no encoder here works, or why not while a render runs — and the one
+/// button, **Record** or **Stop**. A way out's row, in shape and in size: the line is cut short
+/// and never wrapped, so the row is one height whatever it says.
 fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     use crate::nodes::output::{self, Press as Asks};
     use crate::ui::press;
@@ -2590,7 +2590,13 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     let recording = readout.and_then(|r| r.recording);
     let error = readout.and_then(|r| r.record_error.as_deref());
     let rendering = cx.frame.render.is_some();
-    let status = output::record_status(recording.map(|r| (r.seconds, r.dropped)), error, rendering);
+    let no_encoder = readout.and_then(|r| r.no_encoder.as_deref());
+    let status = output::record_status(
+        recording.map(|r| (r.seconds, r.dropped)),
+        error,
+        no_encoder.is_none(),
+        rendering,
+    );
 
     let (w, h) = (SEND_BUTTON * zoom, press::SIZE * zoom);
     let button = Rect::from_min_size(
@@ -2605,7 +2611,7 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     // person needs to see from across a room.
     let ink = if status.on_air {
         theme.accent()
-    } else if error.is_some() && !rendering {
+    } else if (error.is_some() || no_encoder.is_some()) && !rendering {
         theme.text_secondary()
     } else {
         theme.text_muted()
@@ -2631,7 +2637,11 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         format_args!("{}.status {}", cx.control("record"), status.line),
     );
     if hover.hovered() {
-        hover.on_hover_text(output::record_hover(error.filter(|_| !rendering)));
+        hover.on_hover_text(output::record_hover(
+            error
+                .or(no_encoder)
+                .filter(|_| !rendering && recording.is_none()),
+        ));
     }
 
     let asks = status.press;
@@ -2710,17 +2720,25 @@ fn render_button(
         .readouts
         .get(&id)
         .is_some_and(|r| r.recording_anywhere);
+    // A video needs an encoder that works; the other writers need none.
+    let no_encoder = cx
+        .frame
+        .readouts
+        .get(&id)
+        .and_then(|r| r.no_encoder.as_deref())
+        .filter(|_| nodes::output::writes_video(cx.node));
     let (caption, progress) = match mine {
         Some(r) => (
             format!("Cancel  {} / {}", r.written, r.frames),
             Some(r.written as f32 / r.frames.max(1) as f32),
         ),
         None if recording => ("Stop recording to render".to_string(), None),
+        None if no_encoder.is_some() => (NO_ENCODER_CAPTION.to_string(), None),
         None => ("Render".to_string(), None),
     };
     // Another Output's render closes this one's button with the rest of the document.
     let enabled = mine.is_some() || (render.is_none() && !recording);
-    if press::click(
+    let mut button = press::click_response(
         ui,
         slot,
         &caption,
@@ -2728,14 +2746,22 @@ fn render_button(
         theme,
         zoom,
         progress,
-    ) && enabled
-    {
+    );
+    if let Some(why) = no_encoder.filter(|_| enabled && mine.is_none()) {
+        button = button.on_hover_text(format!(
+            "{why}. The PNG sequence and GIF writers need no video encoder."
+        ));
+    }
+    if button.clicked() && enabled {
         fx.render_requests.push(crate::ui::RenderRequest {
             node: id,
             cancel: mine.is_some(),
         });
     }
 }
+
+/// The Render button's caption where the Writer is a video and no encoder here works.
+const NO_ENCODER_CAPTION: &str = "No video encoder";
 
 /// How wide a way's button is, in world units: room for its longest caption, *Get it*.
 const SEND_BUTTON: f32 = 44.0;

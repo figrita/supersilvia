@@ -18,11 +18,11 @@
 //! never waits.
 
 use crate::nodes::{Frame, Layout, Mapped, Pixels, Planes, Yuv, YuvMatrix};
+use crate::video::file;
 use crate::video::{Delivery, locate, propose_video_meta, sink_chain};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
-use gstreamer_pbutils as gst_pbutils;
 use gstreamer_video as gst_video;
 use gstreamer_video::prelude::VideoFrameExt as _;
 use std::path::{Path, PathBuf};
@@ -42,6 +42,19 @@ pub struct ClipInfo {
 }
 
 impl ClipInfo {
+    fn of(probed: &file::Probed) -> Self {
+        let fps = probed
+            .rate
+            .map_or(30.0, |r| f64::from(r.numer()) / f64::from(r.denom()));
+        Self {
+            width: probed.width,
+            height: probed.height,
+            fps,
+            frames: (probed.duration.as_secs_f64() * fps).round() as u64,
+            duration: probed.duration,
+        }
+    }
+
     /// The pipeline time of frame `index`.
     fn time_of(&self, index: u64) -> gst::ClockTime {
         gst::ClockTime::from_nseconds((index as f64 / self.fps * 1e9).round() as u64)
@@ -70,39 +83,14 @@ pub fn frame_at(position: f64, frames: u64, wrap: bool) -> u64 {
     }
 }
 
-/// Ask GStreamer what a file is. Blocks for up to a few seconds on a slow disk; call it
-/// from the transcode thread, not from a tick.
+/// Ask what a file is. Blocks for up to a few seconds on a slow disk; call it from the
+/// transcode thread, not from a tick.
+///
+/// # Errors
+/// The file is a playlist, needs a decoder this machine has not, holds no picture, or is no
+/// media at all.
 pub fn discover(path: &Path) -> Result<ClipInfo, String> {
-    crate::folder::check(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    gst::init().map_err(|e| e.to_string())?;
-    let uri = gst::glib::filename_to_uri(path, None).map_err(|e| e.to_string())?;
-    let discoverer = gst_pbutils::Discoverer::new(gst::ClockTime::from_seconds(10))
-        .map_err(|e| e.to_string())?;
-    let info = discoverer
-        .discover_uri(&uri)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let video = info
-        .video_streams()
-        .into_iter()
-        .next()
-        .ok_or_else(|| format!("{}: no video stream", path.display()))?;
-    let rate = video.framerate();
-    let fps = if rate.denom() > 0 && rate.numer() > 0 {
-        f64::from(rate.numer()) / f64::from(rate.denom())
-    } else {
-        30.0
-    };
-    let duration = info
-        .duration()
-        .map_or(Duration::ZERO, |d| Duration::from_nanos(d.nseconds()));
-    let frames = (duration.as_secs_f64() * fps).round() as u64;
-    Ok(ClipInfo {
-        width: video.width(),
-        height: video.height(),
-        fps,
-        frames,
-        duration,
-    })
+    file::probe(path).map(|probed| ClipInfo::of(&probed))
 }
 
 // ------------------------------------------------------------------------------- codecs
@@ -122,6 +110,9 @@ pub struct Codec {
     /// A short tag for the fingerprint and the status line.
     pub name: &'static str,
     pub(crate) encoder: &'static str,
+    /// The GStreamer plugin the encoder is in, which tells an encoder this GPU lacks from a
+    /// plugin that is not installed.
+    pub(crate) plugin: &'static str,
     pub(crate) decoder: &'static str,
     pub(crate) parser: &'static str,
     /// The encoder's properties that make every frame a keyframe at constant quality.
@@ -142,11 +133,54 @@ impl Codec {
                 .all(|e| gst::ElementFactory::find(e).is_some())
     }
 
-    /// The first codec this machine encodes and decodes in hardware, or `None` — and then
-    /// the node says so on its status line, because a rig without hardware encode is not
-    /// one this is for.
+    /// The first codec this machine encodes and decodes in hardware, found by encoding with it
+    /// ([`super::hardware`]), or `None`. Waits for that survey where it is still running, so it
+    /// is not for a tick, which asks [`Codec::ready`].
     pub fn probe() -> Option<Codec> {
-        CODECS.iter().copied().find(Codec::available)
+        super::hardware::wait(std::time::Duration::from_secs(30))?.importer()
+    }
+
+    /// [`Codec::probe`] without the wait: the outer `None` while the survey runs. `Some(None)`
+    /// is no such codec — and then the node says so on its status line, because a rig without
+    /// hardware encode is not one this is for.
+    #[allow(clippy::option_option)]
+    pub fn ready() -> Option<Option<Codec>> {
+        Some(super::hardware::landed()?.importer())
+    }
+
+    /// What the codec is called where a person reads it.
+    pub(super) fn label(&self) -> &'static str {
+        match self.parser {
+            "h264parse" => "H.264",
+            "h265parse" => "HEVC",
+            _ => "AV1",
+        }
+    }
+
+    /// Whether the encoder takes a picture this size, by the sizes its element declares, which
+    /// the hardware codecs' plugins fill in from the GPU. One that declares none takes any.
+    ///
+    /// # Errors
+    /// It does not, and the message names the limit.
+    pub fn fits(&self, width: u32, height: u32) -> Result<(), String> {
+        let Some(factory) = gst::ElementFactory::find(self.encoder) else {
+            return Ok(());
+        };
+        let sizes = factory
+            .static_pad_templates()
+            .into_iter()
+            .filter(|t| t.direction() == gst::PadDirection::Sink)
+            .flat_map(|t| {
+                let caps = t.caps();
+                caps.iter().filter_map(sizes_in).collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        fitting(&sizes, width, height).map_err(|limit| {
+            format!(
+                "{width}x{height} does not fit this GPU's {} encoder, which takes {limit}",
+                self.label()
+            )
+        })
     }
 
     /// The encode half of a transcode pipeline, which is also what the tests encode a
@@ -161,6 +195,41 @@ impl Codec {
     }
 }
 
+/// The widths and the heights a structure of raw video caps allows, where it names both.
+fn sizes_in(s: &gst::StructureRef) -> Option<[(i32, i32); 2]> {
+    let range = |field: &str| {
+        s.get::<gst::IntRange<i32>>(field)
+            .map(|r| (r.min(), r.max()))
+            .or_else(|_| s.get::<i32>(field).map(|v| (v, v)))
+            .ok()
+    };
+    Some([range("width")?, range("height")?])
+}
+
+/// Whether a size is inside any of `sizes`, a pair of ranges each, or there are none; the
+/// widest of them in words where it is not.
+fn fitting(sizes: &[[(i32, i32); 2]], width: u32, height: u32) -> Result<(), String> {
+    let inside =
+        |v: u32, (min, max): (i32, i32)| i32::try_from(v).is_ok_and(|v| (min..=max).contains(&v));
+    if sizes.is_empty()
+        || sizes
+            .iter()
+            .any(|[w, h]| inside(width, *w) && inside(height, *h))
+    {
+        return Ok(());
+    }
+    let [w, h] = sizes
+        .iter()
+        .copied()
+        .max_by_key(|[w, h]| i64::from(w.1) * i64::from(h.1))
+        .unwrap_or_default();
+    Err(if w == h {
+        format!("{} to {} pixels a side", w.0, w.1)
+    } else {
+        format!("{} to {} pixels wide and {} to {} high", w.0, w.1, h.0, h.1)
+    })
+}
+
 // ------------------------------------------------------------------------------ the cache
 
 /// The transcode's settings: everything that changes what the cached file contains.
@@ -171,6 +240,9 @@ pub struct Settings {
     /// What the cache entry is encoded with.
     pub codec: Codec,
 }
+
+/// How a clip is prepared, beyond its settings: an entry made another way is another entry.
+const RECIPE: &str = "even upright";
 
 /// FNV-1a. Stable across Rust versions, which `DefaultHasher` is not, and a cache keyed by
 /// an unstable hash would silently re-encode everything after a toolchain update.
@@ -223,6 +295,7 @@ fn source_key(cache: &Path, source: &Path) -> Option<u64> {
 pub fn cache_path(cache: &Path, source: &Path, settings: Settings) -> Option<PathBuf> {
     let key = source_key(cache, source)?;
     let mut h = fnv1a(&settings.max_height.to_le_bytes(), key);
+    h = fnv1a(RECIPE.as_bytes(), h);
     h = fnv1a(settings.codec.name.as_bytes(), h);
     Some(cache.join(format!("{key:016x}-{h:016x}.mp4")))
 }
@@ -269,7 +342,7 @@ pub fn audio_cache_path(cache: &Path, source: &Path) -> Option<PathBuf> {
 /// change does not change what the first second looks like.
 pub fn poster_path(cache: &Path, source: &Path) -> Option<PathBuf> {
     let h = source_key(cache, source)?;
-    Some(cache.join(format!("{h:016x}.poster.png")))
+    Some(cache.join(format!("{h:016x}.upright.png")))
 }
 
 /// How wide a poster is written. Enough for a card at any zoom the project tab draws one at,
@@ -299,7 +372,6 @@ const POSTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 pub fn write_poster(source: &Path, dest: &Path) -> Result<(), String> {
     // RGBA bytes, not DMA-BUF or the decoder's own layout: this wants pixels it can read,
     // and a poster is written once.
-    crate::folder::check(source).map_err(|e| format!("{}: {e}", source.display()))?;
     let mut player = Player::open_with(source, Delivery::Rgba)?;
     let index = (player.info().fps * POSTER_SECONDS).round() as u64;
     player.request(index.min(player.info().frames.saturating_sub(1)));
@@ -484,10 +556,14 @@ fn run_transcode(
     job: &Job,
 ) -> Result<PathBuf, String> {
     let (progress, slot) = (&job.progress, &job.pipeline);
-    let info = discover(source)?;
+    let probed = file::probe(source)?;
+    let info = ClipInfo::of(&probed);
     if info.frames == 0 {
         return Err(format!("{}: no frames", source.display()));
     }
+    let rate = file::rate_of(source, probed.rate, &|| {
+        job.canceled.load(Ordering::Acquire)
+    })?;
     let (width, height) = fit(info.width, info.height, settings.max_height);
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -497,17 +573,22 @@ fn run_transcode(
     // The hardware encoder, with every frame a keyframe. Constant-quantizer rate control
     // is what an intra-only cache wants: the same quality on every frame, no bit budget
     // shifting between them. `queue`s put the decode and the encode on their own threads.
-    let description = format!(
-        "filesrc name=in ! decodebin name=dec \
-         dec. ! queue ! videoconvert ! videoscale ! video/x-raw,width={width},height={height} \
-         ! queue ! {} ! mp4mux ! filesink name=out",
-        settings.codec.encode_chain(),
-    );
-    let pipeline = gst::parse::launch(&description)
-        .map_err(|e| format!("{e}"))?
-        .downcast::<gst::Pipeline>()
-        .map_err(|_| "not a pipeline".to_string())?;
-    locate(&pipeline, "in", source)?;
+    // `videorate` lays every frame on an even grid, which is what makes frame `n` a time.
+    let pipeline = file::launch(
+        source,
+        "decodebin",
+        &format!(
+            "dec. ! queue ! videoconvert ! {}videoscale \
+             ! video/x-raw,width={width},height={height} \
+             ! videorate ! video/x-raw,framerate={}/{} \
+             ! queue ! {} ! mp4mux ! filesink name=out",
+            turning(&probed),
+            rate.numer(),
+            rate.denom(),
+            settings.codec.encode_chain(),
+        ),
+    )?;
+    crate::folder::clear_the_way(&partial);
     locate(&pipeline, "out", &partial)?;
     sink_other_streams(&pipeline, "dec");
     crate::platform::video::settle_before_eos(&pipeline);
@@ -521,25 +602,20 @@ fn run_transcode(
 
     let bus = pipeline.bus().ok_or("no bus")?;
     let total = info.duration.as_secs_f64().max(1e-9);
+    let mut trouble = file::Trouble::new(source);
     let outcome = loop {
         if job.canceled.load(Ordering::Acquire) {
             break Err("canceled".to_string());
         }
         match bus.timed_pop(gst::ClockTime::from_mseconds(200)) {
-            Some(msg) => match msg.view() {
-                gst::MessageView::Eos(_) => break Ok(()),
-                gst::MessageView::Error(e) => {
-                    break Err(format!(
-                        "{}: {}",
-                        e.src().map_or_else(
-                            || "pipeline".into(),
-                            gstreamer::prelude::GstObjectExt::path_string
-                        ),
-                        e.error()
-                    ));
+            Some(msg) => {
+                if let Some(e) = trouble.heard(&msg) {
+                    break Err(e);
                 }
-                _ => {}
-            },
+                if matches!(msg.view(), gst::MessageView::Eos(_)) {
+                    break Ok(());
+                }
+            }
             None => {
                 if let Some(pos) = pipeline.query_position::<gst::ClockTime>()
                     && let Ok(mut p) = progress.lock()
@@ -571,6 +647,17 @@ fn run_transcode(
             let _ = std::fs::remove_file(&partial);
             Err(e)
         }
+    }
+}
+
+/// What stands a file's picture the way it was filmed, at the head of a chain that converts:
+/// the turn a phone writes beside a picture held on its side, and nothing where there is none.
+/// `videoflip` takes the note off with the turn, so nothing after it turns the picture again.
+fn turning(probed: &file::Probed) -> &'static str {
+    if probed.turned {
+        "videoflip video-direction=auto ! "
+    } else {
+        ""
     }
 }
 
@@ -677,24 +764,28 @@ impl Player {
 
     /// Open a transcoded clip with one delivery, and fail rather than fall back.
     pub fn open_with(path: &Path, delivery: Delivery) -> Result<Self, String> {
-        let info = discover(path)?;
+        let probed = file::probe(path)?;
+        let info = ClipInfo::of(&probed);
         if info.frames == 0 {
             return Err(format!("{}: no frames", path.display()));
         }
         // `sync=false`: frames come when asked, not when their timestamp says. One buffer
         // and no dropping: the pipeline decodes exactly one frame ahead and then waits for
         // the worker to take it, so a flush seek never has a queue of stale frames to drain.
-        let description = format!(
-            "filesrc name=in ! decodebin name=dec dec. ! queue ! {}",
-            sink_chain(delivery)
-                .ok_or("no DMA-BUF export on this machine")?
-                .replace("drop=true", "drop=false")
-        );
-        let pipeline = gst::parse::launch(&description)
-            .map_err(|e| format!("{e}"))?
-            .downcast::<gst::Pipeline>()
-            .map_err(|_| "not a pipeline".to_string())?;
-        locate(&pipeline, "in", path)?;
+        let turn = match turning(&probed) {
+            "" => String::new(),
+            turn => format!("videoconvert ! {turn}"),
+        };
+        let pipeline = file::launch(
+            path,
+            "decodebin",
+            &format!(
+                "dec. ! queue ! {turn}{}",
+                sink_chain(delivery)
+                    .ok_or("no DMA-BUF export on this machine")?
+                    .replace("drop=true", "drop=false")
+            ),
+        )?;
         sink_other_streams(&pipeline, "dec");
         if delivery == Delivery::DmaBuf {
             crate::platform::video::dmabuf_context(&pipeline);
@@ -885,10 +976,15 @@ fn serve(
     error: &Mutex<Option<String>>,
 ) {
     let mut delivered = NOTHING;
+    // The frame the decoder last handed over, which stepping forward goes on from. It is not
+    // `delivered` where the frame asked for is not in the file.
+    let mut at = NOTHING;
     // How many seeks in a row have ended short of the frame `missing`, and a frame given up
     // on, which is not asked for again until another has arrived.
     let (mut missed, mut missing) = (0, NOTHING);
     let mut abandoned = NOTHING;
+    // The other frame that seeks for `astray` have landed on, and how many have.
+    let (mut astray, mut landed, mut strays) = (NOTHING, NOTHING, 0);
     // The stream has ended since the last seek, so stepping forward has nothing to step to.
     let mut at_end = false;
     while !stop.load(Ordering::Acquire) {
@@ -902,8 +998,9 @@ fn serve(
         // so an accurate seek lands exactly and costs one frame's decode. A seek that has
         // already come back short lands earlier and decodes through, for the reason at
         // `REWIND`.
-        let steps = want.wrapping_sub(delivered);
-        let sequential = delivered != NOTHING && !at_end && (1..=STEP_LIMIT).contains(&steps);
+        let steps = want.wrapping_sub(at);
+        let sequential =
+            at != NOTHING && !at_end && astray != want && (1..=STEP_LIMIT).contains(&steps);
         let from = if missing == want && missed > 0 {
             want.saturating_sub(REWIND)
         } else {
@@ -920,6 +1017,7 @@ fn serve(
         {
             set_error(error, format!("seek to frame {want} failed"));
             delivered = want;
+            at = NOTHING;
             continue;
         }
         at_end = false;
@@ -932,8 +1030,6 @@ fn serve(
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
-                // Past the end: seek explicitly next time.
-                delivered = NOTHING;
                 ended = true;
                 break;
             };
@@ -949,13 +1045,16 @@ fn serve(
                 break;
             }
         }
-        if let Some((index, frame)) = got {
-            publish.write(Some((index, Arc::new(frame))));
-            delivered = index;
-        }
-        if delivered == want {
-            (missed, missing) = (0, NOTHING);
-            abandoned = NOTHING;
+        // Past the end there is nothing to step from: the next frame is a seek.
+        at = match &got {
+            Some((index, _)) if !ended => *index,
+            _ => NOTHING,
+        };
+        let exact = matches!(&got, Some((index, _)) if *index == want);
+        // A frame the file does not hold: two seeks for it land on one other frame, or, at the
+        // end of the stream, every try has run out. The nearest there is stands for it.
+        let mut settled = false;
+        if exact {
         } else if ended {
             at_end = true;
             recover_from_short_end(pipeline);
@@ -965,13 +1064,42 @@ fn serve(
             // Only a seek counts: a step forward that ran into the end asked for nothing new.
             missed += u32::from(!sequential);
             if missed >= END_RETRIES {
-                set_error(error, format!("frame {want} never decoded"));
-                abandoned = want;
+                settled = got.is_some();
+                if !settled {
+                    set_error(error, format!("frame {want} never decoded"));
+                    abandoned = want;
+                }
                 (missed, missing) = (0, NOTHING);
             }
+        } else if let Some((index, _)) = &got {
+            if astray != want {
+                (astray, landed, strays) = (want, NOTHING, 0);
+            }
+            if !sequential {
+                strays += 1;
+                settled = landed == *index || strays >= STRAY_LIMIT;
+                landed = *index;
+            }
+        } else {
+            // A frame that could not be read, which the error names.
+            abandoned = want;
+        }
+        if (exact || settled)
+            && let Some((_, frame)) = got
+        {
+            publish.write(Some((want, Arc::new(frame))));
+            delivered = want;
+            (missed, missing) = (0, NOTHING);
+            (astray, landed, strays) = (NOTHING, NOTHING, 0);
+            abandoned = NOTHING;
         }
     }
 }
+
+/// How many seeks for one frame may land on others, no two the same, before the last of them
+/// stands for it. Two that agree settle it sooner; one alone may be a frame a decoder let out
+/// late, for the reason at [`stamp_decoder_input`].
+const STRAY_LIMIT: u32 = 5;
 
 /// How many seeks in a row may end short of one frame before that frame is given up on. Each
 /// one loses the frame by a race rather than for a reason, and every one after the first
@@ -1169,6 +1297,25 @@ mod tests {
     #[test]
     fn a_frame_a_poster_cannot_be_made_from_is_none() {
         assert!(downsample(&flat(0, 0, [0; 4]), POSTER_WIDTH).is_none());
+    }
+
+    /// A size outside what the encoder declares is refused by name, and one inside is not.
+    #[test]
+    fn a_size_outside_the_encoders_is_refused_with_the_limit() {
+        let square = [[(32, 4096), (32, 4096)]];
+        assert_eq!(fitting(&square, 4096, 4096), Ok(()));
+        assert_eq!(fitting(&square, 32, 32), Ok(()));
+        for (w, h) in [(4098, 1080), (1080, 4098), (16, 1080)] {
+            assert_eq!(
+                fitting(&square, w, h),
+                Err("32 to 4096 pixels a side".to_string())
+            );
+        }
+        assert_eq!(
+            fitting(&[[(145, 4096), (49, 8192)]], 100, 100),
+            Err("145 to 4096 pixels wide and 49 to 8192 high".to_string())
+        );
+        assert_eq!(fitting(&[], 9000, 9000), Ok(()), "nothing declared");
     }
 
     /// The machine's hardware codec pair, which the clips here are encoded with because it is

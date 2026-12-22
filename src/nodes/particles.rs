@@ -42,8 +42,8 @@ use crate::graph::PortType::{Action, ListColor, UniformNumber, VaryingColor, Var
 use crate::nodes::rng::Rng;
 use crate::nodes::sim::{Domain, Inlet, InletReads, Kernel, Layer, Pass, Simulation, Texel};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Gate, InputDef, NodeDef, OptionDef, OptionKind, OutputDef,
-    OutputKind, Region, TickContext,
+    Category, Control, CpuDef, CpuNode, FrameOf, Gate, InputDef, NodeDef, OptionDef, OptionKind,
+    OutputDef, OutputKind, Region, TickContext,
 };
 
 /// The most points a Particles holds: what the Intel iGPU moves and draws at Rate 4 inside a
@@ -193,6 +193,7 @@ pub static DEF: NodeDef = NodeDef {
     return vec4f(max(c.rgb, vec3f(0.0)), clamp(c.a, 0.0, 1.0));"
             )
         },
+        frame: Some(FrameOf::Texture("trail")),
         ..OutputDef::EMPTY
     }],
     options: &[
@@ -245,8 +246,10 @@ pub static DEF: NodeDef = NodeDef {
 /// Steps a second for each unit of Rate: the other simulations' thirtieths.
 const HZ: f64 = 30.0;
 
-/// The most steps one tick pays: a tenth of a second of the fastest Rate.
-const MAX_STEPS_PER_TICK: u64 = 24;
+/// The most steps one tick pays: a whole second of the fastest Rate, which is a render's
+/// longest frame, an Output's FPS going down to 1. A live tick's `dt` is held to
+/// `transport::MAX_DT`, a tenth of a second, so it never owes more than a tenth of this.
+const MAX_STEPS_PER_TICK: u64 = 240;
 
 /// The most of the trail one step keeps where it fades at all: below about a thousandth a step
 /// a half float rounds back to where it was and the fade stops short of black.
@@ -611,11 +614,12 @@ impl Particles {
         if !self.born {
             self.born = true;
             self.thrown = 0;
-            passes.push(Pass::of(&CLEAN));
+            passes.push(Pass::of(&CLEAN).keep());
         }
         if count > self.thrown {
             passes.push(
                 Pass::of(&BIRTH)
+                    .keep()
                     .over(self.thrown, count, 1)
                     .seeded(self.rng.next_u32()),
             );
@@ -726,7 +730,11 @@ impl CpuNode for Particles {
                 "speed" => ColorBy::Speed,
                 _ => ColorBy::Both,
             },
-            colors: ctx.color_list(id, "colors").into_owned(),
+            colors: ctx
+                .color_list(id, "colors")
+                .iter()
+                .map(|c| crate::nodes::alpha::premultiply(*c))
+                .collect(),
             clear: ctx.downs(id, "clear", &mut self.clear) > 0,
             dt: ctx.dt,
             rate: ctx.input(id, "rate") as f32,
@@ -790,6 +798,18 @@ mod tests {
             ..Reading::default()
         });
         assert!(still.passes.is_empty(), "no time, no step");
+    }
+
+    /// A render's frame of a whole second, the longest there is, takes every step it owes at the
+    /// fastest Rate.
+    #[test]
+    fn a_second_long_frame_drops_no_step() {
+        let sim = Particles::new().plan(&Reading {
+            dt: 1.0,
+            rate: 8.0,
+            ..Reading::default()
+        });
+        assert_eq!(count(&sim, &MOVE), 240);
     }
 
     /// The same `dt`s are the same passes, seeds and all: what makes the GPU's points the same

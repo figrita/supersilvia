@@ -1439,7 +1439,7 @@ impl<'a> TickContext<'a> {
     /// kernels read, and the passes to run. See [`crate::nodes::sim`].
     ///
     /// The passes are **appended** to any the renderer has not run yet, so no step is lost
-    /// between two frame jobs; the shape and the numbers replace what was there.
+    /// between two frame jobs; the shape, the numbers and the table replace what was there.
     pub fn publish_sim(&mut self, id: NodeId, port: &'static str, sim: crate::nodes::Simulation) {
         match self.sims.entry(PortRef::new(id, port)) {
             std::collections::hash_map::Entry::Occupied(mut held) => {
@@ -1450,6 +1450,7 @@ impl<'a> TickContext<'a> {
                 held.rows_up = sim.rows_up;
                 held.agents = sim.agents;
                 held.params = sim.params;
+                held.table = sim.table;
                 held.steps = sim.steps;
                 held.passes.extend(sim.passes);
             }

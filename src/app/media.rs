@@ -19,10 +19,13 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-/// Read a PNG off disk and hand it to egui as a texture. `None` where there is no file, or
-/// it is not a PNG: a card with no picture draws its placeholder.
+/// Read a PNG off disk and hand it to egui as a texture. `None` where there is no file, it is
+/// not a PNG, or it is larger than a texture may be: a card with no picture draws its placeholder.
 fn load_picture(ctx: &egui::Context, path: &std::path::Path) -> Option<egui::TextureHandle> {
     let image = crate::video::png::read(path).ok()?;
+    if image.width.max(image.height) as usize > ctx.input(|i| i.max_texture_side) {
+        return None;
+    }
     let size = [image.width as usize, image.height as usize];
     Some(ctx.load_texture(
         path.display().to_string(),

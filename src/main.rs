@@ -29,6 +29,8 @@ fn main() -> eframe::Result {
     // The NDI plugin compiled in, registered before any GStreamer element is made, and the
     // user's NDI runtime looked for on a thread of its own. See `video::ndi`.
     supersilvia::video::ndi::start();
+    // The hardware video encoders tried, on a thread of its own. See `video::hardware`.
+    supersilvia::video::hardware::start();
 
     // Read before the window exists, because the window is one of the things remembered. The
     // one store: eframe's `persistence` feature is off, so no `app.ron` is read or written,

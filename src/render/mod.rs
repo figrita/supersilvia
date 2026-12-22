@@ -538,9 +538,11 @@ impl Renderer {
         next.coda = true;
         let coda = &mut next.recording;
         self.stamps.mark(coda, Mark::OutputsTo, measuring);
-        // The worlds with inlets: each inlet drawn from this tick's frames, then the world
-        // stepped on them. What follows samples the worlds as they now stand.
-        let mut stepped = false;
+        // The worlds with inlets: every inlet of every world drawn from this tick's frames and
+        // the worlds as the tick found them, then each world stepped on its own — a step writes
+        // both sides of a pair, so an inlet drawn after one would read a world part way through
+        // its tick. What follows samples the worlds as they now stand.
+        let mut fed = Vec::new();
         for sim in job.sims.iter().filter(|s| !s.sim.inlets.is_empty()) {
             let mut views = Vec::new();
             let mut ready = true;
@@ -578,19 +580,30 @@ impl Renderer {
                 }
                 views.push((decl.name, inlet.renderer.latest().view.clone()));
             }
+            fed.push((sim, views, ready));
+        }
+        for (sim, views, ready) in &fed {
             self.sims.step_late(
                 &self.gpu,
                 &self.shared,
                 coda.encoder(),
                 sim.port,
-                &views,
-                ready,
+                views,
+                *ready,
                 &mut self.errors,
                 self.pass_timer.as_mut(),
             );
-            stepped = true;
+            // After the step, which clears the node's line when its kernels are sound.
+            let node = sim.port.node;
+            if let Some(err) = sim
+                .inlets
+                .iter()
+                .find_map(|i| self.inlets.get(&(node, i.name))?.renderer.error())
+            {
+                self.errors.entry(node).or_insert_with(|| err.clone());
+            }
         }
-        if stepped {
+        if !fed.is_empty() {
             textures = self.sources.views().chain(self.sims.views()).collect();
         }
         for pass in &job.passes {
@@ -860,9 +873,6 @@ impl Renderer {
                     held.source = Some(inlet.source);
                     held.renderer.set_shader(&self.gpu, &inlet.shader);
                 }
-                if let Some(err) = held.renderer.error() {
-                    self.errors.insert(sim.port.node, err.clone());
-                }
             }
         }
     }
@@ -1125,6 +1135,30 @@ impl Renderer {
             .iter_mut()
             .filter_map(|(id, o)| o.readbacks().take_taps().map(|w| (*id, w)))
             .collect()
+    }
+
+    /// Whether a program of this workspace's pass is linking.
+    pub fn is_pass_linking(&self, key: PassKey) -> bool {
+        self.passes
+            .get(&key)
+            .is_some_and(OutputRenderer::is_linking)
+    }
+
+    /// Whether the program of `source` for this inlet has linked, or failed to: what a world
+    /// waits for before it steps.
+    pub fn is_inlet_linked(&self, node: NodeId, name: &'static str, source: u64) -> bool {
+        self.inlets
+            .get(&(node, name))
+            .is_some_and(|i| i.source == Some(source) && !i.renderer.is_linking())
+    }
+
+    /// Send every kernel these worlds name to link, and say whether none is still on its way:
+    /// see [`sims::Sims::link`].
+    pub fn link_simulations<'a>(
+        &mut self,
+        sims: impl Iterator<Item = &'a crate::nodes::Simulation>,
+    ) -> bool {
+        self.sims.link(&self.gpu, sims)
     }
 
     /// **Test accessor.** Whether this workspace's pass has a program to draw with.

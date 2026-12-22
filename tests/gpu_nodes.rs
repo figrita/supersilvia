@@ -1704,6 +1704,21 @@ fn an_extrude_of_a_blurred_picture_is_as_wide_as_the_picture() {
     );
 }
 
+/// Streaks leaves its picture's frame in place as the other multi-tap effects do.
+#[test]
+fn an_extrude_of_a_streaked_picture_is_as_wide_as_the_picture() {
+    assert_eq!(
+        profile_at(
+            "extrude",
+            &["streaks"],
+            false,
+            &[(1024, 256), (1024, 1024)],
+            &[0.0, 1.5, 3.0, 4.2]
+        ),
+        [[true, true, true, false], [true, false, false, false]]
+    );
+}
+
 /// A counted Repeat's copies are listed by the Extrude's bounds, which hold all of a wide
 /// picture: each copy, 4.5 either side of the middle, reaches 4 toward it.
 #[test]
@@ -3081,7 +3096,7 @@ fn rendered_colors(g: &Graph, out: NodeId, size: u32, colors: &[[f32; 4]]) -> Ve
     let values: Vec<_> = resolve(g, &shader, &|_| 0.0)
         .into_iter()
         .map(|(name, value)| match value {
-            UniformValue::List(_) => (
+            UniformValue::ColorList(_) => (
                 name,
                 UniformValue::ColorList(
                     colors

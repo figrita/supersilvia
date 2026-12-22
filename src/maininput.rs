@@ -157,6 +157,19 @@ impl Default for MainInput {
 }
 
 impl MainInput {
+    /// The files it names in the project's assets.
+    pub fn assets(&self) -> impl Iterator<Item = &str> {
+        let video = match &self.video {
+            VideoSource::File { asset } => Some(asset.as_str()),
+            _ => None,
+        };
+        let audio = match &self.audio {
+            AudioSource::File { asset } => Some(asset.as_str()),
+            _ => None,
+        };
+        video.into_iter().chain(audio)
+    }
+
     /// The Main Input as Open brings it back from the file: silvia's `deserialize`.
     ///
     /// A clip, a Syphon server, an NDI source, a sound file, the video source's sound, the gain,

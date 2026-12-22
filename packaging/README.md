@@ -44,11 +44,11 @@ fall back to the desktop's unknown-window icon — which is what happened before
 
 | | | state |
 | --- | --- | --- |
-| [`linux/`](linux/) | desktop entries — the app, and one each for the two kinds of picture window — MIME type for `.ssw`, AppStream metadata, the crates' notices, `install.sh` into any prefix, and [the page for testers](linux/TESTERS.md) | works |
-| [`appimage/`](appimage/) | `build.sh`: the binary built on Ubuntu 24.04 in a container (`Containerfile`), its glibc and linked libraries checked, its symbols split off, the AppDir, `AppRun`, `.DirIcon`, appimagetool; `symbolize.sh` names a backtrace from those symbols | built here; unpacked, resolved and `--check`ed in clean Fedora 44, Ubuntu 24.04 and Arch containers; never opened on a tester's desktop |
+| [`linux/`](linux/) | desktop entries — the app, and one each for the two kinds of picture window — MIME type for `.ssw`, AppStream metadata, the crates' notices, `install.sh` into any prefix, and [the page for testers](linux/TESTERS.md) | `install.sh` works; the page's packages are tried as [below](#the-appimage), on Fedora 44, Ubuntu 24.04 and Arch and on nothing else: not on Debian, Linux Mint or a Steam Deck |
+| [`appimage/`](appimage/) | `build.sh`: the binary built on Ubuntu 24.04 in a container (`Containerfile`), its glibc and linked libraries checked, its symbols split off, the AppDir, `AppRun`, `.DirIcon`, appimagetool; `symbolize.sh` names a backtrace from those symbols | built here; unpacked, resolved and `--check`ed in clean Fedora 44, Ubuntu 24.04 and Arch containers; its window has not been opened on a desktop here |
 | [`flatpak/`](flatpak/) | the Flathub manifest, `io.github.figrita.supersilvia` | skeleton; needs `cargo-sources.json`, a tag and a current runtime |
-| [`windows/`](windows/) | `build.sh`: cross-compiled from Linux with cargo-xwin against GStreamer's MSVC release, set up by `env.sh`, the relocatable folder and its `.zip`; `wine.sh` to run it; the icon and version from `build.rs`; [the page for testers](windows/TESTERS.md); `spout-interop/`, Spout between supersilvia and the Spout SDK on GitHub's Windows machines | built here; `--check`ed and opened under Wine 11; never run on Windows |
-| [`macos/`](macos/) | `build-app.sh`: the `.app` with GStreamer and Syphon inside, its `.dmg` and `.zip`, signed ad hoc or with a Developer ID, and the page for testers | works; tested on one Apple Silicon Mac |
+| [`windows/`](windows/) | `build.sh`: cross-compiled from Linux with cargo-xwin against GStreamer's MSVC release, set up by `env.sh`, the relocatable folder and its `.zip`; `wine.sh` to run it; the icon and version from `build.rs`; [the page for testers](windows/TESTERS.md); `spout-interop/`, Spout between supersilvia and the Spout SDK on GitHub's Windows machines | built here; `--check`ed and opened under Wine 11. A release run starts it on Windows Server 2025, which has no GPU it takes, so only as far as the box that says so. Its editor has not been opened on Windows here |
+| [`macos/`](macos/) | `build-app.sh`: the `.app` with GStreamer and Syphon inside, its `.dmg` and `.zip`, signed ad hoc or with a Developer ID, and [the page for testers](macos/TESTERS.md) | built and opened on one Apple Silicon Mac; not tried on a Mac that has never had Homebrew or GStreamer |
 
 ## The AppImage
 
@@ -150,7 +150,9 @@ own `gst-inspect-1.0` before it copies anything, and again from inside the bundl
 
 **When `src/` makes a new element**, or a format `decodebin` has to reach, add its row with the
 plugin `gst-inspect-1.0 <element>` names on any machine that has it, and the same element to
-`platform::check::GROUPS` for each machine, so `--check` asks for it there. A plugin the release
+`platform::check::GROUPS` for each machine, so `--check` asks for it there. A hardware codec's
+is a row of `platform::video::CODECS` instead, which `--check` tries by encoding with it: a group
+warns about every element that is missing, and no machine has every vendor's. A plugin the release
 lacks stops the build. On Windows, `packaging/windows/wine.sh --check` then says whether each
 group of elements loads from the folder; the hardware codec line warns under Wine whatever is
 carried.
@@ -176,8 +178,8 @@ is printed, not judged: these machines have no GPU worth the name and no hardwar
 so its FAILs there say nothing about a tester's. When all of that passes, the AppImage, the
 Windows `.zip`, the `.dmg`, the Mac `.zip` and `gstreamer-<version>-source.tar` — GStreamer's
 source and `SOURCE-OFFER.txt`, which the LGPL has go with the downloads that carry it — go on a
-**draft** release, marked a pre-release where the version has a `-`, for a person to
-look over and publish. A run again for the same tag replaces the draft's files.
+**draft** release with `SHA256SUMS.txt`, the SHA-256 of each as `sha256sum` writes it, marked a
+pre-release where the version has a `-`, for a person to look over and publish. A run again for the same tag replaces the draft's files.
 
 `check.sh` is not run there. Its GPU tests need a real GPU and its clip tests a hardware codec
 pair, so the gate stays on a developer's machine, and a tag is put on a commit that passed it.
@@ -196,9 +198,9 @@ Secrets and variables ▸ Actions:
 The run puts the certificate in a keychain of its own, finds the identity in it, stores the key
 as a `notarytool` profile there and hands both to `build-app.sh` as
 `SUPERSILVIA_SIGN_IDENTITY` and `SUPERSILVIA_NOTARY_PROFILE`; the keychain is deleted when the
-job ends. Without the certificate the `.app` is signed ad hoc, as a build by hand is, and
-without the key it is signed and not notarized — each said as a warning on the run. Nothing on
-Windows or Linux is signed.
+job ends. **A run with any of the five missing fails before it builds the `.app`**, and no release
+is drafted, because the page for testers says the download is signed and notarized. A build by
+hand without them is signed ad hoc. Nothing on Windows or Linux is signed.
 
 ## Licences and notices
 

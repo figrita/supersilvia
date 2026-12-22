@@ -186,7 +186,7 @@ pub static DEF: NodeDef = NodeDef {
             default: "png",
             choices: &[
                 ("png", "PNG sequence"),
-                ("video", "Video file"),
+                (VIDEO, "Video file"),
                 ("gif", "Animated GIF"),
             ],
             kind: OptionKind::Runtime,
@@ -616,13 +616,27 @@ pub fn name_hover(default: &str) -> String {
     )
 }
 
+/// The Writer that writes a video file.
+pub const VIDEO: &str = "video";
+
+/// Whether a render of this Output writes a video, which needs a hardware encoder.
+pub fn writes_video(node: &crate::graph::Node) -> bool {
+    node.options.get("writer").is_some_and(|w| w == VIDEO)
+}
+
+/// What the Record row and the Render button say where no hardware encoder works here; the
+/// reason is under the pointer.
+pub const NO_ENCODER: &str = "no video encoder";
+
 /// What the Record row under the Record heading says, the way a way out's row does: lit while
 /// it records, with how long on the show's clock and how many frames repeat the one before for
-/// lack of a picture; why not while a render runs; and otherwise why the last press failed, or
-/// *off*. `recording` is the seconds and the dropped frames.
+/// lack of a picture; why not while a render runs; and otherwise why the last press failed,
+/// that this machine has no encoder to record with, or *off*. `recording` is the seconds and
+/// the dropped frames, and `encoder` whether there is one.
 pub fn record_status(
     recording: Option<(f64, u64)>,
     error: Option<&str>,
+    encoder: bool,
     rendering: bool,
 ) -> Status<'_> {
     use std::borrow::Cow;
@@ -644,7 +658,7 @@ pub fn record_status(
         },
         (None, false, None) => Status {
             on_air: false,
-            line: Cow::Borrowed("off"),
+            line: Cow::Borrowed(if encoder { "off" } else { NO_ENCODER }),
             press: Press::Record,
         },
     }
@@ -1016,22 +1030,28 @@ mod tests {
     /// while it runs, the reason where the last press failed, and why not while a render runs.
     #[test]
     fn the_record_row_says_what_it_is_doing() {
-        let off = record_status(None, None, false);
+        let off = record_status(None, None, true, false);
         assert_eq!(
             (off.on_air, &*off.line, off.press),
             (false, "off", Press::Record)
         );
-        let on = record_status(Some((83.4, 2)), None, false);
+        let on = record_status(Some((83.4, 2)), None, true, false);
         assert_eq!(
             (on.on_air, &*on.line, on.press),
             (true, "1:23 · 2 dropped", Press::Stop)
         );
-        let failed = record_status(None, Some("no hardware video encoder"), false);
+        let failed = record_status(None, Some("the disk is full"), true, false);
         assert_eq!(
             (failed.on_air, &*failed.line, failed.press),
-            (false, "no hardware video encoder", Press::Record)
+            (false, "the disk is full", Press::Record)
         );
-        let rendering = record_status(None, Some("old news"), true);
+        let absent = record_status(None, None, false, false);
+        assert_eq!(
+            (absent.on_air, &*absent.line, absent.press),
+            (false, NO_ENCODER, Press::Record),
+            "said before a press"
+        );
+        let rendering = record_status(None, Some("old news"), true, true);
         assert_eq!(
             (rendering.on_air, &*rendering.line, rendering.press),
             (false, "not while rendering", Press::Record)

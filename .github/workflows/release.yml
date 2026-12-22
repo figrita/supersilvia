@@ -8,7 +8,7 @@
 # check.sh does not run here: its GPU tests need a real GPU and its clip tests a hardware codec
 # pair, and these machines have neither. The gate stays on the developer's machines; a tag is
 # pushed from a commit that passed it. packaging/README.md has the secrets the Mac build signs
-# and notarizes with, and what happens without them.
+# and notarizes with; without all of them the run fails and drafts nothing.
 
 name: Release
 
@@ -196,9 +196,14 @@ jobs:
           MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
         run: |
-          if [[ -z $MACOS_CERTIFICATE_P12 ]]; then
-            echo "::warning::no MACOS_CERTIFICATE_P12: the app is signed ad hoc and not notarized"
-            exit 0
+          missing=()
+          for secret in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD MACOS_NOTARY_KEY \
+            MACOS_NOTARY_KEY_ID MACOS_NOTARY_ISSUER; do
+            [[ -n ${!secret} ]] || missing+=("$secret")
+          done
+          if ((${#missing[@]})); then
+            echo "::error::a release is signed and notarized, and these secrets are not set: ${missing[*]}"
+            exit 1
           fi
           keychain=$RUNNER_TEMP/signing.keychain-db
           password=$(uuidgen)
@@ -222,10 +227,6 @@ jobs:
             exit 1
           fi
           echo "SUPERSILVIA_SIGN_IDENTITY=$identity" >>"$GITHUB_ENV"
-          if [[ -z $MACOS_NOTARY_KEY ]]; then
-            echo "::warning::no MACOS_NOTARY_KEY: the app is signed and not notarized"
-            exit 0
-          fi
           printf '%s\n' "$MACOS_NOTARY_KEY" >"$RUNNER_TEMP/notary.p8"
           xcrun notarytool store-credentials supersilvia-ci --keychain "$keychain" \
             --key "$RUNNER_TEMP/notary.p8" --key-id "$MACOS_NOTARY_KEY_ID" --issuer "$MACOS_NOTARY_ISSUER"
@@ -270,7 +271,10 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           rm -f out/*.debug
+          (cd out && sha256sum -- * >"$RUNNER_TEMP/SHA256SUMS.txt")
+          mv "$RUNNER_TEMP/SHA256SUMS.txt" out/
           ls -l out
+          cat out/SHA256SUMS.txt
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" out/* --clobber
           else

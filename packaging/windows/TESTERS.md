@@ -24,7 +24,11 @@ You do not need GStreamer or anything else: the folder carries the rest of what 
 
 ## Unpack it
 
-1. Download `supersilvia-<version>-windows-x86_64.zip`.
+1. Download `supersilvia-<version>-windows-x86_64.zip`. The build is not signed, so check that
+   it is the one on the Releases page: run
+   `Get-FileHash supersilvia-*-windows-x86_64.zip` in PowerShell, in the folder you downloaded it
+   to, and compare the hash with that file's line in `SHA256SUMS.txt` from the same release.
+   Capital and small letters are the same.
 2. **Unpack the whole `.zip`**: right-click it, choose **Extract All…** and pick a folder. The
    app does not start from inside the `.zip`, because it needs the files beside it.
 3. The app is `supersilvia\bin\supersilvia.exe` in the folder you picked. Keep it where it is,
@@ -56,8 +60,9 @@ The prompt comes back at once and the answer is printed after it. Press Enter wh
 - **WARN** — missing, and supersilvia runs without it, with one feature off: the line says which.
 - **FAIL** — supersilvia cannot run until it is fixed.
 
-The **hardware codec** line is the one that says whether video files can be imported and
-rendered: both use your GPU's video engine. The **GPU** line names the graphics card supersilvia
+The **hardware codec** line is the one that says whether video files can be recorded, rendered and
+imported: all three use your GPU's video engine, and the line encodes a few frames to see that it
+works, or says why it does not. The **GPU** line names the graphics card supersilvia
 draws on, or every card it was offered and why each was refused. On a PC with two, it takes the
 stronger one; **Edit ▸ Preferences… ▸ Performance ▸ Use GPU** picks another.
 

@@ -25,6 +25,7 @@ use crate::maininput::{AudioSource, MainInput, VideoSource};
 use crate::nodes::Frame;
 use crate::platform::screen;
 use crate::video::silence::Silence;
+use crate::video::steady::Steady;
 use crate::video::{Camera, Source, clip};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,7 +47,7 @@ enum Picture {
 enum Sound {
     #[default]
     Silent,
-    Decoding(mpsc::Receiver<audio::Track>),
+    Decoding(mpsc::Receiver<Result<audio::Track, String>>),
     Ready(Box<audio::Reader>),
 }
 
@@ -81,7 +82,10 @@ pub struct Live {
     video_wanted: Option<VideoSource>,
     audio_wanted: Option<AudioSource>,
 
-    camera: Option<Camera>,
+    /// The camera chosen, opened again whenever it goes.
+    camera: Option<Steady>,
+    /// The reader of a screen's capture, which ends for good.
+    screen: Option<Camera>,
     cast: Option<Cast>,
     /// A Syphon server's client, kept connected as the server comes and goes.
     syphon: Option<crate::video::syphon::Receiver>,
@@ -150,6 +154,8 @@ pub struct Live {
     /// `None` until probed; `Some(None)` means this machine cannot encode, so no clip.
     #[allow(clippy::option_option)]
     codec: Option<Option<clip::Codec>>,
+    /// A clip and the cache to play it from, held until the machine's encoders were tried.
+    unopened: Option<(PathBuf, PathBuf)>,
 }
 
 impl Live {
@@ -325,10 +331,12 @@ impl Live {
         // Everything goes first. A device only this reads stops before it is opened again,
         // and the portal session has to end before a second one is asked for.
         self.camera = None;
+        self.screen = None;
         self.cast = None;
         self.syphon = None;
         self.ndi = None;
         self.picture = Picture::Idle;
+        self.unopened = None;
         self.position.set(0.0);
         self.error = None;
         // The last source's last picture goes with it. Keeping it would mean a source that
@@ -350,10 +358,9 @@ impl Live {
                     "test" => Source::Test,
                     path => Source::Device(path.to_string()),
                 };
-                match Camera::open(&source, None) {
-                    Ok(camera) => self.camera = Some(camera),
-                    Err(e) => self.error = Some(e),
-                }
+                let camera = Steady::open(source, None, Instant::now());
+                self.error = camera.error().map(str::to_string);
+                self.camera = Some(camera);
             }
             // Always asked, never resumed from a saved token. Which window you are capturing
             // is the rig's, and the rig does not persist: choosing *Screen or window* puts the
@@ -386,7 +393,14 @@ impl Live {
     fn open_clip(&mut self, source: &Path, cache: &Path) {
         // The same settings the `video` node transcodes with at its default size, so the two
         // share cache entries rather than each writing an all-intra copy of the same file.
-        let Some(codec) = *self.codec.get_or_insert_with(clip::Codec::probe) else {
+        if self.codec.is_none() {
+            self.codec = clip::Codec::ready();
+        }
+        let Some(codec) = self.codec else {
+            self.unopened = Some((source.to_path_buf(), cache.to_path_buf()));
+            return;
+        };
+        let Some(codec) = codec else {
             self.error = Some(format!(
                 "no hardware video encoder: {} is needed to play a clip",
                 crate::platform::video::CODEC_HINT
@@ -469,7 +483,7 @@ impl Live {
         let source = source.to_path_buf();
         let cache = cache.to_path_buf();
         std::thread::spawn(move || {
-            let track = audio::Track::decode(&source, &cache).unwrap_or_default();
+            let track = audio::Track::decode(&source, &cache);
             // Nobody may be listening any more, which is not an error.
             let _ = tx.send(track);
         });
@@ -490,7 +504,7 @@ impl Live {
                     let source = Source::Screen(cast.stream());
                     match Camera::open(&source, None) {
                         Ok(camera) => {
-                            self.camera = Some(camera);
+                            self.screen = Some(camera);
                             self.error = None;
                         }
                         Err(e) => self.error = Some(e),
@@ -504,6 +518,10 @@ impl Live {
                     self.cast = None;
                 }
             }
+        }
+
+        if let Some((source, cache)) = self.unopened.take() {
+            self.open_clip(&source, &cache);
         }
 
         if let Picture::Transcoding(job) = &self.picture
@@ -551,10 +569,21 @@ impl Live {
         }
 
         if let Some(camera) = &mut self.camera {
-            if let Some(e) = camera.error() {
+            let before = camera.error().map(str::to_string);
+            if let Some(frame) = camera.latest(Instant::now()) {
+                self.frame = Some(frame);
+            }
+            // Only the camera's own trouble goes when the camera is back.
+            if camera.error() != before.as_deref() {
+                self.error = camera.error().map(str::to_string);
+            }
+        }
+
+        if let Some(screen) = &mut self.screen {
+            if let Some(e) = screen.error() {
                 self.error = Some(e);
             }
-            if let Some(frame) = camera.latest() {
+            if let Some(frame) = screen.latest() {
                 self.frame = Some(frame);
             }
         }
@@ -606,7 +635,11 @@ impl Live {
     fn tick_audio(&mut self, want: &MainInput) {
         if let Sound::Decoding(rx) = &self.sound {
             match rx.try_recv() {
-                Ok(track) => {
+                Ok(Err(e)) => {
+                    self.error = Some(e);
+                    self.sound = Sound::Silent;
+                }
+                Ok(Ok(track)) => {
                     let mut reader = audio::Reader::new(Arc::new(track));
                     reader.analyzer_mut().config = want.bands;
                     self.sound = Sound::Ready(Box::new(reader));

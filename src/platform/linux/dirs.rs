@@ -88,6 +88,25 @@ pub fn sync(dir: &Path) -> std::io::Result<()> {
     std::fs::File::open(dir)?.sync_all()
 }
 
+/// Open the file at `path`, made if it is not there, and lock it. `None` where another process,
+/// or another handle of this one, has it locked. The lock goes with the handle.
+///
+/// # Errors
+/// It cannot be opened, or its drive keeps no locks.
+pub fn claim(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let file = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
 /// Is this a folder itself, no link to one, that belongs to the user running this?
 pub fn is_ours(dir: &Path) -> bool {
     use std::os::unix::fs::MetadataExt as _;

@@ -10,7 +10,12 @@
 //! backup, is somewhere else; `SHGetKnownFolderPath` answers where it is.
 
 use std::path::{Path, PathBuf};
+use windows::Win32::Foundation::{ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, HANDLE};
+use windows::Win32::Storage::FileSystem::{
+    LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
+};
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::IO::{OVERLAPPED, OVERLAPPED_0, OVERLAPPED_0_0};
 use windows::Win32::UI::Shell::{
     FOLDERID_Documents, FOLDERID_LocalAppData, FOLDERID_RoamingAppData, KF_FLAG_DEFAULT,
     SHGetKnownFolderPath,
@@ -70,4 +75,98 @@ pub fn sync(_dir: &Path) -> std::io::Result<()> {
 /// folder, which is each user's own here.
 pub fn is_ours(dir: &Path) -> bool {
     std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+}
+
+/// Where the byte [`claim`] locks is: far past the end of any file.
+const LOCKED_AT: u64 = 1 << 62;
+
+/// Open the file at `path`, made if it is not there, and lock it. `None` where another process,
+/// or another handle of this one, has it locked. The lock goes with the handle.
+///
+/// **One byte far past the file's end is locked, over a handle that only reads.** A lock here
+/// stops every other handle reading what it covers, so one over the whole file, as
+/// `File::try_lock` takes, can stop whoever copies or packs the folder the file is in; and a
+/// handle that writes stops whoever opens the file without allowing for writers.
+///
+/// # Errors
+/// It cannot be opened, or its drive keeps no locks.
+pub fn claim(path: &Path) -> std::io::Result<Option<std::fs::File>> {
+    use std::os::windows::io::AsRawHandle as _;
+    if !path.exists() {
+        let made = std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(path);
+        if let Err(e) = made
+            && e.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e);
+        }
+    }
+    let file = std::fs::File::open(path)?;
+    let mut at = OVERLAPPED {
+        Anonymous: OVERLAPPED_0 {
+            Anonymous: OVERLAPPED_0_0 {
+                Offset: LOCKED_AT as u32,
+                OffsetHigh: (LOCKED_AT >> 32) as u32,
+            },
+        },
+        ..OVERLAPPED::default()
+    };
+    // SAFETY: the handle is `file`'s, open for the call, and was not opened for overlapped
+    // work, so the call is over with `at`, which outlives it, once it returns.
+    let locked = unsafe {
+        LockFileEx(
+            HANDLE(file.as_raw_handle()),
+            LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+            None,
+            1,
+            0,
+            &raw mut at,
+        )
+    };
+    match locked {
+        Ok(()) => Ok(Some(file)),
+        Err(e)
+            if [ERROR_LOCK_VIOLATION, ERROR_IO_PENDING]
+                .iter()
+                .any(|held| held.to_hresult() == e.code()) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    /// A claimed file is claimed once, and is read, copied and opened by a program that allows
+    /// for no writers as if it were not.
+    #[test]
+    fn a_claimed_file_is_still_read_and_copied() {
+        /// `FILE_SHARE_READ`.
+        const READERS_ONLY: u32 = 1;
+        let dir = std::env::temp_dir().join(format!("supersilvia-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(".lock");
+        for text in ["", "a few bytes"] {
+            std::fs::write(&path, text).unwrap();
+            let held = claim(&path).unwrap().expect("nobody has it");
+            assert!(claim(&path).unwrap().is_none(), "it is had");
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+            std::fs::copy(&path, dir.join("copy")).unwrap();
+            let strict = std::fs::File::options()
+                .read(true)
+                .share_mode(READERS_ONLY)
+                .open(&path);
+            assert!(strict.is_ok(), "{strict:?}");
+            drop((held, strict));
+            assert!(claim(&path).unwrap().is_some(), "it is let go of");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -29,6 +29,7 @@
 //! beside it already works.
 
 use super::{Analysis, Analyzer, FFT_SIZE};
+use crate::video::file;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -91,19 +92,15 @@ impl Track {
             return Self::open(cached);
         }
 
-        crate::folder::check(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        gst::init().map_err(|e| format!("gstreamer: {e}"))?;
-        let description = format!(
-            "filesrc name=in ! decodebin name=dec \
-             dec. ! queue ! audioconvert ! audioresample \
-             ! audio/x-raw,format=S16LE,channels=1,rate={RATE},layout=interleaved \
-             ! appsink name=sink sync=false max-buffers=0"
-        );
-        let pipeline = gst::parse::launch(&description)
-            .map_err(|e| format!("{e}"))?
-            .downcast::<gst::Pipeline>()
-            .map_err(|_| "not a pipeline".to_string())?;
-        crate::video::locate(&pipeline, "in", path)?;
+        let pipeline = file::launch(
+            path,
+            "decodebin",
+            &format!(
+                "dec. ! queue ! audioconvert ! audioresample \
+                 ! audio/x-raw,format=S16LE,channels=1,rate={RATE},layout=interleaved \
+                 ! appsink name=sink sync=false max-buffers=0"
+            ),
+        )?;
         let sink = pipeline
             .by_name("sink")
             .ok_or("no appsink")?
@@ -134,23 +131,29 @@ impl Track {
             DECODES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         let mut out = std::io::BufWriter::new(
-            std::fs::File::create(&partial).map_err(|e| format!("{}: {e}", partial.display()))?,
+            crate::folder::create(&partial).map_err(|e| format!("{}: {e}", partial.display()))?,
         );
 
         // Ends at EOS, or at the first error, which leaves no track behind.
         let mut wrote = 0usize;
-        loop {
-            if let Some(message) = bus.pop_filtered(&[gst::MessageType::Error]) {
-                let _ = pipeline.set_state(gst::State::Null);
-                drop(out);
-                let _ = std::fs::remove_file(&partial);
-                return Err(match message.view() {
-                    gst::MessageView::Error(e) => format!("decode audio: {}", e.error()),
-                    _ => "decode audio: failed".to_string(),
-                });
+        let mut trouble = file::Trouble::new(path);
+        let mut failed = None;
+        while failed.is_none() {
+            while let Some(message) = bus.pop() {
+                failed = failed.or(trouble.heard(&message));
+            }
+            if failed.is_some() {
+                break;
             }
             let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(100)) else {
                 if sink.is_eos() {
+                    // Nothing heard, for want of a decoder, is not a file with no sound.
+                    if wrote == 0 {
+                        failed = bus
+                            .iter()
+                            .find_map(|m| trouble.heard(&m))
+                            .or_else(|| trouble.lacks());
+                    }
                     break;
                 }
                 continue;
@@ -171,6 +174,11 @@ impl Track {
             wrote += whole / SAMPLE_BYTES;
         }
         let _ = pipeline.set_state(gst::State::Null);
+        if let Some(e) = failed {
+            drop(out);
+            let _ = std::fs::remove_file(&partial);
+            return Err(e);
+        }
         out.flush()
             .map_err(|e| format!("{}: {e}", partial.display()))?;
         drop(out);
@@ -178,7 +186,6 @@ impl Track {
         // Renamed only once whole, so an interrupted decode never leaves a short track that
         // the next launch would trust.
         std::fs::rename(&partial, &cached).map_err(|e| format!("{}: {e}", cached.display()))?;
-        let _ = wrote;
         Self::open(&cached)
     }
 

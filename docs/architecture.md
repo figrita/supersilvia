@@ -307,7 +307,7 @@ the folder.
 | `project.rs` | `workspace.rs`, `folder.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. |
 | `synth/` | `clock.rs`, `graph/`, `compile/`, `nodes/`, `audio/`, `video/`, `maininput.rs`, `mixer.rs`, `render/` | the **running state**, the tick over it, and the thread it runs on: the clock, every `CpuNode`, what they published, the Main Input's capture, the offline render — and the `Renderer`, on the `render::Gpu` it was made on, which the renderer holds: a clone of the one device and its one queue. Holds the editor's `Graph` through a shared `Arc`, handed across on an edit, and writes only a copy of its own — a MIDI knob or a node's `write_control`, through `Arc::make_mut`. It names no graphics crate — `tests/rules.rs` keeps `wgpu`, `egui` and `eframe` out — because what a node computes may not depend on what draws it, and because it hands the renderer nothing to draw with: the renderer keeps the handle it was made on. |
 | `app/` | all of them | owns the **document**, applies commands, drives the frame. `App` keeps the view and the frame — the canvas, the tabs, the start menu, the theme, the preferences window, the confirm and the frame meters — and owns the rest as four parts, a struct each whose fields only its own module can reach, so one part reaches another only by being handed it: `document/` is `Document` — the graph, the undo ring, the edit serials and the clipboard, with `apply` its one door; `link/` is `SynthLink` — the synth's host, the snapshot, the plan and its counters, what it keeps per Output and per pass, handed the session by `App::with_link`; `midi` is `MidiDesk` — learning, the monitor, the map as last sent and the barriers; `media` is `Media` — the assets and their pictures, the file dialog, the status line and the offline render's bookkeeping. Where two parts move together it is `App` that says so, at one call site: `edit` is `App::apply`, which hands what an applied command did to whoever owns it. `mod.rs` holds the struct, the workspaces on screen and the frame's housekeeping; `files`, `frame`, `maininput`, `render`, `show` and `undo` each `impl App` over the parts' methods. |
-| `check.rs` | GStreamer, `render/`, `platform/`, `video/`, `preferences.rs`, `project.rs` | `supersilvia --check`, `--version` and `--help`, answered before `main` makes anything else: the report of what the machine gives the app — GStreamer and every element a pipeline makes, grouped by what each serves and named by the plugin set a distribution packages it in, a hardware codec pair, the GPU `render::adapter` picks, `platform::check::machine`'s lines, and the NDI® runtime — each line a PASS, a WARN for a feature it turns off, or a FAIL for what the app cannot run without, which makes the exit code 1. The binary ships without the machine's libraries, and this is how a tester finds out what theirs lacks ([packaging/linux/TESTERS.md](../packaging/linux/TESTERS.md)). |
+| `check.rs` | GStreamer, `render/`, `platform/`, `video/`, `preferences.rs`, `project.rs` | `supersilvia --check`, `--version` and `--help`, answered before `main` makes anything else: the report of what the machine gives the app — GStreamer and every element a pipeline makes, grouped by what each serves and named by the plugin set a distribution packages it in, a hardware codec pair, its encoder tried on a few frames, the GPU `render::adapter` picks, `platform::check::machine`'s lines, and the NDI® runtime — each line a PASS, a WARN for a feature it turns off, or a FAIL for what the app cannot run without, which makes the exit code 1. The binary ships without the machine's libraries, and this is how a tester finds out what theirs lacks ([packaging/linux/TESTERS.md](../packaging/linux/TESTERS.md)). |
 
 `emath` supplies `Pos2` to `graph/` and `compile/`. It is egui's own math crate with no
 graphics in it, which is what lets those modules hold a node position without depending on a
@@ -1131,24 +1131,31 @@ other files as text, and a name out of a file is a name and never a path (`folde
   same rule. A file with an odd name that is really in the folder is read, and the next save
   gives it one every machine can hold.
 - An import takes media from `assets/<name>` alone, and an export takes it from the project's
-  own `assets/` alone, both with links followed. Any other reference is reported missing. A
-  workspace file could otherwise name a private file and have it copied into a project that is
-  then handed on.
+  own `assets/` alone, and neither takes what a link out of that folder leads to. Any other
+  reference is reported missing. A workspace file could otherwise name a private file and have it
+  copied into a project that is then handed on.
 - A device's name and a file's path are set as properties on their GStreamer elements
   (`platform::Head`, `video::locate`) and never written into a pipeline's text, where they would
   be read as elements. On Linux a camera is `/dev/video` and a number, and nothing else opens.
-- **Only ordinary files in the project's folder are read**, and what a path names is known
-  before it is opened: opening a pipe waits for whoever writes it, and a device can be read
-  without end. A project or workspace file over 64 MB is not read. A link is followed only to
-  another file of the project; the project's own folder may be reached through any link.
-  `workspaces/` and `assets/` are folders and never links out: with such a `workspaces/` the
-  project does not open, and with such an `assets/` it opens without its media.
-- What in `assets/` is not one of the project's files is listed once, when the project opens
-  (`folder::strangers`), and said. A reference to it resolves to a file that is not there. A
+- **Only ordinary files are read**, and what a path names is known before it is opened: opening
+  a pipe waits for whoever writes it, and a device can be read without end. A project or
+  workspace file over 64 MB is not read, and a link to one is followed only to another file of
+  the project; the project's own folder may be reached through any link. With a `workspaces/`
+  that is a link out, the project does not open.
+- **Media is read through a link, and never written, deleted or copied through one.** A clip in
+  `assets/`, or `assets/` itself, may be a link to another drive, which is where big media is
+  kept: it is listed and plays. No copy takes along what the link leads to, since nobody picked
+  that file: Save as and an export leave it behind, a paste into another project names it by
+  where it is, and each says so. Removing such an asset removes the link. With an `assets/` that
+  is a link out, nothing can be imported or removed, and a save that has a new painting to write
+  there fails. A painting that is a link is read only where its name is its content, since a
+  painting read is a picture the next save writes.
+- What in `assets/` is never opened is listed once, when the project opens
+  (`folder::strangers`), and said: a pipe, a device, and on Windows a link to another computer,
+  since following it signs in there. A reference to it resolves to a file that is not there. A
   reference is resolved on every tick, which is no place to ask the disk.
-- A save writes to new files, never through a link lying under their names. Links and pipes in
-  `cache/` are removed when the project opens. Save as copies the project's files and leaves
-  links out of it behind.
+- A save writes to new files, never through a link lying under their names, and so do an import,
+  a render and a recording. Links and pipes in `cache/` are removed when the project opens.
 
 ### Two copies on one project
 
@@ -1156,7 +1163,9 @@ other files as text, and a name out of a file is a name and never a path (`folde
 folder until it saves.** The app locks `.lock` in the folder while the project is open
 (`hold.rs`). The lock is the system's and goes with the process, killed or not, so there is
 nothing stale to clear and the file left behind means nothing. It never refuses: a drive that
-keeps no locks, or that cannot be written, opens as if nobody else had it.
+keeps no locks, or that cannot be written, opens as if nobody else had it. On Windows, where a
+lock stops everyone else reading what it covers, it covers one byte far past the end of the file
+(`platform::dirs::claim`), so the folder of an open project can be copied and packed.
 
 The second one moves no unfinished save aside, finishes none, clears no `cache/`, and neither
 offers, writes nor deletes the autosave, since each of those would take a file from under the

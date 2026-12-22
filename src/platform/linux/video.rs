@@ -173,11 +173,15 @@ pub fn prefer_hardware_jpeg(decodebin: &gst::Element) {
 
 /// The hardware codecs a clip's cache may be written with, in order of preference. The VA
 /// elements come first because that is what Mesa exposes on AMD and Intel; the `nv` ones are
-/// NVIDIA's own plugin.
+/// NVIDIA's own plugin. `nvcudah264enc` and `nvcudah265enc` are GStreamer 1.24's second NVENC
+/// encoders, on the presets every NVIDIA driver serves, and follow the older `nvh264enc` and
+/// `nvh265enc`, which a newer driver refuses; from GStreamer 1.26 those two names are the newer
+/// encoders themselves.
 pub const CODECS: &[Codec] = &[
     Codec {
         name: "h264",
         encoder: "vah264enc",
+        plugin: "va",
         decoder: "vah264dec",
         parser: "h264parse",
         intra: "key-int-max=1 rate-control=cqp",
@@ -186,6 +190,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "h265",
         encoder: "vah265enc",
+        plugin: "va",
         decoder: "vah265dec",
         parser: "h265parse",
         intra: "key-int-max=1 rate-control=cqp",
@@ -194,6 +199,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "av1",
         encoder: "vaav1enc",
+        plugin: "va",
         decoder: "vaav1dec",
         parser: "av1parse",
         intra: "key-int-max=1 rate-control=cqp",
@@ -202,22 +208,43 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "nv-h264",
         encoder: "nvh264enc",
+        plugin: "nvcodec",
         decoder: "nvh264dec",
         parser: "h264parse",
         intra: "gop-size=1 rc-mode=constqp",
         delivery: "rc-mode=constqp",
     },
     Codec {
+        name: "nvcuda-h264",
+        encoder: "nvcudah264enc",
+        plugin: "nvcodec",
+        decoder: "nvh264dec",
+        parser: "h264parse",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
+    },
+    Codec {
         name: "nv-h265",
         encoder: "nvh265enc",
+        plugin: "nvcodec",
         decoder: "nvh265dec",
         parser: "h265parse",
         intra: "gop-size=1 rc-mode=constqp",
         delivery: "rc-mode=constqp",
     },
     Codec {
+        name: "nvcuda-h265",
+        encoder: "nvcudah265enc",
+        plugin: "nvcodec",
+        decoder: "nvh265dec",
+        parser: "h265parse",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
+    },
+    Codec {
         name: "nv-av1",
         encoder: "nvav1enc",
+        plugin: "nvcodec",
         decoder: "nvav1dec",
         parser: "av1parse",
         intra: "gop-size=1 rc-mode=constqp",

@@ -15,7 +15,8 @@
 //! Sync's and AMF's elements only on a machine with that vendor's GPU and driver, and
 //! Direct3D 12's encoder only where a device offers video encoding, so whichever comes first in
 //! [`CODECS`] is the one this machine has. NVENC's rows carry Linux's names and Linux's
-//! properties, so an entry one machine writes plays on the other. AMF has no decoder of its
+//! properties, so an entry one machine writes plays on the other; `nvcudah264enc` and
+//! `nvcudah265enc` are there for a GStreamer 1.24, as on Linux. AMF has no decoder of its
 //! own, so its rows decode with Direct3D 11's, as Quick Sync's AV1 does. Every row asks for a
 //! constant QP of 26, which is VA-API's default and x264's.
 //!
@@ -108,22 +109,43 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "nv-h264",
         encoder: "nvh264enc",
+        plugin: "nvcodec",
         decoder: "nvh264dec",
         parser: "h264parse",
         intra: "gop-size=1 rc-mode=constqp",
         delivery: "rc-mode=constqp",
     },
     Codec {
+        name: "nvcuda-h264",
+        encoder: "nvcudah264enc",
+        plugin: "nvcodec",
+        decoder: "nvh264dec",
+        parser: "h264parse",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
+    },
+    Codec {
         name: "nv-h265",
         encoder: "nvh265enc",
+        plugin: "nvcodec",
         decoder: "nvh265dec",
         parser: "h265parse",
         intra: "gop-size=1 rc-mode=constqp",
         delivery: "rc-mode=constqp",
     },
     Codec {
+        name: "nvcuda-h265",
+        encoder: "nvcudah265enc",
+        plugin: "nvcodec",
+        decoder: "nvh265dec",
+        parser: "h265parse",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
+    },
+    Codec {
         name: "nv-av1",
         encoder: "nvav1enc",
+        plugin: "nvcodec",
         decoder: "nvav1dec",
         parser: "av1parse",
         intra: "gop-size=1 rc-mode=constqp",
@@ -132,6 +154,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "qsv-h264",
         encoder: "qsvh264enc",
+        plugin: "qsv",
         decoder: "qsvh264dec",
         parser: "h264parse",
         intra: "gop-size=1 rate-control=cqp qp-i=26 qp-p=26",
@@ -140,6 +163,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "qsv-h265",
         encoder: "qsvh265enc",
+        plugin: "qsv",
         decoder: "qsvh265dec",
         parser: "h265parse",
         intra: "gop-size=1 rate-control=cqp qp-i=26 qp-p=26",
@@ -148,6 +172,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "qsv-av1",
         encoder: "qsvav1enc",
+        plugin: "qsv",
         decoder: "d3d11av1dec",
         parser: "av1parse",
         intra: "gop-size=1 rate-control=cqp qp-i=26 qp-p=26",
@@ -156,6 +181,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "amf-h264",
         encoder: "amfh264enc",
+        plugin: "amfcodec",
         decoder: "d3d11h264dec",
         parser: "h264parse",
         intra: "gop-size=1 rate-control=cqp qp-i=26 qp-p=26",
@@ -164,6 +190,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "amf-h265",
         encoder: "amfh265enc",
+        plugin: "amfcodec",
         decoder: "d3d11h265dec",
         parser: "h265parse",
         intra: "gop-size=1 rate-control=cqp qp-i=26 qp-p=26",
@@ -172,6 +199,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "amf-av1",
         encoder: "amfav1enc",
+        plugin: "amfcodec",
         decoder: "d3d11av1dec",
         parser: "av1parse",
         intra: "gop-size=1 rate-control=cqp qp-i=26 qp-p=26",
@@ -180,6 +208,7 @@ pub const CODECS: &[Codec] = &[
     Codec {
         name: "d3d12-h264",
         encoder: "d3d12h264enc",
+        plugin: "d3d12",
         decoder: "d3d12h264dec",
         parser: "h264parse",
         intra: "gop-size=1 rate-control=cqp qp-i=26 qp-p=26",

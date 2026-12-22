@@ -76,7 +76,7 @@ pub enum Outcome {
 /// What an Output's Writer select asks for.
 fn writer_of(node: &crate::graph::Node) -> Format {
     match node.options.get("writer").map(String::as_str) {
-        Some("video") => Format::Video,
+        Some(crate::nodes::output::VIDEO) => Format::Video,
         Some("gif") => Format::Gif,
         _ => Format::PngSequence,
     }
@@ -88,8 +88,9 @@ impl App {
     /// [`Outcome`] comes back in the snapshot.
     ///
     /// # Errors
-    /// A render is already running, `output` is not an Output, or its input is unplugged.
-    /// Everything a machine can refuse — a missing encoder, a folder that cannot be made —
+    /// A render is already running, `output` is not an Output, its input is unplugged, or it is
+    /// a video and no encoder here works.
+    /// Everything else a machine can refuse — a size, a folder that cannot be made —
     /// arrives later as `Outcome::Failed`, because it is the synth that opens the writer.
     pub fn start_render(
         &mut self,
@@ -129,6 +130,9 @@ impl App {
         }
         if settings.frames == 0 {
             return Err("a render of no frames".to_string());
+        }
+        if settings.format == Format::Video {
+            super::record::encoder_here()?;
         }
         let seq = self.media.begin_render(settings.destination.clone());
         self.link.send(crate::synth::Msg::StartRender(Box::new(
@@ -283,8 +287,8 @@ impl App {
         out
     }
 
-    /// Ask the running render to stop. It ends on the synth's next tick, once the renderer
-    /// has been told to stop capturing; what was written stays.
+    /// Ask the running render to stop. The synth takes no more frames from its next tick, and it
+    /// ends once the file is closed; what was written stays.
     pub fn cancel_render(&mut self) {
         self.link.send(crate::synth::Msg::CancelRender);
     }

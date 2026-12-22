@@ -193,6 +193,8 @@ pub struct App {
     discarded: Option<u64>,
     /// **Test hook.** Every file dialog answered at once with this, rather than put up.
     dialog_answer: Option<Canned>,
+    /// Big files being copied into the project.
+    imports: files::Imports,
     /// Project ▸ New project…'s or Save as…'s window while it is up: the name being typed.
     project_name_ask: Option<crate::ui::project_name::ProjectNameState>,
     /// The unsaved edits written into `.autosave/`, off the frame thread.
@@ -460,6 +462,7 @@ impl App {
             hold: crate::hold::Hold::default(),
             discarded: None,
             dialog_answer: None,
+            imports: files::Imports::default(),
             autosave: autosave::Autosave::default(),
             closing: false,
             title: String::new(),
@@ -2383,6 +2386,10 @@ impl App {
         let recording_anywhere = self.recording();
         let mixer = self.project.mixer();
         let graph = self.doc.graph();
+        let no_encoder = match crate::video::hardware::state() {
+            crate::video::hardware::State::Absent(why) => Some(why),
+            _ => None,
+        };
         // Empty, and so no allocation, on every frame nothing is failing.
         let failures = self.sending.publisher.failures();
         let failure = |id: NodeId, ndi: bool| {
@@ -2413,6 +2420,7 @@ impl App {
                         Some(Err(e)) => Some(e.clone()),
                         _ => None,
                     },
+                    no_encoder: no_encoder.clone(),
                     recording_anywhere,
                     ndi_error: failure(id, true),
                     syphon_error: failure(id, false),

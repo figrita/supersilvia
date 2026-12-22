@@ -36,8 +36,18 @@ sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.
   mesa-vulkan-drivers mesa-va-drivers
 ```
 
-On an Intel GPU also install `intel-media-va-driver-non-free` (on Ubuntu, enable the
-*multiverse* repository first: `sudo add-apt-repository multiverse`).
+On an Intel GPU also install `intel-media-va-driver-non-free`. It is outside the repositories
+a new system starts with:
+
+- **Ubuntu:** enable *multiverse* first, with `sudo add-apt-repository multiverse`.
+- **Debian 13:** enable *non-free* first. It is not the *non-free-firmware* that the installer
+  turns on. Add the word `non-free` after `main` in `/etc/apt/sources.list` (or on the
+  `Components:` lines of `/etc/apt/sources.list.d/debian.sources`), then run `sudo apt update`.
+
+**Linux Mint 22** is built on Ubuntu 24.04 and takes the same packages. Its usual desktop
+session is X11, where the editor opens but the pop-out and fullscreen picture windows do not.
+The login screen also offers Cinnamon on Wayland, which Mint 22 calls experimental. supersilvia
+has not been tried on Mint, in either session.
 
 **Fedora:**
 
@@ -67,6 +77,10 @@ sudo pacman -S vulkan-intel intel-media-driver   # Intel
 sudo pacman -S vulkan-radeon                     # AMD
 ```
 
+**Steam Deck** is not supported yet, and supersilvia has not been tried on one. SteamOS keeps its
+system read-only, and a system update can remove the packages you add with `pacman`, so what
+supersilvia needs would not stay installed.
+
 **NVIDIA** has had less testing than Intel. supersilvia renders on the strongest GPU the machine has — a discrete
 card, NVIDIA or AMD, before an integrated one — so a machine with an NVIDIA card renders on it
 by default. To render on another GPU, choose it in Preferences ▸ Performance ▸ Use GPU and
@@ -79,7 +93,9 @@ it picked. Install
 
 ## Run it
 
-1. Download `supersilvia-<version>-linux-x86_64.AppImage`.
+1. Download `supersilvia-<version>-linux-x86_64.AppImage`. To check that it arrived whole,
+   download `SHA256SUMS.txt` from the same release into the same folder and run
+   `sha256sum --check --ignore-missing SHA256SUMS.txt`, which should say **OK**.
 2. Make it executable — in a terminal in the folder you downloaded it to:
 
    ```sh
@@ -114,8 +130,8 @@ looks like this:
 supersilvia 0.9.0-alpha.6 --check
 
   PASS  GStreamer         1.24.2
-  PASS  pipelines         all 16
-  PASS  video import      all 5
+  PASS  pipelines         all 17
+  PASS  video import      all 6
   PASS  PNG and JPEG      all 3
   PASS  Text node         textoverlay
   PASS  cameras           v4l2src
@@ -141,7 +157,7 @@ The lines that matter most:
 | line | what it means |
 | --- | --- |
 | **GStreamer**, **pipelines** | the media framework and the elements every picture goes through. A FAIL here is a missing `gst-plugins-base` |
-| **hardware codec** | importing a video file re-encodes it on your GPU's video engine, through VA-API. A WARN means video files cannot be imported until the VA-API driver above is installed; everything else works |
+| **hardware codec** | recording, rendering to a video and importing a video file encode on your GPU's video engine, through VA-API or NVIDIA's NVENC, and this line encodes a few frames to see that it works. A WARN means none of the three do, and says why: *plugin not installed* is a package from above, *nothing for this GPU or its driver* a video driver that is missing, and *the driver refuses it* an encoder that is there and does not run. PNG sequences and GIFs still render |
 | **video import**, **clip formats** | the containers and decoders for files you import; a WARN names which formats are off |
 | **cameras**, **microphones**, **screen capture** | the Main Input's three kinds of source |
 | **GPU** | the graphics card supersilvia draws on, or every card it was offered and why each was refused |

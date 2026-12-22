@@ -25,6 +25,11 @@
 //! worker converts each frame before it is sent, and the frame the tick publishes is uploaded
 //! as it is.
 //!
+//! **A picture is measured before it is read.** A file says how large it is in its first
+//! bytes, and what it says is not evidence: a GIF of 43 bytes can claim 65535 pixels a side.
+//! So the size is read alone, held to what a texture can be and what is worth holding, and
+//! only then is anything allocated for it.
+//!
 //! **The GIF is why there is an image crate here at all.** PNG in and out is GStreamer's, in
 //! `video/png.rs`, and `decodebin` decodes a PNG, a JPEG and a WebP too — but no machine this
 //! has run on has a gif loader for it, so `decodebin` refuses `image/gif` outright. See
@@ -132,6 +137,9 @@ const MAX_FRAMES: usize = 1024;
 /// And the bytes they may take, which is the bound that matters for a large picture: four
 /// frames of 4K is already past it.
 const MAX_BYTES: usize = 256 * 1024 * 1024;
+
+/// The bytes a still may take, decoded.
+const STILL_BYTES: usize = 512 * 1024 * 1024;
 
 /// The shortest delay a frame is held for. A GIF may say zero, which every player clamps,
 /// and without a floor a large `speed` would spin the playhead for as long as the frame
@@ -254,19 +262,48 @@ impl Picture {
     }
 }
 
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Whether a picture that says it is this size can be a texture here and is worth `bytes`, or
+/// what to say.
+fn fits(path: &Path, (width, height): (u32, u32), bytes: usize) -> Result<(), String> {
+    let name = file_name(path);
+    let side = crate::nodes::output::MAX_SIDE;
+    if width.max(height) > side {
+        return Err(format!(
+            "{name} is {width}x{height}: the largest picture is {side} on a side"
+        ));
+    }
+    if u64::from(width) * u64::from(height) * 4 > bytes as u64 {
+        return Err(format!("{name} is {width}x{height}: too large to load"));
+    }
+    Ok(())
+}
+
 /// Read a file into frames. Runs on a worker; `done` is how far it has got.
 fn decode(path: &Path, done: &AtomicU32) -> Result<Vec<Still>, String> {
-    use image::AnimationDecoder as _;
+    use image::{AnimationDecoder as _, ImageDecoder as _};
 
     let named = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     crate::folder::check(path).map_err(|e| named(&e))?;
-    let reader = image::ImageReader::open(path)
-        .map_err(|e| named(&e))?
-        .with_guessed_format()
-        .map_err(|e| named(&e))?;
+    let open = || {
+        image::ImageReader::open(path)
+            .map_err(|e| named(&e))?
+            .with_guessed_format()
+            .map_err(|e| named(&e))
+    };
+    let reader = open()?;
+    let animated = reader.format() == Some(image::ImageFormat::Gif);
+    let size = open()?.into_dimensions().map_err(|e| named(&e))?;
+    fits(path, size, if animated { MAX_BYTES } else { STILL_BYTES })?;
 
     // A still is one frame held for as long as anybody looks at it.
-    if reader.format() != Some(image::ImageFormat::Gif) {
+    if !animated {
         let picture = reader.decode().map_err(|e| named(&e))?.to_rgba8();
         done.store(1, Ordering::Relaxed);
         return Ok(vec![Still {
@@ -275,12 +312,22 @@ fn decode(path: &Path, done: &AtomicU32) -> Result<Vec<Still>, String> {
         }]);
     }
 
-    let decoder =
+    let mut decoder =
         image::codecs::gif::GifDecoder::new(reader.into_inner()).map_err(|e| named(&e))?;
+    // A frame has a size of its own, which the picture's does not bound. Decoding holds the
+    // picture so far, the frame, and the two laid together.
+    let mut limits = image::Limits::no_limits();
+    limits.max_alloc = Some(3 * MAX_BYTES as u64);
+    decoder.set_limits(limits).map_err(|e| named(&e))?;
     let mut out: Vec<Still> = Vec::new();
     let mut bytes = 0;
     for frame in decoder.into_frames() {
-        let frame = frame.map_err(|e| named(&e))?;
+        let frame = frame.map_err(|e| match e {
+            image::ImageError::Limits(_) => {
+                format!("{} holds a frame too large to load", file_name(path))
+            }
+            e => named(&e),
+        })?;
         let (numerator, denominator) = frame.delay().numer_denom_ms();
         let delay = if denominator == 0 {
             0.0

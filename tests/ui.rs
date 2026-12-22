@@ -137,12 +137,14 @@ fn renderer() -> egui_kittest::LazyRenderer {
 /// **What the machine offers is pinned to what a Linux machine without the NDI® runtime
 /// offers**, so a snapshot is the same on every machine: NDI reads as not installed and
 /// Syphon as absent (`video::ndi::pretend_missing`, `platform::syphon::pretend_unavailable`),
+/// and a hardware video encoder as there and working (`video::hardware::pretend`),
 /// on the test's own thread, which the editor and its inline synth both run on. An Output's
 /// NDI row says *runtime not installed*, and there is no Syphon or Spout row, mark or node, on a
 /// box with the runtime, on a Mac and on Windows alike. The tests about sending take [`machine_app`].
 fn app(cc: &mut eframe::CreationContext<'_>) -> App {
     supersilvia::video::ndi::pretend_missing(true);
     supersilvia::platform::syphon::pretend_unavailable(true);
+    supersilvia::video::hardware::pretend(Some(supersilvia::video::hardware::StandIn::Works));
     App::new(cc, supersilvia::preferences::Store::in_memory())
 }
 
@@ -153,6 +155,7 @@ fn app(cc: &mut eframe::CreationContext<'_>) -> App {
 fn machine_app(cc: &mut eframe::CreationContext<'_>) -> App {
     supersilvia::video::ndi::pretend_missing(false);
     supersilvia::platform::syphon::pretend_unavailable(false);
+    supersilvia::video::hardware::pretend(None);
     supersilvia::video::ndi::runtime();
     App::new(cc, supersilvia::preferences::Store::in_memory())
 }
@@ -411,6 +414,9 @@ fn harness_with_gpus_choosing<'a>(size: egui::Vec2, choice: adapter::Choice) -> 
         .build_eframe(move |cc| {
             supersilvia::video::ndi::pretend_missing(true);
             supersilvia::platform::syphon::pretend_unavailable(true);
+            supersilvia::video::hardware::pretend(Some(
+                supersilvia::video::hardware::StandIn::Works,
+            ));
             let mut app = App::new(
                 cc,
                 supersilvia::preferences::Store::of(
@@ -430,6 +436,9 @@ fn harness_with<'a>(prefs: supersilvia::preferences::Preferences) -> Harness<'a,
         .build_eframe(move |cc| {
             supersilvia::video::ndi::pretend_missing(true);
             supersilvia::platform::syphon::pretend_unavailable(true);
+            supersilvia::video::hardware::pretend(Some(
+                supersilvia::video::hardware::StandIn::Works,
+            ));
             App::new(cc, supersilvia::preferences::Store::of(prefs.clone()))
         })
 }
@@ -620,6 +629,9 @@ fn the_preferences_window_says_where_things_are_kept_and_what_it_draws_on() {
         .build_eframe(move |cc| {
             supersilvia::video::ndi::pretend_missing(true);
             supersilvia::platform::syphon::pretend_unavailable(true);
+            supersilvia::video::hardware::pretend(Some(
+                supersilvia::video::hardware::StandIn::Works,
+            ));
             let mut app = App::new(cc, store.lock().unwrap().take().expect("one app"));
             app.use_gpu_choice(Some(fake_gpus()));
             app
@@ -12462,6 +12474,92 @@ fn an_outputs_record_row_says_what_it_is_doing() {
     );
 }
 
+/// **An Output says beforehand that this machine can write no video**, and why under the
+/// pointer: the Record row in its line, the Render button in its caption while the Writer is a
+/// video and not otherwise. Neither moves anything, and a press on either says the reason
+/// rather than starting.
+#[test]
+fn an_output_says_beforehand_that_there_is_no_video_encoder() {
+    use supersilvia::video::hardware::{StandIn, pretend};
+    const WHY: &str = "the hardware video encoder does not work: nvh264enc: no";
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ADD_OUTPUT);
+    let out = h.state().graph().iter().next().expect("one node").0;
+    let workspace = h.state().graph().default_workspace();
+    h.state_mut()
+        .apply(Command::AddNode {
+            slug: "checkerboard",
+            at: egui::pos2(-400.0, 60.0),
+            workspace,
+        })
+        .unwrap();
+    let from = h
+        .state()
+        .graph()
+        .iter()
+        .map(|(id, _)| id)
+        .find(|id| *id != out)
+        .expect("the checkerboard");
+    h.state_mut()
+        .apply(Command::Connect {
+            from: PortRef::new(from, "output"),
+            to: PortRef::new(out, "input"),
+        })
+        .unwrap();
+    let set = |h: &mut Harness<'_, App>, key: &'static str, value: &str| {
+        h.state_mut()
+            .apply(Command::SetOption {
+                node: out,
+                key,
+                value: value.to_string(),
+            })
+            .unwrap();
+    };
+    h.state_mut()
+        .apply(Command::MoveNodes {
+            moves: vec![(out, egui::pos2(60.0, 60.0))],
+        })
+        .unwrap();
+    set(&mut h, "offline", supersilvia::nodes::ON);
+    set(
+        &mut h,
+        supersilvia::nodes::output::RECORD,
+        supersilvia::nodes::ON,
+    );
+    set(&mut h, "writer", "video");
+    h.run_steps(2);
+    assert!(h.query_by_label("output1.record.status off").is_some());
+    let render = h.get_by_label("output1.render").rect();
+    let record = h.get_by_label("output1.record").rect();
+
+    pretend(Some(StandIn::Absent(WHY)));
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("output1.record.status no video encoder")
+            .is_some(),
+        "before any press"
+    );
+    assert_eq!(h.get_by_label("output1.render").rect(), render);
+    assert_eq!(h.get_by_label("output1.record").rect(), record);
+    h.snapshot("output_no_video_encoder");
+
+    h.get_by_label("output1.render").hover();
+    h.run_steps(60);
+    assert!(
+        h.query_by_label_contains(WHY).is_some(),
+        "the reason is under the pointer"
+    );
+
+    h.get_by_label("output1.record").click();
+    h.run_steps(2);
+    assert!(!h.state().recording());
+    let row = format!("output1.record.status {WHY}");
+    assert!(h.query_by_label(&row).is_some(), "a press says why");
+    assert_eq!(h.get_by_label("output1.record").rect(), record);
+    pretend(Some(StandIn::Works));
+}
+
 /// **An Output's Send rows.** Under the Send heading, a row per way out with its status and
 /// one button, and — once one is on — the Alpha both ways share, a choice between its two
 /// values by their names. A click on either is one undo step, and the heading folds the lot.
@@ -12646,9 +12744,13 @@ fn a_render_puts_a_band_across_the_editor_until_it_is_canceled() {
     );
 
     h.get_by_label("Cancel render").click();
+    // It ends once the writer has closed what was written, on a thread of its own.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h.state().rendering() {
+        assert!(std::time::Instant::now() < deadline, "canceled");
+        h.step();
+    }
     h.step();
-    h.step();
-    assert!(!h.state().rendering(), "canceled");
     assert!(
         h.query_by_label("Cancel render").is_none(),
         "and the band is gone"

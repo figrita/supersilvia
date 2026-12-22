@@ -28,8 +28,9 @@
 //! of the numbers it is handed and the arrangement of the world it runs in. The first pass
 //! naming one sends it to a thread of its own, `sim-linker`, since creating a compute pipeline
 //! compiles it before it returns; a tick whose kernels — or whose inlets' programs — are not
-//! all linked stays queued with the ticks after it, so a world steps late on its first frames
-//! rather than skipping steps, and the same clock still makes the same world. A kernel that
+//! all linked stays queued with the ticks after it, so a world steps late on its first frames.
+//! Live, a wait longer than a few ticks lets the old steps go ([`LIVE_BACKLOG`]); a render
+//! waits for every link before it steps and skips none. A kernel that
 //! fails is its node's status line.
 //!
 //! **A drawing pass is a render pass.** A [`Domain::Points`] kernel is a vertex and a fragment
@@ -208,6 +209,12 @@ const AGENT_GROUP: u32 = 64;
 /// second; past this something is wrong, and the oldest tick is dropped rather than the queue
 /// growing for the rest of the run.
 const MAX_QUEUED: usize = 1024;
+
+/// How many of the newest ticks a live world runs whole when what it waited for has linked.
+/// They all run in one draw, so a backlog of every tick would hold the picture still for as
+/// long as it takes to step, and past the GPU's own time limit after a link of seconds. An
+/// older tick keeps only what [`Pass::kept`] marks.
+const LIVE_BACKLOG: usize = 4;
 
 /// The pass's own numbers, first in every kernel's uniform struct.
 const PASS_FIELDS: [(&str, &str); 8] = [
@@ -1188,8 +1195,9 @@ impl World {
         (self.layers.iter().map(|l| l.decl).collect(), self.agents)
     }
 
-    /// Queue one tick of this world, and take the sampling its ports declare.
-    fn publish(&mut self, job: &SimJob) {
+    /// Queue one tick of this world, and take the sampling its ports declare. `live` lets the
+    /// steps of a tick more than [`LIVE_BACKLOG`] old go; a render keeps every one.
+    fn publish(&mut self, job: &SimJob, live: bool) {
         self.sampling = job
             .sim
             .ports
@@ -1216,6 +1224,19 @@ impl World {
             self.queued.pop_front();
         }
         self.queued.push_back(sim.clone());
+        if live && let Some(old) = self.queued.len().checked_sub(LIVE_BACKLOG + 1) {
+            let made: Vec<Simulation> = self
+                .queued
+                .drain(..=old)
+                .filter_map(|mut sim| {
+                    sim.passes.retain(|p| p.kept);
+                    (!sim.passes.is_empty()).then_some(sim)
+                })
+                .collect();
+            for sim in made.into_iter().rev() {
+                self.queued.push_front(sim);
+            }
+        }
     }
 
     /// Take every queued tick whose kernels have linked, oldest first, stopping at the first
@@ -1762,8 +1783,10 @@ impl Sims {
         errors: &mut HashMap<NodeId, String>,
         mut timer: Option<&mut PassTimer>,
     ) {
-        let live: HashSet<PortRef> = jobs.iter().map(|j| j.port).collect();
-        self.worlds.retain(|port, _| live.contains(port));
+        let named: HashSet<PortRef> = jobs.iter().map(|j| j.port).collect();
+        self.worlds.retain(|port, _| named.contains(port));
+        // The live worlds are put aside for as long as a render runs.
+        let live = self.parked.is_none();
         for job in jobs {
             if !self.worlds.contains_key(&job.port) {
                 let arranged = self
@@ -1773,7 +1796,7 @@ impl Sims {
                     .insert(job.port, World::new(gpu, &job.sim, arranged));
             }
             if let Some(world) = self.worlds.get_mut(&job.port) {
-                world.publish(job);
+                world.publish(job, live);
             }
         }
 
@@ -1803,6 +1826,19 @@ impl Sims {
                 timer.as_deref_mut(),
             );
         }
+    }
+
+    /// Send every kernel `sims` name to link, land what has linked, and say whether none is
+    /// still on its way: each has a pipeline, or has failed and will never have one.
+    pub fn link<'a>(&mut self, gpu: &Gpu, sims: impl Iterator<Item = &'a Simulation>) -> bool {
+        self.kernels.poll();
+        let mut all = true;
+        for sim in sims {
+            self.kernels.want(gpu, &self.uniform_layout, sim);
+            let arranged = self.kernels.arrangement_of(gpu, &self.uniform_layout, sim);
+            all &= !matches!(self.kernels.ready(sim, arranged), Ok(false));
+        }
+        all
     }
 
     /// Step one world with inlets, its inlets' textures drawn this tick as `inlets` names

@@ -763,10 +763,11 @@ impl Mold {
             // Born: silvia's `_initSimulation`, a clean field and every agent thrown.
             self.size = r.size;
             self.agents = r.agents;
-            passes.push(Pass::of(&INIT).with_arg(START_MAX));
-            passes.push(Pass::of(&CLEAR));
+            passes.push(Pass::of(&INIT).keep().with_arg(START_MAX));
+            passes.push(Pass::of(&CLEAR).keep());
             passes.push(
                 Pass::of(&THROW)
+                    .keep()
                     .over(0, r.agents, 1)
                     .seeded(self.rng.next_u32()),
             );
@@ -777,12 +778,13 @@ impl Mold {
             if r.size != self.size {
                 let kept = self.agents.min(r.agents);
                 let ratio = r.size as f32 / self.size as f32;
-                passes.push(Pass::of(&SCALE).over(0, kept, 1).with_arg(ratio));
+                passes.push(Pass::of(&SCALE).keep().over(0, kept, 1).with_arg(ratio));
                 self.size = r.size;
             }
             if r.agents > self.agents {
                 passes.push(
                     Pass::of(&THROW)
+                        .keep()
                         .over(self.agents, r.agents, 1)
                         .seeded(self.rng.next_u32()),
                 );
@@ -792,9 +794,10 @@ impl Mold {
 
         if r.presses.nudge {
             // silvia's `_nudgeSimulation`, which `Randomize` and every preset end in.
-            passes.push(Pass::of(&FADE).with_arg(0.9));
+            passes.push(Pass::of(&FADE).keep().with_arg(0.9));
             passes.push(
                 Pass::of(&THROW)
+                    .keep()
                     .over(0, self.agents, 8)
                     .seeded(self.rng.next_u32()),
             );
@@ -802,12 +805,13 @@ impl Mold {
         if r.presses.scatter {
             passes.push(
                 Pass::of(&THROW)
+                    .keep()
                     .over(0, self.agents, 1)
                     .seeded(self.rng.next_u32()),
             );
         }
         if r.presses.clear {
-            passes.push(Pass::of(&CLEAR));
+            passes.push(Pass::of(&CLEAR).keep());
         }
 
         let speed = if r.speed.is_finite() {
