@@ -2,9 +2,9 @@
 
 //! The design tokens, ported from the silvia design system.
 //!
-//! Everything is derived from five HSL anchors — main UI, number, color, event, solid —
-//! plus a lightness ladder. Neutrals are near gray: the theme hue at a trace of the theme
-//! saturation, so setting `main.s` to zero yields a genuinely grayscale theme. Pick five colors
+//! Everything is derived from six HSL anchors — main UI, number, color, event, solid,
+//! text — plus a lightness ladder. Neutrals are near gray: the theme hue at a trace of the theme
+//! saturation, so setting `main.s` to zero yields a genuinely grayscale theme. Pick six colors
 //! and the whole editor's accents, ports and cables follow.
 
 use eframe::egui::{Color32, CornerRadius, Stroke, Visuals};
@@ -72,7 +72,7 @@ impl Hsl {
     }
 
     /// The inverse of [`Self::color`], for the one direction that needs it: a color picked
-    /// out of the `s-color` popup, which speaks RGB, becoming one of the five anchors, which
+    /// out of the `s-color` popup, which speaks RGB, becoming one of the six anchors, which
     /// are HSL.
     ///
     /// A gray has no hue to recover — every hue produces it — so it keeps the one it came in
@@ -99,7 +99,7 @@ impl Hsl {
     }
 }
 
-/// The five themeable anchors, plus everything derived from them.
+/// The six themeable anchors, plus everything derived from them.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Theme {
@@ -108,11 +108,13 @@ pub struct Theme {
     pub color: Hsl,
     pub event: Hsl,
     pub solid: Hsl,
+    pub text: Hsl,
 }
 
 impl Default for Theme {
     /// The canonical "vapor" preset: cyan UI on near-black, violet number ports, magenta
-    /// color ports, amber event ports, green solid ports.
+    /// color ports, amber event ports, green solid ports, blue text
+    /// ports.
     fn default() -> Self {
         Self {
             main: Hsl::new(186.0, 0.84, 0.58),
@@ -120,15 +122,16 @@ impl Default for Theme {
             color: Hsl::new(330.0, 0.81, 0.60),
             event: Hsl::new(45.0, 0.91, 0.57),
             solid: Hsl::new(115.5, 0.84, 0.58),
+            text: Hsl::new(222.0, 0.95, 0.72),
         }
     }
 }
 
-/// One named look: five anchors under a name and the emoji silvia files it under.
+/// One named look: six anchors under a name and the emoji silvia files it under.
 ///
 /// A preset is data the person picks, not a second source of truth. Choosing one writes its
-/// five colors into the preference and nothing else happens — there is no "current preset"
-/// to fall out of step with the anchors, because the moment an anchor is dragged the five
+/// six colors into the preference and nothing else happens — there is no "current preset"
+/// to fall out of step with the anchors, because the moment an anchor is dragged the six
 /// colors are simply no longer any preset's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Preset {
@@ -153,6 +156,7 @@ impl Preset {
                 color: black,
                 event: black,
                 solid: black,
+                text: black,
             },
         }
     }
@@ -181,16 +185,21 @@ impl Preset {
         self.theme.solid = Hsl::new(h, s, l);
         self
     }
+
+    const fn text(mut self, h: f32, s: f32, l: f32) -> Self {
+        self.theme.text = Hsl::new(h, s, l);
+        self
+    }
 }
 
-/// silvia's sixteen looks, from `js/settings.js`, as five anchors each.
+/// silvia's sixteen looks, from `js/settings.js`, as six anchors each.
 ///
 /// Ported rather than reinvented: sixteen is the right number because a look is *chosen*,
 /// the way a VJ chooses one, and a list this long is browsed rather than read. silvia gives
 /// each preset six anchors; the two this editor has no counterpart for — `audio` and `midi`,
 /// which are port types there and not here — are dropped rather than invented a use for.
-/// `solid` is this editor's own, chosen by hand in each look to stand apart from its other three
-/// port colors.
+/// `solid` and `text` are this editor's own, chosen by hand in each look to stand apart from its
+/// other port colors.
 ///
 /// `gothic`'s event is this editor's own too: silvia's navy is too dark to see on a node. So
 /// are the lightnesses of `mountain`'s number, color and event, `gothic`'s number and color and
@@ -206,97 +215,113 @@ pub const PRESETS: [Preset; 16] = [
         .number(160.0, 0.84, 0.39)
         .color(38.0, 0.92, 0.50)
         .event(258.0, 0.90, 0.66)
-        .solid(338.0, 0.85, 0.60),
+        .solid(338.0, 0.85, 0.60)
+        .text(200.0, 0.90, 0.72),
     Preset::new("mountain", "Mountain", "🏔️")
         .main(225.0, 0.36, 0.59)
         .number(157.0, 0.74, 0.33)
         .color(0.0, 0.72, 0.50)
         .event(22.0, 0.78, 0.42)
-        .solid(262.0, 0.70, 0.72),
+        .solid(262.0, 0.70, 0.72)
+        .text(48.0, 0.85, 0.75),
     Preset::new("honey", "Honey", "🍯")
         .main(38.0, 0.92, 0.50)
         .number(45.0, 0.93, 0.47)
         .color(21.0, 0.90, 0.48)
         .event(35.0, 0.92, 0.33)
-        .solid(135.0, 0.50, 0.55),
+        .solid(135.0, 0.50, 0.55)
+        .text(212.0, 0.80, 0.64),
     Preset::new("vapor", "Vapor", "💜")
         .main(186.0, 0.84, 0.58)
         .number(277.0, 0.84, 0.58)
         .color(330.0, 0.81, 0.60)
         .event(45.0, 0.91, 0.57)
-        .solid(115.5, 0.84, 0.58),
+        .solid(115.5, 0.84, 0.58)
+        .text(222.0, 0.95, 0.72),
     Preset::new("gothic", "Gothic", "🦇")
         .main(220.0, 0.09, 0.46)
         .number(215.0, 0.14, 0.50)
         .color(0.0, 0.80, 0.48)
         .event(215.0, 0.40, 0.72)
-        .solid(288.0, 0.55, 0.62),
+        .solid(288.0, 0.55, 0.62)
+        .text(45.0, 0.50, 0.80),
     Preset::new("av", "AV", "👨‍🔧")
         .main(0.0, 0.00, 0.46)
         .number(0.0, 0.00, 1.00)
         .color(48.0, 0.96, 0.53)
         .event(0.0, 0.96, 0.59)
-        .solid(130.0, 0.60, 0.48),
+        .solid(130.0, 0.60, 0.48)
+        .text(210.0, 0.90, 0.58),
     Preset::new("graphite", "Graphite", "✏️")
         .main(216.0, 0.19, 0.51)
         .number(210.0, 0.20, 0.98)
         .color(189.0, 0.94, 0.43)
         .event(0.0, 0.84, 0.60)
-        .solid(75.0, 0.75, 0.52),
+        .solid(75.0, 0.75, 0.52)
+        .text(278.0, 0.80, 0.70),
     Preset::new("paprika", "Paprika", "🌶️")
         .main(15.0, 0.90, 0.56)
         .number(50.0, 0.98, 0.64)
         .color(160.0, 0.84, 0.39)
         .event(17.0, 0.89, 0.60)
-        .solid(200.0, 0.85, 0.55),
+        .solid(200.0, 0.85, 0.55)
+        .text(285.0, 0.75, 0.68),
     Preset::new("rogue", "Rogue", "🗡️")
         .main(0.0, 0.66, 0.53)
         .number(350.0, 0.89, 0.60)
         .color(50.0, 0.98, 0.64)
         .event(175.0, 0.77, 0.26)
-        .solid(112.0, 0.62, 0.47),
+        .solid(112.0, 0.62, 0.47)
+        .text(215.0, 0.90, 0.72),
     Preset::new("blueprint", "Blueprint", "📐")
         .main(213.0, 0.84, 0.43)
         .number(50.0, 0.98, 0.64)
         .color(212.0, 0.96, 0.78)
         .event(221.0, 0.39, 0.64)
-        .solid(130.0, 0.60, 0.50),
+        .solid(130.0, 0.60, 0.50)
+        .text(5.0, 0.88, 0.66),
     Preset::new("hazard", "Hazard", "⚠️")
         .main(0.0, 0.00, 0.50)
         .number(48.0, 0.96, 0.53)
         .color(0.0, 0.84, 0.60)
         .event(142.0, 0.71, 0.45)
-        .solid(300.0, 0.80, 0.65),
+        .solid(300.0, 0.80, 0.65)
+        .text(222.0, 0.90, 0.66),
     Preset::new("aubergine", "Aubergine", "🍆")
         .main(274.0, 0.84, 0.51)
         .number(350.0, 0.89, 0.60)
         .color(158.0, 0.64, 0.52)
         .event(221.0, 0.39, 0.64)
-        .solid(290.0, 0.80, 0.64),
+        .solid(290.0, 0.80, 0.64)
+        .text(55.0, 0.88, 0.76),
     Preset::new("coralreef", "Coral reef", "🪸")
         .main(351.0, 0.95, 0.71)
         .number(199.0, 0.89, 0.48)
         .color(163.0, 0.88, 0.32)
         .event(221.0, 0.39, 0.64)
-        .solid(295.0, 0.80, 0.64),
+        .solid(295.0, 0.80, 0.64)
+        .text(55.0, 0.90, 0.60),
     Preset::new("polar", "Polar", "📄")
         .main(204.0, 1.00, 0.97)
         .number(199.0, 0.89, 0.48)
         .color(221.0, 0.39, 0.64)
         .event(142.0, 0.71, 0.45)
-        .solid(48.0, 0.90, 0.68),
+        .solid(48.0, 0.90, 0.68)
+        .text(330.0, 0.80, 0.62),
     Preset::new("forest", "Forest", "🌲")
         .main(142.0, 0.64, 0.39)
         .number(83.0, 0.78, 0.55)
         .color(25.0, 0.95, 0.53)
         .event(160.0, 0.84, 0.39)
-        .solid(207.0, 0.80, 0.62),
+        .solid(207.0, 0.80, 0.62)
+        .text(292.0, 0.65, 0.70),
     Preset::new("peachy", "Peachy", "🍑")
         .main(27.0, 0.96, 0.61)
         .number(26.0, 0.90, 0.37)
         .color(350.0, 0.89, 0.60)
         .event(160.0, 0.84, 0.39)
-        .solid(75.0, 0.75, 0.66),
+        .solid(75.0, 0.75, 0.66)
+        .text(218.0, 0.85, 0.72),
 ];
 
 /// The lightness ladder. Neutrals rise in lightness as they become more interactive, at one
@@ -452,7 +477,7 @@ impl Theme {
     /// The color of one audio band, `0` low to `2` high: red, green, blue.
     ///
     /// **The one place a literal color is right.** Everything else in the editor derives from
-    /// the five anchors so a re-theme moves it; these three do not, because they are not
+    /// the six anchors so a re-theme moves it; these three do not, because they are not
     /// decoration. Low-mid-high as red-green-blue is silvia's convention and a convention is
     /// what makes a dot on a meter legible without a label — the same reason dashed *means*
     /// action. A themed triple would rotate with the anchors and stop meaning anything.
@@ -889,6 +914,7 @@ mod tests {
         assert_eq!(hex(t.color.color()), "#ec4699");
         assert_eq!(hex(t.event.color()), "#f5c32e");
         assert_eq!(hex(t.solid.color()), "#47ee3a");
+        assert_eq!(hex(t.text.color()), "#749cfb");
     }
 
     #[test]
@@ -929,7 +955,7 @@ mod tests {
         }
     }
 
-    /// Every preset survives the trip a preference makes: five anchors out to JSON and back.
+    /// Every preset survives the trip a preference makes: six anchors out to JSON and back.
     #[test]
     fn a_theme_round_trips_through_the_preferences_file() {
         for preset in &PRESETS {
@@ -939,22 +965,37 @@ mod tests {
         }
     }
 
-    /// A theme written without a solid anchor loads: the anchors it names are kept and the
-    /// solid one is the default's.
+    /// A theme written without the solid or the text anchor loads: the anchors it names are
+    /// kept and the missing one is the default's.
     #[test]
-    fn a_theme_without_a_solid_anchor_still_loads() {
+    fn a_theme_without_an_anchor_still_loads() {
+        let default = Theme::default();
         for preset in &PRESETS {
-            let mut json = serde_json::to_value(preset.theme).expect("serialize");
-            json.as_object_mut()
-                .expect("a theme is an object")
-                .remove("solid")
-                .expect("the solid anchor is written");
-            let back: Theme = serde_json::from_value(json).expect("deserialize");
-            let expected = Theme {
-                solid: Theme::default().solid,
-                ..preset.theme
-            };
-            assert_eq!(back, expected, "{} did not load", preset.key);
+            let t = preset.theme;
+            for (key, expected) in [
+                (
+                    "solid",
+                    Theme {
+                        solid: default.solid,
+                        ..t
+                    },
+                ),
+                (
+                    "text",
+                    Theme {
+                        text: default.text,
+                        ..t
+                    },
+                ),
+            ] {
+                let mut json = serde_json::to_value(t).expect("serialize");
+                json.as_object_mut()
+                    .expect("a theme is an object")
+                    .remove(key)
+                    .expect("every anchor is written");
+                let back: Theme = serde_json::from_value(json).expect("deserialize");
+                assert_eq!(back, expected, "{} without {key}", preset.key);
+            }
         }
     }
 
@@ -1067,26 +1108,32 @@ mod tests {
         ]
     }
 
-    /// The solid port is told from the number, color and event ports by color in every look.
-    /// Black to white is 1 in OKLab; the closest pair here is about 0.175 apart.
+    /// The solid and text ports are told from every other port by color in every look. Black
+    /// to white is 1 in OKLab.
     #[test]
-    fn a_solid_port_stands_apart_from_the_other_ports_in_every_preset() {
+    fn a_solid_and_a_text_port_stand_apart_from_the_other_ports_in_every_preset() {
         const APART: f32 = 0.15;
         for preset in &PRESETS {
             let t = preset.theme;
-            let solid = oklab(t.solid.color());
-            for (name, other) in [("number", t.number), ("color", t.color), ("event", t.event)] {
-                let distance = solid
-                    .iter()
-                    .zip(oklab(other.color()))
-                    .map(|(a, b)| (a - b).powi(2))
-                    .sum::<f32>()
-                    .sqrt();
-                assert!(
-                    distance >= APART,
-                    "{}: solid is {distance} from {name}",
-                    preset.key
-                );
+            let others = [("number", t.number), ("color", t.color), ("event", t.event)];
+            for (name, anchor, against) in [
+                ("solid", t.solid, &others[..]),
+                ("text", t.text, &others[..]),
+                ("text", t.text, &[("solid", t.solid)][..]),
+            ] {
+                for (other, color) in against {
+                    let distance = oklab(anchor.color())
+                        .iter()
+                        .zip(oklab(color.color()))
+                        .map(|(a, b)| (a - b).powi(2))
+                        .sum::<f32>()
+                        .sqrt();
+                    assert!(
+                        distance >= APART,
+                        "{}: {name} is {distance} from {other}",
+                        preset.key
+                    );
+                }
             }
         }
     }
@@ -1102,6 +1149,7 @@ mod tests {
                 preset.theme.color,
                 preset.theme.event,
                 preset.theme.solid,
+                preset.theme.text,
             ] {
                 let c = anchor.color();
                 let back = Hsl::from_rgb(

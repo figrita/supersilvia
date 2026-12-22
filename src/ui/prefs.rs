@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The Preferences window: the five theme anchors and silvia's sixteen looks, how the editor
+//! The Preferences window: the six theme anchors and silvia's sixteen looks, how the editor
 //! behaves, the synth's rate, and where things are kept, on four tabs.
 //!
 //! **One height for every tab.** The window is as tall as its tallest tab, so a click on the
@@ -16,8 +16,8 @@
 //! accessibility tree by construction, with no hand-rolled `widget_info` anywhere in it.
 //!
 //! **Live preview, not OK/Cancel.** Dragging an anchor re-tints the editor in the same frame,
-//! because the entire value of "a whole re-theme is five colors" is watching what five
-//! colors do. There is nothing to confirm and nothing to roll back: the five colors are a
+//! because the entire value of "a whole re-theme is six colors" is watching what six
+//! colors do. There is nothing to confirm and nothing to roll back: the six colors are a
 //! preference, a preference is saved as it changes, and the way back to where you started is
 //! the `vapor` preset that [`Theme::default`](super::theme::Theme::default) is.
 //!
@@ -37,7 +37,7 @@ use eframe::egui::{
 };
 use std::path::Path;
 
-/// Which of the five a control is editing. The window's own vocabulary: `Theme`'s fields are
+/// Which of the six a control is editing. The window's own vocabulary: `Theme`'s fields are
 /// named for what they anchor, and these are named for what a person is looking at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Anchor {
@@ -46,26 +46,29 @@ pub enum Anchor {
     Color,
     Event,
     Solid,
+    Text,
 }
 
 impl Anchor {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Main,
         Self::Number,
         Self::Color,
         Self::Event,
         Self::Solid,
+        Self::Text,
     ];
 
-    /// What the swatch is labeled. "Ports" on four of them because that is where the hue
-    /// is seen: a number port, a color port, an action port, a solid port.
+    /// What the swatch is labeled: one word, so six fit in a row, and five of them the kind of
+    /// port the hue is seen on. The line over the row says that they are ports.
     fn label(self) -> &'static str {
         match self {
             Self::Main => "Main UI",
-            Self::Number => "Number ports",
-            Self::Color => "Color ports",
-            Self::Event => "Event ports",
-            Self::Solid => "Solid ports",
+            Self::Number => "Numbers",
+            Self::Color => "Colors",
+            Self::Event => "Events",
+            Self::Solid => "Solids",
+            Self::Text => "Text",
         }
     }
 
@@ -76,6 +79,7 @@ impl Anchor {
             Self::Color => theme.color,
             Self::Event => theme.event,
             Self::Solid => theme.solid,
+            Self::Text => theme.text,
         }
     }
 
@@ -86,6 +90,7 @@ impl Anchor {
             Self::Color => &mut theme.color,
             Self::Event => &mut theme.event,
             Self::Solid => &mut theme.solid,
+            Self::Text => &mut theme.text,
         };
         *slot = hsl;
     }
@@ -95,8 +100,8 @@ impl Anchor {
 /// other surface in `ui/` has.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PrefAction {
-    /// The five anchors, as they now stand. Emitted while a picker is dragged, so it arrives
-    /// many times a second and must stay cheap — it is five colors and a preference write.
+    /// The six anchors, as they now stand. Emitted while a picker is dragged, so it arrives
+    /// many times a second and must stay cheap — it is six colors and a preference write.
     SetTheme(Theme),
     /// One of the checkboxes, ticked or unticked.
     SetFlag(Flag, bool),
@@ -327,7 +332,7 @@ fn body(
             interface_size(ui, prefs, actions);
             rule(ui);
             ui.heading("Theme");
-            ui.label("Every color in the editor derives from these five.");
+            ui.label("The editor's own color, and one for each kind of port.");
             ui.add_space(8.0);
             anchors(ui, state, theme, actions);
             rule(ui);
@@ -350,7 +355,7 @@ fn body(
     }
 }
 
-/// The five swatches in a row, each under its label, each the real `s-color`.
+/// The six swatches in a row, each under its label, each the real `s-color`.
 fn anchors(ui: &mut Ui, state: &mut PrefsState, theme: &Theme, actions: &mut Vec<PrefAction>) {
     let previously = state.picking;
     let mut picking = state.picking;
@@ -1052,7 +1057,7 @@ fn presets(ui: &mut Ui, theme: &Theme, actions: &mut Vec<PrefAction>) {
         ui.columns(4, |cols| {
             for (col, preset) in cols.iter_mut().zip(row) {
                 // The look the editor is wearing is marked, and it stays marked only while
-                // the five colors are still that preset's: drag an anchor and no preset is
+                // the six colors are still that preset's: drag an anchor and no preset is
                 // selected, because none of them is what is on screen any more.
                 let showing = preset.theme == *theme;
                 let label = format!("{} {}", preset.icon, preset.label);

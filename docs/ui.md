@@ -765,7 +765,7 @@ the same thing.
 | `show_costs` | the cost strip under every node, View ▸ Costs, the same way |
 | `show_time` | [the time readout](#the-time-readout) beside the frame-rate meter, View ▸ Time. On by default, since pause lives there |
 | `lock_cursor_while_scrubbing` | grab and hide the pointer while a number control is dragged, so the scrub is relative motion with no screen edge. Off by default — see [below](#the-number-control) |
-| `theme` | the five anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
+| `theme` | the six anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
 | `port_hover_highlight` | hovering a port lights every cable it carries and the port at the far end of each, and hovering a cable the ports at both its ends. On |
 | `cable_droop` | let a cable sag between its ports. On, as in silvia |
 | `phi_cables` | color every cable by a golden-angle walk of the hue circle rather than by what it carries, and outline each connected port to match. Off, where silvia has it on |
@@ -848,7 +848,7 @@ hand-written `widget_info` anywhere in it.
 
 **Four tabs: Appearance, Editing, Performance and Files.** The strip along the top is the
 Licences window's, a row of egui's selectable labels, the tab showing lit. Appearance holds the
-interface size, the five colors, the presets and how nodes and cables are drawn; Editing, how
+interface size, the six colors, the presets and how nodes and cables are drawn; Editing, how
 the editor answers a hand and a controller; Performance, the tick rate, the two frame-pacing
 readouts and the GPU; Files, where things are kept.
 
@@ -862,7 +862,7 @@ the strip.
 **The window opens on the tab it was closed on**, for the rest of the run; a new run opens on
 Appearance. The tab is not a preference.
 
-**The five colors are five `s-color` swatches.**
+**The six colors are six `s-color` swatches.**
 
 They are the real control, the same one a color port carries: same popup, same hex field,
 same bevel. Learn to pick a color once and you have learned it everywhere.
@@ -879,10 +879,10 @@ color.
 **Sixteen presets**, silvia's own, ported from `js/settings.js`.
 
 silvia gives each look six colors. Two of them are for port types this editor does not have,
-so they are dropped rather than given a use. The solid ports' color is this editor's own, chosen
-by hand in each look to stand apart from its number, color and event ports.
+so they are dropped rather than given a use. The solid and the text ports' colors are this editor's
+own, chosen by hand in each look to stand apart from its other ports.
 
-The look currently on screen is marked. It stays marked only while the five colors are still
+The look currently on screen is marked. It stays marked only while the six colors are still
 that preset's. Drag one and nothing is marked, because none of the sixteen is what the editor
 is wearing any more.
 
@@ -974,7 +974,7 @@ preference.
 
 `tests/ui.rs` holds two things here. That a theme change adds no undo step. And the design
 system's headline claim, as two pictures: the same graph under two presets. Any pixel that
-differs, differs because of those five colors — so a hardcoded color anywhere in the editor
+differs, differs because of those six colors — so a hardcoded color anywhere in the editor
 shows up as a pixel that refused to move.
 
 **Three answers on the Performance tab, over the GPU.**
@@ -3219,7 +3219,7 @@ render sits in.
 | `● Rendering` / `● Recording` / `○ Ready` | a render, or a live recording, of **this** Output is running |
 
 **Color says the same thing twice and never says it alone.** silvia's cells are green, gray,
-amber and red; the palette here derives from five anchors and keeps no fixed green or red, so
+amber and red; the palette here derives from six anchors and keeps no fixed green or red, so
 the hue cannot be ported. The filled and hollow dots carry the state — `●` against `○`, which
 reads with the hue turned off — and the ink under them is the neutral ladder. The one
 exception is the capture cell, which takes the accent while a render or a recording runs: that

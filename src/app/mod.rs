@@ -169,8 +169,8 @@ pub struct App {
     /// The workspace the last `ImportWorkspace` landed under, for the caller to open. Not
     /// session state that outlives a frame: it is taken the moment it is read.
     imported: Option<crate::graph::WorkspaceId>,
-    /// The five anchors every color in `ui/` derives from. One per app, so a re-theme is
-    /// five colors and nothing below has a default of its own to disagree with.
+    /// The six anchors every color in `ui/` derives from. One per app, so a re-theme is
+    /// six colors and nothing below has a default of its own to disagree with.
     theme: crate::ui::theme::Theme,
     /// Where the next node from the toolbar lands.
     next_drop: egui::Pos2,
@@ -359,7 +359,7 @@ impl App {
             .as_ref()
             .and_then(crate::render::timing::PaintTimer::new)
             .map(Arc::new);
-        // The person's five colors, not the built-in default: the editor opens wearing
+        // The person's six colors, not the built-in default: the editor opens wearing
         // whatever it was last left wearing — and at the scale it was left at.
         let theme = prefs.get().theme;
         let gpu_started = gpu::Setting::of(prefs.get());

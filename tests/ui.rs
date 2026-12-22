@@ -329,20 +329,14 @@ fn preferences_tab(h: &mut Harness<'_, App>, tab: &str) {
 }
 
 #[test]
-fn preferences_opens_from_the_edit_menu_with_the_five_anchors() {
+fn preferences_opens_from_the_edit_menu_with_the_six_anchors() {
     let mut h = harness();
     h.step();
     open_preferences(&mut h);
 
     // Each anchor is a caption and a swatch, and both carry the caption's words — so the
     // swatch is matched by the color `color::swatch` appends to it, which only it has.
-    for label in [
-        "Main UI",
-        "Number ports",
-        "Color ports",
-        "Event ports",
-        "Solid ports",
-    ] {
+    for label in ["Main UI", "Numbers", "Colors", "Events", "Solids", "Text"] {
         assert!(
             h.query_by_label_contains(&format!("{label} #")).is_some(),
             "{label} has no swatch in the window",
@@ -1845,7 +1839,7 @@ fn every_preferences_checkbox_writes_its_own_preference() {
     }
 }
 
-/// The headline claim of the design system, as a test: *a whole re-theme is five colors*.
+/// The headline claim of the design system, as a test: *a whole re-theme is six colors*.
 ///
 /// Two images of the same graph under two presets. Nothing else is touched between them —
 /// no node moves, no text changes — so every pixel that differs differs because a color
@@ -1860,7 +1854,7 @@ fn one_graph_under_two_presets_moves_every_themed_pixel() {
 
     open_preferences(&mut h);
     h.get_by_label_contains("🍦 Vanilla").click();
-    // One frame to take the click, one to draw with the five new colors.
+    // One frame to take the click, one to draw with the six new colors.
     h.run_steps(2);
 
     let theme = h.state().preferences().theme;
@@ -1875,7 +1869,7 @@ fn one_graph_under_two_presets_moves_every_themed_pixel() {
 
     // Shut the window before the second picture. Both images are then the same graph with
     // nothing else on screen, which is the whole point: every pixel that differs differs
-    // because of the five colors, not because a window is sitting over the node.
+    // because of the six colors, not because a window is sitting over the node.
     h.get_by_label_contains("Close").click();
     h.run_steps(2);
     h.snapshot("theme_vanilla");
@@ -1900,7 +1894,7 @@ fn an_anchors_swatch_opens_the_real_picker_and_typing_a_hex_retints_everything()
         egui::Color32::from_rgb(0xff, 0x00, 0x00),
         "the anchor is what was typed",
     );
-    // And it is no longer any preset, because the five colors are nobody's look now.
+    // And it is no longer any preset, because the six colors are nobody's look now.
     assert!(
         !supersilvia::ui::theme::PRESETS
             .iter()

@@ -99,7 +99,7 @@ pub struct Preferences {
     /// wears a ghost mark where the fader is meanwhile. Off by default:
     /// a fader that moves its control at once is what a first-time hand expects.
     pub midi_soft_takeover: bool,
-    /// The five anchors every color in the editor derives from.
+    /// The six anchors every color in the editor derives from.
     ///
     /// A preference and not a project field, deliberately: the editor looks the way this
     /// person likes it whichever project is open, and a project carried to another machine
@@ -678,7 +678,7 @@ impl Store {
         set(slot, on, &mut self.dirty);
     }
 
-    /// Write the five anchors. Called as a picker is dragged, so it goes through the same
+    /// Write the six anchors. Called as a picker is dragged, so it goes through the same
     /// change-and-save path every other preference does and no theme edit is a command.
     pub fn set_theme(&mut self, theme: crate::ui::theme::Theme) {
         set(&mut self.prefs.theme, theme, &mut self.dirty);

@@ -163,7 +163,7 @@ pub fn show(
         // Striped by everything the node produces, in declaration order. A node commonly
         // publishes more than one kind — a tap is a picture *and* the numbers measured from
         // it — so picking the first output would say something untrue about half the
-        // library. The stripes are the port colors, which already derive from the five
+        // library. The stripes are the port colors, which already derive from the six
         // anchors, so the map needs no palette of its own.
         kinds.clear();
         for p in &node.outputs {
