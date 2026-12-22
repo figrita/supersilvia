@@ -185,6 +185,8 @@ pub struct App {
     /// Whether the project on screen has a folder of its own, or is the scratch one in the
     /// system temp folder that every run starts on.
     home: Home,
+    /// The lock on that folder, which says whether another process has the project open.
+    hold: crate::hold::Hold,
     /// The edit serial whose unsaved edits the confirm's Discard gave up, until another project
     /// replaces them. Cancelling what the confirm stood in front of leaves them on screen and
     /// autosaved.
@@ -455,6 +457,7 @@ impl App {
             recovery: None,
             project_name_ask: None,
             home: Home::Scratch,
+            hold: crate::hold::Hold::default(),
             discarded: None,
             dialog_answer: None,
             autosave: autosave::Autosave::default(),

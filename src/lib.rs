@@ -23,6 +23,7 @@ pub mod examples;
 pub mod folder;
 pub mod gamepad;
 pub mod graph;
+pub mod hold;
 pub mod maininput;
 pub mod midi;
 pub mod mixer;

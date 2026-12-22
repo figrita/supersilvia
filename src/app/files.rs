@@ -669,6 +669,7 @@ impl App {
         self.home = super::Home::Folder;
         self.recovery = None;
         self.crashlog.forget_reopen();
+        self.hold_project();
         self.autosave.reset(&self.project);
         self.link.replace_project();
         self.transport(crate::transport::Command::Play);
@@ -680,6 +681,13 @@ impl App {
         for ask in self.wall.forget_nodes() {
             self.pictures.send(ask);
         }
+    }
+
+    /// Hold the folder of the project on screen, and let go of the last one's. The autosave in
+    /// a folder another process holds is left to that one.
+    fn hold_project(&mut self) {
+        self.hold = crate::hold::Hold::take(self.project.root());
+        self.autosave.leave_alone(self.hold.is_elsewhere());
     }
 
     /// True, with a line on the status bar, while a render is reading the document.
@@ -713,6 +721,10 @@ impl App {
         match self.project.save(self.doc.graph()) {
             Ok(()) => {
                 self.doc.mark_saved();
+                // A first save made the folder a project.
+                if matches!(self.hold, crate::hold::Hold::Unknown) {
+                    self.hold_project();
+                }
                 self.autosave.clear(&self.project);
                 self.prefs.push_recent(self.project.root().to_path_buf());
                 // After the save, so every workspace has the file name its picture goes
@@ -826,12 +838,22 @@ impl App {
         }
         // An autosave still being written is not one that never finished.
         self.autosave.wait();
-        match Project::open(root.clone()) {
+        // Held before anything is read: with another process at work in it, the folder is only
+        // read, and the autosave in it is the other's.
+        let hold = crate::hold::Hold::take(&root);
+        let opened = if hold.is_elsewhere() {
+            Project::open_beside(root.clone())
+        } else {
+            Project::open(root.clone())
+        };
+        match opened {
             Ok((project, graph, warnings)) => {
                 self.replace_project(project, graph);
                 // An autosave newer than the save is offered back, with the question over
                 // the project as it was saved.
-                self.recovery = self.project.autosave_to_offer(self.doc.graph());
+                if !self.hold.is_elsewhere() {
+                    self.recovery = self.project.autosave_to_offer(self.doc.graph());
+                }
                 self.media.set_status(if warnings.is_empty() {
                     format!("opened {}", self.project.name())
                 } else {
@@ -851,6 +873,7 @@ impl App {
                         w,
                         LoadWarning::UnreadableWorkspace { .. }
                             | LoadWarning::UnfinishedSave { .. }
+                            | LoadWarning::OpenElsewhere { .. }
                     ) {
                         self.say_failed(w.to_string());
                     }
@@ -971,6 +994,7 @@ impl App {
             Ok(project) => {
                 self.project = project;
                 self.home = super::Home::Folder;
+                self.hold_project();
                 self.media.refresh_assets(&self.project);
                 let _ = self.save_project();
             }

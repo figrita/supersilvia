@@ -180,6 +180,8 @@ pub enum LoadWarning {
     /// Something in `assets/` that is not one of the project's files: `linked`, to a folder or
     /// to a place outside the project, or a pipe or a device. Nothing reads it.
     NotOfTheProject { file: String, linked: bool },
+    /// Another process has the project open.
+    OpenElsewhere { project: String },
     /// A file in `workspaces/` the project file does not list, taken in with fresh ids.
     AdoptedWorkspace { file: String },
     /// A file in `workspaces/` that is there and could not be read, listed or not. Its
@@ -245,6 +247,11 @@ impl std::fmt::Display for LoadWarning {
                 };
                 write!(f, "{file:?} is {what}, so it is not used")
             }
+            Self::OpenElsewhere { project } => write!(
+                f,
+                "{project} is open in another supersilvia too: whichever saves last replaces the \
+                 other's work, and edits made here have no backup until they are saved"
+            ),
             Self::AdoptedWorkspace { file } => {
                 write!(f, "adopted {file:?}, which the project did not list")
             }

@@ -19,6 +19,7 @@ use crate::graph::Graph;
 use crate::project::{Project, remove_dir};
 use crate::workspace::LoadError;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The longest an unsaved edit waits to be written, in seconds. Half a minute of patching is
@@ -53,6 +54,9 @@ pub struct Shared {
     /// The newest unsaved document and the project it is in, or `None` while the document
     /// is clean.
     latest: Mutex<Option<(Arc<Graph>, Project)>>,
+    /// The project is open in another process too, whose autosave the folder holds: nothing is
+    /// written or deleted here.
+    elsewhere: AtomicBool,
     /// Held across every write, so two never overlap.
     writer: Mutex<Writer>,
 }
@@ -75,6 +79,14 @@ impl Shared {
     pub fn write_now(&self) -> Result<(), LoadError> {
         let mut writer = lock(&self.writer);
         let latest = lock(&self.latest).clone();
+        if self.elsewhere.load(Ordering::Relaxed) {
+            return match latest {
+                None => Ok(()),
+                Some(_) => Err(LoadError::Io(std::io::Error::other(
+                    "the project is open in another supersilvia",
+                ))),
+            };
+        }
         if let Some((graph, project)) = latest {
             writer.dir = Some(project.autosave_dir());
             return project.autosave(&graph, &mut writer.shadow);
@@ -134,6 +146,9 @@ impl Autosave {
             self.recorded = want;
             self.changed = true;
         }
+        if self.shared.elsewhere.load(Ordering::Relaxed) {
+            return None;
+        }
         let due = self.last.is_none_or(|last| now - last >= INTERVAL_S);
         if !self.changed || self.job.is_some() || !due {
             return self.unsaid.take();
@@ -163,6 +178,13 @@ impl Autosave {
             self.failing = true;
             self.unsaid = Some(why);
         }
+    }
+
+    /// Whether to write and delete nothing, since another process has the project open. Ahead
+    /// of a [`Autosave::reset`] onto that project, or a save into it.
+    pub(super) fn leave_alone(&mut self, elsewhere: bool) {
+        self.wait();
+        self.shared.elsewhere.store(elsewhere, Ordering::Relaxed);
     }
 
     /// Wait for the write in flight, if there is one.
@@ -200,7 +222,9 @@ impl Autosave {
     pub(super) fn clear(&mut self, project: &Project) {
         self.wait();
         let last = lock(&self.shared.writer).dir.take();
-        for dir in last.into_iter().chain([project.autosave_dir()]) {
+        let elsewhere = self.shared.elsewhere.load(Ordering::Relaxed);
+        let here = (!elsewhere).then(|| project.autosave_dir());
+        for dir in last.into_iter().chain(here) {
             if let Err(e) = remove_dir(&dir) {
                 log::warn!("could not remove {}: {e}", dir.display());
             }

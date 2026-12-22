@@ -369,6 +369,84 @@ fn a_clips_name_is_never_pipeline_text() {
     }
 }
 
+/// A project another process has open opens with a warning and is only read: that one's save going
+/// on is not moved aside, and its autosave is neither offered, written nor deleted. The process
+/// is stood in for by a lock taken as one takes it.
+#[test]
+fn a_project_open_elsewhere_is_said_and_left_alone() {
+    let d = dir("open-elsewhere");
+    let root = d.join("friday");
+    saved(&root);
+    let (theirs, _, _) = Project::open(root.clone()).unwrap();
+    let mut graph = Graph::new();
+    nodes::add_to_graph(&mut graph, "circle", Pos2::ZERO).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    theirs.autosave(&graph, &mut None).unwrap();
+    let staged = root.join("workspaces/Workspace 1.ssw.2.tmp");
+    std::fs::write(&staged, "theirs, half written").unwrap();
+    let lock = std::fs::File::create(root.join(".lock")).unwrap();
+    lock.try_lock().unwrap();
+    let before = files(&root);
+
+    let mut app = App::headless();
+    app.open_project(root.clone());
+    assert_eq!(app.project().root(), root, "it opens");
+    let said = "friday is open in another supersilvia too";
+    assert!(app.toast().unwrap().contains(said), "{:?}", app.toast());
+    assert!(app.recovery_offered().is_none());
+    assert_eq!(files(&root), before);
+
+    let workspace = app.graph().default_workspace();
+    let edit = |app: &mut App| {
+        app.apply(supersilvia::command::Command::AddNode {
+            slug: "circle",
+            at: Pos2::ZERO,
+            workspace,
+        })
+        .unwrap();
+    };
+    edit(&mut app);
+    app.autosave_tick(0.0);
+    app.wait_for_autosave();
+    assert_eq!(files(&root), before, "no autosave over theirs");
+    app.save_project().unwrap();
+    assert!(root.join(project::AUTOSAVE).is_dir(), "nor is it deleted");
+
+    // The lock goes with the process: the file left behind is no lock.
+    drop(lock);
+    assert!(root.join(".lock").exists());
+    let mut after = App::headless();
+    after.open_project(root.clone());
+    assert!(after.problems().is_empty(), "{:?}", after.problems());
+
+    // Held by this one from there on, and let go of with the project.
+    let lock = std::fs::File::open(root.join(".lock")).unwrap();
+    assert!(lock.try_lock().is_err());
+    after.new_project(d.join("saturday"));
+    assert!(lock.try_lock().is_ok());
+    assert!(!root.join("saturday/.lock").exists());
+}
+
+/// A save whose files something else moved away while it was written is not committed.
+#[test]
+fn a_save_missing_a_file_it_wrote_fails() {
+    let d = dir("save-robbed");
+    let root = d.join("project");
+    saved(&root);
+    let (mut project, graph, _) = Project::open(root.clone()).unwrap();
+    let before = std::fs::read(root.join(project::MANIFEST)).unwrap();
+    let rob = || {
+        for file in files(&root).iter().filter(|f| f.ends_with(".2.tmp")) {
+            std::fs::remove_file(root.join(file))?;
+        }
+        Ok(())
+    };
+    let failed = project.save_with(&graph, &mut { rob }).unwrap_err();
+    assert!(failed.to_string().contains("another program"), "{failed}");
+    assert_eq!(std::fs::read(root.join(project::MANIFEST)).unwrap(), before);
+    Project::open(root).unwrap();
+}
+
 /// Links and pipes are made as a Unix archive holds them.
 #[cfg(unix)]
 mod links {

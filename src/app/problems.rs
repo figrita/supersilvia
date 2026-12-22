@@ -88,6 +88,7 @@ fn warned_node(warning: &LoadWarning) -> Option<NodeId> {
         | LoadWarning::MissingWorkspace { .. }
         | LoadWarning::NotAWorkspaceFile { .. }
         | LoadWarning::NotOfTheProject { .. }
+        | LoadWarning::OpenElsewhere { .. }
         | LoadWarning::AdoptedWorkspace { .. }
         | LoadWarning::UnreadableWorkspace { .. }
         | LoadWarning::UnfinishedSave { .. }

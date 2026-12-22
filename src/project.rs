@@ -394,6 +394,26 @@ impl Project {
     /// gone, a stray file adopted, a cable the graph refused — is a [`LoadWarning`] and the
     /// project opens without it.
     pub fn open(root: PathBuf) -> Result<(Self, Graph, Vec<LoadWarning>), LoadError> {
+        Self::open_as(root, true)
+    }
+
+    /// [`Project::open`], of a project another process has open too ([`crate::hold`]): the
+    /// folder is only read, since what looks like a save cut off may be one going on.
+    ///
+    /// # Errors
+    /// As [`Project::open`].
+    pub fn open_beside(root: PathBuf) -> Result<(Self, Graph, Vec<LoadWarning>), LoadError> {
+        let (project, graph, mut warnings) = Self::open_as(root, false)?;
+        warnings.insert(
+            0,
+            LoadWarning::OpenElsewhere {
+                project: project.name(),
+            },
+        );
+        Ok((project, graph, warnings))
+    }
+
+    fn open_as(root: PathBuf, ours: bool) -> Result<(Self, Graph, Vec<LoadWarning>), LoadError> {
         let text = folder::read_held(&root, &root.join(MANIFEST)).map_err(LoadError::Io)?;
         let header = workspace::Header::of(&text)?;
         if header.format != FORMAT {
@@ -413,7 +433,10 @@ impl Project {
             .workspaces
             .into_iter()
             .partition(|w| is_workspace_file(&dir, &w.file));
-        let mut warnings: Vec<LoadWarning> = set_aside(&root, manifest.save).into_iter().collect();
+        let mut warnings: Vec<LoadWarning> = Vec::new();
+        if ours {
+            warnings.extend(set_aside(&root, manifest.save));
+        }
         warnings.extend(
             elsewhere
                 .into_iter()
@@ -421,15 +444,17 @@ impl Project {
         );
         // A save cut off after its commit is finished before anything is read. A folder that
         // cannot be written opens as it stands.
-        let _ = finish(
-            &dir,
-            manifest.save,
-            workspaces.iter().map(|w| w.file.as_str()),
-            &manifest.removed,
-            &mut || Ok(()),
-        );
-        // After it, so the autosave is held against the files this save ends with.
-        warnings.extend(set_autosave_aside(&root));
+        if ours {
+            let _ = finish(
+                &dir,
+                manifest.save,
+                workspaces.iter().map(|w| w.file.as_str()),
+                &manifest.removed,
+                &mut || Ok(()),
+            );
+            // After it, so the autosave is held against the files this save ends with.
+            warnings.extend(set_autosave_aside(&root));
+        }
         let mut files = BTreeMap::new();
 
         // Every listed file is read before any node lands, so a workspace whose file is gone
@@ -437,7 +462,14 @@ impl Project {
         let mut listed = Vec::new();
         let mut unread = Vec::new();
         for (place, w) in workspaces.into_iter().enumerate() {
-            match workspace::read_in(&root, &dir.join(&w.file)) {
+            // The other process may be between committing its save and putting it in place.
+            let staged = dir.join(staged_name(&w.file, manifest.save));
+            let path = if !ours && staged.is_file() {
+                staged
+            } else {
+                dir.join(&w.file)
+            };
+            match workspace::read_in(&root, &path) {
                 Ok(file) => listed.push((w, file)),
                 Err(e) if !is_missing(&e) => {
                     warnings.push(LoadWarning::UnreadableWorkspace {
@@ -508,7 +540,7 @@ impl Project {
         // A file derived from media is written here and nowhere else, so a link in it is not
         // one, and a transcode would be written through it.
         let cache = root.join(CACHE);
-        if !cache.is_symlink() {
+        if ours && !cache.is_symlink() {
             for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
                 folder::clear_the_way(&entry.path());
             }
@@ -767,6 +799,16 @@ impl Project {
                 .and_then(|()| after_each())
                 .map_err(LoadError::Io)?;
         }
+        // Another program that moved one of them away would have this save commit without it.
+        for file in files.values() {
+            let staged = dir.join(staged_name(file, save));
+            if !staged.is_file() {
+                return Err(LoadError::Io(std::io::Error::other(format!(
+                    "another program took {} away while it was being written",
+                    file_name(&staged)
+                ))));
+            }
+        }
         let staged = self.root.join(format!("{MANIFEST}.tmp"));
         crate::platform::dirs::sync(&dir)
             .and_then(|()| write_synced(&staged, &json))
@@ -927,7 +969,13 @@ impl Project {
             )));
         }
         if self.root.exists() {
-            copy_dir(&self.root, &self.root, &root, &[AUTOSAVE, CACHE]).map_err(LoadError::Io)?;
+            copy_dir(
+                &self.root,
+                &self.root,
+                &root,
+                &[AUTOSAVE, CACHE, crate::hold::LOCK],
+            )
+            .map_err(LoadError::Io)?;
         } else {
             std::fs::create_dir_all(&root).map_err(LoadError::Io)?;
         }

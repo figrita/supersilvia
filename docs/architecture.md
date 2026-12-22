@@ -302,6 +302,7 @@ the folder.
 | `widgets/` | `egui`, `ui/`, `nodes/` | what a node draws below its rows: `widgets::def` is the one table from a `nodes::Region` to the widget that sizes and draws it, so the registry names a region without naming the toolkit. |
 | `workspace.rs` | `graph/`, `nodes/` | one workspace as a file: the `.ssw` DTO, its warnings, and the id remap an import needs. |
 | `folder.rs` | nothing | what a project folder may name and hold: which names are one file in a folder on every machine, and which files are really inside it. |
+| `hold.rs` | `folder.rs`, `project.rs` | whose a project folder is while it is open: the lock on its `.lock`, taken by the app, that says another process has the project open. |
 | `examples.rs` | nothing | the Example Library: every `assets/examples/` workspace file, compiled in by `build.rs`'s list — [the Example Library](#the-example-library). |
 | `project.rs` | `workspace.rs`, `folder.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. |
 | `synth/` | `clock.rs`, `graph/`, `compile/`, `nodes/`, `audio/`, `video/`, `maininput.rs`, `mixer.rs`, `render/` | the **running state**, the tick over it, and the thread it runs on: the clock, every `CpuNode`, what they published, the Main Input's capture, the offline render — and the `Renderer`, on the `render::Gpu` it was made on, which the renderer holds: a clone of the one device and its one queue. Holds the editor's `Graph` through a shared `Arc`, handed across on an edit, and writes only a copy of its own — a MIDI knob or a node's `write_control`, through `Arc::make_mut`. It names no graphics crate — `tests/rules.rs` keeps `wgpu`, `egui` and `eframe` out — because what a node computes may not depend on what draws it, and because it hands the renderer nothing to draw with: the renderer keeps the handle it was made on. |
@@ -1148,6 +1149,23 @@ other files as text, and a name out of a file is a name and never a path (`folde
 - A save writes to new files, never through a link lying under their names. Links and pipes in
   `cache/` are removed when the project opens. Save as copies the project's files and leaves
   links out of it behind.
+
+### Two copies on one project
+
+**A project open in a second supersilvia opens with a warning, and the second one only reads the
+folder until it saves.** The app locks `.lock` in the folder while the project is open
+(`hold.rs`). The lock is the system's and goes with the process, killed or not, so there is
+nothing stale to clear and the file left behind means nothing. It never refuses: a drive that
+keeps no locks, or that cannot be written, opens as if nobody else had it.
+
+The second one moves no unfinished save aside, finishes none, clears no `cache/`, and neither
+offers, writes nor deletes the autosave, since each of those would take a file from under the
+first one's save or lose its backup. So its own unsaved edits have no backup, and the warning
+says so. Its Save is an ordinary one: whichever saves last replaces the other's work. Nothing
+merges the two. Closing the first does not change the second, which holds the folder once the
+project is opened again.
+
+A save checks that every workspace file it staged is still there before it commits.
 
 ### The Example Library
 
