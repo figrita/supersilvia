@@ -176,6 +176,10 @@ const WORDS: &[(&str, &str)] = &[
     ("kuwahara", "oil painting watercolor painterly brush"),
     ("lag", "smooth slow ease delay"),
     (
+        "lastframe",
+        "previous delay memory feedback one unit register shift ago before z-1",
+    ),
+    (
         "layerblend",
         "overlay screen multiply composite blend layers merge",
     ),

@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Math and control: numbers that move knobs — an oscillator, a slew, uniform arithmetic, chance,
+"""Math and control: numbers that move knobs — an oscillator, a slew, uniform arithmetic, a ball
+thrown by a formula that reads its own last frame, chance,
 a sequencer, counting beats, picking a picture, an envelope, a recorded gesture and a pad."""
 
 from timekit import DUSK, INK, PASTEL, trail
@@ -400,12 +401,58 @@ def formula(new):
     return e
 
 
+def bounce(new):
+    e = new("Last Frame makes a ball bounce", "Height and speed each come back a frame later, and a ball falls and kicks")
+    e.note(
+        40,
+        40,
+        "Last Frame gives the number that was on its Input one frame ago, so a cable may go round "
+        "through it. The Formula makes this frame's height out of the last one: A is the height a "
+        "frame ago and B the speed. Each frame the speed loses a little, C, and at the ground it is "
+        "D again. Turn C for more or less gravity and D for a harder kick. It counts in frames, so "
+        "it runs faster on a faster screen; for a steady speed use a gear.",
+    )
+    f = e.add(
+        "formula",
+        0,
+        0,
+        controls={"c": 0.0032, "d": 0.089},
+        values={
+            "formula": {
+                "Formula": "speed = b - c\n"
+                "height = a + speed\n"
+                "ground = -0.72\n"
+                "out2 = if(height < ground, d, speed)\n"
+                "out3 = 0.62 + 0.32 * (height - ground)\n"
+                "max(height, ground)"
+            }
+        },
+        width=300,
+    )
+    height = e.add("lastframe", 0, 0)
+    speed = e.add("lastframe", 0, 0)
+    e.cable(f, "output", height, "input")
+    e.cable(f, "out2", speed, "input")
+    e.cable(height, "output", f, "a")
+    e.cable(speed, "output", f, "b")
+    hue = e.add("hsla", 0, 0, controls={"s": 0.95, "l": 0.62})
+    e.cable(f, "out3", hue, "h")
+    ball = e.add("circle", 0, 0, controls={"radius": 0.13, "softness": 0.012, "centerX": 0.95, "background": "#00000000"})
+    e.cable(hue, "output", ball, "foreground")
+    e.cable(f, "output", ball, "centerY")
+    out = e.output(0, 0)
+    blend = trail(e, out, (ball, "color"), fade=0.985, slide=(-0.03, 0.0), blend_mode="normal")
+    e.cable(blend, "output", out, "input")
+    return e
+
+
 def examples(new):
     return [
         oscillator_knob(new),
         slew(new),
         reframe(new),
         formula(new),
+        bounce(new),
         chance(new),
         sequencer(new),
         counting(new),

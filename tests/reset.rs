@@ -41,6 +41,7 @@ const DRIVEN: &[(&str, &str)] = &[
     ("clockdivider", "input"),
     ("slew", "input"),
     ("lag", "list"),
+    ("lastframe", "input"),
 ];
 
 fn add(app: &mut App, slug: &'static str) -> NodeId {

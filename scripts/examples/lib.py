@@ -409,14 +409,21 @@ class Project:
     def all_connections(self):
         return self.connections + [c for ws in self.workspaces for c in ws.connections]
 
-    def output_type(self, node_id, key):
+    def output_type(self, node_id, key, round=()):
+        """The type an output has where it stands. `round` is the nodes already asked on the way:
+        a loop through a Last Frame comes back to one, and brings nothing its other cables do
+        not."""
         d = self.reg[self.slug_of(node_id)]
         out = next((o for o in d["outputs"] if o["key"] == key), None)
         assert out, f"{self.slug_of(node_id)} has no output {key}"
         if out["dual"]:
             # A list, number or color, where a list is cabled in; a diamond where every cable
             # into the node is a uniform number; the declared field otherwise.
-            into = [self.output_type(c["from"]["node"], c["from"]["key"]) for c in self.all_connections() if c["to"]["node"] == node_id]
+            into = [
+                self.output_type(c["from"]["node"], c["from"]["key"], (*round, node_id))
+                for c in self.all_connections()
+                if c["to"]["node"] == node_id and c["from"]["node"] not in round
+            ]
             kind = out["type"].split()[-1]
             if "number list" in into:
                 return f"{kind} list"

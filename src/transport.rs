@@ -84,6 +84,10 @@ pub struct Time {
     /// the playhead less that motion. `None` where the advance holds no seek, or where this
     /// node slept through one on a closed tab.
     pub landed: Option<f64>,
+    /// A seek, or a render's start, came since this node last ticked, whether or not it slept
+    /// through it: what a node that starts again on a seek asks, where `jumped` would start it
+    /// again on every tab reopened.
+    pub sought: bool,
     pub playing: bool,
 }
 
@@ -94,6 +98,7 @@ impl Default for Time {
             advance: 0.0,
             jumped: false,
             landed: None,
+            sought: false,
             playing: true,
         }
     }
@@ -322,6 +327,7 @@ impl Transport {
             advance: self.travel - seen.travel,
             jumped: slept || sought,
             landed: (sought && !slept).then_some(self.landed),
+            sought,
             playing: self.rendering || self.playing,
         }
     }

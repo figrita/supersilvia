@@ -208,7 +208,7 @@ never reflows the layout. Pause and back to zero are squares the height of the b
 
 **Back to zero is a seek.** Every gear is born again at the start of its cycle, so the whole
 show starts over together, and a stateful node — a simulation, a slew, a counter — carries
-across it as it carries across any seek, and a free-running node moves by its Speed times the
+across it as it carries across any seek, but for a Last Frame, which starts again from 0, and a free-running node moves by its Speed times the
 jump. There is no speed, no loop and no typed seek on the transport: a node that should run
 slower or faster has its own Speed, or a gear in its Time in Loop mode, and a loop is what a
 Master Gear's caption says ([the gear region](#the-gear-region)).

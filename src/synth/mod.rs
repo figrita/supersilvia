@@ -899,7 +899,13 @@ impl Synth {
         // A node nothing shown, on air or read needs is suspended: it does not tick. What it
         // published last is still in `uniforms` and `frames`, because the node is still in
         // the graph, and it is there again the moment something wakes it.
-        let order: Vec<NodeId> = graph.tick_order().to_vec();
+        //
+        // A node that holds its input over ticks ahead of all of them: it publishes what it
+        // held before anything reads it, a node that comes before it in a loop included.
+        let latches = |id: &NodeId| graph.get(*id).is_some_and(|n| n.def.latches());
+        let (held_over, rest): (Vec<NodeId>, Vec<NodeId>) =
+            graph.tick_order().iter().partition(|id| latches(id));
+        let order = held_over.iter().copied().chain(rest);
         // What the ticks asked to write onto their own knobs — a roll, a scrub. Gathered across
         // the walk and applied after it, because writing one mid-walk would change the graph
         // the rest of the walk is reading.
@@ -1078,6 +1084,15 @@ impl Synth {
             if let Some(started) = started {
                 let took = meter::thread_cpu().saturating_sub(started);
                 self.laps.node(id, def.slug, took);
+            }
+        }
+        // And is handed its input once every node has published this frame's. Every one of them,
+        // on a tick of a few nodes too: those published again, and what one held is the frame's
+        // last word.
+        let inputs = crate::nodes::cpu::Inputs::new(graph, &self.uniforms, &self.lists);
+        for id in held_over.into_iter().filter(|id| self.awake.contains(id)) {
+            if let Some((_, state)) = self.cpu.get_mut(&id) {
+                state.latch(id, &inputs);
             }
         }
         // After every node, so a sequencer's edge fired this tick lands this tick. None of

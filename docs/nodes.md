@@ -419,7 +419,8 @@ within ±10,000, which a 16-bit texture holds.
 
 **There is no time and no memory.** A clock is a cable: a gear's Phase into A. Typing `t` or
 `time` says so. What a formula gives is a function of what is cabled in, so feedback stays with
-an Output's Frame Out and an accumulator with the nodes that are one.
+an Output's Frame Out, an accumulator with the nodes that are one, and a value carried from the
+frame before with a [Last Frame](#last-frame) cabled from an output back into an input.
 
 **A list goes in as into any dual node** ([below](#dual-outputs)): the formula runs once an item,
 `item` counts them from 0 and `items` is how many. `before(r, 0)` is what `r` came to on the item
@@ -818,7 +819,8 @@ of its `f64` by `Fraction::near` (the least denominator up to 4096 whose multipl
   inputs have, and so does the Text node, whose CPU half lays out its words alone while its
   shader mixes its colors in. Any other CPU node keeps state the walk cannot read: still
   while nothing that moves reaches it, never back where it reads a device, and otherwise it
-  cannot be told. A loop through a frame — feedback — cannot be told.
+  cannot be told. A loop through a frame — feedback — cannot be told, and nor can one through a
+  Last Frame, or anything downstream of one.
 - **What never closes**: a picture that never repeats — a noise at Repeat Never, a clip on
   Hold, the oscillator's Noise — on a moving clock; a count in a
   Speed, a rate that keeps growing; a ratio that is no fraction with a denominator up to 64;
@@ -875,7 +877,8 @@ See [Dual outputs](#dual-outputs).
 A uniform output may also be **delayed**, by `OutputDef::delayed` rather than by its
 kind: a tap's `color`, `mean`, `max`, `min`, `x` and `y`, a sample's `color` and its eight
 numbers, and `autoexposure`'s `gain` and `luma` all set it, because the CPU half that publishes them read
-the shader's measurement back a frame after it ran. `port_defs` builds the same delayed
+the shader's measurement back a frame after it ran, and [Last Frame](#last-frame)'s `output`,
+which holds its input over. `port_defs` builds the same delayed
 `PortDef` from either source — a `Texture` kind or this flag — so `Graph::can_connect` and the
 topological order treat the two alike; see
 [architecture.md](architecture.md#delayed-ports-and-feedback).
@@ -902,7 +905,8 @@ A registry test holds the port type and the kind to each other: a `UniformNumber
 `Uniform` kind, a node with a `UniformNumber` or a non-Output `Texture` output has a `cpu`
 half, and a CPU node's inputs are never fields — it reads them in `tick`, which can hold a
 number and not a `uv`. Another holds a delayed output to a `UniformNumber` type on a node with
-both a `cpu` half and the `measure_wgsl` that fills it, and a `Texture` output to never carrying
+a `cpu` half and either the `measure_wgsl` that fills it or one input and no other output, which
+is `lastframe` alone, and a `Texture` output to never carrying
 the flag itself, since its kind delays it already. A third holds `wrap` and `filter` off their
 defaults to a `Texture` output — a `Shader` output has no texture to parametrize — and names the
 whole list of outputs that move either: `cellularautomata`'s `cells` (`Repeat`, `Nearest`) and
@@ -949,7 +953,7 @@ A `tick` reads the newest thing a device thread published and never waits. The t
 is `audio/` and `video/`.
 
 The nodes with a `cpu` half and nothing else are `number`, `clock`, `oscillator`,
-`animation`, `automation`, `slew`, `button`, `clockdivider`, `counter`, `adsr`,
+`animation`, `automation`, `slew`, `lastframe`, `button`, `clockdivider`, `counter`, `adsr`,
 `euclideanrhythm`, `stepsequencer` and the three in Gears, `mastergear`, `ratiogear` and
 `time`; `tap`, `sample`, `autoexposure`, `autogain`, `cellularautomata`, `slimemold` and
 `brickgame` have both halves, and
@@ -1013,6 +1017,7 @@ the synth works a dual output's value out by `nodes::cpu::evaluate_duals`.
 name, in their order, each wrapping as a single index does. So Sort's Order on a Get's Index
 reorders a sibling list, and one Order keeps X, Y and a size in step. Its Item is dual at two
 rates, `OutputDef::gathers`, so the graph types it as it types the maths.
+[Last Frame](#last-frame)'s Output is dual the same way.
 
 | node | ports | what it does |
 | --- | --- | --- |
@@ -1053,6 +1058,34 @@ input, and a dropped one is forgotten. A reset forgets them all.
 A list's row draws its items as a bar chart the height of the row, from zero, with its count
 beside it (`×8`). The chart's width is fixed, so a list that grows never moves the label; past
 one item a pixel column, a column draws the lowest and highest of the items under it.
+
+## Last Frame
+
+`lastframe` is one number in and one out: what was on Input **one frame ago**. It is how a loop of
+numbers is closed. Add into Last Frame into the same Add counts up by B a frame, and a Formula
+whose outputs come back into its inputs is a small simulation. Its output is one value a frame,
+the same for everything that reads it, and nothing downstream knows it came late.
+
+- **Exactly one frame**, in a loop or out of one, whatever order the nodes were made in, and two
+  in a row are two ([cpu.md](cpu.md#the-tick)). The number is the `f64` that went in.
+- **It starts from nothing**: 0, when it is made, on a reset, on a seek and on a render's first
+  frame, so a render is the same twice; a render hands the live show its number back.
+- **A paused show holds it.** The frame the show stopped on is worked out again on every tick, so
+  a knob turned meanwhile shows at once and nothing goes round. A closed tab holds it too.
+- **A list in is last frame's list out**, one list, and it starts with no items. So a loop through
+  Join is a shift register that grows from empty, while a loop of Math alone round a list stays
+  empty for good, since the maths gives an empty list wherever one comes in ([per
+  item](#lists)).
+- **A loop that overflows starts again.** Past the largest number there is, a node publishes 0, as
+  every node does for an answer there is not, and that is what goes round next: never a NaN.
+- **It counts frames, not seconds.** A loop through it runs faster on a faster screen, and a render
+  steps it at the render's frame rate. A Clock or a gear is what a steady speed is for.
+- **A loop with it cannot promise to close**, so a Master Gear's caption
+  [cannot tell](#when-a-loop-closes).
+
+It takes no picture and no field, which are not one value: a picture onto Input is offered the
+conversion menu's readings of it, as onto any number. A picture one frame ago is an Output's
+Frame Out.
 
 ## Dual outputs
 
@@ -1289,7 +1322,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | `Tap` | `tap`, `sample` |
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
-| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
+| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
 | `Solid` | `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
 | `Output` | `output` |
@@ -1748,7 +1781,8 @@ smoothings it is: `Rate Limit` leaves at a constant speed and arrives with a cor
 `Ease` is the exponential approach silvia buried inside its Smooth Counter, `1 − exp(−rate ·
 dt)` of the remaining gap each frame, so it slows as it lands. The same two knobs read as a
 speed in one and as an approach rate in the other, which is what keeps a fall slower than a
-rise in both. `audioin` publishes level, peak,
+rise in both. [Last Frame](#last-frame) remembers by the frame instead.
+`audioin` publishes level, peak,
 three bands and a Spectrum list from the default input device, smoothed only as much as its control asks —
 zero by default. `camera` publishes a V4L2 device, or the GStreamer test pattern, as a
 texture; `auto` probes for the first node that can capture, since `/dev/video0` is an

@@ -79,8 +79,8 @@ impl Graph {
     }
 
     /// Nodes in dependency order over immediate data edges alone, which the cycle check keeps
-    /// acyclic: the order a dual output's type is worked out in, since a delayed port is
-    /// never dual and so never carries a type that is still being decided.
+    /// acyclic: the order a dual output's type is worked out in. The one delayed port whose type
+    /// is still being decided, a Last Frame's, is what `Graph::work_out_rates` goes round for.
     pub(super) fn immediate_order(&self) -> Vec<NodeId> {
         self.order(Flow::is_immediate)
     }

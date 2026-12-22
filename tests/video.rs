@@ -21,6 +21,7 @@ const FRAME_TIME: supersilvia::transport::Time = supersilvia::transport::Time {
     advance: 1.0 / 60.0,
     jumped: false,
     landed: None,
+    sought: false,
     playing: true,
 };
 
