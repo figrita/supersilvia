@@ -710,3 +710,68 @@ fn a_static_draws_the_cells_its_hash_gives_in_integers() {
         }
     }
 }
+
+/// **A pixel sort puts every pixel of a run in its place.** Each column of a Static is cut into
+/// runs that rise, or fall where Order says, with none of its pixels lost and none drawn twice
+/// but in the runs the frame's two edges cut.
+#[test]
+fn a_pixel_sort_orders_every_run_of_a_column() {
+    const SIZE: (u32, u32) = (64, 720);
+    const CHUNK: usize = 32;
+    let draw = |order: Option<&str>| {
+        let mut g = Graph::new();
+        let noise = add(&mut g, "static");
+        // One cell to a pixel, a frame being two units high.
+        g.get_mut(noise)
+            .unwrap()
+            .controls
+            .insert("scale", ControlValue::Float(360.0));
+        let out = add(&mut g, "output");
+        let mut from = PortRef::new(noise, "color");
+        if let Some(order) = order {
+            let sort = add(&mut g, "pixelsort");
+            let node = g.get_mut(sort).unwrap();
+            node.controls.insert("threshold", ControlValue::Float(0.0));
+            node.options.insert("direction", "vertical".into());
+            node.options.insert("sortOrder", order.into());
+            g.connect(from, PortRef::new(sort, "input")).unwrap();
+            from = PortRef::new(sort, "color");
+        }
+        g.connect(from, PortRef::new(out, "input")).unwrap();
+        let (shader, values) = gpu::compiled(&g, out);
+        let gpu = gpu::gpu();
+        let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+        let jobs = |send, mode| vec![job(out, SIZE, &shader, send, mode, values.clone())];
+        gpu::link_all(&mut renderer, &jobs);
+        renderer.draw(&tick(0.0, jobs(false, DRAW)));
+        let texels = floats_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+        let texels = texels.as_chunks::<4>().0;
+        let column = |x: usize| (0..SIZE.1 as usize).map(move |y| texels[y * 64 + x][0].to_bits());
+        (0..SIZE.0 as usize)
+            .map(|x| column(x).collect())
+            .collect::<Vec<Vec<u32>>>()
+    };
+    let plain = draw(None);
+    for order in ["ascending", "descending"] {
+        for (x, (before, after)) in plain.iter().zip(draw(Some(order))).enumerate() {
+            let breaks = after
+                .windows(2)
+                .filter(|w| (w[0] > w[1]) == (order == "ascending") && w[0] != w[1])
+                .count();
+            // Every CHUNK pixels holds two runs at most.
+            let runs = 2 * (after.len() / CHUNK + 2);
+            assert!(breaks < runs, "column {x}, {order}: {breaks} breaks");
+            let mut left = before.clone();
+            for v in &after {
+                if let Some(at) = left.iter().position(|b| b == v) {
+                    left.swap_remove(at);
+                }
+            }
+            assert!(
+                left.len() < 2 * CHUNK,
+                "column {x}, {order}: {} lost",
+                left.len()
+            );
+        }
+    }
+}

@@ -441,14 +441,15 @@ What the two tables say together:
   half times slower, 10.10 against 4.13, and Effect manglers falls from 72 to 50 ticks a
   second.
 
-**Why `pixelsort` gets slower — likely, not measured.** `pixelsort` gathers a run of 32 pixels
-into two local arrays and insertion-sorts them: a loop of up to 31 with a loop inside it that
-walks back through the arrays, both with early exits. The likely story is that, freed of the
-counter, anv's compiler unrolls the outer loop. That writes the inner loop out up to 31 times,
-and every copy still reaches into the arrays by an index only known at run time. The shader
-grows many times over. The consequence would be some mix of the costs above: more registers
-than a wide build can hold, spills to scratch, and more code than the GPU's instruction cache
-keeps. With the counter, the loop stays a loop and stays small.
+**Why `pixelsort` gets slower — likely, not measured.** The `pixelsort` measured here gathers a
+run of 32 pixels into two local arrays and insertion-sorts them: a loop of up to 31 with a loop
+inside it that walks back through the arrays, both with early exits. (The node finds the one
+sample it wants by its rank instead, and that is not measured without the counter.) The likely
+story is that, freed of the counter, anv's compiler unrolls the outer loop. That writes the
+inner loop out up to 31 times, and every copy still reaches into the arrays by an index only
+known at run time. The shader grows many times over. The consequence would be some mix of the
+costs above: more registers than a wide build can hold, spills to scratch, and more code than
+the GPU's instruction cache keeps. With the counter, the loop stays a loop and stays small.
 
 What argues it is a compiler choice and not the loop's own cost: glow drew the same Output
 from the node's GLSL twin, with no counter, in 2.89 ms, through the same Mesa compiler. So the
@@ -528,16 +529,14 @@ within a small constant number of iterations, in one of three shapes:
   stops it sooner at a count that is a field: the polygon in `shapes.rs`
   (12), the three spirals (20), `phyllotaxis` (500), the fractal noise's octaves in `noise.rs`
   (8), `tunnel3d`'s ray march (32), `stamp`'s Points (256, [below](#stamps-cap)), and
-  `pixelsort`'s gather loop and the outer loop of its sort.
+  `pixelsort`'s gather loop and the two that find a rank in it.
 - **A bound that is not a literal, but is bounded.** `mandelbrot` and `juliaset` run
   `for (; i < maxIter; i++)`, where `maxIter` is `i32(clamp({iterations}, 1.0, 500.0))`, so at
-  most 500. `pixelsort`'s inner sort loop runs `j` from `i - 1` down to 0, where `i` is below
-  the chunk size. `slimemold`'s tile fill steps `k` from the invocation's index by a constant
+  most 500. `slimemold`'s tile fill steps `k` from the invocation's index by a constant
   up to a constant.
 
 So the claim "every loop has a constant bound" is true in effect but not in form. Every loop
-ends, but three of them end because of a clamp or a direction of travel, not because their
-bound is written as a number.
+ends, but two of them end because of a clamp, not because their bound is written as a number.
 
 **How a gate could hold it.** `tests/shader_targets.rs` already parses every module the
 compiler can write, each node unconnected and connected, every probe and every choice of every
@@ -549,8 +548,7 @@ option that changes the code. It could walk each module's naga IR and require of
 - that the loop's `continuing` block is exactly that variable stepped by one toward the
   constant, and nothing in the body stores to the variable.
 
-A loop meeting that rule ends, whatever the variable starts at. `pixelsort`'s inner loop
-meets it: it compares with the literal 0 and steps down by one. `mandelbrot` and `juliaset` do
+A loop meeting that rule ends, whatever the variable starts at. `mandelbrot` and `juliaset` do
 not, since `maxIter` is not a constant, and would be rewritten to the ceiling-and-break shape
 the rest of the library uses. A `loop` or `while` in a node's WGSL would fail the gate. So would
 any future node that took WGSL from a person.

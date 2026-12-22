@@ -6,8 +6,13 @@
 //! *run* rather than over a patch around the fragment: every pixel of the chunk it landed in
 //! is sampled, sorted by brightness or by hue, and the one that sorts to this fragment's
 //! place in the chunk is what comes back. **It is the most expensive node in the library** —
-//! a chunk of 64 is 64 samples of everything upstream and a further insertion sort over them,
-//! per fragment — and the tooltip says so.
+//! a chunk of 64 is 64 samples of everything upstream, per fragment, and the hunt for one of
+//! them by its rank — and the tooltip says so.
+//!
+//! **The chunk is never put in order.** A fragment wants the one sample whose rank is its own
+//! place, so it takes a sample, counts those before it, and keeps the side its place is on:
+//! equal keys rank by where they lie, so the answer is the one a stable sort gives, for a few
+//! passes of reading rather than a sort's writes.
 //!
 //! **The seed is a knob, and silvia's New Seed button is not ported.** silvia hides a counter
 //! behind a press and re-rolls it into a uniform nobody ever sees; here the seed is a row, so
@@ -33,7 +38,8 @@ use crate::nodes::{
     Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind, REFERENCE_HEIGHT,
 };
 
-/// The two keys a chunk may be sorted by, as functions of a sampled color's own channels.
+/// The two keys a chunk may be sorted by, as functions of a sampled color's own channels, and
+/// the order of two samples, by key and then by place.
 ///
 /// `pixelSortHue` is `decompose::CONVERSIONS`' own hue expression, which is silvia's
 /// `rgb2hsv(...).x`: a gray pixel has no hue and reads 0 rather than dividing by zero. The
@@ -58,6 +64,10 @@ fn pixelSortHue(c: vec3f) -> f32 {
         sector = (c.r - c.g) / delta + 4.0;
     }
     return fract(sector / 6.0);
+}
+
+fn pixelSortBefore(a: f32, i: i32, b: f32, j: i32) -> bool {
+    return a < b || (a == b && i < j);
 }";
 
 /// Half the pixels a worldspace coordinate can reach, added to a scanline index so the
@@ -151,7 +161,6 @@ node! {
     let chunkStart = uv - dir * f32(myPos);
 
     var keys: array<f32, {n}>;
-    var order: array<i32, {n}>;
     var minKey = 1.0;
     var maxKey = 0.0;
     var psUV = uv;
@@ -160,7 +169,6 @@ node! {
         psUV = chunkStart + dir * f32(i);
         let k = {key}(unpremultiply({{input}}).rgb);
         keys[i] = k;
-        order[i] = i;
         minKey = min(minKey, k);
         maxKey = max(maxKey, k);
     }}
@@ -172,24 +180,54 @@ node! {
     outputs: [
         VaryingColor "color" "Color" = varying(|node, ctx| {
             let n = chunk_size(ctx.option(node, "chunkSize"));
-            let cmp = if ctx.option(node, "sortOrder") == "descending" { "<" } else { ">" };
+            let sign = if ctx.option(node, "sortOrder") == "descending" { "-" } else { "" };
             format!(
                 "    if (mask == 0.0) {{ return {{input}}; }}
-    for (var i = 1; i < {n}; i++) {{
-        if (i >= subLen) {{ break; }}
-        let k = keys[i];
-        let idx = order[i];
-        var insertAt = i;
-        for (var j = i - 1; j >= 0; j--) {{
-            if (!(keys[j] {cmp} k)) {{ break; }}
-            keys[j + 1] = keys[j];
-            order[j + 1] = order[j];
-            insertAt = j;
+    // The samples still in play lie between two: `after` and `before`, neither found at first.
+    var place = myPos;
+    var after = -1;
+    var before = -1;
+    for (var tries = 0; tries < {n}; tries++) {{
+        let k = {sign}keys[place];
+        var rank = 0;
+        var firstUnder = {n};
+        var lastUnder = -1;
+        var firstOver = {n};
+        var lastOver = -1;
+        for (var i = 0; i < {n}; i++) {{
+            if (i >= subLen) {{ break; }}
+            if (i == place) {{ continue; }}
+            let at = {sign}keys[i];
+            if (pixelSortBefore(at, i, k, place)) {{
+                rank++;
+                if (after < 0 || pixelSortBefore({sign}keys[after], after, at, i)) {{
+                    firstUnder = min(firstUnder, i);
+                    lastUnder = i;
+                }}
+            }} else if (before < 0 || pixelSortBefore(at, i, {sign}keys[before], before)) {{
+                firstOver = min(firstOver, i);
+                lastOver = i;
+            }}
         }}
-        keys[insertAt] = k;
-        order[insertAt] = idx;
+        if (rank == myPos) {{ break; }}
+        var first = firstOver;
+        var last = lastOver;
+        if (rank < myPos) {{
+            after = place;
+        }} else {{
+            before = place;
+            first = firstUnder;
+            last = lastUnder;
+        }}
+        if (first > last) {{ break; }}
+        place = (first + last) / 2;
+        let mid = {sign}keys[place];
+        if ((after >= 0 && !pixelSortBefore({sign}keys[after], after, mid, place))
+            || (before >= 0 && !pixelSortBefore(mid, place, {sign}keys[before], before))) {{
+            place = first;
+        }}
     }}
-    psUV = chunkStart + dir * f32(order[myPos]);
+    psUV = chunkStart + dir * f32(place);
     return {{input}};"
             )
         }),
