@@ -6393,6 +6393,230 @@ fn a_port_label_leaves_at_the_zoom_its_control_does() {
     assert!(with_neither, "and ended below it");
 }
 
+/// Step the wheel at the canvas's top left until it is zoomed out to `zoom` or a little under.
+fn zoom_out_to(h: &mut Harness<'_, App>, zoom: f32) {
+    let at = Pos2::new(30.0, 60.0);
+    while h.state().canvas_transform().zoom > zoom {
+        scroll_at(h, at, egui::MouseWheelUnit::Line, egui::vec2(0.0, -0.1));
+        h.step();
+    }
+    h.run_steps(2);
+}
+
+/// Zoomed out past `canvas::DETAIL_ZOOM` a node is its icon and its name in full, on a tint of
+/// what it makes, and **nothing moves at the threshold**: the body is the same rect and every
+/// port the same place in it, just above and just below. Its header marks, its rows and its
+/// trace go together; an Output keeps its picture.
+#[test]
+fn past_the_detail_zoom_a_node_is_its_icon_and_name_in_the_same_place() {
+    use supersilvia::ui::canvas::DETAIL_ZOOM;
+    let mut h = wide_harness();
+    h.step();
+    let fish = add_at(&mut h, "fisheye", Pos2::new(0.0, 0.0));
+    let osc = add_at(&mut h, "oscillator", Pos2::new(220.0, 0.0));
+    let out = add_at(&mut h, "output", Pos2::new(560.0, 0.0));
+    let nodes = [("fisheye", fish), ("oscillator", osc), ("output", out)];
+    // Every body and every port, as a share of the zoom from the first body's corner.
+    let places = |h: &Harness<'_, App>| {
+        let zoom = h.state().canvas_transform().zoom;
+        let body = |(slug, id): (&str, _)| h.get_by_label(&format!("{slug}{id} body")).rect();
+        let origin = body(nodes[0]).min;
+        let mut at: Vec<Pos2> = Vec::new();
+        for (slug, id) in nodes {
+            let rect = body((slug, id));
+            at.extend([rect.min, rect.max]);
+            let node = h.state().graph().get(id).unwrap();
+            for port in node.inputs.iter().chain(&node.outputs) {
+                let name = format!("{slug}{id}.{} (", port.key);
+                // An input folded away with its heading has no port to place.
+                at.extend(h.query_by_label_contains(&name).map(|p| p.rect().center()));
+            }
+        }
+        at.into_iter()
+            .map(|p| ((p - origin) / zoom).to_pos2())
+            .collect::<Vec<_>>()
+    };
+
+    let near = places(&h);
+    assert!(near.len() > 15, "three bodies and their ports: {near:?}");
+    zoom_out_to(&mut h, DETAIL_ZOOM + 0.02);
+    assert!(h.state().canvas_transform().zoom >= DETAIL_ZOOM);
+    let above = places(&h);
+    assert!(painted_text(&h).iter().any(|t| t == "Fisheye Lens"));
+    assert!(h.query_by_label(&format!("close fisheye{fish}")).is_some());
+    assert!(
+        h.query_by_label(&format!("oscillator{osc}.trace"))
+            .is_some()
+    );
+
+    while h.state().canvas_transform().zoom >= DETAIL_ZOOM {
+        wheel(&mut h, -0.02);
+        h.step();
+    }
+    h.run_steps(2);
+    let below = places(&h);
+    for (what, there) in [("above", &above), ("below", &below)] {
+        assert_eq!(near.len(), there.len());
+        for (a, b) in near.iter().zip(there) {
+            assert!((*a - *b).length() < 0.1, "{what}: {a:?} went to {b:?}");
+        }
+    }
+    let text = painted_text(&h);
+    for name in ["Fisheye Lens", "Oscillator", "Output"] {
+        assert!(text.iter().any(|t| t == name), "{name} in {text:?}");
+    }
+    assert!(!text.iter().any(|t| t == "Trace"), "{text:?}");
+    assert!(h.query_by_label(&format!("close fisheye{fish}")).is_none());
+    assert!(
+        h.query_by_label(&format!("oscillator{osc}.trace"))
+            .is_none()
+    );
+
+    let theme = supersilvia::ui::theme::Theme::default();
+    let filled = |h: &Harness<'_, App>, label: String, color| {
+        let rect = h.get_by_label(&label).rect();
+        painted_rects(h)
+            .into_iter()
+            .any(|r| r.fill == color && r.rect.min.distance(rect.min) < 0.5)
+    };
+    for (slug, id) in nodes {
+        let first = h.state().graph().get(id).unwrap().outputs[0].ty;
+        assert!(
+            filled(
+                &h,
+                format!("{slug}{id} body"),
+                theme.far_ground(Some(first))
+            ),
+            "{slug} is tinted by its first output"
+        );
+    }
+    // The picture's ground, where the Output's own drawing puts it: 16:9 at the body's foot.
+    let body = h.get_by_label(&format!("output{out} body")).rect();
+    assert!(
+        painted_rects(&h)
+            .iter()
+            .any(|r| r.fill == theme.screen_off()
+                && (r.rect.max - body.max).length() < 0.5
+                && (r.rect.height() - body.width() * 9.0 / 16.0).abs() < 0.5),
+        "an Output keeps its picture"
+    );
+}
+
+/// What a person needs to see of a node they cannot read still shows: which one is selected,
+/// which the pointer is on, and which is at fault, with why on the mark's hover. The node still
+/// answers to its name, and a hand still carries it.
+#[test]
+fn a_zoomed_out_node_still_shows_selection_hover_and_a_fault() {
+    let mut h = harness();
+    h.step();
+    let gif = add_at(&mut h, "imagegif", Pos2::new(0.0, 0.0));
+    let add = add_at(&mut h, "add", Pos2::new(300.0, 0.0));
+    h.state_mut()
+        .apply(Command::SetOption {
+            node: gif,
+            key: "file",
+            value: "assets/nowhere.gif".to_string(),
+        })
+        .unwrap();
+    zoom_out_to(&mut h, 0.4);
+    let flag = format!("imagegif{gif} fault");
+    for _ in 0..200 {
+        h.step();
+        if h.query_by_label_contains(&flag).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let body = h.get_by_label(&format!("imagegif{gif} body")).rect();
+    let mark = h.get_by_label_contains(&flag).rect();
+    assert!(body.contains_rect(mark), "{mark:?} in {body:?}");
+    assert!(mark.width() >= 12.0, "big enough to see: {mark:?}");
+    assert!(
+        danger_marks(&h) > 1,
+        "in the danger color, beside the badge"
+    );
+    let words = |h: &Harness<'_, App>| painted_text(h).join("\n");
+    hover_at(&mut h, mark.center());
+    h.run_steps(60);
+    let why = h.state().problems()[0].text.clone();
+    let why = why.split_once(": ").expect("the node, then why").1;
+    assert!(words(&h).contains(why), "{why:?} in {:?}", words(&h));
+
+    let theme = supersilvia::ui::theme::Theme::default();
+    let edge = |h: &Harness<'_, App>, id| {
+        let rect = h.get_by_label(&format!("add{id} body")).rect();
+        painted_rects(h)
+            .into_iter()
+            .filter(|r| r.stroke.width > 0.0 && r.rect.min.distance(rect.min) < 0.5)
+            .map(|r| r.stroke)
+            .next_back()
+            .expect("an edge")
+    };
+    h.state_mut().select_only(&[]);
+    h.run_steps(2);
+    assert_eq!(edge(&h, add).color, theme.border_subtle());
+    let at = h.get_by_label(&format!("add{add} body")).rect().center();
+    hover_at(&mut h, at);
+    assert_eq!(
+        edge(&h, add).color,
+        theme.border_strong(),
+        "under the pointer"
+    );
+    h.run_steps(60);
+    assert!(words(&h).contains(&format!("add{add} — Add")), "its name");
+
+    click_at(&mut h, at);
+    assert_eq!(h.state().canvas_selection(), vec![add]);
+    assert_eq!(edge(&h, add).color, theme.primary());
+    assert!(edge(&h, add).width >= 2.0);
+
+    let before = h.state().graph().get(add).unwrap().pos;
+    drag_with(
+        &mut h,
+        at,
+        at + egui::vec2(40.0, 24.0),
+        egui::Modifiers::NONE,
+    );
+    let moved = h.state().graph().get(add).unwrap().pos - before;
+    assert!(moved.x > 50.0 && moved.y > 30.0, "carried: {moved:?}");
+}
+
+/// The zoomed-out canvas: a long name on two lines, a node one row tall, one with a fold of
+/// its own left out, one that makes nothing, an Output with its picture, and one selected.
+#[test]
+fn a_zoomed_out_canvas_is_icons_and_names() {
+    let mut h = harness();
+    h.step();
+    for (slug, x, y) in [
+        ("fractal", 0.0, 0.0),
+        ("edgedetection", 220.0, 0.0),
+        ("luminosity", 460.0, 0.0),
+        ("note", 460.0, 130.0),
+        ("oscillator", 0.0, 420.0),
+        ("add", 320.0, 420.0),
+        ("stepsequencer", 540.0, 420.0),
+        ("output", 740.0, 0.0),
+    ] {
+        add_at(&mut h, slug, Pos2::new(x, y));
+    }
+    let id = |h: &Harness<'_, App>, slug: &str| {
+        let found = h.state().graph().iter().find(|(_, n)| n.def.slug == slug);
+        found.expect("added").0
+    };
+    let (edge, out) = (id(&h, "edgedetection"), id(&h, "output"));
+    h.state_mut()
+        .apply(Command::Connect {
+            from: PortRef::new(edge, "output"),
+            to: PortRef::new(out, "input"),
+        })
+        .unwrap();
+    h.state_mut().select_only(&[edge]);
+    zoom_out_to(&mut h, 0.36);
+    h.input_mut().events.push(egui::Event::PointerGone);
+    h.run_steps(3);
+    h.snapshot("zoomed_out_nodes");
+}
+
 /// Every character the registry draws has a glyph in the font stack the app installs.
 ///
 /// Not only icons. `⬓` is the half-height — worldspace's length unit, since the height is

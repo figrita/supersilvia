@@ -114,6 +114,10 @@ These are things the handoff specified that a reasonable person would guess wron
   border by the one radius, since a border rounded on a corner the fill left square puts the
   fill outside its own line. The active tab's lit top edge is held in at each end by that same
   radius rather than running the full width and squaring the two corners off again.
+- **Below half size a node is a tint, an icon and a name**: 38% of its first output's port
+  color over `bg_sunken`, with the name in the strong face in `text_primary`. It is the one place
+  a port's color fills a node, and the one text on the canvas that does not scale with it. See
+  [ui.md](ui.md#a-node-zoomed-out).
 - **A node casts the editor's own window shadow.** `Visuals::window_shadow` — the one the
   Status box and the Preferences window cast — laid under the body as a real `epaint::Shadow`,
   scaled by the zoom, behind the `node_shadow` preference. silvia's `box-shadow: 0 0 8px` was

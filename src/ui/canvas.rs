@@ -58,13 +58,11 @@ pub const GRID_PITCH: f32 = 20.0;
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 3.0;
 
-/// The zoom at and above which a node's rows carry their detail: the controls, the port
-/// labels and the uniform number readouts, which arrive and leave together. Below it a node
-/// is its header, its bands and its ports, and above `TITLE_ZOOM` it still has its title.
+/// The zoom at and above which a node carries its detail: its header and the marks on it, its
+/// rows with their controls, labels and readouts, and its regions, which arrive and leave
+/// together. Below it a node is its icon and its name on a tint of what it makes, its ports,
+/// and its picture where it has one — in the same rect, with the ports in the same places.
 pub const DETAIL_ZOOM: f32 = 0.5;
-
-/// The zoom above which a node has a title, and with it the `?` and the `✕` beside it.
-pub const TITLE_ZOOM: f32 = 0.4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {

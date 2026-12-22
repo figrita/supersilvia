@@ -12,6 +12,7 @@ pub mod canvas;
 pub mod check;
 pub mod color;
 pub mod context;
+pub mod far;
 pub mod history;
 pub mod icon;
 pub mod keycap;

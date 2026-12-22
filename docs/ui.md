@@ -1181,10 +1181,10 @@ snapshot as everything else and round-trips through that workspace's own file.
 | overview | zoom out | [the minimap](#the-minimap) |
 
 **Why a mode with no zoom exists at all.** A node looks right at one scale — the node widget
-drops its icon, title, `?` and `✕` below zoom 0.4, and its controls, port labels and
-readouts together below 0.5 — one threshold, `canvas::DETAIL_ZOOM`, because a row that draws
-its control and not the label naming it reads as text that failed to paint rather than as a
-zoom level. So zoom does
+drops its header, its rows and its traces together below 0.5 and is
+[its icon and its name](#a-node-zoomed-out) instead — one threshold, `canvas::DETAIL_ZOOM`,
+because a row that draws its control and not the label naming it reads as text that failed to
+paint rather than as a zoom level. So zoom does
 not shrink a node, it takes it apart — and a left-to-right dataflow is a one-dimensional
 document that a plane presents as two. Mapping the wheel to x puts navigation on the axis the
 data already runs along; what is lost is overview, and that is the minimap's job. The
@@ -1297,6 +1297,32 @@ there is comes from the dragged node itself travelling that way, which it does, 
 held under the cursor. The creep happens before anything is painted, so the pan every node,
 cable and port is drawn at is the one the frame ends on rather than one that changed halfway
 down it.
+
+### A node zoomed out
+
+Below `canvas::DETAIL_ZOOM`, half size, `node_widget::far_body` draws a node as **its icon and
+its name on a tint of what it makes**: `Theme::far_ground` of its first output's type, or of
+its first input's where it has no output. A node with no port at all, a Note, keeps a neutral.
+The tint is 38% of the port color over the body's own ground, and less of a color so light that
+the name on it would read under 4.8:1; a test holds every type in every preset to 4.5:1.
+
+- **The rect is the same and so are the ports.** Layout does not know the zoom, so nothing
+  moves or changes size at the threshold, and every cable lands where it did.
+- **The name is a fixed size on screen**, 10.5 points or 9, not the zoom's: it reads at a
+  quarter as well as at just under half. `far::place` arranges it: the icon over the name,
+  or the two side by side on a node too short for that, or the icon alone. The name wraps
+  between words to two lines, then breaks a word with a hyphen, and is cut with a `…` last; an
+  arrangement that keeps more of the name wins.
+- **A picture stays** where it is, an Output's render or a source's open preview, and the tint
+  is the body above it. Every other region and every heading is left out, and a canvas made to
+  be painted on is carried by its picture rather than drawn on.
+- **What a person needs of a node they cannot read is still there**: two pixels of `primary`
+  round a selected one, a brighter edge under the pointer, the ring that says where a jump
+  landed, and the fault flag or the sampling warning at the top right, 15 points whatever the
+  zoom, on a dark disc because the ground under it may be any port's color.
+- **It answers the same**: the name and the body are the same widgets under the same names, so
+  a click, a drag, a right-click and the hover are the ones the header has. The `?` and the `✕`
+  are not there to hit by accident.
 
 ### The strip's control
 

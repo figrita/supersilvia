@@ -456,6 +456,28 @@ impl Theme {
         a.with(a.s * 0.55, 0.16).color()
     }
 
+    /// The ground of a node drawn as its icon and its name, on a canvas zoomed out past
+    /// `canvas::DETAIL_ZOOM`: the body's fill tinted with the color of what the node makes, and
+    /// a neutral for a node with no port at all.
+    ///
+    /// The tint is [`FAR_TINT`] of the port's color, less where the color is so light that
+    /// [`Self::text_primary`] on it would fall under [`FAR_CONTRAST`].
+    pub fn far_ground(&self, ty: Option<crate::graph::PortType>) -> Color32 {
+        let Some(ty) = ty else {
+            return self.bg_tertiary();
+        };
+        let (body, port) = (self.bg_sunken(), self.port(ty));
+        let ink = self.text_primary();
+        let mut tint = FAR_TINT;
+        loop {
+            let ground = body.lerp_to_gamma(port, tint);
+            if tint <= 0.1 || contrast(ink, ground) >= FAR_CONTRAST {
+                return ground;
+            }
+            tint -= 0.02;
+        }
+    }
+
     /// Its outline, a step brighter than the ground and dimmer than the label.
     pub fn tag_border(&self, ty: crate::graph::PortType) -> Color32 {
         let a = self.port_anchor(ty);
@@ -478,6 +500,12 @@ impl Theme {
         }
     }
 }
+
+/// How much of a port's color a zoomed-out node's ground takes: [`Theme::far_ground`].
+const FAR_TINT: f32 = 0.38;
+/// The least contrast between that ground and the name on it: WCAG's 4.5 for small text, and a
+/// little over.
+const FAR_CONTRAST: f32 = 4.8;
 
 /// The WCAG contrast ratio of two opaque colors, 1 to 21.
 pub fn contrast(a: Color32, b: Color32) -> f32 {
@@ -870,6 +898,36 @@ mod tests {
                 ..preset.theme
             };
             assert_eq!(back, expected, "{} did not load", preset.key);
+        }
+    }
+
+    /// The name on a zoomed-out node reads at 4.5:1 or better in every look, whatever the node
+    /// makes, and its ground is not the canvas's.
+    #[test]
+    fn a_zoomed_out_node_reads_in_every_preset() {
+        use crate::graph::PortType;
+        use std::fmt::Write as _;
+        for preset in &PRESETS {
+            let t = preset.theme;
+            let kinds = [
+                Some(PortType::VaryingNumber),
+                Some(PortType::VaryingColor),
+                Some(PortType::Action),
+                Some(PortType::Solid),
+                Some(PortType::UniformNumber),
+                Some(PortType::UniformColor),
+                Some(PortType::ListNumber),
+                Some(PortType::ListColor),
+                None,
+            ];
+            let mut row = format!("{:<10}", preset.key);
+            for ty in kinds {
+                let ratio = contrast(t.text_primary(), t.far_ground(ty));
+                let _ = write!(row, " {ratio:5.2}");
+                assert!(ratio >= 4.5, "{}: {ty:?} is {ratio}", preset.key);
+                assert_ne!(t.far_ground(ty), t.bg_primary(), "{}: {ty:?}", preset.key);
+            }
+            println!("{row}");
         }
     }
 

@@ -413,7 +413,8 @@ geometric steps a doubling: sizes 1.45% apart, about 0.2 px on a 13 px title, to
 so text glides with the zoom. The canvas's zooms, 0.25 to 3, are about 170 steps, so a sweep
 back over a range draws sizes egui has already rasterized. Zoom 1 is the base size exactly.
 The view's zoom is continuous; only the text's size steps. There is no floor: at the farthest
-zooms the smallest text is a few pixels tall, unreadable, and still inside its box.
+zooms the smallest text is a few pixels tall, unreadable, and still inside its box. A node's
+name past the detail zoom is the exception: it is a fixed size on screen.
 
 **Chosen: text that wraps keeps its line breaks at every zoom.** A note's box, the Text
 node's and a tag's workspace name go through `text::wrapped`, which breaks the lines once, at
@@ -457,6 +458,19 @@ egui coalesces scroll events within a frame, so input rate was never the problem
 *smooths* them across frames, so one trackpad flick yields distinct zoom values for many
 frames after the fingers stop. A continuously varying quantity has to be cheap to render, not
 merely rare.
+
+### Past half size a node is its icon and its name, not its rows
+
+**Chosen.** Below half size a node's rows are a texture of gray bands: the same on every node,
+and nothing on them can be read. A whole patch in view is for finding a node, so what is left is
+what finds one — its icon, its name at a size that reads, and its color, which is the color of
+the cables that leave it. See [ui.md](ui.md#a-node-zoomed-out).
+
+**Rejected: a second threshold for the title.** A header with a title over rows with no labels
+says less than a name in the middle of the node, and takes two changes on the way out.
+
+**Rejected: shrinking the node to its label.** The arrangement of a patch is how a person knows
+their way round it, and a node that changed size would move under the pointer mid-zoom.
 
 ### Culling drawing, not geometry
 
@@ -2909,8 +2923,8 @@ a heavy visible tab would show as late ticks.
 [ui.md](ui.md) for what each does.
 
 **Why silvia had no zoom, which is the argument for keeping the strip.** A node looks right
-at one scale — this codebase concedes it in the font sizes' ladder and in the three
-`t.zoom` thresholds at which the node widget drops its icon, its title and its controls.
+at one scale — this codebase concedes it in the font sizes' ladder and in the zoom at
+which a node gives up its rows for [its icon and its name](ui.md#a-node-zoomed-out).
 Moving something on a plane costs zoom-out, pan, zoom-in. A mouse wheel is one axis, and a
 left-to-right dataflow graph is a one-dimensional document that a plane presents as two.
 And a bounded strip cannot lose a node: scroll to the end and you have seen everything.
