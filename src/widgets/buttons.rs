@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A row of buttons that write their node's own settings: `lyapunov`'s Random Seq and
-//! `slimemold`'s nine presets.
+//! A row of buttons that write their node's own settings: `lyapunov`'s Random Seq.
 //!
-//! silvia's own are a `downCallback` that writes `this.values` and calls
-//! `refreshDownstreamOutputs`, and a `presetBar` of nine `<button>`s doing the same. Here a
-//! press is an edit — one `SetSettings` through the command bus, so it is one undo step, it is
+//! silvia's own is a `downCallback` that writes `this.values` and calls
+//! `refreshDownstreamOutputs`. Here a press is an edit — one `SetSettings` through the command bus, so it is one undo step, it is
 //! saved, and a `Code` option among what it writes rebuilds the shader the way a pick from
 //! the option's own row does. What the button writes is the node's
 //! ([`crate::nodes::Buttons::press`]); this is only where it is drawn and when it is asked.
 //!
 //! Drawn in the press button's own chrome, [`press::click`], across the region at Reframe
-//! Range's insets, so one button is as wide as an action row and nine share the width the way
-//! silvia's preset bar shares it.
+//! Range's insets, so one button is as wide as an action row and several share the width.
 
 use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::Node;
@@ -58,9 +55,6 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         let name = r.name(key);
         if press::click(r.ui, rect, caption, &name, r.theme, z, None) {
             out.push(RegionEvent::Settings((row.press)(i, seed(r))));
-            if let Some(pulse) = row.pulse {
-                out.push(RegionEvent::Held(pulse));
-            }
         }
     }
     out

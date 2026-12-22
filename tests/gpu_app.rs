@@ -2117,12 +2117,12 @@ fn a_reset_mold_steps_the_world_a_fresh_one_does() {
 }
 
 /// **A preset nudges the world, on the GPU, as silvia's `_nudgeSimulation` does.** The
-/// preset bar's pulse, held for one tick of no time: the field comes back at nine tenths of
+/// first, whose knobs the node already has, pressed for one tick of no time: the field comes back at nine tenths of
 /// what it was, one agent in eight — the first and every eighth after it — is somewhere else,
 /// and the other seven are where they stood. Randomize ends in the same nudge through the
 /// same pass pair.
 #[test]
-fn a_presets_pulse_nudges_the_world_on_the_gpu() {
+fn a_preset_nudges_the_world_on_the_gpu() {
     use supersilvia::graph::PortRef;
 
     let (mut app, id, _) = mold_on_the_gpu(false);
@@ -2131,10 +2131,10 @@ fn a_presets_pulse_nudges_the_world_on_the_gpu() {
         app.tick(1.0 / 30.0);
     }
     let before = settled(&mut app, port);
-    let pulse = PortRef::new(id, supersilvia::nodes::slimemold::NUDGE);
-    app.press(pulse, true);
+    let preset = PortRef::new(id, "preset1");
+    app.press(preset, true);
     app.tick(0.0);
-    app.press(pulse, false);
+    app.press(preset, false);
     let after = settled(&mut app, port);
 
     let total = |field: &[f32]| field.iter().map(|v| f64::from(*v)).sum::<f64>();

@@ -881,10 +881,17 @@ been silent** — or on any command that is not a continuous write (an add, a de
 a paste), an undo, a redo or opening a project. While it is open, **every continuous write
 lands in its step, whatever it targets**: the hand's drag, scrub or grip, a knob's
 `SetControl`, and a value the tick writes onto its own node (`App::take_value_writes`, an
-automation's recording stopping). `document::Origin` says which of the three wrote a command,
-since that decides what holds the gesture open: the hand until a release, a knob until
-silence, and the tick nothing — a recording that lands with nothing open is a step of its
-own.
+automation's recording stopping). `document::Origin` says who wrote a command, since that
+decides what holds the gesture open: the hand until a release, a knob until silence, and the
+tick nothing — a recording that lands with nothing open is a step of its own.
+
+**What an event sets shares one step.** A clock firing a slime mold's presets has the node
+write its own knobs and Mode twice a second, and a step each would push everything a hand did
+out of the ring in minutes. So a write that came from an event down a cable (`Origin::Fired`)
+joins the step the events before it opened, however long ago, until anything else is edited:
+one undo goes back to before the clock started. It never takes a hand's edit in with it, which
+opens a step of its own. A press of the same button by hand, or by a bound MIDI pad, is one
+step a press.
 
 Two knobs turned together are therefore one step per stretch of movement, however long the
 stretch — a step per knob per frame emptied the 256-step ring in two seconds. A knob falling

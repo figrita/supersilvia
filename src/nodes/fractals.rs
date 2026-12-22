@@ -325,7 +325,6 @@ pub static RANDOM_SEQ: Buttons = Buttons {
         options: vec![("sequence", random_sequence(seed))],
         controls: Vec::new(),
     },
-    pulse: None,
 };
 
 /// silvia's `randomSequence`, draw for draw: two to eleven letters, each an `A` or a `B` at

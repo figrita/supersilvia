@@ -545,7 +545,10 @@ pub fn row(ui: &mut Ui, def: &NodeDef, selected: bool, follow: bool, theme: &The
         );
         x -= 6.0;
     }
-    for port in def.inputs.iter().rev() {
+    // Nine presets are one square, as they are on the node while their heading is closed.
+    let first = crate::nodes::presets::KEYS[0];
+    let folded = |key| crate::nodes::presets::is_row(key) && key != first;
+    for port in def.inputs.iter().rev().filter(|p| !folded(p.key)) {
         glyph(painter, Pos2::new(x, rect.center().y), port.ty, theme);
         x -= DOT * 2.5;
     }

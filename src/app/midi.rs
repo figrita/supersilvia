@@ -36,8 +36,9 @@
 use crate::command::Command;
 use crate::graph::{ControlValue, Graph, PortRef};
 use crate::midi::{Kind, Target, Trigger};
+use crate::nodes::cpu::Written;
 use crate::project::Project;
-use crate::synth::Msg;
+use crate::synth::{Msg, SettingWrite};
 use std::collections::{HashMap, VecDeque};
 
 use super::link::SynthLink;
@@ -145,7 +146,7 @@ impl MidiDesk {
         &mut self,
         link: &mut SynthLink,
         project: &mut Project,
-    ) -> Vec<(PortRef, f32)> {
+    ) -> Vec<SettingWrite> {
         let learn_from = link.snapshot().midi_learn_from;
         for (n, message) in link.snapshot().events.midi.unseen("MIDI messages") {
             self.observe(*message, n >= learn_from, link, project);
@@ -156,7 +157,7 @@ impl MidiDesk {
         self.barrier.retain(|_, at| generation < *at);
         let writes = std::mem::take(&mut snapshot.midi_writes)
             .into_iter()
-            .filter(|(target, _)| !self.barrier.contains_key(target))
+            .filter(|write| !self.barrier.contains_key(&write.target))
             .collect();
         // The mixer's controls, by the same rule and with the same barrier, except that
         // landing one is not a command: the mixer is written directly, as the panel's own
@@ -203,12 +204,15 @@ impl MidiDesk {
     /// graph already agrees with is a write that has landed, which is what keeps a map
     /// republished every tick from being a command every frame. One that is news marks the
     /// knob as moving at `now`.
-    pub(super) fn lands(&mut self, graph: &Graph, target: PortRef, value: f32, now: f64) -> bool {
+    pub(super) fn lands(&mut self, graph: &Graph, write: SettingWrite, now: f64) -> bool {
+        let key = write.target.key;
         let landed = graph
-            .get(target.node)
-            .and_then(|n| n.controls.get(target.key))
-            .is_some_and(|v| *v == ControlValue::Float(value));
-        if !landed {
+            .get(write.target.node)
+            .is_some_and(|n| match write.value {
+                Written::Number(v) => n.controls.get(key) == Some(&ControlValue::Float(v)),
+                Written::Choice(v) => n.options.get(key).is_some_and(|had| had == v),
+            });
+        if !landed && !write.fired {
             self.moving = Some(now);
         }
         !landed
@@ -219,17 +223,23 @@ impl MidiDesk {
     pub(super) fn bar(&mut self, cmd: &Command, generation: u64) {
         match cmd {
             Command::SetControl { node, key, .. }
+            | Command::SetOption { node, key, .. }
             | Command::SetRange { node, key, .. }
             | Command::ClearRange { node, key } => {
                 self.barrier.insert(PortRef::new(*node, key), generation);
             }
-            Command::SetControls { node, values }
-            | Command::SetSettings {
-                node,
-                controls: values,
-                ..
-            } => {
+            Command::SetControls { node, values } => {
                 for (key, _) in values {
+                    self.barrier.insert(PortRef::new(*node, key), generation);
+                }
+            }
+            Command::SetSettings {
+                node,
+                options,
+                controls,
+            } => {
+                let keys = options.iter().map(|(key, _)| key);
+                for key in keys.chain(controls.iter().map(|(key, _)| key)) {
                     self.barrier.insert(PortRef::new(*node, key), generation);
                 }
             }

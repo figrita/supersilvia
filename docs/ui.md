@@ -2855,12 +2855,12 @@ below the UI — what `tick` sees is a level, and what a hand does is a click �
 ## A node's own buttons
 
 A **`Region::Buttons`** row is buttons that write settings of their own node: `lyapunov`'s
-Random Seq, one button across the body, and `slimemold`'s nine presets, silvia's preset bar
-numbered from one, sharing the width. The row is a `nodes::Buttons`, declared in the node's
-own file — each button's key and caption, a `press` function from the button's index and a
-seed to the `nodes::Settings` it writes, and an optional `pulse` — and `widgets::buttons`
+Random Seq, one button across the body. Several would share the width. The row is a
+`nodes::Buttons`, declared in the node's own
+file — each button's key and caption, a `press` function from the button's index and a
+seed to the `nodes::Settings` it writes — and `widgets::buttons`
 draws it in the press button's chrome, [`press::click`](#the-press-button), at Reframe
-Range's insets. Its names are `{slug}{id}.{key}`: `lyapunov1.randomize`, `slimemold1.preset4`.
+Range's insets. Its names are `{slug}{id}.{key}`: `lyapunov1.randomize`.
 
 **A press is an edit, not a gate.** It comes back as one `Command::SetSettings` — options and
 number controls of one node together, each checked as `SetOption` and fitted as
@@ -2870,17 +2870,11 @@ anything else rebuilds nothing. It never coalesces: two presses are two steps. A
 rolls dice rolls them in the widget, from the moment of the press mixed with the node's id,
 and the command carries what was rolled, so redo replays the roll rather than rolling again.
 
-**The part of a press that is the running world's goes by a pulse.** `pulse` names a key the
-node's `tick` reads through `TickContext::downs`, and a press holds it for a frame in
-`Effects::held` exactly as a press button holds its action input — so the slime mold's preset
-nudges the world it lands on, as silvia's `_applyPreset` does, without the nudge being an
-edit. It is not a port: nothing can cable into it.
-
 **Not an action input**, where silvia's Random Seq is one. An option is a recompile
 boundary, and a cable that rewrote one would rebuild the shader every time it fired. What a
-tick *may* write is a node's own number controls, which is how `slimemold`'s `Randomize` stays
-the action input silvia's is — see
-[decisions.md](decisions.md#a-button-that-writes-its-nodes-settings).
+tick *may* write is a node's own number controls and its `Runtime` options, which is how
+`slimemold`'s `Randomize` and [the presets](#options-and-the-file-button) are action inputs —
+see [decisions.md](decisions.md#a-button-that-writes-its-nodes-settings).
 
 ## The throb on a firing
 
@@ -2998,8 +2992,15 @@ closed** (`nodes::solids::TRANSFORM`, option `transform`): Yaw, Pitch, Roll and 
 every shape in [the chain](nodes.md#the-chain), which names the heading in `row_headings`. A
 new shape stands as it was made until a hand opens it. The bar is
 `canvas::Row::TransformHeading`, drawn and banded as the Timing bar is, and a folded row with a
-cable gathers on its left edge; it carries no segments. `canvas::INPUT_HEADINGS` is the two
-bars, and `canvas::folded_by` says which one folds an input.
+cable gathers on its left edge; it carries no segments.
+
+**A node's presets fold the same way, under a Presets heading that starts closed**
+(`nodes::presets::HEADING`, option `presets`): nine action inputs, each a full-width button
+captioned with the preset's name, on the XY Pad and the Slime Mold. A press, a cable or a bound
+MIDI pad fires one, and a cable into a folded one gathers on the bar and goes on firing. In
+the Nodes menu the nine are one square in the node's row of ports. A
+repeat's per-copy rows are the fourth such run, under **Per copy**. `canvas::INPUT_HEADINGS` is
+the four bars, and `canvas::folded_by` says which one folds an input.
 
 Which options are ticks and which are headings is **the definition's** —
 `NodeDef::checks` and `NodeDef::headings`, counted off its options and read through
@@ -4194,17 +4195,17 @@ in Reverse `…of its parent, backwards.`. The row's accessible name is
 
 ## The XY Pad
 
-`xypad`'s body ends in silvia's own custom area, `widgets::xypad`: a square at the body's
-width inside silvia's half-rem padding, its X and Y under it, a bar of nine numbered presets
-and a line of help. The node asks for the audio scope's 300, so the square is as large as any
-picture on a node. On the square, in the editor's tokens: silvia's ground, dashed center lines
-and border; each gravity well as a ring as wide as it is strong with a dot and a cross, in the
-event hue silvia's amber stands for, and each tether as its dashed circle, a dot and the string
-to the puck, in the main hue; the trail of the last 500 steps fading in, in the uniform
-number's hue at silvia's 60%; a line for the velocity; while a slingshot is drawn back, the
-band, a dashed line where it will go and a dot where it will snap back to, in the color port's
-hue standing in for silvia's red; and the puck, with a halo while a hand has it. Over the
-square the pointer is silvia's crosshair, and a closed hand while it holds the puck.
+`xypad`'s body ends in silvia's own custom area, `widgets::xypad`: a square at the body's width
+inside silvia's half-rem padding, its X and Y under it and a line of help. The node asks for
+the audio scope's 300, so the square is as large as any picture on a node. On the square, in
+the editor's tokens: silvia's ground, dashed center lines and border; each gravity well as a
+ring as wide as it is strong with a dot and a cross, in the event hue silvia's amber stands
+for, and each tether as its dashed circle, a dot and the string to the puck, in the main hue;
+the trail of the last 500 steps fading in, in the uniform number's hue at silvia's 60%; a line
+for the velocity; while a slingshot is drawn back, the band, a dashed line where it will go and
+a dot where it will snap back to, in the color port's hue standing in for silvia's red; and the
+puck, with a halo while a hand has it. Over the square the pointer is silvia's crosshair, and a
+closed hand while it holds the puck.
 
 **The square claims the pointer**, so a press there never carries the node. The primary
 button puts the puck under the hand and holds it there; in **Slingshot**, silvia's default, a
@@ -4226,9 +4227,7 @@ than where the last tick left it.
 **X and Y under the square are Pad X and Pad Y**, the inset s-number every number on a node
 is, so each is typed, reset, ranged, learned by `Alt` + click and marked once bound, as a knob
 on a row is. silvia's readouts show where the puck is; the X and Y rows do that here, and these
-say where the hand put it. **A preset** writes its first edge, its ten numbers and its second
-edge through the bus — one step back, since `history::joins` holds a node's `SetControls` and
-its `SetOption`s together in one press — and sends its flight and its wells as a touch.
+say where the hand put it.
 
 ## Sections
 

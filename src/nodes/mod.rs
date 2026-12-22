@@ -80,6 +80,7 @@ pub mod percopy;
 pub mod phasor;
 pub mod pickline;
 pub mod pixelsort;
+pub mod presets;
 pub mod ramp;
 pub mod random;
 pub mod randomfire;

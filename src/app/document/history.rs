@@ -78,6 +78,10 @@ pub(in crate::app) enum Origin {
     /// A value the tick wrote onto its own node. Joins a gesture that is open and holds none
     /// open.
     Tick,
+    /// A control or an option an event down a cable had a node set: a preset a clock fires.
+    /// Joins a gesture that is open, and otherwise the step the events before it opened,
+    /// however long ago, until anything else is edited.
+    Fired,
 }
 
 /// The gesture in progress, whose step is the one on top of the ring. Open while either
@@ -93,6 +97,10 @@ pub(super) struct Gesture {
     hand: Option<Command>,
     /// A bound knob has written since the knobs last fell silent.
     knobs: bool,
+    /// The step on top is one that fired events opened, and nothing else has been edited
+    /// since. Unlike the other two it holds open for its own kind alone: a hand's next edit is
+    /// a step of its own.
+    fired: bool,
 }
 
 /// The one control a command writes, if it writes exactly one.
@@ -140,13 +148,8 @@ pub(super) fn joins(last: &Command, cmd: &Command) -> bool {
             a.len() == b.len() && a.iter().zip(b).all(|((x, _), (y, _))| x == y)
         }
         // A grip dragged across the canvas writes a width a frame, and the whole drag is one
-        // gesture — the same rule `MoveNodes` follows, for the same reason. And one press on a
-        // region that writes a node's controls and its options together — a pad's preset, its
-        // edges either side of its numbers — is one undo step: only across the two kinds, so
-        // two options or two handles are still told apart as before.
-        (Command::SetNodeSize { node: a, .. }, Command::SetNodeSize { node: b, .. })
-        | (Command::SetControls { node: a, .. }, Command::SetOption { node: b, .. })
-        | (Command::SetOption { node: a, .. }, Command::SetControls { node: b, .. }) => a == b,
+        // gesture — the same rule `MoveNodes` follows, for the same reason.
+        (Command::SetNodeSize { node: a, .. }, Command::SetNodeSize { node: b, .. }) => a == b,
         (
             Command::SetControls {
                 node: a,
@@ -176,13 +179,17 @@ impl Document {
     /// While a knob is turning every continuous write does, whatever it lands on: two knobs
     /// turned together, or a drag while one turns, are one move of the hands on the desk,
     /// and a step per knob per frame empties the ring in seconds. A value the tick writes
-    /// joins whatever is open. The hand alone continues only what [`joins`] its last command.
+    /// joins whatever is open. What an event set joins the events before it too: a clock firing
+    /// presets for an hour is one step back to before it started, where a step a beat would
+    /// empty the ring of everything a hand did. The hand alone continues only what [`joins`]
+    /// its last command.
     pub(super) fn continues(&self, cmd: &Command, origin: Origin) -> bool {
-        let Gesture { hand, knobs } = &self.gesture;
+        let Gesture { hand, knobs, fired } = &self.gesture;
         coalescable(cmd)
             && match origin {
                 Origin::Hand => *knobs || hand.as_ref().is_some_and(|last| joins(last, cmd)),
                 Origin::Midi | Origin::Tick => *knobs || hand.is_some(),
+                Origin::Fired => *knobs || hand.is_some() || *fired,
             }
     }
 
@@ -193,11 +200,17 @@ impl Document {
             self.gesture = Gesture::default();
             return;
         }
+        let open = self.gesture.knobs || self.gesture.hand.is_some();
         match origin {
             Origin::Hand => self.gesture.hand = Some(cmd),
             Origin::Midi => self.gesture.knobs = true,
             Origin::Tick => {}
+            Origin::Fired => {
+                self.gesture.fired |= !open;
+                return;
+            }
         }
+        self.gesture.fired = false;
     }
 
     /// The pointer let go: the hand no longer holds the gesture open. A knob still turning

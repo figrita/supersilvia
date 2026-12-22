@@ -4,7 +4,7 @@
 //! what the graph *is* costs a shader rebuild, changing what it *does* costs a float.
 
 use emath::Pos2;
-use supersilvia::graph::{ControlValue, NodeId, PortRef};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, PortType};
 use supersilvia::{App, Command, CommandError};
 
 fn patch() -> (App, NodeId, NodeId) {
@@ -757,24 +757,27 @@ fn random_seq_rebuilds_the_shader_in_one_undo_step_and_is_saved() {
     assert!(app.needs_recompile(out), "and undoing it rebuilds back");
 }
 
-/// **A preset writes three knobs and a `Runtime` option, and rebuilds nothing.** Sense Angle,
-/// Turn Angle and Sense Dist are uniforms and Mode is read by the tick, so silvia's preset bar
-/// costs the shader nothing — and all four go back in one undo.
+/// Run `app` one frame with a hand on `port`'s button, then one with it let go, and let the
+/// hands fall silent as they do between two presses.
+fn press_once(app: &mut App, port: PortRef) {
+    app.press(port, true);
+    app.tick(FRAME);
+    app.press(port, false);
+    app.tick(FRAME);
+    app.settle_midi_at(f64::MAX);
+}
+
+const FRAME: f32 = 1.0 / 60.0;
+
+/// **A preset sets three knobs and a `Runtime` option, and rebuilds nothing.** Sense Angle,
+/// Turn Angle and Sense Dist are uniforms and Mode is read by the tick — and all four go back
+/// in one undo.
 #[test]
-fn a_slime_mold_preset_writes_its_knobs_and_mode_in_one_step_without_a_rebuild() {
+fn a_slime_mold_preset_sets_its_knobs_and_mode_in_one_step_without_a_rebuild() {
     let (mut app, mold, out) = source_into_output("slimemold", "color");
+    app.tick(FRAME);
     let steps = app.history().len();
-    let preset = supersilvia::nodes::slimemold::preset(3);
-    app.apply(Command::SetSettings {
-        node: mold,
-        options: preset.options,
-        controls: preset
-            .controls
-            .into_iter()
-            .map(|(key, v)| (key, ControlValue::Float(v)))
-            .collect(),
-    })
-    .unwrap();
+    press_once(&mut app, PortRef::new(mold, "preset4"));
 
     assert_eq!(option_of(&app, mold, "mode"), "repel");
     assert_eq!(control_of(&app, mold, "sensorAngle"), 141.7);
@@ -789,11 +792,99 @@ fn a_slime_mold_preset_writes_its_knobs_and_mode_in_one_step_without_a_rebuild()
         Some(&ControlValue::Float(31.0))
     );
 
+    press_once(&mut app, PortRef::new(mold, "preset3"));
+    assert_eq!(
+        app.history().len(),
+        steps + 2,
+        "a second press is a second step"
+    );
     assert!(app.undo());
+    assert_eq!(control_of(&app, mold, "sensorAngle"), 141.7);
+
+    assert!(app.undo());
+    for _ in 0..3 {
+        app.tick(FRAME);
+    }
     assert_eq!(option_of(&app, mold, "mode"), "attract");
     assert_eq!(control_of(&app, mold, "sensorAngle"), 19.0);
     assert_eq!(control_of(&app, mold, "rotationAngle"), 151.8);
     assert_eq!(control_of(&app, mold, "sensorOffset"), 22.0);
+}
+
+/// **A cable fires a preset, and however long it goes on firing it is one step back.** Each
+/// event sets the knobs and the option the button would; the steps a hand made before are
+/// still under it, and a hand's edit in the middle is a step of its own.
+#[test]
+fn presets_fired_down_a_cable_share_one_undo_step() {
+    let (mut app, mold, _) = source_into_output("slimemold", "color");
+    let button = |app: &mut App| {
+        let known: Vec<_> = app.graph().iter().map(|(id, _)| id).collect();
+        app.apply(Command::AddNode {
+            slug: "button",
+            at: Pos2::ZERO,
+            workspace: app.graph().default_workspace(),
+        })
+        .unwrap();
+        let id = app
+            .graph()
+            .iter()
+            .map(|(id, _)| id)
+            .find(|id| !known.contains(id));
+        let id = id.expect("the button");
+        let def = app.graph().get(id).unwrap().def;
+        let out = def
+            .outputs
+            .iter()
+            .find(|o| o.ty == PortType::Action)
+            .unwrap();
+        (
+            PortRef::new(id, def.inputs[0].key),
+            PortRef::new(id, out.key),
+        )
+    };
+    let (press_a, out_a) = button(&mut app);
+    let (press_b, out_b) = button(&mut app);
+    for (from, key) in [(out_a, "preset4"), (out_b, "preset3")] {
+        app.apply(Command::Connect {
+            from,
+            to: PortRef::new(mold, key),
+        })
+        .unwrap();
+    }
+    app.tick(FRAME);
+    let steps = app.history().len();
+    for _ in 0..5 {
+        press_once(&mut app, press_a);
+        assert_eq!(option_of(&app, mold, "mode"), "repel");
+        press_once(&mut app, press_b);
+        assert_eq!(option_of(&app, mold, "mode"), "attract");
+        assert_eq!(control_of(&app, mold, "sensorAngle"), 41.0);
+    }
+    assert_eq!(app.history().len(), steps + 1, "ten events, one step");
+
+    app.apply(Command::SetControl {
+        node: mold,
+        key: "decay",
+        value: ControlValue::Float(0.2),
+    })
+    .unwrap();
+    app.end_gesture();
+    press_once(&mut app, press_a);
+    assert_eq!(
+        app.history().len(),
+        steps + 3,
+        "the hand's, then the events'"
+    );
+    assert!(app.undo());
+    assert_eq!(control_of(&app, mold, "sensorAngle"), 41.0);
+    assert!(app.undo());
+    assert_eq!(control_of(&app, mold, "decay"), 0.05);
+    assert!(app.undo());
+    assert_eq!(
+        control_of(&app, mold, "sensorAngle"),
+        19.0,
+        "before any of them"
+    );
 }
 
 /// **A press that names anything its node cannot take writes nothing.** Every option and

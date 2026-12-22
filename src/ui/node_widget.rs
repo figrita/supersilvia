@@ -712,6 +712,7 @@ fn row_bands(ui: &Ui, cx: &NodeCtx<'_>, rect: Rect) {
                 | canvas::Row::TimingHeading
                 | canvas::Row::TransformHeading
                 | canvas::Row::PerCopyHeading
+                | canvas::Row::PresetsHeading
         )
     };
     while let Some(&canvas::RowBox { row, top, height }) = rows.next() {

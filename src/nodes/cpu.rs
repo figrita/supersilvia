@@ -483,8 +483,7 @@ pub trait CpuNode {
 /// gesture that is neither a place in a clip nor a value the document holds.
 ///
 /// One-shot and runtime, never an edit. `xypad`'s wells are silvia's `runtimeState` and are
-/// not saved, so dropping one and loading a preset's are said to the tick directly, beside
-/// the controls the same press writes through the bus. Points are in the pad's own units, -1
+/// not saved, so dropping one is said to the tick directly. Points are in the pad's own units, -1
 /// to 1 across it and up positive, which is what the node integrates in.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Touch {
@@ -494,9 +493,13 @@ pub enum Touch {
     Well { at: [f32; 2], reach: Option<f32> },
     /// The well at this index in the list the node last reported, taken away.
     Unwell(usize),
-    /// One of the node's own presets, started from the top: its puck, its velocity and its
-    /// wells.
-    Preset(usize),
+}
+
+/// What a tick sets on its own node: a number control's value, or a `Runtime` option's choice.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Written {
+    Number(f32),
+    Choice(&'static str),
 }
 
 /// One well on a pad: where it is, and whether it attracts or holds the puck on a string.
@@ -859,12 +862,13 @@ pub struct TickContext<'a> {
     /// Where the pointer is over each surface, read once at the top of the tick. See
     /// [`crate::pointer`].
     pointer: crate::pointer::Frame,
-    /// Number controls a tick asked to move, for the synth to write once the walk is over.
+    /// Number controls and `Runtime` options a tick asked to set, for the synth to write once
+    /// the walk is over.
     ///
     /// The one thing a node says about the *document* rather than about this frame: a tap
     /// tempo is a number a hand could have typed, so it belongs on the knob where it can be
-    /// seen and nudged. See [`Self::write_control`].
-    control_writes: &'a mut Vec<(PortRef, f32)>,
+    /// seen and nudged. See [`Self::write_control`] and [`Self::write_option`].
+    control_writes: &'a mut Vec<(PortRef, Written)>,
     /// Values a tick asked to write onto its own node, for the synth to apply once the walk
     /// is over. `automation`'s recording, and nothing else so far. See
     /// [`Self::write_value`].
@@ -912,7 +916,7 @@ impl<'a> TickContext<'a> {
         touches: &'a HashMap<NodeId, Vec<Touch>>,
         main_input: MainInputFeed<'a>,
         pointer: crate::pointer::Frame,
-        control_writes: &'a mut Vec<(PortRef, f32)>,
+        control_writes: &'a mut Vec<(PortRef, Written)>,
         value_writes: &'a mut Vec<(NodeId, &'static str, crate::graph::Value)>,
         dt: f32,
         elapsed: f64,
@@ -1490,26 +1494,35 @@ impl<'a> TickContext<'a> {
 
     /// Move one of `id`'s own number controls, as a hand on the knob would.
     ///
-    /// **The one write a tick makes to the document.** A number a node sets for a person —
+    /// **A write a tick makes to the document.** A number a node sets for a person —
     /// a roll of `slimemold`'s knobs, a clip's scrubber on Offset — has to land on the knob,
     /// where it reads, nudges and saves like any other number, rather than in a private field
     /// the node shows nobody. The write takes the path a bound MIDI
     /// knob's does — the synth's own graph now, and the editor's through the command bus a
-    /// frame later — so it is one undo step and the file says what the desk says. See
-    /// [`crate::synth::Synth::write_control`].
+    /// frame later — so it is an undo step and the file says what the desk says. See
+    /// [`crate::synth::Synth::write_setting`], and `document::history` for which step.
     ///
-    /// A node writes only its own control, and only a number: everything else a tick has to
-    /// say goes out through a port.
+    /// A node writes only its own.
     pub fn write_control(&mut self, id: NodeId, key: &'static str, value: f32) {
         if value.is_finite() {
-            self.control_writes.push((PortRef::new(id, key), value));
+            self.control_writes
+                .push((PortRef::new(id, key), Written::Number(value)));
         }
+    }
+
+    /// Set one of `id`'s own `Runtime` options, as a pick from its row would, by the path
+    /// [`Self::write_control`] takes: a preset's Mode or its edges, beside the numbers it sets.
+    ///
+    /// **Never a `Code` option.** One of those rebuilds the shader, which is not a thing a
+    /// cable may do at frame rate, so the synth drops the write.
+    pub fn write_option(&mut self, id: NodeId, key: &'static str, value: &'static str) {
+        self.control_writes
+            .push((PortRef::new(id, key), Written::Choice(value)));
     }
 
     /// Write one of `id`'s own declared values, as an editor that could draw it would.
     ///
-    /// The second write a tick makes to the document, and it exists for the same reason the
-    /// first does: a curve a hand performed has to be saved, undone and carried with the
+    /// It exists for the same reason `write_control` does: a curve a hand performed has to be saved, undone and carried with the
     /// patch, which a field the node keeps to itself would not be. It takes the seam
     /// `write_control` takes — the synth's own graph on the tick it was asked for, and the
     /// document through the command bus as the `SetValue` a hand would have sent.

@@ -77,7 +77,7 @@ def slime_networks(new):
         40,
         "Thousands of agents wander the grid, each sniffing three ways ahead and turning toward "
         "the strongest scent, then dropping their own, so trails become veins and veins a "
-        "network. This is preset 7 of the nine numbered buttons on the node; try the others, "
+        "network. This is Network, one of the nine under the node's Presets; try the others, "
         "or Randomize for sensing angles nobody chose.",
     )
     mold = e.add(
@@ -104,9 +104,9 @@ def slime_strands(new):
     e.note(
         40,
         40,
-        "The same agents at preset 9: they sense only 4 cells ahead, so instead of a network "
-        "they pull each other into long threads that wander and loop. Sense Angle, Turn Angle "
-        "and Sense Dist are the whole of a preset, with Mode; set Mode to Repel and the "
+        "The same agents at the Strands preset: they sense only 4 cells ahead, so instead of a "
+        "network they pull each other into long threads that wander and loop. Sense Angle, Turn "
+        "Angle and Sense Dist are the whole of a preset, with Mode; set Mode to Repel and the "
         "threads shatter into cells. Decay is how long the scent lingers.",
     )
     mold = e.add(

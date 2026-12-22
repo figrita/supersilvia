@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `xypad`'s square: a puck a hand throws, with its X and Y under it and silvia's presets
-//! under those.
+//! `xypad`'s square: a puck a hand throws, with its X and Y under it.
 //!
 //! silvia's `xypad.js` fills its custom area with a 350 canvas at the body's full width, the
 //! two readouts, a bar of nine numbered preset buttons, its ten s-numbers and a line of help.
-//! This is that, in world units and the editor's own tokens, with the ten knobs moved onto the
-//! node's rows where a cable can reach them. On the square: silvia's ground, its dashed
+//! This is that, in world units and the editor's own tokens, with the ten knobs and the nine
+//! presets moved onto the node's rows where a cable can reach them. On the square: silvia's ground, its dashed
 //! center lines and its border, the wells — a ring, a dot and a cross for a gravity well, a
 //! dashed circle and a string for a tether — the trail fading in behind the puck, a line for
 //! its velocity, the slingshot's band while one is drawn back, and the puck.
@@ -29,10 +28,10 @@
 use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::{ControlValue, Node, PortType};
 use crate::nodes::cpu::{Puck, Pull, Touch, Well};
-use crate::nodes::xypad::{self, HAND, PRESETS};
+use crate::nodes::xypad::{self, HAND};
 use crate::ui::{canvas, number, theme};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, pos2, vec2,
+    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2,
 };
 
 /// silvia's `padding: 0.5rem; gap: 0.5rem`.
@@ -40,10 +39,6 @@ const PAD: f32 = 8.0;
 const GAP: f32 = 8.0;
 /// The X and Y captions over the two numbers, silvia's `0.7rem` labels.
 const CAPTION: f32 = 12.0;
-/// A preset button, silvia's `padding: 2px 0` around a `0.85rem` digit, and the `gap: 2px`
-/// between two.
-const BUTTON: f32 = 20.0;
-const BUTTON_GAP: f32 = 2.0;
 /// The line of help at the foot, silvia's `0.75rem`.
 const HINT: f32 = 12.0;
 /// silvia's canvas corner, `border-radius: 4px`.
@@ -68,11 +63,11 @@ pub const XYPAD: RegionDef = RegionDef {
     width: Some(WIDTH),
 };
 
-/// The square at the body's own width inside silvia's padding, then the readouts, the
-/// presets and the line of help.
+/// The square at the body's own width inside silvia's padding, then the readouts and the line
+/// of help.
 fn size(node: &Node, _: crate::nodes::Region) -> f32 {
     let side = canvas::node_width(node) - 2.0 * PAD;
-    PAD + side + GAP + CAPTION + number::HEIGHT + GAP + BUTTON + GAP + HINT + PAD
+    PAD + side + GAP + CAPTION + number::HEIGHT + GAP + HINT + PAD
 }
 
 /// What a hand is doing on the pad, kept across the frames of one gesture.
@@ -104,8 +99,6 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let mut top = square.max.y + GAP * z;
     out.extend(readouts(r, inner, top));
     top += (CAPTION + number::HEIGHT + GAP) * z;
-    out.extend(presets(r, inner, top));
-    top += (BUTTON + GAP) * z;
     r.ui.painter().text(
         pos2(inner.center().x, top + HINT * z * 0.5),
         Align2::CENTER_CENTER,
@@ -485,70 +478,6 @@ fn readouts(r: &mut RegionUi<'_>, inner: Rect, top: f32) -> Vec<RegionEvent> {
             vec2(number::WIDTH * z, number::HEIGHT * z),
         );
         out.extend(r.number(cell, key));
-    }
-    out
-}
-
-/// silvia's bar of nine, numbered, each named for its preset on hover. A press writes the
-/// preset's edges and its numbers through the bus and starts its flight and its wells with a
-/// touch, so the controls it leaves are saved and undone and the wells, as silvia's, are not.
-fn presets(r: &mut RegionUi<'_>, inner: Rect, top: f32) -> Vec<RegionEvent> {
-    let z = r.zoom;
-    let n = PRESETS.len() as f32;
-    let pitch = (inner.width() + BUTTON_GAP * z) / n;
-    let mut out = Vec::new();
-    for (i, preset) in PRESETS.iter().enumerate() {
-        let rect = Rect::from_min_size(
-            pos2(inner.min.x + pitch * i as f32, top),
-            vec2(pitch - BUTTON_GAP * z, BUTTON * z),
-        );
-        let name = r.name(&format!("preset{}", i + 1));
-        let w = r.ui.interact(
-            rect,
-            r.ui.id().with(("xypad-preset", &name)),
-            Sense::click(),
-        );
-        crate::ui::cursor(&w, eframe::egui::CursorIcon::PointingHand);
-        r.ui.painter().rect(
-            rect,
-            CornerRadius::same((CORNER * z).round() as u8),
-            if w.hovered() {
-                r.theme.bg_hover()
-            } else {
-                r.theme.bg_interactive()
-            },
-            Stroke::new((1.0 * z).max(1.0), r.theme.border_normal()),
-            StrokeKind::Inside,
-        );
-        r.ui.painter().text(
-            rect.center(),
-            Align2::CENTER_CENTER,
-            format!("{}", i + 1),
-            FontId::proportional(theme::font_size(theme::FONT_BASE, z)),
-            r.theme.text_secondary(),
-        );
-        crate::ui::accessible(&w, eframe::egui::WidgetType::Button, &name);
-        if w.clone().on_hover_text(preset.name).clicked() {
-            out.push(RegionEvent::Touch(Touch::Preset(i)));
-            // The first edge, the numbers, the second edge: each joins the one before it in
-            // one undo step, which is `history::joins`' rule for a region writing a node's
-            // controls and its options with one press.
-            out.push(RegionEvent::Option {
-                key: xypad::EDGE_X,
-                value: preset.edges[0],
-            });
-            out.push(RegionEvent::Controls(
-                preset
-                    .controls()
-                    .into_iter()
-                    .map(|(key, v)| (key, ControlValue::Float(v)))
-                    .collect(),
-            ));
-            out.push(RegionEvent::Option {
-                key: xypad::EDGE_Y,
-                value: preset.edges[1],
-            });
-        }
     }
     out
 }

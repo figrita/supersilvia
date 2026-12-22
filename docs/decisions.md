@@ -1075,31 +1075,31 @@ reallocation a grid-size change forces. What the knob decides is the *next* fill
 
 ### A button that writes its node's settings
 
-**Chosen: a row of buttons on the body whose press is one command; a roll of uniforms stays
-the tick's.** silvia's `lyapunov` has Random Seq, and its `slimemold` a `Randomize` action and
-nine preset buttons; all eleven write the node's own settings. Random Seq writes `sequence`,
-a `Code` option, and a preset writes three knobs and the `Runtime` Mode — and a tick can
-write a node's number controls (`TickContext::write_control`) but not its options, since an
-option is structural and the compiler is the editor's. So the machinery is on the editor's
-side: `Region::Buttons`, a row a node declares with what each button writes, whose press is
-one `Command::SetSettings` — options and controls of one node, checked together, one undo
-step, saved, rebuilding exactly when a `Code` option is among them. See
-[ui.md](ui.md#a-nodes-own-buttons).
+**Chosen: a write that rebuilds a shader is a button on the body; anything else is an action
+input.** silvia's `lyapunov` has Random Seq, and its `slimemold` a `Randomize` action and nine
+preset buttons; all eleven write the node's own settings. Random Seq writes `sequence`, a
+`Code` option, and the compiler is the editor's, so it is `Region::Buttons`: a row a node
+declares with what each button writes, whose press is one `Command::SetSettings` — options and
+controls of one node, checked together, one undo step, saved, rebuilding exactly when a `Code`
+option is among them. See [ui.md](ui.md#a-nodes-own-buttons). Randomize and the presets write
+knobs and `Runtime` options, which cost the shader nothing, so the tick writes them
+(`TickContext::write_control`, `write_option`) and a cable may ask.
 
-- **Rejected: `TickContext::write_option`.** A door from the tick to options would let a cable
-  fire Random Seq as silvia's action input does, and every firing would be a shader rebuild —
-  what may not be a pipable port under the parity review's decision. It would also split a
-  preset into four writes the editor had to stitch back into one step.
-- **Rejected: a batch command of commands.** `SetSettings` is the one shape the two users
-  need, one node's options and numbers, and a general batch would have to answer for what
-  every command inside it does to the gesture and the plan.
-- **`Randomize` stays silvia's action input.** It writes only the three sensing knobs, which
-  are uniforms, so it is `write_control` from the tick, and a sequencer may
-  fire it; a patch saved with a cable into it keeps the cable.
-- **A preset's nudge is a pulse, not an edit.** silvia's `_applyPreset` ends in
-  `_nudgeSimulation`, which is the running world's, so the button holds a key the tick reads
-  as a press — `Buttons::pulse`, `slimemold::NUDGE` — for one frame, and it never enters the
-  history.
+- **Chosen: a preset is an action input, one each, under a heading that folds.** People wanted
+  a beat or a pad to change the look. An action input already takes a hand, a cable and a MIDI
+  note, so nothing new had to be learned, and the fold keeps nine rows out of the way.
+- **Rejected: a bar of nine numbered buttons on the body**, which is silvia's and was here. A
+  number says nothing about what it does, and nothing but a pointer could press it.
+- **Rejected: one input that takes a preset's number, and a Next input.** Either is a second
+  way to say what nine inputs say, and a number has to answer for what 3.5 means.
+- **Rejected: `write_option` for a `Code` option.** It would let a cable fire Random Seq as
+  silvia's action input does, and every firing would be a shader rebuild.
+- **Chosen: what events set shares one undo step.** A step a beat empties the ring of
+  everything a hand did; no step at all would leave a first stray event with no way back to
+  the knobs it wrote over.
+- **Rejected: a batch command of commands.** `SetSettings` is the one shape a button needs,
+  one node's options and numbers, and a general batch would have to answer for what every
+  command inside it does to the gesture and the plan.
 
 **Chosen: a CPU simulation publishes its state, not its picture.** A node whose picture is
 computed on the CPU declares two outputs: a `Texture` carrying the state its tick simulated —
@@ -7064,7 +7064,7 @@ undo history, and a flight is sixty of them a second.
 
 **Rejected: saving the wells.** They are silvia's `runtimeState`, and the rule is
 that values are saved and runtime state is not. They reach the tick as a `Touch`, a seek's
-sibling, and a preset sends its own.
+sibling, and a preset sets its own.
 
 **Rejected: a Clear Wells button.** silvia has one. A right-click on a well takes that well
 away and a preset replaces them all, which covers it, and an action port to clear them is a
@@ -7075,10 +7075,9 @@ silvia integrates between Min and Max. At silvia's default range the numbers are
 anywhere else a preset plays the same motion across the square, the hand's controls keep one
 range a knob can sweep, and moving a range end does not move the puck under the hand.
 
-**Chosen: a region's one press may write a node's controls and its options as one step.**
-`history::joins` holds a `SetControls` and a `SetOption` on the same node together, in either
-order, so a preset's edges and numbers undo together. Two options, or two handles, are still
-told apart.
+**Chosen: a preset's flight starts on the tick after it fires.** Its knobs and its edges reach
+the node once the tick is over, so a step taken on the same tick would fly the puck by the
+settings before it, and a preset fired on a beat would not fly the same way twice.
 
 ### A failure toasts, and what is wrong is counted beside the time readout
 

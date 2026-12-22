@@ -2082,9 +2082,15 @@ fn an_xy_pad_preset_starts_its_flight_and_its_wells() {
 
     let mut app = App::headless();
     let pad = add_to(&mut app, "xypad");
+    let fire = |app: &mut App, key| {
+        let port = PortRef::new(pad, key);
+        app.press(port, true);
+        app.tick(FRAME);
+        app.press(port, false);
+        app.tick(FRAME);
+    };
     app.tick(FRAME);
-    app.touch(pad, Touch::Preset(4)); // Figure 8: two wells.
-    app.tick(FRAME);
+    fire(&mut app, "preset5"); // Figure 8: two wells.
     let puck = app.puck(pad).expect("the pad reports its puck").clone();
     assert_eq!(puck.wells.len(), 2, "{puck:?}");
     assert!(puck.velocity[0] > 1.0, "moving: {puck:?}");
@@ -2112,8 +2118,7 @@ fn an_xy_pad_preset_starts_its_flight_and_its_wells() {
     app.touch(pad, Touch::Unwell(0));
     app.tick(FRAME);
     assert_eq!(app.puck(pad).unwrap().wells.len(), 2);
-    app.touch(pad, Touch::Preset(0)); // DVD: no wells.
-    app.tick(FRAME);
+    fire(&mut app, "preset1"); // DVD: no wells.
     assert!(app.puck(pad).unwrap().wells.is_empty());
     assert!(
         app.graph()

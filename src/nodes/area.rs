@@ -48,10 +48,9 @@ pub enum Region {
     /// The camcorder's viewfinder, which a hand aims a feedback loop in.
     Viewfinder,
     /// A row of buttons, each writing some of the node's own settings as one edit:
-    /// `lyapunov`'s Random Seq and `slimemold`'s nine presets.
+    /// `lyapunov`'s Random Seq.
     Buttons(&'static Buttons),
-    /// `xypad`'s square, which a hand throws a puck around, with its two numbers and its
-    /// presets under it.
+    /// `xypad`'s square, which a hand throws a puck around, with its two numbers under it.
     XyPad,
     /// A picture a hand paints on: `drawingcanvas`'s surface, which is also the picture of
     /// what the node publishes on the port it names.
@@ -70,7 +69,7 @@ pub enum Region {
 }
 
 /// A row of buttons on a node's body, each of which writes some of its node's own options and
-/// controls — silvia's `Random Seq` and its slime mold's preset bar.
+/// controls — silvia's `Random Seq`.
 ///
 /// **A press is an edit, not a gate.** What it writes is document data, so it goes through
 /// the command bus as one `SetSettings` — one undo step, saved with the patch, and a `Code`
@@ -83,12 +82,8 @@ pub struct Buttons {
     /// its caption, left to right.
     pub buttons: &'static [(&'static str, &'static str)],
     /// What the button at `index` writes. `seed` is a fresh number every press, for a button
-    /// that rolls dice; a preset ignores it.
+    /// that rolls dice.
     pub press: fn(index: usize, seed: u32) -> Settings,
-    /// A key the node's own `tick` reads as pressed on the tick after any of these buttons
-    /// is, through `TickContext::downs`: the half of a press that is the running world's
-    /// rather than the document's. `slimemold` knocks its trail back on a preset.
-    pub pulse: Option<&'static str>,
 }
 
 /// Declared once as a `static`, so one row is one row: identity is the address.

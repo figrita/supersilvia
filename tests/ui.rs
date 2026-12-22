@@ -12702,26 +12702,30 @@ fn random_seq_writes_a_fresh_sequence_in_one_step() {
     h.snapshot("lyapunov_random_seq");
 }
 
-/// **silvia's preset bar, on the slime mold.** Nine buttons numbered from one under the rows;
-/// a press writes the three sensing knobs and the Mode as one edit, and holds the nudge for
-/// the tick to hear, as a press button holds its action input.
+/// Open the Presets heading of the node called `name`.
+fn open_presets(h: &mut Harness<'_, App>, name: &str) {
+    h.get_by_label(&format!("{name}.presets")).click();
+    h.run_steps(2);
+}
+
+/// **The slime mold's presets are nine buttons under a heading that starts closed**, each
+/// named for what it grows; a press sets the three sensing knobs and the Mode as one step.
 #[test]
-fn a_slime_mold_preset_writes_its_knobs_and_mode_in_one_step() {
+fn a_slime_mold_preset_sets_its_knobs_and_mode_in_one_step() {
     use supersilvia::graph::ControlValue::Float;
 
     let mut h = tall_harness();
     h.step();
     add_node(&mut h, ADD_SLIMEMOLD);
-    let id = h.state().graph().iter().next().expect("one node").0;
+    assert!(
+        h.query_by_label("slimemold1.preset6").is_none(),
+        "closed on a new node"
+    );
+    open_presets(&mut h, "slimemold1");
     let before = h.state().history().len();
 
     h.get_by_label("slimemold1.preset6").click();
-    let nudge = PortRef::new(id, supersilvia::nodes::slimemold::NUDGE);
-    let mut held = h.state().is_held(nudge);
-    for _ in 0..2 {
-        h.step();
-        held |= h.state().is_held(nudge);
-    }
+    h.run_steps(4);
     let node = only_node(&h);
     assert_eq!(node.options["mode"], "repel");
     assert_eq!(node.controls.get("sensorAngle"), Some(&Float(168.0)));
@@ -12732,7 +12736,6 @@ fn a_slime_mold_preset_writes_its_knobs_and_mode_in_one_step() {
         before + 1,
         "one press, one undo step"
     );
-    assert!(held, "and the tick was handed the nudge");
 
     h.snapshot("slimemold_presets");
 }
@@ -15274,17 +15277,17 @@ fn carrying_the_puck_in_cursor_mode_puts_it_under_the_hand() {
     assert_eq!(h.state().undo_len(), steps + 1, "one undo step");
 }
 
-/// A preset is silvia's numbered button: it writes its edges and its numbers as one step,
-/// and starts its wells, which the document never holds.
+/// A preset sets its edges and its numbers as one step, and starts its wells, which the document never holds.
 #[test]
 fn a_preset_on_the_pad_is_one_step_and_starts_its_wells() {
     let mut h = tall_harness();
     h.step();
     let (id, _, _) = xy_pad(&mut h);
+    open_presets(&mut h, &format!("xypad{id}"));
     let steps = h.state().undo_len();
 
     h.get_by_label(&format!("xypad{id}.preset3")).click();
-    h.run_steps(3);
+    h.run_steps(4);
     let node = h.state().graph().get(id).unwrap().clone();
     assert_eq!(
         node.options.get("edgeX").map(String::as_str),

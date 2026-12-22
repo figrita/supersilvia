@@ -4,14 +4,15 @@
 //!
 //! Ported from silvia's `xypad.js`: drag, bounce, a spring to the middle, gravity on each axis,
 //! a temperature that jitters it, the four range ends, an edge behavior per axis, gravity
-//! wells and tethers dropped with a right-drag, and silvia's nine presets. The pad is
+//! wells and tethers dropped with a right-drag, and silvia's nine presets, each an action
+//! input under a [Presets](crate::nodes::presets) heading. The pad is
 //! [`Region::XyPad`](super::Region::XyPad), a region of the node's body that **claims the
 //! pointer**, so a press inside it throws the puck and never carries the node.
 //!
 //! **Where the hand put the puck is the document; the flight is not.** silvia keeps `x`, `y`,
 //! `vx` and `vy` in `values`, and a number in `values` is a control here
 //! (docs/cpu.md) — so they are four hidden controls, `padX`, `padY`, `vx` and `vy`, written
-//! through the bus by the pad as a gesture and by a preset as a press, saved, undone as one
+//! through the bus by the pad as a gesture and by a preset as it fires, saved, undone as one
 //! step and bound to a MIDI knob like any other. The tick owns the puck from there: it takes
 //! each of the four the moment the document changes it, and integrates everything in between,
 //! so a knob sweeping Pad X moves the puck and a throw carries on after the hand has let go.
@@ -36,6 +37,7 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber};
 use crate::nodes::cpu::{Puck, Pull, Touch, Well};
+use crate::nodes::presets::{self, Presses};
 use crate::nodes::rng::Rng;
 use crate::nodes::{
     Category, Control, CpuDef, CpuNode, Edge, Gate, InputDef, NodeDef, OptionDef, OptionKind,
@@ -117,6 +119,15 @@ pub static DEF: NodeDef = NodeDef {
         knob("maxX", "Max X", Control::num(1.0, -100.0, 100.0, 0.01, "")),
         knob("minY", "Min Y", Control::num(-1.0, -100.0, 100.0, 0.01, "")),
         knob("maxY", "Max Y", Control::num(1.0, -100.0, 100.0, 0.01, "")),
+        presets::row(0, PRESETS[0].name),
+        presets::row(1, PRESETS[1].name),
+        presets::row(2, PRESETS[2].name),
+        presets::row(3, PRESETS[3].name),
+        presets::row(4, PRESETS[4].name),
+        presets::row(5, PRESETS[5].name),
+        presets::row(6, PRESETS[6].name),
+        presets::row(7, PRESETS[7].name),
+        presets::row(8, PRESETS[8].name),
     ],
     // Where the hand put the puck, across the pad, and what it was moving at when it let go.
     // Pad X and Pad Y are drawn under the pad as silvia's X and Y readouts are; the velocity
@@ -200,7 +211,9 @@ pub static DEF: NodeDef = NodeDef {
             kind: OptionKind::Runtime,
             ..OptionDef::EMPTY
         },
+        presets::HEADING,
     ],
+    row_headings: presets::ROW_HEADINGS,
     regions: &[crate::nodes::Region::XyPad],
     cpu: Some(CpuDef {
         create: || Box::new(Pad::new()),
@@ -333,7 +346,7 @@ pub const PRESETS: [Preset; 9] = [
 ];
 
 impl Preset {
-    /// The controls a press writes, as one list: the hand's four in [`HAND`]'s order, then the
+    /// The controls it sets, as one list: the hand's four in [`HAND`]'s order, then the
     /// six knobs — silvia's `_applyPreset`, which zeroes the temperature and the spring.
     pub fn controls(&self) -> [(&'static str, f32); 10] {
         [
@@ -418,6 +431,7 @@ pub struct Pad {
     /// Bounced fired `Down` last tick and owes an `Up`.
     owed: bool,
     reset: Gate,
+    presses: Presses,
     rng: Rng,
 }
 
@@ -432,6 +446,7 @@ impl Pad {
             held: false,
             owed: false,
             reset: Gate::default(),
+            presses: Presses::default(),
             rng: Rng::new(),
         }
     }
@@ -618,13 +633,26 @@ impl CpuNode for Pad {
                         self.wells.remove(i);
                     }
                 }
-                Touch::Preset(i) => self.preset(i),
+            }
+        }
+
+        let held = ctx.pressed(id, PUCK);
+        let started = self.presses.fired(id, ctx);
+        if let Some(i) = started {
+            self.preset(i);
+            for (key, value) in PRESETS[i].controls() {
+                // A hand on the puck goes on saying where it is.
+                if !(held && HAND.contains(&key)) {
+                    ctx.write_control(id, key, value);
+                }
+            }
+            for (key, edge) in [EDGE_X, EDGE_Y].into_iter().zip(PRESETS[i].edges) {
+                ctx.write_option(id, key, edge);
             }
         }
 
         // The hand's four hidden controls, which hold `f32`s.
         let hand = HAND.map(|key| ctx.input(id, key) as f32);
-        let held = ctx.pressed(id, PUCK);
         let mut bounced = false;
         if held {
             // The puck is under the hand: where it was put, moving at what the gesture says,
@@ -632,7 +660,9 @@ impl CpuNode for Pad {
             self.at = [hand[0], hand[1]];
             self.velocity = [hand[2], hand[3]];
             self.seen = Some(hand);
-        } else {
+        } else if started.is_none() {
+            // A preset's flight starts on the next tick, once its knobs and its edges are the
+            // node's: a step now would fly it by the ones before.
             // A slingshot let go starts a new flight, and the trail with it.
             if self.held && ctx.option(id, CLICK) == "slingshot" {
                 self.path.clear();

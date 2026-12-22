@@ -240,7 +240,7 @@ pub enum Command {
         value: String,
     },
     /// Set some of one node's options and number controls together: what a button on the
-    /// node's body writes — `lyapunov`'s Random Seq, `slimemold`'s presets.
+    /// node's body writes — `lyapunov`'s Random Seq.
     ///
     /// One command, so one press is one undo step whatever it writes. Each option is checked
     /// as `SetOption` checks it and each control fitted as `SetControls` fits it, all before

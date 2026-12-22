@@ -38,24 +38,24 @@
 //! `uv` and a mirrored tiling would fold a seam through a world that has none. The filter
 //! stays `Linear`: a scent field is smooth, which is the whole of what a scent field is.
 //!
-//! **silvia's ways to find a look are both here, by two doors.** `Randomize` is an action
-//! input, as silvia's is, and rolls Sense Angle, Turn Angle and Sense Dist to silvia's ranges
-//! from the tick through `TickContext::write_control` — three uniforms, so a cable may fire
-//! it — and then nudges the world. The nine presets are silvia's preset bar, a
-//! [`Region::Buttons`] row: each press writes the three knobs *and* the Mode as one
-//! `SetSettings`, which a tick cannot say, and pulses [`NUDGE`] so the tick nudges the world
-//! as silvia's `_applyPreset` does. The nudge is silvia's `_nudgeSimulation`: the trail
+//! **silvia's ways to find a look are both here, and both are action inputs**, so a hand, a
+//! cable or a MIDI pad fires either. `Randomize` rolls Sense Angle, Turn Angle and Sense Dist
+//! to silvia's ranges from the tick through `TickContext::write_control`. Each of silvia's nine
+//! presets, under a [Presets](crate::nodes::presets) heading, sets the three knobs and the
+//! Mode. Three uniforms and a `Runtime` option, so neither rebuilds a shader, and both end in
+//! silvia's nudge. The nudge is silvia's `_nudgeSimulation`: the trail
 //! knocked back to nine tenths and one agent in eight thrown somewhere else. The `Push` knob
 //! and the pointer that drove it are not here, since pushing agents around needs pointer
 //! input on a node's body.
 
 use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber, VaryingColor, VaryingNumber};
+use crate::nodes::presets;
 use crate::nodes::rng::Rng;
 use crate::nodes::sim::{Domain, Kernel, Layer, Pass, Simulation, Texel};
 use crate::nodes::{
-    Buttons, Category, Control, CpuDef, CpuNode, Gate, InputDef, NodeDef, ON, OptionDef,
-    OptionKind, OutputDef, OutputKind, Region, Settings, TextureWrap, TickContext,
+    Category, Control, CpuDef, CpuNode, Gate, InputDef, NodeDef, ON, OptionDef, OptionKind,
+    OutputDef, OutputKind, TextureWrap, TickContext,
 };
 
 pub static DEF: NodeDef = NodeDef {
@@ -154,6 +154,15 @@ pub static DEF: NodeDef = NodeDef {
             ty: UniformNumber,
             control: Control::num(6.0, 1.0, 20.0, 1.0, "×30/s"),
         },
+        presets::row(0, PRESETS[0].name),
+        presets::row(1, PRESETS[1].name),
+        presets::row(2, PRESETS[2].name),
+        presets::row(3, PRESETS[3].name),
+        presets::row(4, PRESETS[4].name),
+        presets::row(5, PRESETS[5].name),
+        presets::row(6, PRESETS[6].name),
+        presets::row(7, PRESETS[7].name),
+        presets::row(8, PRESETS[8].name),
     ],
     outputs: &[
         OutputDef {
@@ -294,9 +303,10 @@ pub static DEF: NodeDef = NodeDef {
         // change is the picture's WGSL, so changing one rebuilds the shader.
         OptionDef::check("trails", "Trails", true, OptionKind::Code),
         OptionDef::check("agents", "Agents", false, OptionKind::Code),
+        presets::HEADING,
     ],
+    row_headings: presets::ROW_HEADINGS,
     width: Some(216.0),
-    regions: &[Region::Buttons(&PRESET_BAR)],
     cpu: Some(CpuDef {
         create: || Box::new(Mold::new()),
         integrates: true,
@@ -305,54 +315,58 @@ pub static DEF: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
-/// silvia's nine presets, in its order: Sense Angle and Turn Angle in degrees, Sense Dist in
-/// cells, and the Mode.
-pub const PRESETS: [(f32, f32, f32, &str); 9] = [
-    (19.0, 151.8, 22.0, "attract"),
-    (15.9, 5.6, 18.0, "repel"),
-    (41.0, 45.4, 31.0, "attract"),
-    (141.7, 68.8, 31.0, "repel"),
-    (14.7, 108.4, 9.0, "attract"),
-    (168.0, 44.2, 37.0, "repel"),
-    (12.9, 156.4, 15.0, "attract"),
-    (141.1, 5.1, 17.0, "repel"),
-    (35.0, 70.0, 4.0, "attract"),
-];
+/// One of silvia's nine looks: the three sensing knobs and the Mode.
+pub struct Preset {
+    /// What it grows, since silvia only numbers them.
+    pub name: &'static str,
+    /// Sense Angle, in degrees.
+    pub sensor: f32,
+    /// Turn Angle, in degrees.
+    pub rotation: f32,
+    /// Sense Dist, in cells.
+    pub offset: f32,
+    pub mode: &'static str,
+}
 
-/// What a preset asks the tick for beside the settings it writes: silvia's nudge.
-pub const NUDGE: &str = "nudge";
-
-/// silvia's preset bar: nine buttons numbered from one, each writing its preset.
-pub static PRESET_BAR: Buttons = Buttons {
-    buttons: &[
-        ("preset1", "1"),
-        ("preset2", "2"),
-        ("preset3", "3"),
-        ("preset4", "4"),
-        ("preset5", "5"),
-        ("preset6", "6"),
-        ("preset7", "7"),
-        ("preset8", "8"),
-        ("preset9", "9"),
-    ],
-    press: |index, _| preset(index),
-    pulse: Some(NUDGE),
-};
-
-/// The settings preset `index` writes: the three sensing knobs and the Mode.
-pub fn preset(index: usize) -> Settings {
-    let Some(&(sensor, rotation, offset, mode)) = PRESETS.get(index) else {
-        return Settings::default();
-    };
-    Settings {
-        options: vec![("mode", mode.to_string())],
-        controls: vec![
-            ("sensorAngle", sensor),
-            ("rotationAngle", rotation),
-            ("sensorOffset", offset),
-        ],
+const fn look(
+    name: &'static str,
+    sensor: f32,
+    rotation: f32,
+    offset: f32,
+    mode: &'static str,
+) -> Preset {
+    Preset {
+        name,
+        sensor,
+        rotation,
+        offset,
+        mode,
     }
 }
+
+impl Preset {
+    /// The knobs it sets.
+    pub fn controls(&self) -> [(&'static str, f32); 3] {
+        [
+            ("sensorAngle", self.sensor),
+            ("rotationAngle", self.rotation),
+            ("sensorOffset", self.offset),
+        ]
+    }
+}
+
+/// silvia's presets, in silvia's order and with silvia's numbers.
+pub const PRESETS: [Preset; 9] = [
+    look("Veins", 19.0, 151.8, 22.0, "attract"),
+    look("Ripples", 15.9, 5.6, 18.0, "repel"),
+    look("Web", 41.0, 45.4, 31.0, "attract"),
+    look("Scales", 141.7, 68.8, 31.0, "repel"),
+    look("Neurons", 14.7, 108.4, 9.0, "attract"),
+    look("Spots", 168.0, 44.2, 37.0, "repel"),
+    look("Network", 12.9, 156.4, 15.0, "attract"),
+    look("Haze", 141.1, 5.1, 17.0, "repel"),
+    look("Strands", 35.0, 70.0, 4.0, "attract"),
+];
 
 /// silvia's `_randomizeParams`: Sense Angle and Turn Angle anywhere from 1 to 180 degrees, and
 /// Sense Dist a whole number of cells from 1 to 39.
@@ -704,7 +718,7 @@ struct Mold {
     /// Steps a second, as the last tick asked, for the Status box.
     rate: f64,
     randomize: Gate,
-    nudge: Gate,
+    presets: presets::Presses,
     scatter: Gate,
     clear: Gate,
     rng: Rng,
@@ -748,7 +762,7 @@ impl Mold {
             steps: 0,
             rate: 0.0,
             randomize: Gate::default(),
-            nudge: Gate::default(),
+            presets: presets::Presses::default(),
             scatter: Gate::default(),
             clear: Gate::default(),
             rng: Rng::new(),
@@ -894,12 +908,19 @@ impl CpuNode for Mold {
                 ctx.write_control(id, key, value);
             }
         }
-        let preset = ctx.downs(id, NUDGE, &mut self.nudge) > 0;
+        let preset = self.presets.fired(id, ctx);
+        if let Some(i) = preset {
+            let look = &PRESETS[i];
+            for (key, value) in look.controls() {
+                ctx.write_control(id, key, value);
+            }
+            ctx.write_option(id, "mode", look.mode);
+        }
         let reading = Reading {
             size,
             agents,
             presses: Presses {
-                nudge: randomize || preset,
+                nudge: randomize || preset.is_some(),
                 scatter: ctx.downs(id, "scatter", &mut self.scatter) > 0,
                 clear: ctx.downs(id, "clearTrails", &mut self.clear) > 0,
             },
@@ -1129,9 +1150,9 @@ mod tests {
         assert_eq!(sim.passes[1].stride, 8, "one agent in eight");
     }
 
-    /// silvia's nine presets, as its table has them, each writing the three sensing knobs and
-    /// the Mode — every value inside the knob's own range and a choice the Mode offers — and
-    /// its first is the node's own defaults, as silvia's is.
+    /// silvia's nine presets, as its table has them, each with an input of its own under its
+    /// own name, every value inside the knob's range and a choice the Mode offers — and its
+    /// first is the node's own defaults, as silvia's is.
     #[test]
     fn the_presets_are_silvias_and_land_on_the_knobs() {
         let silvia = [
@@ -1145,43 +1166,25 @@ mod tests {
             (141.1, 5.1, 17.0, "repel"),
             (35.0, 70.0, 4.0, "attract"),
         ];
-        assert_eq!(PRESET_BAR.buttons.len(), silvia.len());
-        for (i, (sensor, rotation, offset, mode)) in silvia.into_iter().enumerate() {
+        for ((look, key), expected) in PRESETS.iter().zip(presets::KEYS).zip(silvia) {
+            assert_eq!(DEF.input(key).map(|i| i.label), Some(look.name));
             assert_eq!(
-                PRESET_BAR.buttons[i].1,
-                (i + 1).to_string(),
-                "numbered from one"
+                (look.sensor, look.rotation, look.offset, look.mode),
+                expected
             );
-            let settings = (PRESET_BAR.press)(i, 12345);
-            assert_eq!(settings.options, vec![("mode", mode.to_string())]);
-            assert_eq!(
-                settings.controls,
-                vec![
-                    ("sensorAngle", sensor),
-                    ("rotationAngle", rotation),
-                    ("sensorOffset", offset),
-                ]
-            );
-            for (key, value) in settings.controls {
+            for (key, value) in look.controls() {
                 let range = crate::nodes::declared_range(&DEF, key).unwrap();
                 assert!((range.min..=range.max).contains(&value), "{key} {value}");
             }
-            assert!(crate::nodes::option_is_valid(&DEF, "mode", mode));
+            assert!(crate::nodes::option_is_valid(&DEF, "mode", look.mode));
         }
-        let first = preset(0);
-        for (key, value) in first.controls {
+        for (key, value) in PRESETS[0].controls() {
             let Control::Number { default, .. } = DEF.input(key).unwrap().control else {
                 panic!("{key} is a number");
             };
             assert_eq!(value, default, "{key}");
         }
-        assert_eq!(DEF.option("mode").unwrap().default, "attract");
-        assert_eq!(
-            PRESET_BAR.pulse,
-            Some(NUDGE),
-            "and a preset nudges the world"
-        );
-        assert_eq!(preset(9), Settings::default(), "there is no tenth");
+        assert_eq!(DEF.option("mode").unwrap().default, PRESETS[0].mode);
     }
 
     /// Randomize rolls silvia's ranges: both angles anywhere from 1 to 180, Sense Dist a whole

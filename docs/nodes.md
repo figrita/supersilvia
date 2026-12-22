@@ -1492,13 +1492,13 @@ them as passes; see [cpu.md](cpu.md#a-world-on-the-gpu). `trail` is therefore a 
 rather than a frame uploaded, bound to its consumers the same way. **silvia's two ways to
 find a look are both here.** `Randomize` is an action input, as silvia's is, and rolls Sense
 Angle and Turn Angle anywhere from 1 to 180 degrees and Sense Dist a whole 1 to 39 cells onto
-the knobs through `TickContext::write_control` — three uniforms, so a cable may fire it, and
-one undo step for the three. The nine presets are silvia's preset bar, numbered from one, a
-[`Region::Buttons`](ui.md#a-nodes-own-buttons) row under the rows: each writes silvia's
-values for the three knobs and the Mode as one `SetSettings`, which rebuilds nothing, since
-the knobs are uniforms and the Mode is `Runtime`. Both end in silvia's nudge — the scent
-knocked back to nine tenths and one agent in eight thrown somewhere else — which the preset
-bar asks for with a one-frame press under `slimemold::NUDGE`, the tick's to hear.
+the knobs through `TickContext::write_control`. silvia's nine presets are action inputs too,
+under [a Presets heading](ui.md#options-and-the-file-button), each named for what it grows —
+Veins, Ripples, Web, Scales, Neurons, Spots, Network, Haze, Strands — and each sets silvia's
+values for the three knobs and the Mode. So a hand, a cable or a MIDI pad fires any of them,
+and none rebuilds anything, since the knobs are uniforms and the Mode is `Runtime`. Both end in
+silvia's nudge: the scent knocked back to nine tenths and one agent in eight thrown somewhere
+else.
 
 `fluid` is Plume's stable fluids, stepped on the GPU the same way: a velocity on a coarse
 **Grid** (72 to 256 cells on the short side) and a dye on a finer **Detail** (512 to 1280), both
@@ -2249,23 +2249,25 @@ patch opens with nothing lit. `stepsequencer`'s pattern is its one value, `Cells
 of silvia's sixteen, drawn and edited in [the grid](ui.md) with silvia's Clear under it; a
 click on a cell is one step back.
 
-`xypad` is silvia's XY Pad, the one node here you throw: a puck on a square in the node's
-body with drag, bounce, a spring to the middle, gravity on each axis, a temperature that
-jitters it, gravity wells and tethers, and silvia's nine presets, from a DVD bounce to a
-three-body tangle. It publishes `x` and `y` between the four range ends, `speed` in the same
-units, and `bounced`, a one-frame gate on every edge it bounces off; each edge is silvia's
-Bounce, Wrap, Clamp or Unbound, per axis, and **Click** is silvia's Slingshot or Cursor. The ten
-knobs are rows with ports; the pad is [`Region::XyPad`](ui.md#the-xy-pad), a region that
-claims the pointer. **Where the hand put the puck is four hidden controls** — `padX` and
-`padY`, drawn under the pad as silvia's X and Y and bindable to a knob like any number, and
-`vx` and `vy`, the velocity a throw or a preset leaves it with — and the tick takes each the
-moment the document changes it and integrates everything in between, so a knob on Pad X moves
-the puck and a throw flies on after the hand lets go. The flight, the trail and the wells are
-runtime, as silvia's `runtimeState` is: a patch reopens with the puck at rest where the hand
-last put it. A right-click on a well takes it away and a preset replaces them all; there is no
-button that clears them. Its one action input is **Reset**, which puts the puck at rest in the
-middle. The physics runs on the square, -1 to 1, and the range ends map it onto `x` and
-`y`, which at silvia's default -1 to 1 are the same numbers; see
+`xypad` is silvia's XY Pad, the one node here you throw: a puck on a square in the node's body
+with drag, bounce, a spring to the middle, gravity on each axis, a temperature that jitters it,
+gravity wells and tethers, and silvia's nine presets, from a DVD bounce to a three-body tangle.
+It publishes `x` and `y` between the four range ends, `speed` in the same units, and `bounced`,
+a one-frame gate on every edge it bounces off; each edge is silvia's Bounce, Wrap, Clamp or
+Unbound, per axis, and **Click** is silvia's Slingshot or Cursor. The ten knobs are rows with
+ports; the pad is [`Region::XyPad`](ui.md#the-xy-pad), a region that claims the pointer.
+**Where the hand put the puck is four hidden controls** — `padX` and `padY`, drawn under the
+pad as silvia's X and Y and bindable to a knob like any number, and `vx` and `vy`, the velocity
+a throw or a preset leaves it with — and the tick takes each the moment the document changes it
+and integrates everything in between, so a knob on Pad X moves the puck and a throw flies on
+after the hand lets go. The flight, the trail and the wells are runtime, as silvia's
+`runtimeState` is: a patch reopens with the puck at rest where the hand last put it. A
+right-click on a well takes it away and a preset replaces them all; there is no button that
+clears them. Its action inputs are **Reset**, which puts the puck at rest in the middle, and
+the nine presets, under [a Presets heading](ui.md#options-and-the-file-button): one that fires
+sets the knobs, the edges and the wells and starts its flight from the top, so firing it again
+starts the same flight over. The physics runs on the square, -1 to 1, and the range ends map it
+onto `x` and `y`, which at silvia's default -1 to 1 are the same numbers; see
 [decisions.md](decisions.md#the-xy-pad-the-hands-place-is-the-document-and-the-flight-is-the-ticks).
 
 The math nodes come from two macros, since the only thing differing between them is one

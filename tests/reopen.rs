@@ -317,7 +317,11 @@ fn a_snapshot_of_another_project_keeps_only_the_runs_state() {
     let port = PortRef::new(node, "output");
     let mut s = Snapshot::default();
     s.uniforms.insert(port, 1.0);
-    s.midi_writes.push((port, 0.5));
+    s.midi_writes.push(supersilvia::synth::SettingWrite {
+        target: port,
+        value: supersilvia::nodes::cpu::Written::Number(0.5),
+        fired: false,
+    });
     s.render.awaiting_shader.insert(node);
     s.clock.ticks = 7;
     s.forget_project();

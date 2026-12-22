@@ -136,6 +136,16 @@ pub struct PortThumb {
     pub words: Vec<u32>,
 }
 
+/// One control or option this thread wrote onto its own graph, for the document to catch up to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SettingWrite {
+    pub target: PortRef,
+    pub value: crate::nodes::cpu::Written,
+    /// Whether an event down a cable asked for it, with no hand and no knob on the node. Writes
+    /// like it share one undo step however long the events run: see `document::history`.
+    pub fired: bool,
+}
+
 /// Everything one tick published.
 #[derive(Debug, Default)]
 pub struct Snapshot {
@@ -203,8 +213,8 @@ pub struct Snapshot {
     /// learning: the binding is made from the first message read after the asking, never from
     /// one this tick had already driven a control with.
     pub midi_learn_from: u64,
-    /// Every control a bound knob has moved that the editor has not answered for, newest
-    /// value per control, in node order.
+    /// Every control a bound knob or a tick has moved, and every option a tick has set, that
+    /// the editor has not answered for: the newest value of each, in node order.
     ///
     /// **Not a window and not a count**: one entry per control, republished whole every tick
     /// until the editor's own graph shows it has landed. A long sweep of one knob can no more
@@ -212,7 +222,7 @@ pub struct Snapshot {
     /// what a window of writes would have done — and the synth would have gone on restoring
     /// the lost one on every graph, so the world and the file would have disagreed for good.
     /// The editor skips an entry its own graph already agrees with.
-    pub midi_writes: Vec<(PortRef, f32)>,
+    pub midi_writes: Vec<SettingWrite>,
     /// Where a bound fader has put the Main Mixer's balance, while the editor's own mixer
     /// has not caught up. Republished every tick until a fade the editor sends says it has,
     /// exactly as a control write is; `None` once it lands or when no fader has moved.

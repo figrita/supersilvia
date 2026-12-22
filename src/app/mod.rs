@@ -2234,28 +2234,40 @@ impl App {
     // ---------------------------------------------------------------- midi
 
     /// Read what the tick left of MIDI and do the editor's half of it, then put every write
-    /// a bound knob made through the bus as the `SetControl` it would have been, so the
-    /// document, the file and the undo history catch up. Once a frame, after the snapshot is
+    /// a bound knob or a tick made through the bus as the `SetControl` or `SetOption` it would
+    /// have been, so the document, the file and the undo history catch up. Once a frame, after the snapshot is
     /// taken.
     ///
     /// Every write joins the open gesture, whichever control it lands on, and holds it open
-    /// until the knobs fall silent: see `document::history`.
+    /// until the knobs fall silent; what an event set shares one step until an edit of another
+    /// kind: see `document::history`.
     pub(super) fn take_midi(&mut self, now: f64) {
         let writes = self.midi.take(&mut self.link, &mut self.project);
         // A binding learned just now, so the next tick drives it.
         self.publish_midi();
-        for (target, value) in writes {
-            if !self.midi.lands(self.doc.graph(), target, value, now) {
+        for write in writes {
+            if !self.midi.lands(self.doc.graph(), write, now) {
                 continue;
             }
-            let _ = self.apply_from(
-                Command::SetControl {
-                    node: target.node,
-                    key: target.key,
-                    value: crate::graph::ControlValue::Float(value),
+            let crate::graph::PortRef { node, key } = write.target;
+            let cmd = match write.value {
+                crate::nodes::cpu::Written::Number(v) => Command::SetControl {
+                    node,
+                    key,
+                    value: crate::graph::ControlValue::Float(v),
                 },
-                document::Origin::Midi,
-            );
+                crate::nodes::cpu::Written::Choice(v) => Command::SetOption {
+                    node,
+                    key,
+                    value: v.to_string(),
+                },
+            };
+            let origin = if write.fired {
+                document::Origin::Fired
+            } else {
+                document::Origin::Midi
+            };
+            let _ = self.apply_from(cmd, origin);
         }
         self.settle_midi_at(now);
     }

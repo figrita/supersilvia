@@ -62,7 +62,9 @@ pub use events::Events;
 pub use meter::{Phases, Work};
 pub use plan::{InletPlan, Mix, Mode, OutputPlan, PassPlan, Plan, ProbePlan, Sampling, Why};
 pub use record::{RecordEnd, RecordProgress, RecordRequest, Recorded};
-pub use snapshot::{ClockReport, MainInputReport, PortThumb, RenderReport, Snapshot, Uniforms};
+pub use snapshot::{
+    ClockReport, MainInputReport, PortThumb, RenderReport, SettingWrite, Snapshot, Uniforms,
+};
 pub use thread::{Beat, Host, Msg};
 
 use crate::clock::Clock;
@@ -71,6 +73,7 @@ use crate::graph::{ControlValue, Graph, NodeId, PortRef};
 use crate::maininput::MainInput;
 use crate::midi::Target;
 use crate::mixer::Channel;
+use crate::nodes::cpu::Written;
 use crate::nodes::{
     CpuNode, Event, Frame, MainInputFeed, NodeNote, Simulation, TickContext, alpha,
 };
@@ -236,8 +239,8 @@ pub struct Synth {
     /// A control is waiting to be learned, so nothing is driven. The editor owns learning —
     /// it needs the pointer — and says when it starts and stops.
     midi_learning: bool,
-    /// Every control a bound knob has written that the editor has not answered for: the
-    /// newest value per control, republished whole every tick and retired where the editor's
+    /// Every control a bound knob or a tick has written, and every option a tick has, that the
+    /// editor has not answered for: the newest value of each, republished whole every tick and retired where the editor's
     /// own graph shows it has landed. See [`MidiWrite`].
     ///
     /// **One entry per control, not a list of writes.** A window of writes would be a window:
@@ -405,8 +408,51 @@ pub fn picks_up(at: impl Fn(u8) -> f32, last: Option<u8>, code: u8, current: f32
 }
 
 struct MidiWrite {
-    published: ControlValue,
-    value: f32,
+    published: Setting,
+    value: Written,
+    fired: bool,
+}
+
+/// What a node holds under one of its own keys: a control's value or an option's choice.
+#[derive(Debug, Clone, PartialEq)]
+enum Setting {
+    Control(ControlValue),
+    Option(String),
+}
+
+impl Setting {
+    /// What `port`'s node holds under its key, read as the kind of thing `like` writes.
+    fn of(graph: &Graph, port: PortRef, like: Written) -> Option<Self> {
+        let node = graph.get(port.node)?;
+        match like {
+            Written::Number(_) => node.controls.get(port.key).copied().map(Self::Control),
+            Written::Choice(_) => node.options.get(port.key).cloned().map(Self::Option),
+        }
+    }
+
+    /// Whether this already says what `value` writes.
+    fn says(&self, value: Written) -> bool {
+        match (self, value) {
+            (Self::Control(had), Written::Number(v)) => *had == ControlValue::Float(v),
+            (Self::Option(had), Written::Choice(v)) => had == v,
+            _ => false,
+        }
+    }
+}
+
+/// Put `value` on `port`'s node.
+fn put(graph: &mut Graph, port: PortRef, value: Written) {
+    let Some(node) = graph.get_mut(port.node) else {
+        return;
+    };
+    match value {
+        Written::Number(v) => {
+            node.controls.insert(port.key, ControlValue::Float(v));
+        }
+        Written::Choice(v) => {
+            node.options.insert(port.key, v.to_string());
+        }
+    }
 }
 
 impl Default for Synth {
@@ -512,21 +558,14 @@ impl Synth {
                 // Written only where the arriving graph disagrees with the knob, so a graph it
                 // has nothing to say about stays the editor's own and is not copied.
                 self.midi_owned.retain(|port, held| {
-                    let Some(published) = graph
-                        .get(port.node)
-                        .and_then(|n| n.controls.get(port.key))
-                        .copied()
-                    else {
+                    let Some(published) = Setting::of(&graph, *port, held.value) else {
                         return false;
                     };
                     if published != held.published {
                         return false;
                     }
-                    let value = ControlValue::Float(held.value);
-                    if published != value
-                        && let Some(node) = Arc::make_mut(&mut graph).get_mut(port.node)
-                    {
-                        node.controls.insert(port.key, value);
+                    if !published.says(held.value) {
+                        put(Arc::make_mut(&mut graph), *port, held.value);
                     }
                     true
                 });
@@ -1110,7 +1149,9 @@ impl Synth {
         // Every knob a tick asked to move, moved — on this thread's graph, and on the
         // document a frame later through the same seam a MIDI knob's write crosses.
         for (target, value) in control_writes {
-            self.write_control(target, value);
+            let by_hand = self.held.iter().any(|p| p.node == target.node)
+                || self.seeks.contains_key(&target.node);
+            self.write_setting(target, value, !by_hand);
         }
         // And every value one wrote onto itself, the same way: on this thread's graph now,
         // and on the document through the bus a frame later.
@@ -1391,7 +1432,7 @@ impl Synth {
             _ => at(value),
         };
         if self.takes_over(Target::Port(target), value, current, at) {
-            self.write_control(target, at(value));
+            self.write_setting(target, Written::Number(at(value)), false);
         }
     }
 
@@ -1406,46 +1447,61 @@ impl Synth {
         }
     }
 
-    /// Write one number control from this thread, and arrange for the document to catch up.
+    /// Write one number control or `Runtime` option from this thread, and arrange for the
+    /// document to catch up.
     ///
-    /// The seam a bound MIDI knob and a tick's `write_control` both cross: the value lands on
+    /// The seam a bound MIDI knob and a tick's `write_control` and `write_option` all cross: the value lands on
     /// the graph this thread holds, so the world moves on the tick it was asked for, and
     /// rides out on the snapshot for [`crate::app::App`] to put through the command bus as
-    /// the `SetControl` a hand would have sent. Fitted to the control's own range, because that
-    /// is what the editor will fit it to anyway.
+    /// the `SetControl` or `SetOption` a hand would have sent. A number is fitted to the
+    /// control's own range, because that is what the editor will fit it to anyway.
     ///
-    /// A write onto something that is not a number control does nothing, which is what a
-    /// binding pointing at an action input means.
-    pub(crate) fn write_control(&mut self, target: PortRef, value: f32) {
+    /// A number onto something that is not a number control does nothing, which is what a
+    /// binding pointing at an action input means, and neither does a choice the option does not
+    /// offer or one that would rebuild a shader. `fired` says an event down a cable asked.
+    pub(crate) fn write_setting(&mut self, target: PortRef, value: Written, fired: bool) {
         let Some(node) = self.graph.get(target.node) else {
             return;
         };
-        let Some(range) = crate::nodes::control_range(node.def, node, target.key) else {
+        let value = match value {
+            Written::Number(v) => {
+                let Some(range) = crate::nodes::control_range(node.def, node, target.key) else {
+                    return;
+                };
+                Written::Number(v.clamp(range.min, range.max))
+            }
+            Written::Choice(v) => {
+                let runtime = (node.def.option(target.key))
+                    .is_some_and(|o| o.kind == crate::nodes::OptionKind::Runtime);
+                if !runtime || !crate::nodes::option_is_valid(node.def, target.key, v) {
+                    return;
+                }
+                value
+            }
+        };
+        let Some(published) = Setting::of(&self.graph, target, value) else {
             return;
         };
-        let Some(published) = node.controls.get(target.key).copied() else {
-            return;
-        };
-        let value = value.clamp(range.min, range.max);
         // The first write after a graph arrives copies it, since the editor holds the same
         // one: pointer bumps and this node. Every write after that is in place, because the
         // tick has let go of its own handle and nothing else holds the copy.
-        if let Some(node) = Arc::make_mut(&mut self.graph).get_mut(target.node) {
-            node.controls.insert(target.key, ControlValue::Float(value));
-        }
+        put(Arc::make_mut(&mut self.graph), target, value);
         // `published` is what the editor last said, taken on the **first** write only: every
         // write after it is against a value this thread put there, and a graph carrying that
         // value is a graph the editor has answered for.
-        self.midi_owned
-            .entry(target)
-            .or_insert(MidiWrite { published, value })
-            .value = value;
+        let owned = self.midi_owned.entry(target).or_insert(MidiWrite {
+            published,
+            value,
+            fired,
+        });
+        owned.value = value;
+        owned.fired = fired;
     }
 
     /// Write one of a node's own values from this thread, and arrange for the document to
     /// catch up.
     ///
-    /// The seam [`Self::write_control`] crosses, for the other half of what a tick can say
+    /// The seam [`Self::write_setting`] crosses, for the other half of what a tick can say
     /// about the document. It needs no reconciliation against a hand: a recording is written
     /// when a transport stops rather than every frame, so there is no stream of writes for a
     /// later edit to be buried under.
@@ -2101,8 +2157,13 @@ impl Synth {
         // reconcile the same way on every run.
         out.midi_writes.clear();
         out.midi_writes
-            .extend(self.midi_owned.iter().map(|(p, w)| (*p, w.value)));
-        out.midi_writes.sort_by_key(|(p, _)| (p.node, p.key));
+            .extend(self.midi_owned.iter().map(|(target, w)| SettingWrite {
+                target: *target,
+                value: w.value,
+                fired: w.fired,
+            }));
+        out.midi_writes
+            .sort_by_key(|w| (w.target.node, w.target.key));
         out.midi_balance = self.midi_balance.map(|w| w.value);
         out.midi_blackout = self.midi_blackout.map(|w| w.value);
         out.midi_freeze = self.midi_freeze.map(|w| w.value);

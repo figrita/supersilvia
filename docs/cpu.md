@@ -67,7 +67,7 @@ happening comes the other way instead, on the snapshot, as `CpuNode::curve`.
 the puck; the tick takes each of them on the tick the document changes it and flies the puck
 from there in its own state, so the flight is runtime and the controls say where it was last
 put. The flight reaches the pad on the snapshot as `CpuNode::puck`, and what a hand does on
-the pad that is not a control — a well dropped, a preset's wells — reaches the tick as
+the pad that is not a control — a well dropped — reaches the tick as
 `TickContext::touches`, one-shot as a seek is. A hand holding the puck is a level in `held`,
 which `TickContext::pressed` reads as it reads a finger on a button.
 
@@ -222,7 +222,14 @@ rest of the app:
   and Time plays on from there. The write takes the seam a bound MIDI knob crosses — the synth's
   own graph on the tick it was asked for, and the document through the command bus a frame
   later, where it is the `SetControl` a hand would have sent and therefore one undo step. It
-  is fitted to the control's own range. Everything else a tick has to say goes out through a
+  is fitted to the control's own range.
+- `ctx.write_option(id, key, choice)` — set one of the node's **own** `Runtime` options by the
+  same seam, as the `SetOption` a pick from its row would send: `slimemold`'s presets set the
+  Mode and `xypad`'s the edges, beside the knobs. A `Code` option is refused, since a cable may
+  not rebuild a shader at frame rate. **What an event down a cable has a node write shares one
+  undo step**, however long the events run; a press or a knob is a step of its own. See
+  [architecture.md](architecture.md#a-gesture-ends-on-a-release-or-on-silence). Everything
+  else a tick has to say goes out through a
   port.
 - `ctx.publish(id, key, f64)` — a `UniformNumber` output's value for this frame, exactly, which
   every CPU reader gets as it is. The canvas draws it on that output's row, and a control fed
@@ -864,8 +871,8 @@ dependency. What the tick decides:
   change of any size is a reshape the renderer does before the passes that follow it.
 - **What a press asks for.** Clear, Scatter, and the nudge a Randomize or a preset ends in,
   each a pass or two. Randomize also rolls Sense Angle, Turn Angle and Sense Dist onto the
-  knobs through `write_control`; a preset's settings are the preset bar's own edit, and the
-  bar hands the tick the nudge as a one-frame press under `slimemold::NUDGE`.
+  knobs through `write_control`, and a preset sets them and the Mode, with `write_option`
+  beside it.
 - **The seeds.** Every pass that draws a random number carries a seed from the node's own
   seeded generator, so the same node over the same `dt`s is the same world.
 
