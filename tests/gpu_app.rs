@@ -2013,7 +2013,11 @@ fn a_reset_mold_steps_the_world_a_fresh_one_does() {
 
     let (mut fresh, id, _) = mold_on_the_gpu(false);
     let port = PortRef::new(id, "trail");
-    for _ in 0..20 {
+    // Every kernel linked on the first tick's steps: a live world lets the steps of a long
+    // wait go, and how long it is differs.
+    fresh.tick(1.0 / 30.0);
+    settled(&mut fresh, port);
+    for _ in 1..20 {
         fresh.tick(1.0 / 30.0);
     }
     let expected = settled(&mut fresh, port);
