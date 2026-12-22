@@ -65,3 +65,9 @@ fn known(folder: &GUID) -> Option<PathBuf> {
 pub fn sync(_dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
+
+/// Is this a folder itself, no link or junction to one? The folders asked about are in the temp
+/// folder, which is each user's own here.
+pub fn is_ours(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+}

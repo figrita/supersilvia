@@ -85,11 +85,13 @@ image = { version = "0.25", default-features = false, features = ["gif", "jpeg",
 
 # Linux's and macOS's: the synth thread's own CPU clock, `CLOCK_THREAD_CPUTIME_ID`, for the
 # Status box's line between work and waiting on the GPU, named by `platform/linux/clock.rs`
-# and `platform/macos/clock.rs` alone. **Already in the tree** under winit and zbus, at this
-# version and with `time` on, so declaring it moves nothing in the lock; what it buys over a
-# call of our own is that the call is safe. Windows reads its clock through `windows` below.
+# and `platform/macos/clock.rs` alone, and the user's id, for telling whose folder one in the
+# temp folder is, named by their `dirs.rs`. **Already in the tree** under winit and zbus, at
+# this version and with `time` and `process` on, so declaring it moves nothing in the lock; what
+# it buys over a call of our own is that the call is safe. Windows reads its clock through
+# `windows` below.
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-rustix = { version = "1", default-features = false, features = ["time"] }
+rustix = { version = "1", default-features = false, features = ["process", "time"] }
 
 # Linux's alone: what `platform/linux/` names, and nothing else does (see `src/platform/`),
 # then the Wayland crates `render/picture/`'s Linux half draws its windows with.

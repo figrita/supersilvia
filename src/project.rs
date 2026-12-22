@@ -2312,12 +2312,14 @@ impl UnfinishedSave {
 
     /// Every unfinished save the launch looks for that has something in it and is not in
     /// `into`'s [`RECOVERED`], oldest first: `Untitled` in the projects folder `into`, and the
-    /// scratch folders in the system's `temp` folder. Two holding the same thing are one.
+    /// scratch folders in the system's `temp` folder that are this user's own. Two holding the same thing are one.
     pub fn at_launch(into: &Path, temp: &Path) -> Vec<Self> {
         let scratch = names_in(temp)
             .into_iter()
             .filter(|n| n.starts_with(SCRATCH))
-            .map(|n| temp.join(n));
+            .map(|n| temp.join(n))
+            // On Linux every user of the machine writes in the one temp folder.
+            .filter(|dir| crate::platform::dirs::is_ours(dir));
         let mut found: Vec<Self> = std::iter::once(into.join("Untitled"))
             .chain(scratch)
             .filter_map(|source| Self::find(&source))

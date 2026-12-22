@@ -1222,7 +1222,8 @@ category and title, so a node change that breaks an example says which.
   The glue never reached the disk, so the problems list says that cables between workspaces,
   the MIDI map and the Main Input are not in it. **The launch does the same by itself** for
   `Untitled` in the projects folder and every `supersilvia-scratch-*` in the system temp
-  folder, each into a project of its own, and only once: `.recovered` in the projects folder
+  folder that is this user's own and no link, since every user of a Linux machine writes in the
+  one temp folder, each into a project of its own, and only once: `.recovered` in the projects folder
   holds a hash of each one brought in, so the same work is not brought in again and newer work
   in the same folder is. The last project still opens where there is one; where there is none,
   the newest recovered one does.

@@ -582,6 +582,39 @@ mod links {
         });
     }
 
+    /// The launch brings in what this user's own scratch folders hold, and follows no link in a
+    /// temp folder every user can write to: neither a scratch folder that is one, nor a file in
+    /// one.
+    #[test]
+    fn the_launch_recovers_only_this_users_own_folders() {
+        let d = dir("launch-links");
+        let (into, temp) = (d.join("projects"), d.join("temp"));
+        let theirs = d.join("theirs/workspaces");
+        for folder in [&into, &temp, &theirs] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        std::fs::write(theirs.join("Planted.ssw.1.tmp"), picture_workspace("")).unwrap();
+        symlink(d.join("theirs"), temp.join("supersilvia-scratch-1-0")).unwrap();
+        let found = |into: &Path, temp: &Path| {
+            let (into, temp) = (into.to_path_buf(), temp.to_path_buf());
+            promptly(move || project::UnfinishedSave::at_launch(&into, &temp))
+        };
+        assert!(found(&into, &temp).is_empty(), "a linked folder");
+
+        let own = temp.join("supersilvia-scratch-2-0/workspaces");
+        std::fs::create_dir_all(&own).unwrap();
+        symlink(
+            theirs.join("Planted.ssw.1.tmp"),
+            own.join("Linked.ssw.1.tmp"),
+        )
+        .unwrap();
+        pipe(&own.join("Pipe.ssw.1.tmp"));
+        assert!(found(&into, &temp).is_empty(), "a linked file and a pipe");
+
+        std::fs::write(own.join("Mine.ssw.1.tmp"), picture_workspace("")).unwrap();
+        assert_eq!(found(&into, &temp).len(), 1);
+    }
+
     /// A link in `cache/` is not a file the program derived, so it is gone before anything
     /// plays or writes it.
     #[test]
