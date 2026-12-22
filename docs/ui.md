@@ -2060,7 +2060,8 @@ once and read the same wherever on the node the pointer landed.
   a **foot** two lines tall, `canvas::FORMULA_FOOT`, that is there whether or not it has anything
   to say, so a mistake moves nothing. It says what is wrong in red, with the line's number where
   there is more than one, whole on hover; the part it is about is underlined in the box, whose
-  border is the danger color. At its right end the **Functions** button opens the list of what a
+  border is the danger color. The node wears the fault mark and is in [the problems list](#problems), so
+  the mistake can be found zoomed out or from another workspace. At its right end the **Functions** button opens the list of what a
   formula can use, with how each is written, from `formula::words`.
 
 - **Collapsed, a node is its header and nothing else.** `canvas::rows` yields nothing, so the
@@ -3510,6 +3511,7 @@ warning's says *warn* and leaves the glyph's place empty, so every line starts i
 | --- | --- | --- | --- |
 | a node at fault — what the flag on its header says | error | the node | while it is true |
 | an Output whose shader failed | error | the Output | while it is true |
+| a formula with a mistake in it, and the line it is on | error | the node | while it is true |
 | a failure said this session, newest first, at most eight | error | — | until **Clear** |
 | every warning of the last Open, not only the first the status line has room for | warn | the node it names, where it names one still there | until the next Open, or **Clear** |
 | what the last export left behind: each cable, each node shown on other workspaces, each missing file, the MIDI bindings | warn | the shared node | until the next export or Open, or **Clear** |

@@ -203,8 +203,8 @@ impl App {
         }
     }
 
-    /// Every node at fault this frame, and why: an Output whose shader failed, and a CPU
-    /// node whose own error says something. What a header's flag wears and its hover says.
+    /// Every node at fault this frame, and why: an Output whose shader failed, a CPU
+    /// node whose own error says something, and a formula with a mistake in it. What a header's flag wears and its hover says.
     pub fn faults(&self) -> Vec<(NodeId, String)> {
         let snapshot = self.link.snapshot();
         let mut faults: Vec<(NodeId, String)> = snapshot
@@ -220,6 +220,12 @@ impl App {
             .collect();
         faults.extend(snapshot.faults.iter().map(|(id, e)| (*id, e.clone())));
         faults.retain(|(id, _)| self.doc.graph().get(*id).is_some());
+        // A formula's mistake is the document's own: the last text that worked still runs, so
+        // neither the shader nor the node has anything to say about it.
+        faults.extend(self.doc.graph().iter().filter_map(|(id, node)| {
+            let fault = node.formula()?.fault()?;
+            Some((id, format!("line {}: {}", fault.line, fault.says)))
+        }));
         faults
     }
 

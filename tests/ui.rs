@@ -1956,11 +1956,15 @@ fn a_formula_applies_when_the_typing_rests_and_a_mistake_moves_nothing() {
             .is_some()
     );
     assert_eq!(node_height(&h, id), tall);
+    let problems = h.state().problems();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].go, Some(id), "and the list goes there");
     h.snapshot("formula_mistake");
 
     type_formula(&mut h, "formula1.formula r", "sin(a * tau) * b");
     h.run_steps(4);
     assert!(h.query_by_label_contains(" says ").is_none());
+    assert!(h.state().problems().is_empty());
     assert_eq!(
         h.state().undo_len(),
         steps + 2,
