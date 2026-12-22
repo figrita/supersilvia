@@ -105,6 +105,7 @@ impl App {
         if self.recording() {
             return Err("a recording is running: stop it first".to_string());
         }
+        self.synth_runs()?;
         let node = self
             .doc
             .graph()

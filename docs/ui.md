@@ -3430,6 +3430,19 @@ stays, since it is still wrong. A click away from the list closes it; a click on
 opens and closes it. Nothing of it is saved: a problem is about this run. The list draws and
 returns a `ProblemAction`, and `App` answers.
 
+## When the picture stops
+
+**The synth's thread can die while the editor runs on**, since neither waits on the other: every
+menu answers and the picture never changes again. The editor looks at the thread once a frame
+(`App::watch_synth`, `app/stopped.rs`) and the first time it is gone puts up *The picture has
+stopped*, a modal over the canvas, and a line on the problems list. The project is the editor's
+and is whole. **Save and restart** saves it and starts supersilvia again on it — **Restart**
+where there is nothing to save — and a save that fails says why in the notice. **Not yet** goes
+back to the editor, where the project can be edited and saved as ever and a render or a recording
+is refused. A recording that was running is closed under its name, and a render that was running
+no longer holds the document closed. The thread is never started again in the same run: what
+broke it may be the project, and what it held is gone.
+
 ## The keyboard shortcuts window
 
 **Help ▸ Keyboard shortcuts…**, `F1` or `Ctrl`/`Cmd`+`/`, `ui/shortcuts.rs`: a fixed-size

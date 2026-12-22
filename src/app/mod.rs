@@ -55,6 +55,7 @@ mod record;
 pub mod render;
 pub mod restart;
 mod show;
+mod stopped;
 mod tabs;
 mod undo;
 
@@ -213,6 +214,7 @@ pub struct App {
     help: crate::ui::about::HelpWindows,
     /// The last run's notice, and Help ▸ Report a problem…'s report while it is gathered.
     crashlog: crashlog::Desk,
+    stopped: stopped::Stopped,
     /// Edit ▸ Undo History… while it is open. `None` is closed.
     undo_history: Option<crate::ui::history::HistoryState>,
     /// Every adapter the machine offered and the one the editor and the synth draw on, for the
@@ -468,6 +470,7 @@ impl App {
             prefs_tab: crate::ui::prefs::PrefsTab::default(),
             help: crate::ui::about::HelpWindows::default(),
             crashlog: crashlog::Desk::default(),
+            stopped: stopped::Stopped::default(),
             undo_history: None,
             gpu_choice: None,
             gpu_started: gpu::Setting::default(),
@@ -1373,6 +1376,7 @@ impl App {
     fn dialog_up(&self) -> bool {
         self.confirm.is_some()
             || self.crashlog.notice_up()
+            || self.stopped.notice_up()
             || self.recovery.is_some()
             || self.offer_arrange
             || self.project_name_ask.is_some()
@@ -2091,6 +2095,7 @@ impl App {
     /// snapshots the editor missed: see [`crate::synth::events`].
     pub(super) fn take_snapshot(&mut self) {
         self.link.take();
+        self.watch_synth();
         // A deck whose Output was deleted is empty, on the frame it went. A binding onto a
         // control that went with the node stays in the map, so undoing the delete brings it
         // back, and stops being published: the synth and the MIDI window see only the live

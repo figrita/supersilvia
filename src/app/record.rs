@@ -37,6 +37,11 @@ pub(super) struct Records {
 }
 
 impl Records {
+    /// The synth has stopped, and no recording asked for will start.
+    pub(super) fn synth_stopped(&mut self) {
+        self.asked.clear();
+    }
+
     /// Another project: its Outputs' ids are about to be the new one's.
     pub(super) fn forget_project(&mut self) {
         self.asked.clear();
@@ -84,6 +89,7 @@ impl App {
         if self.recording_of(output).is_some() {
             return Err("already recording".to_string());
         }
+        self.synth_runs()?;
         encoder_here()?;
         let fps = match node.controls.get(crate::nodes::output::RECORD_FPS) {
             Some(crate::graph::ControlValue::Float(v)) => f64::from(v.max(1.0)),

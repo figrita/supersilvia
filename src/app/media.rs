@@ -391,6 +391,14 @@ impl Media {
         self.render_seq
     }
 
+    /// The synth has stopped: a render asked for has failed, and no recording will start.
+    pub(super) fn synth_stopped(&mut self) {
+        if std::mem::take(&mut self.render_asked) {
+            self.render_outcome = Some(Outcome::Failed("the picture stopped".to_string()));
+        }
+        self.records.synth_stopped();
+    }
+
     /// Whether the document is closed. True from the moment a render is asked for, so the
     /// command after it is already refused, and false again when the outcome lands.
     pub(super) fn rendering(&self, snapshot: &Snapshot) -> bool {
