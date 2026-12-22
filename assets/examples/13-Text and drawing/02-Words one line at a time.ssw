@@ -1,0 +1,182 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Words one line at a time",
+  "kind": "video",
+  "blurb": "A counter steps through typed lines, and long ones shrink to fit",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Type lines into Pick Line; its Index says which one goes to the Text node. Here a two-second Master Gear steps a Counter, which steps the Index, so the words change on every turn. Cable a key or a pad into the Counter's Increment to step them by hand. Shrink to fit is on in the Text node, so the long line is drawn smaller rather than cut off."
+        }
+      },
+      "width": 380.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 282.0
+      },
+      "controls": {
+        "length": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "counter",
+      "pos": {
+        "x": 520.0,
+        "y": 632.0
+      },
+      "controls": {
+        "step": {
+          "Float": 1.0
+        },
+        "min": {
+          "Float": 0.0
+        },
+        "max": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "ends": "wrap"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "pickline",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "lines": {
+          "Text": "one light\nin the window\nand the whole street leaning in to look\nthen dark"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "slug": "text",
+      "pos": {
+        "x": 832.0,
+        "y": 40.0
+      },
+      "controls": {
+        "textColor": {
+          "Color": [
+            1.0,
+            0.8509804,
+            0.627451,
+            1.0
+          ]
+        },
+        "backgroundColor": {
+          "Color": [
+            0.1058824,
+            0.0627451,
+            0.1882353,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "font": "Impact",
+        "size": "190",
+        "weight": "normal",
+        "fit": "on"
+      },
+      "values": {
+        "words": {
+          "Text": ""
+        }
+      }
+    },
+    {
+      "id": 6,
+      "slug": "output",
+      "pos": {
+        "x": 1144.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "trigger"
+      },
+      "to": {
+        "node": 3,
+        "key": "increment"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "value"
+      },
+      "to": {
+        "node": 4,
+        "key": "index"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "text"
+      },
+      "to": {
+        "node": 5,
+        "key": "words"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    }
+  ]
+}

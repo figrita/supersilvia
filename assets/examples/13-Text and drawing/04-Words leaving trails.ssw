@@ -28,7 +28,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 520.0,
-        "y": 696.0
+        "y": 738.0
       },
       "controls": {
         "length": {
@@ -80,7 +80,7 @@
       "slug": "oscillator",
       "pos": {
         "x": 520.0,
-        "y": 1046.0
+        "y": 1088.0
       },
       "controls": {
         "amplitude": {
@@ -99,7 +99,7 @@
       "slug": "rotate",
       "pos": {
         "x": 900.0,
-        "y": 696.0
+        "y": 738.0
       },
       "controls": {},
       "options": {}
@@ -109,7 +109,7 @@
       "slug": "output",
       "pos": {
         "x": 1716.0,
-        "y": 518.0
+        "y": 560.0
       },
       "controls": {
         "fps": {
@@ -132,7 +132,7 @@
       "slug": "zoom",
       "pos": {
         "x": 520.0,
-        "y": 518.0
+        "y": 560.0
       },
       "controls": {
         "zoom": {
@@ -146,7 +146,7 @@
       "slug": "colorshift",
       "pos": {
         "x": 900.0,
-        "y": 518.0
+        "y": 560.0
       },
       "controls": {
         "hue": {
@@ -163,7 +163,7 @@
       "slug": "colorize",
       "pos": {
         "x": 1160.0,
-        "y": 696.0
+        "y": 738.0
       },
       "controls": {
         "tint": {
@@ -188,7 +188,7 @@
       "slug": "layerblend",
       "pos": {
         "x": 1456.0,
-        "y": 518.0
+        "y": 560.0
       },
       "controls": {},
       "options": {

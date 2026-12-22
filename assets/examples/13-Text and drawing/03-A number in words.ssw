@@ -1,0 +1,192 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A number in words",
+  "kind": "video",
+  "blurb": "Format writes a changing number into a line of text",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Format's Template is the text, with {a} where its A goes. A colon says how the number is written: {a:00} is always two digits and {a:0.0} always one decimal, so the words stay put while it counts. Here A is the gear's own turn from 0 to 1 and B is that turn as a percentage. To make one, let a number's cable go on a Text node's box and choose Format."
+        }
+      },
+      "width": 380.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 284.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "reframerange",
+      "pos": {
+        "x": 520.0,
+        "y": 634.0
+      },
+      "controls": {
+        "inMin": {
+          "Float": 0.0
+        },
+        "inMax": {
+          "Float": 1.0
+        },
+        "outMin": {
+          "Float": 0.0
+        },
+        "outMax": {
+          "Float": 100.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "format",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "template": {
+          "Text": "turn {a:0.00}\n{b:00} percent"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "slug": "text",
+      "pos": {
+        "x": 832.0,
+        "y": 40.0
+      },
+      "controls": {
+        "textColor": {
+          "Color": [
+            0.5607843,
+            0.9411765,
+            0.7843137,
+            1.0
+          ]
+        },
+        "backgroundColor": {
+          "Color": [
+            0.0470588,
+            0.1019608,
+            0.1411765,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "font": "Monospace",
+        "size": "130",
+        "weight": "bold"
+      },
+      "values": {
+        "words": {
+          "Text": ""
+        }
+      }
+    },
+    {
+      "id": 6,
+      "slug": "output",
+      "pos": {
+        "x": 1144.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 4,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "text"
+      },
+      "to": {
+        "node": 5,
+        "key": "words"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    }
+  ]
+}

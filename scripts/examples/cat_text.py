@@ -9,13 +9,16 @@ ORDER = 13
 CATEGORY = "Text and drawing"
 
 
-def words(e, text, size, font="Georgia", weight="bold", **controls):
+def words(e, text, size, font="Georgia", weight="bold", fit=False, **controls):
+    options = {"font": font, "size": str(size), "weight": weight}
+    if fit:
+        options["fit"] = "on"
     return e.add(
         "text",
         0,
         0,
         controls=controls,
-        options={"font": font, "size": str(size), "weight": weight},
+        options=options,
         values={"words": {"Text": text}},
     )
 
@@ -147,6 +150,54 @@ def drawing(new):
     return e
 
 
+def lines(new):
+    e = new("Words one line at a time", "A counter steps through typed lines, and long ones shrink to fit")
+    e.note(
+        40,
+        40,
+        "Type lines into Pick Line; its Index says which one goes to the Text node. Here a "
+        "two-second Master Gear steps a Counter, which steps the Index, so the words change on "
+        "every turn. Cable a key or a pad into the Counter's Increment to step them by hand. Shrink "
+        "to fit is on in the Text node, so the long line is drawn smaller rather than cut off.",
+    )
+    turn = e.master(0, 0, length=2.0)
+    count = e.add("counter", 0, 0, controls={"step": 1.0, "min": 0.0, "max": 4.0}, options={"ends": "wrap"})
+    e.cable(turn, "trigger", count, "increment")
+    pick = e.add(
+        "pickline",
+        0,
+        0,
+        values={"lines": {"Text": "one light\nin the window\nand the whole street leaning in to look\nthen dark"}},
+    )
+    e.cable(count, "value", pick, "index")
+    t = words(e, "", 190, font="Impact", weight="normal", fit=True, textColor="#ffd9a0", backgroundColor="#1b1030")
+    e.cable(pick, "text", t, "words")
+    e.cable(t, "output", e.output(0, 0, duration=8.0), "input")
+    return e
+
+
+def number(new):
+    e = new("A number in words", "Format writes a changing number into a line of text")
+    e.note(
+        40,
+        40,
+        "Format's Template is the text, with {a} where its A goes. A colon says how the number is "
+        "written: {a:00} is always two digits and {a:0.0} always one decimal, so the words stay put "
+        "while it counts. Here A is the gear's own turn from 0 to 1 and B is that turn as a "
+        "percentage. To make one, let a number's cable go on a Text node's box and choose Format.",
+    )
+    master = e.master(0, 0, length=4.0)
+    percent = e.add("reframerange", 0, 0, controls={"inMin": 0.0, "inMax": 1.0, "outMin": 0.0, "outMax": 100.0})
+    e.cable(master, "wrapped", percent, "input")
+    said = e.add("format", 0, 0, values={"template": {"Text": "turn {a:0.00}\n{b:00} percent"}})
+    e.cable(master, "wrapped", said, "a")
+    e.cable(percent, "output", said, "b")
+    t = words(e, "", 130, font="Monospace", weight="bold", textColor="#8ff0c8", backgroundColor="#0c1a24")
+    e.cable(said, "text", t, "words")
+    e.cable(t, "output", e.output(0, 0), "input")
+    return e
+
+
 def notes(new):
     e = new("Notes explain a patch", "A small patch with a note for every node saying what it does")
     e.note(
@@ -182,6 +233,8 @@ def notes(new):
 def examples(new):
     return [
         basics(new),
+        lines(new),
+        number(new),
         trails(new),
         extruded(new),
         drawing(new),
