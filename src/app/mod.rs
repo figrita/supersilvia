@@ -111,6 +111,8 @@ const MIX_STREAM: &str = crate::nodes::output::MIX_NAME;
 /// instead of on top of one another. Wider than a node body plus a gap.
 pub(super) const DROP_STAGGER: egui::Vec2 = egui::Vec2::new(216.0, 32.0);
 
+// Four facts that are read apart and imply nothing of each other, so there is no state to name.
+#[allow(clippy::struct_excessive_bools)]
 pub struct App {
     /// The graph, its undo ring and the clipboard. [`Document::apply`] is the one door
     /// into it.

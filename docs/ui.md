@@ -2319,7 +2319,7 @@ and the one chosen inserted between the two and wired both sides.
 | state | drawn | what a release does |
 | --- | --- | --- |
 | legal | as it always is | the cable lands |
-| **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port |
+| **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port, and the ports' hovers stay down under it |
 | illegal | dimmed | nothing lands, and the words why stay a while |
 
 The ring is twelve short segments on one radius — egui has no dashed circle and a dozen
@@ -2547,7 +2547,7 @@ adds the range to the tooltip — `Frequency 8 /⬓ (0.1-64, step 0.1)`, by the 
 Distance`, not `sampleDistance` — falling back to the key for a port whose definition cannot
 be found. The key stays what a cable, a saved file and the accessibility name use. **A port
 dot's hover is the label and what the port takes or gives**, in the words a refused cable uses:
-*Gate: takes a number*, *Output: gives a picture*, *Level: gives a number, 0.40*. A field is said
+*Gate: takes an event*, *Output: gives a picture*, *Level: gives a number, 0.40*. A field is said
 by what it adds to a number: *Zoom: takes a number, or one for every pixel*. A label too long for its row is elided at the end with `…`, the same
 `fit` a select's value is cut with.
 

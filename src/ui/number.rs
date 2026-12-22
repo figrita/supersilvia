@@ -53,6 +53,8 @@ const STEP_FLOOR: f32 = 0.001;
 /// something a drag can grab.
 const VALUE_PAD: f32 = 4.0;
 
+// What a control is told about itself, each read alone.
+#[allow(clippy::struct_excessive_bools)]
 pub struct NumberSpec {
     /// What a person calls this control, for its tooltip. Empty where the name it is found by
     /// is one a person reads already.

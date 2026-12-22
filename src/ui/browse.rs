@@ -156,7 +156,7 @@ pub fn score<'a>(
     query: &str,
     label: &str,
     slug: &str,
-    words: impl Iterator<Item = &'a str> + Clone,
+    words: &(impl Iterator<Item = &'a str> + Clone),
 ) -> u32 {
     let (query, label) = (query.trim().to_lowercase(), label.to_lowercase());
     if query.is_empty() {
@@ -167,7 +167,7 @@ pub fn score<'a>(
     }
     query
         .split_whitespace()
-        .map(|part| score_word(part, &label, slug, words.clone()))
+        .map(|part| score_word(part, &label, slug, words))
         .min()
         .unwrap_or(0)
 }
@@ -177,7 +177,7 @@ fn score_word<'a>(
     part: &str,
     label: &str,
     slug: &str,
-    words: impl Iterator<Item = &'a str> + Clone,
+    words: &(impl Iterator<Item = &'a str> + Clone),
 ) -> u32 {
     if label.split_whitespace().any(|word| word.starts_with(part)) {
         return LABEL_WORD;
@@ -273,7 +273,7 @@ pub fn find(query: &str, only: Option<&[Taker]>, kind: Option<WorkspaceKind>) ->
     if query.trim().is_empty() {
         return found(own, false);
     }
-    let by_word = |d: &NodeDef| score(query, d.label, d.slug, words::of(d.slug));
+    let by_word = |d: &NodeDef| score(query, d.label, d.slug, &words::of(d.slug));
     let nodes = ranked(&own, by_word);
     if !nodes.is_empty() {
         return found(nodes, false);
@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn a_name_beats_a_word_beats_letters_inside_one() {
         let at =
-            |label, slug, words: &'static str| score("che", label, slug, words.split_whitespace());
+            |label, slug, words: &'static str| score("che", label, slug, &words.split_whitespace());
         let tiers = [
             at("Checkerboard", "checkerboard", ""),
             at("Edge checker", "edgechecker", ""),
@@ -717,7 +717,7 @@ mod tests {
         for slug in slugs("spin") {
             let def = crate::nodes::find(slug).unwrap();
             assert!(
-                score("spin", def.label, def.slug, words::of(slug)) > 0,
+                score("spin", def.label, def.slug, &words::of(slug)) > 0,
                 "{slug} is only spelled with those letters"
             );
         }
@@ -738,7 +738,7 @@ mod tests {
 
     #[test]
     fn the_slug_is_searched_as_well_as_the_label() {
-        assert!(score("audioin", "Audio in", "audioin", "".split_whitespace()) > 0);
+        assert!(score("audioin", "Audio in", "audioin", &"".split_whitespace()) > 0);
     }
 
     #[test]

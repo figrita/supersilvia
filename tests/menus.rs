@@ -101,6 +101,8 @@ fn a_save_says_so_and_unsaved_work_wears_a_dot() {
 /// leaves the selection until they are gone; a menu open over them takes the key first.
 #[test]
 fn escape_closes_the_front_window_before_it_clears_the_selection() {
+    use supersilvia::ui::placed::{PREFERENCES, SHORTCUTS, UNDO_HISTORY};
+
     let mut h = harness();
     let node = checkerboard(&mut h);
     h.state_mut().select_only(&[node]);
@@ -116,7 +118,6 @@ fn escape_closes_the_front_window_before_it_clears_the_selection() {
             ))
         })
     };
-    use supersilvia::ui::placed::{PREFERENCES, SHORTCUTS, UNDO_HISTORY};
     open(&mut h, "Edit");
     h.get_by_label("Undo History…").click();
     h.run_steps(3);
