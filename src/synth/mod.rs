@@ -49,6 +49,7 @@
 //! plan in and the snapshot out.
 
 pub mod events;
+mod formulas;
 pub mod maininput;
 pub mod meter;
 pub mod offline;
@@ -106,6 +107,8 @@ pub struct Synth {
     /// graph arrives copies it — pointer bumps, and the one node written — and the rest
     /// write that copy in place, because nothing else holds it.
     graph: Arc<Graph>,
+    /// The numbers typed in its formulas, and in the formulas of shaders still drawing.
+    formulas: formulas::Formulas,
     /// How many graphs have been handed over: the same number over a frame is a frame that
     /// crossed nothing.
     generation: u64,
@@ -408,6 +411,7 @@ impl Default for Synth {
     fn default() -> Self {
         Self {
             graph: Arc::default(),
+            formulas: formulas::Formulas::default(),
             generation: 0,
             project: 0,
             seq: 0,
@@ -524,6 +528,7 @@ impl Synth {
                     true
                 });
                 self.graph = graph;
+                self.formulas.take(&self.graph);
                 self.generation += 1;
             }
             Msg::Plan(plan) => {
@@ -1897,6 +1902,9 @@ impl Synth {
                                 .collect()
                         }))
                     }
+                    UniformProvider::Formula { node, code, index } => UniformValue::Float(
+                        self.formulas.number(*node, *code, *index).unwrap_or(0.0) as f32,
+                    ),
                     UniformProvider::Option { node, key } => {
                         let n = graph.get(*node)?;
                         let value = n.options.get(key).map_or("", |v| v.as_str());

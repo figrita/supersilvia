@@ -34,6 +34,7 @@ pub const ASSETS: &[(&str, &str)] = &[
         "hash-without-sine.txt",
         include_str!("../../licenses/hash-without-sine.txt"),
     ),
+    ("inter.txt", include_str!("../../licenses/inter.txt")),
     ("lucide.txt", include_str!("../../licenses/lucide.txt")),
     (
         "noto-emoji.txt",
@@ -46,10 +47,6 @@ pub const ASSETS: &[(&str, &str)] = &[
     (
         "progress-pride.txt",
         include_str!("../../licenses/progress-pride.txt"),
-    ),
-    (
-        "space-grotesk.txt",
-        include_str!("../../licenses/space-grotesk.txt"),
     ),
     (
         "spatial-hash.txt",

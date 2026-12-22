@@ -166,9 +166,8 @@ fn escape_closes_the_front_window_before_it_clears_the_selection() {
 fn the_crossfader_follows_the_pointer() {
     let mut h = harness();
     let fade = h.get_by_label("A / B balance -1.00").rect();
-    // The track is what lies between the two caps.
-    let cap = supersilvia::ui::number::BUTTON_WIDTH;
-    let (left, width) = (fade.left() + cap, fade.width() - cap * 2.0);
+    let (track, _) = supersilvia::ui::number::fader_track(fade);
+    let (left, width) = (track.left(), track.width());
     let at = |share: f32| Pos2::new(left + width * share, fade.center().y);
     let event = |h: &mut Harness<'_, App>, pos, pressed| {
         h.input_mut().events.push(egui::Event::PointerButton {

@@ -193,11 +193,7 @@ pub fn show(
 
     if let Some(error) = view.error {
         ui.add_space(SECTION_GAP);
-        ui.label(
-            eframe::egui::RichText::new(error)
-                .font(FontId::proportional(theme::FONT_BASE))
-                .color(theme.accent()),
-        );
+        crate::ui::icon::failure(ui, error, eframe::egui::TextWrapMode::Wrap, theme);
     }
     out
 }

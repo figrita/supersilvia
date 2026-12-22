@@ -293,8 +293,9 @@ where it fires. Like the band handle, the threshold is a `NodeDef::hidden` contr
 no row — because a number row beside the square would only say what the square already shows.
 `volumeLevel`, the microphone's own fourth threshold, has no meter and stays a port.
 
-Band colors are literal — `theme::Theme::band` is red, green and blue — and they are the one
-place in the editor a color does not derive from the five anchors. Low-mid-high as
+Band colors are literal — `theme::Theme::band` is red, green and blue — and, with
+[the danger color](design-system.md#one-danger-color), the one place in the editor a color does
+not derive from the five anchors. Low-mid-high as
 red-green-blue is a convention, and a convention is what makes a dot legible without a
 label; a themed triple would rotate with the anchors and stop meaning anything.
 

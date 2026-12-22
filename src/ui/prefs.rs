@@ -693,7 +693,7 @@ fn files(ui: &mut Ui, view: &PrefsView<'_>, theme: &Theme, actions: &mut Vec<Pre
         theme,
     );
     if let Some(problem) = view.projects_problem {
-        ui.add(Label::new(RichText::new(problem).color(ui.visuals().error_fg_color)).truncate());
+        crate::ui::icon::failure(ui, problem, eframe::egui::TextWrapMode::Truncate, theme);
     }
     ui.add_space(6.0);
     let chosen = view.prefs.recordings_dir.is_some();

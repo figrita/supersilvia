@@ -25,8 +25,11 @@
 //! smoothly ([`theme::font_scale`]) and because egui places each glyph on a whole pixel. The
 //! `TextEdit` lays its text out the same way, so typing and reading break alike and the caret
 //! sits on the rows drawn.
+//!
+//! [`code`] is the same box for a formula: monospace, a line under the part that is wrong, and
+//! what is typed handed over when the typing pauses rather than on every key.
 
-use crate::ui::theme::{self, Hsl, Theme};
+use crate::ui::theme::{self, Theme};
 
 /// What a field reports back: what was typed, if anything.
 pub struct Edited {
@@ -40,7 +43,8 @@ const PAD_X: f32 = 10.0;
 /// single row instead, so it has no use for this.
 const PAD_Y: f32 = 8.0;
 use eframe::egui::{
-    Color32, Context, FontId, Frame, Galley, Margin, Rect, TextEdit, Ui, text::LayoutJob,
+    Color32, Context, FontFamily, FontId, Frame, Galley, Margin, Rect, TextEdit, Ui,
+    text::LayoutJob,
 };
 use std::sync::Arc;
 
@@ -64,6 +68,7 @@ fn pad_x(zoom: f32) -> i8 {
 fn box_galley(
     ctx: &Context,
     text: &str,
+    family: &FontFamily,
     width: f32,
     zoom: f32,
     color: Color32,
@@ -73,7 +78,7 @@ fn box_galley(
     wrapped(
         ctx,
         text,
-        theme::FONT_TINY,
+        FontId::new(theme::FONT_TINY, family.clone()),
         world,
         zoom,
         |text, font, wrap| {
@@ -93,7 +98,7 @@ fn box_galley(
 /// glyph to its pixel grid, at zoom 1 and again at the zoom's own size.
 const SNAP_SLACK: f32 = 1.0;
 
-/// Canvas text of size `base` at `zoom`, in a room `world` units wide, broken into the same
+/// Canvas text in the face and size of `base` at `zoom`, in a room `world` units wide, broken into the same
 /// lines at every zoom: the lines it breaks into at zoom 1, each laid out alone at this zoom's
 /// size. `job` lays a text out in a font at a wrap width.
 ///
@@ -103,7 +108,7 @@ const SNAP_SLACK: f32 = 1.0;
 pub fn wrapped(
     ctx: &Context,
     text: &str,
-    base: f32,
+    base: FontId,
     world: f32,
     zoom: f32,
     job: impl Fn(&str, FontId, f32) -> LayoutJob,
@@ -111,12 +116,12 @@ pub fn wrapped(
     let layout = |job: LayoutJob| ctx.fonts_mut(|f| f.layout_job(job));
     let half_step = (0.5 / theme::FONT_STEPS).exp2();
     let wrap = (world / half_step - SNAP_SLACK).floor().max(0.0);
-    let lines = layout(job(text, FontId::proportional(base), wrap));
+    let lines = layout(job(text, base.clone(), wrap));
     let scale = theme::font_scale(zoom);
     if scale == 1.0 {
         return lines;
     }
-    let font = FontId::proportional(base * scale);
+    let font = FontId::new(base.size * scale, base.family);
     let mut chars = text.chars();
     let rows: Vec<Arc<Galley>> = lines
         .rows
@@ -142,10 +147,6 @@ pub fn wrapped(
     Arc::new(galley)
 }
 
-/// silvia's own invalid-field color, `hsl(0, 60%, 40%)`, ported literally: the design system
-/// carries no token for "this will not compile", and silvia's own choice is as good as any.
-const INVALID: Hsl = Hsl::new(0.0, 0.6, 0.4);
-
 /// What a field holds and how it is asked to hold it: everything about one field that is not
 /// where it is or what it is called.
 #[derive(Clone, Copy)]
@@ -157,6 +158,10 @@ pub struct Field<'a> {
     pub valid: bool,
     /// The floor under an empty box, in lines.
     pub rows: u8,
+    /// Set in the monospace face, as code is.
+    pub mono: bool,
+    /// The bytes of `value` that are wrong, underlined while the field holds that very text.
+    pub wrong: Option<(usize, usize)>,
 }
 
 /// Draw the field and return what it holds on the frame a keystroke changes it.
@@ -176,6 +181,8 @@ pub fn edit(
         placeholder,
         valid,
         rows,
+        mono,
+        wrong,
     } = field;
     let id = ui.id().with(("text", &name));
     // While focused the field owns its own draft, so a keystroke this frame is never
@@ -193,11 +200,16 @@ pub fn edit(
     let border = if valid {
         theme.border_normal()
     } else {
-        INVALID.color()
+        theme.danger()
     };
     crate::ui::field(ui.painter(), rect, theme.bg_interactive(), None, border);
 
-    let font = FontId::proportional(theme::font_size(theme::FONT_TINY, zoom));
+    let family = if mono {
+        FontFamily::Monospace
+    } else {
+        FontFamily::Proportional
+    };
+    let font = FontId::new(theme::font_size(theme::FONT_TINY, zoom), family.clone());
     let row = ui.ctx().fonts_mut(|f| f.row_height(&font));
     // A single-line field centers its one row in whatever height the row was given. A
     // multi-line one starts at the top and fills downwards, because its height is the rows
@@ -219,7 +231,15 @@ pub fn edit(
     let spacing = ui.spacing().extra_text_line_spacing;
     let width = rect.width();
     let mut layouter = |ui: &Ui, text: &dyn eframe::egui::TextBuffer, _offered: f32| {
-        box_galley(ui.ctx(), text.as_str(), width, zoom, color, spacing)
+        box_galley(
+            ui.ctx(),
+            text.as_str(),
+            &family,
+            width,
+            zoom,
+            color,
+            spacing,
+        )
     };
     let out = ui
         .scope_builder(eframe::egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -260,6 +280,10 @@ pub fn edit(
                 .inner
         })
         .inner;
+    if let Some(span) = wrong.filter(|_| draft == value) {
+        let stroke = eframe::egui::Stroke::new((1.5 * zoom).max(1.0), theme.danger());
+        underline(ui, rect, &out.galley, out.galley_pos, value, span, stroke);
+    }
     let response = out.response;
 
     // The row names itself, the way every other control does. It had not, since the typed
@@ -282,6 +306,84 @@ pub fn edit(
     }
     Edited {
         text: changed.then_some(draft),
+    }
+}
+
+/// How long typing has to rest before [`code`] hands over what was typed, in seconds: under it
+/// nobody has stopped, and a shader linked for half a word is linked for nothing.
+pub const PAUSE: f64 = 0.35;
+
+/// A box of code, and what it holds once the typing pauses, the box is left, or a shortcut is
+/// about to act on the document.
+///
+/// Until then the box holds a draft nothing else has heard of, so a formula half typed is
+/// neither a mistake nor a shader.
+pub fn code(
+    ui: &mut Ui,
+    rect: Rect,
+    name: impl crate::ui::Name,
+    field: Field<'_>,
+    theme: &Theme,
+    zoom: f32,
+) -> Edited {
+    let id = ui.id().with(("code", &name));
+    let field_id = ui.id().with(("text", &name));
+    let now = ui.input(|i| i.time);
+    if let Some(typed) = edit(ui, rect, name, field, theme, zoom).text {
+        ui.data_mut(|d| d.insert_temp(id, (typed, now)));
+    }
+    let Some((typed, since)) = ui.data(|d| d.get_temp::<(String, f64)>(id)) else {
+        return Edited { text: None };
+    };
+    let left = since + PAUSE - now;
+    let shortcut = ui.input(|i| {
+        i.modifiers.command
+            && i.events
+                .iter()
+                .any(|e| matches!(e, eframe::egui::Event::Key { pressed: true, .. }))
+    });
+    if left > 0.0 && !shortcut && ui.memory(|m| m.has_focus(field_id)) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(left));
+        return Edited { text: None };
+    }
+    ui.data_mut(|d| d.remove::<(String, f64)>(id));
+    Edited { text: Some(typed) }
+}
+
+/// A line under the bytes `span` of `text`, as it lies in `galley` at `at`: one a row, and at
+/// least a letter wide where the span is a place rather than a part.
+fn underline(
+    ui: &Ui,
+    clip: Rect,
+    galley: &Galley,
+    at: eframe::egui::Pos2,
+    text: &str,
+    span: (usize, usize),
+    stroke: eframe::egui::Stroke,
+) {
+    use eframe::egui::{Pos2, text::CharIndex};
+    let chars = |byte: usize| text.get(..byte).map_or(0, |t| t.chars().count());
+    let (first, last) = (chars(span.0), chars(span.1));
+    let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
+    let mut begin = 0;
+    for row in &galley.rows {
+        let length = row.row.glyphs.len();
+        let (from, to) = (first.max(begin), last.min(begin + length));
+        if from < to || (first == last && (begin..=begin + length).contains(&first)) {
+            let left = at.x + row.pos.x + row.x_offset(CharIndex(from - begin));
+            let right = if from < to {
+                at.x + row.pos.x + row.x_offset(CharIndex(to - begin))
+            } else {
+                left + 4.0 * stroke.width
+            };
+            let y = at.y + row.max_y();
+            painter.line_segment([Pos2::new(left, y), Pos2::new(right, y)], stroke);
+            if first == last {
+                return;
+            }
+        }
+        begin += length + usize::from(row.ends_with_newline);
     }
 }
 
@@ -390,10 +492,10 @@ pub fn number(
 
     // The border last, from the state the field ended the frame in: a select's three —
     // `border_normal` at rest, `primary_muted` under the pointer, `primary` while it has the
-    // keyboard — and silvia's invalid red over all of them while the draft would not commit
+    // keyboard — and the danger color over all of them while the draft would not commit
     // as it stands. The inset field keeps its bevel at rest.
     let border = if !bounds.holds(&draft) {
-        Some(INVALID.color())
+        Some(theme.danger())
     } else if response.has_focus() {
         Some(theme.primary())
     } else if response.hovered() {
@@ -575,7 +677,15 @@ mod tests {
     /// Each row's length in characters, newline included, which is where the lines break,
     /// and how wide the widest row is.
     fn breaks(ctx: &Context, width: f32, zoom: f32) -> (Vec<usize>, f32) {
-        let galley = box_galley(ctx, PARAGRAPH, width * zoom, zoom, Color32::WHITE, 0.0);
+        let galley = box_galley(
+            ctx,
+            PARAGRAPH,
+            &FontFamily::Proportional,
+            width * zoom,
+            zoom,
+            Color32::WHITE,
+            0.0,
+        );
         let rows: Vec<usize> = galley
             .rows
             .iter()
@@ -663,7 +773,15 @@ mod tests {
                 let body = Rect::from_min_size(Pos2::ZERO, vec2(canvas::node_width(note), 4000.0));
                 let width = canvas::row_block(body, canvas::Row::Value(0), 0.0, 100.0).width();
                 let room = canvas::value_height(note, 0) - 2.0 * PAD_Y;
-                let galley = box_galley(&ctx, text, width, 1.0, Color32::WHITE, spacing);
+                let galley = box_galley(
+                    &ctx,
+                    text,
+                    &FontFamily::Proportional,
+                    width,
+                    1.0,
+                    Color32::WHITE,
+                    spacing,
+                );
                 let needs = galley.size().y;
                 let line = needs / galley.rows.len() as f32;
                 if needs > room || room - needs > 3.0 * line {

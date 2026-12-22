@@ -805,11 +805,10 @@ impl eframe::App for App {
                     self.blit_into(ui, thumb);
                 }
                 mixer_actions = panel.actions;
-                // No preview while folded: the frame is already drawn, so a folded panel is a
-                // picture nobody is looking at and nothing else. No rule over it: it is the
-                // Projection section's picture, what the rows above it project.
-                if !mixer_collapsed {
-                    self.preview(ui, self.link.plan().display);
+                // No picture of the mix while folded: the frame is already drawn, so a folded
+                // panel is a picture nobody is looking at and nothing else.
+                if let Some((rect, slot)) = panel.mix {
+                    self.preview(ui, rect, slot, self.link.plan().display);
                 }
             },
         );
@@ -1405,7 +1404,7 @@ impl App {
     ///
     /// `Painter::set` rather than `add`: the slot was reserved inside the node's own paint
     /// order, between the screen's black ground and the border, so the border is painted over
-    /// the picture rather than under it. `Thumbnail::corner` is in points, which is why it is
+    /// the picture rather than under it. `Thumbnail::corners` is in points, which is why it is
     /// scaled by `pixels_per_point` here; the arc itself is the renderer's.
     fn blit_into(&self, ui: &mut egui::Ui, thumb: &crate::ui::Thumbnail) {
         let Some(viewer) = &self.viewer else {
@@ -1419,7 +1418,7 @@ impl App {
                 thumb.node,
                 thumb.port,
                 thumb.fit,
-                thumb.corner,
+                thumb.corners,
             ),
         );
     }
@@ -1458,16 +1457,19 @@ impl App {
         self.set_pointer(surface, reading);
     }
 
-    /// The preview: the mix, 16:9 across the panel.
+    /// The preview: the mix, in the slot the panel reserved for it at `rect`.
     ///
     /// A viewer like every other picture in the app: the frame was drawn on the synth's
     /// context before this panel was laid out and has finished there, so what is here is a
     /// blit over the screen's black and nothing to wait for. Folding the panel away hides a
     /// picture and nothing else.
-    fn preview(&mut self, ui: &mut egui::Ui, display: crate::render::Display) {
-        let width = ui.available_width().max(1.0);
-        let size = egui::vec2(width, width * 9.0 / 16.0);
-        let rect = ui.allocate_exact_size(size, egui::Sense::hover()).0;
+    fn preview(
+        &self,
+        ui: &egui::Ui,
+        rect: egui::Rect,
+        slot: egui::layers::ShapeIdx,
+        display: crate::render::Display,
+    ) {
         // Against the picture the panel is showing, which is letterboxed into that rect:
         // the mix, or the one Output a solo preview is on.
         let shown = match display {
@@ -1478,29 +1480,22 @@ impl App {
         let aspect = shown.map_or(0.0, |p| p.width as f32 / p.height.max(1) as f32);
         self.report_pointer(ui, crate::pointer::Surface::Preview, rect, aspect);
 
+        // The box's own black ground is under it, as every picture box has: the picture is
+        // premultiplied and shown over black, its bars black with it.
         let Some(viewer) = &self.viewer else {
-            ui.painter()
-                .rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
             return;
         };
-        // The screen's black ground under the picture, as every picture box has: the picture
-        // is premultiplied and shown over black, its bars black with it.
-        if display != crate::render::Display::Nothing {
-            ui.painter().rect_filled(rect, 0.0, self.theme.screen_off());
-        }
         let published = self.link.published();
         let fit = crate::render::Fit::Letterbox;
-        match display {
-            crate::render::Display::Nothing => {}
+        let corners = crate::ui::panel::picture_corners();
+        let callback = match display {
+            crate::render::Display::Nothing => return,
             crate::render::Display::Output(node) => {
-                ui.painter()
-                    .add(viewer.node_callback(published, rect, node, None, fit, 0.0));
+                viewer.node_callback(published, rect, node, None, fit, corners)
             }
-            crate::render::Display::Mixer => {
-                ui.painter()
-                    .add(viewer.mixer_callback(published, rect, fit));
-            }
-        }
+            crate::render::Display::Mixer => viewer.mixer_callback(published, rect, fit, corners),
+        };
+        ui.painter().set(slot, callback);
     }
 }
 

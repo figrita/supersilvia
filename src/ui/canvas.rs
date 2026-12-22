@@ -41,16 +41,16 @@ pub const MARK_SIZE: f32 = 16.0;
 pub const MARK_MARGIN: f32 = 3.0;
 /// Clear space between the `?` and `✕` marks.
 pub const MARK_GAP: f32 = 1.0;
-/// Vertical pitch of one port row: a 12-point port and four points either side.
+/// Vertical pitch of one port row: a 10-point port and five points either side.
 pub const PORT_PITCH: f32 = 20.0;
 /// Port radius. Action ports are a little smaller and rounded-square.
-pub const PORT_RADIUS: f32 = 6.0;
-pub const ACTION_PORT_RADIUS: f32 = 5.0;
+pub const PORT_RADIUS: f32 = 5.0;
+pub const ACTION_PORT_RADIUS: f32 = 4.5;
 /// How much larger than the dot the pointer's target for it is. A port is easier to hit than
-/// to miss: 3x `PORT_RADIUS` is an 18-point square against a 20-point row pitch, so the rows
+/// to miss: 3.6x `PORT_RADIUS` is an 18-point square against a 20-point row pitch, so the rows
 /// above and below stay reachable. `node_widget::port_hit` is the square it makes, and it is
 /// the one shape a port answers in: the hover, the click and a cable let go.
-pub const PORT_HIT_SCALE: f32 = 3.0;
+pub const PORT_HIT_SCALE: f32 = 3.6;
 /// Spacing of the canvas dot grid: a port row's pitch.
 pub const GRID_PITCH: f32 = 20.0;
 
@@ -58,13 +58,11 @@ pub const GRID_PITCH: f32 = 20.0;
 pub const MIN_ZOOM: f32 = 0.25;
 pub const MAX_ZOOM: f32 = 3.0;
 
-/// The zoom at and above which a node's rows carry their detail: the controls, the port
-/// labels and the uniform number readouts, which arrive and leave together. Below it a node
-/// is its header, its bands and its ports, and above `TITLE_ZOOM` it still has its title.
+/// The zoom at and above which a node carries its detail: its header and the marks on it, its
+/// rows with their controls, labels and readouts, and its regions, which arrive and leave
+/// together. Below it a node is its icon and its name on a tint of what it makes, its ports,
+/// and its picture where it has one — in the same rect, with the ports in the same places.
 pub const DETAIL_ZOOM: f32 = 0.5;
-
-/// The zoom above which a node has a title, and with it the `?` and the `✕` beside it.
-pub const TITLE_ZOOM: f32 = 0.4;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transform {
@@ -353,6 +351,18 @@ pub fn value_height(node: &Node, index: usize) -> f32 {
     }
 }
 
+/// What stands under a value's box in the same row: a formula's two lines for what is wrong,
+/// beside its Functions button. Always there, so nothing moves when there is something to say.
+pub fn value_foot(node: &Node, index: usize) -> f32 {
+    match node.def.values.get(index).map(|v| v.kind) {
+        Some(crate::nodes::ValueKind::Formula { .. }) => FORMULA_FOOT,
+        _ => 0.0,
+    }
+}
+
+/// See [`value_foot`]: the gap over it and two lines of `FONT_TINY`.
+pub const FORMULA_FOOT: f32 = 30.0;
+
 /// The least a dragged text box can be: two lines, so it still reads as a box of text.
 pub const MIN_TEXT_HEIGHT: f32 = OPTION_ROW_PITCH + VALUE_LINE;
 /// The most: a few screenfuls of a note, past which collapsing it is the answer.
@@ -506,7 +516,7 @@ pub const ROW_BLOCK_INSET: f32 = 4.0;
 
 /// The corner an input or output block rounds on its own first and last row, on the side
 /// away from the ports. Options carry no such rounding of their own.
-pub const ROW_BLOCK_RADIUS: f32 = 5.0;
+pub const ROW_BLOCK_RADIUS: f32 = 3.0;
 
 /// Room a section boundary — inputs to outputs, outputs to options — takes beyond its two
 /// rows' own heights: four points either side of a two-point groove.
@@ -644,7 +654,7 @@ pub fn row_height(node: &Node, row: Row) -> f32 {
         // line after that adds a line of text rather than a whole row's padding. The inset
         // is part of the row rather than taken out of it, so the box keeps the whole height
         // it was given and the node grows by the margin.
-        Row::Value(i) => value_height(node, i) + 2.0 * VALUE_INSET,
+        Row::Value(i) => value_height(node, i) + value_foot(node, i) + 2.0 * VALUE_INSET,
     }
 }
 

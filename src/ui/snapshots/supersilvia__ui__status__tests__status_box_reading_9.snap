@@ -71,8 +71,8 @@ expression: text
 --HHHHHHHHHHHHHHHHHHH--------------------------HHHHHHHHHHHHH--
 │   Kuwahara        Effect kernels    12.8 ms  ▸ go          │
 --ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmtttttttttttLLLL-----------
-│   Wavefold        Effect manglers    6.4 ms  ▸ go  shader… │
---ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmAAAAAAAAAAALLLLAAAAAAAAA--
+│   Wavefold        Effect manglers    6.4 ms  ▸ go  ▲ shad… │
+--ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmtttttttttttLLLLDDDDDDDDD--
 │   Mandelbrot      Sources            4.3 ms  ▸ go  12 dro… │
 --ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmAAAAAAAAAAALLLLAAAAAAAAA--
 │   Slime Mold      Effect kernels     3.2 ms  ▸ go          │
@@ -215,8 +215,8 @@ clicks:
 --HHHHHHHHHHHHHHHHHHH-----------------------------------------------------------HHHHHHHH--
 │   Kuwahara        Effect kernels    12.8 ms  ▸ go                                      │
 --ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmtttttttttttLLLL---------------------------------------
-│   Wavefold        Effect manglers    6.4 ms  ▸ go  shader error: 0:12: 'x' undeclared… │
---ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmAAAAAAAAAAALLLLAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA--
+│   Wavefold        Effect manglers    6.4 ms  ▸ go  ▲ shader error: 0:12: 'x' undeclar… │
+--ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmtttttttttttLLLLDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD--
 │   Mandelbrot      Sources            4.3 ms  ▸ go  12 dropped/s                        │
 --ttLLLLLLLLLLLLLLLLmmmmmmmmmmmmmmmmAAAAAAAAAAALLLLAAAAAAAAAAAAAA-------------------------
 │   Slime Mold      Effect kernels     3.2 ms  ▸ go                                      │

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Regenerate the vendored text face in `assets/fonts/`: Space Grotesk Regular and SemiBold.
+"""Regenerate the vendored text face in `assets/fonts/`: Inter Regular and Medium.
 
-Space Grotesk ships as one variable face. egui draws static faces only, so each weight is an
-instance of it at a fixed `wght`.
+Inter ships as one variable face. egui draws static faces only, so each weight is an
+instance of it at a fixed `wght`, at the optical size made for text.
 
 Two things are done to each instance besides the cut:
 
@@ -10,14 +10,14 @@ Two things are done to each instance besides the cut:
   thirds the width of a `0` — so a live number would shuffle sideways every time it changed.
   The cmap is pointed at the glyphs the face's own `tnum` feature substitutes, which is what
   turning `tnum` on would do in a shaper, and egui has no shaper.
-- **It is cut to text.** Basic Latin, Latin-1, Latin Extended-A and the punctuation a sentence
+- **It is cut to text.** Basic Latin, Latin-1, Latin Extended-A, π and the punctuation a sentence
   uses, and the figure space a padded number is padded with. No arrows, shapes or symbols:
   those are icons, and they keep coming from the faces that draw them today, since this face
   goes first in the stack and would otherwise restyle every one it has.
 
-    pip install fonttools && scripts/text-fonts.py path/to/SpaceGrotesk[wght].ttf
+    pip install fonttools && scripts/text-fonts.py path/to/InterVariable.ttf
 
-The variable face is Google Fonts' `ofl/spacegrotesk/SpaceGrotesk[wght].ttf`.
+The variable face is `InterVariable.ttf` from Inter's own releases, github.com/rsms/inter.
 """
 
 import sys
@@ -27,9 +27,9 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-RANGES = "U+0020-007E,U+00A0-017F,U+2007,U+2009,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+2212"
+RANGES = "U+0020-007E,U+00A0-017F,U+03C0,U+2007,U+2009,U+2010-2027,U+2030-203A,U+20AC,U+2122,U+2212"
 FONTS = Path(__file__).resolve().parent.parent / "assets/fonts"
-WEIGHTS = {"SpaceGrotesk-Regular.ttf": 400, "SpaceGrotesk-SemiBold.ttf": 600}
+WEIGHTS = {"Inter-Regular.ttf": 400, "Inter-Medium.ttf": 500}
 
 
 def tabular_digits(font: TTFont) -> None:
@@ -54,7 +54,7 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     source = sys.argv[1]
     for dest, weight in WEIGHTS.items():
-        font = instancer.instantiateVariableFont(TTFont(source), {"wght": weight})
+        font = instancer.instantiateVariableFont(TTFont(source), {"wght": weight, "opsz": 14})
         tabular_digits(font)
         options = subset.Options()
         options.hinting = False

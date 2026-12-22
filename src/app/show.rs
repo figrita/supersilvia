@@ -221,7 +221,7 @@ impl App {
     /// The paint callback that puts the mix in a rect, covering it: the background.
     pub(super) fn mix_cover(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
         let viewer = self.viewer.as_ref()?;
-        Some(viewer.mixer_callback(self.link.published(), rect, crate::render::Fit::Cover))
+        Some(viewer.mixer_callback(self.link.published(), rect, crate::render::Fit::Cover, 0.0))
     }
 
     /// The toasts: a line each at the bottom of the window, above everything, the newest at
@@ -230,8 +230,8 @@ impl App {
     /// A piece of news is gone in four seconds. One that says a file was written carries a
     /// **Show** after its text, one that says what an undo changed off screen a **▸ go**, one
     /// that says an example arrived while deck A was in use a **Show on A**, and
-    /// one that says something failed wears the `⚠` and an edge in the accent; those stay
-    /// eight. Any toast stays for as long as the pointer is on it. They float over the canvas, so
+    /// one that says something failed wears the `⚠`, a thick edge and a tint, all in the danger
+    /// color; those stay eight. Any toast stays for as long as the pointer is on it. They float over the canvas, so
     /// they move nothing under them, and each is one line whatever it says.
     pub(super) fn show_toast(&mut self, ctx: &egui::Context) {
         self.hear_failures();
@@ -281,22 +281,28 @@ impl App {
     /// **Show on A**.
     fn toast_line(&self, ui: &mut egui::Ui, toast: &Toast) -> Option<Pressed> {
         let failed = toast.kind == Kind::Failed;
-        let edge = if failed {
-            self.theme.accent()
+        let (fill, edge) = if failed {
+            (
+                self.theme.danger_ground(),
+                egui::Stroke::new(2.0, self.theme.danger()),
+            )
         } else {
-            self.theme.border_normal()
+            (
+                self.theme.bg_secondary(),
+                egui::Stroke::new(1.0, self.theme.border_normal()),
+            )
         };
         let mut pressed = None;
         egui::Frame::popup(ui.style())
-            .fill(self.theme.bg_secondary())
-            .stroke(egui::Stroke::new(1.0, edge))
+            .fill(fill)
+            .stroke(edge)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if failed {
                         crate::ui::icon::label(
                             ui,
                             crate::ui::icon::Icon::Warning,
-                            self.theme.accent(),
+                            self.theme.danger(),
                             "warning",
                         );
                     }

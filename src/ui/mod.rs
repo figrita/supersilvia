@@ -12,6 +12,7 @@ pub mod canvas;
 pub mod check;
 pub mod color;
 pub mod context;
+pub mod far;
 pub mod history;
 pub mod icon;
 pub mod keycap;
@@ -186,11 +187,9 @@ pub enum MarkAt {
     Beside(Rect),
     /// On the slot's top-left corner, in the gutter: a number in a region's grid, whose cells
     /// stand a few points apart on every side, so the only room is where four rounded
-    /// corners leave it.
+    /// corners leave it, and the Main Mixer's crossfader and presses, which are as wide as the
+    /// panel.
     Corner(Rect),
-    /// After a caption, on its middle: the mixer's fade, whose slot has `A` and `B` on its
-    /// two sides and whose caption stands over it.
-    After(Rect),
 }
 
 impl MarkAt {
@@ -198,7 +197,6 @@ impl MarkAt {
         match self {
             Self::Beside(slot) => Pos2::new(slot.min.x - radius * 2.0, slot.center().y),
             Self::Corner(slot) => slot.min - vec2(radius, radius) * 0.8,
-            Self::After(caption) => caption.right_center() + vec2(radius * 3.0, 0.0),
         }
     }
 }
@@ -292,6 +290,12 @@ pub enum OpenControl {
         key: &'static str,
         at: Pos2,
         width: f32,
+    },
+    /// The list of what a formula can use, `node_widget::functions_popup`.
+    Functions {
+        node: NodeId,
+        key: &'static str,
+        at: Pos2,
     },
     /// An `Asset` option asked for a file. Not a popup: `ui::show` turns it into a
     /// `Effects::file_requests` entry and the app opens the dialog on its thread.
@@ -841,9 +845,9 @@ pub struct Thumbnail {
     /// aspect and asks for `Cover`; a fixed-shape box an Output of any resolution is shown
     /// in, like the mixer panel's channel preview, asks for `Letterbox`.
     pub fit: Fit,
-    /// The body's corner radius in points; the renderer rounds the picture's bottom corners
-    /// by it so the picture can sit flush.
-    pub corner: f32,
+    /// The radii in points the renderer rounds the picture's corners by, so it sits flush: the
+    /// body's at its foot, a frame's of its own all round.
+    pub corners: crate::render::viewer::Corners,
 }
 
 /// What the cost strip under a node says: a line of text and how full its bar is.
@@ -1739,12 +1743,12 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
         // it says is *this is where the node you are holding goes*.
         let inserting = pass.hover.insert.is_some_and(|(i, ..)| i == ordinal);
         let emphasized = hovered || touches_hovered_port || inserting;
-        // 4px for data, 2px for action; 6px and brightened when emphasized, which is also
+        // 2.5px for data, 1.5px for action; wider and brightened when emphasized, which is also
         // the click-to-delete affordance for the nearest cable.
         let base = if from.ty == PortType::Action {
-            2.0
+            1.5
         } else {
-            4.0
+            2.5
         };
         // What it carries, or its own place on the hue circle. The step is handed out the
         // first time a cable is seen and kept for the session, so a cable's color does not
@@ -2445,6 +2449,17 @@ fn popups(
                 None => (true, false),
             }
         }
+        Some(OpenControl::Functions { node, key, at }) => {
+            let at = t.to_screen(origin, at);
+            let dialect = graph
+                .get(node)
+                .and_then(|n| n.def.value(key))
+                .and_then(crate::nodes::ValueDef::dialect);
+            match dialect {
+                Some(dialect) => (false, node_widget::functions_popup(ui, at, dialect, theme)),
+                None => (true, false),
+            }
+        }
         Some(OpenControl::Resolution { node, key, at }) => {
             let at = t.to_screen(origin, at);
             match graph.get(node).filter(|n| n.options.contains_key(key)) {
@@ -2571,7 +2586,7 @@ fn range_editor(
         };
         Some(number::NumberSpec {
             label: def.input(key)?.label,
-            fader: false,
+            fader: None,
             value,
             default,
             range: n

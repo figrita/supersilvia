@@ -13,16 +13,18 @@ HTML and CSS project kept outside this repository. The files in it that mattered
 | `design_handoff_silvia/screenshots/**` | rendered reference images |
 
 supersilvia is egui, so markup does not transfer. **The token layer does**, and
-`src/ui/theme.rs` is that layer — the only place a color is defined. One triple there does
-not derive from the anchors: the three audio band colors are literal red, green and blue,
+`src/ui/theme.rs` is that layer — the only place a color is defined. Two things there do
+not derive from the anchors. The three audio band colors are literal red, green and blue,
 because a convention is what makes a dot legible without a label —
-[media.md](media.md#the-scope-on-the-node) says why.
+[media.md](media.md#the-scope-on-the-node) says why. The other is
+[the danger color](#one-danger-color).
 
 ## Five anchors
 
-Everything derives from five HSL anchors plus a saturation ladder. Neutrals are the theme hue
-at 5–25% of the theme saturation, never gray. Setting `main.s = 0.0` therefore yields a
-genuinely grayscale theme rather than a tinted one; a test asserts `r == g == b`.
+Everything derives from five HSL anchors plus a lightness ladder. **Neutrals are near gray**: the
+theme's hue at 15% of its saturation and never above 5%, so the chrome does not color the eye
+judging the picture beside it, and a look is told by its accents and its ports. Setting
+`main.s = 0.0` yields a genuinely grayscale theme; a test asserts `r == g == b`.
 
 The default is the canonical **vapor** preset:
 
@@ -41,6 +43,9 @@ compiler: one parameter, everything else derived.
 this editor's own. Derived from the other anchors it lands on the number port's color in looks
 whose anchors are near gray or close together. A test holds it a visible distance, in OKLab, from
 the number, color and event anchors of each preset.
+
+**A cable reads on the canvas in every look**, at 3:1 or better, which a test holds. The
+anchors silvia gives `mountain`, `gothic` and `coralreef` were too dark for it, and are lifted.
 
 **And they are five colors you can actually reach**, which was not true until the
 Preferences window existed.
@@ -68,6 +73,20 @@ colors its HSL tokens were rounded *from* — `hsl(186,84%,58%)` is `#3adcee` wh
 comment reads `#3adfed`. The tokens are what the theme system interpolates, so the tokens
 win. A test pins all five.
 
+## One danger color
+
+`Theme::danger` is `#ff5c4d` in every look, and `Theme::danger_ground` is a raised panel's
+ground tinted 18% toward it. It says two things and no third: **something failed**, and **the
+show is black** — Blackout while it is on. A warning, Freeze, a MIDI binding, a pause, a running
+recording and the selection are the accent or the primary.
+
+**It never stands alone.** It is near a port color in some looks, so a triangle (`Icon::Warning`,
+or `▲` in the Status box, which is text) or a two-pixel edge comes with it. A field that will not
+commit wears it as its border, and a mistake in a formula adds a line saying what is wrong. A test measures it
+against every ground it is drawn on in every preset: 4.5:1 or better on the panels, 4:1 on the
+lighter of a node's two row bands, and 3:1 on its own tint, where the words are in the ordinary
+ink.
+
 ## Component rules worth stating
 
 These are things the handoff specified that a reasonable person would guess wrong:
@@ -76,9 +95,9 @@ These are things the handoff specified that a reasonable person would guess wron
   own block with alternating row bands that restart at each one — `.node-inputs` and
   `.node-outputs` are stacked sections in a column-flex node, not a left column beside a
   right one, and the option rows are a third such section under them. **Inputs and outputs
-  are not full width.** Each insets 6px (`ROW_BLOCK_INSET`, silvia's `0.5rem`) away from the
+  are not full width.** Each insets 4px (`ROW_BLOCK_INSET`) away from the
   port side — the near edge, where the port hangs off it, stays flush to the node's true edge
-  — and rounds that far corner by 6px (`ROW_BLOCK_RADIUS`) on its own first and last row only,
+  — and rounds that far corner by 3px (`ROW_BLOCK_RADIUS`) on its own first and last row only,
   reading as a slab short of the edge rather than the full row. Options carry neither inset
   nor per-row rounding. `canvas::row_block` is the one function that answers where a row's own
   background sits, so the fill, a label's room and a control's slot cannot disagree about it.
@@ -95,14 +114,19 @@ These are things the handoff specified that a reasonable person would guess wron
   ...)` on `.port` was tried as one small offset circle standing in for the gradient's
   highlight — then removed outright, because the shine looked bad. See
   [decisions.md](decisions.md#a-filled-port-is-a-flat-shape-no-highlight).
-- **Nodes are pillowy (12 px radius); everything else is sharp (2–6 px).** A tab is sharp,
+- **Corners are tight: 5 px on a node, 2–4 px on everything else.** A tab is sharp,
   rounded on its top two corners only, so it reads as joined to the canvas below it — fill and
   border by the one radius, since a border rounded on a corner the fill left square puts the
   fill outside its own line. The active tab's lit top edge is held in at each end by that same
   radius rather than running the full width and squaring the two corners off again.
-- **A node casts the editor's own window shadow.** `Visuals::window_shadow` — the one the
-  Status box and the Preferences window cast — laid under the body as a real `epaint::Shadow`,
-  scaled by the zoom, behind the `node_shadow` preference. silvia's `box-shadow: 0 0 8px` was
+- **Below half size a node is a tint, an icon and a name**: 38% of its first output's port
+  color over `bg_sunken`, with the name in the strong face in `text_primary`. It is the one place
+  a port's color fills a node, and the one text on the canvas that does not scale with it. See
+  [ui.md](ui.md#a-node-zoomed-out).
+- **A title bar is plain gray**, `Theme::title_bar`. What a node makes is said by its ports; a
+  bar tinted with it was tried and rejected.
+- **A node casts a small shadow**: the window shadow's color, 2 px down and 7 px of blur, laid
+  under the body as a real `epaint::Shadow`, scaled by the zoom, behind the `node_shadow` preference. silvia's `box-shadow: 0 0 8px` was
   first tried as three concentric strokes stepping outward with falling alpha, to dodge a true
   blur's per-node tessellation cost, and that approximation was rejected outright. See
   [decisions.md](decisions.md#a-nodes-shadow-is-a-real-one-or-none-never-an-approximation-of-one).
@@ -140,7 +164,7 @@ These are things the handoff specified that a reasonable person would guess wron
   press and a disabled `Ui` read as they do on words. A stroke is a whole number of physical
   pixels at the interface size, centered on a pixel or between two to suit, so a line is crisp
   rather than smeared across two rows. A glyph would sit on its own face's baseline at its own
-  advance — Space Grotesk's `+` low, a symbol face's `▾` high — and never in the middle of its
+  advance — a text face's `+` low, a symbol face's `▾` high — and never in the middle of its
   button. The widget keeps a name saying what it does (`add workspace`, `all workspaces`),
   which is what the tree, a test and the agent-driven layer find it by. Words, numbers, a
   key cap's legend, the Status box's character grid and the library's emoji are text, and stay
@@ -160,7 +184,7 @@ These are things the handoff specified that a reasonable person would guess wron
   the picture's shape, and its popover a strip of ratios each painted as a rectangle of its own
   shape — `bg_tertiary` at rest, `bg_hover` under the pointer, a `primary` outline around a
   tint of it when chosen — over one row of short sides.
-- **Text is Space Grotesk at a 12 px base**, headings Space Grotesk SemiBold. Monospace is kept for what is
+- **Text is Inter at a 12 px base**, headings Inter Medium. Monospace is kept for what is
   read column by column: a path, a MIDI message, the Status box. See
   [Fonts](#fonts-and-why-five-are-vendored).
 - **The canvas is compact.** Every size is the least that holds its text and its target at
@@ -174,26 +198,25 @@ These are things the handoff specified that a reasonable person would guess wron
 - **The pointer says what a press does**: a hand over what clicks, a grab over what carries,
   a resize over what scrubs, a crosshair over what aims. The table is in
   [ui.md](ui.md#interaction-rules).
-- Wires are 4 px data, 2 px dashed action, in a lighter and less saturated version of the
-  port color.
+- Wires are 2.5 px data, 1.5 px dashed action, in a less saturated version of the port color; an
+  action's is lighter too.
 - The editor background carries a **24 unit** dot grid. `GRID_PITCH` is 24 *world* units, so
   it is 24 px only at zoom 1; the world pitch quadruples whenever the on-screen pitch would
   fall below `MIN_GRID_SCREEN_PITCH` (18), which is below about 0.75 zoom. See
-  [ui.md](ui.md) for why the dot count has to stay bounded. The dot is the main hue at low
-  saturation with an alpha in the sixties — bright enough to read as a grid, because the grid
-  is what says where the plane is and how far you have panned, and one you have to hunt for
-  does none of that job.
+  [ui.md](ui.md) for why the dot count has to stay bounded. The dot is near gray at a
+  low alpha — bright enough to read as a grid, because the grid is what says where the plane is
+  and how far you have panned, and quiet enough to stay behind the patch.
 
 ## Fonts, and why five are vendored
 
-`theme::fonts` builds the stack. **The text face is Space Grotesk**, Regular for text and
-SemiBold as the family `theme::STRONG` for headings: `theme::ui_font` and `theme::strong_font`
+`theme::fonts` builds the stack. **The text face is Inter**, Regular for text and
+Medium as the family `theme::STRONG` for headings: `theme::ui_font` and `theme::strong_font`
 name them. Monospace is Hack, vendored rather than taken from egui, for what is read column
 by column — a path, a MIDI message, the Status box — and nothing else.
 
-Space Grotesk is cut by `scripts/text-fonts.py` from the variable face: an instance per weight,
+Inter is cut by `scripts/text-fonts.py` from the variable face: an instance per weight,
 its **digits pointed at the tabular figures its `tnum` feature names** so a live number never
-shuffles sideways (egui has no shaper to turn on `tnum`), and the cut **text only** — Latin, punctuation and the figure
+shuffles sideways (egui has no shaper to turn on `tnum`), and the cut **text only** — Latin, π, punctuation and the figure
 space. It goes first in the proportional family, and because it carries no arrows, shapes or
 symbols, every icon still falls through to the face that drew it before.
 
@@ -208,7 +231,7 @@ Five faces are vendored into `assets/fonts/`:
 
 | | | |
 | --- | --- | --- |
-| `SpaceGrotesk-Regular.ttf`, `SpaceGrotesk-SemiBold.ttf` | 29 KB each | the text face, cut and given tabular digits by `scripts/text-fonts.py`. OFL |
+| `Inter-Regular.ttf`, `Inter-Medium.ttf` | 38 KB each | the text face, cut and given tabular digits by `scripts/text-fonts.py`. OFL |
 | `Hack-Regular.ttf` | 302 KB | the monospace face, taken whole from egui's own crate source (`epaint_default_fonts`), the one file of its four this build still needs. MIT + Bitstream Vera |
 | `NotoEmoji-Regular.ttf` | 869 KB | the whole face, where egui carried a subset. Icons in the library fall outside that subset. OFL |
 | `NotoSansMath-Subset.ttf` | 87 KB | Noto Sans Math cut to the symbol blocks by `scripts/subset-fonts.py`. `∿` for Sine, and `⬓` — the half-height, worldspace's length unit, on every transform control. OFL |
@@ -230,7 +253,7 @@ oracle is `glyph_width`, not `has_glyph`: `has_glyph` is `resolve_face(c) != rep
 and the replacement face is just the first one carrying `◻`, which is Hack — so it answers
 "no" for most symbols Hack itself provides.
 
-**An icon is drawn `theme::ICON_BUMP` — four points — larger than the text beside it.**
+**An icon is drawn `theme::ICON_BUMP` — two points — larger than the text beside it.**
 An emoji at the text's own size reads as small next to it: the glyph sits inside a square em
 box with its own padding where a letter's fills the line, so the pair looks like a small
 picture standing next to some words rather than one object. `theme::icon_font` is the size,

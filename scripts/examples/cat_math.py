@@ -368,11 +368,44 @@ def xy_pad(new):
     return e
 
 
+def formula(new):
+    e = new("Type a formula", "Rings from one line of arithmetic, a gear's Phase moving them")
+    e.note(
+        40,
+        40,
+        "The Formula node takes arithmetic typed on it. Here radius is how far a pixel is from the "
+        "center, sin makes it into rings, and a is the gear's Phase, cabled into A, which moves "
+        "them. Turn B for more petals and C for more rings. Change a number or a sign in the box: "
+        "it applies when you stop typing. The Functions button lists everything it knows.",
+    )
+    master = e.master(0, 0, length=4.0)
+    f = e.add(
+        "formula",
+        0,
+        0,
+        controls={"b": 6.0, "c": 5.0},
+        values={
+            "formula": {
+                "Formula": "petals = 0.15 * cos(angle * round(b))\n"
+                "r = radius * (1 + petals)\n"
+                "0.5 + 0.5 * sin((r * c - a) * tau)"
+            }
+        },
+        width=300,
+    )
+    e.cable(master, "wrapped", f, "a")
+    grad = e.add("cosinegradient", 0, 0, controls=DUSK)
+    e.cable(f, "output", grad, "t")
+    e.cable(grad, "output", e.output(0, 0), "input")
+    return e
+
+
 def examples(new):
     return [
         oscillator_knob(new),
         slew(new),
         reframe(new),
+        formula(new),
         chance(new),
         sequencer(new),
         counting(new),

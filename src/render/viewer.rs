@@ -62,6 +62,37 @@ pub enum Fit {
     Cover,
 }
 
+/// How far a blit's rect is rounded at its corners. An `f32` is a radius for the two bottom
+/// ones, a picture that is the foot of a node's body.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Corners {
+    pub top: f32,
+    pub foot: f32,
+}
+
+impl Corners {
+    /// The same radius at all four: a picture in a frame of its own.
+    pub fn all(radius: f32) -> Self {
+        Self {
+            top: radius,
+            foot: radius,
+        }
+    }
+
+    fn scaled(self, by: f32) -> Self {
+        Self {
+            top: self.top * by,
+            foot: self.foot * by,
+        }
+    }
+}
+
+impl From<f32> for Corners {
+    fn from(foot: f32) -> Self {
+        Self { top: 0.0, foot }
+    }
+}
+
 /// The blit. The rect is placed against the whole target in the vertex stage, and the picture
 /// scaled about the rect's center by `scale`, per axis: below one letterboxes, shrinking the
 /// quad, and above one covers, cropping the texture coordinates inside the rect. The quad is
@@ -70,19 +101,21 @@ pub enum Fit {
 /// `flip` is 1 for a texture whose first row is the **top** of the picture — everything a CPU
 /// node uploads — and 0 for an Output's frame or the mix, whose first row is the bottom.
 ///
-/// `radius` rounds the rect's two bottom corners. `p` is measured from the rect's bottom-left
-/// corner, y up, so the band below `radius` is the bottom one although the target's row 0 is
-/// its top. The clamp names the arc's center — the left corner's below `radius`, the right
-/// corner's above `width - radius`, and between them `p.x` itself, whose distance is
-/// `radius - p.y` and never discards. A radius of zero rounds nothing.
+/// `foot` rounds the rect's two bottom corners and `top` its two top ones. `p` is measured from
+/// the rect's bottom-left corner, y up, so the band below `foot` is the bottom one although the
+/// target's row 0 is its top, and `q` from its top-left one, y down. The clamp names the arc's
+/// center — the left corner's below the radius, the right corner's above `width - radius`, and
+/// between them the pixel's own x, whose distance is the radius less its height in the band and
+/// never discards. A radius of zero rounds nothing.
 pub const BLIT: &str = "
 struct Blit {
     rect: vec4f,
     size: vec2f,
     scale: vec2f,
     flip: f32,
-    radius: f32,
-    pad: vec2f,
+    foot: f32,
+    top: f32,
+    pad: f32,
 }
 @group(0) @binding(0) var picture: texture_2d<f32>;
 @group(0) @binding(1) var picture_sampler: sampler;
@@ -112,9 +145,14 @@ fn vs_main(@builtin(vertex_index) i: u32) -> Varying {
 
 @fragment
 fn fs_main(v: Varying) -> @location(0) vec4f {
-    let r = blit.radius;
+    let r = blit.foot;
     let p = vec2f(v.position.x - blit.rect.x, blit.rect.y + blit.rect.w - v.position.y);
     if (p.y < r && distance(p, vec2f(clamp(p.x, r, blit.rect.z - r), r)) > r) {
+        discard;
+    }
+    let t = blit.top;
+    let q = vec2f(p.x, v.position.y - blit.rect.y);
+    if (q.y < t && distance(q, vec2f(clamp(q.x, t, blit.rect.z - t), t)) > t) {
         discard;
     }
     return textureSampleLevel(picture, picture_sampler, v.uv, 0.0);
@@ -308,7 +346,7 @@ impl Viewer {
     }
 
     /// Make `picture` ready to blit into `viewport` of a target `target` pixels in size,
-    /// fitted as `fit` says, its two bottom corners rounded to `corner` pixels. `None` for a
+    /// fitted as `fit` says, its corners rounded to `corners` in pixels. `None` for a
     /// rect with no area.
     pub fn prepare(
         &self,
@@ -316,8 +354,9 @@ impl Viewer {
         viewport: Viewport,
         target: (u32, u32),
         fit: Fit,
-        corner: f32,
+        corners: impl Into<Corners>,
     ) -> Option<Prepared> {
+        let corners = corners.into();
         if viewport.width <= 0 || viewport.height <= 0 || target.0 == 0 || target.1 == 0 {
             return None;
         }
@@ -332,8 +371,8 @@ impl Viewer {
             sx,
             sy,
             if picture.flip { 1.0 } else { 0.0 },
-            corner.max(0.0),
-            0.0,
+            corners.foot.max(0.0),
+            corners.top.max(0.0),
             0.0,
         ];
         let mut bytes = [0u8; BLOCK as usize];
@@ -392,9 +431,9 @@ impl Viewer {
         picture: &Picture,
         viewport: Viewport,
         fit: Fit,
-        corner: f32,
+        corners: impl Into<Corners>,
     ) {
-        let Some(prepared) = self.prepare(picture, viewport, size, fit, corner) else {
+        let Some(prepared) = self.prepare(picture, viewport, size, fit, corners) else {
             return;
         };
         let mut pass = super::shared::begin(encoder, target, wgpu::LoadOp::Load, "blit");
@@ -433,10 +472,10 @@ impl Viewer {
         port: Option<&'static str>,
         viewport: Viewport,
         fit: Fit,
-        corner: f32,
+        corners: impl Into<Corners>,
     ) {
         if let Some(picture) = published.picture(node, port) {
-            self.show(encoder, target, size, &picture, viewport, fit, corner);
+            self.show(encoder, target, size, &picture, viewport, fit, corners);
         }
     }
 
@@ -457,7 +496,7 @@ impl Viewer {
 
     /// A paint callback that blits one node's picture — `None` is an Output's own frame,
     /// `Some(key)` a CPU node's texture on that port — into `rect`, fitted to the whole of
-    /// it. `corner` is the radius of its two bottom corners in points.
+    /// it, its corners rounded to `corners` in points.
     #[allow(clippy::too_many_arguments)]
     pub fn node_callback(
         self: &Arc<Self>,
@@ -466,7 +505,7 @@ impl Viewer {
         node: NodeId,
         port: Option<&'static str>,
         fit: Fit,
-        corner: f32,
+        corners: impl Into<Corners>,
     ) -> egui::PaintCallback {
         egui_wgpu::Callback::new_paint_callback(
             rect,
@@ -476,18 +515,20 @@ impl Viewer {
                 shown: Shown::Node { node, port },
                 rect,
                 fit,
-                corner,
+                corners: corners.into(),
                 prepared: Mutex::new(None),
             },
         )
     }
 
-    /// A paint callback that blits the mix into `rect`, fitted to the whole of it.
+    /// A paint callback that blits the mix into `rect`, fitted to the whole of it, its corners
+    /// rounded to `corners` in points.
     pub fn mixer_callback(
         self: &Arc<Self>,
         published: &Arc<Published>,
         rect: egui::Rect,
         fit: Fit,
+        corners: impl Into<Corners>,
     ) -> egui::PaintCallback {
         egui_wgpu::Callback::new_paint_callback(
             rect,
@@ -497,7 +538,7 @@ impl Viewer {
                 shown: Shown::Mix,
                 rect,
                 fit,
-                corner: 0.0,
+                corners: corners.into(),
                 prepared: Mutex::new(None),
             },
         )
@@ -560,7 +601,7 @@ pub struct ViewerCallback {
     rect: egui::Rect,
     fit: Fit,
     /// Points.
-    corner: f32,
+    corners: Corners,
     /// Made by [`Self::prepare`], drawn by [`Self::paint`].
     prepared: Mutex<Option<Prepared>>,
 }
@@ -589,7 +630,7 @@ impl egui_wgpu::CallbackTrait for ViewerCallback {
 }
 
 impl ViewerCallback {
-    /// `CallbackTrait::prepare`: the picture, the fit and the corner, made ready for a window
+    /// `CallbackTrait::prepare`: the picture, the fit and the corners, made ready for a window
     /// `size_in_pixels` at `pixels_per_point` — `ScreenDescriptor`'s two fields.
     fn ready(&self, size_in_pixels: [u32; 2], pixels_per_point: f32) {
         let picture = match self.shown {
@@ -602,7 +643,7 @@ impl ViewerCallback {
                 viewport_of(self.rect, pixels_per_point),
                 (size_in_pixels[0], size_in_pixels[1]),
                 self.fit,
-                self.corner * pixels_per_point,
+                self.corners.scaled(pixels_per_point),
             )
         });
         *self.prepared.lock().unwrap_or_else(PoisonError::into_inner) = prepared;

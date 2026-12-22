@@ -306,7 +306,7 @@ impl RegionUi<'_> {
         let range = crate::nodes::control_range(def, self.node, key)?;
         let spec = crate::ui::number::NumberSpec {
             label: input.label,
-            fader: false,
+            fader: None,
             value,
             default,
             range,

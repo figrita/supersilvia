@@ -431,7 +431,7 @@ location… puts the folder dialog up instead, starting in the projects folder f
 and beside this one for a copy, for anywhere else — and there a folder that already has
 anything in it is refused rather than written into, as is a copy's folder inside the project's
 own. The name is checked every frame against the folder, and a name that cannot
-be had says why on a line of its own under the folder, in the error color, with Create off:
+be had says why on a line of its own under the folder, in the accent, with Create off:
 *Give the project a name.*, *A name cannot hold /* — and `:` on the Mac, which the Finder
 shows as `/` — or *There is already a folder called Friday here.* The line is there whether
 or not it says anything, so typing never moves the buttons. Spaces at either end are not
@@ -769,7 +769,7 @@ the same thing.
 | `port_hover_highlight` | hovering a port lights every cable it carries and the port at the far end of each, and hovering a cable the ports at both its ends. On |
 | `cable_droop` | let a cable sag between its ports. On, as in silvia |
 | `phi_cables` | color every cable by a golden-angle walk of the hue circle rather than by what it carries, and outline each connected port to match. Off, where silvia has it on |
-| `node_shadow` | cast the window shadow under every node body. On |
+| `node_shadow` | cast a small shadow under every node body. On |
 | `scroll_x_inverted` | which way the wheel moves a Linear workspace along its strip |
 | `default_layout` | the mode a new workspace opens in. A workspace's own mode is saved with it |
 | `output_resolution` | the width and height a new Output is made at, `[1920, 1080]`. Absent is the Output's own, 1280x720. An Output's own size is saved with it |
@@ -911,9 +911,8 @@ picture window is not egui and is untouched. **There is no key for it**: `Ctrl` 
 `-` zoom the canvas, and a size that is set once for a screen and a pair of eyes does not need
 one. It is applied at start-up and is not project data and not undoable.
 
-*Nodes cast a shadow* puts the editor's own `window_shadow` under every node body — the
-shadow the Status box and the Preferences window already cast, so the canvas and the windows
-over it agree about where the light is. It is one rounded rect with a wide feather per drawn
+*Nodes cast a shadow* puts a small shadow under every node body, in the color of the one the
+Status box and the Preferences window cast. It is one rounded rect with a wide feather per drawn
 node, scaled by the zoom so it stays fixed to the body, painted immediately before that
 body's fill: under its own node, over the cables, and over any node drawn before it, so an
 overlap reads as a stack. On by default. Off is the flat canvas, where the graph sits in the
@@ -1005,7 +1004,7 @@ right and its path, or what it holds, on the line under it:
   the folder if nobody has yet and opens it, and **Change…**, a folder dialog starting there.
   The folder chosen is the `projects_dir` preference: where New project makes a project,
   Untitled is made and Open project… starts. Choosing the default's own path stores no choice.
-  A folder that cannot be read says so on a line under its path, in the error color — *could
+  A folder that cannot be read says so on a line under its path, in the danger color behind a `⚠` — *could
   not read the projects folder … : Permission denied*, and on the Mac what to allow in System
   Settings ▸ Privacy & Security ▸ Files and Folders, which is where a *Don't Allow* on the
   Documents question leaves it.
@@ -1192,10 +1191,10 @@ snapshot as everything else and round-trips through that workspace's own file.
 | overview | zoom out | [the minimap](#the-minimap) |
 
 **Why a mode with no zoom exists at all.** A node looks right at one scale — the node widget
-drops its icon, title, `?` and `✕` below zoom 0.4, and its controls, port labels and
-readouts together below 0.5 — one threshold, `canvas::DETAIL_ZOOM`, because a row that draws
-its control and not the label naming it reads as text that failed to paint rather than as a
-zoom level. So zoom does
+drops its header, its rows and its traces together below 0.5 and is
+[its icon and its name](#a-node-zoomed-out) instead — one threshold, `canvas::DETAIL_ZOOM`,
+because a row that draws its control and not the label naming it reads as text that failed to
+paint rather than as a zoom level. So zoom does
 not shrink a node, it takes it apart — and a left-to-right dataflow is a one-dimensional
 document that a plane presents as two. Mapping the wheel to x puts navigation on the axis the
 data already runs along; what is lost is overview, and that is the minimap's job. The
@@ -1308,6 +1307,32 @@ there is comes from the dragged node itself travelling that way, which it does, 
 held under the cursor. The creep happens before anything is painted, so the pan every node,
 cable and port is drawn at is the one the frame ends on rather than one that changed halfway
 down it.
+
+### A node zoomed out
+
+Below `canvas::DETAIL_ZOOM`, half size, `node_widget::far_body` draws a node as **its icon and
+its name on a tint of what it makes**: `Theme::far_ground` of its first output's type, or of
+its first input's where it has no output. A node with no port at all, a Note, keeps a neutral.
+The tint is 38% of the port color over the body's own ground, and less of a color so light that
+the name on it would read under 4.8:1; a test holds every type in every preset to 4.5:1.
+
+- **The rect is the same and so are the ports.** Layout does not know the zoom, so nothing
+  moves or changes size at the threshold, and every cable lands where it did.
+- **The name is a fixed size on screen**, 10.5 points or 9, not the zoom's: it reads at a
+  quarter as well as at just under half. `far::place` arranges it: the icon over the name,
+  or the two side by side on a node too short for that, or the icon alone. The name wraps
+  between words to two lines, then breaks a word with a hyphen, and is cut with a `…` last; an
+  arrangement that keeps more of the name wins.
+- **A picture stays** where it is, an Output's render or a source's open preview, and the tint
+  is the body above it. Every other region and every heading is left out, and a canvas made to
+  be painted on is carried by its picture rather than drawn on.
+- **What a person needs of a node they cannot read is still there**: two pixels of `primary`
+  round a selected one, a brighter edge under the pointer, the ring that says where a jump
+  landed, and the fault flag or the sampling warning at the top right, 15 points whatever the
+  zoom, on a dark disc because the ground under it may be any port's color.
+- **It answers the same**: the name and the body are the same widgets under the same names, so
+  a click, a drag, a right-click and the hover are the ones the header has. The `?` and the `✕`
+  are not there to hit by accident.
 
 ### The strip's control
 
@@ -1909,8 +1934,8 @@ once and read the same wherever on the node the pointer landed.
   Hovering it shows silvia's own sentence with the probe's measured count in place of its
   declared one, and it draws whether or not View ▸ Costs is on — see
   [decisions.md](decisions.md#a-header-warns-on-what-the-probe-measures-not-on-the-view).
-- **A node at fault wears a flag in the same square**: a disc in the accent with a `!` cut out
-  of it, and on its hover why — an Output whose shader failed, a Camera that would not open
+- **A node at fault wears a flag in the same square**: a filled triangle in
+  [the danger color](design-system.md#one-danger-color) with a `!` cut out of it, and on its hover why — an Output whose shader failed, a Camera that would not open
   or has delivered nothing for ten seconds (*not responding*), an Audio In whose device or
   monitor failed, a Text that could not be drawn, a clip that could not be read: whatever the
   node's own `CpuNode::error` says, gathered every tick the canvas is drawn, and the
@@ -1956,9 +1981,9 @@ once and read the same wherever on the node the pointer landed.
   drawn with, so no square corner crosses the curve. A closed region is a heading bar and
   nothing else, which is the second case; a node with no band at all keeps its `BODY_PAD`,
   which is the same distance. **The body's bottom corners are the slabs' own radius**, not the
-  pillowy `RADIUS_LG` its top wears: `node_widget::foot_radius` is `ROW_BLOCK_RADIUS`, so the
+  rounder `RADIUS_LG` its top wears: `node_widget::foot_radius` is `ROW_BLOCK_RADIUS`, so the
   arc under an output slab, a heading bar or a picture is the same arc they round by, and both
-  pads are that radius — a 12 point curve under a 6 point one read as two feet.
+  pads are that radius — a wide curve under a tight one reads as two feet.
   silvia gets the same shape from `overflow: hidden` on `.node`, which egui has no equivalent
   of — a band there is clipped by the rounding rather than asked to respect it.
 
@@ -2010,12 +2035,12 @@ once and read the same wherever on the node the pointer landed.
   [decisions.md](decisions.md#a-region-declares-its-own-heading-its-own-width-and-its-own-hit-rect).
 
   **And a hand may size a text box.** A node holding a text box of more than one line — the
-  note and the Text node — wears a **grip** in the bottom-right corner of the box: three
+  note, the Text node, Formula and Color Formula — wears a **grip** in the bottom-right corner of the box: three
   hairlines across the corner, in the accent under the pointer, the mark a browser draws on a
   resizable textarea. Dragging it writes `Command::SetNodeSize`: document data like a
   position, so it is undoable, the whole drag coalesces into one step, and it rides in the
-  workspace file. **The box's height on both**, as `Node::dragged_height`; **the body's width
-  too on the note**, the one kind with `NodeDef::resizable`, as `Node::dragged_width`.
+  workspace file. **The box's height on each**, as `Node::dragged_height`; **the body's width
+  too on the note and the two formulas**, the kinds with `NodeDef::resizable`, as `Node::dragged_width`.
   `canvas::node_width` is the *larger* of `canvas::natural_width` — the rows' and the regions'
   answer above — and what was dragged, clamped below `canvas::MAX_NODE_WIDTH`, and
   `canvas::value_height` holds a dragged height between `MIN_TEXT_HEIGHT` and
@@ -2027,6 +2052,16 @@ once and read the same wherever on the node the pointer landed.
   that is the document's own does not move with the zoom, and does not wait a frame for the
   text to be measured. Its text breaks into the same lines at every zoom, with the box's right
   edge about 1% of its room and a point clear of the longest line ([Cost](#cost)).
+
+  **A formula's box holds a draft** (`ui::text::code`): what is typed goes to the document 0.35 s
+  after the last key, when the box is left, or when a shortcut is pressed, as one
+  `Command::SetFormula`, and the pauses of one edit coalesce into one undo step. Under the box is
+  a **foot** two lines tall, `canvas::FORMULA_FOOT`, that is there whether or not it has anything
+  to say, so a mistake moves nothing. It says what is wrong in red, with the line's number where
+  there is more than one, whole on hover; the part it is about is underlined in the box, whose
+  border is the danger color. The node wears the fault mark and is in [the problems list](#problems), so
+  the mistake can be found zoomed out or from another workspace. At its right end the **Functions** button opens the list of what a
+  formula can use, with how each is written, from `formula::words`.
 
 - **Collapsed, a node is its header and nothing else.** `canvas::rows` yields nothing, so the
   body and the port bands follow from that one early return. The height has exactly one term
@@ -2208,8 +2243,8 @@ once and read the same wherever on the node the pointer landed.
 ## Cables
 
 Bezier for data, straight and dashed for action, as in the design system. A base width of
-4 px for data and 2 px for action, scaled by zoom; emphasized — 1.5 times the base and
-brightened, so 6 px for a data cable and 3 px for an action cable at zoom 1 — while it is the
+2.5 px for data and 1.5 px for action, scaled by zoom; emphasized — 1.5 times the base and
+brightened — while it is the
 cable nearest the pointer, which is also the click-to-delete affordance, **or** while the
 pointer is on either of its own ports, which is not: a port can carry several cables at once,
 and lighting all of them up is what tells a hand which wires a right-click there is about to
@@ -2548,7 +2583,7 @@ quick gesture and this is the findable one — a modifier nobody has been told a
 feature. See [the MIDI window](#the-midi-window).
 
 The control itself answers the range question without opening the popup at all: hovering it
-adds the range to the tooltip — `Frequency 8 /⬓ (0.1-64, step 0.1)`, by the row's label — which is what silvia's
+adds the range to the tooltip — `Frequency 8 /⬓ (0.1 to 64, step 0.1)`, by the row's label — which is what silvia's
 `Ctrl` + hover actually bought. See
 [decisions.md](decisions.md#the-s-numbers-range-editor-is-a-two-column-table-not-a-list-of-dragvalues).
 
@@ -3156,7 +3191,7 @@ other two; not `record`, which is the Record button's name.) Under it, two rows:
 | --- | --- | --- |
 | *off* | `○` | **Record** |
 | *0:12 · 0 dropped* — how long on the show's clock, and the frames that repeat the one before for lack of a picture | `●`, in the accent | **Stop** |
-| why the last press or recording failed — *the Output has nothing connected*, *the disk is full* — until the next press | `○` | **Record** |
+| why the last press or recording failed — *the Output has nothing connected*, *the disk is full* — until the next press | `⚠` in its place, and the line, in the danger color | **Record** |
 | *no video encoder*, before any press, where no hardware encoder here [works](media.md#which-encoder-works): the reason is under the pointer, and a press says it | `○` | **Record** |
 | *not while rendering*, while any render runs | `○` | **Record**, inert |
 
@@ -3281,7 +3316,7 @@ fills its row. **Every bindable control wears the same one**, drawn by `ui::midi
 wherever the control is: a row's number, swatch or press button has it just left of its slot;
 a number a region draws — `cosinegradient`'s twelve, `euclideanrhythm`'s lane numbers — has it
 on the cell's top-left corner, in the gutter, since a grid's cells stand too close for a dot
-beside one; and the Main Mixer's fade has it after its caption. It is a named widget rather
+beside one, as the Main Mixer's crossfader and presses do, which are as wide as the panel. It is a named widget rather
 than paint alone: what drives a control is a fact about it, and `checkerboard1 frequency bound
 to CC 21 ch 3`, `cosinegradient2 freqG bound to CC 21 ch 3` or `A / B balance bound to CC 1
 ch 1` is what a test and the agent-driven layer read.
@@ -3445,8 +3480,8 @@ each one line whatever it says. Three kinds:
 - **A failure**, every one that reaches the Status box's file line: a failed save, open, new
   project, Save as, import, export, Snap or render, a render or a project refused — *a render
   is running: cancel it first*, *Friday is not empty* — a projects folder that cannot be
-  made or read, and a paste from another project that could not find a file it names. It wears a `⚠` before its text and an edge in the accent, since the palette has
-  no red, and joins [the problems list](#problems). One path carries them, `App::fail`, which
+  made or read, and a paste from another project that could not find a file it names. It wears a `⚠` before its text, a two-pixel edge and a light
+  tint, all in [the danger color](design-system.md#one-danger-color), and joins [the problems list](#problems). One path carries them, `App::fail`, which
   writes the status line, the toast and the list together; a render's outcome, which `Media`
   reads itself, goes through `Media::fail`, which the toast hears before it draws.
 
@@ -3464,16 +3499,18 @@ twice. `App::toasts` reads them, oldest first, for a test.
 whatever the preferences show: `ui/problems.rs`, counted by `App::problems`. It is a slot of
 fixed width — a square for the glyph and three characters, the count reading `99+` past 99 —
 drawn empty while there is nothing to count, so a count arriving or leaving moves nothing
-beside it. It is in the accent while anything is an error and in the ordinary ink while
+beside it. It is in the danger color while anything is an error and in the ordinary ink while
 everything is a warning, and its hover counts each. Named `problems 3` in the tree.
 
 **A click opens the list under it**, errors first, a line each, cut to its width with `…` and
-whole on its hover:
+whole on its hover. An error's row starts with a `⚠` and the word *error* in the danger color; a
+warning's says *warn* and leaves the glyph's place empty, so every line starts in one column:
 
 | what | kind | `▸ go` | kept |
 | --- | --- | --- | --- |
 | a node at fault — what the flag on its header says | error | the node | while it is true |
 | an Output whose shader failed | error | the Output | while it is true |
+| a formula with a mistake in it, and the line it is on | error | the node | while it is true |
 | a failure said this session, newest first, at most eight | error | — | until **Clear** |
 | every warning of the last Open, not only the first the status line has room for | warn | the node it names, where it names one still there | until the next Open, or **Clear** |
 | what the last export left behind: each cable, each node shown on other workspaces, each missing file, the MIDI bindings | warn | the shared node | until the next export or Open, or **Clear** |
@@ -3584,7 +3621,8 @@ character, a full-width letter or an emoji is two cells and a combining mark non
 workspace named in any of them keeps the frame closed where it is pasted. `the_status_box_draws_in_whole_cells` in
 `tests/ui.rs` holds every glyph to one cell. The colors are the theme's: the frame in
 `border_strong`, headings in `text_secondary`, what is secondary in `text_muted`, what is
-clickable in `primary`, and **anything over budget, dropping or failing in `accent`**. The box
+clickable in `primary`, and **anything over budget, dropping or warned about in `accent`**, and
+what failed in the danger color with a `▲` before it. The box
 is laid out at the window's inner width in whole characters: the window opens at sixty-four
 and cannot be dragged narrower than sixty-two, so every line, a content row as much as a
 heading, is padded to the box's width and closes on `│` in the column the corners and the
@@ -3699,7 +3737,7 @@ screen, opened out.
   rows, and the last line counts them.
 - **Project** — the nodes in the project and how many the canvas drew, shaders and uniforms,
   the undo depth, the ticks, the uptime, and what the last save or load did: the `file` row,
-  the status line, in the accent where it says something failed. Where that line is about a
+  the status line, in the danger color behind a `▲` where it says something failed. Where that line is about a
   file just written — a Snap's picture, a finished render's film or folder — it ends in
   **▸ show**, which opens the folder holding it
   with the file selected where the file manager can (`platform::files::reveal_file`), as
@@ -3782,8 +3820,8 @@ gesture at the same size in both directions; it lights under the pointer to say 
 on its outer edge points at the edge the panel goes to rather than being the one place the
 click lands.
 
-**Three levels of type, and one label column.** The panel's name is in the strong face (Space
-Grotesk SemiBold) a step up, on a band of its own; a section's heading is the strong face at the text
+**Three levels of type, and one label column.** The panel's name is in the strong face (Inter
+Medium) a step up, on a band of its own; a section's heading is the strong face at the text
 size; everything under it is the text face, a row's label in the secondary ink.
 `panel::row` puts every label in a column `LABEL_WIDTH` wide and every row at an `s-number`'s
 height, so the controls of a panel start at one x and a select and a number keep one rhythm.
@@ -3815,19 +3853,32 @@ id used both ways comes back from its folded turn remembering the spine's width.
 ## The Main Mixer panel
 
 The right panel is silvia's Main Mixer, drawn by `ui/mixer.rs` over
-[the mixer](rendering.md#the-mixer): **Channel A** and **Channel B**, each a live picture of
-the Output on it — a slot the panel reserves and `App` fills with a paint callback, exactly
-as a node's on-body render is filled — with the name of the workspace it lives on at the far
-end of the channel's heading, which is a link to that workspace centerd on that Output; or,
-in the box, *No Output assigned*, named `Channel A: no Output assigned` for the tree. Then
-**Mix**: the **Crossfade** method first, above the fade it governs, then the balance as an
-`s-number` from −1 to +1, `A` and `B` at its two ends and no caption of its own — the tree
-names it `A / B balance`, and a binding's dot stands after the *Mix* heading. **Its drag is a
-fader's and not a scrub's**: the balance is where the pointer is along the track between the two
-steppers, from the press to the release and back from past either end, since the control is as
-long as the panel and is aimed at (`NumberSpec::fader`). `Shift` moves it by tenths. The
-fade is a control besides and gets what every control gets — `Alt` + click binds it to a MIDI knob,
-see [the MIDI window](#the-midi-window) — then **Blackout** and **Freeze**.
+[the mixer](rendering.md#the-mixer), and it reads downwards as a show does: what the audience
+sees, the two decks it is made of, the hand's fade between them, then the settings. **All of it is
+on screen in a window 720 points tall** at the panel's own 380 points of width; a shorter window
+or a wider panel scrolls.
+
+**Mix** is first and largest, the mix's own picture across the panel. **A** and **B** stand side
+by side under it, each a live picture of the Output on it — a slot the panel reserves and `App`
+fills with a paint callback, exactly as a node's on-body render is filled — with the name of the
+workspace it lives on at the far end of the deck's heading, cut to the room, which is a link to
+that workspace centered on that Output; or, in the box, *No Output assigned*, which wraps and
+steps down a size as the box shrinks. The tree names them `Channel A` and `Channel A: no Output
+assigned`. Every picture is 16:9 with bars where the source is another shape, and it is rounded
+with its frame (`render::viewer::Corners`).
+
+**The balance is a crossfader** under the decks it fades between, 36 points tall: a cap on a
+ticked groove, `A` and `B` at its two ends. The groove is lit either side of the cap and the
+letters with it, each by how much of that deck the mix holds. It has no digits, since the cap says
+where it is; its hover says the value, and a click opens a field over the groove to type one. It
+is drawn by `ui::number` (`NumberSpec::fader`) and it is an `s-number` in everything but its look:
+the wheel, the arrows, `D`, `R`, `[` and `]` under the pointer, `Shift` for tenths, `Escape`
+putting a drag back, and `−` and `+` at the groove's ends, painted while the pointer is on it and
+keeping their room while it is not. **Its drag is a fader's and not a scrub's**: the cap is where
+the pointer is, from the press to the release and back from past either end, since the control is
+as long as the panel and is aimed at. The tree names it `A / B balance`, from −1 to +1. `Alt` +
+click binds it to a MIDI knob, see [the MIDI window](#the-midi-window), and a binding's dot stands
+on its corner.
 
 **Blackout and Freeze are two presses side by side under the fade**, each half the panel and
 an `s-number`'s height. **Blackout** takes the mix to black until it is pressed again;
@@ -3835,21 +3886,22 @@ an `s-number`'s height. **Blackout** takes the mix to black until it is pressed 
 decks go on underneath. Both held is black, and letting Blackout go shows the frozen frame.
 Each holds **wherever the mix is shown** — this panel's preview, the mix behind the canvas, a
 picture window of the mix, NDI and Syphon or Spout — because the audience sees the show through any of
-them ([rendering.md](rendering.md#the-mixer)). A held press is lit: the accent fills it and a
-`●` stands before its name, the glyph and the accent the palette says state with, at a fixed
-width so lighting moves nothing. Each is a named `Response`, *Blackout* and *Freeze*, selected
+them ([rendering.md](rendering.md#the-mixer)). A held press is lit, with a `●` before
+its name at a fixed width, so lighting moves nothing: Freeze is filled with the accent, and
+Blackout with [the danger color](design-system.md#one-danger-color) inside a two-pixel edge, so
+a black show is an alarm and a frozen one is a state. Each is a named `Response`, *Blackout* and *Freeze*, selected
 while it holds. They are rig controls, as the fade is: not saved, not undo steps, off at every
 launch and on every Open and New, and `Alt` + click binds one to a MIDI note — it learns, wears
-the learning ring and then the dot on its top-left corner, and does not press on the way. Then **Projection**: the mix's
-resolution, the [resolution picker](#options-and-the-file-button) with two entries above its
+the learning ring and then the dot on its top-left corner, and does not press on the way. Then
+the **Crossfade** method, and **Projection**: the mix's resolution, the [resolution picker](#options-and-the-file-button) with two entries above its
 strip — *Match display*, the default, which names the smallest display's size beside it
 ([rendering.md](rendering.md#the-mixer)), and *Match viewport*. Its closed row reads at the
 panel's own text size and chevron, the Crossfade `ComboBox`'s rather than a node's tiny one —
 `mixer::CLOSED_ZOOM`, the ratio between them, is the one place the picker is asked for a size
 off a node's canvas. Then *Project to background*,
-**Window** — *Pop out* and *Fullscreen*, the two marks every picture carries, worded here since
-the panel has the room — and **Send** — *NDI®*, and *Syphon* on a Mac or *Spout* on Windows — each lit while what it
-asks for holds, and the mix itself, the picture those rows project, with no rule over it. The status line is not here: it is in the Status box, and it still
+**Window** — *Pop out* and *Fullscreen*, the two marks every picture carries, worded here while
+the panel has the room and icons alone when it is narrow — and **Send** — *NDI®*, and *Syphon* on a Mac or *Spout* on Windows — each lit while what it
+asks for holds. The status line is not here: it is in the Status box, and it still
 describes the selected Output.
 
 **`mixer::show` draws and returns `MixerOutput`; it never mutates**, the same shape as the
@@ -4252,8 +4304,7 @@ egui-hosted window stopped painting with the editor. A window paced by its own d
 observe what the editor is doing at all.
 
 **There is no projector.** The mix is a picture like any other and wears the same pair of
-marks, drawn in the Main Mixer panel's **Window** row because the panel has no picture of its
-own to hang them on. *Open projector*, View ▸ Projector and the projector's own kind of
+marks, drawn in the Main Mixer panel's **Window** row, where they can be named in words. *Open projector*, View ▸ Projector and the projector's own kind of
 window are gone; what they did is the mix's pop-out. **A window of the mix shows Blackout and
 Freeze** as every other way the mix is shown does — see [the Main Mixer
 panel](#the-main-mixer-panel). While any picture window is open, Quit, Open and New ask
@@ -4401,7 +4452,7 @@ right:
 | --- | --- | --- |
 | *off* | `○` | **Send** |
 | *on air · warpzone* — the name it goes out under | `●` | **Stop** |
-| what the sender said went wrong, while it is on and failing | `○` | **Stop** |
+| what the sender said went wrong, while it is on and failing | `⚠` in its place, and the line, in the danger color | **Stop** |
 | *runtime not installed*, NDI only, where there is no NDI® runtime | `○` | **Get it**, or **Stop** where a file switched it on |
 | *runtime won't load*, NDI only, where an NDI® runtime is there and does not load | `○` | **Get it**, or **Stop** where a file switched it on |
 

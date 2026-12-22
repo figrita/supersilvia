@@ -80,6 +80,11 @@ const WORDS: &[(&str, &str)] = &[
         "divide slower every beat tempo rhythm trigger",
     ),
     ("color", "solid fill flat paint swatch background"),
+    (
+        "colorformula",
+        "math expression code equation shader script warp displace function program glsl hlsl \
+         picture sample",
+    ),
     ("colorize", "tint duotone sepia monochrome"),
     (
         "colormapping",
@@ -127,6 +132,10 @@ const WORDS: &[(&str, &str)] = &[
     ("fluid", "liquid water smoke ink dye flow simulation"),
     ("fold", "kaleidoscope fractal repeat symmetry"),
     ("foldplane", "mirror reflect symmetry"),
+    (
+        "formula",
+        "math expression code equation shader script calculate function program sum noise",
+    ),
     ("fractal", "noise clouds fbm smoke texture fire"),
     ("gamepad", "controller joystick xbox playstation game"),
     ("gamma", "brightness midtones exposure"),

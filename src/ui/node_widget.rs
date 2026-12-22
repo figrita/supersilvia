@@ -53,7 +53,7 @@ pub fn port_at<'s>(
         .min_by(|a, b| (a.center - p).length().total_cmp(&(b.center - p).length()))
 }
 
-/// The body's corner radius on screen, in points, at its top: `RADIUS_LG`, the pillowy one
+/// The body's corner radius on screen, in points, at its top: `RADIUS_LG`, the rounder one
 /// nothing else in the editor wears. Rounded to a whole point because `CornerRadius` is drawn
 /// in whole points, so anything derived from it has to agree.
 pub fn corner_radius(t: &Transform) -> f32 {
@@ -72,7 +72,7 @@ pub fn foot_radius(t: &Transform) -> f32 {
     (canvas::ROW_BLOCK_RADIUS * t.zoom).round()
 }
 
-/// The body's own `CornerRadius`, grown by `by` points: pillowy at the top, the slabs' radius
+/// The body's own `CornerRadius`, grown by `by` points: rounder at the top, the slabs' radius
 /// at the foot. Grown for a ring drawn around the body, which one number would square at the
 /// bottom or balloon at the top.
 pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
@@ -88,9 +88,8 @@ pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
 
 /// The shadow under one node body, painted before the body it belongs to.
 ///
-/// `Visuals::window_shadow` and not a number of its own: it is the shadow the Status box and
-/// the Preferences window already cast, so the canvas and the windows over it agree about
-/// where the light is, and tuning one tunes both.
+/// The color of `Visuals::window_shadow`, the shadow the Status box and the Preferences window
+/// cast, at a smaller offset and blur: a node lies on the canvas where a window floats over it.
 ///
 /// Scaled by the zoom, so the shadow stays fixed to the body rather than growing away from
 /// it as the canvas moves. Every node paints its own immediately before its fill, so a node
@@ -101,7 +100,11 @@ pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
 /// out before egui paints it — see [`hollow`] — which paints the same pixels for a fraction
 /// of the blending.
 pub fn shadow(ui: &Ui, layout: &canvas::NodeLayout<'_>, t: &Transform, origin: Pos2) {
-    let base = ui.style().visuals.window_shadow;
+    let base = eframe::egui::Shadow {
+        offset: [0, 2],
+        blur: 7,
+        ..ui.style().visuals.window_shadow
+    };
     let scaled = |v: f32| (v * t.zoom).round().clamp(0.0, 127.0);
     // Its own clamp, because an offset may be negative and the other three may not.
     let offset = |v: i8| (f32::from(v) * t.zoom).round().clamp(-128.0, 127.0) as i8;
@@ -397,7 +400,7 @@ fn carries(response: &Response) {
 
 /// The marks a header carries at its right-hand end, and where the title has to stop.
 struct Marks {
-    close: Option<Rect>,
+    close: Rect,
     help: Option<Rect>,
     tooltip: Option<&'static str>,
     /// One square left of the others, for the flag a node at fault wears or the amber
@@ -411,13 +414,11 @@ impl Marks {
     fn of(cx: &NodeCtx<'_>, header: Rect, flagged: bool) -> Self {
         let close = close_rect(header, &cx.t);
         let tooltip = Some(cx.node.def.tooltip).filter(|t| !t.is_empty());
-        let help = tooltip.and_then(|_| help_rect(header, &cx.t));
+        let help = tooltip.map(|_| help_rect(header, &cx.t));
         // The leftmost mark the header already carries, which the title, the drag handle and
         // the warning all measure against.
-        let leftmost = help.or(close);
-        let warn = leftmost
-            .filter(|_| flagged)
-            .map(|r| r.translate(vec2(-r.width(), 0.0)));
+        let leftmost = help.unwrap_or(close);
+        let warn = flagged.then(|| leftmost.translate(vec2(-leftmost.width(), 0.0)));
         Self {
             close,
             help,
@@ -434,10 +435,7 @@ impl Marks {
         Rect::from_min_max(
             header.min,
             Pos2::new(
-                self.warn
-                    .or(self.help)
-                    .or(self.close)
-                    .map_or(header.max.x, |r| r.min.x),
+                self.warn.or(self.help).unwrap_or(self.close).min.x,
                 header.max.y,
             ),
         )
@@ -462,11 +460,14 @@ pub fn body(
     // Where a region's own s-number opens its range editor.
     open: &mut Option<crate::ui::OpenControl>,
 ) -> Response {
+    if cx.zoom() < canvas::DETAIL_ZOOM {
+        return far_body(ui, cx, fx);
+    }
     let theme = cx.theme();
     let rect = cx.body();
     let radius = body_corners(&cx.t, 0.0);
 
-    // Body: sunken fill, pillowy 12px corners at the top and the slabs' own 6 at the foot. The
+    // Body: sunken fill, `RADIUS_LG` at the top and the slabs' own radius at the foot. The
     // border comes last — see below.
     ui.painter().rect_filled(rect, radius, theme.bg_sunken());
     row_bands(ui, cx, rect);
@@ -475,12 +476,12 @@ pub fn body(
         rect.min,
         Pos2::new(rect.max.x, rect.min.y + canvas::HEADER_HEIGHT * cx.zoom()),
     );
-    ui.painter().rect_filled(header, radius, theme.bg_header());
+    ui.painter().rect_filled(header, radius, theme.title_bar());
     // Square off the header's bottom corners so it meets the gap below it flush.
     ui.painter().rect_filled(
         Rect::from_min_max(Pos2::new(header.min.x, header.center().y), header.max),
         0.0,
-        theme.bg_header(),
+        theme.title_bar(),
     );
 
     // The close button, the `?` beside it, and where the title has to stop clear of both.
@@ -489,28 +490,15 @@ pub fn body(
     let sampling = cx.frame.sampling.get(&cx.id).copied();
     let fault = cx.frame.faults.get(&cx.id);
     let marks = Marks::of(cx, header, sampling.is_some() || fault.is_some());
-    if cx.zoom() > canvas::TITLE_ZOOM {
-        title(ui, cx, header, &marks);
-    }
-    // Port row labels and uniform number readouts, at the zoom the controls beside them
-    // arrive.
-    if cx.zoom() >= canvas::DETAIL_ZOOM {
-        row_labels(ui, cx);
-    }
+    title(ui, cx, header, &marks);
+    row_labels(ui, cx);
 
     // The body's own ground, before the regions: everything a node covers is a
     // select-and-drag handle, so the whitespace around a port's label acts as the header does.
     // Registered before the regions, the header, the close button, the controls and the ports,
     // all of which come later and so win the hit test on a tie — the ground only answers where
     // nothing else does, which is what lets a region claim the pointer by asking for it.
-    let name = cx.name();
-    let ground = ui.interact(
-        rect,
-        ui.id().with(("node-ground", name)),
-        Sense::click_and_drag(),
-    );
-    crate::ui::accessible(&ground, WidgetType::Other, format_args!("{name} body"));
-    carries(&ground);
+    let ground = ground(ui, cx);
     // A fault outranks the warning: what does not work is said before what costs too much,
     // and the flag's hover says both. Registered after the ground and outside the header's
     // handle, so its hover is its own.
@@ -544,6 +532,145 @@ pub fn body(
     picture_marks(ui, cx, fx, pictures);
     players(ui, cx, fx, pictures);
     response.union(ground)
+}
+
+/// The body's own ground, a select-and-drag handle under everything else on the node.
+fn ground(ui: &Ui, cx: &NodeCtx<'_>) -> Response {
+    let name = cx.name();
+    let ground = ui.interact(
+        cx.body(),
+        ui.id().with(("node-ground", name)),
+        Sense::click_and_drag(),
+    );
+    crate::ui::accessible(&ground, WidgetType::Other, format_args!("{name} body"));
+    carries(&ground);
+    ground
+}
+
+/// The mark a node at fault or a multiplied one wears on a zoomed-out canvas: its side on
+/// screen, whatever the zoom, and how far its corner stands in from the body's.
+const FAR_FLAG: f32 = 15.0;
+const FAR_FLAG_INSET: f32 = 3.0;
+
+/// The node on a canvas zoomed out past [`canvas::DETAIL_ZOOM`]: its icon and its name on a
+/// tint of its first output's color — its first input's, for a node that makes nothing — over
+/// its picture, where it has one. The same rect as [`body`] draws in, and the same responses
+/// under the same names, so nothing a hand does to a node changes with the zoom.
+///
+/// Its rows and every region that is not a picture are left out: at this size they are a
+/// texture, and what they would say is said by the name.
+fn far_body(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) -> Response {
+    let theme = cx.theme();
+    let rect = cx.body();
+    let radius = body_corners(&cx.t, 0.0);
+    let ty = (cx.node.outputs.first().or(cx.node.inputs.first())).map(|p| p.ty);
+    ui.painter().rect_filled(rect, radius, theme.far_ground(ty));
+    let ground = ground(ui, cx);
+
+    let pictures = fx.thumbnails.len();
+    far_pictures(ui, cx, fx);
+    // The label has the body down to the first picture.
+    let foot = fx.thumbnails[pictures..]
+        .iter()
+        .map(|p| p.rect.min.y)
+        .fold(rect.max.y, f32::min);
+    let plate = Rect::from_min_max(rect.min, pos2(rect.max.x, foot));
+
+    let sampling = cx.frame.sampling.get(&cx.id).copied();
+    let fault = cx.frame.faults.get(&cx.id);
+    let flag = (fault.is_some() || sampling.is_some()).then(|| {
+        let side = FAR_FLAG
+            .min(plate.height() - 2.0)
+            .min(plate.width() * 0.4)
+            .max(0.0);
+        let inset = FAR_FLAG_INSET.min((plate.height() - side) * 0.5);
+        Rect::from_min_size(
+            pos2(plate.max.x - inset - side, plate.min.y + inset),
+            Vec2::splat(side),
+        )
+    });
+    let mut room = plate.shrink2(crate::ui::far::inset(cx.zoom()));
+    // A name under the icon clears the mark in the corner; on a short node it stops at it.
+    if let Some(flag) = flag
+        && plate.height() < 3.0 * FAR_FLAG
+    {
+        room.max.x = room.max.x.min(flag.min.x - 1.0);
+    }
+    crate::ui::far::label(
+        ui.ctx(),
+        ui.painter(),
+        room,
+        cx.node.def.icon,
+        cx.node.def.label,
+        theme,
+    );
+
+    let response = handle(ui, cx, plate, flag).union(ground);
+    let (width, edge) = if cx.selected {
+        (border_width(true), theme.primary())
+    } else if response.hovered() {
+        (border_width(false), theme.border_strong())
+    } else {
+        (border_width(false), theme.border_subtle())
+    };
+    ui.painter()
+        .rect_stroke(rect, radius, Stroke::new(width, edge), StrokeKind::Inside);
+    // After the handle and the border: the mark's hover is its own, and it stands on a dark
+    // disc, because the ground under it is any port's color.
+    if let Some(at) = flag {
+        ui.painter()
+            .circle_filled(at.center(), at.width() * 0.5 + 1.0, theme.bg_sunken());
+        match (fault, sampling) {
+            (Some(why), _) => fault_flag(ui, cx, at, why, sampling),
+            (None, Some(taps)) => sampling_warning(ui, cx, at, taps),
+            (None, None) => {}
+        }
+    }
+    picture_marks(ui, cx, fx, pictures);
+    players(ui, cx, fx, pictures);
+    response
+}
+
+/// The pictures of a zoomed-out node: every open region that is one, where the region itself
+/// draws it, on the same black ground. Nothing on them answers the pointer, so a canvas made
+/// to be drawn on is carried by its picture like the rest of the node.
+fn far_pictures(ui: &Ui, cx: &NodeCtx<'_>, fx: &mut Effects) {
+    let foot = cx.layout.foot();
+    for laid in cx.layout.regions {
+        let canvas::Region::Declared(i) = laid.region else {
+            continue;
+        };
+        let region = cx.node.def.regions[i];
+        let Some(picture) = region.picture() else {
+            continue;
+        };
+        if !canvas::region_open(cx.node, region) {
+            continue;
+        }
+        let mut band = cx.screen(laid.rect);
+        if region.heading().is_some() {
+            band.min.y += canvas::HEADING_HEIGHT * cx.zoom();
+        }
+        let corner = if foot == Some(laid.region) {
+            foot_radius(&cx.t)
+        } else {
+            0.0
+        };
+        // An Output's band is its render's own shape; any other picture is fitted in its band.
+        let fit = match picture {
+            nodes::Picture::Render => crate::render::Fit::Cover,
+            nodes::Picture::Port(_) => crate::render::Fit::Letterbox,
+        };
+        fx.thumbnails.push(crate::widgets::picture::slot(
+            ui.painter(),
+            cx.id,
+            picture,
+            band,
+            fit,
+            corner,
+            cx.theme(),
+        ));
+    }
 }
 
 /// How wide the node's border is, in screen points, drawn inside the body: two when selected,
@@ -670,11 +797,7 @@ fn title(ui: &Ui, cx: &NodeCtx<'_>, header: Rect, marks: &Marks) {
     // Elided against the `⚠`/`?`/`✕`, rather than left to run under them: a title the
     // width of `Sierpinski Triangle` draws its last letter under the `?` glyph on the
     // fixed 200 pt body otherwise.
-    let boundary = marks
-        .warn
-        .or(marks.help.or(marks.close))
-        .map_or(header.max.x, |r| r.min.x)
-        - TITLE_CLEARANCE * zoom;
+    let boundary = marks.warn.or(marks.help).unwrap_or(marks.close).min.x - TITLE_CLEARANCE * zoom;
     let (shown, _) = fit_text(
         ui.ctx(),
         &font,
@@ -732,22 +855,22 @@ fn sampling_sentence(taps: f64) -> String {
 
 /// The flag on the header of a node at fault — an Output whose shader failed, a camera that
 /// would not open or stopped answering, a microphone, a text that could not be drawn: a
-/// disc in the accent with a `!` in the header's own color on it, the palette having no red,
-/// and the reason on its hover. Drawn whatever the Status box is doing, since the node is
+/// filled triangle in the danger color with its `!` cut out, and the reason on its hover. Drawn whatever the Status box is doing, since the node is
 /// where the eye is.
 fn fault_flag(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, why: &str, taps: Option<f64>) {
     let theme = cx.theme();
     let name = cx.name();
     let w = ui.interact(rect, ui.id().with(("node-fault", name)), Sense::hover());
     crate::ui::cursor(&w, CursorIcon::Help);
-    let painter = ui.painter();
-    let radius = rect.width() * 0.3;
-    painter.circle_filled(rect.center(), radius, theme.accent());
+    if w.hovered() {
+        ui.painter()
+            .circle_filled(rect.center(), rect.width() * 0.5, theme.bg_hover());
+    }
     icon::paint(
-        painter,
-        Rect::from_center_size(rect.center(), Vec2::splat(radius * 2.0)),
-        Icon::Exclaim,
-        theme.bg_header(),
+        ui.painter(),
+        Rect::from_center_size(rect.center(), rect.size() * 0.85),
+        Icon::Warning,
+        theme.danger(),
     );
     if w.hovered() {
         w.clone().on_hover_text(match taps {
@@ -1264,6 +1387,24 @@ fn regions(
     }
 }
 
+/// The node's name as a widget: the drag handle its header is, or its whole label zoomed out.
+/// A real `Response`, so the accessibility tree and `egui_kittest` can both see it.
+///
+/// Its hover says the name and the kind, except over `mark`: a mark standing on it has a hover
+/// of its own, and egui would show the handle's instead.
+fn handle(ui: &Ui, cx: &NodeCtx<'_>, rect: Rect, mark: Option<Rect>) -> Response {
+    let name = cx.name();
+    let response = ui.interact(rect, ui.id().with(("node", name)), Sense::click_and_drag());
+    carries(&response);
+    if !mark.is_some_and(|mark| ui.rect_contains_pointer(mark)) {
+        hover_with(response.clone(), || {
+            format!("{name} — {}", cx.node.def.label)
+        });
+    }
+    crate::ui::accessible(&response, WidgetType::Button, name);
+    response
+}
+
 /// The header as a drag handle, then the `?` and the `✕` over it: registered in that order,
 /// after everything else on the body, so each mark wins the click over the handle and the
 /// handle wins it over the ground.
@@ -1276,18 +1417,7 @@ fn header_marks(
 ) -> Response {
     let theme = cx.theme();
     let name = cx.name();
-    // The header is the drag handle, and it is a real Response so the accessibility tree
-    // and egui_kittest can both see it.
-    let response = ui.interact(
-        marks.handle(header),
-        ui.id().with(("node", name)),
-        Sense::click_and_drag(),
-    );
-    carries(&response);
-    hover_with(response.clone(), || {
-        format!("{name} — {}", cx.node.def.label)
-    });
-    crate::ui::accessible(&response, WidgetType::Button, name);
+    let response = handle(ui, cx, marks.handle(header), None);
 
     if let (Some(help), Some(tooltip)) = (marks.help, marks.tooltip) {
         // Click and drag, where the close button senses only clicks: the body ground under
@@ -1311,25 +1441,24 @@ fn header_marks(
         crate::ui::accessible(&q, WidgetType::Button, format_args!("help {name}"));
     }
 
-    if let Some(close) = marks.close {
-        let x = ui.interact(close, ui.id().with(("node-close", name)), Sense::click());
-        crate::ui::cursor(&x, CursorIcon::PointingHand);
-        // silvia's `close.svg`, drawn as the icon's own vector geometry: always `text_primary`
-        // — brighter than the `?` beside it at rest, which is silvia's own asymmetry
-        // (`.node-tooltip` is muted, `.node-close` is not) — and `accent` on hover, standing
-        // in for its `--accent-light`.
-        let tint = if x.hovered() {
-            theme.accent()
-        } else {
-            theme.text_primary()
-        };
-        close_mark(ui.painter(), close, tint);
-        hover_with(x.clone(), || format!("delete {name}"));
-        crate::ui::accessible(&x, WidgetType::Button, format_args!("close {name}"));
-        if x.clicked() {
-            fx.commands
-                .push(crate::command::Command::RemoveNodes(vec![cx.id]));
-        }
+    let close = marks.close;
+    let x = ui.interact(close, ui.id().with(("node-close", name)), Sense::click());
+    crate::ui::cursor(&x, CursorIcon::PointingHand);
+    // silvia's `close.svg`, drawn as the icon's own vector geometry: always `text_primary`
+    // — brighter than the `?` beside it at rest, which is silvia's own asymmetry
+    // (`.node-tooltip` is muted, `.node-close` is not) — and `accent` on hover, standing
+    // in for its `--accent-light`.
+    let tint = if x.hovered() {
+        theme.accent()
+    } else {
+        theme.text_primary()
+    };
+    close_mark(ui.painter(), close, tint);
+    hover_with(x.clone(), || format!("delete {name}"));
+    crate::ui::accessible(&x, WidgetType::Button, format_args!("close {name}"));
+    if x.clicked() {
+        fx.commands
+            .push(crate::command::Command::RemoveNodes(vec![cx.id]));
     }
     response
 }
@@ -1555,7 +1684,7 @@ fn readout_lines(ui: &Ui, cx: &NodeCtx<'_>, readout: &crate::ui::OutputReadout) 
             line.min.x + third * n as f32 + READOUT_INSET * zoom,
             line.center().y,
         );
-        status_dot(ui, at.x, at.y, font.size, lit, ink);
+        status_mark(ui, at.x, at.y, font.size, state_icon(lit, false), ink);
         ui.painter().text(
             at + vec2(2.0 * advance(ui.ctx(), &font), 0.0),
             Align2::LEFT_CENTER,
@@ -1660,13 +1789,23 @@ const HELP_HOOK_24: [(f32, f32); 15] = [
 /// A status line's dot, filled for on and hollow for off, for text of `size`, its box's left
 /// edge at `x` and its words two figures along: the state said by shape, so it survives the
 /// hue turned off.
-fn status_dot(ui: &Ui, x: f32, y: f32, size: f32, on: bool, ink: Color32) {
+fn status_mark(ui: &Ui, x: f32, y: f32, size: f32, mark: Icon, ink: Color32) {
     icon::paint(
         ui.painter(),
         Rect::from_min_size(Pos2::new(x, y - size * 0.55), Vec2::splat(size * 1.1)),
-        if on { Icon::Dot } else { Icon::Ring },
+        mark,
         ink,
     );
+}
+
+/// What stands before a state's line: a triangle where it failed, a dot where it is going, a
+/// ring where it is off.
+fn state_icon(on: bool, failed: bool) -> Icon {
+    match (failed, on) {
+        (true, _) => Icon::Warning,
+        (false, true) => Icon::Dot,
+        (false, false) => Icon::Ring,
+    }
 }
 
 /// The hit box is 20x20 (`.node-tooltip`/`.node-close` width/height), but the icon drawn
@@ -1872,29 +2011,20 @@ pub fn expand_mark(painter: &eframe::egui::Painter, rect: Rect, color: Color32) 
     }
 }
 
-/// Where the header's close button sits, or `None` when the header is too small to carry one.
-///
-/// Zoomed out far enough that the title is not drawn, an `✕` would be an unlabeled few
-/// pixels next to a node you cannot read — easier to hit by accident than on purpose.
-fn close_rect(header: Rect, t: &Transform) -> Option<Rect> {
-    (t.zoom > canvas::TITLE_ZOOM).then(|| {
-        let side = canvas::MARK_SIZE * t.zoom;
-        let margin = canvas::MARK_MARGIN * t.zoom;
-        Rect::from_center_size(
-            Pos2::new(header.max.x - margin - side * 0.5, header.center().y),
-            vec2(side, side),
-        )
-    })
+/// Where the header's close button sits.
+fn close_rect(header: Rect, t: &Transform) -> Rect {
+    let side = canvas::MARK_SIZE * t.zoom;
+    let margin = canvas::MARK_MARGIN * t.zoom;
+    Rect::from_center_size(
+        Pos2::new(header.max.x - margin - side * 0.5, header.center().y),
+        vec2(side, side),
+    )
 }
 
-/// Where the header's `?` sits: silvia's own gap left of the close button, and gone whenever
-/// that is.
-///
-/// Derived from `close_rect` so the two share their size and their zoom threshold. A `?`
-/// with no title beside it names nothing, and the title goes at the same zoom.
-fn help_rect(header: Rect, t: &Transform) -> Option<Rect> {
-    close_rect(header, t)
-        .map(|close| close.translate(vec2(-(close.width() + canvas::MARK_GAP * t.zoom), 0.0)))
+/// Where the header's `?` sits: silvia's own gap left of the close button, and its size.
+fn help_rect(header: Rect, t: &Transform) -> Rect {
+    let close = close_rect(header, t);
+    close.translate(vec2(-(close.width() + canvas::MARK_GAP * t.zoom), 0.0))
 }
 
 /// What resetting one number control means: its declared range back, and its declared
@@ -2003,7 +2133,7 @@ fn number_spec(node: &Node, key: &str, value: f32, varying: bool) -> crate::ui::
     let range = crate::nodes::control_range(def, node, key).unwrap_or(declared);
     crate::ui::number::NumberSpec {
         label: def.input(key).map_or("", |i| i.label),
-        fader: false,
+        fader: None,
         value,
         default,
         range,
@@ -2129,7 +2259,7 @@ pub fn controls(
         readout_lines(ui, cx, r);
     }
     option_rows(ui, cx, fx, open);
-    value_rows(ui, cx, fx);
+    value_rows(ui, cx, fx, open);
     check_row(ui, cx, fx);
     // The grip that sizes the text box: its height on any node with one, and the body's
     // width too on the one kind whose width a hand sets.
@@ -2139,7 +2269,14 @@ pub fn controls(
             .blocks()
             .filter(|(r, _)| matches!(r.row, canvas::Row::Value(_)))
             .last()
-            .map_or(cx.layout.rect, |(_, band)| band);
+            .map_or(cx.layout.rect, |(r, band)| {
+                // The box's own corner, over whatever the row says under it.
+                let foot = match r.row {
+                    canvas::Row::Value(i) => canvas::value_foot(cx.node, i),
+                    _ => 0.0,
+                };
+                band.with_max_y(band.max.y - foot)
+            });
         fx.commands.extend(size_grip(ui, cx, corner));
     }
     if let Some(at) = live_at {
@@ -2607,16 +2744,26 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         vec2(w, h),
     );
     let column = band.min.x + 12.0 * zoom + (RECORD_LABEL.chars().count() + 1) as f32 * advance;
+    let failed = !status.on_air && error.is_some() && !rendering;
     // The accent, as the status line's capture cell: a recording running is the state a
     // person needs to see from across a room.
     let ink = if status.on_air {
         theme.accent()
-    } else if (error.is_some() || no_encoder.is_some()) && !rendering {
+    } else if failed {
+        theme.danger()
+    } else if no_encoder.is_some() && !rendering {
         theme.text_secondary()
     } else {
         theme.text_muted()
     };
-    status_dot(ui, column, band.center().y, font.size, status.on_air, ink);
+    status_mark(
+        ui,
+        column,
+        band.center().y,
+        font.size,
+        state_icon(status.on_air, failed),
+        ink,
+    );
     let text_at = column + 2.0 * advance;
     let room = (button.min.x - SEND_GAP * zoom - text_at).max(0.0);
     ui.painter().text(
@@ -2856,7 +3003,7 @@ fn name_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
 /// One way out: its name, its status with the whole of it under the pointer, and its button.
 ///
 /// The dot says the state as the status line's do — `●` on air, `○` anything else — with the
-/// neutral ladder under it, and an error in the brighter of the two unlit inks.
+/// neutral ladder under it, and an error in the danger color with a `⚠` where the dot was.
 fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nodes::output::Way) {
     use crate::nodes::output::{self, Press as Asks, Way};
     use crate::ui::press;
@@ -2896,14 +3043,22 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
         vec2(w, h),
     );
     let column = send_column(node, band, zoom, advance);
+    let failed = on && error.is_some() && missing.is_none();
     let ink = if status.on_air {
         theme.text_primary()
-    } else if on && error.is_some() && missing.is_none() {
-        theme.text_secondary()
+    } else if failed {
+        theme.danger()
     } else {
         theme.text_muted()
     };
-    status_dot(ui, column, band.center().y, font.size, status.on_air, ink);
+    status_mark(
+        ui,
+        column,
+        band.center().y,
+        font.size,
+        state_icon(status.on_air, failed),
+        ink,
+    );
     let text_at = column + 2.0 * advance;
     let room = (button.min.x - SEND_GAP * zoom - text_at).max(0.0);
     ui.painter().text(
@@ -3141,6 +3296,8 @@ fn option_row(
             placeholder,
             valid: opt.validate.is_none_or(|v| v(value)),
             rows: 1,
+            mono: false,
+            wrong: None,
         };
         if let Some(next) = crate::ui::text::edit(ui, band, name, field, theme, zoom).text {
             fx.commands.push(Command::SetOption {
@@ -3307,7 +3464,12 @@ fn file_button(
 /// The node's own values, each drawn by the kind it declares. Unlike an option's row, which
 /// one renderer paints for every node in the library, this is a match on the kind — and the
 /// kind is what keeps that match here rather than on a slug, which `ui/` may never do.
-fn value_rows(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) {
+fn value_rows(
+    ui: &mut Ui,
+    cx: &NodeCtx<'_>,
+    fx: &mut Effects,
+    open: &mut Option<crate::ui::OpenControl>,
+) {
     use crate::command::Command;
     let (node, id) = (cx.node, cx.id);
     for (index, value_def) in node.def.values.iter().enumerate() {
@@ -3332,6 +3494,8 @@ fn value_rows(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) {
                     // The box's lines, which is what makes it a box rather than a row; its
                     // height is the layout's, and what does not fit scrolls.
                     rows,
+                    mono: false,
+                    wrong: None,
                 };
                 let name = cx.control(value_def.key);
                 let edited = crate::ui::text::edit(ui, band, name, field, cx.theme(), cx.zoom());
@@ -3343,6 +3507,9 @@ fn value_rows(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) {
                     });
                 }
             }
+            nodes::ValueKind::Formula { rows, .. } => {
+                formula_row(ui, cx, fx, open, band, value_def.key, rows);
+            }
             // Drawn in a region, which has no row to find here — see `widgets::curve`,
             // `widgets::steps`, `widgets::paint` and `widgets::bars`.
             nodes::ValueKind::Points { .. }
@@ -3352,6 +3519,176 @@ fn value_rows(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) {
         }
     }
 }
+
+/// A formula: its box, and the foot under it that says what is wrong and opens the list of
+/// functions. The foot is there whether or not it has anything to say, so a mistake moves
+/// nothing.
+fn formula_row(
+    ui: &mut Ui,
+    cx: &NodeCtx<'_>,
+    fx: &mut Effects,
+    open: &mut Option<crate::ui::OpenControl>,
+    band: Rect,
+    key: &'static str,
+    rows: u8,
+) {
+    use crate::ui::{OpenControl, text};
+    let (theme, zoom) = (cx.theme(), cx.zoom());
+    let Some(formula) = cx
+        .node
+        .values
+        .get(key)
+        .and_then(crate::graph::Value::formula)
+    else {
+        return;
+    };
+    let fault = formula.fault();
+    let foot = canvas::FORMULA_FOOT * zoom;
+    let (box_rect, foot) = band.split_top_bottom_at_y(band.max.y - foot);
+    let field = text::Field {
+        value: formula.text(),
+        placeholder: "",
+        valid: fault.is_none(),
+        rows,
+        mono: true,
+        wrong: fault.map(|f| (f.start, f.end)).filter(|_| !formula.waits()),
+    };
+    let edited = text::code(ui, box_rect, cx.control(key), field, theme, zoom);
+    if let Some(text) = edited.text {
+        fx.commands.push(crate::command::Command::SetFormula {
+            node: cx.id,
+            key,
+            text,
+        });
+    }
+
+    let foot = foot.with_min_y(foot.min.y + FORMULA_GAP * zoom);
+    let (says, button) = foot.split_left_right_at_x(foot.max.x - FUNCTIONS_WIDTH * zoom);
+    let button = button.with_max_y(button.min.y + canvas::SELECT_HEIGHT * zoom);
+    let response = ui.interact(button, ui.id().with(("functions", cx.id)), Sense::click());
+    crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
+    crate::ui::accessible(
+        &response,
+        WidgetType::Button,
+        format_args!("{} functions", cx.control(key)),
+    );
+    let is_open = matches!(*open, Some(OpenControl::Functions { node, .. }) if node == cx.id);
+    crate::ui::field(
+        ui.painter(),
+        button,
+        if response.hovered() || is_open {
+            theme.bg_hover()
+        } else {
+            theme.bg_interactive()
+        },
+        None,
+        theme.border_normal(),
+    );
+    let font = FontId::proportional(crate::ui::theme::font_size(
+        crate::ui::theme::FONT_TINY,
+        zoom,
+    ));
+    ui.painter().text(
+        button.center(),
+        eframe::egui::Align2::CENTER_CENTER,
+        "Functions",
+        font.clone(),
+        theme.text_primary(),
+    );
+    let response = hover_with(response, || "Everything a formula can use".to_string());
+    if response.clicked() {
+        *open = (!is_open).then(|| OpenControl::Functions {
+            node: cx.id,
+            key,
+            at: cx.world(button.left_bottom()),
+        });
+    }
+
+    let Some(fault) = fault else {
+        return;
+    };
+    let line = if formula.text().trim().contains('\n') && !formula.waits() {
+        format!("Line {}: {}", fault.line, fault.says)
+    } else {
+        fault.says.clone()
+    };
+    let says = says.with_max_x(says.max.x - FORMULA_GAP * zoom);
+    let mut job =
+        eframe::egui::text::LayoutJob::simple(line.clone(), font, theme.danger(), says.width());
+    job.wrap.max_rows = 2;
+    let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
+    ui.painter()
+        .with_clip_rect(says.intersect(ui.clip_rect()))
+        .galley(says.min, galley, theme.danger());
+    let response = ui.interact(says, ui.id().with(("formula-says", cx.id)), Sense::hover());
+    crate::ui::accessible(
+        &response,
+        WidgetType::Label,
+        format_args!("{} says {line}", cx.control(key)),
+    );
+    hover_with(response, || line);
+}
+
+/// Between a formula's box and its foot, and between what the foot says and its button.
+const FORMULA_GAP: f32 = 4.0;
+/// The Functions button's width.
+const FUNCTIONS_WIDTH: f32 = 60.0;
+
+/// The list a formula's Functions button opens: every name and function its node has, how it is
+/// written and what it gives. True once a click landed away from it.
+pub fn functions_popup(
+    ui: &mut Ui,
+    at: Pos2,
+    dialect: crate::formula::Dialect,
+    theme: &crate::ui::theme::Theme,
+) -> bool {
+    use crate::formula::words::{FUNCTIONS, NAMES};
+    let shown =
+        crate::ui::popup::Popup::new(ui.id().with("functions"), at).show(ui.ctx(), theme, |ui| {
+            let tiny = crate::ui::theme::FONT_TINY;
+            let words = |text: &str, ink| {
+                eframe::egui::RichText::new(text)
+                    .color(ink)
+                    .font(FontId::proportional(tiny))
+            };
+            ui.label(words(
+                "r = length(x, y) names a value for the lines after it. The last line is the \
+                 result.\n+ - * / ^ %   < > == and or not   // a remark",
+                theme.text_muted(),
+            ));
+            eframe::egui::ScrollArea::vertical()
+                .max_height(FUNCTIONS_HEIGHT)
+                .show(ui, |ui| {
+                    eframe::egui::Grid::new("functions")
+                        .num_columns(2)
+                        .spacing(vec2(12.0, 3.0))
+                        .show(ui, |ui| {
+                            for entry in NAMES.iter().chain(FUNCTIONS) {
+                                if !entry.is_for(dialect) {
+                                    continue;
+                                }
+                                // A name is listed with its fellows, a function as it is used.
+                                let usage = if entry.usage.contains('(') {
+                                    entry.usage.to_string()
+                                } else {
+                                    entry.names.join(" ")
+                                };
+                                ui.label(
+                                    eframe::egui::RichText::new(usage)
+                                        .color(theme.text_primary())
+                                        .font(FontId::monospace(tiny)),
+                                );
+                                ui.label(words(entry.about, theme.text_muted()));
+                                ui.end_row();
+                            }
+                        });
+                });
+        });
+    shown.clicked_away
+}
+
+/// How much of the list shows at once; the rest scrolls.
+const FUNCTIONS_HEIGHT: f32 = 320.0;
 
 /// The row of ticks, every one the node declares side by side — silvia's
 /// `.audio-visibility-toggles`, where an option that is only ever yes or no costs a share of
@@ -4086,7 +4423,7 @@ pub fn tag(
     let galley = crate::ui::text::wrapped(
         ui.ctx(),
         tag.label,
-        theme::FONT_TINY,
+        FontId::proportional(theme::FONT_TINY),
         room,
         zoom,
         |text, font, wrap| {

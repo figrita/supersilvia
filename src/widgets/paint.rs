@@ -134,7 +134,7 @@ fn paint_show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         rect: picture,
         slot: painter.add(Shape::Noop),
         fit: crate::render::Fit::Cover,
-        corner: 0.0,
+        corners: 0.0.into(),
     });
     painter.rect_stroke(
         frame,

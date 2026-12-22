@@ -145,7 +145,7 @@ pub fn show(
         let reason = view.verdict.as_ref().err().map_or("", String::as_str);
         ui.add_sized(
             [WIDTH, ui.text_style_height(&egui::TextStyle::Body)],
-            egui::Label::new(RichText::new(reason).color(ui.visuals().error_fg_color)).truncate(),
+            egui::Label::new(RichText::new(reason).color(theme.accent())).truncate(),
         );
         ui.add_space(4.0);
         ui.horizontal(|ui| {

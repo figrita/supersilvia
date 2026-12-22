@@ -42,7 +42,7 @@ pub enum Icon {
     TriangleRight,
     /// Remove.
     Close,
-    /// Something is costing more than it should, or failed.
+    /// Something is costing more than it should, or, in the danger color, failed.
     Warning,
     /// An upright stroke and its point, for a disc or a mark that is already a warning.
     Exclaim,
@@ -538,6 +538,21 @@ pub fn label(ui: &mut Ui, icon: Icon, color: Color32, name: &str) -> Response {
     paint(ui.painter(), rect, icon, color);
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, name));
     response
+}
+
+/// Something that failed, in a `Ui`'s flow: a `⚠` and what went wrong, both in the danger
+/// color, wrapped or cut to the room as `wrap` says.
+pub fn failure(
+    ui: &mut Ui,
+    text: &str,
+    wrap: egui::TextWrapMode,
+    theme: &crate::ui::theme::Theme,
+) -> Response {
+    ui.horizontal_top(|ui| {
+        label(ui, Icon::Warning, theme.danger(), "warning");
+        ui.add(egui::Label::new(egui::RichText::new(text).color(theme.danger())).wrap_mode(wrap))
+    })
+    .inner
 }
 
 #[cfg(test)]

@@ -1508,7 +1508,7 @@ impl App {
                 ui.label(going_on);
             }
             if let Some(failed) = &failed {
-                ui.colored_label(ui.visuals().error_fg_color, failed);
+                crate::ui::icon::failure(ui, failed, egui::TextWrapMode::Wrap, &self.theme);
             }
             ui.horizontal(|ui| {
                 if ui.button("Save").clicked() {

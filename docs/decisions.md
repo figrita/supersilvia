@@ -413,7 +413,8 @@ geometric steps a doubling: sizes 1.45% apart, about 0.2 px on a 13 px title, to
 so text glides with the zoom. The canvas's zooms, 0.25 to 3, are about 170 steps, so a sweep
 back over a range draws sizes egui has already rasterized. Zoom 1 is the base size exactly.
 The view's zoom is continuous; only the text's size steps. There is no floor: at the farthest
-zooms the smallest text is a few pixels tall, unreadable, and still inside its box.
+zooms the smallest text is a few pixels tall, unreadable, and still inside its box. A node's
+name past the detail zoom is the exception: it is a fixed size on screen.
 
 **Chosen: text that wraps keeps its line breaks at every zoom.** A note's box, the Text
 node's and a tag's workspace name go through `text::wrapped`, which breaks the lines once, at
@@ -457,6 +458,19 @@ egui coalesces scroll events within a frame, so input rate was never the problem
 *smooths* them across frames, so one trackpad flick yields distinct zoom values for many
 frames after the fingers stop. A continuously varying quantity has to be cheap to render, not
 merely rare.
+
+### Past half size a node is its icon and its name, not its rows
+
+**Chosen.** Below half size a node's rows are a texture of gray bands: the same on every node,
+and nothing on them can be read. A whole patch in view is for finding a node, so what is left is
+what finds one — its icon, its name at a size that reads, and its color, which is the color of
+the cables that leave it. See [ui.md](ui.md#a-node-zoomed-out).
+
+**Rejected: a second threshold for the title.** A header with a title over rows with no labels
+says less than a name in the middle of the node, and takes two changes on the way out.
+
+**Rejected: shrinking the node to its label.** The arrangement of a patch is how a person knows
+their way round it, and a node that changed size would move under the pointer mid-zoom.
 
 ### Culling drawing, not geometry
 
@@ -2910,8 +2924,8 @@ a heavy visible tab would show as late ticks.
 [ui.md](ui.md) for what each does.
 
 **Why silvia had no zoom, which is the argument for keeping the strip.** A node looks right
-at one scale — this codebase concedes it in the font sizes' ladder and in the three
-`t.zoom` thresholds at which the node widget drops its icon, its title and its controls.
+at one scale — this codebase concedes it in the font sizes' ladder and in the zoom at
+which a node gives up its rows for [its icon and its name](ui.md#a-node-zoomed-out).
 Moving something on a plane costs zoom-out, pan, zoom-in. A mouse wheel is one axis, and a
 left-to-right dataflow graph is a one-dimensional document that a plane presents as two.
 And a bounded strip cannot lose a node: scroll to the end and you have seen everything.
@@ -4201,10 +4215,10 @@ glow was not needed, and an approximation of a blur standing in for one was not 
 the approximation went outright rather than being tuned closer.
 
 What stands is the real thing: `node_widget::shadow` adds one `epaint::Shadow` as a rounded
-rect with a wide feather, immediately before the body's own fill, scaled by the zoom. It is
-`Visuals::window_shadow` rather than a number of its own, so it is literally the shadow the
-Status box and the Preferences window cast and the canvas agrees with the windows over it
-about where the light is. One extra feathered rect per **drawn** node, against the twenty-odd
+rect with a wide feather, immediately before the body's own fill, scaled by the zoom. It takes
+its color from `Visuals::window_shadow`, the shadow the Status box and the Preferences window
+cast, at a smaller offset and blur of its own: a node lies on the canvas where a window floats
+over it, and the smaller feather costs the GPU under half as much. One extra feathered rect per **drawn** node, against the twenty-odd
 a node already paints, and the cull means an off-screen node pays nothing. It is behind the
 `node_shadow` preference because whether the graph floats over the mix or sits in it is taste.
 
@@ -5422,7 +5436,8 @@ shut; the window opens from its menu entry alone.
 **Chosen.** `ui::midi_mark` draws the dot, its tooltip and its accessible name for every
 bindable control there is — a row's number, swatch and press button, a number a region draws,
 the Main Mixer's fade — and `ui::MarkAt` says where it sits against what the control is drawn
-in: beside a row's slot, on a grid cell's top-left corner, after the fade's caption. The mark
+in: beside a row's slot, on the top-left corner of a grid's cell or of the
+fade. The mark
 belongs to the control, not to the row, so a control drawn anywhere wears it.
 
 **What lost: a copy per site.** The row and the fade each drew a dot of their own and a region
@@ -6979,16 +6994,23 @@ told apart.
 ### A failure toasts, and what is wrong is counted beside the time readout
 
 **Chosen.** Every failure that reaches the Status box's file line also toasts, marked by a `⚠`
-and an edge in the accent, and joins the problems list a fixed-width badge opens from the menu
+and a thick edge in the danger color, and joins the problems list a fixed-width badge opens from the menu
 bar. The box is off by default, so a failed save, open, import, export or render said only
 there was said to nobody, and the window title's `•` was the only sign a save had not
 happened. One path carries all of them — `App::fail`, or `Media::fail` for the render's
 outcome that `Media` reads itself — so no failure can reach the line without reaching the
 toast. See [ui.md](ui.md#the-toast) and [ui.md](ui.md#problems).
 
-**The accent and a glyph, not red.** The palette has no red, by design, so a failure is the
-accent, and the accent never says it alone: the toast wears the `⚠`, the list a word,
-`error` or `warn`, and a node's flag a `!`.
+**Chosen: a failure is red, one red, and never red alone.** `Theme::danger` is a literal,
+`#ff5c4d`, the same in every look: the accent already says bound to MIDI, paused, held and
+over budget, so a failure in it looks like any of those, and an alarm has to mean one thing
+whatever the theme. It is kept for what failed — a toast, the problems badge and an error's row,
+a node's fault mark, a recording or a way out that stopped, a failed file line — and for
+Blackout while it is on, since a black show that was meant and forgotten looks like one that
+broke. A
+warning, Freeze, MIDI, a pause and the selection keep the accent. It lies near a port color in
+some looks, so a triangle or a thick edge always comes with it and the shape says it where the
+hue does not.
 
 **Chosen: a short queue of three, stacked, rather than one toast at a time.** A Snap's line
 was written over by whatever came next, a save's or a failure's, before it was read. Stacked,
@@ -7010,7 +7032,7 @@ box, and a count needs one slot, not a row. The badge stands left of the time re
 than beside the meter, so its empty slot is the same width whatever the meter and the readout
 show and nothing beside them moves when a count arrives.
 
-**Chosen: a node at fault wears a flag on its header,** a disc in the accent with a `!`, from
+**Chosen: a node at fault wears a flag on its header,** a red triangle with a `!`, from
 the node's own `CpuNode::error` and an Output's shader error, gathered every tick the canvas is
 drawn rather than only while the Status box is open. It takes the square the sampling warning
 takes, and outranks it, because what does not work is said before what costs too much; its
@@ -7260,3 +7282,23 @@ a cable dragged out of the input starts from the output.
 
 **What lost: a `PortRef` that carries its side.** Every cable, file and command names a port by
 node and key, and one rule over the registry costs none of them anything.
+
+### A formula is a language of ours, and never WGSL
+
+**Chosen.** `formula` and `colorformula` take a small language and write the WGSL themselves
+([nodes.md](nodes.md#formulas)). It has numbers, points and colors, and no declarations: a value
+is whatever its line gives.
+
+**What lost: WGSL typed by hand**, checked by the compiler that takes it anyway. A project from
+a stranger could then loop for a minute, and a hung GPU takes the desktop with it. It would also
+never run on the CPU, so a formula could not be a number a frame or a list.
+
+**What lost: memory in a formula**, a value kept from the frame before. A node that counts frames
+draws something else on another machine and in a render. `before` keeps one along a list, which is
+within the frame.
+
+**What lost: four-part arithmetic on a color**, where `c * 0.9` fades the picture as well as
+darkening it. It is what a shader does and never what was meant.
+
+**What lost: a shader for every key.** Each is a shader linked on another thread, some milliseconds for a short one and more for a long,
+and half a word is a mistake far more often than it is a formula.

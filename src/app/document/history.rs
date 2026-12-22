@@ -110,7 +110,8 @@ pub(super) fn control_target(cmd: &Command) -> Option<(NodeId, &'static str)> {
         | Command::SetOption { node, key, .. }
         // And a note's text, for exactly the same reason: typing a sentence into one is a
         // sentence, not forty undo steps.
-        | Command::SetValue { node, key, .. } => Some((*node, *key)),
+        | Command::SetValue { node, key, .. }
+        | Command::SetFormula { node, key, .. } => Some((*node, *key)),
         _ => None,
     }
 }

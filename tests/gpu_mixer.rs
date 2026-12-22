@@ -825,6 +825,38 @@ fn a_cover_is_cropped_inside_its_rect_and_draws_nothing_past_it() {
     }
 }
 
+/// A picture in a frame of its own is rounded at all four corners, and at its foot alone where
+/// it is given one radius: the foot of a node.
+#[test]
+fn a_picture_in_a_frame_is_rounded_at_every_corner() {
+    use supersilvia::render::viewer::Corners;
+    const SIDE: u32 = 64;
+    let gpu = gpu::gpu();
+    let viewer = Arc::new(Viewer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm).expect("viewer"));
+    let node = NodeId(1);
+    let published = holding(node, uploaded(&gpu, &columns(64, 32, 64, GREEN, GREEN)));
+    let far = SIDE - 2;
+    for (corners, top) in [(Corners::all(16.0), RED), (Corners::from(16.0), GREEN)] {
+        let whole = square(SIDE as f32);
+        let callback = viewer.node_callback(&published, whole, node, None, Fit::Cover, corners);
+        let painted = in_egui(&gpu, SIDE, 1.0, vec![(whole, callback)]);
+        for (x, y, want) in [
+            (1, 1, top),
+            (far, 1, top),
+            (1, far, RED),
+            (far, far, RED),
+            (SIDE / 2, 1, GREEN),
+            (1, SIDE / 2, GREEN),
+            (SIDE / 2, far, GREEN),
+        ] {
+            assert!(
+                near(pixel(&painted, SIDE, x, y), want),
+                "{corners:?}: ({x}, {y})"
+            );
+        }
+    }
+}
+
 /// The corner is in points and the rect is in points: at two pixels a point both scale, so a
 /// 64-point body with a 16-point corner is the 128-pixel blit with a 32-pixel one.
 #[test]
@@ -1010,7 +1042,7 @@ fn the_background_covers_the_rect_where_the_preview_letterboxes() {
 
     let viewer = Arc::new(Viewer::new(&gpu, wgpu::TextureFormat::Rgba8Unorm).expect("viewer"));
     let blit = |fit| {
-        let callback = viewer.mixer_callback(&published, square(SIDE as f32), fit);
+        let callback = viewer.mixer_callback(&published, square(SIDE as f32), fit, 0.0);
         in_egui(&gpu, SIDE, 1.0, vec![(square(SIDE as f32), callback)])
     };
     let white = |px: &[u8], row| pixel(px, SIDE, SIDE / 2, row) == WHITE;
