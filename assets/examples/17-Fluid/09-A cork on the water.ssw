@@ -20,7 +20,8 @@
           "Text": "Needs no camera. Three points on a turning circle keep the water moving. Each cork is a Sample reading a picture of the water's flow at the cork's own place: it says where the water would carry the cork next, a Slew eases the cork there, and the cork's new place is the point the Sample reads next, so numbers read back out of the Fluid walk a dot across it. Lengthen the Slews' rates to make the corks quicker, or give the Fluid a Rise to make the water climb."
         }
       },
-      "width": 440.0
+      "width": 440.0,
+      "height": 100.0
     },
     {
       "id": 2,

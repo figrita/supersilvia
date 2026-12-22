@@ -20,7 +20,8 @@
           "Text": "The dye is mixed from white by its density and handed to Halftone in CMYK mode, which prints each ink as dots at its own angle; Multiply lays that over a paper color so the white of the page shows between them. Try Dot Size, Smoothness, Halftone's Mode set to Mono, or the paper color."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 76.0
     },
     {
       "id": 2,

@@ -20,7 +20,8 @@
           "Text": "A Texture puts any picture on a solid's skin \u2014 here a turning kaleidoscope of checkers built in the same patch. Each Texture's Mapping makes a picture out of the surface its own way: Box wraps it from six sides, Around rolls it round the cylinder, Sphere maps it onto the ball. Try each Texture's Mapping and Scale, or move a Place before its Texture and the shape slides through the picture like a projector."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

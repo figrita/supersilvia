@@ -20,7 +20,8 @@
           "Text": "A port's color says what it carries: a picture, a field (a number at every pixel), or one number (a diamond). The Perlin's Value and the Spiral's Mask are fields, and the RGBA builds a color from them, one per channel. Drag a field onto a color port \u2014 try the Spiral's Mask onto the Output \u2014 and the port rings with dashes: let go, and a menu offers Grayscale, Red Only and the rest, putting the RGBA in for you."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

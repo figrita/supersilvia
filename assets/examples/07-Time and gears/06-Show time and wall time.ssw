@@ -20,7 +20,8 @@
           "Text": "The gold hand is the Time node, the show's playhead in seconds, a turn every four seconds through its Multiply. The white one is the Clock, the time of day, sweeping once a minute. Pause the show with the button by the time readout, or F8: the gold hand stops and the white one carries on. Back to zero puts only the gold one at the top."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

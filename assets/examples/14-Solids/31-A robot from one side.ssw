@@ -20,7 +20,8 @@
           "Text": "A showpiece of ten shapes, four of them drawn once and mirrored. An arm, a leg, a foot and an eye sit on the right, and Mirror Space across X gives the left. A plinth, the body, the head, the antenna and its tip are chained on after the mirror, then a Box set to Subtract cuts the mouth. An Oscillator turns the head's own Yaw to look about. Try moving the arm's X, which moves both."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

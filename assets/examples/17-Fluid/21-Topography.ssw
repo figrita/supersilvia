@@ -20,7 +20,8 @@
           "Text": "A Ramp set to Steps turns the density into flat bands of color, one per contour, and Edge Detection, after an Output's Frame, draws a line wherever one band meets the next, laid over a dim copy of the bands themselves like a map's tints. Try Edge Detection's Strength or its Mode, the Power's Exponent for more contours, or Swirl."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 76.0
     },
     {
       "id": 2,

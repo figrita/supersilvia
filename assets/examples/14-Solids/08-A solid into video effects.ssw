@@ -20,7 +20,8 @@
           "Text": "Render 3D's picture is an ordinary picture, so any video node can take it. Here a ball mirrored into eight and a torus through them is drawn by the first Output, and that Output's Frame goes on into a Kaleidoscope and a Color Shift and out of the second. The Frame is the cheap way: the solid is marched once, where cabling the render straight into an effect marches it again for every tap the effect takes. Try the Kaleidoscope's Segments and Zoom, or look at the first Output to see what is being folded."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 112.0
     },
     {
       "id": 2,

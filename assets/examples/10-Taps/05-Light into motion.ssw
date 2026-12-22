@@ -20,7 +20,8 @@
           "Text": "A Tap's X and Y say where its quantity is, weighted by how much of it there is: the center of the light. Here the Tap measures the bright blobs a Smoothstep cuts out of the noise, through its Number input, and the diamond is put where they are, so it drifts after the light. Move the Smoothstep's edges to choose how bright counts."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

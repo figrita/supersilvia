@@ -20,7 +20,8 @@
           "Text": "Contours paints solid A in bands of two colors by how far each point is from solid B, like the lines on a map. B is not drawn by it, so the same Sphere also goes into a Union to be seen. Two Oscillators, a sine and a cosine from the Master Gear, carry the ball round the torus, and the bands slide over it. Try Contours' Width and Offset, or another shape for B."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

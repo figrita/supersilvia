@@ -20,7 +20,8 @@
           "Text": "Streaks smears a picture along a direction field, bending with it: from each pixel it walks forward and backward along the field and averages what it meets. The field here is a swirl, X = minus the pixel's Y and Y = its X, made from World Coordinates and a Multiply, so the noise is combed into rings round the middle. Turn Length for longer streaks, or Samples up to 32 for a smoother comb. Samples is how many times the noise is read for every pixel."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 112.0
     },
     {
       "id": 2,

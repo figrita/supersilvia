@@ -20,7 +20,8 @@
           "Text": "A Mandelbulb is a fractal that is a ball of lobes, as many as its Power says. An Oscillator from the Master Gear swings the Power from 5 to 9 and back, so the lobes multiply and the surface rearranges, and a Height Gradient paints it from violet to gold. Render 3D's Step is a little under 1 here, since a fractal's distance is only an estimate. Try Power by hand, or Mandelbulb's Iterations."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

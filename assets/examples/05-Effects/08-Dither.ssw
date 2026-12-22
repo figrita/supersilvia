@@ -20,7 +20,8 @@
           "Text": "Dither turns a smooth number into just two colors by checking it against a fixed pattern of thresholds, so gray becomes a pattern of dots. Here the number is the brightness of a drifting noise, and the two colors are an old handheld's greens. Turn Scale for bigger pixels, or try Mode Noise."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

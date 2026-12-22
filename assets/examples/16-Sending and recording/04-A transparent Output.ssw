@@ -20,7 +20,8 @@
           "Text": "Only the stars are drawn: their Background is fully transparent, and the Output keeps the alpha. Its Render section writes a PNG sequence, which keeps it, as a Snap does; its Send section's Alpha, shown once Syphon or NDI is on, is set to Transparent, so a receiver can lay the stars over its own video. A video render or a recording drops the alpha: the picture over black."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

@@ -20,7 +20,8 @@
           "Text": "Geiss Flow takes the last frame in its Last Frame, drags it along a swirling flow and fades it under the live picture, so the spiral pours out like ink in water. Distortion is how far a pixel travels each frame, Swirl how much the flow curls. Turn Feedback and Fade for longer-lived ink."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

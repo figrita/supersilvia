@@ -20,7 +20,8 @@
           "Text": "A Master Gear two seconds long is a bar, and the Step Sequencer walks its sixteen steps across it. Each lane fires an ADSR when it reaches a lit cell, and each envelope pops one light. Click cells in the grid to change the rhythm; set the Master Gear's Length to 1 for double time."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

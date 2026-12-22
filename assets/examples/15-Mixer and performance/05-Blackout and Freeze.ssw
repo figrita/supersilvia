@@ -20,7 +20,8 @@
           "Text": "Press Show on A, then press Freeze in the Main Mixer: the projector holds this frame while the patch races on underneath, and pressing it again cuts back to it live. Blackout takes the projector to black until it is pressed again. Both hold wherever the mix is shown \u2014 a window, Syphon, NDI \u2014 and Alt+click puts either on a MIDI pad."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

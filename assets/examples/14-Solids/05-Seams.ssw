@@ -20,7 +20,8 @@
           "Text": "Three ways to meet two solids other than a plain union. Stairs Union joins a floor and a wall with a flight of steps; Columns Union fills the seam of a floor and a post with fluted columns; Exclusive keeps only where exactly one of two balls is, and a Box set to Subtract cuts the front open so the hollow overlap shows. Try Stairs Union's Steps and Radius, and Columns Union's Columns."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

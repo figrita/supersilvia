@@ -20,7 +20,8 @@
           "Text": "Choose your camera under Main Input (the left panel) before you look. Move in front of it: the picture smears along your movement and heals where you are still. The camera picture is fed into the Fluid's Dye all the time, lightly, so the dye always tends back to what the room looks like; Motion's flow, scaled, stirs the dye away from it, and the result is shown through an Offset by the Fluid's own Flow. Dye Fade is how fast it heals; Offset's Amount is how far the picture is dragged."
         }
       },
-      "width": 440.0
+      "width": 440.0,
+      "height": 100.0
     },
     {
       "id": 2,

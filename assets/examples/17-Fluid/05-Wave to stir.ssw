@@ -20,7 +20,8 @@
           "Text": "Choose your camera under Main Input (the left panel) before you look. Wave a hand, or walk across the room: whatever moves stirs the fluid and paints itself in, and what stands still does nothing. Motion measures how the brightness moved, not what moved. Its Amount, times the picture, is the Fluid's Dye; its Flow X and Flow Y, scaled, are the Fluid's Push. Turn Sensitivity up if little happens, and Threshold up if the grain of the camera paints on its own."
         }
       },
-      "width": 440.0
+      "width": 440.0,
+      "height": 100.0
     },
     {
       "id": 2,

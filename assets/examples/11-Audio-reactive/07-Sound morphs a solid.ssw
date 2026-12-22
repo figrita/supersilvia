@@ -20,7 +20,8 @@
           "Text": "First choose a sound in the Main Input panel on the left, under Audio: a microphone, a Sound file, or System audio (what you hear). Bass, scaled from 0 to 1, is the Amount of a Morph between an octahedron and a ball: in silence it stays a crystal, and a kick swells it round. The gear turns the camera round it. Try Mid into the Octahedron's Size as well."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

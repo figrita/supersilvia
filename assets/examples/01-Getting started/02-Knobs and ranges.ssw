@@ -20,7 +20,8 @@
           "Text": "Every number on a node is a knob: drag it to scrub (Shift for fine, Ctrl for coarse), click it to type a value, press D over it to put it back. Right-click one for its range editor: the Polka Dot's Radius has been narrowed to 0.10 \u2013 0.50, which is why it wears an accent border, so the whole drag is the useful part. Hover any knob to read its range."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

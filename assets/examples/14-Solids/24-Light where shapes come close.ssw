@@ -20,7 +20,8 @@
           "Text": "Proximity paints solid A with a Color wherever it comes within Reach of solid B, fading out over Falloff beyond. A is a ring of pillars chained one after another; B is the ball, which the node does not draw, so it goes into a Union as well. A sine and a cosine Oscillator swing it round the middle, and each pillar lights as it passes. Try Reach and Falloff, or the Color."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

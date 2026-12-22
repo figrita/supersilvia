@@ -20,7 +20,8 @@
           "Text": "Ramp walks a number through a list of colors: 0 is the first, 1 the last. Here a Range of six hues into an HSLA is the list, and a drifting noise, doubled and moved on by the Master Gear, is the number. Ends is set to Cycle, so the list is a ring and the number running past 1 comes back to the first color; on Clamp it would stop on the last. Try Interpolation: Steps holds each color flat. Turn the HSLA's Lightness, or the Range's Count."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 112.0
     },
     {
       "id": 2,

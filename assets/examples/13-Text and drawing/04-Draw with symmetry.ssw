@@ -20,7 +20,8 @@
           "Text": "Paint on the Drawing Canvas node with the mouse. Symmetry is on 6-Fold, so every stroke comes back six times round the middle; the faint spokes behind are where the copies meet, drawn by Stripes bent round by Polar Coordinates. B, E, L, R, C and F pick pen, eraser, line, rectangle, circle and fill, and [ ] the size. Try Symmetry on HV Mirror for a plain four-way mirror, and press Clear to start again."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

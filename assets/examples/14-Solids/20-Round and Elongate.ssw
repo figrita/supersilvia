@@ -20,7 +20,8 @@
           "Text": "Round grows a solid outward by its Radius and rounds every edge by as much, so a hard box becomes a pillow. Elongate pulls a solid apart through its center and fills the gap, adding its X, Y and Z to the width, height and depth: the octahedron becomes a long crystal, and an Oscillator swings the sphere's Elongate X into a bean. Each branch has its own modifier, so a Union meets them. Try Round's Radius, and Elongate on Y and Z."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 100.0
     },
     {
       "id": 2,

@@ -20,7 +20,8 @@
           "Text": "Circle, Polygon and Star each draw one shape over a Background. Cable one shape's Color into the next one's Background and they stack: here a star on a hexagon on a circle, turned by a Master Gear. Try the Polygon's Sides, or the Star's Points and Inner Radius."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

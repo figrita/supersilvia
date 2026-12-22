@@ -20,7 +20,8 @@
           "Text": "Pop the Output out into a window of its own and drag across it with the left button held. Mouse Input says where the pointer is over that picture, Stroke turns each tick's movement into a soft line and a push along it, and the Fluid carries the ink the line lays. The color walks round a Cosine Gradient as the stroke travels. A press bursts outward; Swirl keeps the eddies spinning and Dye Fade is how long the ink stays."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 100.0
     },
     {
       "id": 2,

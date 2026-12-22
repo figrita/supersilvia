@@ -20,7 +20,8 @@
           "Text": "A Gyroid is a surface that fills space with a wavy lattice, and a Sphere set to be kept only where the Gyroid is, by Intersect, is a ball of lattice you can see through. The Gyroid slides up through the ball by a whole period each loop, so the lattice flows. Two Torus rings and a core sit around and inside it. Try the Gyroid's Scale and Thickness, or Render 3D's Shading on Toon."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

@@ -20,7 +20,8 @@
           "Text": "The Fluid's Dye is a premultiplied HDR picture whose alpha is the density. Gamma lifts the thin ink without clipping the thick, Saturate pushes the colors, and the same density, as a gray height through Height to Normal and Simple Light, is the relief the light rakes across. Try the light's X and Y on Simple Light, Height to Normal's Strength, or Dye Fade on the Fluid for ink that stays or goes."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,

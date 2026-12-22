@@ -20,7 +20,8 @@
           "Text": "Feed a frame back through a Blur and then a hard Sharpen and the two fight: the blur spreads every spot and the sharpen pushes it back into an edge, so a little noise grows into winding stripes, the way chemicals pattern a fish's skin. The two Zooms read the loop three times bigger, which sets the stripes' width. Turn the Sharpen's Amount, or the first Zoom."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 88.0
     },
     {
       "id": 2,

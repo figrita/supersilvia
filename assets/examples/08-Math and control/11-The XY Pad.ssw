@@ -20,7 +20,8 @@
           "Text": "The XY Pad is a puck in a box, with physics. Its X and Y move the kaleidoscope's center, and its Temp keeps it wandering on its own. Drag the puck to throw it; right-drag to drop a gravity well it falls toward, and right-click the well to take it away. Set Temp to 0 and it slides to rest."
         }
       },
-      "width": 380.0
+      "width": 380.0,
+      "height": 76.0
     },
     {
       "id": 2,

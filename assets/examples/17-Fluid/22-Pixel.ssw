@@ -20,7 +20,8 @@
           "Text": "Mosaic flattens the dye into square cells. The cell's density, bent by a soft shoulder, is cut into five levels; its remainder goes through Dither, whose Mask says whether this cell steps up to the next level, and a Ramp set to Steps turns the level into one of the palette's five colors. Try Mosaic's Cell Size with Dither's Scale matching it, Dither's Mode, or the Ramp's list."
         }
       },
-      "width": 420.0
+      "width": 420.0,
+      "height": 88.0
     },
     {
       "id": 2,
