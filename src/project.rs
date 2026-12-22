@@ -491,9 +491,11 @@ impl Project {
         let highest = ids.iter().map(|w| w.0).max().unwrap_or(0);
         let mut next_workspace_id = manifest.next_workspace_id.max(highest);
         let blank = (listed.is_empty() && !unread.is_empty()).then(|| {
-            next_workspace_id += 1;
+            let id =
+                crate::graph::free_after(next_workspace_id, |id| ids.contains(&WorkspaceId(id)));
+            next_workspace_id = next_workspace_id.max(id);
             Workspace {
-                id: WorkspaceId(next_workspace_id),
+                id: WorkspaceId(id),
                 ..graph.workspaces()[0].clone()
             }
         });
@@ -745,7 +747,8 @@ impl Project {
             files.insert(w.id, name);
         }
 
-        let save = self.saved + 1;
+        // Held at the largest, which no project counts to but a file can say.
+        let save = self.saved.saturating_add(1);
         let removed: Vec<String> = self
             .files
             .values()

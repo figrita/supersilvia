@@ -776,3 +776,64 @@ fn a_very_long_chain_does_not_end_the_program() {
         );
     }
 }
+
+/// Ids and counters at the largest a file can hold leave every id its own: a node or a
+/// workspace added takes one nothing has, and the project saves and opens.
+#[test]
+fn ids_at_their_largest_are_never_given_twice() {
+    use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
+    let d = dir("largest-ids");
+    let root = d.join("project");
+    let mut manifest = saved(&root);
+    let file = only_workspace(&root);
+    for (node, workspace, counter) in [
+        (u32::MAX, u32::MAX, u32::MAX),
+        (u32::MAX, u32::MAX, 1),
+        (1, 1, u32::MAX),
+    ] {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let mut read: serde_json::Value = serde_json::from_str(&text).unwrap();
+        read["nodes"][0]["id"] = node.into();
+        std::fs::write(&file, read.to_string()).unwrap();
+        manifest["workspaces"][0]["id"] = workspace.into();
+        manifest["open"] = serde_json::json!([workspace]);
+        manifest["active"] = serde_json::json!({"workspace": workspace});
+        manifest["next_node_id"] = counter.into();
+        manifest["next_workspace_id"] = counter.into();
+        manifest["save"] = u64::MAX.into();
+        // Another file in the folder, whose nodes and workspace are given ids as it arrives.
+        std::fs::write(
+            root.join("workspaces/stray.ssw"),
+            picture_workspace("assets/a.png"),
+        )
+        .unwrap();
+        put(&root, &manifest);
+
+        let (mut project, mut graph, _) = Project::open(root.clone()).unwrap();
+        assert!(graph.get(NodeId(node)).is_some());
+        assert!(graph.has_workspace(WorkspaceId(workspace)));
+        for _ in 0..3 {
+            nodes::add_to_graph(&mut graph, "circle", Pos2::ZERO).unwrap();
+            graph.add_workspace("More".to_owned(), WorkspaceKind::Video);
+        }
+        assert_eq!(graph.iter().count(), 5, "each node has an id of its own");
+        let ids: std::collections::BTreeSet<_> = graph.workspaces().iter().map(|w| w.id).collect();
+        assert_eq!(ids.len(), 5, "and each workspace");
+        project.save(&graph).unwrap();
+        let (_, again, warnings) = Project::open(root.clone()).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(again.iter().count(), 5);
+        assert_eq!(again.workspaces().len(), 5);
+
+        // As it was, for the next of them.
+        std::fs::remove_dir_all(&root).unwrap();
+        manifest = saved(&root);
+    }
+
+    // One nobody can read keeps its id from the empty one the project then opens on.
+    std::fs::write(&file, "not a workspace").unwrap();
+    manifest["workspaces"][0]["id"] = u32::MAX.into();
+    put(&root, &manifest);
+    let (_, graph, _) = Project::open(root).unwrap();
+    assert!(!graph.has_workspace(WorkspaceId(u32::MAX)));
+}

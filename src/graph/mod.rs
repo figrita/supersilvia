@@ -271,6 +271,14 @@ impl Default for Graph {
     }
 }
 
+/// The id after `last`, or, where `last` is the largest there is, the largest nothing has
+/// `taken`. No project counts that far, but a file can say it has.
+pub(crate) fn free_after(last: u32, taken: impl Fn(u32) -> bool) -> u32 {
+    last.checked_add(1)
+        .or_else(|| (1..=u32::MAX).rev().find(|id| !taken(*id)))
+        .expect("a graph holds fewer nodes than there are ids")
+}
+
 impl Graph {
     pub fn new() -> Self {
         Self::default()
@@ -290,8 +298,7 @@ impl Graph {
         outputs: Vec<PortDef>,
         workspaces: BTreeSet<WorkspaceId>,
     ) -> NodeId {
-        self.next_id += 1;
-        let id = NodeId(self.next_id);
+        let id = self.free_node_id();
         self.insert_node(
             id,
             Node {
@@ -310,6 +317,13 @@ impl Graph {
             },
         );
         id
+    }
+
+    /// The id the next new node takes, which [`Graph::insert_node`] then moves the counter to.
+    pub fn free_node_id(&self) -> NodeId {
+        NodeId(free_after(self.next_id, |id| {
+            self.nodes.contains_key(&NodeId(id))
+        }))
     }
 
     /// The node id counter, for the project file to carry. A project reopened with a
@@ -451,8 +465,11 @@ impl Graph {
 
     /// Append a workspace and return its id.
     pub fn add_workspace(&mut self, name: String, kind: WorkspaceKind) -> WorkspaceId {
-        self.next_workspace_id += 1;
-        let id = WorkspaceId(self.next_workspace_id);
+        let id = WorkspaceId(free_after(self.next_workspace_id, |id| {
+            self.has_workspace(WorkspaceId(id))
+        }));
+        // The counter only moves forward.
+        self.next_workspace_id = self.next_workspace_id.max(id.0);
         Arc::make_mut(&mut self.workspaces).push(Workspace {
             id,
             name,

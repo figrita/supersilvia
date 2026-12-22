@@ -399,7 +399,7 @@ impl WorkspaceFile {
                 });
                 continue;
             };
-            let fresh = NodeId(graph.next_node_id() + 1);
+            let fresh = graph.free_node_id();
             let id = match ids {
                 // An id another file already holds is a project that disagrees with itself.
                 // The node that arrived first keeps it; this one takes a fresh id, which the
