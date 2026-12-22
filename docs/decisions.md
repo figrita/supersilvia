@@ -1246,6 +1246,9 @@ node, offered where the cable is let go.
 **Rejected: the typed words as the fallback for an empty cable.** A title that ends would bring
 back whatever the box last said, in the middle of a show.
 
+**Rejected: fitting by default.** Size would stop meaning a size, and a line that changes would
+change its letters' size with it. It is a tick for words nobody can know the length of.
+
 **The box is the row, with no label.** The port's hover names it. A label over a box of words is
 a line of the node's height spent on what the words already say.
 

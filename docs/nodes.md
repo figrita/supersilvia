@@ -1888,7 +1888,9 @@ and the picture is the shader reading it. So a color on a cable and a keystroke 
 rebuild — a new string is a new pipeline, never a new program, and the last picture stays up
 until it has drawn. **Font** is silvia's twenty
 faces, **Size** is a plain number field holding a whole number from silvia's 8 to 512, and **Weight**, **Align** and
-**Baseline** are silvia's three selects. The fonts are the machine's in both, so a project
+**Baseline** are silvia's three selects. **Shrink to fit**, off on a new one, draws words too large
+for the picture at the largest size that keeps them all in it, for words that arrive on a cable and
+may be any length: Size is then the largest they are ever drawn. The fonts are the machine's in both, so a project
 opened elsewhere may set the words in another face; see
 [media.md](media.md#words-as-a-picture).
 

@@ -25,11 +25,16 @@
 //! **The words are literal.** `textoverlay` hands its `text` to pango as markup and has no
 //! property that says otherwise, so the string is escaped on its way in.
 //!
+//! **Fit draws, looks and draws again.** `textoverlay` says how large the words came out once
+//! they are drawn, so words set to fit are drawn at the size that was asked for and, where that
+//! is too large for the frame, at smaller ones closing in on the largest that is not. Words that
+//! fit as they are cost the one drawing.
+//!
 //! The picture is white on black, which is silvia's: only the coverage is used, and the two
 //! colors are the patch's, mixed over it in WGSL.
 
 use super::{Delivery, propose_video_meta, sink_chain};
-use crate::nodes::Frame;
+use crate::nodes::{Frame, Pixels};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -54,6 +59,8 @@ pub struct Spec {
     pub baseline: &'static str,
     pub width: u32,
     pub height: u32,
+    /// Draw smaller than `size` where the words would not all be in the frame at it.
+    pub fit: bool,
 }
 
 impl Spec {
@@ -91,16 +98,13 @@ impl Words {
         let _ = std::thread::Builder::new()
             .name("text".to_string())
             .spawn(move || {
-                let pipeline = match Pipeline::play(&spec) {
-                    Ok(pipeline) => pipeline,
-                    Err(e) => {
-                        let _ = tx.send(Err(e));
-                        return;
-                    }
+                let drawn = if spec.fit {
+                    fitted(&spec)
+                } else {
+                    as_set(&spec)
                 };
-                // Sent before the pipeline is stopped. The node may be gone by then, and a
-                // send to nobody is not an error.
-                let _ = tx.send(pipeline.frame().map(Arc::new));
+                // The node may be gone by then, and a send to nobody is not an error.
+                let _ = tx.send(drawn.map(Arc::new));
             });
         Self { drawn }
     }
@@ -118,10 +122,125 @@ impl Words {
     }
 }
 
+/// The tallest sheet words are drawn on.
+const TALLEST: u32 = 16_384;
+
+/// The words of `spec` at its size, cut off where they are taller than the frame.
+///
+/// `textoverlay` places words taller than what it draws on outside of it, at every alignment but
+/// the top, and nothing of them is seen. Those are drawn on a taller sheet, three times over until
+/// they are all on it, and the frame is the part of the sheet that `baseline` keeps.
+fn as_set(spec: &Spec) -> Result<Frame, String> {
+    let mut sheet = spec.clone();
+    loop {
+        let pipeline = Pipeline::play(&sheet)?;
+        let frame = pipeline.frame()?;
+        let over = pipeline.extent().1 + PADDING >= sheet.height;
+        if over && spec.baseline != "top" && sheet.height * 3 <= TALLEST {
+            sheet.height *= 3;
+            continue;
+        }
+        if sheet.height == spec.height {
+            return Ok(frame);
+        }
+        let above = match spec.baseline {
+            "bottom" => sheet.height - spec.height,
+            _ => (sheet.height - spec.height) / 2,
+        };
+        let row = spec.width as usize * 4;
+        let bytes = frame.bytes().ok_or("text: no picture")?;
+        let mut cut = Frame::solid(spec.width, spec.height, [0, 0, 0, 255]);
+        if let Pixels::Bytes(into) = &mut cut.pixels {
+            let from = above as usize * row;
+            into.copy_from_slice(&bytes[from..from + row * spec.height as usize]);
+        }
+        return Ok(cut);
+    }
+}
+
+/// `textoverlay`'s own padding, from the frame's edge to the words.
+const PADDING: u32 = 25;
+
+/// The room kept clear on every side of words set to fit: `textoverlay`'s own padding, so words
+/// that fit already stand where they would have, and a sixth of a frame too small for that.
+fn margin(length: u32) -> u32 {
+    PADDING.min(length / 6)
+}
+
+/// The words of `spec` at its size, or at the largest under it that keeps them all in the frame.
+/// A line may break between words and never inside one.
+///
+/// Drawn in the frame less its margins and laid into the whole of it afterwards, since
+/// `textoverlay` breaks a line at the width of what it draws on whatever its padding is.
+fn fitted(spec: &Spec) -> Result<Frame, String> {
+    let (left, top) = (margin(spec.width), margin(spec.height));
+    let room = (spec.width - 2 * left, spec.height - 2 * top);
+    let words = largest(spec.size, room, |size| {
+        let pipeline = Pipeline::play(&Spec {
+            size,
+            width: room.0,
+            height: room.1,
+            ..spec.clone()
+        })?;
+        let frame = pipeline.frame()?;
+        Ok((frame, pipeline.extent()))
+    })?;
+    let inner = words.bytes().ok_or("text: no picture")?;
+    let mut whole = Frame::solid(spec.width, spec.height, [0, 0, 0, 255]);
+    if let Pixels::Bytes(bytes) = &mut whole.pixels {
+        let row = |width: u32| width as usize * 4;
+        for (line, into) in inner
+            .chunks_exact(row(room.0))
+            .zip(bytes.chunks_exact_mut(row(spec.width)).skip(top as usize))
+        {
+            into[row(left)..row(left) + line.len()].copy_from_slice(line);
+        }
+    }
+    Ok(whole)
+}
+
+/// What `draw` makes at the largest size up to `size` whose extent is within `room`, or at the
+/// smallest there is where none is. It stops within a twentieth of the largest.
+///
+/// A height as tall as the room is one too tall, since `textoverlay` reports none past its frame's.
+/// That says nothing of how much too tall, so the sizes are halved between; a width does, being
+/// the longest word's or typed line's, which goes as the size does.
+fn largest<T>(
+    size: u32,
+    room: (u32, u32),
+    mut draw: impl FnMut(u32) -> Result<(T, (u32, u32)), String>,
+) -> Result<T, String> {
+    let (mut fits, mut over, mut best) = (0, size + 1, None);
+    let mut next = size;
+    loop {
+        let (drawn, (width, height)) = draw(next)?;
+        let mut guess = u32::MAX;
+        if width <= room.0 && height < room.1 {
+            (fits, best) = (next, Some(drawn));
+        } else if next == 1 {
+            return Ok(drawn);
+        } else {
+            over = next;
+            if width > room.0 {
+                guess = (f64::from(next) * f64::from(room.0) / f64::from(width)) as u32;
+            }
+        }
+        if let Some(best) = best.take_if(|_| over - fits <= 1.max(fits / 20)) {
+            return Ok(best);
+        }
+        // A width's guess only where it is under the half: a word's width is not the whole of
+        // what is wrong with words that are too tall as well.
+        next = guess
+            .min(u32::midpoint(fits, over))
+            .clamp(fits + 1, over - 1);
+    }
+}
+
 /// The pipeline that draws one string, stopped when dropped.
 struct Pipeline {
     pipeline: gst::Pipeline,
     sink: gst_app::AppSink,
+    words: gst::Element,
 }
 
 impl Pipeline {
@@ -164,6 +283,12 @@ impl Pipeline {
         // each other, because a canvas `textAlign` does both.
         words.set_property_from_str("line-alignment", spec.align);
         words.set_property_from_str("valignment", spec.baseline);
+        if spec.fit {
+            // The margin is the frame's, and a word too long for a line is a size too large.
+            words.set_property("xpad", 0i32);
+            words.set_property("ypad", 0i32);
+            words.set_property_from_str("wrap-mode", "word");
+        }
 
         let sink = pipeline
             .by_name("sink")
@@ -176,12 +301,24 @@ impl Pipeline {
                 .build(),
         );
 
-        let playing = Self { pipeline, sink };
+        let playing = Self {
+            pipeline,
+            sink,
+            words,
+        };
         playing
             .pipeline
             .set_state(gst::State::Playing)
             .map_err(|e| format!("{description}: {e}"))?;
         Ok(playing)
+    }
+
+    /// How wide and how tall the words came out, once their frame is drawn.
+    fn extent(&self) -> (u32, u32) {
+        (
+            self.words.property("text-width"),
+            self.words.property("text-height"),
+        )
     }
 
     /// Wait for the one frame, or for why there is none.
@@ -280,6 +417,7 @@ mod tests {
             baseline: "center",
             width: 320,
             height: 180,
+            fit: false,
         }
     }
 
@@ -338,6 +476,136 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "nothing was drawn");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+    }
+
+    /// The share of a frame that is lit, and how many lines of words are in it: the runs of rows
+    /// with something in them, those cut by the edge of the margin among them.
+    fn lit(frame: &Frame) -> (f32, usize) {
+        let bytes = frame.bytes().expect("bytes were asked for");
+        let rows: Vec<usize> = bytes
+            .chunks_exact(frame.width as usize * 4)
+            .map(|row| row.chunks_exact(4).filter(|p| p[0] > 60).count())
+            .collect();
+        let lines = std::iter::once(&0)
+            .chain(&rows)
+            .zip(&rows)
+            .filter(|(before, row)| **before == 0 && **row > 0)
+            .count();
+        let share = rows.iter().sum::<usize>() as f32 / (frame.width * frame.height) as f32;
+        (share, lines)
+    }
+
+    /// Words too large for the frame are all in it set to fit, inside its margins, in letters
+    /// still large enough to fill a good part of it.
+    #[test]
+    fn words_set_to_fit_are_all_in_the_frame() {
+        for text in [
+            "A Very Long Title That Goes On And On, Featuring Somebody Else Entirely",
+            "Donaudampfschifffahrtsgesellschaft",
+            "one\ntwo\nthree\nfour\nfive",
+        ] {
+            for align in ["left", "center", "right"] {
+                let large = Spec {
+                    size: 72,
+                    align,
+                    ..spec(text)
+                };
+                let whole = drawn(&mut Words::render(&Spec {
+                    fit: true,
+                    ..large.clone()
+                }));
+                assert_eq!((whole.width, whole.height), (320, 180));
+                let (ink, lines) = lit(&whole);
+                assert!(ink > 0.02, "{align} {text:?} is {ink} ink");
+                if text.contains('\n') {
+                    assert_eq!(lines, 5, "{align} {text:?}");
+                }
+                let (large, _) = lit(&drawn(&mut Words::render(&large)));
+                assert!(
+                    large > ink,
+                    "{align} {text:?} was no smaller, {large} to {ink}"
+                );
+            }
+        }
+    }
+
+    /// Words taller than the frame are cut off at its edge and stand where Baseline says: the
+    /// first line at the top of it, the last at the bottom, the middle one in the middle.
+    #[test]
+    fn words_taller_than_the_frame_are_cut_off_rather_than_lost() {
+        let nine = ["-", "-", "-", "-", "M", "-", "-", "-", "-"];
+        let edge = |at: usize| {
+            let mut lines = ["-"; 9];
+            lines[at] = "M";
+            lines.join("\n")
+        };
+        for (baseline, text) in [
+            ("top", edge(0)),
+            ("center", nine.join("\n")),
+            ("bottom", edge(8)),
+        ] {
+            for (align, size) in [("left", 60), ("center", 60), ("right", 150)] {
+                let frame = drawn(&mut Words::render(&Spec {
+                    size,
+                    align,
+                    baseline,
+                    ..spec(&text)
+                }));
+                assert_eq!((frame.width, frame.height), (320, 180));
+                let (ink, _) = lit(&frame);
+                // The letter, where a dash alone is well under this.
+                assert!(ink > 0.02, "{align} {baseline} {size} is {ink} ink");
+            }
+        }
+    }
+
+    /// Words that fit as they are are the same picture either way.
+    #[test]
+    fn words_that_fit_already_are_drawn_as_they_were() {
+        for (align, baseline) in [("center", "center"), ("left", "top"), ("right", "bottom")] {
+            let plain = Spec {
+                size: 32,
+                align,
+                baseline,
+                ..spec("short")
+            };
+            let fitted = Spec {
+                fit: true,
+                ..plain.clone()
+            };
+            let [plain, fitted] = [plain, fitted].map(|spec| {
+                let frame = drawn(&mut Words::render(&spec));
+                frame.bytes().expect("bytes were asked for").to_vec()
+            });
+            assert!(plain == fitted, "{align} {baseline} moved");
+        }
+    }
+
+    /// The search ends in few drawings on the largest size that fits, to a twentieth, for words
+    /// too wide and for words too tall.
+    #[test]
+    fn the_largest_size_that_fits_takes_few_drawings() {
+        for wide in [true, false] {
+            for wanted in [1, 2, 7, 40, 100, 511] {
+                let mut drawings = 0;
+                let got = largest(512, (1000, 1000), |size| {
+                    drawings += 1;
+                    let by = f64::from(size) / (f64::from(wanted) + 0.5) * 1000.0;
+                    let extent = if wide {
+                        (by.ceil() as u32, 10)
+                    } else {
+                        (10, (by as u32).min(1000))
+                    };
+                    Ok((size, extent))
+                })
+                .unwrap();
+                assert!(got <= wanted, "{got} of {wanted}");
+                assert!(wanted - got <= 1.max(got / 20), "{got} of {wanted}");
+                assert!(drawings <= 10, "{drawings} drawings for {wanted}");
+            }
+        }
+        let never = largest(64, (10, 10), |size| Ok((size, (11, 11))));
+        assert_eq!(never, Ok(1), "nothing fits, and the smallest is drawn");
     }
 
     /// An empty string is a black frame rather than a failure.

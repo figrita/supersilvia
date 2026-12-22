@@ -2392,6 +2392,7 @@ than for the node that does it, with silvia's own label and icon: *Luminosity*, 
 | a field onto a **uniform number** | *Average*, *Highest*, *Lowest* — the same `tap`, through its `number` sidechain |
 | a picture onto a **uniform color** | *Mean Color* — the same `tap`, and only the one row |
 | a solid onto a **color** | *Render 3D* — a `solidrender`, and only the one row |
+| a uniform number onto **text** | *Format*, a `format` whose template is the number alone |
 | a number list onto a **uniform number** or a **field** | *Item*, a `get`; *Average*, *Highest*, *Lowest* and *Sum*, a `reduce` each; *Count*, a `length`; *Loudest Index*, a `reduce` |
 
 *Mean Color* is one row where the others are three because the extremes are extremes of a

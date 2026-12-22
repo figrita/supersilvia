@@ -207,6 +207,7 @@ pub static DEF: NodeDef = NodeDef {
             resolution: true,
             ..OptionDef::EMPTY
         },
+        OptionDef::check("fit", "Shrink to fit", false, OptionKind::Runtime),
         crate::nodes::SHOW_PREVIEW,
     ],
     values: &[ValueDef {
@@ -419,6 +420,7 @@ impl TextNode {
             baseline: baseline_of(ctx.option(id, "baseline")),
             width,
             height,
+            fit: ctx.option(id, "fit") == crate::nodes::ON,
         }
     }
 }
@@ -540,6 +542,7 @@ mod tests {
                 baseline: "center",
                 width: 320,
                 height: 180,
+                fit: false,
             };
             let started = &mut self.started;
             self.letters.step(spec, self.now, |spec| {
