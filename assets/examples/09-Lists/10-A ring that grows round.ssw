@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Twenty-eight stars go round a Stamp on Ring, the length of a Range into its Count, and two Ranges of twenty-eight give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star past the one before; a Range into an HSLA's Hue paints them red round to violet. Overlap lets a grown star show whole over its neighbors. The Oscillator swings the size Range's To, so the ring swells and settles. Try a Range from 0 to 0.5 into Turn, which twists each star about its own center, or the Ring's Radius."
+          "Text": "Fourteen stars go round a Stamp on Ring, the length of a Range into its Count, and two Ranges of fourteen give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star past the one before; a Range into an HSLA's Hue paints them red round to violet. Overlap lets a grown star show whole over its neighbors. The Oscillator swings the size Range's To, so the ring swells and settles. Try a Range from 0 to 0.5 into Turn, which twists each star about its own center, or the Ring's Radius."
         }
       },
       "width": 380.0
@@ -77,7 +77,7 @@
       },
       "controls": {
         "count": {
-          "Float": 28.0
+          "Float": 14.0
         },
         "from": {
           "Float": 0.25
@@ -116,7 +116,7 @@
       },
       "controls": {
         "count": {
-          "Float": 28.0
+          "Float": 14.0
         },
         "from": {
           "Float": 0.0
@@ -161,7 +161,7 @@
           ]
         },
         "size": {
-          "Float": 0.3
+          "Float": 0.28
         },
         "radius": {
           "Float": 0.6

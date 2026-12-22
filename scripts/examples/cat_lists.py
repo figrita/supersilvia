@@ -387,8 +387,8 @@ def stair(new):
     e.note(
         40,
         40,
-        "Twenty-eight stars go round a Stamp on Ring, the length of a Range into its Count, and "
-        "two Ranges of twenty-eight give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star "
+        "Fourteen stars go round a Stamp on Ring, the length of a Range into its Count, and "
+        "two Ranges of fourteen give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star "
         "past the one before; a Range into an HSLA's Hue paints them red round to violet. "
         "Overlap lets a grown star show whole over its neighbors. The Oscillator swings the "
         "size Range's To, so the ring swells and settles. Try a Range from 0 to 0.5 into "
@@ -396,12 +396,12 @@ def stair(new):
     )
     master = e.master(0, 0, length=8.0)
     star = e.add("star", 0, 0, controls={"foreground": "#ffffff", "background": "#00000000", "innerRadius": 0.45})
-    sizes = e.add("range", 0, 0, controls={"count": 28.0, "from": 0.25, "to": 1.6})
+    sizes = e.add("range", 0, 0, controls={"count": 14.0, "from": 0.25, "to": 1.6})
     e.cable(e.sway(0, 0, master, amplitude=0.5, offset=1.6), "output", sizes, "to")
-    hues = e.add("range", 0, 0, controls={"count": 28.0, "from": 0.0, "to": 0.82})
+    hues = e.add("range", 0, 0, controls={"count": 14.0, "from": 0.0, "to": 0.82})
     colors = e.add("hsla", 0, 0, controls={"s": 0.8, "l": 0.6})
     e.cable(hues, "list", colors, "h")
-    ring = stamp(e, star, "ring", {"size": 0.3, "radius": 0.6}, overlap=True)
+    ring = stamp(e, star, "ring", {"size": 0.28, "radius": 0.6}, overlap=True)
     e.cable(sizes, "list", ring, "count")
     e.cable(sizes, "list", ring, "copyScaleX")
     e.cable(sizes, "list", ring, "copyScaleY")
