@@ -3,6 +3,7 @@
 note that says what a patch is for."""
 
 from ast_common import SUNSET, notes_under
+from lib import LARGE
 
 ORDER = 13
 CATEGORY = "Text and drawing"
@@ -85,7 +86,8 @@ def extruded(new):
         40,
         "Extrude pushes a picture out into a slab: solid where its brightness is over "
         "Threshold, Depth deep. The Blur softens the letters' edges first, which is what lets a "
-        "low Steepness draw them smooth and fast — unplug it and the edges tear. Threshold is "
+        "low Steepness draw them smooth and fast — take it out and the edges tear. An Output draws the soft word "
+        "once and Extrude takes its Frame, since it reads its picture many times a pixel. Threshold is "
         "0.25 so the letters come out full. Try Depth and Bevel, or type another word.",
     )
     master = e.master(0, 0, length=8.0)
@@ -103,8 +105,10 @@ def extruded(new):
         bevel=0.04,
         color="#f0a35e",
     )
-    e.cable(soft, "output", letters, "profile")
-    e.show(0, 0, letters, master, (0.06, 0.03), controls={"distance": 6.0, "tilt": 0.06, "light": 0.2})
+    drawn = e.output(0, 0)
+    e.cable(soft, "output", drawn, "input")
+    e.cable(drawn, "frame", letters, "profile")
+    e.show(0, 0, letters, master, (0.06, 0.03), resolution=LARGE, controls={"distance": 6.0, "tilt": 0.06, "light": 0.2})
     return e
 
 

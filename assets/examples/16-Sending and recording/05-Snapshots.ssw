@@ -67,13 +67,13 @@
       },
       "controls": {
         "count": {
-          "Float": 420.0
+          "Float": 260.0
         },
         "radius": {
           "Float": 1.25
         },
         "dotSize": {
-          "Float": 0.045
+          "Float": 0.055
         },
         "bg": {
           "Color": [
@@ -112,7 +112,9 @@
           "Float": 0.02
         }
       },
-      "options": {}
+      "options": {
+        "quality": "low"
+      }
     },
     {
       "id": 6,
@@ -143,7 +145,7 @@
         }
       },
       "options": {
-        "resolution": "1280x720",
+        "resolution": "960x540",
         "writer": "gif"
       }
     }

@@ -162,7 +162,7 @@ not alpha**: ScreenCaptureKit leaves what is outside a window clear, so the fram
 layout and the conversion pass writes it opaque. That is read in `SCStream.h`, where the
 stream's background colour is clear by default, and not on a captured screen. **The menu
 bar's *Stop sharing* ends the stream, and the end reaches the status line two ways**, each
-writing *the source stopped* where the camera's `error` reads a pipeline's end of stream: the
+writing *the source stopped* where a pipeline's end of stream is read as *the screen stopped*: the
 delegate's `stream:didStopWithError:`, whose error is taken as optional because a nil one has
 been seen despite the header, and a sample whose `SCStreamFrameInfoStatus` is
 `SCFrameStatusStopped`. A stop the system caused rather than the person carries its reason
@@ -440,6 +440,10 @@ listing — the microphones', the cameras' — is started, and a node that takes
 Plasma's own consumer of a screen cast (`plasma-screencast-node-<n>`, a live window
 thumbnail), so the burst comes and goes with Plasma, not with anything the app does. Seen with
 PipeWire's plugin on Fedora 44, 28 September 2026.
+
+**A camera that cannot be opened says so in plain words** — *the camera is in use by another
+program*, *the camera has no picture of that size: set Size to Auto* — and never by the pipeline,
+which the log has with the element that failed and its own message (`fault::source`).
 
 **Nothing converts a camera's frame on the CPU, and nothing copies it before the upload.** The
 sink asks for any of the formats the renderer uploads as they are — RGB in four byte orders,
@@ -819,7 +823,9 @@ on every machine. Where they keep the rate the file names, that is the rate. Oth
 finest step they are laid on (`file::cadence`), at most 240 a second, and `videorate` repeats a
 frame where there is a gap: every source frame has a place, and none is skipped. A phone also
 films upright by storing the picture on its side with a tag, which `videoflip` turns by. The size
-cap is on the height as it stands, so an upright 1080x1920 clip is prepared at 608x1080.
+cap is on the shorter side of the picture as it stands, so an upright 1080x1920 clip is prepared
+at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the
+H.264 encoders take, so a strip wider than that is prepared smaller.
 
 **A frame that is not there is answered once.** The original is played as it is for a poster, and
 it can still be uneven. A seek that lands on another frame is tried again, and when two agree the
@@ -928,7 +934,12 @@ scrubs it here. Frames go in one at a time as RGBA8 rows-top-first, each stamped
 index over the frame rate, so the file's clock is the render's and not the wall's; the file
 is written to a `.part` beside its name and renamed at the end, so a half-written render is
 never mistaken for a clip. A rename that is refused is tried again for a second, and then the
-finished file stays as the `.part`, which the error names.
+finished file stays as the `.part`, which the error names. A live recording goes the same way but
+for its muxer, which writes pieces that play before the file is closed
+([rendering.md](rendering.md#live-recording)).
+
+A PNG or a GIF whose writing fails is taken away as a video is, so a full disk leaves the
+sequence's whole pictures and no cut-off one.
 
 **A size the encoder does not take is refused before anything is made**, by the widths and heights
 its element declares, which the plugins read from the GPU: Intel's H.264 takes 32 to 4096 pixels a

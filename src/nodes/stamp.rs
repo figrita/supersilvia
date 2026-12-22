@@ -75,11 +75,11 @@ fn layout_wgsl(layout: &str, overlap: bool, stamp: &str) -> String {
                 "    let radius = {{radius}};
     let ring = max(n, 1.0);
     let w = 6.2831853 / ring;
-    let near = floor_mod(round(floor_mod(atan2(uv.y, uv.x), 6.2831853) / w), ring);
+    let near = count_mod(round(floor_mod(atan2(uv.y, uv.x), 6.2831853) / w), ring);
 {order}    for (var j = 0; j < {loops}; j++) {{
         let step = order[j];
         if (n < 1.0 || (n < 3.0 && step == -1.0) || (n < 2.0 && step != 0.0)) {{ continue; }}
-        let i = floor_mod(near + step, ring);
+        let i = count_mod(near + step, ring);
         let center = radius * vec2f(cos(i * w), sin(i * w));
 {stamp}    }}
 "

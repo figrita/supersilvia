@@ -1003,6 +1003,7 @@ impl eframe::App for App {
 
         self.confirm_window(ui);
         self.project_name_window(ui.ctx());
+        self.stopped_window(ui);
         self.crashlog_frame(ui);
         self.recovery_window(ui);
         self.show_preferences(ui);

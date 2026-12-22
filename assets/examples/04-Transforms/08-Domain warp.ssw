@@ -90,7 +90,7 @@
           "Float": 0.9
         },
         "octaves": {
-          "Float": 3.0
+          "Float": 2.0
         }
       },
       "options": {

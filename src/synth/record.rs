@@ -54,7 +54,7 @@ pub struct Recorded {
     /// Frames in the file, and how many of them repeat the frame before for lack of a picture.
     pub frames: u64,
     pub dropped: u64,
-    /// How long it ran on the show's clock.
+    /// How long it ran on the show's clock, or how long the file is where its writer failed.
     pub seconds: f64,
     /// Why it stopped, where it was not the Stop button.
     pub why: Option<String>,
@@ -113,6 +113,7 @@ struct Stop {
 pub(super) struct Finishing {
     output: NodeId,
     seq: u64,
+    fps: f64,
     seconds: f64,
     why: Option<String>,
     recorder: Recorder,
@@ -165,6 +166,7 @@ impl Recording {
         Finishing {
             output: self.output,
             seq: self.seq,
+            fps: self.fps,
             seconds: stop.seconds,
             why: stop.why,
             recorder: self.recorder,
@@ -336,7 +338,7 @@ impl Synth {
     }
 
     /// The run is ending: every recording is closed where it stands and every file waited
-    /// for, so quitting leaves films rather than `.part`s.
+    /// for, so quitting leaves finished films.
     pub fn finish_recordings(&mut self) {
         self.close_recordings("the app quit");
         for mut f in std::mem::take(&mut self.finishing) {
@@ -372,16 +374,21 @@ impl Synth {
     }
 }
 
-/// How a finished writer's file came out.
+/// How a finished writer's file came out. One that failed and kept a file is a recording that
+/// stopped for the writer's reason.
 fn ended(f: &mut Finishing) -> RecordEnd {
     let result = match f.recorder.outcome() {
-        Some(Ok(destination)) => Ok(Recorded {
-            destination,
-            frames: f.recorder.written(),
-            dropped: f.recorder.dropped(),
-            seconds: f.seconds,
-            why: f.why.clone(),
-        }),
+        Some(Ok(destination)) => {
+            let frames = f.recorder.written();
+            let failed = f.recorder.error();
+            Ok(Recorded {
+                destination,
+                frames,
+                dropped: f.recorder.dropped(),
+                seconds: failed.as_ref().map_or(f.seconds, |_| frames as f64 / f.fps),
+                why: failed.or_else(|| f.why.clone()),
+            })
+        }
         Some(Err(e)) => Err(e),
         None => Err("the writer stopped without a word".to_string()),
     };

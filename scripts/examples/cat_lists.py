@@ -6,6 +6,7 @@ makes it colors, Lag eases it and Reduce brings it back to one number."""
 
 from ast_common import CHOOSE_AUDIO
 from timekit import INK
+from lib import LARGE, MEDIUM
 
 ORDER = 9
 CATEGORY = "Lists"
@@ -153,7 +154,7 @@ def rolled(new):
     for row, r in lists.items():
         e.cable(r, "list", sky, row)
     e.cable(lists["copyScaleX"], "list", sky, "copyScaleY")
-    e.cable(sky, "output", e.output(0, 0), "input")
+    e.cable(sky, "output", e.output(0, 0, resolution=LARGE), "input")
     return e
 
 
@@ -204,7 +205,7 @@ def ripple(new):
         40,
         40,
         "A list into a maths node runs the maths once per item and gives a list back. Grid Points "
-        "lays out 16 × 9 dots; Pythagorean takes each dot's X and Y and gives its distance from "
+        "lays out 12 × 7 dots; Pythagorean takes each dot's X and Y and gives its distance from "
         "the middle, and the Sine of that distance, its Phase walked back by the Master Gear, "
         "is a wave rolling outward. Add 0.55 and every dot has a size, small in the troughs and "
         "big on the crests. Try the Sine's Frequency, or Grid Points' Columns and Rows.",
@@ -214,7 +215,7 @@ def ripple(new):
         "gridpoints",
         0,
         0,
-        controls={"columns": 16.0, "rows": 9.0, "width": 3.4, "height": 1.9},
+        controls={"columns": 12.0, "rows": 7.0, "width": 3.4, "height": 1.9},
     )
     far = e.add("pythagorean", 0, 0)
     e.cable(grid, "x", far, "a")
@@ -231,13 +232,13 @@ def ripple(new):
     )
     dot = e.add("circle", 0, 0, controls={"radius": 0.9, "softness": 0.06, "background": "#00000000"})
     e.cable(fill, "output", dot, "foreground")
-    dots = stamp(e, dot, "points", {"size": 0.21}, key="color")
+    dots = stamp(e, dot, "points", {"size": 0.27}, key="color")
     e.cable(grid, "x", dots, "count")
     e.cable(grid, "x", dots, "copyX")
     e.cable(grid, "y", dots, "copyY")
     e.cable(size, "output", dots, "copyScaleX")
     e.cable(size, "output", dots, "copyScaleY")
-    e.cable(dots, "output", e.output(0, 0), "input")
+    e.cable(dots, "output", e.output(0, 0, resolution=MEDIUM), "input")
     return e
 
 
@@ -387,8 +388,8 @@ def stair(new):
     e.note(
         40,
         40,
-        "Twenty-eight stars go round a Stamp on Ring, the length of a Range into its Count, and "
-        "two Ranges of twenty-eight give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star "
+        "Fourteen stars go round a Stamp on Ring, the length of a Range into its Count, and "
+        "two Ranges of fourteen give each one its own size and color. A Range from 0.25 up into Scale X and Y grows each star "
         "past the one before; a Range into an HSLA's Hue paints them red round to violet. "
         "Overlap lets a grown star show whole over its neighbors. The Oscillator swings the "
         "size Range's To, so the ring swells and settles. Try a Range from 0 to 0.5 into "
@@ -396,12 +397,12 @@ def stair(new):
     )
     master = e.master(0, 0, length=8.0)
     star = e.add("star", 0, 0, controls={"foreground": "#ffffff", "background": "#00000000", "innerRadius": 0.45})
-    sizes = e.add("range", 0, 0, controls={"count": 28.0, "from": 0.25, "to": 1.6})
+    sizes = e.add("range", 0, 0, controls={"count": 14.0, "from": 0.25, "to": 1.6})
     e.cable(e.sway(0, 0, master, amplitude=0.5, offset=1.6), "output", sizes, "to")
-    hues = e.add("range", 0, 0, controls={"count": 28.0, "from": 0.0, "to": 0.82})
+    hues = e.add("range", 0, 0, controls={"count": 14.0, "from": 0.0, "to": 0.82})
     colors = e.add("hsla", 0, 0, controls={"s": 0.8, "l": 0.6})
     e.cable(hues, "list", colors, "h")
-    ring = stamp(e, star, "ring", {"size": 0.3, "radius": 0.6}, overlap=True)
+    ring = stamp(e, star, "ring", {"size": 0.28, "radius": 0.6}, overlap=True)
     e.cable(sizes, "list", ring, "count")
     e.cable(sizes, "list", ring, "copyScaleX")
     e.cable(sizes, "list", ring, "copyScaleY")

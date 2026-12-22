@@ -191,7 +191,12 @@ fn a_resolution_change_stops_the_recording_and_says_so() {
         recorded.why
     );
     assert!(recorded.destination.is_file());
-    assert!(!recorded.destination.with_extension("part").exists());
+    assert!(
+        !recorded
+            .destination
+            .with_extension("unfinished.mp4")
+            .exists()
+    );
     let info = supersilvia::video::clip::discover(&recorded.destination).expect("playable");
     assert_eq!(
         (info.width, info.height),
@@ -235,7 +240,7 @@ fn closing_its_tab_stops_the_recording() {
 }
 
 /// **A recording whose encoder fails says the encoder's reason**, on its row and in the status
-/// line, and leaves no file.
+/// line, and leaves no file where nothing of it plays.
 #[test]
 fn a_recording_whose_encoder_fails_says_why() {
     use supersilvia::video::hardware::{StandIn, pretend};

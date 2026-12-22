@@ -51,7 +51,7 @@
           "Float": 0.9
         },
         "octaves": {
-          "Float": 4.0
+          "Float": 2.0
         },
         "contrast": {
           "Float": 1.0
@@ -138,7 +138,7 @@
           "Float": 2.0
         },
         "sampleDistance": {
-          "Float": 1.5
+          "Float": 2.0
         }
       },
       "options": {
@@ -164,7 +164,7 @@
         }
       },
       "options": {
-        "resolution": "1280x720",
+        "resolution": "800x450",
         "writer": "gif"
       }
     }

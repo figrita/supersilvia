@@ -756,3 +756,133 @@ fn a_picture_read_by_the_pixel_scales_in_whole_pixels() {
         assert_eq!(*got, noise[y * 320 + x], "{x} {y}");
     }
 }
+
+/// **Which copy a whole number is wraps to nought at the count, whatever the count.** Every
+/// number from two counts below nought to two past, at every count to 256: a GPU that divides
+/// by a rounded reciprocal gives `floor_mod(28, 28)` as 28, and a ring's first copy is then
+/// drawn with a row past the end of its list.
+#[test]
+fn a_whole_number_wraps_exactly_at_every_count() {
+    let gpu = gpu::gpu();
+    let shader = gpu::module(
+        &[],
+        &[],
+        "
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let n = floor(frag_coord.y) + 1.0;
+    let i = floor(frag_coord.x) - 2.0 * n;
+    let whole = (i32(frag_coord.x) + 2 * i32(n)) % i32(n);
+    let right = count_mod(i, n) == f32(whole);
+    return vec4f(select(0.0, 1.0, right), 0.0, 0.0, 1.0);
+}
+",
+    );
+    let out = NodeId(1);
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let jobs = |send, mode| vec![job(out, (1280, 256), &shader, send, mode, Vec::new())];
+    gpu::link_all(&mut renderer, &jobs);
+    renderer.draw(&tick(0.0, jobs(false, DRAW)));
+    let drawn = floats_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+    let wrong = drawn.as_chunks::<4>().0.iter().filter(|c| c[0] != 1.0);
+    assert_eq!(wrong.count(), 0, "numbers that wrapped wrong");
+}
+
+/// **A noise's cells are the same on every GPU.** Each cell of a Static, worked out here in
+/// integers, is what the GPU drew, to the byte.
+#[test]
+fn a_static_draws_the_cells_its_hash_gives_in_integers() {
+    fn mix(mut x: u32) -> u32 {
+        x ^= x >> 16;
+        x = x.wrapping_mul(0x7feb_352d);
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x846c_a68b);
+        x ^ (x >> 16)
+    }
+    let (g, _, out) = gpu::one_node("static");
+    let (shader, values) = gpu::compiled(&g, out);
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    // Ten cells to a unit and two units of height: twenty cells of ten pixels.
+    let jobs = |send, mode| vec![job(out, (200, 200), &shader, send, mode, values.clone())];
+    gpu::link_all(&mut renderer, &jobs);
+    renderer.draw(&tick(0.0, jobs(false, DRAW)));
+    let drawn = gpu::rgba_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+    for (row, y) in (-10i32..10).enumerate() {
+        for (column, x) in (-10i32..10).enumerate() {
+            let key = mix(0x9e37_79b9);
+            let hash = mix((x as u32).wrapping_add(mix((y as u32).wrapping_add(key))));
+            let tone = f64::from(hash >> 8) / 16_777_216.0 * 255.0;
+            let pixel = drawn[(row * 10 + 5) * 200 + column * 10 + 5];
+            assert!(
+                (f64::from(pixel[0]) - tone).abs() <= 1.0,
+                "cell {x}, {y}: {pixel:?}, not {tone}"
+            );
+        }
+    }
+}
+
+/// **A pixel sort puts every pixel of a run in its place.** Each column of a Static is cut into
+/// runs that rise, or fall where Order says, with none of its pixels lost and none drawn twice
+/// but in the runs the frame's two edges cut.
+#[test]
+fn a_pixel_sort_orders_every_run_of_a_column() {
+    const SIZE: (u32, u32) = (64, 720);
+    const CHUNK: usize = 32;
+    let draw = |order: Option<&str>| {
+        let mut g = Graph::new();
+        let noise = add(&mut g, "static");
+        // One cell to a pixel, a frame being two units high.
+        g.get_mut(noise)
+            .unwrap()
+            .controls
+            .insert("scale", ControlValue::Float(360.0));
+        let out = add(&mut g, "output");
+        let mut from = PortRef::new(noise, "color");
+        if let Some(order) = order {
+            let sort = add(&mut g, "pixelsort");
+            let node = g.get_mut(sort).unwrap();
+            node.controls.insert("threshold", ControlValue::Float(0.0));
+            node.options.insert("direction", "vertical".into());
+            node.options.insert("sortOrder", order.into());
+            g.connect(from, PortRef::new(sort, "input")).unwrap();
+            from = PortRef::new(sort, "color");
+        }
+        g.connect(from, PortRef::new(out, "input")).unwrap();
+        let (shader, values) = gpu::compiled(&g, out);
+        let gpu = gpu::gpu();
+        let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+        let jobs = |send, mode| vec![job(out, SIZE, &shader, send, mode, values.clone())];
+        gpu::link_all(&mut renderer, &jobs);
+        renderer.draw(&tick(0.0, jobs(false, DRAW)));
+        let texels = floats_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+        let texels = texels.as_chunks::<4>().0;
+        let column = |x: usize| (0..SIZE.1 as usize).map(move |y| texels[y * 64 + x][0].to_bits());
+        (0..SIZE.0 as usize)
+            .map(|x| column(x).collect())
+            .collect::<Vec<Vec<u32>>>()
+    };
+    let plain = draw(None);
+    for order in ["ascending", "descending"] {
+        for (x, (before, after)) in plain.iter().zip(draw(Some(order))).enumerate() {
+            let breaks = after
+                .windows(2)
+                .filter(|w| (w[0] > w[1]) == (order == "ascending") && w[0] != w[1])
+                .count();
+            // Every CHUNK pixels holds two runs at most.
+            let runs = 2 * (after.len() / CHUNK + 2);
+            assert!(breaks < runs, "column {x}, {order}: {breaks} breaks");
+            let mut left = before.clone();
+            for v in &after {
+                if let Some(at) = left.iter().position(|b| b == v) {
+                    left.swap_remove(at);
+                }
+            }
+            assert!(
+                left.len() < 2 * CHUNK,
+                "column {x}, {order}: {} lost",
+                left.len()
+            );
+        }
+    }
+}

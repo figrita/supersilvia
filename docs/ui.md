@@ -2628,8 +2628,9 @@ frame, and otherwise between the lowest and the highest it reached on the grid t
 number that is not finite is magenta. With the pointer over it the thumbnail is drawn five
 times larger beside the pointer, with the two ends a number was shaded between under it.
 
-**A varying output with no thumbnail yet prints its declared range there instead** — a
-workspace whose pass has not linked, or one with `SUPERSILVIA_THUMBS=0` — where
+**A varying output with no thumbnail prints its declared range there instead** — a
+workspace whose pass has not linked, a port at the [end of a chain too long to draw every
+thumbnail of](rendering.md#the-workspace-pass), or `SUPERSILVIA_THUMBS=0` — where
 `OutputDef::range` has one — `[0, 1]` on a `mask`, a `luminosity`, a
 channel — in `theme.text_muted()`, the same slot the uniform readout owns. It is a static fact
 standing in for a measurement there is none of: a `UniformNumber` output keeps its own live
@@ -3521,6 +3522,19 @@ the failures, the last Open's warnings, the last export's report — and what is
 stays, since it is still wrong. A click away from the list closes it; a click on the badge
 opens and closes it. Nothing of it is saved: a problem is about this run. The list draws and
 returns a `ProblemAction`, and `App` answers.
+
+## When the picture stops
+
+**The synth's thread can die while the editor runs on**, since neither waits on the other: every
+menu answers and the picture never changes again. The editor looks at the thread once a frame
+(`App::watch_synth`, `app/stopped.rs`) and the first time it is gone puts up *The picture has
+stopped*, a modal over the canvas, and a line on the problems list. The project is the editor's
+and is whole. **Save and restart** saves it and starts supersilvia again on it — **Restart**
+where there is nothing to save — and a save that fails says why in the notice. **Not yet** goes
+back to the editor, where the project can be edited and saved as ever and a render or a recording
+is refused. A recording that was running is closed under its name, and a render that was running
+no longer holds the document closed. The thread is never started again in the same run: what
+broke it may be the project, and what it held is gone.
 
 ## The keyboard shortcuts window
 

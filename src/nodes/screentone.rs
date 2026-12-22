@@ -35,6 +35,7 @@
 
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::macros::{node, varying};
+use crate::nodes::noise::CELL_HASH_WGSL;
 use crate::nodes::{
     Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind, REFERENCE_HEIGHT,
 };
@@ -149,13 +150,6 @@ node! {
 
 // ------------------------------------------------------------------------------------ mosaic
 
-/// One 0 to 1 pair per cell, for jittering a cell's center off the lattice.
-pub const MOSAIC_JITTER_WGSL: &str = "fn mosaicJitter(cell: vec2f) -> vec2f {
-    return vec2f(
-        fract(sin(dot(cell, vec2f(12.9898, 78.233))) * 43758.5453),
-        fract(sin(dot(cell, vec2f(269.5, 183.3))) * 43758.5453));
-}";
-
 /// The lattice one mosaic shape lays down: where the cell's center is, and how far inside the
 /// cell the fragment sits.
 ///
@@ -169,8 +163,9 @@ fn mosaic_lattice_wgsl(shape: &str) -> &'static str {
     let a = floor_mod2(p, r) - hs;
     let b = floor_mod2(p - hs, r) - hs;
     let gv = select(b, a, dot(a, a) < dot(b, b));
-    let id = round(p - gv);
-    let cellCenter = (id + (mosaicJitter(id) - 0.5) * randomness) / cellSize;
+    let middle = p - gv;
+    let id = round(middle / hs);
+    let cellCenter = (middle + (cellHash2(id, 0.0) - 0.5) * randomness) / cellSize;
     let absGv = abs(gv);
     let edge = 0.5 - max(dot(absGv, normalize(vec2f(1.0, 1.73))), absGv.x);
 "
@@ -183,7 +178,7 @@ fn mosaic_lattice_wgsl(shape: &str) -> &'static str {
     let tri = cell + (1.0 - upper);
     let g = mix(1.0 - f, f, upper);
     let middle = tri + vec2f(0.5, 0.5 + mix(0.166, -0.166, upper))
-        + (mosaicJitter(tri) - 0.5) * randomness;
+        + (cellHash2(tri, 0.0) - 0.5) * randomness;
     let cellCenter = vec2f(middle.x + middle.y * 0.5, middle.y / 0.866) / cellSize;
     let edge = min(min(g.x, g.y), 1.0 - g.x - g.y);
 "
@@ -198,7 +193,7 @@ fn mosaic_lattice_wgsl(shape: &str) -> &'static str {
         for (var x = -1; x <= 1; x++) {
             let neighbor = vec2f(f32(x), f32(y));
             let cell = base + neighbor;
-            let jitter = mosaicJitter(cell);
+            let jitter = cellHash2(cell, 0.0);
             let d = length(neighbor + mix(vec2f(0.5), jitter, randomness) - f);
             if (d < minDist) {
                 secondDist = minDist;
@@ -216,7 +211,7 @@ fn mosaic_lattice_wgsl(shape: &str) -> &'static str {
         _ => {
             "    let cell = floor(p);
     let f = fract(p);
-    let cellCenter = (cell + 0.5 + (mosaicJitter(cell) - 0.5) * randomness) / cellSize;
+    let cellCenter = (cell + 0.5 + (cellHash2(cell, 0.0) - 0.5) * randomness) / cellSize;
     let edge = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
 "
         }
@@ -271,7 +266,7 @@ node! {
             "voronoi" => "Voronoi",
         ],
     ],
-    wgsl_utils: [MOSAIC_JITTER_WGSL],
+    wgsl_utils: [CELL_HASH_WGSL],
     // A cable can drive the frequency to zero, where the lattice divides by it, and the
     // smoothing to zero, where a `smoothstep` of equal edges is undefined.
     wgsl_common: varying(|node, ctx| {
@@ -308,14 +303,17 @@ node! {
 /// indexed by the cell rather than a chain of conditionals.
 pub(crate) fn dither_threshold_wgsl(mode: &str) -> &'static str {
     match mode {
-        "bayer2" => "    let bx = i32(floor_mod(cellPixel.x, 2.0));
+        "bayer2" => {
+            "    let bx = i32(floor_mod(cellPixel.x, 2.0));
     let by = i32(floor_mod(cellPixel.y, 2.0));
     let idx = bx + by * 2;
     var ranks = array<f32, 4>(0.0, 2.0, 3.0, 1.0);
     let rank = ranks[idx];
     let threshold = (rank + 0.5) / 4.0;
-",
-        "bayer8" => "    let bx = i32(floor_mod(cellPixel.x, 8.0));
+"
+        }
+        "bayer8" => {
+            "    let bx = i32(floor_mod(cellPixel.x, 8.0));
     let by = i32(floor_mod(cellPixel.y, 8.0));
     var val = 0;
     val |= ((bx ^ by) & 1) << 5u;
@@ -325,11 +323,15 @@ pub(crate) fn dither_threshold_wgsl(mode: &str) -> &'static str {
     val |= (((bx ^ by) & 4) >> 2u) << 1u;
     val |= (by & 4) >> 2u;
     let threshold = (f32(val) + 0.5) / 64.0;
-",
-        "noise" => "    let n = fract(sin(dot(cellPixel, vec2f(127.1, 311.7))) * 43758.5453);
-    let threshold = fract(n * fract(sin(dot(cellPixel.yx + 31.71, vec2f(269.5, 183.3))) * 28461.7231));
-",
-        _ => "    let bx = i32(floor_mod(cellPixel.x, 4.0));
+"
+        }
+        "noise" => {
+            "    let pair = cellHash2(cellPixel, 0.0);
+    let threshold = pair.x * pair.y;
+"
+        }
+        _ => {
+            "    let bx = i32(floor_mod(cellPixel.x, 4.0));
     let by = i32(floor_mod(cellPixel.y, 4.0));
     var val = 0;
     val |= ((bx ^ by) & 1) << 3u;
@@ -337,7 +339,8 @@ pub(crate) fn dither_threshold_wgsl(mode: &str) -> &'static str {
     val |= (((bx ^ by) & 2) >> 1u) << 1u;
     val |= (by & 2) >> 1u;
     let threshold = (f32(val) + 0.5) / 16.0;
-",
+"
+        }
     }
 }
 
@@ -380,6 +383,7 @@ node! {
             "none" => "None",
         ],
     ],
+    wgsl_utils: [CELL_HASH_WGSL],
     wgsl_common: varying(|node, ctx| {
         let grid = pixel_grid_wgsl();
         let quantized = format!(

@@ -1116,11 +1116,11 @@ fn a_recording_of_live_ticks_is_a_film_as_long_as_the_show() {
         );
         parts = std::fs::read_dir(root.join("recordings")).map_or(0, |d| {
             d.flatten()
-                .filter(|e| e.path().extension().is_some_and(|x| x == "part"))
+                .filter(|e| e.path().to_string_lossy().ends_with(".unfinished.mp4"))
                 .count()
         });
     }
-    assert_eq!(parts, 1, "written as a .part while it runs");
+    assert_eq!(parts, 1, "written as .unfinished.mp4 while it runs");
     // The clock starts on the first tick that asks for a picture, its first slot, so a hundred
     // and twenty ticks are a hundred and nineteen of the show's sixtieths after it.
     let seconds = app.recording_of(out).expect("still recording").seconds;
@@ -1139,8 +1139,8 @@ fn a_recording_of_live_ticks_is_a_film_as_long_as_the_show() {
         "the Output, the time, and an .mp4: {name}"
     );
     assert!(
-        !file.with_extension("part").exists(),
-        "the .part is renamed"
+        !file.with_extension("unfinished.mp4").exists(),
+        "it is renamed"
     );
     let info = supersilvia::video::clip::discover(&file).expect("a playable clip");
     assert_eq!(
@@ -1231,7 +1231,12 @@ fn deleting_the_output_mid_recording_finalizes_the_file() {
         "it says why it stopped: {:?}",
         recorded.why
     );
-    assert!(!recorded.destination.with_extension("part").exists());
+    assert!(
+        !recorded
+            .destination
+            .with_extension("unfinished.mp4")
+            .exists()
+    );
     let info = supersilvia::video::clip::discover(&recorded.destination).expect("a playable clip");
     assert_eq!(info.frames, 15, "half a second at 30 fps: {info:?}");
     let _ = std::fs::remove_dir_all(&root);
@@ -1247,6 +1252,49 @@ fn add_node(app: &mut supersilvia::App, slug: &'static str) -> supersilvia::grap
     })
     .unwrap();
     app.graph().iter().map(|(id, _)| id).max().unwrap()
+}
+
+/// **A render of a size the GPU cannot draw is refused, with the size and the limit**, and no
+/// folder is made for it.
+#[test]
+fn a_render_too_large_for_the_gpu_is_refused() {
+    use supersilvia::app::render::{Format, Outcome, RenderSettings};
+    let (mut app, out, root) = recording_patch("render-large", 30.0);
+    app.apply(supersilvia::Command::SetOption {
+        node: out,
+        key: "resolution",
+        value: "16384x16".to_string(),
+    })
+    .unwrap();
+    let dir = root.join("renders").join("large");
+    app.start_render(
+        out,
+        &RenderSettings {
+            fps: 30.0,
+            frames: 2,
+            warmup: supersilvia::clock::Warmup::Black,
+            supersample: 4,
+            format: Format::PngSequence,
+            destination: dir.clone(),
+        },
+    )
+    .expect("asked of the synth");
+    app.publish_plan();
+    app.tick(1.0 / 60.0);
+    let Some(Outcome::Failed(why)) = app.render_outcome() else {
+        panic!("{:?}", app.render_outcome());
+    };
+    assert!(
+        why.starts_with("16384x16 at 4x supersampling is 65536x64, and this GPU draws at most "),
+        "{why}"
+    );
+    assert!(
+        why.ends_with("lower the supersampling or the resolution"),
+        "{why}"
+    );
+    assert!(!dir.exists(), "nothing was made");
+    assert!(!app.rendering());
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// Render `frames` frames of `out` at `fps` from playhead zero, with a black warm-up, as a PNG

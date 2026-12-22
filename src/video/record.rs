@@ -23,9 +23,10 @@
 //! a push into it waits for room, so a slow encoder backs up into this thread and from it into
 //! refusals rather than into memory.
 //!
-//! The file is [`super::encode::Encoder`]'s: the hardware encoder into an `.mp4`, written as a
-//! `.part` and renamed when it closes, so a crash leaves only the `.part`. Picture only, and
-//! premultiplied over black, as a video render is. See
+//! The file is [`super::encode::Encoder::live`]'s: the hardware encoder into an `.mp4`, written
+//! as `.unfinished.mp4` and renamed when it closes. A crash leaves the `.unfinished.mp4`, which
+//! plays to within a second or so of the end, and a writer that fails keeps what it had under the
+//! file's own name. Picture only, and premultiplied over black, as a video render is. See
 //! [docs/rendering.md](../../docs/rendering.md#live-recording).
 
 use std::path::{Path, PathBuf};
@@ -52,7 +53,12 @@ pub trait Sink: Send + 'static {
     ///
     /// # Errors
     /// The file did not close.
-    fn finish(self: Box<Self>) -> Result<PathBuf, String>;
+    fn finish(&mut self) -> Result<PathBuf, String>;
+    /// After any of these failed: the file with what was written of it, and how many frames that
+    /// is, where there is anything to keep.
+    fn keep(&mut self) -> Option<(PathBuf, u64)> {
+        None
+    }
 }
 
 impl Sink for super::encode::Encoder {
@@ -64,8 +70,12 @@ impl Sink for super::encode::Encoder {
         super::encode::Encoder::repeat(self)
     }
 
-    fn finish(self: Box<Self>) -> Result<PathBuf, String> {
-        super::encode::Encoder::finish(*self)
+    fn finish(&mut self) -> Result<PathBuf, String> {
+        self.end()
+    }
+
+    fn keep(&mut self) -> Option<(PathBuf, u64)> {
+        super::encode::Encoder::keep(self)
     }
 }
 
@@ -112,7 +122,7 @@ impl Recorder {
     /// # Errors
     /// No hardware encoder, a size of nothing, or a folder that could not be made.
     pub fn start(dest: &Path, size: (u32, u32), fps: f64) -> Result<Self, String> {
-        let encoder = super::encode::Encoder::start(dest, size.0, size.1, fps)?;
+        let encoder = super::encode::Encoder::live(dest, size.0, size.1, fps)?;
         Self::with_sink(Box::new(encoder), size)
     }
 
@@ -195,7 +205,9 @@ impl Recorder {
             .is_none_or(std::thread::JoinHandle::is_finished)
     }
 
-    /// Once [`Self::done`]: where the file went, or why it did not. Taken once.
+    /// Once [`Self::done`]: where the file went, or why there is none. A file with an
+    /// [`Self::error`] beside it is what was kept of a recording that failed, [`Self::written`]
+    /// the frames in it. Taken once.
     pub fn outcome(&mut self) -> Option<Result<PathBuf, String>> {
         if !self.done() {
             return None;
@@ -209,7 +221,7 @@ impl Recorder {
 
 impl Drop for Recorder {
     /// A recorder dropped unclosed is a run ending: the file is closed after the latest slot
-    /// offered, and waited for, so quitting leaves a film rather than a `.part`.
+    /// offered, and waited for, so quitting leaves a finished film.
     fn drop(&mut self) {
         self.close(self.latest.map_or(1, |l| l + 1));
         if let Some(h) = self.handle.take() {
@@ -258,15 +270,13 @@ fn write(mut sink: Box<dyn Sink>, rx: &Receiver<(u64, Picture)>, shared: &Shared
     if result.is_ok() {
         result = file.fill(frames);
     }
-    let outcome = match result {
-        Ok(()) => sink.finish(),
-        Err(e) => {
-            drop(sink);
-            Err(e)
-        }
-    };
+    let mut outcome = result.and_then(|()| sink.finish());
     if let Err(e) = &outcome {
         locked(&shared.error).get_or_insert_with(|| e.clone());
+        if let Some((file, frames)) = sink.keep() {
+            shared.written.store(frames, Ordering::Release);
+            outcome = Ok(file);
+        }
     }
     *locked(&shared.outcome) = Some(outcome);
 }
@@ -383,7 +393,7 @@ mod tests {
             Ok(())
         }
 
-        fn finish(self: Box<Self>) -> Result<PathBuf, String> {
+        fn finish(&mut self) -> Result<PathBuf, String> {
             Ok(PathBuf::from("film.mp4"))
         }
     }
@@ -528,7 +538,7 @@ mod tests {
             fn repeat(&mut self) -> Result<(), String> {
                 Err("No space left on device".to_string())
             }
-            fn finish(self: Box<Self>) -> Result<PathBuf, String> {
+            fn finish(&mut self) -> Result<PathBuf, String> {
                 Ok(PathBuf::new())
             }
         }

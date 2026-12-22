@@ -269,7 +269,7 @@ pub(super) fn assemble_pass(ctx: &CompileContext) -> String {
         let word = if *ty == PortType::VaryingNumber {
             format!("bitcast<u32>({func}(tp))")
         } else if ty.is_solid() {
-            let view = format!("thumb_view{i}");
+            let view = thumb_view(i);
             views.push_str(&solid_thumbnail(&view, &format!("{func}_d"), func));
             format!("pack4x8unorm(clamp({view}(tp), vec4f(0.0), vec4f(1.0)))")
         } else {
@@ -317,6 +317,24 @@ fn {FRAGMENT_ENTRY}(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f 
     )
     .unwrap();
     body
+}
+
+/// The function a pass draws each of its thumbnails by: the port's own, or for a solid the
+/// view of it.
+pub(super) fn thumb_functions(ctx: &CompileContext) -> Vec<String> {
+    let name = |(i, (_, ty, func)): (usize, &(super::PortRef, super::PortType, String))| {
+        if ty.is_solid() {
+            thumb_view(i)
+        } else {
+            func.clone()
+        }
+    };
+    ctx.thumbs.iter().enumerate().map(name).collect()
+}
+
+/// The view of a solid that tile `i` draws.
+fn thumb_view(i: usize) -> String {
+    format!("thumb_view{i}")
 }
 
 /// A solid's port thumbnail: `name(uv)`, the solid whose distance is `dist` and whose whole

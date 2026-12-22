@@ -33,6 +33,7 @@ pub mod platform;
 pub mod pointer;
 pub mod preferences;
 pub mod project;
+mod repeats;
 pub mod synth;
 pub mod transport;
 pub mod ui;

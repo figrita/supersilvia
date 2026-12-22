@@ -58,6 +58,10 @@ fn pixelSortHue(c: vec3f) -> f32 {
     return fract(sector / 6.0);
 }
 
+fn pixelSortBefore(a: f32, i: i32, b: f32, j: i32) -> bool {
+    return a < b || (a == b && i < j);
+}
+
 fn pixelsort1_color(uv: vec2f) -> vec4f {
     let thresh = u.u_control_pixelsort1_threshold;
     let salt = hashBits(bitcast<u32>(u.u_control_pixelsort1_seed));
@@ -79,7 +83,6 @@ fn pixelsort1_color(uv: vec2f) -> vec4f {
     let chunkStart = uv - dir * f32(myPos);
 
     var keys: array<f32, 32>;
-    var order: array<i32, 32>;
     var minKey = 1.0;
     var maxKey = 0.0;
     var psUV = uv;
@@ -88,28 +91,57 @@ fn pixelsort1_color(uv: vec2f) -> vec4f {
         psUV = chunkStart + dir * f32(i);
         let k = pixelSortLuma(unpremultiply(defaultUvMap(psUV)).rgb);
         keys[i] = k;
-        order[i] = i;
         minKey = min(minKey, k);
         maxKey = max(maxKey, k);
     }
     let mask = select(0.0, 1.0, subLen > 1 && thresh < 1.0 && maxKey - minKey >= thresh);
     psUV = uv;
     if (mask == 0.0) { return defaultUvMap(psUV); }
-    for (var i = 1; i < 32; i++) {
-        if (i >= subLen) { break; }
-        let k = keys[i];
-        let idx = order[i];
-        var insertAt = i;
-        for (var j = i - 1; j >= 0; j--) {
-            if (!(keys[j] > k)) { break; }
-            keys[j + 1] = keys[j];
-            order[j + 1] = order[j];
-            insertAt = j;
+    // The samples still in play lie between two: `after` and `before`, neither found at first.
+    var place = myPos;
+    var after = -1;
+    var before = -1;
+    for (var tries = 0; tries < 32; tries++) {
+        let k = keys[place];
+        var rank = 0;
+        var firstUnder = 32;
+        var lastUnder = -1;
+        var firstOver = 32;
+        var lastOver = -1;
+        for (var i = 0; i < 32; i++) {
+            if (i >= subLen) { break; }
+            if (i == place) { continue; }
+            let at = keys[i];
+            if (pixelSortBefore(at, i, k, place)) {
+                rank++;
+                if (after < 0 || pixelSortBefore(keys[after], after, at, i)) {
+                    firstUnder = min(firstUnder, i);
+                    lastUnder = i;
+                }
+            } else if (before < 0 || pixelSortBefore(at, i, keys[before], before)) {
+                firstOver = min(firstOver, i);
+                lastOver = i;
+            }
         }
-        keys[insertAt] = k;
-        order[insertAt] = idx;
+        if (rank == myPos) { break; }
+        var first = firstOver;
+        var last = lastOver;
+        if (rank < myPos) {
+            after = place;
+        } else {
+            before = place;
+            first = firstUnder;
+            last = lastUnder;
+        }
+        if (first > last) { break; }
+        place = (first + last) / 2;
+        let mid = keys[place];
+        if ((after >= 0 && !pixelSortBefore(keys[after], after, mid, place))
+            || (before >= 0 && !pixelSortBefore(mid, place, keys[before], before))) {
+            place = first;
+        }
     }
-    psUV = chunkStart + dir * f32(order[myPos]);
+    psUV = chunkStart + dir * f32(place);
     return defaultUvMap(psUV);
 }
 
@@ -134,7 +166,6 @@ fn pixelsort1_mask(uv: vec2f) -> f32 {
     let chunkStart = uv - dir * f32(myPos);
 
     var keys: array<f32, 32>;
-    var order: array<i32, 32>;
     var minKey = 1.0;
     var maxKey = 0.0;
     var psUV = uv;
@@ -143,7 +174,6 @@ fn pixelsort1_mask(uv: vec2f) -> f32 {
         psUV = chunkStart + dir * f32(i);
         let k = pixelSortLuma(unpremultiply(defaultUvMap(psUV)).rgb);
         keys[i] = k;
-        order[i] = i;
         minKey = min(minKey, k);
         maxKey = max(maxKey, k);
     }

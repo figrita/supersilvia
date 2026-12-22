@@ -18,6 +18,11 @@ fn floor_mod2(x: vec2f, y: vec2f) -> vec2f { return x - y * floor(x / y); }
 fn floor_mod3(x: vec3f, y: vec3f) -> vec3f { return x - y * floor(x / y); }
 fn floor_mod4(x: vec4f, y: vec4f) -> vec4f { return x - y * floor(x / y); }
 
+// Which of n things a whole number is, counted round: 0 to n - 1. A GPU may divide by multiplying
+// by a rounded 1 / n, which puts n / n just under 1, and floor_mod(n, n) is then n and not 0. Half
+// a step on, no whole number is that near a multiple of n.
+fn count_mod(i: f32, n: f32) -> f32 { return floor(floor_mod(i + 0.5, n)); }
+
 // A clock's whole part modulo a whole period, in integers. floor_mod would give the same
 // number, but Metal compiles with fast math, which may regroup floor_mod(whole, n) + fraction
 // as (whole + fraction) - ..., adding the fraction to the large whole part first and losing

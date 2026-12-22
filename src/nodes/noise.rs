@@ -417,10 +417,37 @@ pub const LOOP_CIRCLE_WGSL: &str = "fn loopCircle(turn: f32, reach: f32) -> vec2
     return reach / (2.0 * PI) * vec2f(cos(angle), sin(angle));
 }";
 
-/// One 0 to 1 number per lattice cell, from a seeded sine hash. silvia's `static.js` writes
-/// this expression out five times per generator.
-pub const CELL_HASH_WGSL: &str = "fn cellHash(cell: vec2f, seed: f32) -> f32 {
-    return fract(sin(dot(cell, vec2f(12.9898, 78.233)) + seed) * 43758.5453);
+/// Numbers from 0 to 1 for a cell of a lattice, `cell` its whole coordinates and `key` which
+/// draw of it: Chris Wellons' `lowbias32`, as [`LATTICE_HASH_WGSL`] chains it. `key` is hashed by
+/// its bits, so a Seed of 0.5 is a draw of its own.
+///
+/// **Whole numbers in, integers throughout**, so every GPU draws the same picture.
+/// `fract(sin(x) * 43758.5453)` keeps the last bits of a `sin`, which each GPU rounds its own
+/// way. A coordinate worked out from `uv` is floored or rounded to its cell before it is here,
+/// since its own last bits differ as well.
+pub const CELL_HASH_WGSL: &str = "fn cellMix(v: u32) -> u32 {
+    var x = v;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+fn cellBits(cell: vec2f, key: f32) -> u32 {
+    let c = bitcast<vec2u>(vec2i(cell));
+    let k = select(bitcast<u32>(key), 0u, key == 0.0);
+    return cellMix(c.x + cellMix(c.y + cellMix(k + 0x9e3779b9u)));
+}
+
+fn cellUnit(bits: u32) -> f32 { return f32(bits >> 8u) / 16777216.0; }
+
+fn cellHash(cell: vec2f, key: f32) -> f32 { return cellUnit(cellBits(cell, key)); }
+
+fn cellHash2(cell: vec2f, key: f32) -> vec2f {
+    let bits = cellBits(cell, key);
+    return vec2f(cellUnit(bits), cellUnit(cellMix(bits + 0x9e3779b9u)));
 }";
 
 /// The two colors every noise ramps its field between.
@@ -589,7 +616,7 @@ node! {
 }
 
 /// The nine-cell search every Worley mode starts from: the nearest feature point, the second
-/// nearest, and the point itself.
+/// nearest, and the cell the nearest is in.
 ///
 /// A Minkowski distance of exponent `metric` — 1 is a diamond, 2 a circle, large a square —
 /// so the cells change shape without changing where their centers are.
@@ -602,21 +629,19 @@ const WORLEY_CELLS_WGSL: &str = "    let noiseScale = {scale};
     let cellFract = fract(p);
     var nearest = 10.0;
     var second = 10.0;
-    var nearestPoint = vec2f(0.0);
+    var nearestCell = vec2f(0.0);
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let neighbor = vec2f(f32(x), f32(y));
             let cell = cellIndex + neighbor;
-            let jitter = vec2f(
-                fract(sin(dot(cell, vec2f(12.9898, 78.233))) * 43758.5453),
-                fract(sin(dot(cell, vec2f(269.5, 183.3))) * 43758.5453));
+            let jitter = cellHash2(cell, 0.0);
             let point = neighbor + mix(vec2f(0.5), jitter, randomness);
             let diff = point - cellFract;
             let dist = pow(pow(abs(diff.x), metric) + pow(abs(diff.y), metric), 1.0 / metric);
             if (dist < nearest) {
                 second = nearest;
                 nearest = dist;
-                nearestPoint = cell + jitter;
+                nearestCell = cell;
             } else if (dist < second) {
                 second = dist;
             }
@@ -627,9 +652,8 @@ const WORLEY_CELLS_WGSL: &str = "    let noiseScale = {scale};
 /// Brightness falling away from each feature point.
 const WORLEY_DISTANCE_WGSL: &str = "    let raw = 1.0 - nearest;\n";
 
-/// One flat random tone per cell, keyed on the feature point.
-const WORLEY_CELLS_MODE_WGSL: &str =
-    "    let raw = fract(sin(dot(nearestPoint, vec2f(12.9898, 78.233))) * 43758.5453);\n";
+/// One flat random tone per cell.
+const WORLEY_CELLS_MODE_WGSL: &str = "    let raw = cellHash(nearestCell, 1.0);\n";
 
 /// Dark only where the two nearest points are equidistant: the Voronoi edges.
 const WORLEY_BORDERS_WGSL: &str = "    let raw = smoothstep(0.0, 0.05, second - nearest);\n";
@@ -664,6 +688,7 @@ node! {
             "borders" => "Borders",
         ],
     ],
+    wgsl_utils: [CELL_HASH_WGSL],
     wgsl_common: varying(|node, ctx| {
         [
             WORLEY_CELLS_WGSL,

@@ -41,7 +41,7 @@ impl Image {
 ///
 /// # Errors
 /// The pixel slice does not match the dimensions, GStreamer is missing `pngenc`, or the
-/// file could not be written.
+/// file could not be written, and what there was of it is gone.
 pub fn write(path: &Path, image: &Image) -> Result<(), String> {
     let expected = (image.width as usize) * (image.height as usize) * 4;
     if image.width == 0 || image.height == 0 {
@@ -97,8 +97,11 @@ pub fn write(path: &Path, image: &Image) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
         .and_then(|()| run_to_end(&pipeline).map_err(|e| format!("{}: {e}", path.display())));
     let _ = pipeline.set_state(gst::State::Null);
-    result?;
-    super::fault::whole(path)
+    let result = result.and_then(|()| super::fault::whole(path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    result
 }
 
 /// The size a PNG says it is, off its first bytes and before anything is allocated for it.
@@ -203,4 +206,30 @@ fn run_to_end(pipeline: &gst::Pipeline) -> Result<(), String> {
         }
     }
     Err("the picture took too long to write".to_string())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// A picture the disk has no room for is not left cut off, and the reason names its file once.
+    #[test]
+    fn a_picture_the_disk_has_no_room_for_is_not_left_behind() {
+        let dir = std::env::temp_dir().join(format!("supersilvia-png-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("00000.png");
+        std::os::unix::fs::symlink("/dev/full", &path).unwrap();
+        let image = Image {
+            width: 4,
+            height: 2,
+            rgba: vec![200; 4 * 4 * 2],
+        };
+        assert_eq!(
+            write(&path, &image),
+            Err(format!("{}: the disk is full", path.display()))
+        );
+        assert!(path.symlink_metadata().is_err(), "nothing is left");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

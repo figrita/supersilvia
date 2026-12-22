@@ -8,8 +8,7 @@
 //! depends on which block it sits inside, which is the cell half of what that category is
 //! defined as — the same reading that puts `mosaic` there.
 //!
-//! **The block hierarchy, the hashing and the channel split are silvia's arithmetic
-//! unchanged.** A coarse block hashes itself into one of three sizes, so `blockSize` is the
+//! **The block hierarchy and the channel split are silvia's arithmetic.** A coarse block hashes itself into one of three sizes, so `blockSize` is the
 //! finest unit rather than the only one; a second hash decides whether the block moves at
 //! all; a third picks how far, and a fourth how far apart the channels go.
 //!
@@ -32,6 +31,7 @@
 
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::macros::{node, varying};
+use crate::nodes::noise::CELL_HASH_WGSL;
 use crate::nodes::{Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind};
 
 /// One axis' block index, from silvia's `varBlock`: a coarse block hashes itself into one of
@@ -39,7 +39,7 @@ use crate::nodes::{Category, Control, InputDef, NodeDef, OptionDef, OutputDef, O
 const GLITCH_BLOCK_WGSL: &str =
     "fn glitchBlock(coord: f32, blockSize: f32, stepIndex: f32) -> f32 {
     let coarse = floor(coord / (blockSize * 4.0));
-    let scale = fract(sin(coarse * 127.1 + stepIndex * 0.37) * 43758.5453);
+    let scale = cellHash(vec2f(coarse, stepIndex), 0.0);
     if (scale < 0.3) {
         return coarse;
     }
@@ -63,20 +63,21 @@ fn blocks_wgsl(direction: &str) -> &'static str {
     match direction {
         "vertical" => {
             "    let blockCoord = glitchBlock(uv.x, blockSize, stepIndex);
-    let blockRand = fract(sin(dot(vec2f(blockCoord, stepIndex), vec2f(12.9898, 78.233))) * 43758.5453);
+    let blockRand = cellHash(vec2f(blockCoord, stepIndex), 1.0);
     let mask = 1.0 - step(intensity, blockRand);
 "
         }
         "both" => {
             "    let blockH = glitchBlock(uv.y, blockSize, stepIndex);
     let blockV = glitchBlock(uv.x, blockSize, stepIndex);
-    let cellRand = fract(sin(dot(vec2f(blockH, blockV), vec2f(12.9898, 78.233)) + stepIndex * 43.17) * 43758.5453);
+    let cell = vec2f(blockH, blockV);
+    let cellRand = cellHash(cell, stepIndex * 4.0 + 1.0);
     let mask = 1.0 - step(intensity, cellRand);
 "
         }
         _ => {
             "    let blockCoord = glitchBlock(uv.y, blockSize, stepIndex);
-    let blockRand = fract(sin(dot(vec2f(blockCoord, stepIndex), vec2f(12.9898, 78.233))) * 43758.5453);
+    let blockRand = cellHash(vec2f(blockCoord, stepIndex), 1.0);
     let mask = 1.0 - step(intensity, blockRand);
 "
         }
@@ -94,9 +95,9 @@ fn picture_wgsl(direction: &str) -> &'static str {
     if (mask < 0.5) {
         return {input};
     }
-    let shiftAmt = (fract(sin(dot(vec2f(blockCoord * 3.17, stepIndex * 1.71), vec2f(45.233, 94.117))) * 23421.631) - 0.5) * {shift};
+    let shiftAmt = (cellHash(vec2f(blockCoord, stepIndex), 2.0) - 0.5) * {shift};
     let shiftedUV = uv + vec2f(0.0, shiftAmt);
-    let splitRand = fract(sin(dot(vec2f(blockCoord * 7.31, stepIndex * 2.13), vec2f(67.891, 12.345))) * 54321.987);
+    let splitRand = cellHash(vec2f(blockCoord, stepIndex), 3.0);
     let splitOffset = vec2f(0.0, splitRand * ({rgbSplit}));
     glitchUV = shiftedUV;
     let center = unpremultiply({input});
@@ -111,11 +112,12 @@ fn picture_wgsl(direction: &str) -> &'static str {
     if (mask < 0.5) {
         return {input};
     }
-    let shiftAngle = fract(sin(dot(vec2f(blockH * 3.17, blockV * 7.23), vec2f(45.233, 94.117)) + stepIndex * 1.71) * 23421.631) * 2.0 * PI;
-    let shiftMag = fract(sin(dot(vec2f(blockH * 5.71, blockV * 2.93), vec2f(31.727, 58.913)) + stepIndex * 2.31) * 61283.419) * ({shift});
+    let shove = cellHash2(cell, stepIndex * 4.0 + 2.0);
+    let shiftAngle = 2.0 * PI * shove.x;
+    let shiftMag = shove.y * ({shift});
     let shiftDir = vec2f(cos(shiftAngle), sin(shiftAngle));
     let shiftedUV = uv + shiftDir * shiftMag;
-    let splitRand = fract(sin(dot(vec2f(blockH * 7.31 + blockV * 2.17, stepIndex * 2.13), vec2f(67.891, 12.345))) * 54321.987);
+    let splitRand = cellHash(cell, stepIndex * 4.0 + 3.0);
     let splitOffset = shiftDir * (splitRand * ({rgbSplit}));
     glitchUV = shiftedUV;
     let center = unpremultiply({input});
@@ -130,9 +132,9 @@ fn picture_wgsl(direction: &str) -> &'static str {
     if (mask < 0.5) {
         return {input};
     }
-    let shiftAmt = (fract(sin(dot(vec2f(blockCoord * 3.17, stepIndex * 1.71), vec2f(45.233, 94.117))) * 23421.631) - 0.5) * {shift};
+    let shiftAmt = (cellHash(vec2f(blockCoord, stepIndex), 2.0) - 0.5) * {shift};
     let shiftedUV = uv + vec2f(shiftAmt, 0.0);
-    let splitRand = fract(sin(dot(vec2f(blockCoord * 7.31, stepIndex * 2.13), vec2f(67.891, 12.345))) * 54321.987);
+    let splitRand = cellHash(vec2f(blockCoord, stepIndex), 3.0);
     let splitOffset = vec2f(splitRand * ({rgbSplit}), 0.0);
     glitchUV = shiftedUV;
     let center = unpremultiply({input});
@@ -170,7 +172,7 @@ node! {
             "both" => "Both",
         ],
     ],
-    wgsl_utils: [GLITCH_BLOCK_WGSL],
+    wgsl_utils: [CELL_HASH_WGSL, GLITCH_BLOCK_WGSL],
     wgsl_common: varying(|node, ctx| {
         [SETUP_WGSL, blocks_wgsl(ctx.option(node, "direction"))].concat()
     }),

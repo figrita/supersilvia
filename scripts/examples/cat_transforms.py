@@ -198,7 +198,7 @@ def domain_warp(new):
         "domainwarp",
         0,
         0,
-        controls={"amplitude": 0.5, "frequency": 0.9, "octaves": 3.0},
+        controls={"amplitude": 0.5, "frequency": 0.9, "octaves": 2.0},
         options={"iterations": "2", "repeat": "1"},
     )
     e.cable(master, "cycles", warp, "clock")

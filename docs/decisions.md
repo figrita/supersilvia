@@ -1351,8 +1351,8 @@ for the old one.
 diff, so showing frame *n* means decoding from the last keyframe forward — which is why
 scrubbing, reverse and speed changes fall apart in a browser. On first use a file is
 re-encoded with a group-of-pictures size of one by the hardware encoder (`vah264enc`, CQP, on
-Linux; `vtenc_h264_hw` at constant quality on a Mac), capped at 720p or 1080p by the node's
-`size` option, into the project's own `cache/<fingerprint>.mp4`. From then on any frame costs the same to reach in any order, and
+Linux; `vtenc_h264_hw` at constant quality on a Mac), capped at 720p or 1080p, on the
+shorter side, by the node's `size` option, into the project's own `cache/<fingerprint>.mp4`. From then on any frame costs the same to reach in any order, and
 reverse is asking for *n − 1*.
 
 The cache lives in the project's own folder — see [assets and the
@@ -1904,9 +1904,18 @@ minutes at Speed 4. No mixing of the time cell into it after the first block of 
 picture at the start without keeping the slide. **Rejected: the line as a circle 80640 round
 through the four-dimensional noise**, which comes back at the wrap too but costs every Never
 noise the fourth dimension, and whose angle an `f32` holds to a few thousandths of a cell
-there. **Rejected: Static on an integer hash too.** Its sine hash, measured on an integrated
-GPU, draws rolls as unlike each other 80000 rolls on as at the first — no two of 3000
-consecutive rolls correlated beyond 0.12 — so its field is kept.
+there. Static's cells are
+hashed the same way (`CELL_HASH_WGSL`).
+
+**Every random cell in a shader is hashed in integers**: Static, Worley, Mosaic, Dither's and
+Posterize's patterns, Glitch and Wave's Noise, all through `CELL_HASH_WGSL`, from whole cell
+numbers. **Rejected: silvia's `fract(sin(x) * 43758.5453)`.** It keeps the last bits of a `sin`,
+which each GPU rounds its own way: between two makers' GPUs nine pixels in ten of a Static or a
+Worley differed, so a project looked different on another machine, where the integer hash leaves
+under one in a thousand, at the edges of cells. Each noise keeps its look and its share of tones,
+and which cell gets which is new. Wave's Noise has no cell of its own, so its position along the
+wave is counted in thirty-fifths of a pixel. **`random` keeps its sine**: it runs on the CPU, one
+number for the whole picture.
 
 **The Tunnel's path is retuned so its flight repeats.** Every path frequency is multiplied by
 5π/16, so Sine and Lissajous repeat every 64 units of depth and Helix every 16 — whole numbers
@@ -6758,6 +6767,14 @@ at a time are different things, and a folder each sorts them apart without openi
 is made by the first recording, as `renders/` is by the first render, and Save as carries it
 with the rest of the person's work.
 
+**Chosen: a recording in one-second pieces, joined when it closes.** A performance cannot be
+given again, so what is on disk has to play whatever happens to the app. GStreamer's `mp4mux`
+writes fragments while it runs and rewrites the file as an ordinary MP4 at the end, so a
+finished recording opens, seeks and uploads as a render does. **Rejected: Matroska**, which
+survives a crash as well and which several editors and upload sites refuse. **Rejected: a file
+left in fragments**, which some editors import as its first second alone. A render stays a plain
+MP4: it can be made again.
+
 **Rejected: a way out under Send.** Send's rows are options, saved and undone, and each leaves
 while the option is on; a recording is a thing done to the instrument that runs until it is
 stopped, and a project opened with one "on" would start a file nobody asked for.
@@ -7345,3 +7362,13 @@ a read wants both.
 
 **What lost: a shader for every key.** Each is a shader linked on another thread, some milliseconds for a short one and more for a long,
 and half a word is a mistake far more often than it is a formula.
+
+### A long chain loses its last thumbnails
+
+**Chosen.** A workspace's thumbnails have a budget, in WGSL with every call written out, and
+the lightest are kept ([rendering.md](rendering.md#the-workspace-pass)).
+
+**What lost: leaving out every thumbnail of a workspace over the budget**, which would take the
+picture off every port for one node too many. **What lost: a limit on the module's own length**,
+which holds each function once and so says nothing of what it costs. **What lost: more, smaller
+passes**, since several link at once and their memory adds up all the same.

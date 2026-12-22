@@ -3,7 +3,7 @@
 is one of `scripts/demo-solids.py`'s workspaces brought down to one idea and to everything it
 needs inside itself — the picture a solid wears is made beside it, not on another tab."""
 
-from lib import HEAVY
+from lib import HEAVY, LARGE, MEDIUM
 from sculpt import examples as sculpted
 from sculpt_looks import examples as looked
 from sculpt_pieces import examples as pieces
@@ -55,7 +55,7 @@ def chain(new):
             ("ground", dict(height=-0.9, color="#4a4652")),
         ],
     )
-    e.show(0, 0, scene, master, "turn", controls={"distance": 4.8, "tilt": 0.07, "targetY": 0.15, "fog": 0.02}, options={"floor": "none"})
+    e.show(0, 0, scene, master, "turn", resolution=HEAVY, controls={"distance": 4.8, "tilt": 0.07, "targetY": 0.15, "fog": 0.02}, options={"floor": "none"})
     return e
 
 
@@ -83,7 +83,7 @@ def turning(new):
     e.cable(master, "wrapped", box, "tYaw")
     breathe = e.sway(0, 0, master, amplitude=0.3, offset=1.0)
     e.cable(breathe, "output", scene, "tScale")
-    e.show(0, 0, scene, controls={"distance": 6.5, "tilt": 0.06, "orbit": 0.0, "fog": 0.02})
+    e.show(0, 0, scene, resolution=LARGE, controls={"distance": 6.5, "tilt": 0.06, "orbit": 0.0, "fog": 0.02})
     return e
 
 
@@ -105,7 +105,7 @@ def fold(new):
     box = e.add("box", 0, 0, controls={"width": 2.0, "height": 2.0, "depth": 2.0, "rounding": 0.03, "color": "#e8e2d6"})
     f = e.mod("fold", 0, 0, box, controls={"scale": 2.0, "tint": 0.35, "turnZ": 0.0}, options={"symmetry": "tetrahedron", "iterations": "4"})
     e.cable(swing, "output", f, "turnX")
-    e.show(0, 0, f, master, (0.04, 0.0), controls={"distance": 4.4, "tilt": 0.06, "fog": 0.02, "targetY": 0.0, "floorHeight": -1.4})
+    e.show(0, 0, f, master, (0.04, 0.0), resolution=LARGE, controls={"distance": 4.4, "tilt": 0.06, "fog": 0.02, "targetY": 0.0, "floorHeight": -1.4})
     return e
 
 
@@ -136,7 +136,7 @@ def seams(new):
     opened = e.shape("box", 0, 0, onto=xor, mode="subtract", x=4.1, z=1.0, width=3.0, height=3.0, depth=2.0, color="#f2b632")
 
     scene = e.union(0, 0, [stairs, columns, opened])
-    e.show(0, 0, scene, master, (0.05, 0.03), controls={"distance": 9.5, "tilt": 0.08, "fog": 0.02})
+    e.show(0, 0, scene, master, (0.05, 0.03), resolution=HEAVY, controls={"distance": 9.5, "tilt": 0.08, "fog": 0.02}, options={"shadows": "none"})
     return e
 
 
@@ -169,7 +169,7 @@ def color_fields(new):
     e.cable(climb, "output", stripes, "offset")
 
     scene = e.union(0, 0, [checks, faces, heights, stripes])
-    e.show(0, 0, scene, master, (0.04, 0.0), controls={"distance": 8.2, "tilt": 0.07, "fog": 0.02})
+    e.show(0, 0, scene, master, (0.04, 0.0), resolution=HEAVY, controls={"distance": 8.2, "tilt": 0.07, "fog": 0.02})
     return e
 
 
@@ -220,7 +220,7 @@ def video_onto(new):
         e.cable(picture, "output", tex, "picture")
         parts.append(e.place(0, 0, tex, x=x, y=lift))
     scene = e.union(0, 0, parts)
-    e.show(0, 0, scene, master, (0.07, 0.0), controls={"distance": 8.0, "tilt": 0.07, "fog": 0.03, "light": 0.08})
+    e.show(0, 0, scene, master, (0.07, 0.0), resolution=MEDIUM, controls={"distance": 8.0, "tilt": 0.07, "fog": 0.03, "light": 0.08})
     return e
 
 
@@ -264,7 +264,8 @@ def extrude_revolve(new):
         "Pictures into solids: Extrude pushes out a blurred Text wherever it is brighter than "
         "Threshold, Depth deep, and Revolve spins the right half of a Polygon round the upright "
         "axis like a lathe into a spinning top. The Blur softens the letters' edge so the march "
-        "can trust it; unplug it and the edges tear. Try Extrude's Depth and Bevel, the "
+        "can trust it; take it out and the edges tear. An Output draws the soft word once and Extrude "
+        "takes its Frame, since a march reads its picture many times a pixel. Try Extrude's Depth and Bevel, the "
         "Polygon's Sides, and the Text's words.",
         width=420,
     )
@@ -297,7 +298,9 @@ def extrude_revolve(new):
         turn={"yaw": 0.04},
         options={"paint": "picture"},
     )
-    e.cable(soft, "output", letters, "profile")
+    drawn = e.output(0, 0, resolution=LARGE)
+    e.cable(soft, "output", drawn, "input")
+    e.cable(drawn, "frame", letters, "profile")
     e.show(
         0,
         0,
@@ -317,15 +320,18 @@ def heightfield(new):
         40,
         "Heightfield raises a picture into ground: each point stands at Base plus Height times "
         "the picture's brightness, painted by the picture itself. The picture is a Perlin Noise "
-        "walking round its loop with the gear, so hills rise and sink, and a Ground chained on "
-        "after it is a lake. Try Height and the noise's Scale; too low a Steepness tears the "
+        "walking round its loop with the gear, so hills rise and sink, drawn once by an Output of "
+        "its own whose Frame the Heightfield reads: cabled straight in, the noise is worked out "
+        "again at every step of every ray. A Ground chained on after it is a lake. Try Height and the noise's Scale; too low a Steepness tears the "
         "slopes, too high makes the march crawl.",
     )
     master = e.master(0, 0)
-    noise = e.add("perlin", 0, 0, controls={"scale": 3.0, "foreground": "#eadcae", "background": "#1d4f25", "contrast": 2.0}, options={"repeat": "1"})
+    noise = e.add("perlin", 0, 0, controls={"scale": 7.5, "foreground": "#eadcae", "background": "#1d4f25", "contrast": 2.0}, options={"repeat": "1"})
     e.cable(master, "cycles", noise, "clock")
-    land = e.add("heightfield", 0, 0, controls={"scale": 4.0, "base": -1.0, "height": 1.3, "steepness": 4.0}, options={"paint": "picture"})
-    e.cable(noise, "color", land, "picture")
+    land = e.add("heightfield", 0, 0, controls={"scale": 10.0, "base": -1.0, "height": 1.3, "steepness": 10.0}, options={"paint": "picture"})
+    ground = e.output(0, 0)
+    e.cable(noise, "color", ground, "input")
+    e.cable(ground, "frame", land, "picture")
     lake = e.shape("ground", 0, 0, onto=land, height=-0.55, color="#2e5a9a", blend=0.05)
     e.show(
         0,
@@ -333,7 +339,7 @@ def heightfield(new):
         lake,
         master,
         (0.04, 0.08),
-        resolution=HEAVY,
+        resolution=LARGE,
         controls={"distance": 9.0, "tilt": 0.1, "fog": 0.025, "background": "#9fb4d8"},
         options={"floor": "none"},
     )
@@ -391,6 +397,7 @@ def toon(new):
         scene,
         master,
         (0.05, 0.05),
+        resolution=MEDIUM,
         controls={"distance": 6.5, "tilt": 0.08, "fog": 0.0, "bands": 3.0, "outline": 0.02, "background": "#f2e8c8"},
         options={"shading": "toon"},
     )
@@ -484,6 +491,7 @@ def skydome(new):
         0,
         0,
         scene,
+        resolution=LARGE,
         controls={"distance": 4.6, "tilt": 0.04, "orbit": 0.08, "fog": 0.0, "skyTilt": 0.06, "reflectivity": 0.85, "lightHeight": 0.18},
         options={"floor": "none", "reflections": "one"},
     )

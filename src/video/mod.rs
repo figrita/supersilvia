@@ -58,6 +58,7 @@ pub mod silence;
 pub mod steady;
 pub mod syphon;
 pub mod text;
+mod unfinished;
 
 use crate::nodes::{Choices, Frame, Pixels};
 use crate::platform;
@@ -282,8 +283,18 @@ impl Source {
             // capture.
             Self::Auto => platform::video::first_capture_device()
                 .map(Self::Device)
-                .ok_or_else(|| "no video capture device found".to_string()),
+                .ok_or_else(|| "no camera found".to_string()),
             other => Ok(other.clone()),
+        }
+    }
+
+    /// What an error calls it.
+    fn what(&self) -> &'static str {
+        match self {
+            Self::Device(_) | Self::Auto | Self::Described(_) => "the camera",
+            Self::Ndi(_) => "the NDI source",
+            Self::Screen(_) => "the screen",
+            Self::Syphon(_) | Self::Test => "the source",
         }
     }
 
@@ -383,6 +394,8 @@ struct Capture {
     /// What [`OPEN`] finds it under, for a pipeline a second reader may join.
     key: Option<String>,
     size: Option<(u32, u32)>,
+    /// [`Source::what`], for the errors a person reads.
+    what: &'static str,
     description: String,
     delivery: Delivery,
 }
@@ -392,25 +405,8 @@ impl Capture {
     /// loop to watch the bus for us.
     fn error(&self) -> Option<String> {
         let mut error = self.error.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(bus) = self.pipeline.bus() {
-            // End-of-stream counts. A camera unplugged and a screen cast the desktop stopped —
-            // its own "stop sharing" button — both arrive as EOS rather than as an error, and
-            // without this the source simply freezes on its last frame and says nothing.
-            if bus.pop_filtered(&[gst::MessageType::Eos]).is_some() {
-                *error = Some("the source stopped".to_string());
-            }
-            if let Some(msg) = bus.pop_filtered(&[gst::MessageType::Error])
-                && let gst::MessageView::Error(e) = msg.view()
-            {
-                *error = Some(format!(
-                    "{}: {}",
-                    e.src().map_or_else(
-                        || "pipeline".into(),
-                        gstreamer::prelude::GstObjectExt::path_string
-                    ),
-                    e.error()
-                ));
-            }
+        if let Some(why) = fault::source(&self.pipeline, self.what, &self.description) {
+            *error = Some(why);
         }
         error.clone()
     }
@@ -568,7 +564,7 @@ impl Camera {
             },
         );
         let pipeline = gst::parse::launch(&description)
-            .map_err(|e| format!("{description}: {e}"))?
+            .map_err(|e| fault::unopened(source.what(), &e.to_string(), &description))?
             .downcast::<gst::Pipeline>()
             .map_err(|_| "not a pipeline".to_string())?;
         element.set_on(&pipeline)?;
@@ -648,13 +644,15 @@ impl Camera {
             refused,
             key,
             size,
+            what: source.what(),
             description,
             delivery,
         });
-        capture
-            .pipeline
-            .set_state(gst::State::Playing)
-            .map_err(|e| format!("{}: {e}", capture.description))?;
+        if let Err(e) = capture.pipeline.set_state(gst::State::Playing) {
+            return Err(capture.error().unwrap_or_else(|| {
+                fault::unopened(capture.what, &e.to_string(), &capture.description)
+            }));
+        }
         Ok(Self::join(source, capture))
     }
 
@@ -1075,5 +1073,51 @@ mod tests {
             assert!(elements.iter().any(|e| e == "jpegdec"), "{elements:?}");
         }
         assert_eq!(camera.error(), None);
+    }
+
+    /// **A camera that cannot be opened says so in plain words**: no element, no path of one and
+    /// none of the pipeline, all of which the log has.
+    #[test]
+    fn a_source_that_fails_says_so_in_plain_words() {
+        let described = |head: &str| Source::Described(head.to_string());
+        let sources = [
+            (
+                described("nosuchsrc"),
+                "could not be opened: the log says why",
+            ),
+            (
+                described("filesrc location=/nowhere/camera ! multipartdemux"),
+                "is not there: is it plugged in?",
+            ),
+            (
+                described("videotestsrc ! video/x-raw,width=100,height=100 ! pngenc ! pngdec"),
+                "has no picture of that size: set Size to Auto",
+            ),
+            (described("videotestsrc num-buffers=2"), "stopped"),
+        ];
+        for (source, says) in sources {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            let why = match Camera::open(&source, Some((320, 240))) {
+                Err(why) => why,
+                Ok(camera) => loop {
+                    if let Some(why) = camera.error() {
+                        break why;
+                    }
+                    assert!(
+                        std::time::Instant::now() < deadline,
+                        "{source:?} said nothing"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                },
+            };
+            println!("{source:?}: {why}");
+            assert!(
+                why.starts_with(&format!("the camera {says}")),
+                "{source:?}: {why}"
+            );
+            for raw in ["!", "GstPipeline", "src", "video/x-raw", "appsink"] {
+                assert!(!why.contains(raw), "{source:?}: {why}");
+            }
+        }
     }
 }

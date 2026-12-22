@@ -253,7 +253,7 @@
         }
       },
       "options": {
-        "resolution": "1280x720",
+        "resolution": "640x360",
         "writer": "gif"
       }
     }

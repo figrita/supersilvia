@@ -235,14 +235,15 @@ fn fitting(sizes: &[[(i32, i32); 2]], width: u32, height: u32) -> Result<(), Str
 /// The transcode's settings: everything that changes what the cached file contains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Settings {
-    /// Frames taller than this are scaled down, keeping aspect.
-    pub max_height: u32,
+    /// Frames whose shorter side is longer than this are scaled down, keeping aspect, so an
+    /// upright clip keeps as many pixels as the same clip on its side.
+    pub short_side: u32,
     /// What the cache entry is encoded with.
     pub codec: Codec,
 }
 
 /// How a clip is prepared, beyond its settings: an entry made another way is another entry.
-const RECIPE: &str = "even upright";
+const RECIPE: &str = "even upright, by the shorter side";
 
 /// FNV-1a. Stable across Rust versions, which `DefaultHasher` is not, and a cache keyed by
 /// an unstable hash would silently re-encode everything after a toolchain update.
@@ -294,7 +295,7 @@ fn source_key(cache: &Path, source: &Path) -> Option<u64> {
 /// the source cannot be stat'ed.
 pub fn cache_path(cache: &Path, source: &Path, settings: Settings) -> Option<PathBuf> {
     let key = source_key(cache, source)?;
-    let mut h = fnv1a(&settings.max_height.to_le_bytes(), key);
+    let mut h = fnv1a(&settings.short_side.to_le_bytes(), key);
     h = fnv1a(RECIPE.as_bytes(), h);
     h = fnv1a(settings.codec.name.as_bytes(), h);
     Some(cache.join(format!("{key:016x}-{h:016x}.mp4")))
@@ -564,7 +565,7 @@ fn run_transcode(
     let rate = file::rate_of(source, probed.rate, &|| {
         job.canceled.load(Ordering::Acquire)
     })?;
-    let (width, height) = fit(info.width, info.height, settings.max_height);
+    let (width, height) = fit(info.width, info.height, settings.short_side);
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -664,17 +665,19 @@ fn turning(probed: &file::Probed) -> &'static str {
 /// The hardware encoder's smallest frame on either side.
 const MIN_SIDE: u32 = 128;
 
-/// Scale a size down to fit `max_height`, keeping aspect and even dimensions, which the
-/// encoder's chroma subsampling needs. A frame smaller than the encoder's minimum is scaled
-/// up to it instead.
-fn fit(width: u32, height: u32, max_height: u32) -> (u32, u32) {
+/// The longest side a clip is prepared at, whichever way up. It is the most the H.264 encoders
+/// of all three makers take, and it holds a decoded frame at the largest cap to twice a 1080p
+/// one.
+const MAX_SIDE: u32 = 4096;
+
+/// Scale a size down until its shorter side is within `short_side` and its longer within
+/// [`MAX_SIDE`], keeping aspect and even dimensions, which the encoder's chroma subsampling
+/// needs. A frame smaller than the encoder's minimum is scaled up to it instead.
+fn fit(width: u32, height: u32, short_side: u32) -> (u32, u32) {
     let (width, height) = (width.max(1), height.max(1));
-    let max_height = max_height.max(MIN_SIDE);
-    let mut scale = if height > max_height {
-        f64::from(max_height) / f64::from(height)
-    } else {
-        1.0
-    };
+    let down = |side: u32, most: u32| (f64::from(most) / f64::from(side)).min(1.0);
+    let mut scale =
+        down(width.min(height), short_side.max(MIN_SIDE)).min(down(width.max(height), MAX_SIDE));
     let short = f64::from(width.min(height)) * scale;
     if short < f64::from(MIN_SIDE) {
         scale *= f64::from(MIN_SIDE) / short;
@@ -1490,7 +1493,7 @@ mod tests {
         let dir = scratch();
         let source = intra_clip(&dir, codec, 30);
         let settings = Settings {
-            max_height: 144,
+            short_side: 144,
             codec,
         };
         let dest = dir.join("out.mp4");
@@ -1520,15 +1523,15 @@ mod tests {
         let dir = scratch();
         let a = intra_clip(&dir, codec, 10);
         let s1 = Settings {
-            max_height: 1080,
+            short_side: 1080,
             codec: CODECS[0],
         };
         let s2 = Settings {
-            max_height: 720,
+            short_side: 720,
             codec: CODECS[0],
         };
         let s3 = Settings {
-            max_height: 1080,
+            short_side: 1080,
             codec: CODECS[1],
         };
         let cache = dir.join("cache");
@@ -1551,7 +1554,7 @@ mod tests {
         };
         let dir = scratch().join("moved");
         let settings = Settings {
-            max_height: 1080,
+            short_side: 1080,
             codec,
         };
         let mut names = Vec::new();
@@ -1583,7 +1586,7 @@ mod tests {
         let mut tried = 0;
         for codec in CODECS.iter().copied().filter(Codec::available) {
             let settings = Settings {
-                max_height: 144,
+                short_side: 144,
                 codec,
             };
             let dest = dir.join(format!("{}.mp4", codec.name));
@@ -1679,7 +1682,7 @@ mod tests {
             source,
             dest.clone(),
             Settings {
-                max_height: 144,
+                short_side: 144,
                 codec,
             },
         );
@@ -1707,6 +1710,13 @@ mod tests {
         assert_eq!(fit(1280, 720, 1080), (1280, 720));
         assert_eq!(fit(1001, 1001, 1080), (1000, 1000));
         assert_eq!(fit(4096, 2160, 720), (1364, 720));
+        // Upright, a clip keeps the pixels it has on its side.
+        assert_eq!(fit(1080, 1920, 1080), (1080, 1920));
+        assert_eq!(fit(2160, 3840, 1080), (1080, 1920));
+        assert_eq!(fit(1080, 1920, 720), (720, 1280));
+        // A strip is held to what the encoders take on its long side, either way up.
+        assert_eq!(fit(7680, 1080, 1080), (4096, 576));
+        assert_eq!(fit(1080, 7680, 1080), (576, 4096));
         // Too small for the encoder: scaled up to its minimum side.
         assert_eq!(fit(64, 48, 1080), (170, 128));
         assert_eq!(fit(320, 240, 120), (170, 128));

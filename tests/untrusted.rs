@@ -353,7 +353,7 @@ fn a_clips_name_is_never_pipeline_text() {
         let source = d.join(name);
         std::fs::copy(&made, &source).unwrap();
         let settings = Settings {
-            max_height: 240,
+            short_side: 240,
             codec,
         };
         let job = Transcode::start(source, d.join("cache").join("out.mp4"), settings);

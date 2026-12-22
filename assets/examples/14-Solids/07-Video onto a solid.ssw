@@ -366,7 +366,7 @@
         }
       },
       "options": {
-        "resolution": "1280x720",
+        "resolution": "800x450",
         "writer": "gif"
       }
     }

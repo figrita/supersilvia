@@ -389,6 +389,53 @@ impl Ring {
 }
 
 /// One slot at this size and format.
+/// The slots a ring needs with nothing slow reading it: the latest, the shown and the one drawn
+/// into.
+const NEEDED: usize = 3;
+
+/// Whether `gpu` can hold a ring of [`Format::Half`] frames `size` times `scale`, found by
+/// making one.
+///
+/// # Errors
+/// A side is past the GPU's largest texture, or its memory has no room, in words for the person
+/// who asked for the size.
+pub fn holds(gpu: &Gpu, size: (u32, u32), scale: u32) -> Result<(), String> {
+    let drawn = (size.0.saturating_mul(scale), size.1.saturating_mul(scale));
+    let largest = gpu.device().limits().max_texture_dimension_2d;
+    let (asked, lower) = if scale > 1 {
+        (
+            format!(
+                "{}x{} at {scale}x supersampling is {}x{}",
+                size.0, size.1, drawn.0, drawn.1
+            ),
+            "lower the supersampling or the resolution",
+        )
+    } else {
+        (format!("{}x{}", size.0, size.1), "lower the resolution")
+    };
+    if drawn.0.max(drawn.1) > largest {
+        return Err(format!(
+            "{asked}, and this GPU draws at most {largest} on a side: {lower}"
+        ));
+    }
+    let device = gpu.device();
+    let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let slots: Vec<Slot> = (0..NEEDED)
+        .map(|_| new_slot(gpu, drawn.0, drawn.1, Format::Half))
+        .collect();
+    let refused = super::adapter::block_on(memory.pop());
+    drop(slots);
+    match refused {
+        Some(e) => {
+            log::warn!("render: no room for frames of {}x{}: {e}", drawn.0, drawn.1);
+            Err(format!(
+                "{asked}, more than this GPU has memory for: {lower}"
+            ))
+        }
+        None => Ok(()),
+    }
+}
+
 fn new_slot(gpu: &Gpu, width: u32, height: u32, format: Format) -> Slot {
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("ring slot"),

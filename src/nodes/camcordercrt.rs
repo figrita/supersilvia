@@ -270,7 +270,7 @@ fn picture_wgsl(node: NodeId, ctx: &mut CompileContext) -> String {
     rgb *= mix(vec3f(1.0), vec3f(scanLine), scan);
 
     let pixelX = (crtUV.x + 1.0) * 0.5 * {REFERENCE_HEIGHT:?};
-    let subpixel = floor_mod(floor(pixelX), 3.0);
+    let subpixel = count_mod(floor(pixelX), 3.0);
     let phosphorTint = vec3f(
         select(0.85, 1.0, subpixel == 0.0),
         select(0.85, 1.0, subpixel == 1.0),

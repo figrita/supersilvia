@@ -309,8 +309,36 @@ impl Host {
         let tx = match self {
             Self::Inline { tx, .. } | Self::Thread { tx, .. } => tx,
         };
-        // A closed channel is a synth thread that stopped, which is a run that is ending.
+        // A closed channel is a synth thread that stopped: see [`Host::stopped`].
         let _ = tx.send(msg);
+    }
+
+    /// Whether the synth's thread is not running: it could not be started, or a panic ended it,
+    /// and what it held has been dropped. Read off its handle, so it never waits.
+    pub fn stopped(&self) -> bool {
+        match self {
+            Self::Inline { .. } => false,
+            Self::Thread { handle, .. } => handle
+                .as_ref()
+                .is_none_or(std::thread::JoinHandle::is_finished),
+        }
+    }
+
+    /// **Test hook.** A host whose thread has panicked.
+    #[doc(hidden)]
+    pub fn stopped_by_itself() -> Self {
+        let handle = std::thread::spawn(|| std::panic::resume_unwind(Box::new(())));
+        while !handle.is_finished() {
+            std::thread::yield_now();
+        }
+        Self::Thread {
+            tx: channel().0,
+            mailbox: Arc::default(),
+            handle: Some(handle),
+            interval_ms: DEFAULT_INTERVAL_MS,
+            live: Arc::default(),
+            pointer: Arc::default(),
+        }
     }
 
     /// The rate, sent only when it changes: a message a frame is a message a frame.

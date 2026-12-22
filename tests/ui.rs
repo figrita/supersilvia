@@ -1700,6 +1700,58 @@ fn a_launch_after_a_crash_asks_before_the_project_opens_again() {
     }
 }
 
+/// **A synth thread that dies is said, and the project can still be saved.** The notice stands
+/// over the canvas; a render asked for before it does not hold the document closed; and Save and
+/// restart writes the edits before anything closes.
+#[test]
+fn a_synth_that_stopped_is_said_and_the_project_is_saved() {
+    let root = std::env::temp_dir().join(format!("supersilvia-stopped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let open = root.clone();
+    let mut h = Harness::builder()
+        .renderer(renderer())
+        .build_eframe(move |cc| {
+            let mut app = app(cc);
+            app.new_project(open.clone());
+            app
+        });
+    h.run_steps(3);
+    let app = h.state_mut();
+    let workspace = app.graph().default_workspace();
+    app.apply(Command::AddNode {
+        slug: "perlin",
+        at: egui::Pos2::new(48.0, 48.0),
+        workspace,
+    })
+    .unwrap();
+    assert!(!app.synth_stopped());
+    app.stop_synth();
+    h.run_steps(3);
+
+    assert!(h.query_by_label("The picture has stopped").is_some());
+    assert!(h.state().dirty());
+    let edit = h.state_mut().apply(Command::AddNode {
+        slug: "output",
+        at: egui::Pos2::new(300.0, 48.0),
+        workspace,
+    });
+    assert!(edit.is_ok(), "the document is still open: {edit:?}");
+    let output = (h.state().graph().iter())
+        .find(|(_, n)| n.def.is_output)
+        .unwrap()
+        .0;
+    let refused = h.state_mut().start_recording(output);
+    assert!(refused.is_err(), "nothing would be recorded");
+
+    h.get_by_label("Save and restart").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("The picture has stopped").is_none());
+    assert!(!h.state().dirty());
+    let (_, saved, _) = supersilvia::project::Project::open(root.clone()).unwrap();
+    assert_eq!(saved.iter().count(), 2, "both nodes are in the file");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// A run that wrote no reason is said to have been stopped from outside.
 #[test]
 fn a_last_run_with_no_reason_says_what_that_means() {

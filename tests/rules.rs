@@ -752,6 +752,22 @@ fn ui_never_takes_a_mutable_reference_to_the_model() {
     );
 }
 
+/// No shader takes a random number from the last bits of a `sin`, which each GPU rounds its own
+/// way, so a project would look different on another: `noise::CELL_HASH_WGSL` hashes in integers.
+#[test]
+fn no_shader_hashes_with_a_sine() {
+    let mut found = Vec::new();
+    for file in rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/nodes")) {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (n, line) in production_lines(&text) {
+            if line.contains("fract(sin(") && !line.trim_start().starts_with("//") {
+                found.push(format!("{}:{n}: {}", file.display(), line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "a sine hash:\n{}", found.join("\n"));
+}
+
 /// supersilvia never connects to the internet, and uses the network only for NDI®.
 ///
 /// The two halves of that a text can show. No crate that speaks HTTP or TLS is in Cargo.lock,

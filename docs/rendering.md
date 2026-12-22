@@ -952,6 +952,12 @@ two sizes are equal, the filter never runs, and the pass is a nearest copy. A
 multiplier that does not divide the Output's resolution is refused back to 1x rather than
 rounded, so the film is never a pixel off what the preview was.
 
+**A size the GPU cannot hold is refused before the file is opened** (`ring::holds`): a side past
+its largest texture, or frames its memory has no room for, found by making the three a render
+needs at least. The reason says the size drawn at, the limit and what to lower — *5120x1440 at 4x
+supersampling is 20480x5760, and this GPU draws at most 16384 on a side: lower the supersampling
+or the resolution*.
+
 **Alpha is the writer's.** `set_capturing` takes a `readback::Alpha` with the multiplier: a
 PNG sequence and a GIF are written straight, divided by alpha in the pass that writes the film,
 after the halvings — every halving averages premultiplied colors, so an edge against
@@ -1162,7 +1168,7 @@ picture premultiplied, its alpha dropped by the encoder, which is the picture ov
 
 **Where it goes**: `recordings/` in the project, beside `renders/` and made by the first
 recording, named for the Output and the moment in UTC as a Snap is —
-`output3-20261005-134501.mp4` — written as `.part` and renamed when it closes. A folder chosen
+`output3-20261005-134501.mp4` — written as `.unfinished.mp4` and renamed when it closes. A folder chosen
 in Preferences ▸ Files takes every project's recordings instead, the project's name leading
 each file's, `friday-output3-20261005-134501.mp4`, so two projects' takes sit side by side
 without a clash ([ui.md](ui.md#the-preferences-window)). **What ends
@@ -1173,10 +1179,17 @@ to close. Every one but Stop is said on the status line with the file — *recor
 recordings/output3-….mp4 — stopped: the resolution changed*, the file under the name of the
 folder it is in. A stop lets the reads still on the
 GPU land, for at most two seconds of the clock, then closes the queue; the writer finishes the
-file on its own thread and the synth polls it. A crash leaves the `.part`, and so does a
-finished file that cannot take its name, whose reason says where it is. A writer that fails —
-a size the encoder does not take, an encoder that stops, a full disk — ends the recording, and
-its reason is the row's ([media.md](media.md#rendering-to-a-file)).
+file on its own thread and the synth polls it.
+
+**What is recorded plays, whatever ends it.** The file is written in pieces a second long, each
+playable once it is on disk, and closing it makes one ordinary MP4 of them, the same shape as a
+render's. A crash leaves the `.unfinished.mp4`, which plays to within a second or so of the end.
+A writer that fails — an encoder that stops, a full disk — ends the recording at once, and what
+is whole of it takes the file's name: *recorded 0:12 to recordings/output3-….mp4 — stopped: the
+disk is full*. A disk that fills while the file is being closed keeps its pieces the same way
+(`video/unfinished.rs`). Where nothing of it plays, or the encoder does not take the size, the
+reason alone is the row's ([media.md](media.md#rendering-to-a-file)). A finished file that cannot
+take its name stays under the other one, and the reason says where it is.
 
 **A render and a recording never run at once.** A render steps the clock a recording follows,
 and suspends every Output but its own, so whichever is running refuses the other: the Render
@@ -1417,6 +1430,17 @@ to link as an Output binding as many would. One pass holding every node in the r
 15, so it stays one module; `tests/compile.rs` splits twenty cellular automata and holds every
 batch to the floor and every port to one batch, and `tests/gpu_app.rs` draws them and has every
 thumbnail back.
+
+**A long chain keeps the thumbnails nearest its start.** A driver inlines every call, so a
+thumbnail costs the whole chain above its port to compile, and a chain's thumbnails together
+cost about the square of its length. `compile::weight` works out what each weighs — its
+function's WGSL with every call in it written out — and a workspace's thumbnails weigh at most
+`compile::PASS_WEIGHT` together: past it the lightest are kept and the rest have none, which is
+the end of the chain. A measurement is always made. On a chain of blends, each of a Perlin of
+its own, all of them fit up to about a dozen blends. At seventy, the process peaks at 2.5 GB
+where every thumbnail took it to 3.9, and 1.8 of that is the Output's own program; at a hundred,
+at 4.7 GB where every thumbnail passed 8. No bundled example is heavy enough to lose one
+(`tests/examples.rs`).
 
 ## The GPU timer
 
@@ -1692,8 +1716,9 @@ live window says the throttle costs frames; see
 **A lost device saves the work and says so; it is not recovered.** wgpu's own defaults panic
 on an error no error scope captured and on a lost device, which ended the process with the
 unsaved work in it. So `Gpu::open` puts `render::gpu::watch` on every device it makes: an
-uncaptured error — a validation error included — is a line in the log and nothing more, and a
-loss reaches a callback. The app's is set in `App::new`, over that one, and it cannot ask
+uncaptured error — a validation error included — is a line in the log and nothing more, said
+when it is new and then at every tenfold of its count (`repeats.rs`), since one that comes back
+every frame would fill the log; and a loss reaches a callback. The app's is set in `App::new`, over that one, and it cannot ask
 anything on screen: **the editor paints on the same device**, so a lost device is a lost
 editor as well as a lost synth and every picture window. It writes the newest unsaved
 document into [`.autosave/`](architecture.md#saving-and-opening) at once, whatever the
