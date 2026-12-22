@@ -214,8 +214,8 @@ pub const CODECS: &[Codec] = &[
         plugin: "nvcodec",
         decoder: "nvh264dec",
         parser: "h264parse",
-        intra: "gop-size=1 rate-control=constqp",
-        delivery: "rate-control=constqp",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
     },
     Codec {
         name: "nv-h265",
@@ -232,8 +232,8 @@ pub const CODECS: &[Codec] = &[
         plugin: "nvcodec",
         decoder: "nvh265dec",
         parser: "h265parse",
-        intra: "gop-size=1 rate-control=constqp",
-        delivery: "rate-control=constqp",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
     },
     Codec {
         name: "nv-av1",

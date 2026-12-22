@@ -779,7 +779,7 @@ node's status line names what the machine lacks: VA-API or NVENC on Linux, Video
 Mac, NVENC, Quick Sync, AMF or Direct3D 12 on Windows.
 
 **Every frame a keyframe, at constant quality.** VA-API is `key-int-max=1 rate-control=cqp`,
-NVENC `gop-size=1 rc-mode=constqp` — `rate-control=constqp` on the `nvcuda` elements —
+NVENC `gop-size=1 rc-mode=constqp` — `rate-control=cqp` on the `nvcuda` elements —
 VideoToolbox `max-keyframe-interval=1 quality=0.7`, and
 Quick Sync, AMF and Direct3D 12 `gop-size=1 rate-control=cqp qp-i=26 qp-p=26`.
 VideoToolbox has no constant-QP mode; its `quality`, with the bitrate left automatic, holds a
