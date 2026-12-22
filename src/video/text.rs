@@ -130,32 +130,60 @@ const TALLEST: u32 = 16_384;
 /// `textoverlay` places words taller than what it draws on outside of it, at every alignment but
 /// the top, and nothing of them is seen. Those are drawn on a taller sheet, three times over until
 /// they are all on it, and the frame is the part of the sheet that `baseline` keeps.
+///
+/// It centers words without the space their first line has over its letters, so they stand that
+/// much too high, and higher the shorter the letters. The top alignment has that space in it, so
+/// the words are drawn there at the same time to read it, and the frame is taken that much higher.
 fn as_set(spec: &Spec) -> Result<Frame, String> {
+    let at_top = match spec.baseline {
+        "center" => Some(Pipeline::play(
+            &Spec {
+                baseline: "top",
+                ..spec.clone()
+            },
+            PADDING,
+        )?),
+        _ => None,
+    };
     let mut sheet = spec.clone();
-    loop {
+    let frame = loop {
         let pipeline = Pipeline::play(&sheet, PADDING)?;
         let frame = pipeline.frame()?;
         let over = pipeline.extent().1 + PADDING >= sheet.height;
-        if over && spec.baseline != "top" && sheet.height * 3 <= TALLEST {
-            sheet.height *= 3;
-            continue;
+        if !over || spec.baseline == "top" || sheet.height * 3 > TALLEST {
+            break frame;
         }
-        if sheet.height == spec.height {
-            return Ok(frame);
+        sheet.height *= 3;
+    };
+    let over_letters = match at_top {
+        Some(at_top) => {
+            rows_lit(&at_top.frame()?).map_or(0, |(first, _)| first.saturating_sub(PADDING))
         }
-        let above = match spec.baseline {
-            "bottom" => sheet.height - spec.height,
-            _ => (sheet.height - spec.height) / 2,
-        };
-        let row = spec.width as usize * 4;
-        let bytes = frame.bytes().ok_or("text: no picture")?;
-        let mut cut = Frame::solid(spec.width, spec.height, [0, 0, 0, 255]);
-        if let Pixels::Bytes(into) = &mut cut.pixels {
-            let from = above as usize * row;
-            into.copy_from_slice(&bytes[from..from + row * spec.height as usize]);
-        }
-        return Ok(cut);
+        None => 0,
+    };
+    let above = match spec.baseline {
+        "top" => 0,
+        "bottom" => sheet.height - spec.height,
+        _ => (sheet.height - spec.height) / 2,
+    };
+    if above == over_letters && sheet.height == spec.height {
+        return Ok(frame);
     }
+    let row = spec.width as usize * 4;
+    let bytes = frame.bytes().ok_or("text: no picture")?;
+    let mut cut = Frame::solid(spec.width, spec.height, [0, 0, 0, 255]);
+    if let Pixels::Bytes(into) = &mut cut.pixels {
+        let from = above.saturating_sub(over_letters) as usize;
+        let down = over_letters.saturating_sub(above) as usize;
+        for (line, into) in bytes
+            .chunks_exact(row)
+            .skip(from)
+            .zip(into.chunks_exact_mut(row).skip(down))
+        {
+            into.copy_from_slice(line);
+        }
+    }
+    Ok(cut)
 }
 
 /// `textoverlay`'s own padding, from the frame's edge to the words.
@@ -172,17 +200,14 @@ fn margin(length: u32) -> u32 {
 ///
 /// Words inside the margins as `textoverlay` places them are left there. Others are drawn at the
 /// top of a sheet as wide as the room and taller, and laid into the room by their own ink:
-/// `textoverlay` sets words by a height of the font's, up to a third of a letter off the middle,
-/// which would take the top off words that fill the frame.
+/// the space a font keeps over and under its letters would cut words that fill the frame.
 fn fitted(spec: &Spec) -> Result<Frame, String> {
     let (left, top) = (margin(spec.width), margin(spec.height));
     let room = (spec.width - 2 * left, spec.height - 2 * top);
-    let as_placed = Pipeline::play(spec, PADDING)?;
-    let whole = as_placed.frame()?;
+    let as_placed = as_set(spec)?;
     let inside = |(from, to): (u32, u32)| from >= top && to <= top + room.1;
-    let (width, height) = as_placed.extent();
-    if width <= room.0 && height <= room.1 && rows_lit(&whole).is_none_or(inside) {
-        return Ok(whole);
+    if rows_lit(&as_placed).is_none_or(inside) && columns_inside(&as_placed, left) {
+        return Ok(as_placed);
     }
     let words = largest(spec.size, room, |size| {
         let pipeline = Pipeline::play(
@@ -237,6 +262,18 @@ fn rows_lit(frame: &Frame) -> Option<(u32, u32)> {
         .map(|(_, y)| y);
     let first = lit.next()?;
     Some((first, lit.last().unwrap_or(first) + 1))
+}
+
+/// Whether nothing in a frame is within `margin` of its left or right edge.
+fn columns_inside(frame: &Frame, margin: u32) -> bool {
+    let margin = margin as usize;
+    frame.bytes().is_some_and(|bytes| {
+        bytes.chunks_exact(frame.width as usize * 4).all(|row| {
+            let row = row.as_chunks::<4>().0;
+            let edges = row[..margin].iter().chain(&row[row.len() - margin..]);
+            edges.into_iter().all(|pixel| pixel[0] == 0)
+        })
+    })
 }
 
 /// What `draw` makes at the largest size up to `size` whose extent is within `room`, or at the
@@ -626,6 +663,28 @@ mod tests {
                     _ => assert!(above.abs_diff(below) <= 1, "{above} above, {below} below"),
                 }
             }
+        }
+    }
+
+    /// Words in the middle are there by their font's line, a capital as far from the top as from the
+    /// bottom, and words that change stay on one line whatever letters they have.
+    #[test]
+    fn the_middle_is_the_middle_and_changing_words_do_not_bob() {
+        let at = |text: &str, size: u32| {
+            let frame = drawn(&mut Words::render(&Spec { size, ..spec(text) }));
+            rows_lit(&frame).expect("letters")
+        };
+        for size in [32, 100] {
+            let (above, end) = at("H", size);
+            let below = 180 - end;
+            assert!(
+                above.abs_diff(below) <= size / 8,
+                "{size}: {above} above, {below} below"
+            );
+            // Neither has a letter under the line, and only one has a tall one.
+            let (low, tall) = (at("nnn", size), at("nHn", size));
+            assert!(low.1.abs_diff(tall.1) <= 1, "{size}: {low:?} and {tall:?}");
+            assert!(tall.0 < low.0);
         }
     }
 
