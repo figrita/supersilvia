@@ -233,3 +233,30 @@ fn closing_its_tab_stops_the_recording() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// **A recording whose encoder fails says the encoder's reason**, on its row and in the status
+/// line, and leaves no file.
+#[test]
+fn a_recording_whose_encoder_fails_says_why() {
+    use supersilvia::video::hardware::{StandIn, pretend};
+    let (mut app, out, root) = patch("record-broken");
+    pretend(Some(StandIn::Chain("identity error-after=3")));
+    app.start_recording(out)
+        .expect("a connected Output records");
+    for _ in 0..30 {
+        app.publish_plan();
+        app.tick(1.0 / 60.0);
+    }
+    // With no GPU no picture arrives, so the frames are the black the stop fills the file with.
+    app.stop_recording(out);
+    let why = ends(&mut app, out).expect_err("no film from a broken encoder");
+    pretend(None);
+    assert!(why.starts_with("identity: "), "{why}");
+    assert_eq!(app.file_status(), format!("recording failed: {why}"));
+    assert_eq!(
+        std::fs::read_dir(root.join("recordings")).map_or(0, Iterator::count),
+        0,
+        "nothing half written is left"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

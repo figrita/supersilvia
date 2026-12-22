@@ -110,8 +110,10 @@ d3d12h264enc            d3d12           windows
 # NVENC, Quick Sync and AMF: platform::video::CODECS
 nvh264enc               nvcodec         windows
 nvh264dec               nvcodec         windows
+nvcudah264enc           nvcodec         windows
 nvh265enc               nvcodec         windows
 nvh265dec               nvcodec         windows
+nvcudah265enc           nvcodec         windows
 nvav1enc                nvcodec         windows
 nvav1dec                nvcodec         windows
 qsvh264enc              qsv             windows

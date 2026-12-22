@@ -56,8 +56,9 @@ The prompt comes back at once and the answer is printed after it. Press Enter wh
 - **WARN** — missing, and supersilvia runs without it, with one feature off: the line says which.
 - **FAIL** — supersilvia cannot run until it is fixed.
 
-The **hardware codec** line is the one that says whether video files can be imported and
-rendered: both use your GPU's video engine. The **GPU** line names the graphics card supersilvia
+The **hardware codec** line is the one that says whether video files can be recorded, rendered and
+imported: all three use your GPU's video engine, and the line encodes a few frames to see that it
+works, or says why it does not. The **GPU** line names the graphics card supersilvia
 draws on, or every card it was offered and why each was refused. On a PC with two, it takes the
 stronger one; **Edit ▸ Preferences… ▸ Performance ▸ Use GPU** picks another.
 

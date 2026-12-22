@@ -23,8 +23,9 @@ tests drive; `video::Camera` is tested against `videotestsrc`, which is the real
 the real sink with only the source swapped. `video::clip` and `tests/video.rs` encode a
 synthetic clip through the real hardware encoder, transcode it into a scratch cache and play
 it in both directions, so they do need a hardware codec pair — which `doctor.sh` checks for
-before `check.sh` gets as far as `cargo test`. The clip is encoded with `Codec::probe()`'s
-pair, the one an import transcodes with: `vah264enc` on Linux with an Intel GPU and `vtenc_h264_hw`
+before `check.sh` gets as far as `cargo test`. An encoder that fails is a stand-in:
+`video::hardware::pretend` has the calling thread's videos written through elements of the test's
+choosing, such as `identity error-after=3`. The clip is encoded with `Codec::probe()`'s pair, the one an import transcodes with: `vah264enc` on Linux with an Intel GPU and `vtenc_h264_hw`
 on a Mac. Every available codec round-trips, and every buffer out of each one's intra chain is
 a keyframe. Where the machine has no pair, each of those tests prints `no hardware codec pair
 here; skipping` and passes; `--nocapture` shows the line. The cache is the project's own
@@ -118,8 +119,9 @@ on a real change. Never write a Mac's pixels over the PNGs (`UPDATE_SNAPSHOTS=1`
 the Linux gate would then fail on every edge a Mac drew differently. A snapshot is accepted
 on Linux; a Mac only compares. **What the machine offers is pinned, so the PNGs hold
 no machine's answers**: the harness's app (`app` in `tests/ui.rs`) reads NDI® as not installed
-and Syphon or Spout as absent, whatever the machine has — `video::ndi::pretend_missing` and
-`platform::syphon::pretend_unavailable`, test hooks that hold for the calling thread alone,
+and Syphon or Spout as absent, and a hardware video encoder as there, whatever the machine has —
+`video::ndi::pretend_missing`, `platform::syphon::pretend_unavailable` and
+`video::hardware::pretend`, test hooks that hold for the calling thread alone,
 which is where kittest runs the editor and its inline synth. An Output's NDI row says *runtime
 not installed* and no Output, Main Mixer or Nodes menu carries Syphon or Spout, on a box with
 the NDI runtime, on a Mac and on Windows alike, so a Mac draws the snapshots Linux wrote. The

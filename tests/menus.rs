@@ -19,6 +19,7 @@ use supersilvia::{App, Command};
 fn app(cc: &mut eframe::CreationContext<'_>) -> App {
     supersilvia::video::ndi::pretend_missing(true);
     supersilvia::platform::syphon::pretend_unavailable(true);
+    supersilvia::video::hardware::pretend(Some(supersilvia::video::hardware::StandIn::Works));
     App::new(cc, supersilvia::preferences::Store::in_memory())
 }
 

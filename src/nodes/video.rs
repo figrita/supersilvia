@@ -384,18 +384,20 @@ impl CpuNode for VideoNode {
         // The option holds a reference; the project says where that is. This node never
         // learns the project root.
         let file = ctx.path(id, "file");
-        // Probed once per instance: the element list does not change while running.
-        let codec = *self.codec.get_or_insert_with(Codec::probe);
-        let wanted = match (file, codec) {
-            (None, _) => None,
-            (Some(_), None) => {
+        // Read once per instance, on the first tick after the machine's encoders were tried.
+        if self.codec.is_none() && file.is_some() {
+            self.codec = Codec::ready();
+        }
+        let wanted = match (file, self.codec) {
+            (None, _) | (Some(_), None) => None,
+            (Some(_), Some(None)) => {
                 self.error = Some(format!(
                     "no hardware video encoder: {} is needed to import",
                     crate::platform::video::CODEC_HINT
                 ));
                 None
             }
-            (Some(source), Some(codec)) => Some(Wanted {
+            (Some(source), Some(Some(codec))) => Some(Wanted {
                 source,
                 settings: Settings {
                     max_height: max_height(ctx.option(id, "size")),

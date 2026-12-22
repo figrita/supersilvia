@@ -2380,6 +2380,10 @@ impl App {
         let recording_anywhere = self.recording();
         let mixer = self.project.mixer();
         let graph = self.doc.graph();
+        let no_encoder = match crate::video::hardware::state() {
+            crate::video::hardware::State::Absent(why) => Some(why),
+            _ => None,
+        };
         // Empty, and so no allocation, on every frame nothing is failing.
         let failures = self.sending.publisher.failures();
         let failure = |id: NodeId, ndi: bool| {
@@ -2410,6 +2414,7 @@ impl App {
                         Some(Err(e)) => Some(e.clone()),
                         _ => None,
                     },
+                    no_encoder: no_encoder.clone(),
                     recording_anywhere,
                     ndi_error: failure(id, true),
                     syphon_error: failure(id, false),

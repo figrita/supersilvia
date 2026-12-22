@@ -1003,6 +1003,13 @@ frame. A render gives up on an Output that holds a stepped frame undrawn for 600
 spent waiting on the writer — a GIF quantizing, a slow disk, the last frames being closed into
 a file — is the writer's time and counts towards nothing.
 
+**A render is done when its file is.** Handing over the last frame closes the writer's queue, and
+the writer closes the file on its own thread and checks that it is there and not empty, every
+frame of a sequence included. The synth polls for that, and the render ends as done, or as
+failed with the writer's reason. A canceled render's file closes the same way, so the document
+opens again once it has. `a_render_with_no_file_at_the_end_failed` in `tests/gpu_app.rs` holds it
+to encoders that take every frame and leave no film.
+
 **Time in a shader is a number, so a render builds nothing of its own.** A node that moves
 with time declares `NodeDef::timing`, its rate at rest, its pace and its period. With nothing
 cabled into its Time (key `clock`, no knob), the compiler reads the input as a published count
@@ -1144,8 +1151,8 @@ with all three still on the GPU, the slot gets nothing. What lands goes to a thr
 `recorder` through a queue four pictures deep, by `try_send`, and a picture with no room is
 refused. That thread writes one frame per slot through `video/encode.rs`, the hardware encoder
 the render's video writer uses, a slot with nothing in it as `Encoder::repeat` — the frame
-before at the next frame's time, its memory shared rather than copied — and holds the
-encoder's own queue to a few frames, so a slow encoder backs up into refusals rather than
+before at the next frame's time, its memory shared rather than copied — and a push waits while
+the encoder has four frames before it, so a slow encoder backs up into refusals rather than
 into memory. One picture is held back until the next arrives or the stop says how long the
 file is, so a slot the stop cuts off is never written. **Opaque**, as a video render is: the
 picture premultiplied, its alpha dropped by the encoder, which is the picture over black.
@@ -1165,7 +1172,8 @@ folder it is in. A stop lets the reads still on the
 GPU land, for at most two seconds of the clock, then closes the queue; the writer finishes the
 file on its own thread and the synth polls it. A crash leaves the `.part`, and so does a
 finished file that cannot take its name, whose reason says where it is. A writer that fails —
-no encoder, a full disk — ends the recording, and its reason is the row's.
+a size the encoder does not take, an encoder that stops, a full disk — ends the recording, and
+its reason is the row's ([media.md](media.md#rendering-to-a-file)).
 
 **A render and a recording never run at once.** A render steps the clock a recording follows,
 and suspends every Output but its own, so whichever is running refuses the other: the Render

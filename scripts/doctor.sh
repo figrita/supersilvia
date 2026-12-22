@@ -305,7 +305,8 @@ else
         # src/video/clip.rs prefers: VA-API on Mesa, NVENC on NVIDIA. No pair, no import.
         hw_codec=""
         for pair in "vah264enc vah264dec h264parse" "vah265enc vah265dec h265parse" "vaav1enc vaav1dec av1parse" \
-                    "nvh264enc nvh264dec h264parse" "nvh265enc nvh265dec h265parse" "nvav1enc nvav1dec av1parse"; do
+                    "nvh264enc nvh264dec h264parse" "nvcudah264enc nvh264dec h264parse" \
+                    "nvh265enc nvh265dec h265parse" "nvcudah265enc nvh265dec h265parse" "nvav1enc nvav1dec av1parse"; do
             ok=1
             for el in $pair; do gst-inspect-1.0 "$el" >/dev/null 2>&1 || ok=0; done
             if [[ $ok -eq 1 ]]; then hw_codec="$pair"; break; fi

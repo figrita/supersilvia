@@ -141,7 +141,7 @@ The lines that matter most:
 | line | what it means |
 | --- | --- |
 | **GStreamer**, **pipelines** | the media framework and the elements every picture goes through. A FAIL here is a missing `gst-plugins-base` |
-| **hardware codec** | importing a video file re-encodes it on your GPU's video engine, through VA-API. A WARN means video files cannot be imported until the VA-API driver above is installed; everything else works |
+| **hardware codec** | recording, rendering to a video and importing a video file encode on your GPU's video engine, through VA-API or NVIDIA's NVENC, and this line encodes a few frames to see that it works. A WARN means none of the three do, and says why: *plugin not installed* is a package from above, *nothing for this GPU or its driver* a video driver that is missing, and *the driver refuses it* an encoder that is there and does not run. PNG sequences and GIFs still render |
 | **video import**, **clip formats** | the containers and decoders for files you import; a WARN names which formats are off |
 | **cameras**, **microphones**, **screen capture** | the Main Input's three kinds of source |
 | **GPU** | the graphics card supersilvia draws on, or every card it was offered and why each was refused |

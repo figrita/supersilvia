@@ -1365,15 +1365,16 @@ reverse and scrubbing; the ring is an option for short loops if a real graph hit
 
 **Chosen: the codec is probed, not fixed.** The cache does not care what it holds, only
 that this machine encodes and decodes it in hardware. `Codec::probe` takes the first
-installed encoder–decoder–parser triple from the machine's list: on Linux H.264, HEVC and
-AV1 over VA-API, then the same three over NVENC; on a Mac H.264, then HEVC, over VideoToolbox.
+encoder–decoder–parser triple whose encoder [works](media.md#which-encoder-works) from the
+machine's list: on Linux H.264, HEVC and AV1 over VA-API, then the same three over NVENC; on a
+Mac H.264, then HEVC, over VideoToolbox.
 An Intel part without H.264 encode lands on HEVC; an NVIDIA card lands on its own plugin. The codec's name is part of the cache fingerprint, so two machines that
 chose differently keep separate entries in one project folder and each re-encodes only what
 it cannot decode. Every available codec is round-tripped
 by a test.
 
-**Rejected: software encode as a fallback.** `x264enc` is not in the box and the point of
-the cache is that the hardware does the work. A machine with no hardware pair gets a status
+**Rejected: software encode as a fallback**, for an import, a render or a recording. `x264enc`
+is not in the box and the point of the cache is that the hardware does the work. A machine with no hardware pair gets a status
 line saying so; it is not a rig this is for.
 
 ### On a Mac, the cache is written by VideoToolbox under Linux's names

@@ -7,12 +7,13 @@
 //! The binary ships without GStreamer, the GPU driver or the windowing libraries, which are
 //! the machine's (`packaging/linux/TESTERS.md`), so what the app can do is decided by what the
 //! machine has: every GStreamer element a pipeline makes, by the plugin set a distribution
-//! packages it in, a hardware codec pair for video import, the GPU `render::adapter` would
+//! packages it in, a hardware video encoder, tried on a few frames, and its decoder, the GPU `render::adapter` would
 //! pick, the libraries opened at run time, the session, and the NDI® runtime. What differs by
 //! machine is `platform::check`'s; the report and its verdicts are here. `--version` and
 //! `--help` answer beside it.
 
 use crate::platform;
+use crate::video::hardware::{Found, Survey};
 use gstreamer as gst;
 use std::fmt::Write as _;
 
@@ -300,26 +301,55 @@ fn by_set(missing: &[&Element]) -> String {
         .join("; ")
 }
 
-/// A hardware encoder and decoder pair, which importing a video file transcodes through.
+/// The hardware encoder a render, a recording and a video file's import go through, tried on a
+/// few frames, and the decoder an import plays with.
 fn codec() -> Line {
+    codec_line(&Survey::run())
+}
+
+/// What the survey found, each encoder the driver refused on a line of its own.
+fn codec_line(survey: &Survey) -> Line {
     let label = "hardware codec";
-    for codec in platform::video::CODECS {
-        if has(codec.encoder) && has(codec.decoder) && has(codec.parser) {
-            return Line::new(
-                Verdict::Pass,
-                label,
-                format!("{}: {} and {}", codec.name, codec.encoder, codec.decoder),
-            );
-        }
+    let refused: String = survey
+        .0
+        .iter()
+        .filter_map(|(codec, found)| match found {
+            Found::Refused(why) => Some(format!(
+                "\n{} is installed, but the driver refuses it: {why}",
+                codec.encoder
+            )),
+            _ => None,
+        })
+        .collect();
+    if let Some(codec) = survey.importer() {
+        return Line::new(
+            Verdict::Pass,
+            label,
+            format!(
+                "{}: {} and {}{refused}",
+                codec.name, codec.encoder, codec.decoder
+            ),
+        );
     }
+    if let Some(codec) = survey.writer() {
+        return Line::new(
+            Verdict::Warn,
+            label,
+            format!(
+                "{} encodes, but {} is missing — video files cannot be imported{refused}",
+                codec.encoder, codec.decoder
+            ),
+        );
+    }
+    let why = if refused.is_empty() {
+        survey.why()
+    } else {
+        "no hardware video encoder works".to_string()
+    };
     Line::new(
         Verdict::Warn,
         label,
-        format!(
-            "no hardware encoder and decoder pair — video files cannot be imported; \
-             needs {}",
-            platform::video::CODEC_HINT
-        ),
+        format!("{why} — video cannot be recorded, rendered or imported{refused}"),
     )
 }
 
@@ -411,6 +441,35 @@ mod tests {
             shown.contains("  FAIL  GPU  none. Offered:\n             [0] one\n"),
             "{shown}"
         );
+    }
+
+    /// A driver that refuses an installed encoder reads apart from a plugin that is not there,
+    /// and an encoder that works behind a refused one still passes.
+    #[test]
+    fn a_refusing_driver_reads_apart_from_a_missing_plugin() {
+        let codecs = platform::video::CODECS;
+        let refused = Found::Refused("Failed to init encoder".to_string());
+        let gone = codec_line(&Survey(vec![(codecs[0], Found::Missing("va"))]));
+        assert_eq!(gone.verdict, Verdict::Warn);
+        assert!(gone.detail.contains("not installed: va"), "{}", gone.detail);
+        assert!(!gone.detail.contains("refuses"), "{}", gone.detail);
+        let broken = codec_line(&Survey(vec![(codecs[0], refused.clone())]));
+        assert_eq!(broken.verdict, Verdict::Warn);
+        let said = format!(
+            "{} is installed, but the driver refuses it: Failed to init encoder",
+            codecs[0].encoder
+        );
+        assert!(broken.detail.contains(&said), "{}", broken.detail);
+        assert!(
+            !broken.detail.contains("not installed"),
+            "{}",
+            broken.detail
+        );
+        let second = codec_line(&Survey(vec![
+            (codecs[0], refused),
+            (codecs[1], Found::Works),
+        ]));
+        assert!(second.detail.contains(&said), "{}", second.detail);
     }
 
     /// Every element is named once across the groups, so a missing one is reported once.

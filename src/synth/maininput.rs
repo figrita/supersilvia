@@ -150,6 +150,8 @@ pub struct Live {
     /// `None` until probed; `Some(None)` means this machine cannot encode, so no clip.
     #[allow(clippy::option_option)]
     codec: Option<Option<clip::Codec>>,
+    /// A clip and the cache to play it from, held until the machine's encoders were tried.
+    unopened: Option<(PathBuf, PathBuf)>,
 }
 
 impl Live {
@@ -329,6 +331,7 @@ impl Live {
         self.syphon = None;
         self.ndi = None;
         self.picture = Picture::Idle;
+        self.unopened = None;
         self.position.set(0.0);
         self.error = None;
         // The last source's last picture goes with it. Keeping it would mean a source that
@@ -386,7 +389,14 @@ impl Live {
     fn open_clip(&mut self, source: &Path, cache: &Path) {
         // The same settings the `video` node transcodes with at its default size, so the two
         // share cache entries rather than each writing an all-intra copy of the same file.
-        let Some(codec) = *self.codec.get_or_insert_with(clip::Codec::probe) else {
+        if self.codec.is_none() {
+            self.codec = clip::Codec::ready();
+        }
+        let Some(codec) = self.codec else {
+            self.unopened = Some((source.to_path_buf(), cache.to_path_buf()));
+            return;
+        };
+        let Some(codec) = codec else {
             self.error = Some(format!(
                 "no hardware video encoder: {} is needed to play a clip",
                 crate::platform::video::CODEC_HINT
@@ -504,6 +514,10 @@ impl Live {
                     self.cast = None;
                 }
             }
+        }
+
+        if let Some((source, cache)) = self.unopened.take() {
+            self.open_clip(&source, &cache);
         }
 
         if let Picture::Transcoding(job) = &self.picture

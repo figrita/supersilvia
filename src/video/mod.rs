@@ -47,7 +47,9 @@
 
 pub mod clip;
 pub mod encode;
+pub(crate) mod fault;
 pub mod gif;
+pub mod hardware;
 pub mod ndi;
 pub mod png;
 pub mod record;

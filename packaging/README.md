@@ -150,7 +150,9 @@ own `gst-inspect-1.0` before it copies anything, and again from inside the bundl
 
 **When `src/` makes a new element**, or a format `decodebin` has to reach, add its row with the
 plugin `gst-inspect-1.0 <element>` names on any machine that has it, and the same element to
-`platform::check::GROUPS` for each machine, so `--check` asks for it there. A plugin the release
+`platform::check::GROUPS` for each machine, so `--check` asks for it there. A hardware codec's
+is a row of `platform::video::CODECS` instead, which `--check` tries by encoding with it: a group
+warns about every element that is missing, and no machine has every vendor's. A plugin the release
 lacks stops the build. On Windows, `packaging/windows/wine.sh --check` then says whether each
 group of elements loads from the folder; the hardware codec line warns under Wine whatever is
 carried.

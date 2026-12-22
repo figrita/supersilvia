@@ -765,9 +765,10 @@ arrived it holds — the Output is not drawn, the transport does not move, and o
 nodes tick again — until it has, or five seconds have passed. A clip rendered twice is the same
 film to the byte, whatever live play left the decoder holding (`tests/gpu_app.rs`).
 
-The transcode needs a hardware encoder and decoder pair. `src/video/clip.rs` probes for
-the first installed triple of encoder, decoder and parser in the machine's `CODECS` — on Linux
-H.264, HEVC, AV1 over VA-API, then the same three over NVENC, so an Intel part without H.264
+The transcode needs a hardware encoder and decoder pair: the first in the machine's `CODECS`
+whose encoder [works](#which-encoder-works) and whose decoder and parser are installed — on Linux
+H.264, HEVC, AV1 over VA-API, then the same three over NVENC, with `nvcudah264enc` and
+`nvcudah265enc` each behind the older element of its codec, so an Intel part without H.264
 encode lands on HEVC and an NVIDIA card on its own plugin; on a Mac H.264, then HEVC, over
 VideoToolbox (`vtenc_h264_hw`, `vtenc_h265_hw`, and `vtdec_hw` for both); on Windows NVENC's
 three under Linux's `nv-` names, then Quick Sync's, AMF's — decoded by Direct3D 11's decoders,
@@ -778,7 +779,8 @@ node's status line names what the machine lacks: VA-API or NVENC on Linux, Video
 Mac, NVENC, Quick Sync, AMF or Direct3D 12 on Windows.
 
 **Every frame a keyframe, at constant quality.** VA-API is `key-int-max=1 rate-control=cqp`,
-NVENC `gop-size=1 rc-mode=constqp`, VideoToolbox `max-keyframe-interval=1 quality=0.7`, and
+NVENC `gop-size=1 rc-mode=constqp` — `rate-control=cqp` on the `nvcuda` elements —
+VideoToolbox `max-keyframe-interval=1 quality=0.7`, and
 Quick Sync, AMF and Direct3D 12 `gop-size=1 rate-control=cqp qp-i=26 qp-p=26`.
 VideoToolbox has no constant-QP mode; its `quality`, with the bitrate left automatic, holds a
 quality rather than a budget, and 0.7 lands where x264's QP 26 does. A test holds every
@@ -833,16 +835,57 @@ must run before the stream ends, after putting back the playing state a decoder'
 frames* error leaves failed. Linux's codecs drain properly, and there none of this changes
 anything.
 
+### Which encoder works
+
+**An encoder that is installed is not one that runs**, so `video/hardware.rs` finds out by
+encoding: each row of `CODECS` in order, five small frames through its delivery settings, until
+one has worked that can be decoded too. NVIDIA's newer drivers are why. GStreamer 1.24's
+`nvh264enc` asks for presets they no longer serve and fails on the first frame, while
+`nvcudah264enc`, in the same plugin, works; from GStreamer 1.26 the older name is the newer
+encoder, and there is no `nvcuda` one. A render and a recording take the first that encodes, and
+an import the first that encodes and has its decoder.
+
+What did not work is kept apart, since each has its own remedy: a **plugin that is not
+installed**, a plugin that is and **registered no encoder**, which is a GPU or a driver without
+one, and an encoder **the driver refused**, with GStreamer's reason. `--check` runs the same trial
+and says which.
+
+The trial takes a fraction of a second, so it runs once on a thread of its own from launch, and
+nothing on a tick waits for it: a clip asks again on the next. Only a video begun before the
+answer is in waits, for ten seconds at most. Where nothing works the Render and Record controls
+[say so beforehand](ui.md#the-record-section), and pressing either tries the encoders again
+behind the refusal, so one that was only busy is found by the next press. **There is no software
+encoder**, as a fallback or for a render; a PNG sequence and a GIF need none.
+
 ### Rendering to a file
 
-An offline render writes through `video/encode.rs`: the same hardware encoder the import
-transcode probed, in a delivery's shape rather than the cache's — constant quality and the
+An offline render writes through `video/encode.rs`: the machine's hardware encoder, in a
+delivery's shape rather than the cache's — constant quality and the
 encoder's own keyframe interval, since a render is a thing you send someone and nobody
 scrubs it here. Frames go in one at a time as RGBA8 rows-top-first, each stamped with its
 index over the frame rate, so the file's clock is the render's and not the wall's; the file
 is written to a `.part` beside its name and renamed at the end, so a half-written render is
 never mistaken for a clip. A rename that is refused is tried again for a second, and then the
-finished file stays as the `.part`, which the error names. The Output's **Writer** select chooses this over the PNG sequence,
+finished file stays as the `.part`, which the error names.
+
+**A size the encoder does not take is refused before anything is made**, by the widths and heights
+its element declares, which the plugins read from the GPU: Intel's H.264 takes 32 to 4096 pixels a
+side. The refusal names the limit.
+
+**A pipeline that fails says so on its bus and nowhere else**: frames go on being accepted into
+a queue nothing empties. So every push reads the bus, the close waits on it, and the reason comes
+back in plain words — *the disk is full*, *the video encoder refused the picture's size or
+format*, or the element's own message — with the element, its message and GStreamer's debug text in
+the log (`video/fault.rs`). The log also names the encoder, the size, the rate and the file as
+each one starts. A file that closes empty is a failure too.
+
+**At most four frames wait for the encoder**, and a push waits for room, so a slow encoder holds
+the writer thread rather than filling memory. **Neither that wait nor the close has a time
+limit**: a long film on a slow disk takes what it takes. They end when nothing at all has moved
+through the pipeline for ten seconds before the first of the file is written, or thirty after,
+when a disk may be writing out what it had cached.
+
+The Output's **Writer** select chooses this over the PNG sequence,
 which stays the lossless hand-off to an editor. See
 [rendering.md](rendering.md#the-render-job).
 

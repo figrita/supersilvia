@@ -1023,6 +1023,51 @@ fn recording_patch(
     (app, out, root)
 }
 
+/// **A render is done only once its file is.** An encoder that fails as the film ends, and one
+/// that gives nothing back, take every frame and leave no film: each is a failed render with
+/// the reason, and nothing under the film's name.
+#[test]
+fn a_render_with_no_file_at_the_end_failed() {
+    use supersilvia::app::render::{Format, Outcome, RenderSettings};
+    use supersilvia::video::hardware::{StandIn, pretend};
+    for (chain, reason) in [
+        // Fails on the last frame, which is still in the pipeline when it is handed over.
+        ("identity sleep-time=20000 error-after=6", "identity: "),
+        ("identity drop-probability=1", "empty"),
+    ] {
+        let (mut app, out, root) = recording_patch("render-broken", 30.0);
+        let destination = root.join("renders/film.mp4");
+        pretend(Some(StandIn::Chain(chain)));
+        app.start_render(
+            out,
+            &RenderSettings {
+                fps: 30.0,
+                frames: 6,
+                warmup: supersilvia::clock::Warmup::Black,
+                supersample: 1,
+                format: Format::Video,
+                destination: destination.clone(),
+            },
+        )
+        .expect("a connected Output renders");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while app.rendering() {
+            assert!(std::time::Instant::now() < deadline, "never finished");
+            app.publish_plan();
+            app.tick(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        pretend(None);
+        let Some(Outcome::Failed(why)) = app.render_outcome().cloned() else {
+            panic!("{chain}: {:?}", app.render_outcome());
+        };
+        assert!(why.contains(reason), "{chain}: {why}");
+        assert_eq!(app.file_status(), format!("render failed: {why}"));
+        assert!(!destination.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// Tick until the recording of `out` has ended and say how.
 fn recording_ends(
     app: &mut supersilvia::App,

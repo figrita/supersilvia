@@ -121,6 +121,9 @@ pub struct Codec {
     /// A short tag for the fingerprint and the status line.
     pub name: &'static str,
     pub(crate) encoder: &'static str,
+    /// The GStreamer plugin the encoder is in, which tells an encoder this GPU lacks from a
+    /// plugin that is not installed.
+    pub(crate) plugin: &'static str,
     pub(crate) decoder: &'static str,
     pub(crate) parser: &'static str,
     /// The encoder's properties that make every frame a keyframe at constant quality.
@@ -141,11 +144,54 @@ impl Codec {
                 .all(|e| gst::ElementFactory::find(e).is_some())
     }
 
-    /// The first codec this machine encodes and decodes in hardware, or `None` — and then
-    /// the node says so on its status line, because a rig without hardware encode is not
-    /// one this is for.
+    /// The first codec this machine encodes and decodes in hardware, found by encoding with it
+    /// ([`super::hardware`]), or `None`. Waits for that survey where it is still running, so it
+    /// is not for a tick, which asks [`Codec::ready`].
     pub fn probe() -> Option<Codec> {
-        CODECS.iter().copied().find(Codec::available)
+        super::hardware::wait(std::time::Duration::from_secs(30))?.importer()
+    }
+
+    /// [`Codec::probe`] without the wait: the outer `None` while the survey runs. `Some(None)`
+    /// is no such codec — and then the node says so on its status line, because a rig without
+    /// hardware encode is not one this is for.
+    #[allow(clippy::option_option)]
+    pub fn ready() -> Option<Option<Codec>> {
+        Some(super::hardware::landed()?.importer())
+    }
+
+    /// What the codec is called where a person reads it.
+    pub(super) fn label(&self) -> &'static str {
+        match self.parser {
+            "h264parse" => "H.264",
+            "h265parse" => "HEVC",
+            _ => "AV1",
+        }
+    }
+
+    /// Whether the encoder takes a picture this size, by the sizes its element declares, which
+    /// the hardware codecs' plugins fill in from the GPU. One that declares none takes any.
+    ///
+    /// # Errors
+    /// It does not, and the message names the limit.
+    pub fn fits(&self, width: u32, height: u32) -> Result<(), String> {
+        let Some(factory) = gst::ElementFactory::find(self.encoder) else {
+            return Ok(());
+        };
+        let sizes = factory
+            .static_pad_templates()
+            .into_iter()
+            .filter(|t| t.direction() == gst::PadDirection::Sink)
+            .flat_map(|t| {
+                let caps = t.caps();
+                caps.iter().filter_map(sizes_in).collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        fitting(&sizes, width, height).map_err(|limit| {
+            format!(
+                "{width}x{height} does not fit this GPU's {} encoder, which takes {limit}",
+                self.label()
+            )
+        })
     }
 
     /// The encode half of a transcode pipeline, which is also what the tests encode a
@@ -158,6 +204,41 @@ impl Codec {
     pub(super) fn delivery_chain(&self) -> String {
         format!("{} {} ! {}", self.encoder, self.delivery, self.parser)
     }
+}
+
+/// The widths and the heights a structure of raw video caps allows, where it names both.
+fn sizes_in(s: &gst::StructureRef) -> Option<[(i32, i32); 2]> {
+    let range = |field: &str| {
+        s.get::<gst::IntRange<i32>>(field)
+            .map(|r| (r.min(), r.max()))
+            .or_else(|_| s.get::<i32>(field).map(|v| (v, v)))
+            .ok()
+    };
+    Some([range("width")?, range("height")?])
+}
+
+/// Whether a size is inside any of `sizes`, a pair of ranges each, or there are none; the
+/// widest of them in words where it is not.
+fn fitting(sizes: &[[(i32, i32); 2]], width: u32, height: u32) -> Result<(), String> {
+    let inside =
+        |v: u32, (min, max): (i32, i32)| i32::try_from(v).is_ok_and(|v| (min..=max).contains(&v));
+    if sizes.is_empty()
+        || sizes
+            .iter()
+            .any(|[w, h]| inside(width, *w) && inside(height, *h))
+    {
+        return Ok(());
+    }
+    let [w, h] = sizes
+        .iter()
+        .copied()
+        .max_by_key(|[w, h]| i64::from(w.1) * i64::from(h.1))
+        .unwrap_or_default();
+    Err(if w == h {
+        format!("{} to {} pixels a side", w.0, w.1)
+    } else {
+        format!("{} to {} pixels wide and {} to {} high", w.0, w.1, h.0, h.1)
+    })
 }
 
 // ------------------------------------------------------------------------------ the cache
@@ -1174,6 +1255,25 @@ mod tests {
     #[test]
     fn a_frame_a_poster_cannot_be_made_from_is_none() {
         assert!(downsample(&flat(0, 0, [0; 4]), POSTER_WIDTH).is_none());
+    }
+
+    /// A size outside what the encoder declares is refused by name, and one inside is not.
+    #[test]
+    fn a_size_outside_the_encoders_is_refused_with_the_limit() {
+        let square = [[(32, 4096), (32, 4096)]];
+        assert_eq!(fitting(&square, 4096, 4096), Ok(()));
+        assert_eq!(fitting(&square, 32, 32), Ok(()));
+        for (w, h) in [(4098, 1080), (1080, 4098), (16, 1080)] {
+            assert_eq!(
+                fitting(&square, w, h),
+                Err("32 to 4096 pixels a side".to_string())
+            );
+        }
+        assert_eq!(
+            fitting(&[[(145, 4096), (49, 8192)]], 100, 100),
+            Err("145 to 4096 pixels wide and 49 to 8192 high".to_string())
+        );
+        assert_eq!(fitting(&[], 9000, 9000), Ok(()), "nothing declared");
     }
 
     /// The machine's hardware codec pair, which the clips here are encoded with because it is

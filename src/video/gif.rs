@@ -22,16 +22,52 @@
 use image::codecs::gif::{GifEncoder, Repeat};
 use image::{Delay, Frame, RgbaImage};
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// NeuQuant's sampling: 1 is the best palette and the slowest, 30 the fastest. The `gif`
 /// crate's own default.
 const SPEED: i32 = 10;
 
+/// The reason a write failed, kept where [`Writer::finish`] can read it once the encoder is
+/// gone.
+type Failure = Arc<Mutex<Option<String>>>;
+
+/// The file under the encoder, keeping the first write that failed: the encoder writes its
+/// trailer and the buffer its last bytes as they drop, where an error has no one to return to.
+struct Watched {
+    file: File,
+    failure: Failure,
+}
+
+impl Write for Watched {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.file.write(bytes).inspect_err(|e| {
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                return;
+            }
+            let why = if e.kind() == std::io::ErrorKind::StorageFull {
+                "the disk is full".to_string()
+            } else {
+                format!("the file could not be written: {e}")
+            };
+            self.failure
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_or_insert(why);
+        })
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
+    }
+}
+
 /// A GIF in progress.
 pub struct Writer {
-    encoder: GifEncoder<BufWriter<File>>,
+    encoder: GifEncoder<BufWriter<Watched>>,
+    failure: Failure,
     dest: PathBuf,
     partial: PathBuf,
     width: u32,
@@ -59,12 +95,18 @@ impl Writer {
         }
         let partial = dest.with_extension("part");
         let file = File::create(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
+        let failure = Failure::default();
+        let file = Watched {
+            file,
+            failure: Arc::clone(&failure),
+        };
         let mut encoder = GifEncoder::new_with_speed(BufWriter::new(file), SPEED);
         encoder
             .set_repeat(Repeat::Infinite)
             .map_err(|e| e.to_string())?;
         Ok(Self {
             encoder,
+            failure,
             dest: dest.to_path_buf(),
             partial,
             width,
@@ -89,7 +131,7 @@ impl Writer {
         let frame = Frame::from_parts(image, 0, 0, Delay::from_numer_denom_ms(hundredths * 10, 1));
         self.encoder
             .encode_frame(frame)
-            .map_err(|e| format!("{}: {e}", self.partial.display()))?;
+            .map_err(|e| failed(&self.failure).unwrap_or_else(|| e.to_string()))?;
         self.frames += 1;
         Ok(())
     }
@@ -97,19 +139,33 @@ impl Writer {
     /// Close the file and put it where it was asked for.
     ///
     /// # Errors
-    /// The rename failed.
+    /// The last of it could not be written, the file is empty, or the rename failed.
     pub fn finish(self) -> Result<PathBuf, String> {
         let Self {
             encoder,
+            failure,
             dest,
             partial,
             ..
         } = self;
         // The encoder writes the trailer as it drops, and the buffer flushes behind it.
         drop(encoder);
+        if let Some(why) = failed(&failure) {
+            let _ = std::fs::remove_file(&partial);
+            return Err(why);
+        }
+        super::fault::whole(&partial)?;
         std::fs::rename(&partial, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
         Ok(dest)
     }
+}
+
+/// Why a write failed, if one did.
+fn failed(failure: &Failure) -> Option<String> {
+    failure
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
 }
 
 /// How many hundredths of a second frame `i` is held at `fps`: the whole loop to the
@@ -153,6 +209,22 @@ mod tests {
         assert_eq!(total, 100);
         assert!((0..30).all(|i| (3..=4).contains(&delay(i, 30.0))));
         assert!((0..25).all(|i| delay(i, 25.0) == 4));
+    }
+
+    /// A disk that fills on the last bytes, which are written as the encoder drops, fails the
+    /// GIF rather than finishing it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_gif_the_disk_has_no_room_for_fails() {
+        let dir = std::env::temp_dir().join(format!("supersilvia-gif-full-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink("/dev/full", dir.join("loop.part")).unwrap();
+        let mut w = Writer::start(&dir.join("loop.gif"), 4, 2, 10.0).unwrap();
+        w.push(&[200; 4 * 4 * 2]).unwrap();
+        assert_eq!(w.finish(), Err("the disk is full".to_string()));
+        assert!(!dir.join("loop.gif").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A written GIF decodes to the frames it was given, repeating.
