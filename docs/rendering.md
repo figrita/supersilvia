@@ -616,14 +616,14 @@ into its Dye no longer fills a picture of its Detail with nothing every tick.
 **Where it sits in the draw.** A world with no inlets steps in the prelude, after the uploads
 and before the first Output, so every Output samples the world this tick left. **A world with
 inlets steps in the coda**, after every Output and before the workspace passes, in the job's
-order: each of its inlets is drawn first, reading every Output's frame as this tick drew it
-and every world as it stood when the tick began, and then its queued ticks run on those
-textures. So a fluid's push may be any picture — a Stroke, a camera's motion, another Output's
-frame — and its outputs are the world the tick before left, as an Output's `frame` is: its own
-Dye may go through picture nodes and back into its Dye input, and the inlet reads last tick's
-dye while this tick's steps write the next. The workspace passes and the probes after it bind
-the worlds as they now stand. Nothing is read back and nothing is uploaded: the only CPU work
-is the tick and the submission.
+order: every inlet of every such world is drawn first, reading every Output's frame as this tick
+drew it and every world with inlets as it stood when the tick began, and then each world's
+queued ticks run on those textures. So a fluid's push may be any picture — a Stroke, a camera's
+motion, another Output's frame — and its outputs are the world the tick before left, as an
+Output's `frame` is: its own Dye may go through picture nodes and back into its Dye input, and
+the inlet reads last tick's dye while this tick's steps write the next. The workspace passes and
+the probes after it bind the worlds as they now stand. Nothing is read back and nothing is
+uploaded: the only CPU work is the tick and the submission.
 
 **A kernel links off the thread.** Creating a compute pipeline compiles it before it returns, so
 the first pass naming a kernel sends it to a thread of its own, `sim-linker`; one pipeline per

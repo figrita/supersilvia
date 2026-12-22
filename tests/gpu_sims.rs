@@ -1304,6 +1304,113 @@ fn a_live_worlds_backlog_is_a_few_ticks() {
     assert_eq!(backlog(true), (50, 50), "a render");
 }
 
+/// **An inlet that fails to link is its node's status line**, on every draw, while the world
+/// steps on reading black there.
+#[test]
+fn an_inlet_that_fails_to_link_is_its_nodes_error() {
+    let (g, id) = fluid_graph();
+    let mut renderer = renderer();
+    let broken = || {
+        let mut inlets = inlets_of(&g, id);
+        let mut shader = (*inlets[0].shader).clone();
+        shader.body.push_str("\nthis is not wgsl");
+        inlets[0].source = compile::source_hash(&shader.body);
+        inlets[0].shader = Arc::new(shader);
+        inlets
+    };
+    let mut fluid = Fluid::new();
+    let mut tick = |renderer: &mut Renderer| {
+        let sim = fluid.plan(&Reading {
+            dt: 1.0 / 60.0,
+            ..still_water()
+        });
+        renderer.draw(&FrameJob {
+            sims: vec![water_job(id, sim, broken())],
+            ..FrameJob::default()
+        });
+    };
+    let deadline = Instant::now() + LINK_WAIT;
+    loop {
+        tick(&mut renderer);
+        let read = renderer.read_simulation(PortRef::new(id, "dye")).unwrap();
+        if read.queued == 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the world never stepped");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    for draw in 0..10 {
+        tick(&mut renderer);
+        assert!(
+            renderer.errors.contains_key(&id),
+            "nothing said on draw {draw}"
+        );
+    }
+}
+
+/// **A world reads another as it stood when the tick began.** A first Fluid full of dye is
+/// cleaned in the tick a second Fluid's Dye reads it, by one pass or by two: either way the
+/// second takes the dye the first held before.
+#[test]
+fn a_world_reads_another_as_the_tick_found_it() {
+    /// The whole layer full.
+    static FULL: Kernel = Kernel {
+        name: "full",
+        over: Domain::Cells,
+        layer: "dye",
+        wgsl_common: "",
+        wgsl: "fn run_cell(c: vec2i) { textureStore(dye_next, c, vec4f(1.0)); }",
+        flips: &["dye"],
+    };
+    let taken = |cleans: usize| {
+        let (mut g, first) = fluid_graph();
+        let second = supersilvia::nodes::add_to_graph(&mut g, "fluid", emath::Pos2::ZERO).unwrap();
+        g.connect(PortRef::new(first, "dye"), PortRef::new(second, "dyeIn"))
+            .unwrap();
+        let mut renderer = renderer();
+        let mut fluid = Fluid::new();
+        let birth = fluid.plan(&Reading {
+            dt: 0.0,
+            ..still_water()
+        });
+        let step = fluid.plan(&Reading {
+            dt: 1.0 / 60.0,
+            ..still_water()
+        });
+        linked(&mut renderer, &step);
+        let job = |a: Simulation, b: Simulation| FrameJob {
+            sims: vec![
+                water_job(first, a, inlets_of(&g, first)),
+                water_job(second, b, inlets_of(&g, second)),
+            ],
+            ..FrameJob::default()
+        };
+        let rest = water(still_water(), Vec::new());
+        renderer.draw(&job(
+            water(still_water(), vec![Pass::of(&FULL)]),
+            birth.clone(),
+        ));
+        for id in [first, second] {
+            settle_at(&mut renderer, PortRef::new(id, "dye"), &|| {
+                job(rest.clone(), rest.clone())
+            });
+        }
+        renderer.draw(&job(
+            water(still_water(), vec![Pass::of(&fluid::CLEAN); cleans]),
+            step,
+        ));
+        let read = renderer
+            .read_simulation(PortRef::new(second, "dye"))
+            .unwrap();
+        assert_eq!(read.queued, 0, "the step ran on its own tick");
+        let (w, h) = read.size("dye");
+        read.halves("dye")[(h / 2 * w + w / 2) as usize][3]
+    };
+    let (one, two) = (taken(1), taken(2));
+    assert!((one - 1.0 / 60.0).abs() < 1e-4, "after one pass: {one}");
+    assert!((two - 1.0 / 60.0).abs() < 1e-4, "after two passes: {two}");
+}
+
 /// **A Fluid's Dye fed back into its own Dye compiles and runs.** The cable is legal — the
 /// output is last tick's picture — the inlet samples the world's own dye, and a second of
 /// steps leaves a finite, nonzero dye with no error.
