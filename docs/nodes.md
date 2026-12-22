@@ -2339,7 +2339,7 @@ the module's one read-only storage buffer, `list_items: array<vec4f>` at binding
 them through a `{list}_at(item, fallback)` it carries. A length change rebuilds nothing. Why a
 storage buffer is in [decisions.md](decisions.md#a-lists-items-are-in-a-storage-buffer).
 
-**Which item a copy reads is worked out in integers**, `list_stretch` on a counted repeat and
+**Which item a copy reads is worked out exactly**, by `list_stretch` on a counted repeat and
 `list_cycle` on an endless one: a GPU's `f32` division may land just under a whole quotient, and
 an Intel GPU's does, which gave copy 7 of 14 the item before its own.
 

@@ -1,7 +1,7 @@
 # Trying supersilvia on your Mac
 
-Thank you for testing. This build is early and not signed by Apple yet, so macOS will make you
-confirm a few things the first time. None of it changes anything else on your Mac.
+Thank you for testing. This build is early, but it is signed and checked by Apple, so it opens
+like any app you download. None of it changes anything else on your Mac.
 
 **This is an alpha.** Projects you save with it may not open in the next build: the file
 format can still change without warning, and nothing converts old files. Keep anything you
@@ -23,17 +23,8 @@ uses is inside it.
 
 ## The first launch
 
-macOS does not recognise the app yet, so the first time goes like this:
-
-1. Open supersilvia from Applications. macOS says it cannot verify the app. Click **Done**
-   (not *Move to Trash*).
-2. Open **System Settings ▸ Privacy & Security** and scroll down to **Security**. There is a
-   line saying supersilvia was blocked. Click **Open Anyway**, and confirm with your password
-   or Touch ID.
-3. Open supersilvia again and click **Open**.
-
-After that it opens like any other app. On macOS 14 you can also right-click the app, choose
-**Open** and confirm, which does the same thing.
+Open supersilvia from Applications. macOS says it was downloaded from the internet and asks
+whether to open it: click **Open**. It asks only the first time.
 
 ## Permissions
 
@@ -51,9 +42,8 @@ heading, then quit and reopen supersilvia.
 asks for **Screen & System Audio Recording** permission instead, allow it in System Settings
 and then **quit and reopen supersilvia**: macOS only applies that permission after a relaunch.
 
-**Each new build asks again.** Until the app is signed by Apple, macOS treats every new build as
-a different app, so after updating you will be asked for the camera, microphone and the rest
-once more, and may need *Open Anyway* again. That is expected.
+**A new build keeps what you allowed.** Updating to a later alpha does not ask for the camera,
+the microphone or the rest again.
 
 ## NDI
 
@@ -79,8 +69,7 @@ NDI® is a registered trademark of Vizrt NDI AB. [https://ndi.video](https://ndi
 | GStreamer's plugin list | `~/.cache/gstreamer-1.0/`, shared with every GStreamer app |
 
 **macOS asks once whether supersilvia may use your Documents folder**, the first time it
-starts — and again after each new build, as with the camera, until the app is signed by
-Apple. Allow it: your projects live there. If you clicked **Don't Allow**, supersilvia says so
+starts. Allow it: your projects live there. If you clicked **Don't Allow**, supersilvia says so
 and keeps working on an empty, unsaved project; turn it on in **System Settings ▸ Privacy &
 Security ▸ Files and Folders ▸ supersilvia ▸ Documents Folder** and reopen it.
 

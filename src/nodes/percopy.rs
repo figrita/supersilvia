@@ -190,13 +190,14 @@ pub const STRETCH_WGSL: &str = "fn list_stretch(i: f32, m: f32, n: f32) -> f32 {
 }";
 
 /// The item of a list `n` long that the cell numbered `sum` of an endless repeat reads: `sum`
-/// round `n`, above zero. The remainder is taken in integers from an `f32` quotient, which is
-/// at most one out while `sum` is within four million of zero, and put right by one `n` either
-/// way.
+/// round `n`, above zero. The quotient is at most one out while `sum` is within four million of
+/// zero, where the product and the difference of two whole `f32`s are exact, so the remainder is
+/// put right by one `n` either way. In `f32`s, since a fold runs this at every step of a march
+/// and an integer's conversion there costs a quarter of the frame.
 pub const CYCLE_WGSL: &str = "fn list_cycle(sum: f32, n: f32) -> f32 {
-    let items = max(i32(n), 1);
-    let left = i32(sum) - items * i32(floor(sum / f32(items)));
-    return f32(select(select(left, left - items, left >= items), left + items, left < 0));
+    let items = max(n, 1.0);
+    let left = sum - items * floor(sum / items);
+    return select(select(left, left - items, left >= items), left + items, left < 0.0);
 }";
 
 /// The index expression of the item `item` names, in a list whose stem is `stem`.
