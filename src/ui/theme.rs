@@ -317,6 +317,18 @@ impl Theme {
         Hsl::new(self.main.h + 30.0, self.sat(0.50), 0.55).color()
     }
 
+    /// Something failed, or the show is black: the one alarm color, literal as the audio bands
+    /// are ([`Self::band`]), so it means the same thing in every look. It is near a port color
+    /// in some of them, so it never stands alone: a triangle or a thick edge comes with it.
+    pub fn danger(&self) -> Color32 {
+        Color32::from_rgb(0xff, 0x5c, 0x4d)
+    }
+
+    /// The ground under a failure's words: a raised panel's, tinted with [`Self::danger`].
+    pub fn danger_ground(&self) -> Color32 {
+        self.bg_secondary().lerp_to_gamma(self.danger(), 0.18)
+    }
+
     pub fn bg_primary(&self) -> Color32 {
         self.neutral(0.15, 0.12)
     }
@@ -467,6 +479,16 @@ impl Theme {
     }
 }
 
+/// The WCAG contrast ratio of two opaque colors, 1 to 21.
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |c: Color32| {
+        let [r, g, b, _] = eframe::egui::Rgba::from(c).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
 /// Radii, from the design system: sharp everywhere except nodes, which are pillowy.
 pub const RADIUS_SHARP: u8 = 2;
 pub const RADIUS_SM: u8 = 4;
@@ -570,6 +592,7 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
     visuals.faint_bg_color = theme.bg_secondary();
     visuals.override_text_color = Some(theme.text_primary());
     visuals.hyperlink_color = theme.primary();
+    visuals.error_fg_color = theme.danger();
     visuals.selection.bg_fill = theme.primary().gamma_multiply(0.35);
     visuals.selection.stroke = Stroke::new(1.0, theme.primary());
     visuals.window_stroke = Stroke::new(1.0, theme.border_subtle());
@@ -847,6 +870,29 @@ mod tests {
                 ..preset.theme
             };
             assert_eq!(back, expected, "{} did not load", preset.key);
+        }
+    }
+
+    /// The danger color reads on every ground it is drawn on in every look: the bar's, a
+    /// list's, a node's two row bands and a toast's own tint, where it is the glyph and the
+    /// words are the ordinary ink; and dark ink reads on it, Blackout's caption.
+    #[test]
+    fn the_danger_color_reads_in_every_preset() {
+        for preset in &PRESETS {
+            let t = preset.theme;
+            for (ground, least) in [
+                (t.bg_header(), 4.5),
+                (t.bg_primary(), 4.5),
+                (t.bg_secondary(), 4.5),
+                (t.bg_tertiary(), 4.0),
+                (t.danger_ground(), 3.0),
+            ] {
+                let ratio = contrast(t.danger(), ground);
+                assert!(ratio >= least, "{}: {ratio} on {ground:?}", preset.key);
+            }
+            assert!(contrast(t.bg_header(), t.danger()) >= 4.5, "{}", preset.key);
+            let ratio = contrast(t.text_primary(), t.danger_ground());
+            assert!(ratio >= 4.5, "{}: a toast's words at {ratio}", preset.key);
         }
     }
 

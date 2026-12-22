@@ -732,22 +732,22 @@ fn sampling_sentence(taps: f64) -> String {
 
 /// The flag on the header of a node at fault — an Output whose shader failed, a camera that
 /// would not open or stopped answering, a microphone, a text that could not be drawn: a
-/// disc in the accent with a `!` in the header's own color on it, the palette having no red,
-/// and the reason on its hover. Drawn whatever the Status box is doing, since the node is
+/// filled triangle in the danger color with its `!` cut out, and the reason on its hover. Drawn whatever the Status box is doing, since the node is
 /// where the eye is.
 fn fault_flag(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, why: &str, taps: Option<f64>) {
     let theme = cx.theme();
     let name = cx.name();
     let w = ui.interact(rect, ui.id().with(("node-fault", name)), Sense::hover());
     crate::ui::cursor(&w, CursorIcon::Help);
-    let painter = ui.painter();
-    let radius = rect.width() * 0.3;
-    painter.circle_filled(rect.center(), radius, theme.accent());
+    if w.hovered() {
+        ui.painter()
+            .circle_filled(rect.center(), rect.width() * 0.5, theme.bg_hover());
+    }
     icon::paint(
-        painter,
-        Rect::from_center_size(rect.center(), Vec2::splat(radius * 2.0)),
-        Icon::Exclaim,
-        theme.bg_header(),
+        ui.painter(),
+        Rect::from_center_size(rect.center(), rect.size() * 0.85),
+        Icon::Warning,
+        theme.danger(),
     );
     if w.hovered() {
         w.clone().on_hover_text(match taps {
@@ -1555,7 +1555,7 @@ fn readout_lines(ui: &Ui, cx: &NodeCtx<'_>, readout: &crate::ui::OutputReadout) 
             line.min.x + third * n as f32 + READOUT_INSET * zoom,
             line.center().y,
         );
-        status_dot(ui, at.x, at.y, font.size, lit, ink);
+        status_mark(ui, at.x, at.y, font.size, state_icon(lit, false), ink);
         ui.painter().text(
             at + vec2(2.0 * advance(ui.ctx(), &font), 0.0),
             Align2::LEFT_CENTER,
@@ -1660,13 +1660,23 @@ const HELP_HOOK_24: [(f32, f32); 15] = [
 /// A status line's dot, filled for on and hollow for off, for text of `size`, its box's left
 /// edge at `x` and its words two figures along: the state said by shape, so it survives the
 /// hue turned off.
-fn status_dot(ui: &Ui, x: f32, y: f32, size: f32, on: bool, ink: Color32) {
+fn status_mark(ui: &Ui, x: f32, y: f32, size: f32, mark: Icon, ink: Color32) {
     icon::paint(
         ui.painter(),
         Rect::from_min_size(Pos2::new(x, y - size * 0.55), Vec2::splat(size * 1.1)),
-        if on { Icon::Dot } else { Icon::Ring },
+        mark,
         ink,
     );
+}
+
+/// What stands before a state's line: a triangle where it failed, a dot where it is going, a
+/// ring where it is off.
+fn state_icon(on: bool, failed: bool) -> Icon {
+    match (failed, on) {
+        (true, _) => Icon::Warning,
+        (false, true) => Icon::Dot,
+        (false, false) => Icon::Ring,
+    }
 }
 
 /// The hit box is 20x20 (`.node-tooltip`/`.node-close` width/height), but the icon drawn
@@ -2601,16 +2611,24 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         vec2(w, h),
     );
     let column = band.min.x + 12.0 * zoom + (RECORD_LABEL.chars().count() + 1) as f32 * advance;
+    let failed = !status.on_air && error.is_some() && !rendering;
     // The accent, as the status line's capture cell: a recording running is the state a
     // person needs to see from across a room.
     let ink = if status.on_air {
         theme.accent()
-    } else if error.is_some() && !rendering {
-        theme.text_secondary()
+    } else if failed {
+        theme.danger()
     } else {
         theme.text_muted()
     };
-    status_dot(ui, column, band.center().y, font.size, status.on_air, ink);
+    status_mark(
+        ui,
+        column,
+        band.center().y,
+        font.size,
+        state_icon(status.on_air, failed),
+        ink,
+    );
     let text_at = column + 2.0 * advance;
     let room = (button.min.x - SEND_GAP * zoom - text_at).max(0.0);
     ui.painter().text(
@@ -2830,7 +2848,7 @@ fn name_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
 /// One way out: its name, its status with the whole of it under the pointer, and its button.
 ///
 /// The dot says the state as the status line's do — `●` on air, `○` anything else — with the
-/// neutral ladder under it, and an error in the brighter of the two unlit inks.
+/// neutral ladder under it, and an error in the danger color with a `⚠` where the dot was.
 fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nodes::output::Way) {
     use crate::nodes::output::{self, Press as Asks, Way};
     use crate::ui::press;
@@ -2870,14 +2888,22 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
         vec2(w, h),
     );
     let column = send_column(node, band, zoom, advance);
+    let failed = on && error.is_some() && missing.is_none();
     let ink = if status.on_air {
         theme.text_primary()
-    } else if on && error.is_some() && missing.is_none() {
-        theme.text_secondary()
+    } else if failed {
+        theme.danger()
     } else {
         theme.text_muted()
     };
-    status_dot(ui, column, band.center().y, font.size, status.on_air, ink);
+    status_mark(
+        ui,
+        column,
+        band.center().y,
+        font.size,
+        state_icon(status.on_air, failed),
+        ink,
+    );
     let text_at = column + 2.0 * advance;
     let room = (button.min.x - SEND_GAP * zoom - text_at).max(0.0);
     ui.painter().text(

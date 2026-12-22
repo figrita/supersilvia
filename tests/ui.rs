@@ -1123,7 +1123,7 @@ fn scratch_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// **A failure toasts**, marked by the `⚠` and an edge in the accent, with the Status box
+/// **A failure toasts**, marked by the `⚠` and a thick edge in the danger color, with the Status box
 /// closed as it is by default — and **two at once both stand**: the toast keeps a short
 /// queue, so a Snap's line is not erased by the failure that follows it.
 #[test]
@@ -1157,7 +1157,47 @@ fn a_failure_toasts_beside_what_was_said_before_it() {
         h.state().file_status().starts_with("open failed"),
         "the status line says it too"
     );
+    let danger = supersilvia::ui::theme::Theme::default().danger();
+    let edges: Vec<f32> = painted_rects(&h)
+        .iter()
+        .filter(|r| r.stroke.color == danger)
+        .map(|r| r.stroke.width)
+        .collect();
+    assert_eq!(
+        edges,
+        [2.0],
+        "one toast in the danger color, by a thick edge"
+    );
     h.snapshot("toast_failure_under_a_snap");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// **The danger color is a failure's and Blackout's while it is on, and nothing else's.** An
+/// editor with nothing wrong paints none of it, with a warning counted and Freeze held as with
+/// nothing at all; Blackout and a failure each paint it, and it goes when they do.
+#[test]
+fn the_danger_color_says_a_failure_or_a_black_show_and_nothing_else() {
+    let dir = scratch_dir("danger");
+    let mut h = tall_harness();
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    assert_eq!(danger_marks(&h), 0, "nothing is wrong");
+
+    h.state_mut().set_freeze(true);
+    h.run_steps(2);
+    assert_eq!(danger_marks(&h), 0, "a frozen mix is a state, not an alarm");
+    h.state_mut().set_freeze(false);
+
+    h.state_mut().set_blackout(true);
+    h.run_steps(2);
+    assert!(danger_marks(&h) > 0, "Blackout on is one");
+    h.state_mut().set_blackout(false);
+    h.run_steps(2);
+    assert_eq!(danger_marks(&h), 0, "and off is not");
+
+    h.state_mut().open_project(dir.join("nowhere"));
+    h.run_steps(2);
+    assert!(danger_marks(&h) > 0, "a failure is the other");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -1285,6 +1325,7 @@ fn a_node_at_fault_wears_a_flag_and_its_row_goes_there() {
     }
     h.get_by_label_contains(&flag);
     h.run_steps(2);
+    assert!(danger_marks(&h) > 0, "in the danger color");
     h.snapshot("node_fault_flag");
     let problems = h.state().problems();
     assert_eq!(problems.len(), 1, "{problems:?}");
@@ -6266,6 +6307,60 @@ fn painted_text(h: &Harness<'_, App>) -> Vec<String> {
     out
 }
 
+/// Every shape of the last frame, with the ones inside a `Shape::Vec` on their own.
+fn painted_shapes(h: &Harness<'_, App>) -> Vec<egui::Shape> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, out);
+                }
+            }
+            egui::Shape::Noop => {}
+            other => out.push(other.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+/// Every rectangle painted in the last frame.
+fn painted_rects(h: &Harness<'_, App>) -> Vec<egui::epaint::RectShape> {
+    painted_shapes(h)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) => Some(rect),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many shapes of the last frame are in the danger color: a rectangle, an icon's piece or
+/// a line of text.
+fn danger_marks(h: &Harness<'_, App>) -> usize {
+    let danger = supersilvia::ui::theme::Theme::default().danger();
+    painted_shapes(h)
+        .iter()
+        .filter(|shape| match shape {
+            egui::Shape::Rect(r) => r.fill == danger || r.stroke.color == danger,
+            egui::Shape::Path(p) => p.fill == danger,
+            egui::Shape::Mesh(m) => m.vertices.iter().any(|v| v.color == danger),
+            egui::Shape::Text(t) => {
+                t.fallback_color == danger
+                    || t.galley
+                        .job
+                        .sections
+                        .iter()
+                        .any(|s| s.format.color == danger)
+            }
+            _ => false,
+        })
+        .count()
+}
+
 /// A port label leaves at the zoom the control on its row leaves, all the way down.
 ///
 /// One threshold, `canvas::DETAIL_ZOOM`, because a node that draws every control and no
@@ -11197,7 +11292,8 @@ fn the_status_box_draws_in_whole_cells() {
     let odd: Vec<String> = h.ctx.fonts_mut(|fonts| {
         let cell = fonts.glyph_width(&font, 'a');
         let mut odd = Vec::new();
-        for c in "┌┐└┘├┤│─█░▏▎▍▌▋▊▉▾▸◰…·—×".chars() {
+        for c in "┌┐└┘├┤│─█░▏▎▍▌▋▊▉▾▸▲◰…·—×".chars()
+        {
             let width = fonts.glyph_width(&font, c);
             if (width - cell).abs() > 0.01 {
                 odd.push(format!("{c} U+{:04X} {width}", c as u32));
@@ -12436,6 +12532,10 @@ fn an_outputs_record_row_says_what_it_is_doing() {
         h.query_by_label_contains("output1.record.status the Output has nothing connected")
             .is_some(),
         "the row says why"
+    );
+    assert!(
+        danger_marks(&h) > 1,
+        "a triangle and the line, in the danger color"
     );
     assert_eq!(
         h.get_by_label("output1.record").rect(),

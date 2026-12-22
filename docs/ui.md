@@ -431,7 +431,7 @@ location… puts the folder dialog up instead, starting in the projects folder f
 and beside this one for a copy, for anywhere else — and there a folder that already has
 anything in it is refused rather than written into, as is a copy's folder inside the project's
 own. The name is checked every frame against the folder, and a name that cannot
-be had says why on a line of its own under the folder, in the error color, with Create off:
+be had says why on a line of its own under the folder, in the accent, with Create off:
 *Give the project a name.*, *A name cannot hold /* — and `:` on the Mac, which the Finder
 shows as `/` — or *There is already a folder called Friday here.* The line is there whether
 or not it says anything, so typing never moves the buttons. Spaces at either end are not
@@ -994,7 +994,7 @@ right and its path, or what it holds, on the line under it:
   the folder if nobody has yet and opens it, and **Change…**, a folder dialog starting there.
   The folder chosen is the `projects_dir` preference: where New project makes a project,
   Untitled is made and Open project… starts. Choosing the default's own path stores no choice.
-  A folder that cannot be read says so on a line under its path, in the error color — *could
+  A folder that cannot be read says so on a line under its path, in the danger color behind a `⚠` — *could
   not read the projects folder … : Permission denied*, and on the Mac what to allow in System
   Settings ▸ Privacy & Security ▸ Files and Folders, which is where a *Don't Allow* on the
   Documents question leaves it.
@@ -1898,8 +1898,8 @@ once and read the same wherever on the node the pointer landed.
   Hovering it shows silvia's own sentence with the probe's measured count in place of its
   declared one, and it draws whether or not View ▸ Costs is on — see
   [decisions.md](decisions.md#a-header-warns-on-what-the-probe-measures-not-on-the-view).
-- **A node at fault wears a flag in the same square**: a disc in the accent with a `!` cut out
-  of it, and on its hover why — an Output whose shader failed, a Camera that would not open
+- **A node at fault wears a flag in the same square**: a filled triangle in
+  [the danger color](design-system.md#one-danger-color) with a `!` cut out of it, and on its hover why — an Output whose shader failed, a Camera that would not open
   or has delivered nothing for ten seconds (*not responding*), an Audio In whose device or
   monitor failed, a Text that could not be drawn, a clip that could not be read: whatever the
   node's own `CpuNode::error` says, gathered every tick the canvas is drawn, and the
@@ -3143,7 +3143,7 @@ other two; not `record`, which is the Record button's name.) Under it, two rows:
 | --- | --- | --- |
 | *off* | `○` | **Record** |
 | *0:12 · 0 dropped* — how long on the show's clock, and the frames that repeat the one before for lack of a picture | `●`, in the accent | **Stop** |
-| why the last press or recording failed — *the Output has nothing connected*, *no hardware video encoder…* — until the next press | `○` | **Record** |
+| why the last press or recording failed — *the Output has nothing connected*, *no hardware video encoder…* — until the next press | `⚠` in its place, and the line, in the danger color | **Record** |
 | *not while rendering*, while any render runs | `○` | **Record**, inert |
 
 Its rows are `canvas::Row::Record` under `canvas::Row::RecordHeading`. The render's other
@@ -3429,8 +3429,8 @@ each one line whatever it says. Three kinds:
 - **A failure**, every one that reaches the Status box's file line: a failed save, open, new
   project, Save as, import, export, Snap or render, a render or a project refused — *a render
   is running: cancel it first*, *Friday is not empty* — a projects folder that cannot be
-  made or read, and a paste from another project that could not find a file it names. It wears a `⚠` before its text and an edge in the accent, since the palette has
-  no red, and joins [the problems list](#problems). One path carries them, `App::fail`, which
+  made or read, and a paste from another project that could not find a file it names. It wears a `⚠` before its text, a two-pixel edge and a light
+  tint, all in [the danger color](design-system.md#one-danger-color), and joins [the problems list](#problems). One path carries them, `App::fail`, which
   writes the status line, the toast and the list together; a render's outcome, which `Media`
   reads itself, goes through `Media::fail`, which the toast hears before it draws.
 
@@ -3448,11 +3448,12 @@ twice. `App::toasts` reads them, oldest first, for a test.
 whatever the preferences show: `ui/problems.rs`, counted by `App::problems`. It is a slot of
 fixed width — a square for the glyph and three characters, the count reading `99+` past 99 —
 drawn empty while there is nothing to count, so a count arriving or leaving moves nothing
-beside it. It is in the accent while anything is an error and in the ordinary ink while
+beside it. It is in the danger color while anything is an error and in the ordinary ink while
 everything is a warning, and its hover counts each. Named `problems 3` in the tree.
 
 **A click opens the list under it**, errors first, a line each, cut to its width with `…` and
-whole on its hover:
+whole on its hover. An error's row starts with a `⚠` and the word *error* in the danger color; a
+warning's says *warn* and leaves the glyph's place empty, so every line starts in one column:
 
 | what | kind | `▸ go` | kept |
 | --- | --- | --- | --- |
@@ -3568,7 +3569,8 @@ character, a full-width letter or an emoji is two cells and a combining mark non
 workspace named in any of them keeps the frame closed where it is pasted. `the_status_box_draws_in_whole_cells` in
 `tests/ui.rs` holds every glyph to one cell. The colors are the theme's: the frame in
 `border_strong`, headings in `text_secondary`, what is secondary in `text_muted`, what is
-clickable in `primary`, and **anything over budget, dropping or failing in `accent`**. The box
+clickable in `primary`, and **anything over budget, dropping or warned about in `accent`**, and
+what failed in the danger color with a `▲` before it. The box
 is laid out at the window's inner width in whole characters: the window opens at sixty-four
 and cannot be dragged narrower than sixty-two, so every line, a content row as much as a
 heading, is padded to the box's width and closes on `│` in the column the corners and the
@@ -3683,7 +3685,7 @@ screen, opened out.
   rows, and the last line counts them.
 - **Project** — the nodes in the project and how many the canvas drew, shaders and uniforms,
   the undo depth, the ticks, the uptime, and what the last save or load did: the `file` row,
-  the status line, in the accent where it says something failed. Where that line is about a
+  the status line, in the danger color behind a `▲` where it says something failed. Where that line is about a
   file just written — a Snap's picture, a finished render's film or folder — it ends in
   **▸ show**, which opens the folder holding it
   with the file selected where the file manager can (`platform::files::reveal_file`), as
@@ -3819,9 +3821,10 @@ an `s-number`'s height. **Blackout** takes the mix to black until it is pressed 
 decks go on underneath. Both held is black, and letting Blackout go shows the frozen frame.
 Each holds **wherever the mix is shown** — this panel's preview, the mix behind the canvas, a
 picture window of the mix, NDI and Syphon or Spout — because the audience sees the show through any of
-them ([rendering.md](rendering.md#the-mixer)). A held press is lit: the accent fills it and a
-`●` stands before its name, the glyph and the accent the palette says state with, at a fixed
-width so lighting moves nothing. Each is a named `Response`, *Blackout* and *Freeze*, selected
+them ([rendering.md](rendering.md#the-mixer)). A held press is lit, with a `●` before
+its name at a fixed width, so lighting moves nothing: Freeze is filled with the accent, and
+Blackout with [the danger color](design-system.md#one-danger-color) inside a two-pixel edge, so
+a black show is an alarm and a frozen one is a state. Each is a named `Response`, *Blackout* and *Freeze*, selected
 while it holds. They are rig controls, as the fade is: not saved, not undo steps, off at every
 launch and on every Open and New, and `Alt` + click binds one to a MIDI note — it learns, wears
 the learning ring and then the dot on its top-left corner, and does not press on the way. Then **Projection**: the mix's
@@ -4385,7 +4388,7 @@ right:
 | --- | --- | --- |
 | *off* | `○` | **Send** |
 | *on air · warpzone* — the name it goes out under | `●` | **Stop** |
-| what the sender said went wrong, while it is on and failing | `○` | **Stop** |
+| what the sender said went wrong, while it is on and failing | `⚠` in its place, and the line, in the danger color | **Stop** |
 | *runtime not installed*, NDI only, where there is no NDI® runtime | `○` | **Get it**, or **Stop** where a file switched it on |
 | *runtime won't load*, NDI only, where an NDI® runtime is there and does not load | `○` | **Get it**, or **Stop** where a file switched it on |
 

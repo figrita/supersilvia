@@ -588,7 +588,7 @@ fn holds(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, actions: &mut Vec<Mix
             ),
         ),
     ] {
-        match hold(ui, rect, name, switch, theme, &hint) {
+        match hold(ui, rect, name, target, switch, theme, &hint) {
             Some(Hold::Toggle) => actions.push(if target == crate::midi::Target::Blackout {
                 MixerAction::SetBlackout(!switch.on)
             } else {
@@ -606,13 +606,15 @@ enum Hold {
     Learn,
 }
 
-/// One press: the press button's field, lit in the accent with a `●` before its name while it
-/// holds — a painted dot and the accent, since the palette carries no red for an alarm. A real
-/// `Response` named `Blackout` or `Freeze`, selected while it holds.
+/// One press: the press button's field, lit with a painted `●` before its name while it holds —
+/// Freeze in the accent, Blackout in the danger color with a thick edge, since a show that is
+/// black is an alarm whoever asked for it. A real `Response` named `Blackout` or `Freeze`,
+/// selected while it holds.
 fn hold(
     ui: &mut Ui,
     rect: Rect,
     name: &str,
+    target: crate::midi::Target,
     switch: &SwitchView,
     theme: &Theme,
     hint: &str,
@@ -620,7 +622,10 @@ fn hold(
     let response = ui.interact(rect, ui.id().with(("mixer-hold", name)), Sense::click());
     crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
     let learn = ui.ctx().input(|i| i.modifiers.alt) && response.clicked();
-    let (fill, border, ink) = if switch.on {
+    let alarm = switch.on && target == crate::midi::Target::Blackout;
+    let (fill, border, ink) = if alarm {
+        (theme.danger(), theme.danger(), theme.bg_header())
+    } else if switch.on {
         (theme.accent(), theme.accent(), theme.bg_primary())
     } else if response.hovered() {
         (
@@ -636,6 +641,14 @@ fn hold(
         )
     };
     crate::ui::field(ui.painter(), rect, fill, None, border);
+    if alarm {
+        ui.painter().rect_stroke(
+            rect,
+            theme::RADIUS_SHARP,
+            eframe::egui::Stroke::new(2.0, theme.text_primary()),
+            eframe::egui::StrokeKind::Inside,
+        );
+    }
     if switch.learning {
         crate::ui::learning_ring(ui, rect, 1.0, theme);
     }

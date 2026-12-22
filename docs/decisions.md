@@ -6968,16 +6968,23 @@ told apart.
 ### A failure toasts, and what is wrong is counted beside the time readout
 
 **Chosen.** Every failure that reaches the Status box's file line also toasts, marked by a `⚠`
-and an edge in the accent, and joins the problems list a fixed-width badge opens from the menu
+and a thick edge in the danger color, and joins the problems list a fixed-width badge opens from the menu
 bar. The box is off by default, so a failed save, open, import, export or render said only
 there was said to nobody, and the window title's `•` was the only sign a save had not
 happened. One path carries all of them — `App::fail`, or `Media::fail` for the render's
 outcome that `Media` reads itself — so no failure can reach the line without reaching the
 toast. See [ui.md](ui.md#the-toast) and [ui.md](ui.md#problems).
 
-**The accent and a glyph, not red.** The palette has no red, by design, so a failure is the
-accent, and the accent never says it alone: the toast wears the `⚠`, the list a word,
-`error` or `warn`, and a node's flag a `!`.
+**Chosen: a failure is red, one red, and never red alone.** `Theme::danger` is a literal,
+`#ff5c4d`, the same in every look: the accent already says bound to MIDI, paused, held and
+over budget, so a failure in it looks like any of those, and an alarm has to mean one thing
+whatever the theme. It is kept for what failed — a toast, the problems badge and an error's row,
+a node's fault mark, a recording or a way out that stopped, a failed file line — and for
+Blackout while it is on, since a black show that was meant and forgotten looks like one that
+broke. A
+warning, Freeze, MIDI, a pause and the selection keep the accent. It lies near a port color in
+some looks, so a triangle or a thick edge always comes with it and the shape says it where the
+hue does not.
 
 **Chosen: a short queue of three, stacked, rather than one toast at a time.** A Snap's line
 was written over by whatever came next, a save's or a failure's, before it was read. Stacked,
@@ -6999,7 +7006,7 @@ box, and a count needs one slot, not a row. The badge stands left of the time re
 than beside the meter, so its empty slot is the same width whatever the meter and the readout
 show and nothing beside them moves when a count arrives.
 
-**Chosen: a node at fault wears a flag on its header,** a disc in the accent with a `!`, from
+**Chosen: a node at fault wears a flag on its header,** a red triangle with a `!`, from
 the node's own `CpuNode::error` and an Output's shader error, gathered every tick the canvas is
 drawn rather than only while the Status box is open. It takes the square the sampling warning
 takes, and outranks it, because what does not work is said before what costs too much; its
