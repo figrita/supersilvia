@@ -65,6 +65,7 @@ node! {
               picture that looks painted rather than soft. Kernel is the window: 3x3 is nine \
               samples of everything upstream, 13x13 is a hundred and sixty-nine. Its value is \
               how rough the quadrant it took was.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
     ],
@@ -131,6 +132,7 @@ node! {
     tooltip: "Averages sixteen samples spread evenly along a line through the fragment, so \
               the picture smears the way a moving camera leaves it. Amount is the length of \
               the line in pixels of a 720-high frame and Angle is where it points.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingNumber "amount" "Amount" = Control::num(10.0, 0.0, 100.0, 0.1, "px"),
@@ -163,6 +165,7 @@ node! {
     tooltip: "Averages sixteen samples along the ray from the center through the fragment, so \
               the picture streaks outward from that point — a zoom smear that is still and \
               exact rather than trailing. Amount is the fraction of the ray the smear covers.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingNumber "amount" "Amount" = Control::num(0.1, 0.0, 1.0, 0.001, ""),
@@ -209,6 +212,7 @@ node! {
     // "Kernel Size" beside its widest choice does not fit the default 200.
     // See docs/decisions.md#a-node-may-declare-a-wider-body.
     width: 216.0,
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingNumber "cutoff" "Cutoff" = Control::num(0.5, 0.1, 1.0, 0.01, ""),
@@ -297,6 +301,7 @@ node! {
               the stair steps on a zoomed-out fractal or a tight tiling settle down and stop \
               crawling. Quality is the grid and the sample count with it; at 1x the node is a \
               passthrough and costs nothing.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
     ],

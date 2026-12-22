@@ -32,7 +32,8 @@ use crate::audio::{self, bands};
 use crate::graph::NodeId;
 use crate::graph::PortType::{UniformNumber, VaryingColor};
 use crate::nodes::{
-    Category, CpuDef, CpuNode, Edge, Frame, NodeDef, OptionDef, OutputDef, OutputKind, TickContext,
+    Category, CpuDef, CpuNode, Edge, Frame, FrameOf, NodeDef, OptionDef, OutputDef, OutputKind,
+    TickContext,
 };
 use crate::video::clip::{self, Codec, Player, Settings, Transcode};
 use std::path::{Path, PathBuf};
@@ -59,6 +60,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Frame",
         ty: VaryingColor,
         kind: OutputKind::Texture,
+        frame: Some(FrameOf::Texture("frame")),
         // The same mapping as the camera: worldspace into the frame's own [0,1] by its real
         // aspect, v flipped once because rows are uploaded top first, and mirrored outward
         // past its own edge by the texture's own wrap mode, set in render/mod.rs.

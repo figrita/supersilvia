@@ -28,8 +28,8 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::{Action, VaryingColor};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Frame, Gate, InputDef, NodeDef, OutputDef, OutputKind,
-    TickContext,
+    Category, Control, CpuDef, CpuNode, Frame, FrameOf, Gate, InputDef, NodeDef, OutputDef,
+    OutputKind, TickContext,
 };
 use crate::platform::screen;
 use crate::video::{Camera, Source};
@@ -62,6 +62,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Frame",
         ty: VaryingColor,
         kind: OutputKind::Texture,
+        frame: Some(FrameOf::Texture("frame")),
         // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
         // aspect, v flipped because rows are uploaded top first, and mirrored outward past
         // its own edge by the texture's own wrap mode.

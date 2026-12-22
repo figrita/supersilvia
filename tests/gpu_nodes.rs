@@ -23,7 +23,9 @@ use supersilvia::compile::{
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, PortType};
 use supersilvia::nodes::{self, NodeDef, sample, tap};
 use supersilvia::render::program::Program;
-use supersilvia::render::{FrameJob, OutputMode, PROBE, ProbeJob, Renderer, UniformValue};
+use supersilvia::render::{
+    FrameJob, OutputMode, PROBE, ProbeJob, Renderer, SourceJob, UniformValue,
+};
 use supersilvia::{App, Command};
 
 const DRAW: OutputMode = OutputMode::Draw;
@@ -1354,6 +1356,182 @@ fn a_rendered_sphere_is_its_color_in_the_middle_and_the_background_round_it() {
             "({x}, {y}) is the background: {corner:?}"
         );
     }
+}
+
+// ------------------------------------------------------ a profile as wide as its picture
+
+/// A Text whose frame is `picture` white pixels, through each of `through`'s nodes by its
+/// `input`, into `profile`, through a counted Repeat of two copies 9 apart where `repeated`,
+/// and drawn flat and orthographic from the front with no floor: whether the solid is there at
+/// each `x` of `at` along the middle row, for one program drawn with each picture in turn.
+fn profile_at(
+    profile: &'static str,
+    through: &[&'static str],
+    repeated: bool,
+    pictures: &[(u32, u32)],
+    at: &[f32],
+) -> Vec<Vec<bool>> {
+    const SIZE: usize = 128;
+    let mut g = Graph::new();
+    let text = add(&mut g, "text");
+    let mut picture = PortRef::new(text, "output");
+    for slug in through {
+        let node = add(&mut g, slug);
+        g.connect(picture, PortRef::new(node, "input")).unwrap();
+        picture = PortRef::new(node, g.get(node).unwrap().outputs[0].key);
+    }
+    let shape = add(&mut g, profile);
+    g.connect(picture, PortRef::new(shape, "profile")).unwrap();
+    let mut solid = shape;
+    if repeated {
+        solid = add(&mut g, "repeatgrid");
+        g.get_mut(solid)
+            .unwrap()
+            .options
+            .insert("extent", "counted".to_string());
+        for (key, value) in [
+            ("spacingX", 9.0),
+            ("countX", 2.0),
+            ("countY", 1.0),
+            ("countZ", 1.0),
+        ] {
+            set(&mut g, solid, key, value);
+        }
+        g.connect(PortRef::new(shape, "solid"), PortRef::new(solid, "input"))
+            .unwrap();
+    }
+    let render = add(&mut g, "solidrender");
+    let out = add(&mut g, "output");
+    // A distance of 8 through a lens of 1.6 is a view five units each side of the middle.
+    for (key, value) in [
+        ("orbit", 0.0),
+        ("tilt", 0.0),
+        ("distance", 8.0),
+        ("lens", 1.6),
+        ("targetX", 0.0),
+        ("targetY", 0.0),
+        ("targetZ", 0.0),
+        ("fog", 0.0),
+    ] {
+        set(&mut g, render, key, value);
+    }
+    set_color(&mut g, shape, "color", [1.0, 0.0, 0.0, 1.0]);
+    set_color(&mut g, render, "background", [0.0, 0.0, 1.0, 1.0]);
+    for (key, value) in [
+        ("shading", "flat"),
+        ("floor", "none"),
+        ("projection", "orthographic"),
+    ] {
+        g.get_mut(render)
+            .unwrap()
+            .options
+            .insert(key, value.to_string());
+    }
+    g.connect(PortRef::new(solid, "solid"), PortRef::new(render, "solid"))
+        .unwrap();
+    g.connect(PortRef::new(render, "output"), PortRef::new(out, "input"))
+        .unwrap();
+
+    let shader = module_of(&g, out);
+    let values = resolve(&g, &shader, &|_| 0.0);
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let side = SIZE as u32;
+    let outputs =
+        |send: bool, mode| vec![job(out, (side, side), &shader, send, mode, values.clone())];
+    link_all(&mut renderer, &outputs);
+    pictures
+        .iter()
+        .map(|(w, h)| {
+            renderer.draw(&FrameJob {
+                sources: vec![SourceJob::new(
+                    PortRef::new(text, "ink"),
+                    Arc::new(nodes::Frame::solid(*w, *h, [255; 4])),
+                )],
+                ..tick(0.0, outputs(false, DRAW))
+            });
+            drain(&gpu);
+            let pixels = rgba_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+            at.iter()
+                .map(|x| {
+                    let [r, _, b, _] = pixel_at(&pixels, SIZE, x / 5.0, 0.0);
+                    assert!(r.abs_diff(b) > 200, "one or the other at {x}: {r} {b}");
+                    r > b
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// An Extrude is as wide as its picture: a wide one is not cut at 16:9 and a square one gains
+/// nothing beside it, each drawn by the one program.
+#[test]
+fn an_extrude_is_as_wide_as_its_picture() {
+    let at = [0.0, 0.9, 1.5, 1.7, 1.9, 3.0, 3.9, 4.2];
+    assert_eq!(
+        profile_at(
+            "extrude",
+            &[],
+            false,
+            &[(1024, 256), (1024, 1024), (1280, 720)],
+            &at
+        ),
+        [
+            [true, true, true, true, true, true, true, false],
+            [true, true, false, false, false, false, false, false],
+            [true, true, true, true, false, false, false, false],
+        ]
+    );
+}
+
+/// The picture's shape is read through the nodes that leave its frame in place.
+#[test]
+fn an_extrude_of_a_blurred_picture_is_as_wide_as_the_picture() {
+    assert_eq!(
+        profile_at(
+            "extrude",
+            &["blur", "invert", "invert"],
+            false,
+            &[(1024, 256), (1024, 1024)],
+            &[0.0, 1.5, 3.0, 4.2]
+        ),
+        [[true, true, true, false], [true, false, false, false]]
+    );
+}
+
+/// A counted Repeat's copies are listed by the Extrude's bounds, which hold all of a wide
+/// picture: each copy, 4.5 either side of the middle, reaches 4 toward it.
+#[test]
+fn a_repeated_extrude_keeps_the_whole_of_a_wide_picture() {
+    assert_eq!(
+        profile_at(
+            "extrude",
+            &["blur"],
+            true,
+            &[(1024, 256)],
+            &[0.0, 0.7, 1.5, 3.0, 4.5, -1.5]
+        ),
+        [[false, true, true, true, true, true]]
+    );
+}
+
+/// A Revolve turns the whole of its picture's right half.
+#[test]
+fn a_revolve_is_as_wide_as_its_picture() {
+    assert_eq!(
+        profile_at(
+            "revolve",
+            &[],
+            false,
+            &[(1024, 256), (1024, 1024)],
+            &[0.0, 1.5, 3.0, 4.2]
+        ),
+        [[true, true, true, false], [true, false, false, false]]
+    );
+    assert_eq!(
+        profile_at("revolve", &[], true, &[(1024, 256)], &[0.0, 0.7, 1.5, 3.0]),
+        [[false, true, true, true]]
+    );
 }
 
 // ------------------------------------------------- the unglamorous four, on the GPU

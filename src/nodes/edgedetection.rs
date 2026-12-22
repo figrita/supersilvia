@@ -13,7 +13,8 @@
 
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::{
-    Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind, REFERENCE_HEIGHT,
+    Category, Control, FrameOf, InputDef, NodeDef, OptionDef, OutputDef, OutputKind,
+    REFERENCE_HEIGHT,
 };
 
 pub static DEF: NodeDef = NodeDef {
@@ -53,6 +54,7 @@ pub static DEF: NodeDef = NodeDef {
         label: "Output",
         ty: VaryingColor,
         kind: OutputKind::Shader,
+        frame: Some(FrameOf::Input("input")),
         // The kernels are `var`s so the loop can index them by its counters.
         wgsl: |node, ctx, _func| {
             let strength = ctx.input(node, "strength", "uv");

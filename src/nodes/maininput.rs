@@ -20,7 +20,7 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::VaryingColor;
 use crate::nodes::{
-    Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext, audio_ports,
+    Category, CpuDef, CpuNode, FrameOf, NodeDef, OutputDef, OutputKind, TickContext, audio_ports,
 };
 use std::sync::Arc;
 
@@ -40,6 +40,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Frame",
             ty: VaryingColor,
             kind: OutputKind::Texture,
+            frame: Some(FrameOf::Texture("frame")),
             // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
             // aspect, v flipped once because rows are uploaded top first, and mirrored outward
             // past its own edge by the texture's own wrap mode, set in render/mod.rs.

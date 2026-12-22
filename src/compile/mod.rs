@@ -24,7 +24,7 @@ pub mod wgsl;
 pub use uniform::{UniformProvider, UniformType};
 
 use crate::graph::{Graph, Node, NodeId, PortRef, PortType};
-use crate::nodes::Control;
+use crate::nodes::{Control, FrameOf};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Something the compiler could not resolve.
@@ -103,6 +103,14 @@ pub const SOLID_FAR: &str = "1.0e4";
 pub const POINT_STATE: &str = "// The point a solid is reading a field at; w is 0 in a picture.
 var<private> sd_at: vec4f;
 ";
+
+/// How wide a picture is for its height, from its texture's size.
+const FRAME_ASPECT: &str = "fn frame_aspect(size: vec2u) -> f32 {
+    return f32(size.x) / f32(max(size.y, 1u));
+}";
+
+/// The aspect of a picture with no frame of its own: the one a new Output has.
+const UNFRAMED_ASPECT: &str = "(16.0 / 9.0)";
 
 /// A port thumbnail's grid: 16:9, square cells, over the frame the worldspace convention
 /// fixes — `x` from `-16/9` to `16/9`, `y` from `-1` to `1`.
@@ -758,6 +766,40 @@ impl<'a> CompileContext<'a> {
         name
     }
 
+    /// How wide the picture cabled into one of `id`'s inputs is for its height, as an `f32`
+    /// expression any stage may read: its frame is two units tall and twice this wide.
+    ///
+    /// Each output says whose frame it draws (`OutputDef::frame`), so this walks up the cables
+    /// through the nodes that leave a picture where it was to the texture it came from, and
+    /// reads that texture's size as the shader runs: a picture that changes size rebuilds
+    /// nothing. 16:9 where the walk ends at no texture — nothing cabled in, a pattern, a
+    /// transform.
+    pub fn frame_aspect(&mut self, id: NodeId, key: &'static str) -> String {
+        let mut at = self.graph.source_of(PortRef::new(id, key));
+        let mut seen = HashSet::new();
+        while let Some(src) = at.filter(|src| seen.insert(*src)) {
+            let frame = self
+                .graph
+                .get(src.node)
+                .and_then(|n| n.def.output(src.key))
+                .and_then(|o| o.frame);
+            at = match frame {
+                Some(FrameOf::Texture(port)) => {
+                    if self.utils_seen.insert(FRAME_ASPECT) {
+                        self.utils.push(FRAME_ASPECT);
+                    }
+                    let tex = self.texture_uniform(src.node, port);
+                    return format!("frame_aspect(textureDimensions({tex}))");
+                }
+                Some(FrameOf::Input(through)) => {
+                    self.graph.source_of(PortRef::new(src.node, through))
+                }
+                None => None,
+            };
+        }
+        UNFRAMED_ASPECT.to_string()
+    }
+
     /// The sampler one of `id`'s texture outputs is read through: one of the module's
     /// four shared samplers, chosen by the port's own `wrap` and `filter`.
     pub fn sampler(&mut self, id: NodeId, port: &'static str) -> String {
@@ -1352,6 +1394,44 @@ mod tests {
                 "{dist}"
             );
         }
+    }
+
+    /// A picture's aspect is its texture's, found through every node that leaves its frame in
+    /// place and past an Output's frame no further, and 16:9 where a node moves the picture,
+    /// where there is no texture, and where nothing is cabled in.
+    #[test]
+    fn a_pictures_aspect_is_its_textures() {
+        let mut g = Graph::new();
+        let text = add(&mut g, "text");
+        let blur = add(&mut g, "blur");
+        let zoom = add(&mut g, "zoom");
+        let extrude = add(&mut g, "extrude");
+        let out = add(&mut g, "output");
+        let into = PortRef::new(extrude, "profile");
+        let aspect = |g: &Graph| CompileContext::new(g).frame_aspect(extrude, "profile");
+        assert_eq!(aspect(&g), UNFRAMED_ASPECT);
+
+        g.connect(PortRef::new(blur, "output"), into).unwrap();
+        assert_eq!(aspect(&g), UNFRAMED_ASPECT);
+
+        g.connect(PortRef::new(text, "output"), PortRef::new(blur, "input"))
+            .unwrap();
+        let ink = format!("frame_aspect(textureDimensions(u_texture_text{text}_ink))");
+        assert_eq!(aspect(&g), ink);
+
+        g.connect(PortRef::new(text, "output"), PortRef::new(zoom, "input"))
+            .unwrap();
+        g.connect(PortRef::new(zoom, "output"), PortRef::new(blur, "input"))
+            .unwrap();
+        assert_eq!(aspect(&g), UNFRAMED_ASPECT);
+
+        // An Output fed by its own frame: the walk ends at the texture.
+        g.connect(PortRef::new(out, "frame"), PortRef::new(blur, "input"))
+            .unwrap();
+        g.connect(PortRef::new(blur, "output"), PortRef::new(out, "input"))
+            .unwrap();
+        let frame = format!("frame_aspect(textureDimensions(u_texture_output{out}_frame))");
+        assert_eq!(aspect(&g), frame);
     }
 
     /// An unconnected solid input is nothing, `SOLID_FAR` away, in both variants.

@@ -804,6 +804,15 @@ module with a texture binds, and the app copies both into the frame job per publ
 for the picture a viewer blits, because the renderer may not read the registry. A change picks
 another sampler — never a reallocation.
 
+An output that draws a picture with edges says **whose frame it draws**, by
+`OutputDef::frame`: `FrameOf::Texture`, a texture its node publishes and the output maps into
+worldspace by its aspect, or `FrameOf::Input`, an input whose picture the output leaves where
+it was. Sources and an Output's Frame say the first. A color map, a kernel, a smear, a screen
+of dots and a tap's Pass-Through say the second, `frame: "input"` in a `node!`. A transform, a
+glitch or a CRT's curve, which move the picture, a mix or a switch, which has several, and a
+pattern say nothing. A registry test holds every output that reads a texture's size to naming
+that texture. [Profiles](#profiles) are cut at the frame.
+
 A registry test holds the port type and the kind to each other: a `UniformNumber` port is a
 `Uniform` kind, a node with a `UniformNumber` or a non-Output `Texture` output has a `cpu`
 half, and a CPU node's inputs are never fields — it reads them in `tick`, which can hold a
@@ -2236,6 +2245,16 @@ the picture, about one over the width of its soft edge. The edge is then at leas
 `|Threshold − v| / Steepness` away, and that is the distance each reports, scaled into the
 world. Too low and the march oversteps and tears at the edges; too high and it creeps.
 Outside the picture's frame the picture counts as empty.
+
+**The frame is the picture's own.** It is two units tall and as wide as the picture's aspect
+makes it, so an Extrude of a 1280 by 256 Text is ten units wide and a square camera's is two.
+A cable carries no size: each output says whose frame it draws (`OutputDef::frame`), and
+`CompileContext::frame_aspect` walks up from Profile through the nodes that leave a picture
+where it was, a Blur among them, to the texture it came from, and reads that texture's size in
+the shader. So a picture that changes size rebuilds nothing, and [the bounds](#bounds) of an
+Extrude and a Revolve widen with it. Where the walk finds no texture — a drawn shape, a
+picture moved by a Zoom, a Mix of two — the frame is 16:9. Heightfield has no frame: its
+ground runs on past the picture, as the picture's own wrap draws it.
 
 **A soft edge is what makes a low Steepness true**: a shape's own Softness, or a blurred
 texture such as a Text. A Blur of a drawn shape is not one. It is a staircase of its taps, each

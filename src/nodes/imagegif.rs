@@ -34,7 +34,7 @@ use crate::graph::NodeId;
 use crate::graph::PortType::{UniformNumber, VaryingColor};
 use crate::nodes::phasor;
 use crate::nodes::{
-    Accepts, Category, CpuDef, CpuNode, Frame, NodeDef, OptionDef, OptionKind, OutputDef,
+    Accepts, Category, CpuDef, CpuNode, Frame, FrameOf, NodeDef, OptionDef, OptionKind, OutputDef,
     OutputKind, Pixels, TickContext, alpha,
 };
 use std::path::{Path, PathBuf};
@@ -64,6 +64,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Output",
             ty: VaryingColor,
             kind: OutputKind::Texture,
+            frame: Some(FrameOf::Texture("output")),
             // The same mapping as the camera and the clip: worldspace into the frame's own
             // [0,1] by its real aspect, v flipped because rows are uploaded top first, and
             // mirrored outward past its own edge by the texture's own wrap mode — which is

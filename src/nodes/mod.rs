@@ -550,6 +550,17 @@ impl InputDef {
     }
 }
 
+/// Where the frame of the picture an output draws comes from: how wide it is for its two units
+/// of height. See [`OutputDef::frame`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameOf {
+    /// The texture this `Texture` output of the same node publishes, which the output maps
+    /// into worldspace by its own aspect.
+    Texture(&'static str),
+    /// Whatever is cabled into this input, whose picture the output leaves where it was.
+    Input(&'static str),
+}
+
 pub struct OutputDef {
     pub key: &'static str,
     pub label: &'static str,
@@ -577,6 +588,11 @@ pub struct OutputDef {
     /// `Shader` output has no texture to parametrize.
     pub wrap: TextureWrap,
     pub filter: TextureFilter,
+    /// The frame of the picture this output draws, for a node downstream that needs its edges:
+    /// Extrude cuts its slab there. `None` for a picture with no edge of its own — a pattern,
+    /// a transform that moves or scales what it is given, two pictures in one.
+    /// `CompileContext::frame_aspect` follows it.
+    pub frame: Option<FrameOf>,
     /// The WGSL body above, in Rust, for an output whose type is decided by what feeds it.
     ///
     /// An output with one is **dual**: `ty` is `VaryingNumber` in the definition, and on an
@@ -626,6 +642,7 @@ impl OutputDef {
         delayed: false,
         wrap: TextureWrap::Mirror,
         filter: TextureFilter::Linear,
+        frame: None,
         eval: None,
         eval_color: None,
         integral: false,
@@ -2892,6 +2909,49 @@ mod tests {
                 ),
             ],
         );
+    }
+
+    /// An output's frame names a texture its own node publishes or a picture its own node takes,
+    /// and every output that maps a texture by its aspect says which: a generator that reads a
+    /// texture's size declares that texture.
+    #[test]
+    fn an_output_says_whose_frame_it_draws() {
+        use crate::compile::CompileContext;
+        use crate::graph::Graph;
+
+        for def in REGISTRY {
+            for p in def.outputs {
+                let named = format!("{}.{}", def.slug, p.key);
+                match p.frame {
+                    Some(FrameOf::Texture(key)) => assert!(
+                        def.output(key)
+                            .is_some_and(|o| o.kind == OutputKind::Texture),
+                        "{named}: {key} is no texture of its node",
+                    ),
+                    Some(FrameOf::Input(key)) => assert!(
+                        def.input(key)
+                            .is_some_and(|i| i.ty == PortType::VaryingColor),
+                        "{named}: {key} is no picture its node takes",
+                    ),
+                    None => {}
+                }
+                if !matches!(p.kind, OutputKind::Shader | OutputKind::Texture) {
+                    continue;
+                }
+                let mut graph = Graph::new();
+                let id = add_to_graph(&mut graph, def.slug, Pos2::ZERO).expect("in the registry");
+                let func = format!("{}{id}_{}", def.slug, p.key);
+                let body = (p.wgsl)(id, &mut CompileContext::new_for_test(&graph), &func);
+                let sized = match p.frame {
+                    Some(FrameOf::Texture(key)) => {
+                        let tex = format!("u_texture_{}{id}_{key}", def.slug);
+                        body.contains(&format!("textureDimensions({tex})"))
+                    }
+                    _ => !body.contains("textureDimensions("),
+                };
+                assert!(sized, "{named} draws another frame than it says:\n{body}");
+            }
+        }
     }
 
     /// A dual output is a `VaryingNumber` whose formula a `tick` can actually run.

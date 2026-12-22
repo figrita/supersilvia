@@ -32,7 +32,7 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::VaryingColor;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Frame, InputDef, NodeDef, NumberField, OptionDef,
+    Category, Control, CpuDef, CpuNode, Frame, FrameOf, InputDef, NodeDef, NumberField, OptionDef,
     OptionKind, OutputDef, OutputKind, TickContext, ValueDef, ValueKind,
 };
 use crate::video::text::{Spec, Words};
@@ -76,6 +76,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Ink",
             ty: VaryingColor,
             kind: OutputKind::Texture,
+            frame: Some(FrameOf::Texture("ink")),
             // The rasterized string: white letters on black, mapped from worldspace into the
             // texture's own [0,1] by its real aspect, with v flipped because rows are
             // uploaded top first — the same mapping the camera and the clip use, and
@@ -95,6 +96,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Output",
             ty: VaryingColor,
             kind: OutputKind::Shader,
+            frame: Some(FrameOf::Texture("ink")),
             // silvia's: the coverage is a mask between the two colors, and nothing of the
             // rendered picture's own color survives.
             // The sibling port's own sampler, since `ink` is the texture being read.

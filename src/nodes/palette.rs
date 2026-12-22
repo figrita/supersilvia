@@ -97,6 +97,7 @@ node! {
     tooltip: "Turns one color into eight that go together, per pixel. Spread opens the hue \
               arc, Shift rotates the set, Curve clusters them near the input or pushes them \
               apart, and L and C Spread fan lightness and chroma across A to H.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::color("#4488ccff"),
         VaryingNumber "spread" "Spread" = Control::num(1.0, 0.0, 4.0, 0.01, ""),

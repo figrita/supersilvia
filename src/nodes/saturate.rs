@@ -52,6 +52,7 @@ node! {
     category: Color,
     tooltip: "Multiplies how saturated the picture is. Zero is grayscale, one leaves it \
               alone, above one is hypersaturated. Hue and alpha are untouched.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "amount" "Amount" = Control::num(1.0, 0.0, 2.0, 0.01, "x"),
@@ -74,6 +75,7 @@ node! {
     category: Color,
     tooltip: "Lifts the muted colors while the already vivid ones barely move; a negative \
               amount pulls the vivid ones down first. Zero is the identity.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" = Control::None,
         VaryingNumber "amount" "Amount" = Control::num(0.0, -1.0, 1.0, 0.01, ""),
