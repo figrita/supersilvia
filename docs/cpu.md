@@ -276,7 +276,8 @@ picture: `(key, value)` pairs drawn by `widgets::trace::CAPTION`, which is `adsr
 its stage and silvia's own pair of readouts under an envelope — and `gear()` for a gear's
 reading, which its region turns by ([gears](#gears)). Each is gathered only while something is
 drawing it. `waiting()` is the one a render asks: a clip whose decoder has not yet
-delivered the frame its position names says so, and the render holds its frame. `App::node_status` is that line from the outside.
+delivered the frame its position names says so, as does a Text node whose words are still being
+drawn, and the render holds its frame. `App::node_status` is that line from the outside.
 
 A node that publishes nothing this frame keeps its last published value. That is what makes a
 dropped frame or a device that has not delivered yet a hold rather than a gap.
@@ -366,9 +367,10 @@ live one, or a device's reset where it is — and the first frame is a seek, so 
 is born again where the playhead puts it — at playhead zero every Master Gear is at the start
 of its cycle — every free-running node is born again at its Speed times that moment, and
 everything on ambient time reads the frame's own moment. **A render waits
-for its clips.** Live, a `video` and the Main Input's clip show whatever frame their decoder
-has delivered, a tick late after a jump; a render asks every node's `CpuNode::waiting` and the
-Main Input's after it steps a frame, and while one is waiting it holds the frame — the Output
+for its clips and its words.** Live, a `video` and the Main Input's clip show whatever frame
+their decoder has delivered, a tick late after a jump, and a Text node its last finished
+picture; a render asks the `CpuNode::waiting` of every node that is not suspended and the Main
+Input's after it steps a frame, and while one is waiting it holds the frame — the Output
 is not drawn and the transport does not move, and only what is waiting ticks again, with no
 advance, until the frame it asked for has arrived or five seconds have passed. So a render of
 a clip is the same film twice, whatever live play left behind, and nothing else takes a second

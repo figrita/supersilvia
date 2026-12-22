@@ -6118,7 +6118,7 @@ that the rig already owns?* — and the two answers are opposite.
 graphical dependency and a font rasterizer is one, which is what kept a text node out of the
 library until now. It never needed a new crate: the **pango** plugin that draws subtitles is
 in the box, so the letters come out of a pipeline like any other source's and reach the frame
-as a texture through the triple buffer a camera's frames come through.
+as a texture, drawn off the tick.
 
 **`textoverlay`, not `textrender`.** One plugin, one rasterizer; what differs is the canvas.
 `textrender` sizes its output to the text it was given, so Size would be a resolution rather

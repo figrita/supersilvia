@@ -37,7 +37,8 @@ const WRITER_DEPTH: usize = 8;
 /// Output that never draws would otherwise hold the document closed for good.
 const HOLD_LIMIT: u32 = 600;
 
-/// How long a render holds one frame for a clip's decoder before it draws what has arrived.
+/// How long a render holds one frame for a clip's decoder, or a Text node's drawing, before it
+/// draws what has arrived.
 /// A frame of an all-intra clip is milliseconds; this is a decoder that has stopped.
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
 

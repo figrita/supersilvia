@@ -18,6 +18,11 @@
 //! it. So a color on a cable costs no rebuild, and neither does a keystroke: a new string is a
 //! new pipeline, never a new shader.
 //!
+//! **The last finished picture stays up until the next is ready**, and one rendering is under
+//! way at a time: words that change faster than they can be drawn are drawn as often as they
+//! can be, each rendering starting on the newest words when the one before it lands. See
+//! [`Letters`].
+//!
 //! The fonts are the machine's. The Font menu is every family fontconfig lists, and a family
 //! name goes to pango, which finds it through the same fontconfig. silvia's twenty faces stay
 //! declared as the choices a machine that cannot list its fonts falls back to, and a project
@@ -32,6 +37,7 @@ use crate::nodes::{
 };
 use crate::video::text::{Spec, Words};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// How tall the box is, in lines: silvia's four, whose default is four short lines stacked.
 const LINES: u8 = 4;
@@ -268,27 +274,129 @@ fn align_of(option: &str) -> &'static str {
     }
 }
 
-struct TextNode {
-    /// The rendering in flight, or the one that finished. Dropped when the string changes.
-    words: Option<Words>,
-    /// What that rendering was for, so a tick can tell whether it still matches.
+/// How long a rendering may take before a render stops holding its frame for it and the node
+/// says so. It is still taken when it lands.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// A rendering under way: its picture once it has one, or why it will have none.
+trait Rendering {
+    fn poll(&mut self) -> Option<Result<Arc<Frame>, String>>;
+}
+
+impl Rendering for Words {
+    fn poll(&mut self) -> Option<Result<Arc<Frame>, String>> {
+        Words::poll(self)
+    }
+}
+
+/// The picture on show, and the one being drawn to replace it.
+struct Letters<R> {
+    /// What the last step asked for.
     wanted: Option<Spec>,
-    /// The frame it produced, republished untouched until something changes: the renderer
-    /// has seen this `Arc` and skips it, so a still string costs one upload in its life.
-    frame: Option<Arc<Frame>>,
-    /// Published until the first one arrives, so the sampler always has a texture.
-    black: Arc<Frame>,
+    /// The one rendering under way, what it is of and when it started. Left to land whatever
+    /// is asked for meanwhile: words that change every tick would otherwise never finish.
+    drawing: Option<(Spec, Instant, R)>,
+    /// The last finished picture, and what it is of. Republished untouched: the renderer has
+    /// seen this `Arc` and skips it, so a still string costs one upload in its life.
+    shown: Option<(Spec, Arc<Frame>)>,
+    /// What is wanted could not be drawn, and is not tried again until something else is.
+    refused: bool,
+    /// Why the last rendering to finish failed, if it did.
     error: Option<String>,
+    /// The rendering under way has outlasted [`PATIENCE`].
+    overdue: bool,
+}
+
+impl<R: Rendering> Letters<R> {
+    fn new() -> Self {
+        Self {
+            wanted: None,
+            drawing: None,
+            shown: None,
+            refused: false,
+            error: None,
+            overdue: false,
+        }
+    }
+
+    /// Take what has landed, and start on `wanted` if it is not on show and nothing else is
+    /// being drawn.
+    fn step(&mut self, wanted: Spec, now: Instant, start: impl FnOnce(&Spec) -> R) {
+        if self.wanted.as_ref() != Some(&wanted) {
+            self.refused = false;
+            self.wanted = Some(wanted);
+        }
+        self.land();
+        if !self.settled()
+            && self.drawing.is_none()
+            && let Some(wanted) = &self.wanted
+        {
+            self.drawing = Some((wanted.clone(), now, start(wanted)));
+        }
+        if self.showing() {
+            self.error = None;
+        }
+        self.overdue = !self.settled()
+            && self
+                .drawing
+                .as_ref()
+                .is_some_and(|(_, since, _)| now.saturating_duration_since(*since) >= PATIENCE);
+    }
+
+    fn land(&mut self) {
+        let Some(landed) = self.drawing.as_mut().and_then(|(_, _, r)| r.poll()) else {
+            return;
+        };
+        let Some((spec, ..)) = self.drawing.take() else {
+            return;
+        };
+        match landed {
+            // Words that came back to what is on show while others were drawn keep it.
+            Ok(_) if self.showing() => {}
+            Ok(frame) => {
+                self.shown = Some((spec, frame));
+                self.error = None;
+            }
+            Err(e) => {
+                self.refused = self.wanted.as_ref() == Some(&spec);
+                self.error = Some(e);
+            }
+        }
+    }
+
+    /// The picture on show is the one wanted.
+    fn showing(&self) -> bool {
+        self.shown.as_ref().map(|(spec, _)| spec) == self.wanted.as_ref()
+    }
+
+    /// There is nothing left to draw: what is wanted is on show, or cannot be drawn.
+    fn settled(&self) -> bool {
+        self.refused || self.showing()
+    }
+
+    fn waiting(&self) -> bool {
+        !self.settled() && !self.overdue
+    }
+
+    fn error(&self) -> Option<String> {
+        if self.overdue {
+            return Some(format!("text: nothing drawn in {} s", PATIENCE.as_secs()));
+        }
+        self.error.clone()
+    }
+}
+
+struct TextNode {
+    letters: Letters<Words>,
+    /// Published until the first picture arrives, so the sampler always has a texture.
+    black: Arc<Frame>,
 }
 
 impl TextNode {
     fn new() -> Self {
         Self {
-            words: None,
-            wanted: None,
-            frame: None,
+            letters: Letters::new(),
             black: Arc::new(Frame::solid(2, 2, [0, 0, 0, 255])),
-            error: None,
         }
     }
 
@@ -319,48 +427,26 @@ impl CpuNode for TextNode {
     }
 
     fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
-        let wanted = Self::spec(id, ctx);
-        if self.wanted.as_ref() != Some(&wanted) {
-            // The old picture goes with the old string: keeping it would leave the previous
-            // word on screen for as long as the new one took to draw.
-            self.frame = None;
-            self.words = match Words::render(&wanted) {
-                Ok(words) => {
-                    self.error = None;
-                    Some(words)
-                }
-                Err(e) => {
-                    self.error = Some(e);
-                    None
-                }
-            };
-            self.wanted = Some(wanted);
-        }
-
-        if let Some(words) = self.words.as_mut() {
-            if let Some(e) = words.error() {
-                self.error = Some(e);
-            }
-            if let Some(frame) = words.latest() {
-                self.frame = Some(frame);
-                // The pipeline has said everything it was going to.
-                self.words = None;
-            }
-        }
-
+        self.letters
+            .step(Self::spec(id, ctx), Instant::now(), Words::render);
         let frame = self
-            .frame
-            .clone()
-            .unwrap_or_else(|| Arc::clone(&self.black));
-        ctx.publish_frame(id, "ink", frame);
+            .letters
+            .shown
+            .as_ref()
+            .map_or(&self.black, |(_, frame)| frame);
+        ctx.publish_frame(id, "ink", Arc::clone(frame));
+    }
+
+    fn waiting(&self) -> bool {
+        self.letters.waiting()
     }
 
     fn error(&self) -> Option<String> {
-        self.error.clone()
+        self.letters.error()
     }
 
     fn debug(&self) -> Option<String> {
-        let spec = self.wanted.as_ref()?;
+        let spec = self.letters.wanted.as_ref()?;
         Some(format!(
             "text {}x{} {} {}px, {} chars",
             spec.width,
@@ -375,6 +461,8 @@ impl CpuNode for TextNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     /// Anything silvia's own control could hold is a size, and nothing else is.
     #[test]
@@ -408,5 +496,162 @@ mod tests {
         let value = DEF.value("words").expect("the text value");
         assert_eq!(value.default(), WORDS);
         assert_eq!(value.rows(), LINES);
+    }
+
+    /// A rendering the test lands by hand.
+    type Landing = Rc<RefCell<Option<Result<Arc<Frame>, String>>>>;
+
+    impl Rendering for Landing {
+        fn poll(&mut self) -> Option<Result<Arc<Frame>, String>> {
+            self.borrow_mut().take()
+        }
+    }
+
+    /// [`Letters`] beside every rendering it started, oldest first.
+    struct Desk {
+        letters: Letters<Landing>,
+        started: Vec<(String, Landing)>,
+        now: Instant,
+    }
+
+    impl Desk {
+        fn new() -> Self {
+            Self {
+                letters: Letters::new(),
+                started: Vec::new(),
+                now: Instant::now(),
+            }
+        }
+
+        fn say(&mut self, text: &str) {
+            let spec = Spec {
+                text: text.to_string(),
+                family: "Sans".to_string(),
+                weight: "Bold",
+                size: 64,
+                align: "center",
+                baseline: "center",
+                width: 320,
+                height: 180,
+            };
+            let started = &mut self.started;
+            self.letters.step(spec, self.now, |spec| {
+                let landing = Landing::default();
+                started.push((spec.text.clone(), Rc::clone(&landing)));
+                landing
+            });
+        }
+
+        /// Finish the newest rendering, for the next step to find.
+        fn land(&mut self, how: Result<(), &str>) {
+            let (_, landing) = self.started.last().expect("something started");
+            *landing.borrow_mut() = Some(
+                how.map(|()| Arc::new(Frame::solid(2, 2, [255; 4])))
+                    .map_err(str::to_string),
+            );
+        }
+
+        fn started(&self) -> Vec<&str> {
+            self.started.iter().map(|(text, _)| text.as_str()).collect()
+        }
+
+        fn shown(&self) -> Option<&str> {
+            self.letters.shown.as_ref().map(|(s, _)| s.text.as_str())
+        }
+    }
+
+    /// One rendering at a time, the picture on show held until it lands, and the newest words
+    /// next: those that came and went meanwhile are never drawn.
+    #[test]
+    fn the_newest_words_are_drawn_next_and_one_at_a_time() {
+        let mut desk = Desk::new();
+        desk.say("a");
+        assert!(desk.letters.waiting());
+        desk.land(Ok(()));
+        desk.say("a");
+        assert_eq!(desk.shown(), Some("a"));
+        assert!(!desk.letters.waiting());
+
+        for text in ["b", "c", "d"] {
+            desk.say(text);
+            assert_eq!(desk.shown(), Some("a"), "held while b is drawn");
+            assert!(desk.letters.waiting());
+        }
+        assert_eq!(desk.started(), ["a", "b"]);
+        desk.land(Ok(()));
+        desk.say("d");
+        assert_eq!(desk.shown(), Some("b"), "shown though d is wanted");
+        assert_eq!(desk.started(), ["a", "b", "d"]);
+        assert!(desk.letters.waiting(), "b is not what was asked for");
+        desk.land(Ok(()));
+        desk.say("d");
+        assert_eq!(desk.shown(), Some("d"));
+        assert!(!desk.letters.waiting());
+        desk.say("d");
+        assert_eq!(desk.started().len(), 3, "nothing changed, nothing drawn");
+    }
+
+    /// Words that go back to what is on show keep it: the ones drawn between never appear.
+    #[test]
+    fn words_that_come_back_keep_their_picture() {
+        let mut desk = Desk::new();
+        desk.say("a");
+        desk.land(Ok(()));
+        desk.say("a");
+        desk.say("b");
+        desk.say("a");
+        assert!(!desk.letters.waiting());
+        desk.land(Ok(()));
+        desk.say("a");
+        assert_eq!(desk.shown(), Some("a"));
+        assert_eq!(desk.started(), ["a", "b"]);
+    }
+
+    /// A failure is said, holds no render and is not tried again until the words change; then
+    /// the words that failed are tried afresh.
+    #[test]
+    fn a_failure_is_said_once_and_not_retried() {
+        let mut desk = Desk::new();
+        desk.say("a");
+        desk.land(Ok(()));
+        desk.say("a");
+        desk.say("b");
+        desk.land(Err("no"));
+        for _ in 0..5 {
+            desk.say("b");
+            assert_eq!(desk.letters.error().as_deref(), Some("no"));
+            assert!(!desk.letters.waiting());
+            assert_eq!(desk.shown(), Some("a"), "the last picture stays");
+        }
+        assert_eq!(desk.started(), ["a", "b"]);
+        desk.say("a");
+        assert_eq!(desk.letters.error(), None, "a is on show");
+        desk.say("b");
+        assert_eq!(desk.started(), ["a", "b", "b"]);
+        // Words that failed after they were replaced leave the newest to be drawn.
+        desk.say("c");
+        desk.land(Err("no"));
+        desk.say("c");
+        assert_eq!(desk.started(), ["a", "b", "b", "c"]);
+        assert!(desk.letters.waiting());
+    }
+
+    /// A rendering that never ends stops holding a render, and says so; it is still taken if
+    /// it lands.
+    #[test]
+    fn a_rendering_that_hangs_holds_no_render_for_good() {
+        let mut desk = Desk::new();
+        desk.say("a");
+        desk.now += PATIENCE;
+        for text in ["a", "b", "c"] {
+            desk.say(text);
+            assert!(!desk.letters.waiting(), "{text} is not waited for");
+            assert!(desk.letters.error().is_some());
+        }
+        assert_eq!(desk.started(), ["a"]);
+        desk.land(Ok(()));
+        desk.say("a");
+        assert_eq!(desk.shown(), Some("a"));
+        assert_eq!(desk.letters.error(), None);
     }
 }

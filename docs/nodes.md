@@ -1575,7 +1575,8 @@ picker](ui.md#options-and-the-file-button) makes. `ink` is that picture as a por
 and `output` is WGSL mixing **Text Color** into **Background Color** by it, which is silvia's
 own `mix(bg, textColor, mask)` and the shape `cellularautomata` takes: the state is the port
 and the picture is the shader reading it. So a color on a cable and a keystroke both cost no
-rebuild — a new string is a new pipeline, never a new program. **Font** is silvia's twenty
+rebuild — a new string is a new pipeline, never a new program, and the last picture stays up
+until it has drawn. **Font** is silvia's twenty
 faces, **Size** is a plain number field holding a whole number from silvia's 8 to 512, and **Weight**, **Align** and
 **Baseline** are silvia's three selects. The fonts are the machine's in both, so a project
 opened elsewhere may set the words in another face; see

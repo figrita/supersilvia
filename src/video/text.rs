@@ -15,11 +15,15 @@
 //! is silvia's own canvas with `fillText` on it, so Size, Align and Baseline mean there what
 //! they mean there.
 //!
-//! **One frame per string.** The pipeline carries `num-buffers=1`: it renders once, publishes
-//! through the triple buffer every other source publishes through, and goes to end of stream.
+//! **One frame per string.** The pipeline carries `num-buffers=1`: it renders once and is taken
+//! down. The whole of its life is a worker thread's, because building a pipeline and stopping
+//! one each take milliseconds a tick does not have.
 //! Nothing republishes while nothing changes — the node holds the `Arc` and hands the same one
 //! out every tick, which the renderer skips having seen it — and a keystroke builds a new
 //! pipeline rather than a new shader.
+//!
+//! **The words are literal.** `textoverlay` hands its `text` to pango as markup and has no
+//! property that says otherwise, so the string is escaped on its way in.
 //!
 //! The picture is white on black, which is silvia's: only the coverage is used, and the two
 //! colors are the patch's, mixed over it in WGSL.
@@ -29,7 +33,8 @@ use crate::nodes::Frame;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 /// Everything a rendering depends on. A tick builds one and compares it with the last, so a
 /// frame is drawn when something changed and never otherwise.
@@ -62,17 +67,65 @@ impl Spec {
     }
 }
 
-/// One rendered string, and the pipeline that drew it.
+/// A person's words as pango markup that draws exactly them. A nul, which would end the string
+/// early, is dropped.
+fn literal(text: &str) -> gst::glib::GString {
+    gst::glib::markup_escape_text(&text.replace('\0', ""))
+}
+
+/// How long a pipeline may go without a picture before it is given up on. The first one on a
+/// machine may wait for fontconfig to read every font there is.
+const LIMIT: Duration = Duration::from_secs(60);
+
+/// One string being drawn, on a thread of its own.
 pub struct Words {
-    pipeline: gst::Pipeline,
-    output: triple_buffer::Output<Option<Arc<Frame>>>,
-    error: Arc<Mutex<Option<String>>>,
+    drawn: mpsc::Receiver<Result<Arc<Frame>, String>>,
 }
 
 impl Words {
-    /// Draw a string. Returns as soon as the pipeline is playing; the frame arrives on
-    /// GStreamer's own thread and is taken by [`Words::latest`].
-    pub fn render(spec: &Spec) -> Result<Self, String> {
+    /// Start drawing a string. Returns at once; [`Words::poll`] says when it has been.
+    pub fn render(spec: &Spec) -> Self {
+        let (tx, drawn) = mpsc::channel();
+        let spec = spec.clone();
+        // A thread that cannot be made drops the sender, which `poll` reads as a failure.
+        let _ = std::thread::Builder::new()
+            .name("text".to_string())
+            .spawn(move || {
+                let pipeline = match Pipeline::play(&spec) {
+                    Ok(pipeline) => pipeline,
+                    Err(e) => {
+                        let _ = tx.send(Err(e));
+                        return;
+                    }
+                };
+                // Sent before the pipeline is stopped. The node may be gone by then, and a
+                // send to nobody is not an error.
+                let _ = tx.send(pipeline.frame().map(Arc::new));
+            });
+        Self { drawn }
+    }
+
+    /// The frame once it has been drawn, or why there will be none. `None` until one or the
+    /// other, and never waits. Said once.
+    pub fn poll(&mut self) -> Option<Result<Arc<Frame>, String>> {
+        match self.drawn.try_recv() {
+            Ok(landed) => Some(landed),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Some(Err("text: the drawing stopped".to_string()))
+            }
+        }
+    }
+}
+
+/// The pipeline that draws one string, stopped when dropped.
+struct Pipeline {
+    pipeline: gst::Pipeline,
+    sink: gst_app::AppSink,
+}
+
+impl Pipeline {
+    fn play(spec: &Spec) -> Result<Self, String> {
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
 
         // A black frame of the asked-for size, the string composited onto it, and the sink
@@ -93,7 +146,7 @@ impl Words {
             .map_err(|_| "not a pipeline".to_string())?;
 
         let words = pipeline.by_name("words").ok_or("no textoverlay")?;
-        words.set_property("text", &spec.text);
+        words.set_property("text", literal(&spec.text));
         words.set_property("font-desc", spec.font_desc());
         // The size is in the font description and must stay there: `auto-resize` would scale
         // it by the frame's own height against a 640x480 reference, so the same Size would
@@ -117,64 +170,43 @@ impl Words {
             .ok_or("no appsink")?
             .downcast::<gst_app::AppSink>()
             .map_err(|_| "sink is not an appsink".to_string())?;
-        let (input, output) = triple_buffer::TripleBuffer::new(&None).split();
-        let input = Mutex::new(input);
-        let error = Arc::new(Mutex::new(None));
-        let sink_error = Arc::clone(&error);
         sink.set_callbacks(
             gst_app::AppSinkCallbacks::builder()
                 .propose_allocation(propose_video_meta)
-                .new_sample(move |sink| {
-                    let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                    match super::clip::frame_from(&sample, Delivery::Rgba) {
-                        Ok(frame) => {
-                            if let Ok(mut input) = input.lock() {
-                                input.write(Some(Arc::new(frame)));
-                            }
-                        }
-                        Err(e) => {
-                            if let Ok(mut slot) = sink_error.lock() {
-                                *slot = Some(e);
-                            }
-                        }
-                    }
-                    Ok(gst::FlowSuccess::Ok)
-                })
                 .build(),
         );
 
-        pipeline
+        let playing = Self { pipeline, sink };
+        playing
+            .pipeline
             .set_state(gst::State::Playing)
             .map_err(|e| format!("{description}: {e}"))?;
-        Ok(Self {
-            pipeline,
-            output,
-            error,
-        })
+        Ok(playing)
     }
 
-    /// The frame, once it has been drawn. `None` until then, and never waits.
-    pub fn latest(&mut self) -> Option<Arc<Frame>> {
-        self.output.read().clone()
-    }
-
-    /// A failure from the sink or the bus.
-    ///
-    /// End of stream is not one here, unlike a camera's: one buffer is all this pipeline was
-    /// ever going to produce, so reaching the end of it is the rendering having finished.
-    pub fn error(&self) -> Option<String> {
-        if let Some(bus) = self.pipeline.bus()
-            && let Some(msg) = bus.pop_filtered(&[gst::MessageType::Error])
-            && let gst::MessageView::Error(e) = msg.view()
-            && let Ok(mut slot) = self.error.lock()
-        {
-            *slot = Some(format!("text: {}", e.error()));
+    /// Wait for the one frame, or for why there is none.
+    fn frame(&self) -> Result<Frame, String> {
+        let deadline = Instant::now() + LIMIT;
+        while Instant::now() < deadline {
+            let pulled = self.sink.try_pull_sample(gst::ClockTime::from_mseconds(50));
+            if let Some(sample) = pulled {
+                return super::clip::frame_from(&sample, Delivery::Rgba);
+            }
+            if let Some(bus) = self.pipeline.bus()
+                && let Some(msg) = bus.pop_filtered(&[gst::MessageType::Error])
+                && let gst::MessageView::Error(e) = msg.view()
+            {
+                return Err(format!("text: {}", e.error()));
+            }
+            if self.sink.is_eos() {
+                break;
+            }
         }
-        self.error.lock().ok().and_then(|s| s.clone())
+        Err("text: nothing was drawn".to_string())
     }
 }
 
-impl Drop for Words {
+impl Drop for Pipeline {
     fn drop(&mut self) {
         let _ = self.pipeline.set_state(gst::State::Null);
     }
@@ -254,19 +286,8 @@ mod tests {
     /// A string is drawn as white ink on black, in a frame of the size that was asked for.
     #[test]
     fn a_string_is_drawn_as_ink_on_black() {
-        let mut words = Words::render(&spec("HI")).expect("a pipeline");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        let frame = loop {
-            if let Some(f) = words.latest() {
-                break f;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "nothing was drawn: {:?}",
-                words.error()
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        };
+        let mut words = Words::render(&spec("HI"));
+        let frame = drawn(&mut words);
         assert_eq!((frame.width, frame.height), (320, 180));
         let bytes = frame.bytes().expect("bytes were asked for");
         let ink = bytes
@@ -280,7 +301,6 @@ mod tests {
             ink < 320 * 180 / 2,
             "and less than half the frame: {ink} pixels"
         );
-        assert_eq!(words.error(), None);
     }
 
     /// A family on the menu is the face that draws: a monospace family sets the words
@@ -298,7 +318,7 @@ mod tests {
                 weight: "Normal",
                 ..spec("Wil Wil")
             };
-            drawn(&mut Words::render(&spec).expect("a pipeline"))
+            drawn(&mut Words::render(&spec))
                 .bytes()
                 .expect("bytes were asked for")
                 .to_vec()
@@ -312,14 +332,10 @@ mod tests {
     fn drawn(words: &mut Words) -> Arc<Frame> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
-            if let Some(f) = words.latest() {
-                return f;
+            if let Some(landed) = words.poll() {
+                return landed.expect("a picture");
             }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "nothing was drawn: {:?}",
-                words.error()
-            );
+            assert!(std::time::Instant::now() < deadline, "nothing was drawn");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
@@ -327,15 +343,8 @@ mod tests {
     /// An empty string is a black frame rather than a failure.
     #[test]
     fn an_empty_string_draws_nothing_and_fails_at_nothing() {
-        let mut words = Words::render(&spec("")).expect("a pipeline");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        let frame = loop {
-            if let Some(f) = words.latest() {
-                break f;
-            }
-            assert!(std::time::Instant::now() < deadline, "nothing was drawn");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        };
+        let mut words = Words::render(&spec(""));
+        let frame = drawn(&mut words);
         let bytes = frame.bytes().expect("bytes were asked for");
         assert!(
             bytes.as_chunks::<4>().0.iter().all(|p| p[0] < 16),
@@ -348,5 +357,32 @@ mod tests {
     #[test]
     fn the_font_description_asks_for_pixels() {
         assert_eq!(spec("x").font_desc(), "Sans, Bold 64px");
+    }
+
+    /// The words are the author's own characters: pango's markup is escaped, so an ampersand
+    /// and an angle bracket draw as themselves, and a tag draws as its letters.
+    #[test]
+    fn markup_in_the_words_is_drawn_as_typed() {
+        let draw = |text: &str| {
+            drawn(&mut Words::render(&spec(text)))
+                .bytes()
+                .expect("bytes were asked for")
+                .to_vec()
+        };
+        let ink = |bytes: &[u8]| {
+            let lit = bytes.as_chunks::<4>().0.iter().filter(|p| p[0] > 200);
+            lit.count()
+        };
+        let (and, less) = (draw("A & B"), draw("A < B"));
+        assert!(ink(&and) > 100, "A & B drew {} pixels", ink(&and));
+        assert!(ink(&less) > 100, "A < B drew {} pixels", ink(&less));
+        assert_ne!(and, less);
+        assert_ne!(draw("<b>A</b>"), draw("A"), "a tag is letters");
+        assert_ne!(draw("&amp;"), draw("&"), "and so is an entity");
+        assert_eq!(draw("A\0B"), draw("AB"), "a nul ends nothing");
+        assert!(
+            ink(&draw("A\u{1}")) > 100,
+            "and a control character fails nothing"
+        );
     }
 }

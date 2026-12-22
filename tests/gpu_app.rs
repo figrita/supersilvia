@@ -2799,3 +2799,109 @@ fn a_crowded_workspaces_batches_all_draw() {
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }
+
+/// **A render waits for its words.** Changed in the breath the render starts in, the words are
+/// still being drawn when its first frame steps: the film holds that frame for them, so every
+/// frame of it is the new words', to the byte what a render of them already drawn is.
+#[test]
+fn a_render_waits_for_the_words_it_was_given() {
+    use supersilvia::graph::{PortRef, Value};
+    use supersilvia::{App, Command};
+
+    let root = std::env::temp_dir().join(format!("supersilvia-words-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let text = add_node(&mut app, "text");
+    let out = add_node(&mut app, "output");
+    app.apply(Command::Connect {
+        from: PortRef::new(text, "output"),
+        to: PortRef::new(out, "input"),
+    })
+    .unwrap();
+    let ink = PortRef::new(text, "ink");
+    // Ticked until the picture on the port is not `was`: the words asked for are drawn.
+    let settle = |app: &mut App, was: Option<std::sync::Arc<supersilvia::nodes::Frame>>| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while app.frame(ink).is_none_or(|f| {
+            f.width <= 2 || was.as_ref().is_some_and(|w| std::sync::Arc::ptr_eq(w, f))
+        }) {
+            assert!(std::time::Instant::now() < deadline, "nothing was drawn");
+            app.publish_plan();
+            app.tick(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+    let say = |app: &mut App, words: &str| {
+        app.apply(Command::SetValue {
+            node: text,
+            key: "words",
+            value: Value::Text(words.to_string()),
+        })
+        .unwrap();
+    };
+
+    say(&mut app, "BEFORE");
+    settle(&mut app, None);
+    let before = render_frames(&mut app, out, 30.0, 1, &root.join("before"))(0);
+
+    let was = app.frame(ink).cloned();
+    say(&mut app, "AFTER");
+    let film = render_frames(&mut app, out, 30.0, 3, &root.join("film"));
+    settle(&mut app, was);
+    let after = render_frames(&mut app, out, 30.0, 1, &root.join("after"))(0);
+
+    assert!(before != after, "the two words are two pictures");
+    for i in 0..3 {
+        assert!(film(i) == after, "frame {i} is not the words it was given");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Words still being drawn when their tab closed are suspended with it, and hold up no render
+/// of another tab.
+#[test]
+fn a_suspended_text_node_holds_no_render() {
+    use supersilvia::graph::{PortRef, WorkspaceKind};
+    use supersilvia::{App, Command};
+
+    let root = std::env::temp_dir().join(format!("supersilvia-asleep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let color = add_node(&mut app, "perlin");
+    let out = add_node(&mut app, "output");
+    app.apply(Command::Connect {
+        from: PortRef::new(color, "color"),
+        to: PortRef::new(out, "input"),
+    })
+    .unwrap();
+    app.apply(Command::AddWorkspace {
+        name: "Second".to_string(),
+        kind: WorkspaceKind::Video,
+        layout: supersilvia::graph::LayoutMode::default(),
+        seed: supersilvia::command::Seed::Empty,
+    })
+    .unwrap();
+    let other = app.graph().workspaces().last().unwrap().id;
+    app.open_workspace(other);
+    app.apply(Command::AddNode {
+        slug: "text",
+        at: emath::Pos2::ZERO,
+        workspace: other,
+    })
+    .unwrap();
+    // One tick starts the drawing, and the tab closes with it under way.
+    app.publish_plan();
+    app.tick(1.0 / 60.0);
+    app.close_workspace(other);
+
+    let started = std::time::Instant::now();
+    let _ = render_frames(&mut app, out, 30.0, 2, &root);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(4),
+        "the render was held for a node that does not tick: {:?}",
+        started.elapsed()
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
