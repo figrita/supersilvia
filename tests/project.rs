@@ -10,7 +10,7 @@
 use emath::Pos2;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::project::{self, Active, Project, View};
 use supersilvia::workspace::{self, LoadError, LoadWarning};
 use supersilvia::{App, Command, nodes};
@@ -1825,6 +1825,38 @@ fn the_first_launch_makes_untitled_in_the_projects_folder_and_says_where() {
     let mut again = app_keeping_projects_in(&projects);
     again.open_last_or_untitled();
     assert_eq!(again.project().root(), untitled, "{}", again.file_status());
+}
+
+/// **The project the first launch makes opens on a small patch playing on deck A**, with a note
+/// and nothing unsaved. New project and a new workspace stay empty and take no deck.
+#[test]
+fn the_first_project_opens_on_a_patch_and_later_ones_are_empty() {
+    let projects = dir("first-patch").join("supersilvia");
+    let mut app = app_keeping_projects_in(&projects);
+    app.open_last_or_untitled();
+    assert_eq!(app.project().root(), projects.join("Untitled"));
+    let on_a = app.mixer().a.expect("a picture on A");
+    assert!(app.graph().get(on_a).is_some_and(|n| n.def.is_output));
+    let slugs: Vec<_> = app.graph().iter().map(|(_, n)| n.def.slug).collect();
+    assert_eq!(slugs, ["note", "simplex", "kaleidoscope", "output"]);
+    assert_eq!(app.graph().connections().len(), 2, "all of it is cabled");
+    let moves = app.graph().iter().any(|(_, n)| {
+        n.controls
+            .get("speed")
+            .is_some_and(|v| matches!(v, ControlValue::Float(s) if *s > 0.0))
+    });
+    assert!(moves, "the picture moves");
+    assert_eq!(app.graph().workspaces().len(), 1);
+    assert!(app.active_workspace().is_some(), "and it is on screen");
+    assert!(
+        !app.dirty() && !app.undo(),
+        "it is the project, not an edit"
+    );
+
+    app.new_project(projects.join("second"));
+    assert_eq!(app.project().root(), projects.join("second"));
+    assert!(app.graph().is_empty());
+    assert_eq!(app.mixer().a, None);
 }
 
 /// **A launch with `Untitled` taken by a folder that is no project makes `Untitled 2`**, and the

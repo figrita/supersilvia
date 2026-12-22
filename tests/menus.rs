@@ -70,6 +70,69 @@ fn checkerboard(h: &mut Harness<'_, App>) -> supersilvia::graph::NodeId {
         .expect("just added")
 }
 
+/// The place of an example in the list by its title.
+fn example(title: &str) -> usize {
+    supersilvia::examples::EXAMPLES
+        .iter()
+        .position(|e| e.title == title)
+        .expect("an example of that title")
+}
+
+/// An example's Output is in view as it opens, however long its strip is, and is on deck A
+/// where A is free. Where an example has an Output that another node reads and one that
+/// nothing does, it is the last.
+#[test]
+fn an_example_opens_on_its_output_and_shows_it() {
+    use supersilvia::ui::canvas::Layouts;
+    for title in ["Your first patch", "Render once, read twice"] {
+        let mut h = harness();
+        h.state_mut().add_example(example(title));
+        h.run_steps(3);
+        let app = h.state();
+        let output = app.mixer().a.expect("its Output is on A");
+        assert!(
+            !app.graph()
+                .connections()
+                .iter()
+                .any(|c| c.from.node == output)
+        );
+        let (view, origin) = (app.canvas_transform(), app.canvas_origin());
+        let node = Layouts::one(app.graph(), output).find(output).unwrap().rect;
+        let left = view.to_screen(origin, node.min).x;
+        let right = view.to_screen(origin, node.max).x;
+        assert!(
+            left >= origin.x && right <= origin.x + app.canvas_width(),
+            "{title}: {left}..{right} of {}",
+            app.canvas_width()
+        );
+        assert_eq!(app.toast(), Some(&*format!("Added {title}, showing on A")));
+    }
+}
+
+/// An example that arrives while deck A is in use leaves the mix as it is and offers itself
+/// in its toast.
+#[test]
+fn an_example_leaves_a_mix_in_use_alone_and_offers_show_on_a() {
+    let mut h = harness();
+    h.state_mut().add_example(example("Your first patch"));
+    h.run_steps(2);
+    let playing = h.state().mixer().a.expect("on A");
+    h.state_mut().add_example(example("A second Output"));
+    h.run_steps(3);
+    assert_eq!(h.state().mixer().a, Some(playing), "the mix is untouched");
+    assert_eq!(h.state().toast(), Some("Added A second Output"));
+
+    h.get_by_label(supersilvia::app::SHOW_ON_A).click();
+    h.run_steps(2);
+    let here = h.state().active_workspace().unwrap();
+    assert_eq!(h.state().mixer().a, h.state().graph().shown_output(here));
+    assert_ne!(h.state().mixer().a, Some(playing));
+    assert!(
+        h.query_by_label(supersilvia::app::SHOW_ON_A).is_none(),
+        "the offer is taken"
+    );
+}
+
 /// Edit's Undo says what it would take back, and `Ctrl+Z` says what it took back in a toast
 /// with nothing to go to when the change is in view.
 #[test]

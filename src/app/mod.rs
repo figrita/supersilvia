@@ -64,8 +64,8 @@ use frame::Meters;
 use link::SynthLink;
 use media::Media;
 use midi::MidiDesk;
-pub use show::Go;
 use show::Show;
+pub use show::{Go, SHOW_ON_A};
 
 use crate::clock::Clock;
 use crate::command::Command;

@@ -1255,8 +1255,8 @@ category and title, so a node change that breaks an example says which.
   projects folder** — `supersilvia` in the person's documents folder unless the Preferences
   window chose another: on Linux `XDG_DOCUMENTS_DIR` as `user-dirs.dirs` names it, else
   `~/Documents`, `~/Documents` on macOS, and the Documents Known Folder on Windows, through
-  `platform::dirs` — with one empty video
-  workspace, and the status line names its whole path. An `Untitled` that is somebody's folder
+  `platform::dirs` — with one video workspace holding the patch of `assets/first-project.ssw`
+  ([ui.md](ui.md#preferences)), and the status line names its whole path. An `Untitled` that is somebody's folder
   and not a project is passed over for `Untitled 2`. Save as… copies the folder wherever it
   should live and switches to it. Open project… starts in the projects folder. **A projects
   folder that cannot be made or read is said, never swapped for another**

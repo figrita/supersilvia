@@ -20,6 +20,10 @@ pub struct Example {
     pub file: &'static str,
 }
 
+/// The workspace the first project the app makes for itself opens on: a small moving patch with
+/// a note, in place of an empty canvas. A workspace file as an example is.
+pub const FIRST_PROJECT: &str = include_str!("../assets/first-project.ssw");
+
 include!(concat!(env!("OUT_DIR"), "/examples.rs"));
 
 /// The examples by category, in menu order: each category with its examples, which the list

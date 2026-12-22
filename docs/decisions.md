@@ -2610,6 +2610,11 @@ save path then has to branch on. The first launch makes `Untitled/` in the proje
 `supersilvia` in the documents folder, and names its whole path on the status line; Save as…
 moves it wherever it should live.
 
+**Chosen: the first project holds a patch.** A small moving picture is on the canvas and on deck
+A at the first launch, since an empty canvas beside a black mix says nothing about what the app
+does. **Rejected: a tour or a welcome window**, which stands in front of the thing it describes,
+and **a starting patch in every new project**, which a person who knows the app deletes each time.
+
 **Chosen: projects in the documents folder**, `~/Documents/supersilvia` — on Linux the
 documents folder `user-dirs.dirs` names, in the person's own language — with a `projects_dir`
 preference for another. **Rejected: the machine's data folder**,
@@ -7042,11 +7047,6 @@ solid nodes only on a solids workspace — lost too: Render 3D's picture would r
 node only across a tab, and an imported or hand-edited file could hold a node its own
 workspace refuses, a state with no good answer.
 
-### A solid compiles to two functions, not one
-
-**Chosen.** Every solid node's generator runs twice: once for the whole solid, distance and
-color, and once for its distance alone, named with a `_d` suffix
-([nodes.md](nodes.md#two-functions-per-solid)). A march reads a solid's distance dozens to
 ### The browser searches words, and scattered letters are its last resort
 
 **Chosen.** Every node has a row of the ordinary words for it in one table, `nodes/words.rs`,
@@ -7060,6 +7060,11 @@ lost to the table: a word is given to every node it fits at once, and the vocabu
 reading it down a page. **Searching the tooltips** lost because they name their neighbors, so a
 word brings up nodes that mention it.
 
+### A solid compiles to two functions, not one
+
+**Chosen.** Every solid node's generator runs twice: once for the whole solid, distance and
+color, and once for its distance alone, named with a `_d` suffix
+([nodes.md](nodes.md#two-functions-per-solid)). A march reads a solid's distance dozens to
 hundreds of times a pixel and its color once.
 
 **What lost: one function returning both.** A march would carry every color at every step: a

@@ -405,6 +405,9 @@ pub struct CanvasState {
     /// well. Pan and zoom ease at the one rate, and a world point's place on screen is affine in
     /// the two, so every point on the canvas travels in a straight line to where it is going.
     pan_target: Option<Transform>,
+    /// A node the next pass puts in view before it draws anything: the Output of a workspace
+    /// that has just opened. A cut and not a glide, since the view it moves was never seen.
+    bring: Option<NodeId>,
     /// Where the last right-click landed, in world units: the point a Paste from the menu it
     /// opened plants its clip at. Taken when the click happens rather than inside the menu,
     /// where the pointer is over the menu and no longer over the canvas.
@@ -623,6 +626,11 @@ impl CanvasState {
         self.transform.pan = half - world.to_vec2() * self.transform.zoom;
         // Being sent somewhere outranks being on the way somewhere.
         self.pan_target = None;
+    }
+
+    /// Put a node in view as the next pass begins, by the smallest move that shows all of it.
+    pub fn bring_into_view(&mut self, node: NodeId) {
+        self.bring = Some(node);
     }
 
     /// Whether nodes are in hand, as the last canvas pass left them. The tab bar is drawn
@@ -1349,6 +1357,13 @@ fn creep(ui: &Ui, state: &mut CanvasState, rect: Rect, linear: bool) {
 
 /// The glide toward somewhere the view has been sent, and the rectangle the view is held to.
 fn settle(ui: &Ui, state: &mut CanvasState, layouts: &canvas::Layouts, rect: Rect, linear: bool) {
+    if let Some(node) = state.bring.take()
+        && let Some(at) = layouts.find(node).map(|l| l.rect.min)
+        && let Some(pan) = reveal_pan(&[(node, at)], layouts, &state.transform, rect.min, rect)
+    {
+        state.transform.pan = pan;
+    }
+
     // A glide toward somewhere the view has been sent, at the one `EASE_TWEEN`. Before the
     // clamp, so the clamp has the last word on where this frame ends up.
     let before_glide = state.transform;

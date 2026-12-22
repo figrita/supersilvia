@@ -508,6 +508,14 @@ strip, less the rail on a plane, measured on the project tab too — and it ride
 `Command::AddExample` as `AutoArrange`'s does, so a redo lands every node where the first run
 did. The note, which no cable reaches, heads the first column: the first thing on the left.
 
+**It opens with its Output in view, and on the mix where that takes nothing off it.** The view
+moves along the strip only as far as shows the whole Output, so a short example is still seen
+from its start. The Output is `Graph::shown_output`: the first that no other node reads, or else
+the first. It goes on deck A where A holds nothing and either B holds nothing or the crossfader
+is all the way over on B (`Mixer::a_is_free`), and the toast says *Added Your first patch,
+showing on A*. Otherwise the mix is left alone, and the toast says *Added Your first patch* with
+a **Show on A** beside it. An undo takes the example back and leaves the deck empty.
+
 ### Undo by name
 
 Every step in the undo ring already carries the command that made it, so a step's name is
@@ -801,6 +809,10 @@ whose folder is gone is shown **disabled** rather than dropped: the list is what
 and a missing entry says more than an absence does. It is also what the next launch reads:
 **the most recent project that is still there is the one that opens**, and a machine with
 none gets a new `Untitled` in the projects folder, with the status line naming its whole path.
+**That project opens on a patch and not on an empty canvas**: Simplex Noise into a Kaleidoscope
+into an Output, moving, with a note that says which control to drag, and the Output already on
+deck A. It is `assets/first-project.ssw`, in the project's first save, so nothing is unsaved and
+there is nothing to undo. New project… and a new workspace are as they are.
 A launch that finds [an unfinished save](architecture.md#saving-and-opening) brings it into a
 project of its own, says so in a toast with a **Show**, and puts it on this list. `App::save_project`, `App::open_project` and `App::new_project`
 are what push to it, so every route in — the dialog, the command line, the launch — is
@@ -3399,7 +3411,7 @@ each one line whatever it says. Three kinds:
   writes the status line, the toast and the list together; a render's outcome, which `Media`
   reads itself, goes through `Media::fail`, which the toast hears before it draws.
 
-A file written, a failure and a toast with a ▸ go stay eight seconds. Every toast stays as long
+A file written, a failure and a toast with a ▸ go or a **Show on A** stay eight seconds. Every toast stays as long
 as the pointer is on it.
 
 **A short queue.** Up to three stand at once, stacked, the newest at the foot; a fourth pushes
