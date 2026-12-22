@@ -697,6 +697,15 @@ mod tests {
             ("spin", "rotate"),
             ("copies", "tile"),
             ("preset", "slimemold"),
+            ("last frame", "lastframe"),
+            ("previous", "lastframe"),
+            ("delay", "lastframe"),
+            ("one frame", "lastframe"),
+            ("feedback", "lastframe"),
+            ("memory", "lastframe"),
+            ("shift register", "lastframe"),
+            ("unit delay", "lastframe"),
+            ("z-1", "lastframe"),
         ] {
             let hits: Vec<_> = find(query, None, Some(WorkspaceKind::Video))
                 .nodes

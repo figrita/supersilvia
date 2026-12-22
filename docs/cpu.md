@@ -147,6 +147,15 @@ items are published as a list. So a `math` node fed by knobs and diamonds is CPU
 with no state of its own, the same node fed a list is that arithmetic per item, and a chain of
 them resolves inside one frame because producers come first in this order like anything else.
 
+**A node that holds its input over is in no order at all.** [Last Frame](nodes.md#last-frame)
+publishes what was on its input a frame ago, so a reader ahead of it in a loop and one after it
+must both find that number: ticked in its place it would be late to one and not to the other,
+by which node was made first. So the walk is in three parts. Every such node ticks first and
+publishes what it holds; the rest tick, in the order above; then each is handed its input, by
+`CpuNode::latch`, and holds it for the next tick. `NodeDef::latches` finds them: a delayed
+output with no measurement behind it. A `latch` reads through `cpu::Inputs`, each input
+resolved as `ctx.input` and `ctx.list` resolve it, and can publish nothing.
+
 Each node's half gets a `TickContext`, which is the entire surface between a CPU node and the
 rest of the app:
 
@@ -193,7 +202,8 @@ rest of the app:
   make, so a gear or a
   sequencer counting one takes the step as a jump and not as a clock running backwards. Cleared at the top of each tick, as an event is.
 - `ctx.time` — what this node sees of the [transport](#the-transport): the playhead, the
-  advance since **this node** last ticked, whether a jump is inside it, and the play bit.
+  advance since **this node** last ticked, whether a jump is inside it, whether a seek came
+  since, and the play bit.
   What a Master [Gear](#gears) integrates.
 - `ctx.dt` — a **stateful** node's step: the transport's advance for this node, clamped to
   `transport::MAX_DT` (100 ms) live, and zero on a jump and while paused. What a
@@ -502,7 +512,10 @@ says:
   and Fall**, a time constant each in seconds, and **`stargate`'s Drift**, in pixels per drawn
   frame.
 - `animation`, `automation`, `adsr`, `slew`, `autogain`, `brickgame`, `xypad`, `clockdivider`,
-  `randomfire` and an Output's feedback keep their own. `animation` and `automation`'s playback
+  `randomfire` and an Output's feedback keep their own. **`lastframe` has none**: its step is the
+  frame, as feedback's is, so a loop that counts through it runs at another speed at another
+  frame rate. It is the one stateful node that starts again on a seek (`Time::sought`), since
+  what goes round a loop has no other way back to its beginning. `animation` and `automation`'s playback
   are started by a hand or an event, so each keeps its own start, on a `nodes::phasor::Phasor`:
   a rate integrated in `f64` against the transport's advance with an exact glide,
   `ΔΦ = S·Δ + (s₀ − S)·τ·(1 − e^(−Δ/τ))` per step, so a stepped knob lands on the same phase at

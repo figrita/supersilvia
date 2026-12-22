@@ -7295,7 +7295,29 @@ never run on the CPU, so a formula could not be a number a frame or a list.
 
 **What lost: memory in a formula**, a value kept from the frame before. A node that counts frames
 draws something else on another machine and in a render. `before` keeps one along a list, which is
-within the frame.
+within the frame. Where a patch wants it all the same, the [Last Frame](#last-frame-is-a-node-with-an-input)
+node says so on the canvas.
+
+### Last Frame is a node with an input
+
+**Chosen.** `lastframe` has one input and one output, the number that was on that input one frame
+ago ([nodes.md](nodes.md#last-frame)). What is remembered is what is cabled in, a loop is seen as
+a loop, and every reader gets the same one value.
+
+**What lost: a source that means the last value of whatever it is plugged into.** Its answer
+depends on what is downstream, so one output holds several values at once and the cable does
+not say which.
+
+**What lost: a length, a trigger, or a time in seconds.** Each is another node inside this one.
+Two in a row are two frames.
+
+**What lost: ticking it in its place in the order.** A loop is broken somewhere, and a node on the
+wrong side of the break would read this frame's number or the one before last's by the order the
+nodes were made in. It publishes ahead of every node and takes its input after them all
+([cpu.md](cpu.md#the-tick)).
+
+**What lost: carrying across a seek**, as a slew does. A slew finds its input again wherever it is;
+a loop is only ever where it has counted to, so a show put back to zero would not start over.
 
 **What lost: four-part arithmetic on a color**, where `c * 0.9` fades the picture as well as
 darkening it. It is what a shader does and never what was meant.

@@ -432,7 +432,9 @@ current one. `PortDef` carries one bit for it, set two ways: from `OutputKind::T
 Output's `frame`, and the captured frame `camera` and `video` publish under the same kind —
 and from `OutputDef::delayed` on a `UniformNumber` output, which is how a `tap`'s, a
 `sample`'s and an `autoexposure`'s are: the CPU half publishes each one a frame after the
-pass measured it, so the reading is last frame's the same way a frame port's is. Three
+pass measured it, so the reading is last frame's the same way a frame port's is. A
+[Last Frame](nodes.md#last-frame)'s output is the third, and the only one whose lateness is the
+node's whole purpose: a number loop closes through it with no picture in it. Three
 consequences:
 
 - **The compiler never descends through a delayed `Texture` port.** It samples a `texture_2d<f32>`
@@ -454,10 +456,13 @@ consequences:
   otherwise goes in id order. Only a loop's own members read one another a frame late. The
   plan orders its Outputs by the cables alone: a measurement samples frames too, but in a
   pass drawn after every Output ([rendering.md](rendering.md#the-order-a-tick-submits-in)).
-- **The dual ports' types settle over immediate edges alone.** A delayed port is never dual,
-  so a type still being decided never crosses one, and the immediate edges never close a
-  loop: their order puts every dual producer before its consumers, a loop through a
-  measurement included, and one pass settles a file.
+- **The dual ports' types settle in the immediate edges' order**, which puts every dual producer
+  before its consumers, since those edges never close a loop: one pass settles a file, a loop
+  through a measurement included. A Last Frame's output is the one port both delayed and dual,
+  and carries its type round the loop it closes, so where there is one the pass starts it at one
+  number and goes round until it stands still (`Graph::work_out_rates`). Rates only go up from
+  there, so it ends, and at the least that is true: a list pulled out of a loop leaves a loop
+  of numbers.
 
 ## One clock, on a thread of its own
 

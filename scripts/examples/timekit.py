@@ -35,7 +35,7 @@ def gear(e, p, q=1, clock=None, display="rosette", direction="forward", offset=N
     return g
 
 
-def trail(e, out, picture, fade=0.93, slide=None, zoom=None, turn=None):
+def trail(e, out, picture, fade=0.93, slide=None, zoom=None, turn=None, blend_mode="screen"):
     """`picture` laid over the Output's own last frame, slid, zoomed or turned and dimmed by
     `fade` a frame, so whatever moves in it leaves a trail; the Layer Blend is returned for
     the Output's Input. A frame read back is a frame late, which is what makes the loop legal."""
@@ -55,7 +55,7 @@ def trail(e, out, picture, fade=0.93, slide=None, zoom=None, turn=None):
         last, key = n, "output"
     dim = e.add("colorshift", 0, 0, controls={"value": fade})
     e.cable(last, key, dim, "input")
-    blend = e.add("layerblend", 0, 0, options={"blend_mode": "screen"})
+    blend = e.add("layerblend", 0, 0, options={"blend_mode": blend_mode})
     e.cable(dim, "output", blend, "background")
     e.cable(picture[0], picture[1], blend, "foreground")
     return blend

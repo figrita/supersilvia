@@ -151,7 +151,8 @@ pub struct PortDef {
     /// producer, or reads a uniform number the node's CPU half already published a frame
     /// after the shader measured it. Every `OutputKind::Texture` output is one: an Output's
     /// published `frame`, and a camera's or a clip's published capture. So is a tap's, a
-    /// sample's and an `autoexposure`'s `UniformNumber` output, by `OutputDef::delayed`.
+    /// sample's and an `autoexposure`'s `UniformNumber` output, and a Last Frame's, by
+    /// `OutputDef::delayed`.
     ///
     /// The name says *previous frame*, literally true of an Output's `frame` and of a
     /// measurement's reading, and figuratively true of a camera's, whose texture is the
@@ -177,6 +178,10 @@ pub struct PortDef {
     /// and their declaration otherwise, because a `VaryingNumber` landing on a pinned one is
     /// refused, and the type a port draws is the type a cable may bring. A list and a field
     /// into one node at once is refused, since the node cannot be both.
+    ///
+    /// A port may be both: a Last Frame's output is a list while a list is cabled into it, and
+    /// last frame's either way. A loop through one carries its type round with it, which
+    /// `Graph` settles from one number up.
     ///
     /// The second bit `nodes/` hands the graph beside `delayed`, and it comes from
     /// `OutputDef::eval` — the formula a `tick` can evaluate — or `OutputDef::gathers`, so

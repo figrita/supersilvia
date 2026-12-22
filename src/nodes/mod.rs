@@ -53,6 +53,7 @@ pub mod glitch;
 pub mod gradients;
 pub mod hsla;
 pub mod imagegif;
+pub mod lastframe;
 pub mod library;
 pub mod list;
 pub mod macros;
@@ -587,7 +588,8 @@ pub struct OutputDef {
     pub range: Option<&'static str>,
     /// True for a `UniformNumber` output whose value is last frame's by construction: a
     /// tap's, a sample's and an `autoexposure`'s, whose CPU half reads a measurement back
-    /// the frame after the shader made it. `port_defs` turns this into a delayed `PortDef`,
+    /// the frame after the shader made it; and a Last Frame's, which holds its own input over
+    /// ([`NodeDef::latches`]). `port_defs` turns this into a delayed `PortDef`,
     /// beside the one it already makes of every `Texture` output, so `Graph::can_connect`
     /// treats a cable out of one as feedback rather than an immediate cycle.
     pub delayed: bool,
@@ -631,7 +633,8 @@ pub struct OutputDef {
     /// is a frame's motion (`TickContext::wraps_at`).
     pub wraps_at: f64,
     /// True for a `UniformNumber` output that is a list while a list arrives at one of its
-    /// node's number inputs: Get's Item, which gathers the items a list of indices names. The
+    /// node's number inputs: Get's Item, which gathers the items a list of indices names, and
+    /// Last Frame's Output, which holds a list over as it does a number. The
     /// output is **dual** as an `eval` one is, at two rates rather than three — `Graph` writes
     /// `ListNumber` into the instance's `PortDef` while a list is cabled in, and the node's own
     /// `tick` reads the type to know which to publish. A registry test holds one to a
@@ -1322,6 +1325,14 @@ impl NodeDef {
         (!self.unbindable.contains(&key)).then_some(key)
     }
 
+    /// Whether this kind holds its own input over to the next frame: a delayed output with no
+    /// measurement behind it. The synth ticks such a node ahead of every other, so whatever
+    /// reads it this frame reads what it held, and hands it its input when they have all ticked
+    /// ([`CpuNode::latch`]).
+    pub fn latches(&self) -> bool {
+        self.measure_wgsl.is_none() && self.outputs.iter().any(|o| o.delayed)
+    }
+
     pub fn output(&self, key: &str) -> Option<&OutputDef> {
         self.outputs.iter().find(|p| p.key == key)
     }
@@ -1335,7 +1346,7 @@ impl NodeDef {
     ///
     /// A `Texture` output publishes a finished frame, so consuming it reads the previous one,
     /// and a `UniformNumber` output with `OutputDef::delayed` set reads a measurement the
-    /// shader made a frame ago. Both make a loop through them feedback rather than infinite
+    /// shader made a frame ago, or an input the node held over. Each makes a loop through them feedback rather than infinite
     /// recursion, which is one of the two bits of node semantics `graph/` has to know. The
     /// other is `OutputDef::eval`, or `OutputDef::gathers`: an output carrying one is dual, so
     /// the graph recomputes its effective type rather than reading the declared one, and does
@@ -1362,14 +1373,10 @@ impl NodeDef {
                 .collect(),
             self.outputs
                 .iter()
-                .map(|p| {
-                    if p.kind == OutputKind::Texture || p.delayed {
-                        PortDef::delayed(p.key, p.ty)
-                    } else if p.eval.is_some() || p.eval_color.is_some() || p.gathers {
-                        PortDef::dual(p.key, p.ty)
-                    } else {
-                        PortDef::new(p.key, p.ty)
-                    }
+                .map(|p| PortDef {
+                    delayed: p.kind == OutputKind::Texture || p.delayed,
+                    dual: p.eval.is_some() || p.eval_color.is_some() || p.gathers,
+                    ..PortDef::new(p.key, p.ty)
                 })
                 .collect(),
         )
@@ -1559,6 +1566,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &spectrum::LAG,
     &number::DEF,
     &slew::DEF,
+    &lastframe::DEF,
     &oscillator::DEF,
     &animation::DEF,
     &button::DEF,
@@ -2895,13 +2903,15 @@ mod tests {
         }
     }
 
-    /// A delayed output is a uniform reading that a measurement produced — a number, or the
-    /// color a `sample` measured: the node has a `cpu` half to publish it, a `measure` that
-    /// made it, and — true of `tap`, `sample` and `autoexposure` alike — a `Shader` output for
-    /// its pass-through. A `Texture` output is never flagged this way, because `port_defs`
+    /// A delayed output is a uniform the node's `cpu` half publishes a frame late, and one of
+    /// two things is behind it. A measurement — a number, or the color a `sample` measured —
+    /// has the `measure` that made it and, true of `tap`, `sample` and `autoexposure` alike, a
+    /// `Shader` output for its pass-through. Or the node holds its one input over, and that
+    /// output is all it has: Last Frame, and nothing else. A `Texture` output is never flagged this way, because `port_defs`
     /// already delays it by its kind.
     #[test]
-    fn a_delayed_output_is_a_uniform_a_measurement_made() {
+    fn a_delayed_output_is_a_uniform_measured_or_held_over() {
+        let mut held = Vec::new();
         for def in REGISTRY {
             for p in def.outputs {
                 if p.kind == OutputKind::Texture {
@@ -2922,12 +2932,21 @@ mod tests {
                     p.ty,
                 );
                 assert!(
-                    def.cpu.is_some() && def.measure_wgsl.is_some(),
-                    "{}.{}: a delayed uniform needs a cpu half and the measurement \
-                     that reads it back",
+                    def.cpu.is_some(),
+                    "{}.{}: a delayed uniform needs a cpu half to publish it",
                     def.slug,
                     p.key,
                 );
+                if def.latches() {
+                    held.push(def.slug);
+                    assert_eq!(
+                        (def.inputs.len(), def.outputs.len()),
+                        (1, 1),
+                        "{}: one input held over is one output",
+                        def.slug,
+                    );
+                    continue;
+                }
                 assert!(
                     def.outputs.iter().any(|o| o.kind == OutputKind::Shader),
                     "{}.{}: every node with a delayed uniform also passes its input \
@@ -2937,6 +2956,7 @@ mod tests {
                 );
             }
         }
+        assert_eq!(held, ["lastframe"]);
     }
 
     /// `wrap` and `filter` parametrize a texture, so only a `Texture` output may move either

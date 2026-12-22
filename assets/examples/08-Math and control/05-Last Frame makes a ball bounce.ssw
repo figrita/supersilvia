@@ -1,0 +1,303 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Last Frame makes a ball bounce",
+  "kind": "video",
+  "blurb": "Height and speed each come back a frame later, and a ball falls and kicks",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Last Frame gives the number that was on its Input one frame ago, so a cable may go round through it. The Formula makes this frame's height out of the last one: A is the height a frame ago and B the speed. Each frame the speed loses a little, C, and at the ground it is D again. Turn C for more or less gravity and D for a harder kick. It counts in frames, so it runs faster on a faster screen; for a steady speed use a gear."
+        }
+      },
+      "width": 380.0,
+      "height": 112.0
+    },
+    {
+      "id": 2,
+      "slug": "formula",
+      "pos": {
+        "x": 520.0,
+        "y": 642.0
+      },
+      "controls": {
+        "c": {
+          "Float": 0.0032
+        },
+        "d": {
+          "Float": 0.089
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "speed = b - c\nheight = a + speed\nground = -0.72\nout2 = if(height < ground, d, speed)\nout3 = 0.62 + 0.32 * (height - ground)\nmax(height, ground)"
+        }
+      },
+      "width": 300.0
+    },
+    {
+      "id": 3,
+      "slug": "lastframe",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "lastframe",
+      "pos": {
+        "x": 520.0,
+        "y": 152.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "hsla",
+      "pos": {
+        "x": 520.0,
+        "y": 896.0
+      },
+      "controls": {
+        "s": {
+          "Float": 0.95
+        },
+        "l": {
+          "Float": 0.62
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "circle",
+      "pos": {
+        "x": 520.0,
+        "y": 264.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.13
+        },
+        "softness": {
+          "Float": 0.012
+        },
+        "centerX": {
+          "Float": 0.95
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "output",
+      "pos": {
+        "x": 1420.0,
+        "y": 486.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "translate",
+      "pos": {
+        "x": 520.0,
+        "y": 486.0
+      },
+      "controls": {
+        "x": {
+          "Float": -0.03
+        },
+        "y": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "colorshift",
+      "pos": {
+        "x": 900.0,
+        "y": 486.0
+      },
+      "controls": {
+        "value": {
+          "Float": 0.985
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "layerblend",
+      "pos": {
+        "x": 1160.0,
+        "y": 486.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "normal"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "output"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "out2"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 2,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 2,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "out3"
+      },
+      "to": {
+        "node": 5,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "centerY"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "frame"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "color"
+      },
+      "to": {
+        "node": 10,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    }
+  ]
+}

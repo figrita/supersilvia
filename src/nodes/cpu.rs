@@ -355,6 +355,13 @@ pub trait CpuNode {
     /// published.
     fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>);
 
+    /// Once per frame after every node has ticked, for a node that holds its input over
+    /// ([`NodeDef::latches`](super::NodeDef::latches)): what `inputs` says is on `id`'s inputs
+    /// at the end of the frame, for the next one. Such a node ticks ahead of every other, so
+    /// whatever order the rest tick in, its readers read what it held and it holds what they
+    /// left. Called again on a frame a render holds for a clip, so it writes over what it took.
+    fn latch(&mut self, _id: NodeId, _inputs: &Inputs<'_>) {}
+
     /// Back to the state `CpuDef::create` made, keeping what was expensive to acquire — an
     /// open device, a decoder, a decoded file — and forgetting everything the ticks since
     /// then accumulated. A render starts every node here rather than from whatever the last
@@ -722,6 +729,70 @@ pub fn number<S: std::hash::BuildHasher>(
     }
 }
 
+/// The number list on a list input this frame: what a list cabled in published, a list of one
+/// where a single number is cabled in or the row has a knob, and empty where nothing is cabled
+/// into a row with no knob or nothing was published.
+fn number_list<'a>(
+    graph: &Graph,
+    uniforms: &HashMap<PortRef, f64>,
+    lists: &'a HashMap<PortRef, Vec<f64>>,
+    input: PortRef,
+) -> std::borrow::Cow<'a, [f64]> {
+    use std::borrow::Cow;
+    match graph.source_of(input) {
+        Some(src) => match lists.get(&src) {
+            Some(items) => Cow::Borrowed(items.as_slice()),
+            None => match uniforms.get(&src) {
+                Some(v) => Cow::Owned(vec![*v]),
+                None => Cow::Borrowed(&[]),
+            },
+        },
+        None => match graph
+            .get(input.node)
+            .and_then(|n| n.controls.get(input.key))
+        {
+            Some(ControlValue::Float(v)) => Cow::Owned(vec![f64::from(*v)]),
+            _ => Cow::Borrowed(&[]),
+        },
+    }
+}
+
+/// What every node's inputs hold at the end of a frame, read and never written: what
+/// [`CpuNode::latch`] is handed. Each input resolves as it does in a `tick`.
+pub struct Inputs<'a> {
+    graph: &'a Graph,
+    uniforms: &'a HashMap<PortRef, f64>,
+    lists: &'a HashMap<PortRef, Vec<f64>>,
+}
+
+impl<'a> Inputs<'a> {
+    pub fn new(
+        graph: &'a Graph,
+        uniforms: &'a HashMap<PortRef, f64>,
+        lists: &'a HashMap<PortRef, Vec<f64>>,
+    ) -> Self {
+        Self {
+            graph,
+            uniforms,
+            lists,
+        }
+    }
+
+    pub fn node(&self, id: NodeId) -> Option<&Node> {
+        self.graph.get(id)
+    }
+
+    /// [`TickContext::input`].
+    pub fn number(&self, id: NodeId, key: &'static str) -> f64 {
+        number(self.graph, self.uniforms, PortRef::new(id, key))
+    }
+
+    /// [`TickContext::list`].
+    pub fn list(&self, id: NodeId, key: &'static str) -> std::borrow::Cow<'_, [f64]> {
+        number_list(self.graph, self.uniforms, self.lists, PortRef::new(id, key))
+    }
+}
+
 /// What a `tick` can see and say. Inputs resolve exactly as the compiler resolves them: a
 /// connected port reads the producer's published value, an unconnected one reads its
 /// control, and anything else is zero.
@@ -1079,21 +1150,7 @@ impl<'a> TickContext<'a> {
     /// a list of one where a single number is cabled in or the row has a knob, and empty where
     /// nothing is cabled into a row with no knob or nothing was published.
     pub fn list(&self, id: NodeId, key: &'static str) -> std::borrow::Cow<'_, [f64]> {
-        use std::borrow::Cow;
-        let port = PortRef::new(id, key);
-        match self.graph.source_of(port) {
-            Some(src) => match self.lists.get(&src) {
-                Some(items) => Cow::Borrowed(items.as_slice()),
-                None => match self.uniforms.get(&src) {
-                    Some(v) => Cow::Owned(vec![*v]),
-                    None => Cow::Borrowed(&[]),
-                },
-            },
-            None => match self.graph.get(id).and_then(|n| n.controls.get(key)) {
-                Some(ControlValue::Float(v)) => Cow::Owned(vec![f64::from(*v)]),
-                _ => Cow::Borrowed(&[]),
-            },
-        }
+        number_list(self.graph, self.uniforms, self.lists, PortRef::new(id, key))
     }
 
     /// Whether the output cabled into one of `id`'s inputs is a gear's — or the Time node's,

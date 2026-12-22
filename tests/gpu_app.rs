@@ -1320,7 +1320,24 @@ fn a_render_puts_the_live_show_back() {
     let master = add_node(&mut app, "mastergear");
     let pad = add_node(&mut app, "xypad");
     let anim = add_node(&mut app, "animation");
-    for (node, key, value) in [(master, "length", 1.0), (anim, "duration", 10.0)] {
+    // A loop through a Last Frame, counting frames.
+    let sum = add_node(&mut app, "add");
+    let last = add_node(&mut app, "lastframe");
+    for (from, to) in [
+        ((sum, "output"), (last, "input")),
+        ((last, "output"), (sum, "a")),
+    ] {
+        app.apply(Command::Connect {
+            from: PortRef::new(from.0, from.1),
+            to: PortRef::new(to.0, to.1),
+        })
+        .unwrap();
+    }
+    for (node, key, value) in [
+        (master, "length", 1.0),
+        (anim, "duration", 10.0),
+        (sum, "b", 1.0),
+    ] {
         app.apply(Command::SetControl {
             node,
             key,
@@ -1349,6 +1366,7 @@ fn a_render_puts_the_live_show_back() {
     let read = |app: &App, node, key| app.uniform(PortRef::new(node, key)).unwrap();
     let held = read(&app, master, "cycles");
     let travel = read(&app, anim, "output");
+    let counted = read(&app, sum, "output");
     assert!(held > 0.4 && held < 0.6, "held part way: {held}");
     assert!(travel > 0.001 && travel < 0.2, "on its way: {travel}");
     assert_eq!(app.puck(pad).unwrap().wells.len(), 1);
@@ -1365,6 +1383,11 @@ fn a_render_puts_the_live_show_back() {
         app.puck(pad).unwrap().wells.len(),
         1,
         "the pad has its well"
+    );
+    assert_eq!(
+        read(&app, sum, "output"),
+        counted + 1.0,
+        "the count is one frame further on, whatever the render counted"
     );
     let on = read(&app, anim, "output") - travel;
     assert!(

@@ -63,8 +63,8 @@ impl std::fmt::Display for NodeId {
 /// How a cable's value travels, fixed by its source port when the cable is made.
 ///
 /// Stored on the index entry so a walk filters each edge without looking its port up. A
-/// dual port's flip keeps it, since both of its types are data and a dual port is never
-/// delayed.
+/// dual port's flip keeps it, since every type it takes is data and whether it is delayed is
+/// its definition's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flow {
     /// An event: ordered by the tick, invisible to the compiler and the cycle check.
@@ -962,21 +962,101 @@ impl Graph {
             return;
         }
         let rate = self.effective_rate(id);
+        self.write_rate(id, rate);
+    }
+
+    /// Write `rate` into one node's dual outputs, where it is not there already. An output
+    /// declared as one value a frame is never a field: what brought one is a cable about to be
+    /// dropped, and until it is the output is one value.
+    fn write_rate(&mut self, id: NodeId, rate: Rate) {
         let Some(node) = self.nodes.get_mut(&id) else {
             return;
+        };
+        let def = node.def;
+        let answer = |p: &PortDef| {
+            let field = def.output(p.key).is_some_and(|o| o.ty.is_varying());
+            match rate {
+                Rate::Varying if !field => p.ty.with_rate(Rate::Uniform),
+                rate => p.ty.with_rate(rate),
+            }
         };
         let stands = node
             .outputs
             .iter()
             .filter(|p| p.dual)
-            .all(|p| p.ty == p.ty.with_rate(rate));
+            .all(|p| p.ty == answer(p));
         // Only a node whose answer changes is written, so every other one stays shared with
         // the graph before the edit.
         if !stands {
             for p in Arc::make_mut(node).outputs.iter_mut().filter(|p| p.dual) {
-                p.ty = p.ty.with_rate(rate);
+                p.ty = answer(p);
             }
         }
+    }
+
+    /// Work out the rate of every dual output of the nodes `among` passes, producers first.
+    ///
+    /// One pass over the immediate edges settles everything but what a **loop through a Last
+    /// Frame** carries, since its output is both delayed and dual: whether it is a list can
+    /// depend on a node that comes after it. So those start at one number and the pass runs
+    /// again until none of them moves. A rate only ever goes up from there, so it ends, and it
+    /// ends at the least that is true: a list cabled out of a loop leaves no list going round
+    /// it with nowhere to come from.
+    fn work_out_rates(&mut self, among: impl Fn(NodeId) -> bool) {
+        let order: Vec<NodeId> = self
+            .immediate_order()
+            .into_iter()
+            .filter(|id| among(*id))
+            .collect();
+        let carried: Vec<PortRef> = order
+            .iter()
+            .filter_map(|id| Some((id, self.nodes.get(id)?)))
+            .flat_map(|(id, n)| {
+                n.outputs
+                    .iter()
+                    .filter(|p| p.dual && p.delayed)
+                    .map(|p| PortRef::new(*id, p.key))
+            })
+            .collect();
+        for port in &carried {
+            self.write_rate(port.node, Rate::Uniform);
+        }
+        loop {
+            let before = self.types_of(&carried);
+            for id in &order {
+                self.retype(*id);
+            }
+            if self.types_of(&carried) == before {
+                return;
+            }
+        }
+    }
+
+    fn types_of(&self, ports: &[PortRef]) -> Vec<Option<PortType>> {
+        ports
+            .iter()
+            .map(|p| Some(self.nodes.get(&p.node)?.output(p.key)?.ty))
+            .collect()
+    }
+
+    /// `seeds` and every node whose rates can follow from theirs: downstream over immediate
+    /// edges, and over a Last Frame's, which carries its rate with it.
+    fn retyped_with(&self, seeds: &[NodeId]) -> HashSet<NodeId> {
+        let mut seen: HashSet<NodeId> = seeds.iter().copied().collect();
+        let mut queue: VecDeque<NodeId> = seeds.iter().copied().collect();
+        while let Some(n) = queue.pop_front() {
+            let node = self.nodes.get(&n);
+            for c in self.cables.leaving(n) {
+                let carries = c.flow.is_immediate()
+                    || node
+                        .and_then(|n| n.output(c.from.key))
+                        .is_some_and(|p| p.dual);
+                if carries && seen.insert(c.to.node) {
+                    queue.push_back(c.to.node);
+                }
+            }
+        }
+        seen
     }
 
     /// Write every dual node's dual inputs' effective type, and whether each takes a list,
@@ -1129,15 +1209,14 @@ impl Graph {
 
     /// Recompute every dual output at or below `seeds`, then every dual node's input pins.
     ///
-    /// A dual output is only ever fed downstream, and it is never delayed, so the closure
-    /// over immediate edges is exactly the set a change can reach. Those edges never close a
-    /// loop, so their order puts every producer before its consumers — a loop through a
-    /// delayed port included — and a chain of duals settles in one pass. The pins are a
-    /// sweep of their own, because they run the other way; see [`Graph::repin`].
+    /// A dual output is only ever fed downstream, so the closure over immediate edges and a
+    /// Last Frame's is exactly the set a change can reach ([`Graph::retyped_with`]), and
+    /// [`Graph::work_out_rates`] settles it. The pins are a sweep of their own, because they
+    /// run the other way; see [`Graph::repin`].
     ///
-    /// **Nothing derived is invalidated.** A flip between `VaryingNumber` and
-    /// `UniformNumber` leaves a cable's `Flow` alone — both are data and a dual port is never
-    /// delayed — so the index and the orders still describe the graph.
+    /// **Nothing derived is invalidated.** A flip between two rates leaves a cable's `Flow`
+    /// alone — both are data, and whether a port is delayed is its definition's — so the index
+    /// and the orders still describe the graph.
     ///
     /// Inside a bulk change this does nothing: the change ends in
     /// [`Graph::settle_effective_types`], which works every type out at once.
@@ -1146,15 +1225,8 @@ impl Graph {
             return;
         }
         if !seeds.is_empty() {
-            let mut affected = self.walk(seeds.iter().copied(), true);
-            affected.extend(seeds.iter().copied());
-            for id in self
-                .immediate_order()
-                .into_iter()
-                .filter(|id| affected.contains(id))
-            {
-                self.retype(id);
-            }
+            let affected = self.retyped_with(seeds);
+            self.work_out_rates(|id| affected.contains(&id));
         }
         self.repin();
     }
@@ -1180,9 +1252,7 @@ impl Graph {
         // of those can hand its consumer back its knob — so the sweep runs again until
         // nothing drops. Each pass drops a cable, so it ends.
         loop {
-            for id in self.immediate_order() {
-                self.retype(id);
-            }
+            self.work_out_rates(|_| true);
             self.repin();
             let illegal: Vec<Connection> = self
                 .cables

@@ -72,6 +72,12 @@ fn problems(example: &Example) -> Vec<String> {
         out.push(format!("holds {slug}, which opens a device or a file"));
     }
     for (node, n) in graph.on_workspace(id) {
+        if let Some(fault) = n.formula().and_then(|f| f.fault()) {
+            out.push(format!(
+                "{}{node}'s formula is refused: {fault:?}",
+                n.def.slug
+            ));
+        }
         for option in n.def.options.iter().filter(|o| o.is_asset()) {
             if n.options.get(option.key).is_some_and(|v| !v.is_empty()) {
                 out.push(format!("{}{node}.{} names a file", n.def.slug, option.key));
