@@ -77,7 +77,8 @@ show is black** — Blackout while it is on. A warning, Freeze, a MIDI binding, 
 recording and the selection are the accent or the primary.
 
 **It never stands alone.** It is near a port color in some looks, so a triangle (`Icon::Warning`,
-or `▲` in the Status box, which is text) or a two-pixel edge comes with it. A test measures it
+or `▲` in the Status box, which is text) or a two-pixel edge comes with it. A field that will not
+commit wears it as its border, and a mistake in a formula adds a line saying what is wrong. A test measures it
 against every ground it is drawn on in every preset: 4.5:1 or better on the panels, 4:1 on the
 lighter of a node's two row bands, and 3:1 on its own tint, where the words are in the ordinary
 ink.

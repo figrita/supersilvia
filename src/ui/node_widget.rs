@@ -3610,17 +3610,13 @@ fn formula_row(
         fault.says.clone()
     };
     let says = says.with_max_x(says.max.x - FORMULA_GAP * zoom);
-    let mut job = eframe::egui::text::LayoutJob::simple(
-        line.clone(),
-        font,
-        text::WRONG.color(),
-        says.width(),
-    );
+    let mut job =
+        eframe::egui::text::LayoutJob::simple(line.clone(), font, theme.danger(), says.width());
     job.wrap.max_rows = 2;
     let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
     ui.painter()
         .with_clip_rect(says.intersect(ui.clip_rect()))
-        .galley(says.min, galley, text::WRONG.color());
+        .galley(says.min, galley, theme.danger());
     let response = ui.interact(says, ui.id().with(("formula-says", cx.id)), Sense::hover());
     crate::ui::accessible(
         &response,

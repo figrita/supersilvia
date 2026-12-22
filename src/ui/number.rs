@@ -1508,7 +1508,7 @@ fn describe(response: &Response, label: &impl std::fmt::Display, spec: &NumberSp
     });
 }
 
-/// The label, the value and the range, for the tooltip: `Frequency 8 /⬓ (0.1-64, step 0.1)`.
+/// The label, the value and the range, for the tooltip: `Frequency 8 /⬓ (0.1 to 64, step 0.1)`.
 /// `f32`'s `Display` drops a trailing `.0`, so a whole-number end reads as one.
 fn hover_text(label: &impl std::fmt::Display, spec: &NumberSpec) -> String {
     // The ends are still this control's ends, but they are not what somebody hovering a
@@ -1520,7 +1520,7 @@ fn hover_text(label: &impl std::fmt::Display, spec: &NumberSpec) -> String {
         return format!("{label}: a list of {n} arrives here, and the node runs once per item");
     }
     format!(
-        "{label} {} ({}-{}, step {})",
+        "{label} {} ({} to {}, step {})",
         spec.with_unit(),
         spec.min(),
         spec.max(),

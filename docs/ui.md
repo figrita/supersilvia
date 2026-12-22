@@ -2060,7 +2060,7 @@ once and read the same wherever on the node the pointer landed.
   a **foot** two lines tall, `canvas::FORMULA_FOOT`, that is there whether or not it has anything
   to say, so a mistake moves nothing. It says what is wrong in red, with the line's number where
   there is more than one, whole on hover; the part it is about is underlined in the box, whose
-  border is the invalid red. At its right end the **Functions** button opens the list of what a
+  border is the danger color. At its right end the **Functions** button opens the list of what a
   formula can use, with how each is written, from `formula::words`.
 
 - **Collapsed, a node is its header and nothing else.** `canvas::rows` yields nothing, so the
@@ -2583,7 +2583,7 @@ quick gesture and this is the findable one — a modifier nobody has been told a
 feature. See [the MIDI window](#the-midi-window).
 
 The control itself answers the range question without opening the popup at all: hovering it
-adds the range to the tooltip — `Frequency 8 /⬓ (0.1-64, step 0.1)`, by the row's label — which is what silvia's
+adds the range to the tooltip — `Frequency 8 /⬓ (0.1 to 64, step 0.1)`, by the row's label — which is what silvia's
 `Ctrl` + hover actually bought. See
 [decisions.md](decisions.md#the-s-numbers-range-editor-is-a-two-column-table-not-a-list-of-dragvalues).
 

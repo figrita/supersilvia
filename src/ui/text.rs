@@ -29,7 +29,7 @@
 //! [`code`] is the same box for a formula: monospace, a line under the part that is wrong, and
 //! what is typed handed over when the typing pauses rather than on every key.
 
-use crate::ui::theme::{self, Hsl, Theme};
+use crate::ui::theme::{self, Theme};
 
 /// What a field reports back: what was typed, if anything.
 pub struct Edited {
@@ -147,13 +147,6 @@ pub fn wrapped(
     Arc::new(galley)
 }
 
-/// silvia's own invalid-field color, `hsl(0, 60%, 40%)`, ported literally: the design system
-/// carries no token for "this will not compile", and silvia's own choice is as good as any.
-const INVALID: Hsl = Hsl::new(0.0, 0.6, 0.4);
-
-/// The same red light enough to read as words on a node's ground, for what is said about it.
-pub const WRONG: Hsl = Hsl::new(0.0, 0.8, 0.7);
-
 /// What a field holds and how it is asked to hold it: everything about one field that is not
 /// where it is or what it is called.
 #[derive(Clone, Copy)]
@@ -207,7 +200,7 @@ pub fn edit(
     let border = if valid {
         theme.border_normal()
     } else {
-        INVALID.color()
+        theme.danger()
     };
     crate::ui::field(ui.painter(), rect, theme.bg_interactive(), None, border);
 
@@ -288,7 +281,8 @@ pub fn edit(
         })
         .inner;
     if let Some(span) = wrong.filter(|_| draft == value) {
-        underline(ui, rect, &out.galley, out.galley_pos, value, span, zoom);
+        let stroke = eframe::egui::Stroke::new((1.5 * zoom).max(1.0), theme.danger());
+        underline(ui, rect, &out.galley, out.galley_pos, value, span, stroke);
     }
     let response = out.response;
 
@@ -366,13 +360,12 @@ fn underline(
     at: eframe::egui::Pos2,
     text: &str,
     span: (usize, usize),
-    zoom: f32,
+    stroke: eframe::egui::Stroke,
 ) {
-    use eframe::egui::{Pos2, Stroke, text::CharIndex};
+    use eframe::egui::{Pos2, text::CharIndex};
     let chars = |byte: usize| text.get(..byte).map_or(0, |t| t.chars().count());
     let (first, last) = (chars(span.0), chars(span.1));
     let painter = ui.painter().with_clip_rect(clip.intersect(ui.clip_rect()));
-    let stroke = Stroke::new((1.5 * zoom).max(1.0), WRONG.color());
     let mut begin = 0;
     for row in &galley.rows {
         let length = row.row.glyphs.len();
@@ -382,7 +375,7 @@ fn underline(
             let right = if from < to {
                 at.x + row.pos.x + row.x_offset(CharIndex(to - begin))
             } else {
-                left + 6.0 * zoom
+                left + 4.0 * stroke.width
             };
             let y = at.y + row.max_y();
             painter.line_segment([Pos2::new(left, y), Pos2::new(right, y)], stroke);
@@ -499,10 +492,10 @@ pub fn number(
 
     // The border last, from the state the field ended the frame in: a select's three —
     // `border_normal` at rest, `primary_muted` under the pointer, `primary` while it has the
-    // keyboard — and silvia's invalid red over all of them while the draft would not commit
+    // keyboard — and the danger color over all of them while the draft would not commit
     // as it stands. The inset field keeps its bevel at rest.
     let border = if !bounds.holds(&draft) {
-        Some(INVALID.color())
+        Some(theme.danger())
     } else if response.has_focus() {
         Some(theme.primary())
     } else if response.hovered() {
