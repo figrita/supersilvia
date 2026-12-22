@@ -177,6 +177,9 @@ pub enum LoadWarning {
     /// The project file names a workspace's file by something that is not a file name: a path
     /// to somewhere else. It is not read, and dropped.
     NotAWorkspaceFile { file: String },
+    /// Something in `assets/` that is not one of the project's files: `linked`, to a folder or
+    /// to a place outside the project, or a pipe or a device. Nothing reads it.
+    NotOfTheProject { file: String, linked: bool },
     /// A file in `workspaces/` the project file does not list, taken in with fresh ids.
     AdoptedWorkspace { file: String },
     /// A file in `workspaces/` that is there and could not be read, listed or not. Its
@@ -233,6 +236,14 @@ impl std::fmt::Display for LoadWarning {
                     f,
                     "{file:?} is not the name of a workspace file, so it was not opened"
                 )
+            }
+            Self::NotOfTheProject { file, linked } => {
+                let what = if *linked {
+                    "a link and not a file of the project's own"
+                } else {
+                    "not an ordinary file"
+                };
+                write!(f, "{file:?} is {what}, so it is not used")
             }
             Self::AdoptedWorkspace { file } => {
                 write!(f, "adopted {file:?}, which the project did not list")
@@ -605,7 +616,12 @@ pub fn to_text(file: &WorkspaceFile) -> Result<String, LoadError> {
 
 /// Read one workspace file, without putting it anywhere.
 pub fn read(path: &Path) -> Result<WorkspaceFile, LoadError> {
-    parse(&std::fs::read_to_string(path).map_err(LoadError::Io)?)
+    parse(&crate::folder::read(path).map_err(LoadError::Io)?)
+}
+
+/// [`read`], of a file in the folder of the project at `root`.
+pub fn read_in(root: &Path, path: &Path) -> Result<WorkspaceFile, LoadError> {
+    parse(&crate::folder::read_held(root, path).map_err(LoadError::Io)?)
 }
 
 pub fn parse(text: &str) -> Result<WorkspaceFile, LoadError> {

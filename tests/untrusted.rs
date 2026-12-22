@@ -367,3 +367,235 @@ fn a_clips_name_is_never_pipeline_text() {
         assert!(result.is_ok(), "{name:?}: {result:?}");
     }
 }
+
+/// Links and pipes are made as a Unix archive holds them.
+#[cfg(unix)]
+mod links {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    /// Puts something at the first path, which may lead to the second.
+    type Plant = fn(&Path, &Path);
+
+    fn pipe(path: &Path) {
+        let made = std::process::Command::new("mkfifo").arg(path).status();
+        assert!(made.unwrap().success());
+    }
+
+    /// What `work` answers, which must not wait on a pipe or read without end.
+    fn promptly<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(work()));
+        rx.recv_timeout(std::time::Duration::from_secs(20))
+            .expect("it waits on something that is not a file")
+    }
+
+    /// A project whose folder, or a folder above it, is a link opens and saves as any other.
+    #[test]
+    fn a_project_reached_through_a_link_opens_and_saves() {
+        let d = dir("linked-root");
+        std::fs::create_dir_all(d.join("drive")).unwrap();
+        symlink(d.join("drive"), d.join("sets")).unwrap();
+        saved(&d.join("drive/tonight"));
+        std::fs::create_dir_all(d.join("drive/tonight/assets")).unwrap();
+        std::fs::write(d.join("drive/tonight/assets/a.png"), "a").unwrap();
+        symlink(d.join("drive/tonight"), d.join("tonight")).unwrap();
+        for root in [d.join("sets/tonight"), d.join("tonight")] {
+            let (mut project, graph, warnings) = Project::open(root).unwrap();
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(graph.iter().count(), 1);
+            assert!(project.resolve("assets/a.png").is_file());
+            project.save(&graph).unwrap();
+        }
+    }
+
+    /// The project file or a workspace file that is a pipe, a device without end, or a link to
+    /// a file elsewhere is not read.
+    #[test]
+    fn only_ordinary_files_of_the_project_are_read() {
+        let d = dir("not-files");
+        let private = d.join("private.ssw");
+        std::fs::write(&private, picture_workspace("private")).unwrap();
+        let plants: [(&str, Plant); 3] = [
+            ("pipe", |at, _| pipe(at)),
+            ("endless", |at, _| symlink("/dev/zero", at).unwrap()),
+            ("linked", |at, private| symlink(private, at).unwrap()),
+        ];
+        for (name, plant) in plants {
+            let root = d.join(name);
+            saved(&root);
+            let file = only_workspace(&root);
+            std::fs::remove_file(&file).unwrap();
+            plant(&file, &private);
+            // One the project file does not list, too.
+            plant(&root.join("workspaces/stray.ssw"), &private);
+            let (_, graph, warnings) = promptly({
+                let root = root.clone();
+                move || Project::open(root).unwrap()
+            });
+            assert_eq!(graph.iter().count(), 0, "{name}");
+            let said: Vec<String> = warnings.iter().map(ToString::to_string).collect();
+            assert_eq!(said.len(), 2, "{name}: {said:?}");
+
+            std::fs::remove_file(root.join(project::MANIFEST)).unwrap();
+            plant(&root.join(project::MANIFEST), &private);
+            assert!(promptly(move || Project::open(root).is_err()), "{name}");
+        }
+        let loose = d.join("loose.ssw");
+        pipe(&loose);
+        let into = d.join("into");
+        assert!(promptly(move || project::import(&loose, &into).is_err()));
+    }
+
+    /// A file far larger than any project's is refused before it is read.
+    #[test]
+    fn a_file_too_large_to_be_a_workspace_is_not_read() {
+        let d = dir("huge");
+        let root = d.join("project");
+        saved(&root);
+        let file = std::fs::File::create(only_workspace(&root)).unwrap();
+        file.set_len(1 << 40).unwrap();
+        let (_, graph, warnings) = promptly(move || Project::open(root).unwrap());
+        assert_eq!(graph.iter().count(), 0);
+        assert!(
+            warnings[0].to_string().contains("larger than"),
+            "{warnings:?}"
+        );
+    }
+
+    /// Links lying where a save writes are not written through.
+    #[test]
+    fn a_save_writes_through_no_link() {
+        let d = dir("save-links");
+        let root = d.join("project");
+        let manifest = saved(&root);
+        let victim = d.join("victim.txt");
+        std::fs::write(&victim, "precious").unwrap();
+        let file = only_workspace(&root);
+        let staged = format!(
+            "{}.{}.tmp",
+            file.file_name().unwrap().to_string_lossy(),
+            manifest["save"].as_u64().unwrap() + 1
+        );
+        let (mut project, graph, _) = Project::open(root.clone()).unwrap();
+        symlink(&victim, root.join("project.ssp.tmp")).unwrap();
+        symlink(&victim, root.join("workspaces").join(staged)).unwrap();
+        project.save(&graph).unwrap();
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "precious");
+        assert!(!file.is_symlink());
+        assert!(!root.join(project::MANIFEST).is_symlink());
+        Project::open(root).unwrap();
+    }
+
+    /// A project whose own folders are links to folders elsewhere writes nothing in those.
+    #[test]
+    fn a_projects_folders_are_its_own() {
+        for name in [project::WORKSPACES, project::ASSETS, project::AUTOSAVE] {
+            let d = dir(&format!("folder-{name}"));
+            let root = d.join("project");
+            saved(&root);
+            let elsewhere = d.join("elsewhere");
+            std::fs::create_dir_all(&elsewhere).unwrap();
+            std::fs::write(elsewhere.join("precious.txt"), "precious").unwrap();
+            let own = root.join(name);
+            if own.exists() {
+                for entry in std::fs::read_dir(&own).unwrap().flatten() {
+                    std::fs::copy(entry.path(), elsewhere.join(entry.file_name())).unwrap();
+                }
+                std::fs::remove_dir_all(&own).unwrap();
+            }
+            symlink(&elsewhere, &own).unwrap();
+            let before = files(&elsewhere);
+            let loose = d.join("loose.png");
+            std::fs::write(&loose, "loose").unwrap();
+            if let Ok((mut project, graph, _)) = Project::open(root.clone()) {
+                assert_ne!(name, project::WORKSPACES, "its workspaces are not its own");
+                let refused = project.import_asset(&loose).is_err();
+                assert_eq!(refused, name == project::ASSETS);
+                project.autosave(&graph, &mut None).unwrap();
+                project.save(&graph).unwrap();
+            }
+            assert_eq!(files(&elsewhere), before, "{name}");
+        }
+    }
+
+    /// Media that is a link out of the project, or no file at all, is neither played nor
+    /// copied, and the project says so; a link to another file of the project is one of its
+    /// files.
+    #[test]
+    fn media_is_the_projects_own() {
+        let d = dir("linked-media");
+        let root = d.join("project");
+        saved(&root);
+        let assets = root.join("assets");
+        std::fs::create_dir_all(assets.join("more")).unwrap();
+        std::fs::create_dir_all(d.join("private")).unwrap();
+        std::fs::write(d.join("private/key.png"), "private").unwrap();
+        std::fs::write(assets.join("own.png"), "own").unwrap();
+        symlink("own.png", assets.join("alias.png")).unwrap();
+        symlink(d.join("private/key.png"), assets.join("more/out.png")).unwrap();
+        symlink(d.join("private"), assets.join("folder")).unwrap();
+        symlink("nowhere", assets.join("dead.png")).unwrap();
+        pipe(&assets.join("pipe.png"));
+        let (project, _, warnings) = Project::open(root.clone()).unwrap();
+        let paths = project.asset_paths();
+        for name in ["more/out.png", "folder/key.png", "pipe.png", "dead.png"] {
+            let reference = format!("assets/{name}");
+            assert!(!project.resolve(&reference).exists(), "{name}");
+            assert!(!paths.resolve(&reference).exists(), "{name}");
+        }
+        assert!(paths.resolve("assets/alias.png").is_file());
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+
+        // Save as copies what is the project's, and is not stopped by the rest.
+        let copy = d.join("copy");
+        promptly({
+            let copy = copy.clone();
+            move || project.fork_to(copy).unwrap()
+        });
+        assert_eq!(
+            files(&copy.join("assets")),
+            ["alias.png", "own.png"],
+            "and no link"
+        );
+        assert!(!copy.join("assets/folder").exists());
+    }
+
+    /// An option may name any path, and one that is a pipe holds up nothing that reads media.
+    #[test]
+    fn media_that_is_a_pipe_is_refused() {
+        let d = dir("media-pipe");
+        let path = d.join("pipe.png");
+        pipe(&path);
+        let cache = d.join("cache");
+        promptly(move || {
+            assert!(supersilvia::video::clip::discover(&path).is_err());
+            assert!(supersilvia::audio::Track::decode(&path, &cache).is_err());
+            assert!(supersilvia::video::clip::write_poster(&path, &cache.join("p.png")).is_err());
+            let (project, _, _) = {
+                let root = cache.parent().unwrap().join("project");
+                saved(&root);
+                Project::open(root).unwrap()
+            };
+            assert!(project.import_asset(&path).is_err());
+        });
+    }
+
+    /// A link in `cache/` is not a file the program derived, so it is gone before anything
+    /// plays or writes it.
+    #[test]
+    fn cache_holds_no_links() {
+        let d = dir("cache-links");
+        let root = d.join("project");
+        saved(&root);
+        std::fs::create_dir_all(root.join("cache")).unwrap();
+        std::fs::write(d.join("private.mp4"), "private").unwrap();
+        symlink(d.join("private.mp4"), root.join("cache/a.mp4")).unwrap();
+        symlink(d.join("private.mp4"), root.join("cache/a.part")).unwrap();
+        pipe(&root.join("cache/b.mp4"));
+        std::fs::write(root.join("cache/c.mp4"), "own").unwrap();
+        Project::open(root.clone()).unwrap();
+        assert_eq!(files(&root.join("cache")), ["c.mp4"]);
+        assert!(d.join("private.mp4").exists());
+    }
+}

@@ -259,6 +259,7 @@ fn decode(path: &Path, done: &AtomicU32) -> Result<Vec<Still>, String> {
     use image::AnimationDecoder as _;
 
     let named = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    crate::folder::check(path).map_err(|e| named(&e))?;
     let reader = image::ImageReader::open(path)
         .map_err(|e| named(&e))?
         .with_guessed_format()

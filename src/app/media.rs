@@ -350,6 +350,7 @@ impl Media {
                     height: size.1,
                     rgba: rgba.clone(),
                 };
+                crate::folder::clear_the_way(&path);
                 match crate::video::png::write(&path, &image) {
                     // The card reloads it, because the file it had is not the file there is.
                     Ok(()) => {

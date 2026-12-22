@@ -68,6 +68,7 @@ use crate::workspace::{self, Ids, LoadError, LoadWarning, SavedConnection, Works
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The project file, at the root of the folder.
 pub const MANIFEST: &str = "project.ssp";
@@ -258,6 +259,9 @@ pub struct Project {
     /// The painting files that save names, `assets/painting-<print>.png`: what the next save
     /// deletes if it no longer names them.
     paintings: BTreeSet<String>,
+    /// What lies in `assets/` that is not the project's, by [`folder::strangers`]: read when
+    /// the project opens, since a reference is resolved on every tick.
+    strangers: Arc<BTreeSet<String>>,
     /// Which workspaces are open, which tab is showing, and each one's view.
     session: Session,
     /// Which Outputs are on the decks and how they are mixed.
@@ -293,6 +297,7 @@ impl Project {
             unread: Vec::new(),
             saved: 0,
             paintings: BTreeSet::new(),
+            strangers: Arc::default(),
             session: Session::default(),
             mixer: Mixer::default(),
             main_input: MainInput::default(),
@@ -389,7 +394,7 @@ impl Project {
     /// gone, a stray file adopted, a cable the graph refused — is a [`LoadWarning`] and the
     /// project opens without it.
     pub fn open(root: PathBuf) -> Result<(Self, Graph, Vec<LoadWarning>), LoadError> {
-        let text = std::fs::read_to_string(root.join(MANIFEST)).map_err(LoadError::Io)?;
+        let text = folder::read_held(&root, &root.join(MANIFEST)).map_err(LoadError::Io)?;
         let header = workspace::Header::of(&text)?;
         if header.format != FORMAT {
             return Err(LoadError::NotAProject(header.format));
@@ -400,6 +405,7 @@ impl Project {
         let manifest: Manifest = serde_json::from_str(&text).map_err(LoadError::Json)?;
 
         let dir = root.join(WORKSPACES);
+        folder::own(&dir).map_err(LoadError::Io)?;
         // Every workspace the project file names, whether or not its file could be read.
         let ids: HashSet<WorkspaceId> = manifest.workspaces.iter().map(|w| w.id).collect();
         // A file it names by anything but a name is left alone before anything is touched.
@@ -431,7 +437,7 @@ impl Project {
         let mut listed = Vec::new();
         let mut unread = Vec::new();
         for (place, w) in workspaces.into_iter().enumerate() {
-            match workspace::read(&dir.join(&w.file)) {
+            match workspace::read_in(&root, &dir.join(&w.file)) {
                 Ok(file) => listed.push((w, file)),
                 Err(e) if !is_missing(&e) => {
                     warnings.push(LoadWarning::UnreadableWorkspace {
@@ -488,6 +494,25 @@ impl Project {
         };
 
         let assets = root.join(ASSETS);
+        let strangers = folder::strangers(&root, &assets);
+        warnings.extend(
+            strangers
+                .iter()
+                .map(|name| assets.join(name))
+                .filter(|path| path.exists())
+                .map(|path| LoadWarning::NotOfTheProject {
+                    linked: path.is_symlink(),
+                    file: name_from(&root, &path),
+                }),
+        );
+        // A file derived from media is written here and nowhere else, so a link in it is not
+        // one, and a transcode would be written through it.
+        let cache = root.join(CACHE);
+        if !cache.is_symlink() {
+            for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
+                folder::clear_the_way(&entry.path());
+            }
+        }
         let mut paintings = BTreeSet::new();
         for (w, mut file) in listed {
             files.insert(w.id, w.file);
@@ -536,6 +561,7 @@ impl Project {
             unread,
             saved: manifest.save,
             paintings,
+            strangers: Arc::new(strangers),
             session,
             // The mixer is not in the file and starts at its default; the Main Input is, and
             // comes back as silvia's does. See the fields on `Project`.
@@ -580,7 +606,7 @@ impl Project {
 
         for path in strays {
             let name = file_name(&path);
-            match workspace::read(&path) {
+            match workspace::read_in(&self.root, &path) {
                 Ok(mut file) => {
                     self.paintings.extend(painting_references(&file));
                     warnings.extend(read_paintings(&mut file, &[&self.root.join(ASSETS)]));
@@ -634,7 +660,9 @@ impl Project {
         // set here rather than on the next open.
         self.reconcile(graph);
         let dir = self.root.join(WORKSPACES);
-        std::fs::create_dir_all(&dir).map_err(LoadError::Io)?;
+        folder::own(&dir)
+            .and_then(|()| std::fs::create_dir_all(&dir))
+            .map_err(LoadError::Io)?;
         // The pictures before the files that name them, so a manifest never commits a
         // painting the disk does not have.
         let paintings = write_paintings(graph, &self.root.join(ASSETS)).map_err(LoadError::Io)?;
@@ -758,6 +786,9 @@ impl Project {
         let users = asset_users(graph);
         let assets = self.root.join(ASSETS);
         for reference in superseded {
+            if folder::own(&assets).is_err() {
+                break;
+            }
             if users.contains_key(&reference) || !is_painting_name(&reference) {
                 continue;
             }
@@ -798,6 +829,10 @@ impl Project {
         let writer = match shadow {
             Some(writer) if writer.root == dir => writer,
             _ => {
+                // The program makes this folder itself, and never as a link.
+                if dir.is_symlink() {
+                    remove_dir(&dir).map_err(LoadError::Io)?;
+                }
                 let there = if let Ok((there, _, _)) = Project::open(dir.clone()) {
                     there
                 } else {
@@ -829,6 +864,9 @@ impl Project {
     /// here; one that cannot be read is left where it is and not offered.
     pub fn autosave_to_offer(&self, graph: &Graph) -> Option<Recovered> {
         let dir = self.autosave_dir();
+        if dir.is_symlink() {
+            return None;
+        }
         let modified = |path: PathBuf| std::fs::metadata(path).and_then(|m| m.modified()).ok();
         let when = modified(dir.join(MANIFEST))?;
         let newer = modified(self.root.join(MANIFEST)).is_none_or(|saved| when > saved);
@@ -873,7 +911,8 @@ impl Project {
     /// saves into the copy, so whatever is on screen lands in it too. Everything goes —
     /// `renders/`, `recordings/` and `snaps/` are the person's work — but `.autosave/`, which
     /// belongs to the folder it was written for, and `cache/`, which the copy makes again on
-    /// demand.
+    /// demand. A link out of the folder is left behind, and a link to one of its own files is
+    /// copied as that file.
     ///
     /// A project whose folder was never written — the launch's scratch one, saved for the
     /// first time — has nothing to copy, and the copy is the save alone.
@@ -888,7 +927,7 @@ impl Project {
             )));
         }
         if self.root.exists() {
-            copy_dir(&self.root, &root, &[AUTOSAVE, CACHE]).map_err(LoadError::Io)?;
+            copy_dir(&self.root, &self.root, &root, &[AUTOSAVE, CACHE]).map_err(LoadError::Io)?;
         } else {
             std::fs::create_dir_all(&root).map_err(LoadError::Io)?;
         }
@@ -898,6 +937,7 @@ impl Project {
             unread: self.unread.clone(),
             saved: self.saved,
             paintings: self.paintings.clone(),
+            strangers: Arc::clone(&self.strangers),
             session: self.session.clone(),
             // The map and the Main Input are the project's, so they fork with it; an asset
             // the Main Input names is copied with the folder and resolves against the copy.
@@ -1071,7 +1111,7 @@ impl Project {
         file: &Path,
         graph: &mut Graph,
     ) -> Result<(WorkspaceId, ImportReport), LoadError> {
-        let text = std::fs::read_to_string(file).map_err(LoadError::Io)?;
+        let text = folder::read(file).map_err(LoadError::Io)?;
         self.import_workspace_text(&text, &stem(file), Some(&assets_beside(file)), graph)
     }
 
@@ -1237,6 +1277,8 @@ impl Project {
             return Ok(reference(&name));
         }
 
+        folder::check(source)?;
+        folder::own(&dir)?;
         let size = std::fs::metadata(source)?.len();
         let print = fingerprint(source)?;
         if let Some(existing) = self.same_content(&dir, size, print) {
@@ -1277,10 +1319,11 @@ impl Project {
     /// forward-slash reference mean the same thing wherever the folder is. Anything else —
     /// an absolute path somebody typed into the option by hand — is its own answer.
     ///
-    /// A reference that would climb out of `assets/`, and one to another machine, resolve to a
-    /// file in `assets/` that is not there.
+    /// A reference that would climb out of `assets/`, one to another machine, and one to what
+    /// was not the project's own when it opened ([`folder::strangers`]) resolve to a file in
+    /// `assets/` that is not there.
     pub fn resolve(&self, reference: &str) -> PathBuf {
-        resolve_in(&self.root, reference)
+        resolve_in(&self.root, &self.strangers, reference)
     }
 
     /// The file a reference under `assets/` names, where it is there and in this project's
@@ -1515,6 +1558,7 @@ impl Assets for Project {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct AssetPaths {
     root: PathBuf,
+    strangers: Arc<BTreeSet<String>>,
 }
 
 impl Project {
@@ -1522,13 +1566,14 @@ impl Project {
     pub fn asset_paths(&self) -> AssetPaths {
         AssetPaths {
             root: self.root.clone(),
+            strangers: Arc::clone(&self.strangers),
         }
     }
 }
 
 impl Assets for AssetPaths {
     fn resolve(&self, reference: &str) -> PathBuf {
-        resolve_in(&self.root, reference)
+        resolve_in(&self.root, &self.strangers, reference)
     }
 
     fn cache_dir(&self) -> PathBuf {
@@ -1537,14 +1582,14 @@ impl Assets for AssetPaths {
 }
 
 /// Where a reference points in the project at `root`: see [`Project::resolve`].
-fn resolve_in(root: &Path, reference: &str) -> PathBuf {
+fn resolve_in(root: &Path, strangers: &BTreeSet<String>, reference: &str) -> PathBuf {
     let assets = root.join(ASSETS);
     let refused = || assets.join(format!("_{}", reference.replace(['/', '\\', ':'], "_")));
     match reference
         .strip_prefix(ASSETS)
         .and_then(|r| r.strip_prefix('/'))
     {
-        Some(rest) if rest.split('/').all(folder::stays) => {
+        Some(rest) if rest.split('/').all(folder::stays) && !is_strange(strangers, rest) => {
             let mut path = assets;
             path.extend(rest.split('/'));
             path
@@ -1552,6 +1597,16 @@ fn resolve_in(root: &Path, reference: &str) -> PathBuf {
         None if !folder::is_remote(Path::new(reference)) => PathBuf::from(reference),
         _ => refused(),
     }
+}
+
+/// Is this name in `assets/`, or a folder on the way to it, one of these?
+fn is_strange(strangers: &BTreeSet<String>, name: &str) -> bool {
+    !strangers.is_empty()
+        && (strangers.contains("")
+            || strangers.contains(name)
+            || name
+                .match_indices('/')
+                .any(|(at, _)| strangers.contains(&name[..at])))
 }
 
 /// Every painting a workspace file names, by the reference it names it with.
@@ -1671,8 +1726,10 @@ fn write_painting(painting: &crate::graph::Painting, assets: &Path) -> std::io::
     if path.is_file() {
         return Ok(());
     }
+    folder::own(assets)?;
     std::fs::create_dir_all(assets)?;
     let staged = path.with_extension("png.tmp");
+    folder::clear_the_way(&staged);
     let image = crate::video::png::Image {
         width,
         height,
@@ -1757,7 +1814,8 @@ fn inside(path: &Path, dir: &Path) -> bool {
 fn unique_asset_name(dir: &Path, name: &str) -> String {
     let mut candidate = name.to_string();
     let mut n = 1;
-    while dir.join(&candidate).exists() {
+    // A link to nothing is a name taken: a copy to it would be written where it leads.
+    while std::fs::symlink_metadata(dir.join(&candidate)).is_ok() {
         n += 1;
         candidate = match name.rsplit_once('.') {
             Some((stem, ext)) if !stem.is_empty() => format!("{stem}-{n}.{ext}"),
@@ -2017,7 +2075,7 @@ fn copy_asset(source: &Path, dir: &Path) -> std::io::Result<String> {
     let print = fingerprint(source)?;
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.filter_map(Result::ok) {
-            if entry.metadata().is_ok_and(|m| m.len() == size)
+            if (entry.metadata()).is_ok_and(|m| m.is_file() && m.len() == size)
                 && fingerprint(&entry.path()).is_ok_and(|p| p == print)
             {
                 return Ok(entry.file_name().to_string_lossy().into_owned());
@@ -2088,6 +2146,16 @@ fn has_extension(name: &str) -> bool {
     name.ends_with(&format!(".{}", workspace::EXTENSION))
 }
 
+/// A path in the project at `root` as its files write one: from the root, forward slashes.
+fn name_from(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
 /// Is this a file that is not there, rather than one that is and cannot be read?
 fn is_missing(e: &LoadError) -> bool {
     matches!(e, LoadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound)
@@ -2112,7 +2180,8 @@ fn set_aside(root: &Path, save: u64) -> Option<LoadWarning> {
         .max()?;
     let folder = unfinished_folder(root, &format!("save-{last}"));
     let to = root.join(&folder).join(WORKSPACES);
-    let moved = std::fs::create_dir_all(&to).and_then(|()| {
+    let made = folder::own(&root.join(UNFINISHED)).and_then(|()| std::fs::create_dir_all(&to));
+    let moved = made.and_then(|()| {
         names
             .iter()
             .try_for_each(|name| std::fs::rename(dir.join(name), to.join(name)))
@@ -2128,14 +2197,14 @@ fn set_aside(root: &Path, save: u64) -> Option<LoadWarning> {
 /// next autosave would empty it.
 fn set_autosave_aside(root: &Path) -> Option<LoadWarning> {
     let from = root.join(AUTOSAVE);
-    if Project::is_project(&from) {
+    if Project::is_project(&from) || from.is_symlink() {
         return None;
     }
-    let texts = |dir: PathBuf, wanted: fn(&str) -> bool| -> HashSet<Option<Vec<u8>>> {
+    let texts = |dir: PathBuf, wanted: fn(&str) -> bool| -> HashSet<Option<String>> {
         names_in(&dir)
             .iter()
             .filter(|n| wanted(n))
-            .map(|n| std::fs::read(dir.join(n)).ok())
+            .map(|n| folder::read_held(root, &dir.join(n)).ok())
             .collect()
     };
     let staged = texts(from.join(WORKSPACES), |n| staged_parts(n).is_some());
@@ -2148,7 +2217,8 @@ fn set_autosave_aside(root: &Path) -> Option<LoadWarning> {
         return None;
     }
     let folder = unfinished_folder(root, "autosave");
-    let moved = std::fs::create_dir_all(root.join(UNFINISHED))
+    let moved = folder::own(&root.join(UNFINISHED))
+        .and_then(|()| std::fs::create_dir_all(root.join(UNFINISHED)))
         .and_then(|()| std::fs::rename(&from, root.join(&folder)));
     Some(LoadWarning::UnfinishedSave {
         folder,
@@ -2224,7 +2294,7 @@ impl UnfinishedSave {
         for (file, mut copies) in copies {
             copies.sort_unstable_by(|a, b| b.cmp(a));
             let read = copies.iter().find_map(|(when, _, path)| {
-                let text = std::fs::read_to_string(path).ok()?;
+                let text = folder::read_held(source, path).ok()?;
                 let empty = workspace::parse(&text).ok()?.nodes.is_empty();
                 Some((text, empty, *when))
             });
@@ -2254,7 +2324,7 @@ impl UnfinishedSave {
             .filter(|save| !save.is_empty())
             .collect();
         found.sort_by(|a, b| (a.when, &a.source).cmp(&(b.when, &b.source)));
-        let recovered = std::fs::read_to_string(into.join(RECOVERED)).unwrap_or_default();
+        let recovered = folder::read(&into.join(RECOVERED)).unwrap_or_default();
         let mut seen: HashSet<String> = recovered.lines().map(str::to_owned).collect();
         found.retain(|save| seen.insert(save.print()));
         found
@@ -2346,7 +2416,7 @@ impl UnfinishedSave {
 /// Write a file whole and wait until it is on the disk.
 fn write_synced(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write as _;
-    let mut file = std::fs::File::create(path)?;
+    let mut file = folder::create(path)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()
 }
@@ -2381,8 +2451,9 @@ fn stem(path: &Path) -> String {
 }
 
 /// Copy a folder and everything under it but the entries of its own named in `skip`. What
-/// Save as does before it saves, skipping the autosave and the cache.
-fn copy_dir(from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<()> {
+/// Save as does before it saves, skipping the autosave and the cache. A link to a file under
+/// `root` is copied as that file; any other link, and anything that is not a file, is skipped.
+fn copy_dir(root: &Path, from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -2391,9 +2462,14 @@ fn copy_dir(from: &Path, to: &Path, skip: &[&str]) -> std::io::Result<()> {
         }
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            copy_dir(&entry.path(), &target, &[])?;
-        } else {
+            copy_dir(root, &entry.path(), &target, &[])?;
+        } else if folder::is_held(root, &entry.path()) {
             std::fs::copy(entry.path(), target)?;
+        } else {
+            log::warn!(
+                "not copied, not a file of the project: {}",
+                entry.path().display()
+            );
         }
     }
     Ok(())

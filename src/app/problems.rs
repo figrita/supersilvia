@@ -87,6 +87,7 @@ fn warned_node(warning: &LoadWarning) -> Option<NodeId> {
         | LoadWarning::DroppedConnection { .. }
         | LoadWarning::MissingWorkspace { .. }
         | LoadWarning::NotAWorkspaceFile { .. }
+        | LoadWarning::NotOfTheProject { .. }
         | LoadWarning::AdoptedWorkspace { .. }
         | LoadWarning::UnreadableWorkspace { .. }
         | LoadWarning::UnfinishedSave { .. }

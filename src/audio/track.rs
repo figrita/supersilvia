@@ -91,6 +91,7 @@ impl Track {
             return Self::open(cached);
         }
 
+        crate::folder::check(path).map_err(|e| format!("{}: {e}", path.display()))?;
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
         let description = format!(
             "filesrc name=in ! decodebin name=dec \

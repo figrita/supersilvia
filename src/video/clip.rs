@@ -73,6 +73,7 @@ pub fn frame_at(position: f64, frames: u64, wrap: bool) -> u64 {
 /// Ask GStreamer what a file is. Blocks for up to a few seconds on a slow disk; call it
 /// from the transcode thread, not from a tick.
 pub fn discover(path: &Path) -> Result<ClipInfo, String> {
+    crate::folder::check(path).map_err(|e| format!("{}: {e}", path.display()))?;
     gst::init().map_err(|e| e.to_string())?;
     let uri = gst::glib::filename_to_uri(path, None).map_err(|e| e.to_string())?;
     let discoverer = gst_pbutils::Discoverer::new(gst::ClockTime::from_seconds(10))
@@ -298,6 +299,7 @@ const POSTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 pub fn write_poster(source: &Path, dest: &Path) -> Result<(), String> {
     // RGBA bytes, not DMA-BUF or the decoder's own layout: this wants pixels it can read,
     // and a poster is written once.
+    crate::folder::check(source).map_err(|e| format!("{}: {e}", source.display()))?;
     let mut player = Player::open_with(source, Delivery::Rgba)?;
     let index = (player.info().fps * POSTER_SECONDS).round() as u64;
     player.request(index.min(player.info().frames.saturating_sub(1)));

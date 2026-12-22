@@ -1136,6 +1136,18 @@ other files as text, and a name out of a file is a name and never a path (`folde
 - A device's name and a file's path are set as properties on their GStreamer elements
   (`platform::Head`, `video::locate`) and never written into a pipeline's text, where they would
   be read as elements. On Linux a camera is `/dev/video` and a number, and nothing else opens.
+- **Only ordinary files in the project's folder are read**, and what a path names is known
+  before it is opened: opening a pipe waits for whoever writes it, and a device can be read
+  without end. A project or workspace file over 64 MB is not read. A link is followed only to
+  another file of the project; the project's own folder may be reached through any link.
+  `workspaces/` and `assets/` are folders and never links out: with such a `workspaces/` the
+  project does not open, and with such an `assets/` it opens without its media.
+- What in `assets/` is not one of the project's files is listed once, when the project opens
+  (`folder::strangers`), and said. A reference to it resolves to a file that is not there. A
+  reference is resolved on every tick, which is no place to ask the disk.
+- A save writes to new files, never through a link lying under their names. Links and pipes in
+  `cache/` are removed when the project opens. Save as copies the project's files and leaves
+  links out of it behind.
 
 ### The Example Library
 
