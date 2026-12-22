@@ -376,7 +376,7 @@ const KALEIDOSCOPE_SETUP_WGSL: &str = "    let offset = {offset};
     let a = atan2(p.y, p.x) + r * twist;
     let segmentAngle = 2.0 * PI / segments;
     let sourceIndex = floor(clamp({sourceSegment}, 1.0, segments) - 1.0);
-    let wedge = floor_mod(floor(a / segmentAngle), segments);
+    let wedge = count_mod(floor(a / segmentAngle), segments);
 ";
 
 /// Every other wedge mirrored, which is what a tube of mirrors does. The half-height is

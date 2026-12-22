@@ -483,7 +483,7 @@ fn repeataround1_solid_d(p: vec3f) -> vec4f {
     for (var j = -ki; j <= ki; j++) {
         var i = kc + f32(j);
         if (spread > 0.9999) {
-            i = floor_mod(i, n);
+            i = count_mod(i, n);
         } else if (i < 0.0 || i > n - 1.0) {
             continue;
         }
@@ -508,7 +508,7 @@ fn repeataround1_solid_d(p: vec3f) -> vec4f {
             var i = kc + f32(e) * (kr + 1.0);
             if (spread > 0.9999) {
                 if (2.0 * kr + 1.0 >= n) { continue; }
-                i = floor_mod(i, n);
+                i = count_mod(i, n);
             } else if (i < 0.0 || i > n - 1.0) {
                 continue;
             }
@@ -576,7 +576,7 @@ fn repeataround1_solid(p: vec3f) -> vec4f {
     for (var j = -ki; j <= ki; j++) {
         var i = kc + f32(j);
         if (spread > 0.9999) {
-            i = floor_mod(i, n);
+            i = count_mod(i, n);
         } else if (i < 0.0 || i > n - 1.0) {
             continue;
         }
@@ -601,7 +601,7 @@ fn repeataround1_solid(p: vec3f) -> vec4f {
             var i = kc + f32(e) * (kr + 1.0);
             if (spread > 0.9999) {
                 if (2.0 * kr + 1.0 >= n) { continue; }
-                i = floor_mod(i, n);
+                i = count_mod(i, n);
             } else if (i < 0.0 || i > n - 1.0) {
                 continue;
             }

@@ -220,7 +220,8 @@ shared measurements, and the probe's counting is the compiler's.
 that wants two types is two names (`mod289_v3`, `mod289_v4`), and a name is unique across the
 whole registry, which `every_wgsl_util_name_is_unique` checks by parsing every util into one
 module. The prelude, `compile/prelude.wgsl`, has `PI`, `floor_mod` (and `floor_mod2`, `3`,
-`4`), `whole_mod` for a clock's whole part (in integers, which Metal's fast math cannot fold into
+`4`), `count_mod` for which of `n` a whole number is, counted round (`floor_mod(n, n)` is `n` on a
+GPU that divides by a rounded `1 / n`), `whole_mod` for a clock's whole part (in integers, which Metal's fast math cannot fold into
 the fraction added after it), the time helpers and `WHOLE_WRAP` ([Timing](#timing)), `hash2`,
 `hsv2rgb2`, `defaultUvMap` and the vertex stage.
 

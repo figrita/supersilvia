@@ -44,7 +44,7 @@ fn kaleidoscope1_output(uv: vec2f) -> vec4f {
     let a = atan2(p.y, p.x) + r * twist;
     let segmentAngle = 2.0 * PI / segments;
     let sourceIndex = floor(clamp(u.u_control_kaleidoscope1_sourceSegment, 1.0, segments) - 1.0);
-    let wedge = floor_mod(floor(a / segmentAngle), segments);
+    let wedge = count_mod(floor(a / segmentAngle), segments);
     var scaled = r / zoom;
     var localAngle = floor_mod(a, segmentAngle);
     if (floor_mod(floor(a / segmentAngle), 2.0) == 1.0) { localAngle = segmentAngle - localAngle; }

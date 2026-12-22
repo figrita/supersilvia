@@ -645,3 +645,34 @@ fn a_tapped_output_relinking_keeps_its_own_buffer_bound_and_delivers_nothing_old
         "A's reading is A's alone: {seen:?}"
     );
 }
+
+/// **Which copy a whole number is wraps to nought at the count, whatever the count.** Every
+/// number from two counts below nought to two past, at every count to 256: a GPU that divides
+/// by a rounded reciprocal gives `floor_mod(28, 28)` as 28, and a ring's first copy is then
+/// drawn with a row past the end of its list.
+#[test]
+fn a_whole_number_wraps_exactly_at_every_count() {
+    let gpu = gpu::gpu();
+    let shader = gpu::module(
+        &[],
+        &[],
+        "
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let n = floor(frag_coord.y) + 1.0;
+    let i = floor(frag_coord.x) - 2.0 * n;
+    let whole = (i32(frag_coord.x) + 2 * i32(n)) % i32(n);
+    let right = count_mod(i, n) == f32(whole);
+    return vec4f(select(0.0, 1.0, right), 0.0, 0.0, 1.0);
+}
+",
+    );
+    let out = NodeId(1);
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let jobs = |send, mode| vec![job(out, (1280, 256), &shader, send, mode, Vec::new())];
+    gpu::link_all(&mut renderer, &jobs);
+    renderer.draw(&tick(0.0, jobs(false, DRAW)));
+    let drawn = floats_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+    let wrong = drawn.as_chunks::<4>().0.iter().filter(|c| c[0] != 1.0);
+    assert_eq!(wrong.count(), 0, "numbers that wrapped wrong");
+}

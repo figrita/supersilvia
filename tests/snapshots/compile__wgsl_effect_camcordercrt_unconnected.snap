@@ -64,7 +64,7 @@ fn camcordercrt1_color(uv: vec2f) -> vec4f {
     rgb *= mix(vec3f(1.0), vec3f(scanLine), scan);
 
     let pixelX = (crtUV.x + 1.0) * 0.5 * 720.0;
-    let subpixel = floor_mod(floor(pixelX), 3.0);
+    let subpixel = count_mod(floor(pixelX), 3.0);
     let phosphorTint = vec3f(
         select(0.85, 1.0, subpixel == 0.0),
         select(0.85, 1.0, subpixel == 1.0),

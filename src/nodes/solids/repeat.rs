@@ -500,7 +500,7 @@ pub static AROUND: NodeDef = NodeDef {
     for (var j = -ki; j <= ki; j++) {{
         var i = kc + f32(j);
         if (spread > 0.9999) {{
-            i = floor_mod(i, n);
+            i = count_mod(i, n);
         }} else if (i < 0.0 || i > n - 1.0) {{
             continue;
         }}
@@ -511,7 +511,7 @@ pub static AROUND: NodeDef = NodeDef {
             var i = kc + f32(e) * (kr + 1.0);
             if (spread > 0.9999) {{
                 if (2.0 * kr + 1.0 >= n) {{ continue; }}
-                i = floor_mod(i, n);
+                i = count_mod(i, n);
             }} else if (i < 0.0 || i > n - 1.0) {{
                 continue;
             }}
@@ -539,7 +539,7 @@ pub static AROUND: NodeDef = NodeDef {
     for (var j = 0; j < 3; j++) {{
         var i = k0 + select(0.0, select(-1.0, 1.0, j == 1), j > 0);
         if (spread > 0.9999) {{
-            i = floor_mod(i, n);
+            i = count_mod(i, n);
         }} else {{
             i = clamp(i, 0.0, n - 1.0);
             if (j == 0 && abs(a - tau) < abs(a - i * w0)) {{ i = 0.0; }}
