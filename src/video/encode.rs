@@ -9,10 +9,15 @@
 //! stamped with its index over the frame rate, so the file's clock is the render's and not
 //! the wall's. It writes to a `.part` beside the destination and renames at the end, so a
 //! half-written file is never mistaken for a clip; a whole one that cannot take its name stays
-//! under the `.part`, and the error says so. A live recording stamps its frames the same
-//! way, one per slot of the show's clock, and fills a slot no picture reached with
-//! [`Encoder::repeat`], the frame before sent again over the same memory
-//! (`video/record.rs`).
+//! under the `.part`, and the error says so.
+//!
+//! **A live recording is a performance nobody can give again**, so what is written of it plays
+//! whatever happens next ([`Encoder::live`]). It is written in pieces of [`PIECE_MS`] as
+//! `.unfinished.mp4`, each playable once it is on disk, and closing it makes one ordinary MP4 of
+//! them, as a render's is ([`super::unfinished`]). A failure keeps the pieces under the
+//! recording's name ([`Encoder::keep`]). It stamps its frames as a render does, one per slot of
+//! the show's clock, and fills a slot no picture reached with [`Encoder::repeat`], the frame
+//! before sent again over the same memory (`video/record.rs`).
 //!
 //! **A pipeline that fails says so here.** Its error is on its bus alone, so every push reads
 //! the bus and [`Encoder::finish`] waits on it, and what comes back is the reason
@@ -31,6 +36,7 @@ use crate::video::clip::Codec;
 use crate::video::fault;
 use crate::video::hardware::{self, StandIn};
 use crate::video::png::{escape, launch};
+use crate::video::unfinished;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -44,6 +50,10 @@ use std::time::{Duration, Instant};
 /// a search indexer or a player that has the file open lets go within it or not at all.
 const RENAMES: u32 = 20;
 const RENAME_WAIT: Duration = Duration::from_millis(50);
+
+/// How long each piece of a live recording is, in milliseconds: the most a crash takes with it,
+/// beside the frames still in the encoder.
+const PIECE_MS: u32 = 1000;
 
 /// How many frames may wait for the encoder before a push waits for room.
 const WAITING: u64 = 4;
@@ -149,8 +159,12 @@ pub struct Encoder {
     /// The frame pushed last, for [`Encoder::repeat`]: a buffer shares its memory with its
     /// copies.
     last: Option<gst::Buffer>,
+    /// A live recording, whose pieces are kept when it fails.
+    live: bool,
     /// The partial is a whole file that could not take its name, and outlives this.
     keep: bool,
+    /// A live recording's first piece from before it was closed.
+    first: unfinished::First,
     moved: Arc<Moved>,
     patience: Patience,
     /// Why the pipeline stopped, once it has.
@@ -164,6 +178,18 @@ impl Encoder {
     /// No hardware encoder that works, a size it does not take, or a file that could not be
     /// made.
     pub fn start(dest: &Path, width: u32, height: u32, fps: f64) -> Result<Self, String> {
+        Self::open(dest, width, height, fps, false)
+    }
+
+    /// Open `dest` as [`Encoder::start`] does, for a live recording.
+    ///
+    /// # Errors
+    /// As [`Encoder::start`].
+    pub fn live(dest: &Path, width: u32, height: u32, fps: f64) -> Result<Self, String> {
+        Self::open(dest, width, height, fps, true)
+    }
+
+    fn open(dest: &Path, width: u32, height: u32, fps: f64, live: bool) -> Result<Self, String> {
         if width == 0 || height == 0 {
             return Err("a video of no size".to_string());
         }
@@ -176,20 +202,27 @@ impl Encoder {
         } else {
             let codec: Codec = hardware::writer()?;
             codec.fits(width, height)?;
+            let muxer = if live {
+                live_muxer()
+            } else {
+                "mp4mux".to_string()
+            };
             (
                 codec.encoder,
-                format!("{} ! mp4mux", codec.delivery_chain()),
+                format!("{} ! {muxer}", codec.delivery_chain()),
             )
         };
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
-        let partial = dest.with_extension("part");
+        let partial = dest.with_extension(if live { UNFINISHED } else { "part" });
+        // A quiet picture's pieces are small enough to wait in a buffer a crash would take.
+        let buffering = if live { "buffer-mode=unbuffered" } else { "" };
         // The rate as a fraction with a thousandth's precision, so 29.97 survives.
         let rate = gst::Fraction::new((fps * 1000.0).round() as i32, 1000);
         let description = format!(
             "appsrc name=src format=time is-live=false ! videoconvert ! queue ! {chain} \
-             ! filesink name=file location=\"{}\"",
+             ! filesink name=file {buffering} location=\"{}\"",
             escape(&partial),
         );
         let pipeline = launch(&description)?;
@@ -232,7 +265,9 @@ impl Encoder {
             frame_ns: (1.0e9 / fps).round() as u64,
             frames: 0,
             last: None,
+            live,
             keep: false,
+            first: Vec::new(),
             moved,
             patience: PATIENCE,
             fault: None,
@@ -328,9 +363,14 @@ impl Encoder {
     /// under its name, waiting up to a second for the name.
     ///
     /// # Errors
-    /// The encoder failed on the way out or the file came out empty, and the file is gone; or
-    /// the rename failed, and the file is whole at the path the error names.
+    /// The encoder failed on the way out or the file came out empty, and the file is gone but
+    /// for a live recording's, which [`Encoder::keep`] keeps; or the rename failed, and the file
+    /// is whole at the path the error names.
     pub fn finish(mut self) -> Result<PathBuf, String> {
+        self.end()
+    }
+
+    pub(super) fn end(&mut self) -> Result<PathBuf, String> {
         let result = self
             .close()
             // Ready closes the file and leaves the bus to be read, which Null empties.
@@ -354,11 +394,53 @@ impl Encoder {
                 Ok(self.dest.clone())
             }
             Err(e) => {
-                let _ = std::fs::remove_file(&self.partial);
+                if !self.live {
+                    let _ = std::fs::remove_file(&self.partial);
+                }
                 Err(e)
             }
         }
     }
+
+    /// After a failure, what is whole of a live recording, put under its name, and how many
+    /// frames are in it. `None` where nothing of it plays, and the file is gone.
+    pub(super) fn keep(&mut self) -> Option<(PathBuf, u64)> {
+        let _ = self.pipeline.set_state(gst::State::Null);
+        if !self.live || self.keep || !self.partial.exists() {
+            return None;
+        }
+        let kept = match unfinished::cut(&self.partial, &self.first) {
+            Ok(Some(frames)) => Ok(frames),
+            Ok(None) => Err("not a second of it was written".to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let frames = match kept {
+            Ok(frames) => frames,
+            Err(e) => {
+                log::warn!("video: nothing to keep of {}: {e}", self.dest.display());
+                let _ = std::fs::remove_file(&self.partial);
+                return None;
+            }
+        };
+        let file = match renamed(&self.partial, &self.dest) {
+            Ok(()) => self.dest.clone(),
+            Err(e) => {
+                log::warn!("video: {}: {e}", self.dest.display());
+                self.keep = true;
+                self.partial.clone()
+            }
+        };
+        log::info!("video: kept {frames} frames in {}", file.display());
+        Some((file, frames))
+    }
+}
+
+/// What a live recording is called while it runs, in place of `mp4`: a name a player opens.
+pub const UNFINISHED: &str = "unfinished.mp4";
+
+/// The muxer that writes a live recording's pieces and makes one file of them at the end.
+fn live_muxer() -> String {
+    format!("mp4mux fragment-duration={PIECE_MS} fragment-mode=first-moov-then-finalise")
 }
 
 impl Encoder {
@@ -366,6 +448,9 @@ impl Encoder {
     fn close(&mut self) -> Result<(), String> {
         self.running()?;
         let bus = self.pipeline.bus().ok_or("no bus")?;
+        if self.live {
+            self.first = unfinished::first(&self.partial);
+        }
         if let Err(e) = self.src.end_of_stream() {
             self.running()?;
             return Err(format!("the video encoder stopped taking frames ({e})"));
@@ -397,11 +482,11 @@ fn renamed(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 impl Drop for Encoder {
-    /// A dropped encoder is an abandoned file: stop the pipeline and take the partial away.
-    /// After `finish` the partial is already renamed, so there is nothing to take, or it is
-    /// the finished file and is kept.
+    /// A dropped encoder is an abandoned file: stop the pipeline and take the partial away, or
+    /// keep what there is of a live recording. After `finish` the partial is already renamed, so
+    /// there is nothing to take, or it is the finished file and is kept.
     fn drop(&mut self) {
-        let _ = self.pipeline.set_state(gst::State::Null);
+        let _ = self.keep();
         if !self.keep {
             let _ = std::fs::remove_file(&self.partial);
         }
@@ -589,5 +674,73 @@ mod tests {
         assert!(why.starts_with("100000x100000 does not fit"), "{why}");
         assert!(why.contains(" to "), "the limit is named: {why}");
         assert!(!dir.exists(), "nothing was made");
+    }
+    /// **What a live recording wrote plays, whether it was closed, cut off or failed.** Three
+    /// seconds of pictures: closed, they are one ordinary MP4 with no pieces in it; left as a
+    /// crash leaves them, they play up to the last whole second; and one whose writing fails
+    /// takes its name with what it has.
+    #[test]
+    fn a_live_recording_plays_however_it_ends() {
+        let Ok(codec) = hardware::writer() else {
+            eprintln!("no hardware encoder here; skipping");
+            return;
+        };
+        let size = (640, 360);
+        let dir = std::env::temp_dir().join(format!("supersilvia-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let picture = vec![90; size.0 as usize * size.1 as usize * 4];
+        let live = |name: &str| Encoder::live(&dir.join(name), size.0, size.1, 30.0).unwrap();
+        let pieces = |file: &Path| {
+            let bytes = std::fs::read(file).unwrap();
+            bytes.windows(4).filter(|w| w == b"moof").count()
+        };
+        let frames = |file: &Path| {
+            crate::video::clip::write_poster(file, &dir.join("poster.png")).expect("it plays");
+            unfinished::cut(file, &Vec::new()).unwrap()
+        };
+
+        let mut encoder = live("closed.mp4");
+        for _ in 0..90 {
+            encoder.push(&picture).unwrap();
+        }
+        let file = encoder.finish().unwrap();
+        assert_eq!(crate::video::clip::discover(&file).unwrap().frames, 90);
+        let ordinary = std::fs::read(&file).unwrap();
+        let index = ordinary.windows(4).rposition(|w| w == b"moov").unwrap();
+        assert!(index > ordinary.windows(4).position(|w| w == b"mdat").unwrap());
+        assert!(!dir.join("closed.unfinished.mp4").exists());
+
+        let mut encoder = live("crashed.mp4");
+        for _ in 0..90 {
+            encoder.push(&picture).unwrap();
+        }
+        let partial = dir.join("crashed.unfinished.mp4");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while pieces(&partial) < 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let left = dir.join("left.mp4");
+        std::fs::copy(&partial, &left).unwrap();
+        assert!(frames(&left).unwrap() >= 60, "two whole seconds");
+        drop(encoder);
+
+        let chain = format!(
+            "{} ! {} ! identity error-after=150",
+            codec.delivery_chain(),
+            live_muxer()
+        );
+        hardware::pretend(Some(StandIn::Chain(chain.leak())));
+        let mut encoder = live("failed.mp4");
+        hardware::pretend(None);
+        let failed = (0..600).find_map(|_| encoder.push(&picture).err());
+        let failed = failed.or_else(|| encoder.end().err()).expect("it fails");
+        assert!(failed.starts_with("identity: "), "{failed}");
+        let (file, kept) = encoder.keep().expect("what was written is kept");
+        assert_eq!(file, dir.join("failed.mp4"));
+        assert!(kept >= 30 && kept % 30 == 0, "whole seconds: {kept}");
+        assert_eq!(frames(&file), Some(kept));
+        drop(encoder);
+        assert!(file.exists(), "and stays");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1116,11 +1116,11 @@ fn a_recording_of_live_ticks_is_a_film_as_long_as_the_show() {
         );
         parts = std::fs::read_dir(root.join("recordings")).map_or(0, |d| {
             d.flatten()
-                .filter(|e| e.path().extension().is_some_and(|x| x == "part"))
+                .filter(|e| e.path().to_string_lossy().ends_with(".unfinished.mp4"))
                 .count()
         });
     }
-    assert_eq!(parts, 1, "written as a .part while it runs");
+    assert_eq!(parts, 1, "written as .unfinished.mp4 while it runs");
     // The clock starts on the first tick that asks for a picture, its first slot, so a hundred
     // and twenty ticks are a hundred and nineteen of the show's sixtieths after it.
     let seconds = app.recording_of(out).expect("still recording").seconds;
@@ -1139,8 +1139,8 @@ fn a_recording_of_live_ticks_is_a_film_as_long_as_the_show() {
         "the Output, the time, and an .mp4: {name}"
     );
     assert!(
-        !file.with_extension("part").exists(),
-        "the .part is renamed"
+        !file.with_extension("unfinished.mp4").exists(),
+        "it is renamed"
     );
     let info = supersilvia::video::clip::discover(&file).expect("a playable clip");
     assert_eq!(
@@ -1231,7 +1231,12 @@ fn deleting_the_output_mid_recording_finalizes_the_file() {
         "it says why it stopped: {:?}",
         recorded.why
     );
-    assert!(!recorded.destination.with_extension("part").exists());
+    assert!(
+        !recorded
+            .destination
+            .with_extension("unfinished.mp4")
+            .exists()
+    );
     let info = supersilvia::video::clip::discover(&recorded.destination).expect("a playable clip");
     assert_eq!(info.frames, 15, "half a second at 30 fps: {info:?}");
     let _ = std::fs::remove_dir_all(&root);

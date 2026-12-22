@@ -6738,6 +6738,14 @@ at a time are different things, and a folder each sorts them apart without openi
 is made by the first recording, as `renders/` is by the first render, and Save as carries it
 with the rest of the person's work.
 
+**Chosen: a recording in one-second pieces, joined when it closes.** A performance cannot be
+given again, so what is on disk has to play whatever happens to the app. GStreamer's `mp4mux`
+writes fragments while it runs and rewrites the file as an ordinary MP4 at the end, so a
+finished recording opens, seeks and uploads as a render does. **Rejected: Matroska**, which
+survives a crash as well and which several editors and upload sites refuse. **Rejected: a file
+left in fragments**, which some editors import as its first second alone. A render stays a plain
+MP4: it can be made again.
+
 **Rejected: a way out under Send.** Send's rows are options, saved and undone, and each leaves
 while the option is on; a recording is a thing done to the instrument that runs until it is
 stopped, and a project opened with one "on" would start a file nobody asked for.

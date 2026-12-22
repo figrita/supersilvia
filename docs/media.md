@@ -903,7 +903,9 @@ scrubs it here. Frames go in one at a time as RGBA8 rows-top-first, each stamped
 index over the frame rate, so the file's clock is the render's and not the wall's; the file
 is written to a `.part` beside its name and renamed at the end, so a half-written render is
 never mistaken for a clip. A rename that is refused is tried again for a second, and then the
-finished file stays as the `.part`, which the error names.
+finished file stays as the `.part`, which the error names. A live recording goes the same way but
+for its muxer, which writes pieces that play before the file is closed
+([rendering.md](rendering.md#live-recording)).
 
 **A size the encoder does not take is refused before anything is made**, by the widths and heights
 its element declares, which the plugins read from the GPU: Intel's H.264 takes 32 to 4096 pixels a

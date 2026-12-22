@@ -58,6 +58,7 @@ pub mod silence;
 pub mod steady;
 pub mod syphon;
 pub mod text;
+mod unfinished;
 
 use crate::nodes::{Choices, Frame, Pixels};
 use crate::platform;

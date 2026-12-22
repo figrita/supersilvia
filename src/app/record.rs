@@ -13,6 +13,7 @@
 use super::App;
 use crate::graph::NodeId;
 use crate::synth::{RecordEnd, Recorded};
+use crate::video::encode::UNFINISHED;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -257,7 +258,7 @@ fn destination(
         None => format!("{slug}{output}-{stamp}"),
     };
     let dir = recordings_dir(chosen, project.root());
-    let taken = |p: &PathBuf| p.exists() || p.with_extension("part").exists();
+    let taken = |p: &PathBuf| p.exists() || p.with_extension(UNFINISHED).exists();
     let first = dir.join(format!("{stem}.mp4"));
     if !taken(&first) {
         return first;

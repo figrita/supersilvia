@@ -1162,7 +1162,7 @@ picture premultiplied, its alpha dropped by the encoder, which is the picture ov
 
 **Where it goes**: `recordings/` in the project, beside `renders/` and made by the first
 recording, named for the Output and the moment in UTC as a Snap is —
-`output3-20261005-134501.mp4` — written as `.part` and renamed when it closes. A folder chosen
+`output3-20261005-134501.mp4` — written as `.unfinished.mp4` and renamed when it closes. A folder chosen
 in Preferences ▸ Files takes every project's recordings instead, the project's name leading
 each file's, `friday-output3-20261005-134501.mp4`, so two projects' takes sit side by side
 without a clash ([ui.md](ui.md#the-preferences-window)). **What ends
@@ -1173,10 +1173,17 @@ to close. Every one but Stop is said on the status line with the file — *recor
 recordings/output3-….mp4 — stopped: the resolution changed*, the file under the name of the
 folder it is in. A stop lets the reads still on the
 GPU land, for at most two seconds of the clock, then closes the queue; the writer finishes the
-file on its own thread and the synth polls it. A crash leaves the `.part`, and so does a
-finished file that cannot take its name, whose reason says where it is. A writer that fails —
-a size the encoder does not take, an encoder that stops, a full disk — ends the recording, and
-its reason is the row's ([media.md](media.md#rendering-to-a-file)).
+file on its own thread and the synth polls it.
+
+**What is recorded plays, whatever ends it.** The file is written in pieces a second long, each
+playable once it is on disk, and closing it makes one ordinary MP4 of them, the same shape as a
+render's. A crash leaves the `.unfinished.mp4`, which plays to within a second or so of the end.
+A writer that fails — an encoder that stops, a full disk — ends the recording at once, and what
+is whole of it takes the file's name: *recorded 0:12 to recordings/output3-….mp4 — stopped: the
+disk is full*. A disk that fills while the file is being closed keeps its pieces the same way
+(`video/unfinished.rs`). Where nothing of it plays, or the encoder does not take the size, the
+reason alone is the row's ([media.md](media.md#rendering-to-a-file)). A finished file that cannot
+take its name stays under the other one, and the reason says where it is.
 
 **A render and a recording never run at once.** A render steps the clock a recording follows,
 and suspends every Output but its own, so whichever is running refuses the other: the Render
