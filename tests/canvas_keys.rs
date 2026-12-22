@@ -398,6 +398,21 @@ fn home_on_a_long_strip_shows_the_output() {
     }
 }
 
+/// A Main Input node with nothing chosen says so where its meters go, and the button there
+/// unfolds the panel the choosing is done in.
+#[test]
+fn an_empty_main_input_node_opens_the_panel_its_source_is_chosen_in() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let node = add_at(&mut h, "maininput", Pos2::new(40.0, 60.0));
+    let spine = "Show Main Input";
+    assert!(h.query_by_label(spine).is_some(), "it starts folded");
+    h.get_by_label(&format!("maininput{node}.choose")).click();
+    h.run_steps(3);
+    assert!(h.query_by_label(spine).is_none(), "the panel stayed folded");
+    assert!(h.query_by_label("Hide Main Input").is_some());
+}
+
 /// **A cable let go in the open asks what it lands on.** The browser opens at the pointer
 /// holding only what can take the cable; the kind chosen lands wired, and one undo takes the
 /// node and its cable both.

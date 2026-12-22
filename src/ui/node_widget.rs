@@ -1246,6 +1246,7 @@ fn regions(
                 crate::widgets::RegionEvent::Number { key, action, at } => {
                     number_action(cx, key, action, cx.world(at), fx, open);
                 }
+                crate::widgets::RegionEvent::RevealMainInput => fx.reveal_main_input = true,
                 crate::widgets::RegionEvent::Touch(touch) => fx.touches.push((cx.id, touch)),
                 // A swatch a node keeps for itself opens the picker a row's swatch opens.
                 crate::widgets::RegionEvent::Color { key, at } => {

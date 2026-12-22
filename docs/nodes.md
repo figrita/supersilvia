@@ -1728,6 +1728,11 @@ the threshold is the rig's one number — and the two ticks over them are `audio
 **Uniforms** and **Events**, so a Main Input used for its picture alone is a short node with
 one row rather than ten.
 
+**With nothing chosen in the panel it says where to choose.** The band the bars fill holds a
+button, *Choose a camera, sound or clip*, with *in the Main Input panel, at the left* under
+it, and the button unfolds that panel. It is the bars' own band, so choosing a source moves
+nothing on the node.
+
 It therefore has **no tuning and no thresholds of its own**, and no `monitor`. Those are the
 panel's, and not as a matter of taste: the bands are measured and the thresholds crossed on
 the audio thread inside the one capture every reader shares, so a per-node copy would mean

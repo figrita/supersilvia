@@ -152,6 +152,8 @@ pub enum RegionEvent {
     /// What a hand did on the node's own surface that is runtime rather than document — a
     /// well dropped on a pad, a preset's wells. See [`crate::nodes::cpu::Touch`].
     Touch(crate::nodes::cpu::Touch),
+    /// Unfold the Main Input panel, where the rig's one source is chosen.
+    RevealMainInput,
 }
 
 /// What the node published this frame, for the regions that draw it.
@@ -187,6 +189,8 @@ pub struct Live<'a> {
     /// Every control whose fader soft takeover holds out of pick-up, and where the fader is,
     /// so a region's own number wears the ghost mark a row's does.
     pub ghosts: &'a [(crate::midi::Target, f32)],
+    /// The Main Input has no picture and no sound chosen, so what reads it has nothing to show.
+    pub main_input_unset: bool,
     /// The cables into this node's inputs and what each carries this frame, for a region that
     /// draws what an input does. `None` where nothing is known of either, as in a test that
     /// stands a region up alone.

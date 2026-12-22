@@ -96,6 +96,8 @@ pub struct CanvasFrame<'a> {
     pub clipboard: bool,
     /// An editor window `Escape` closes is up, and the key is its before it is the selection's.
     pub window_open: bool,
+    /// The Main Input has no picture and no sound chosen.
+    pub main_input_unset: bool,
     /// Where the Main Mixer's panel is on screen, for a cable carried over it to be told how a
     /// picture gets there. `None` while it is folded away.
     pub mixer: Option<Rect>,
@@ -117,6 +119,7 @@ impl CanvasFrame<'_> {
             gear: self.gears.get(&id),
             gear_caption: self.gear_captions.get(&id).map(String::as_str),
             ghosts: self.ghosts,
+            main_input_unset: self.main_input_unset,
             arriving: Some(crate::widgets::Arriving {
                 graph: self.graph,
                 uniforms: self.uniforms,
@@ -187,7 +190,8 @@ pub struct Effects {
     /// Record buttons clicked this frame, each the Output whose recording to start or stop.
     /// Done to the instrument, as a render is.
     pub record_requests: Vec<NodeId>,
-    /// The `!` popup asked for the Main Input panel: unfold it.
+    /// The `!` popup, or a Main Input node with nothing chosen, asked for the Main Input panel:
+    /// unfold it.
     pub reveal_main_input: bool,
     /// *Look for devices again* in a node's device select: ask the machine for its capture
     /// devices again.

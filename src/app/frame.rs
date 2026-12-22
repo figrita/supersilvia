@@ -920,6 +920,7 @@ impl eframe::App for App {
                 nodes_menu_open: self.start.is_open(),
                 window_open: self.closable().next().is_some(),
                 mixer: mixer_rect,
+                main_input_unset: self.project.main_input().is_unset(),
                 prefs: crate::ui::CanvasPrefs {
                     lock_cursor: prefs.lock_cursor_while_scrubbing,
                     scroll_x_inverted: prefs.scroll_x_inverted,
@@ -1007,8 +1008,8 @@ impl eframe::App for App {
         self.show_licences(ui.ctx());
         self.show_shortcuts(ui.ctx());
         self.show_undo_history(ui.ctx());
-        self.poll_pictures();
         self.close_on_escape(ui.ctx());
+        self.poll_pictures();
         self.send_out();
         self.show_toast(ui.ctx());
         self.show_problems(ui.ctx());
