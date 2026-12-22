@@ -1,0 +1,174 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Life in a formula",
+  "kind": "video",
+  "blurb": "Game of Life typed out, a cell a pixel, over the trails it leaves",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "The small Output is the board, a cell to each of its pixels, and the first Color Formula is one step of the Game of Life. pixel1(x, y) is the one pixel there with nothing blended in, and px1 is the size of a pixel, so x + px1 is the cell next door. Red is alive, green and blue are how lately it was. New cells rain in under a spot that wanders. The second Formula reads the board by the pixel too, which keeps every cell a square: write pic1 there for a soft one. Try 2 or 3 cells for a birth, or 0.98 nearer 1 for longer trails."
+        }
+      },
+      "width": 380.0,
+      "height": 124.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 414.0
+      },
+      "controls": {
+        "length": {
+          "Float": 16.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "output",
+      "pos": {
+        "x": 1020.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 16.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "192x108",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "colorformula",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "was = pixel1(x, y)\nnear = sum(i, -1, 1, sum(j, -1, 1,\n  pixel1(x + i * px1, y + j * px1, wrap).r)) - was.r\nalive = near == 3 or (near == 2 and was.r > 0.5)\n// a few new cells, under a spot that wanders\nat = a * tau\nspot = length(x - cos(at), y - 0.6 * sin(at * 3)) < 0.12\nrain = random(floor(x / px1) + 200 * floor(y / px1), floor(a * 960)) > 0.8\nalive = alive or (spot and rain)\nrgb(alive, max(alive, was.g * 0.98), max(alive, was.b * 0.9))"
+        }
+      },
+      "width": 420.0,
+      "height": 190.0
+    },
+    {
+      "id": 5,
+      "slug": "colorformula",
+      "pos": {
+        "x": 1316.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "c = pixel1(x, y)\nhsv(0.78 - 0.3 * c.b, 1 - 0.6 * c.r, 0.08 + 0.5 * c.g ^ 2 + 0.42 * c.r)"
+        }
+      },
+      "width": 420.0
+    },
+    {
+      "id": 6,
+      "slug": "output",
+      "pos": {
+        "x": 1816.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 16.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 4,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "frame"
+      },
+      "to": {
+        "node": 4,
+        "key": "pic1"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "frame"
+      },
+      "to": {
+        "node": 5,
+        "key": "pic1"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    }
+  ]
+}

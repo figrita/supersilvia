@@ -440,6 +440,22 @@ a power, a floor or `.r` reads the color as seen. A number where a color goes is
 read gave. Past its edge a texture mirrors, and `pic1(x, y, wrap)` or `clamp` tile or hold it by
 its own frame (`CompileContext::frame_aspect`).
 
+**`pixel1(x, y)`** is the one pixel the place is in, to the bit, where `pic1` between two pixels is a
+blend of them. It mirrors, wraps and clamps by the same word and counts toward the same 64 reads.
+**`px1`** to `px4` are how wide a picture's pixels are, so `pixel1(x + px1, y)` is the pixel to the
+right, `floor(x / px1)` tells the columns apart, and a formula that steps by `px1` follows the
+picture's size. The pixels are the picture's own, not those of the Output being drawn: at twice
+the size each is a block of four, and at half the size one of each four is drawn, always the same one.
+
+It is the place that is moved, to the middle of its pixel, before the picture is asked: whatever is
+cabled in is a function of a place, and a texture read at the middle of a pixel blends in none
+of its neighbors. So it works through any node that leaves a picture where it was, an Edge
+Detection or a Color Shift, by the same walk that finds the frame (`CompileContext::frame_size`).
+**A picture with no pixels of its own**, a pattern, or anything a transform has moved, is read at the
+place asked for, as `pic1` reads it, and its `px1` is one line of 720 (`nodes::REFERENCE_HEIGHT`).
+Smoothing a transform does inside itself stays: cable the Output's Frame Out straight in and move
+the place in the formula instead.
+
 **The program that runs is the last that was one.** `graph::Value::Formula` holds the text as
 typed, that program, and what is wrong with the text if anything is. A file holds the text alone
 while the two agree and `{ text, runs }` where they do not, so a workspace saved in the middle of a line opens

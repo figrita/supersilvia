@@ -261,6 +261,34 @@ fn a_number_changed_is_the_same_shader() {
     assert_ne!(first, source("rgb(cos(x * 3), 0.5, 1)"));
 }
 
+/// A picture with no pixels of its own is read at the place asked for, `pixel1` as `pic1`, and
+/// one with them through any node that leaves it where it was.
+#[test]
+fn a_picture_with_no_pixels_is_read_at_the_place() {
+    let mut app = App::headless();
+    let c = added(&mut app, "colorformula");
+    let out = added(&mut app, "output");
+    let edge = added(&mut app, "edgedetection");
+    let board = added(&mut app, "checkerboard");
+    cable(&mut app, (c, "output"), (out, "input"));
+    let snaps = |app: &mut App| {
+        write(app, c, "pixel1(x + px1, y)");
+        let source = shader(app, out);
+        (
+            source.contains("formulaPixel("),
+            source.contains("= 2.0 / f32(textureDimensions("),
+        )
+    };
+    assert_eq!(snaps(&mut app), (false, false), "nothing cabled in");
+    cable(&mut app, (board, "output"), (c, "pic1"));
+    assert_eq!(snaps(&mut app), (false, false), "a pattern");
+    cable(&mut app, (out, "frame"), (c, "pic1"));
+    assert_eq!(snaps(&mut app), (true, true), "an Output's frame");
+    cable(&mut app, (edge, "output"), (c, "pic1"));
+    cable(&mut app, (out, "frame"), (edge, "input"));
+    assert_eq!(snaps(&mut app), (true, true), "through Edge Detection");
+}
+
 /// Nothing typed reaches the shader: not a name, not a remark, not a string that would close
 /// the function it lands in.
 #[test]

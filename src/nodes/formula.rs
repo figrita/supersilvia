@@ -11,7 +11,7 @@
 //! others wherever the formula says.
 
 use crate::compile::CompileContext;
-use crate::formula::{Dialect, Edge, NOISE_UTILS, Program, Shader, UTILS};
+use crate::formula::{Dialect, Edge, Grain, NOISE_UTILS, Program, Shader, UTILS};
 use crate::graph::{NodeId, PortType};
 use crate::nodes::noise::{LATTICE_HASH_WGSL, PERLIN3D_WGSL};
 use crate::nodes::{Category, Control, InputDef, NodeDef, OutputDef, ValueDef, ValueKind};
@@ -20,6 +20,21 @@ use crate::nodes::{Category, Control, InputDef, NodeDef, OutputDef, ValueDef, Va
 pub const FORMULA_KEY: &str = "formula";
 
 const NUMBERS: [&str; 4] = ["a", "b", "c", "d"];
+/// How wide a pixel is of a picture with none of its own: one of the lines every size
+/// in pixels is measured against.
+const NO_PIXELS: f32 = 2.0 / crate::nodes::REFERENCE_HEIGHT;
+
+/// The middle of the pixel a place is in, of a frame of `size` pixels, `on` for the frame's own
+/// and no further. A place on the line between two is the one above or to the right of it, a
+/// hundredth of a pixel short of the line counted as on it, so that rounding picks no side.
+const PIXEL_UTIL: &str = "fn formulaPixel(p: vec2f, size: vec2u, on: bool) -> vec2f {
+    let n = vec2f(size);
+    let one = 2.0 / n.y;
+    let edge = vec2f(n.x / n.y, 1.0);
+    let k = floor((p + edge) / one + 0.01);
+    return (select(k, clamp(k, vec2f(0.0), n - 1.0), on) + 0.5) * one - edge;
+}";
+
 const PICTURES: [&str; 4] = ["pic1", "pic2", "pic3", "pic4"];
 
 const fn number(key: &'static str, label: &'static str) -> InputDef {
@@ -161,7 +176,7 @@ impl Shader for Node<'_, '_> {
         self.ctx.input(self.id, NUMBERS[index], "uv")
     }
 
-    fn picture(&mut self, index: usize, x: &str, y: &str, edge: Edge) -> String {
+    fn picture(&mut self, index: usize, x: &str, y: &str, edge: Edge, grain: Grain) -> String {
         let key = PICTURES[index];
         let at = match edge {
             Edge::Mirror => format!("vec2f({x}, {y})"),
@@ -174,6 +189,23 @@ impl Shader for Node<'_, '_> {
                 format!("clamp(vec2f({x}, {y}), vec2f(-{wide}, -1.0), vec2f({wide}, 1.0))")
             }
         };
-        self.ctx.input(self.id, key, &at)
+        let size = match grain {
+            Grain::Smooth => None,
+            Grain::Pixel => self.ctx.frame_size(self.id, key),
+        };
+        let Some(size) = size else {
+            return self.ctx.input(self.id, key, &at);
+        };
+        self.ctx.util(PIXEL_UTIL);
+        let on = edge != Edge::Mirror;
+        self.ctx
+            .input(self.id, key, &format!("formulaPixel({at}, {size}, {on})"))
+    }
+
+    fn pixel_size(&mut self, index: usize) -> String {
+        match self.ctx.frame_size(self.id, PICTURES[index]) {
+            Some(size) => format!("2.0 / f32({size}.y)"),
+            None => format!("{NO_PIXELS:?}"),
+        }
     }
 }

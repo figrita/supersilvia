@@ -7313,5 +7313,13 @@ within the frame.
 **What lost: four-part arithmetic on a color**, where `c * 0.9` fades the picture as well as
 darkening it. It is what a shader does and never what was meant.
 
+**What lost: `pixel1` on the pixels of the Output being drawn**, for a pattern that has none. One
+formula would then draw another picture in every Output it reaches, which no node here does
+([nodes.md](nodes.md#the-generator-contract)), and at a place the Output asks for, the middle of its own
+pixel, it would change nothing.
+
+**What lost: a third word, `pic1(x, y, sharp)`.** The one word there says what is past the edge, and
+a read wants both.
+
 **What lost: a shader for every key.** Each is a shader linked on another thread, some milliseconds for a short one and more for a long,
 and half a word is a mistake far more often than it is a formula.

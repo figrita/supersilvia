@@ -11,8 +11,8 @@ struct Uniforms {
     u_control_checkerboard3_frequency: f32,
     u_control_vignette7_radius: f32,
     u_control_vignette7_softness: f32,
-    u_formula_1_604d1a5478b58bcf_0: f32,
-    u_formula_1_604d1a5478b58bcf_1: f32,
+    u_formula_1_21b347b3376b23bf_0: f32,
+    u_formula_1_21b347b3376b23bf_1: f32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -73,9 +73,9 @@ fn checkerboard3_output(uv: vec2f) -> vec4f {
 
 fn colorformula1_output(uv: vec2f) -> vec4f {
     let v0 = clamp(uv.x, -1e9, 1e9);
-    let v1 = u.u_formula_1_604d1a5478b58bcf_0;
+    let v1 = u.u_formula_1_21b347b3376b23bf_0;
     let v2 = clamp(uv.y, -1e9, 1e9);
-    let v3 = u.u_formula_1_604d1a5478b58bcf_1;
+    let v3 = u.u_formula_1_21b347b3376b23bf_1;
     let v5 = clamp(vignette7_mask(uv), -1e9, 1e9);
     let v6 = 6.2831855;
     let v22 = 0.0;

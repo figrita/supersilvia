@@ -21,7 +21,7 @@ mod text;
 pub mod words;
 
 pub use parse::parse;
-pub use program::{Edge, NOISE_UTILS, OUTS, Program, Shader, UTILS};
+pub use program::{Edge, Grain, NOISE_UTILS, OUTS, Program, Shader, UTILS};
 pub use text::Formula;
 
 /// Which node a formula is for.

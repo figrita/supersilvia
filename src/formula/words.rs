@@ -74,6 +74,11 @@ pub const NAMES: &[Entry] = &[
         "item",
         "Which item of a list this is, from 0, and how many",
     ),
+    c(
+        &["px1", "px2", "px3", "px4"],
+        "px1",
+        "The size of a picture's pixels: x + px1 is one over",
+    ),
 ];
 
 pub const FUNCTIONS: &[Entry] = &[
@@ -86,6 +91,11 @@ pub const FUNCTIONS: &[Entry] = &[
         &["pic1", "pic2", "pic3", "pic4"],
         "pic1(x, y, wrap)",
         "The same, tiled past its edge; or clamp",
+    ),
+    c(
+        &["pixel1", "pixel2", "pixel3", "pixel4"],
+        "pixel1(x, y)",
+        "The one pixel there, unsmoothed. wrap or clamp too",
     ),
     c(
         &["rgb"],
