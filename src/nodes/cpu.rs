@@ -1314,6 +1314,15 @@ impl<'a> TickContext<'a> {
         );
     }
 
+    /// Whether anything is cabled to one of `id`'s outputs: what a list only a few patches read
+    /// asks before it is published.
+    pub fn is_read(&self, id: NodeId, port: &'static str) -> bool {
+        self.graph
+            .targets_of(PortRef::new(id, port))
+            .next()
+            .is_some()
+    }
+
     /// Take one of `id`'s uniform number outputs out of this frame.
     ///
     /// The opposite of `publish`, for a port that has nothing to say: a tap whose

@@ -181,6 +181,14 @@ fn a_mistake_is_said_in_plain_words() {
         ("a $ b", "1: $ means nothing here"),
         ("x(1)", "1: A sign is missing after x, such as *"),
         ("r = before(q, 0)", "1: No line gives q a value to carry"),
+        (
+            "pixel1(x, y)",
+            "1: The Color Formula node reads pictures, not this one",
+        ),
+        (
+            "x + px1",
+            "1: The Color Formula node reads pictures, not this one",
+        ),
     ] {
         assert_eq!(says(text), is, "{text}");
     }
@@ -188,6 +196,25 @@ fn a_mistake_is_said_in_plain_words() {
     assert_eq!((fault.start, fault.end), (10, 15));
     let fault = parse("lum(pic1(x, y)) + pic1(x)", Dialect::Color).unwrap_err();
     assert_eq!(fault.says, "Say where, as in pic1(x, y)");
+    for (text, is) in [
+        ("pixel2(x)", "Say where, as in pixel1(x, y)"),
+        (
+            "pixel1(x, y, 3)",
+            "Past its edge it can wrap, clamp or mirror",
+        ),
+        (
+            "pixel(x, y)",
+            "Write pixel1(x, y) for one pixel of Picture 1",
+        ),
+        (
+            "pic1(x + px, y)",
+            "Write px1 for the size of Picture 1's pixels",
+        ),
+        ("pixel3 = 1", "pixel3 is taken: call this something else"),
+        ("pixel5(x, y)", "Nothing is called pixel5. Is it pixel1?"),
+    ] {
+        assert_eq!(parse(text, Dialect::Color).unwrap_err().says, is, "{text}");
+    }
 }
 
 #[test]
@@ -213,6 +240,7 @@ fn a_hostile_formula_is_refused() {
         &doubling,
         "sum(i,1,999999999,i)",
         "sum(i, 1, 65, pic1(i, y))",
+        "sum(i, 1, 33, pic1(i, y)) + sum(i, 1, 32, pixel2(i, y, wrap))",
     ] {
         let fault = parse(text, Dialect::Color).expect_err(text);
         assert!(fault.says.len() < 80, "{}", fault.says);
@@ -249,17 +277,21 @@ fn changing_a_number_changes_no_code() {
     assert_ne!(code("sum(i, 1, 3, i)"), code("sum(i, 1, 4, i)"));
 }
 
+/// A pixel's size is a name like any other, which a line may give a value of its own.
+#[test]
+fn px1_can_be_a_name_of_ones_own() {
+    let code = |text| parse(text, Dialect::Color).unwrap().code();
+    assert_eq!(code("px1 = a\npic1(px1, y)"), code("pic1(a, y)"));
+    assert_ne!(code("pic1(x, y)"), code("pixel1(x, y)"));
+    assert_ne!(code("pic1(px1, y)"), code("pic1(px2, y)"));
+}
+
 #[test]
 fn every_function_listed_works_as_written() {
     for entry in FUNCTIONS.iter().chain(words::NAMES) {
         let dialect = entry.only.unwrap_or(Dialect::Number);
         for name in entry.names {
-            let text = if name.starts_with("pic") {
-                "pic1(x, y)"
-            } else {
-                entry.usage
-            };
-            let text = text.replacen(entry.names[0], name, 1);
+            let text = entry.usage.replacen(entry.names[0], name, 1);
             parse(&text, dialect).unwrap_or_else(|f| panic!("{text}: {f:?}"));
         }
     }

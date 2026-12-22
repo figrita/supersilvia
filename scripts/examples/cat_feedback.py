@@ -371,6 +371,62 @@ def typed(new):
     return e
 
 
+def life(new):
+    e = new("Life in a formula", "Game of Life typed out, a cell a pixel, over the trails it leaves")
+    e.note(
+        40,
+        40,
+        "The small Output is the board, a cell to each of its pixels, and the first Color "
+        "Formula is one step of the Game of Life. pixel1(x, y) is the one pixel there with "
+        "nothing blended in, and px1 is the size of a pixel, so x + px1 is the cell next door. "
+        "Red is alive, green and blue are how lately it was. New cells rain in under a spot "
+        "that wanders. The second Formula reads the board by the pixel too, which keeps "
+        "every cell a square: write pic1 there for a soft one. Try 2 or 3 cells for a birth, or "
+        "0.98 nearer 1 for longer trails.",
+    )
+    master = e.master(0, 0, length=16.0)
+    board = e.output(0, 0, resolution="192x108")
+    step = e.add(
+        "colorformula",
+        0,
+        0,
+        values={
+            "formula": {
+                "Formula": "was = pixel1(x, y)\n"
+                "near = sum(i, -1, 1, sum(j, -1, 1,\n"
+                "  pixel1(x + i * px1, y + j * px1, wrap).r)) - was.r\n"
+                "alive = near == 3 or (near == 2 and was.r > 0.5)\n"
+                "// a few new cells, under a spot that wanders\n"
+                "at = a * tau\n"
+                "spot = length(x - cos(at), y - 0.6 * sin(at * 3)) < 0.12\n"
+                "rain = random(floor(x / px1) + 200 * floor(y / px1), floor(a * 960)) > 0.8\n"
+                "alive = alive or (spot and rain)\n"
+                "rgb(alive, max(alive, was.g * 0.98), max(alive, was.b * 0.9))"
+            }
+        },
+        width=420,
+        height=190,
+    )
+    e.cable(master, "wrapped", step, "a")
+    e.cable(board, "frame", step, "pic1")
+    e.cable(step, "output", board, "input")
+    paint = e.add(
+        "colorformula",
+        0,
+        0,
+        values={
+            "formula": {
+                "Formula": "c = pixel1(x, y)\n"
+                "hsv(0.78 - 0.3 * c.b, 1 - 0.6 * c.r, 0.08 + 0.5 * c.g ^ 2 + 0.42 * c.r)"
+            }
+        },
+        width=420,
+    )
+    e.cable(board, "frame", paint, "pic1")
+    e.cable(paint, "output", e.output(0, 0), "input")
+    return e
+
+
 def examples(new):
     made = [
         tunnel(new),
@@ -384,5 +440,6 @@ def examples(new):
         two_outputs(new),
         buffer(new),
         typed(new),
+        life(new),
     ]
     return made

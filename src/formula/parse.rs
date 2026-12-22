@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use super::program::{Edge, Fold, OUTS, One, Op, Program, Reg, Routine, Step, Two, prune};
+use super::program::{Edge, Fold, Grain, OUTS, One, Op, Program, Reg, Routine, Step, Two, prune};
 use super::words::{self, FUNCTIONS};
 use super::{
     Dialect, Fault, MAX_CARRIED, MAX_DEPTH, MAX_LOOPS, MAX_NUMBERS, MAX_READS, MAX_STEPS, MAX_TEXT,
@@ -681,6 +681,14 @@ impl<'a> Parser<'a> {
             "y" => self.shared(Op::Y, 1e9),
             "pi" => self.literal(std::f64::consts::PI),
             "tau" => self.literal(std::f64::consts::TAU),
+            "px1" | "px2" | "px3" | "px4" => {
+                if self.dialect == Dialect::Number {
+                    return Err(
+                        self.says(at, "The Color Formula node reads pictures, not this one")
+                    );
+                }
+                self.shared(Op::PixelSize(name.as_bytes()[2] - b'1'), 2.0)
+            }
             "item" => self.shared(Op::Item, 1e6),
             "items" => self.shared(Op::Items, 1e6),
             "radius" => {
@@ -723,6 +731,8 @@ impl<'a> Parser<'a> {
             "true" => "Write 1 for true".to_string(),
             "false" => "Write 0 for false".to_string(),
             "pic" | "picture" => "The pictures are pic1 to pic4".to_string(),
+            "pixel" => "Write pixel1(x, y) for one pixel of Picture 1".to_string(),
+            "px" | "texsize" => "Write px1 for the size of Picture 1's pixels".to_string(),
             _ if is_function(name) => format!("{name} needs brackets, as in {}", usage(name)),
             _ => {
                 let known = self
@@ -762,11 +772,11 @@ impl<'a> Parser<'a> {
 
     /// A function, its `(` read.
     fn call(&mut self, name: &str, at: Span) -> Out<Part> {
-        if let Some(k) = picture(name) {
+        if let Some((k, grain)) = picture(name) {
             if self.dialect == Dialect::Number {
                 return Err(self.says(at, "The Color Formula node reads pictures, not this one"));
             }
-            let value = self.read(k, at)?;
+            let value = self.read(k, grain, at)?;
             return Ok(Part { value, at });
         }
         match name {
@@ -1034,10 +1044,13 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `picN(x, y)` and how it reads past its edge, the `(` read.
-    fn read(&mut self, k: usize, at: Span) -> Out<Value> {
+    /// `picN(x, y)` or `pixelN(x, y)` and how it reads past its edge, the `(` read.
+    fn read(&mut self, k: usize, grain: Grain, at: Span) -> Out<Value> {
         self.skip_ends();
-        let usage = "Say where, as in pic1(x, y)";
+        let usage = match grain {
+            Grain::Smooth => "Say where, as in pic1(x, y)",
+            Grain::Pixel => "Say where, as in pixel1(x, y)",
+        };
         if self.take(")") {
             return Err(self.says(at, usage));
         }
@@ -1076,7 +1089,7 @@ impl<'a> Parser<'a> {
             ));
         }
         let [x, y] = [x, y].map(|r| self.within(r, 6));
-        let color = self.emit(Op::Read(k as u8, x, y, edge), 1e9);
+        let color = self.emit(Op::Read(k as u8, x, y, edge, grain), 1e9);
         self.room(at)?;
         Ok(Value::Color([0, 1, 2, 3].map(|i| {
             let size = if i == 3 { 1.0 } else { 1e9 };
@@ -1696,9 +1709,12 @@ fn usage(name: &str) -> &'static str {
         .map_or("", |e| e.usage)
 }
 
-/// Which picture `pic2` is, from 0.
-fn picture(name: &str) -> Option<usize> {
-    ["pic1", "pic2", "pic3", "pic4"]
-        .iter()
-        .position(|n| *n == name)
+/// Which picture `pic2` and `pixel2` read, from 0, and how.
+fn picture(name: &str) -> Option<(usize, Grain)> {
+    let (number, grain) = match name.strip_prefix("pixel") {
+        Some(number) => (number, Grain::Pixel),
+        None => (name.strip_prefix("pic")?, Grain::Smooth),
+    };
+    let k = ["1", "2", "3", "4"].iter().position(|n| *n == number)?;
+    Some((k, grain))
 }

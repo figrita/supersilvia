@@ -149,7 +149,7 @@ The registry is `&'static [&'static NodeDef]`. No trait objects, no vtables.
 A `VaryingColor` output is an **expression**. `OutputKind::Shader` inlines one into the
 consumer's module; `OutputKind::Texture` samples a frame the node's `tick` published. Nothing
 limits how many of either a node declares, and `video` has two textures — its picture and its
-oscilloscope — beside three uniform numbers, its Spectrum list and three actions.
+oscilloscope — beside three uniform numbers, three lists and three actions.
 
 **Every one of them is addressed by its port.** `publish_frame` takes a port key, `App::frames`
 and `FrameJob::sources` are keyed by `PortRef`, and the renderer's upload and uniform map are
@@ -440,6 +440,22 @@ a power, a floor or `.r` reads the color as seen. A number where a color goes is
 **`pic1(x, y)`** reads a picture anywhere, as often as the formula likes and at a place another
 read gave. Past its edge a texture mirrors, and `pic1(x, y, wrap)` or `clamp` tile or hold it by
 its own frame (`CompileContext::frame_aspect`).
+
+**`pixel1(x, y)`** is the one pixel the place is in, to the bit, where `pic1` between two pixels is a
+blend of them. It mirrors, wraps and clamps by the same word and counts toward the same 64 reads.
+**`px1`** to `px4` are how wide a picture's pixels are, so `pixel1(x + px1, y)` is the pixel to the
+right, `floor(x / px1)` tells the columns apart, and a formula that steps by `px1` follows the
+picture's size. The pixels are the picture's own, not those of the Output being drawn: at twice
+the size each is a block of four, and at half the size one of each four is drawn, always the same one.
+
+It is the place that is moved, to the middle of its pixel, before the picture is asked: whatever is
+cabled in is a function of a place, and a texture read at the middle of a pixel blends in none
+of its neighbors. So it works through any node that leaves a picture where it was, an Edge
+Detection or a Color Shift, by the same walk that finds the frame (`CompileContext::frame_size`).
+**A picture with no pixels of its own**, a pattern, or anything a transform has moved, is read at the
+place asked for, as `pic1` reads it, and its `px1` is one line of 720 (`nodes::REFERENCE_HEIGHT`).
+Smoothing a transform does inside itself stays: cable the Output's Frame Out straight in and move
+the place in the formula instead.
 
 **The program that runs is the last that was one.** `graph::Value::Formula` holds the text as
 typed, that program, and what is wrong with the text if anything is. A file holds the text alone
@@ -1048,6 +1064,10 @@ it the band holds. A band narrower than one bucket reads a window one bucket wid
 middle — the spectrum interpolated between bucket centers — so no band is ever empty. Low above
 High runs the bands from high to low; any list is read as a spectrum, its items log-spaced over
 20 Hz to 20 kHz whatever its length, and an empty one is no bands.
+
+**Every audio source publishes its sound as numbers too**: Waveform, its newest 512 samples, and
+Raw Spectrum, the 512 even bins those levels are gathered from, both only while something is
+cabled to them ([media.md](media.md#the-sound-as-numbers)).
 
 **Lag is Slew's list form**, easing only: an item covers `1 − e^(−dt / Rise)` of the way up
 each tick and Fall's on the way down, so a step is 63% there after one of them, and zero lands
@@ -1783,7 +1803,7 @@ dt)` of the remaining gap each frame, so it slows as it lands. The same two knob
 speed in one and as an approach rate in the other, which is what keeps a fall slower than a
 rise in both. [Last Frame](#last-frame) remembers by the frame instead.
 `audioin` publishes level, peak,
-three bands and a Spectrum list from the default input device, smoothed only as much as its control asks —
+three bands and three lists of the sound from the default input device, smoothed only as much as its control asks —
 zero by default. `camera` publishes a V4L2 device, or the GStreamer test pattern, as a
 texture; `auto` probes for the first node that can capture, since `/dev/video0` is an
 output-only loopback on any desktop running OBS. Its icon is silvia's camcorder, `📹`, not a

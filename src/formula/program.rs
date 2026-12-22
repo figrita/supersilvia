@@ -35,6 +35,15 @@ pub enum Edge {
     Clamp,
 }
 
+/// What a picture gives at a place between its pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Grain {
+    /// Its neighbors blended, as every texture is read.
+    Smooth,
+    /// The one pixel the place is in. A picture with no pixels of its own is read at the place.
+    Pixel,
+}
+
 /// One number in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum One {
@@ -128,7 +137,9 @@ pub enum Op {
     /// A number 0 to 1 that belongs to a pair of whole numbers.
     Random(Reg, Reg),
     /// A picture at a place: its color in four channels, premultiplied, each its own step.
-    Read(u8, Reg, Reg, Edge),
+    Read(u8, Reg, Reg, Edge, Grain),
+    /// How wide one pixel of a picture is.
+    PixelSize(u8),
     Channel(Reg, u8),
     /// `most` turns, or `count` of them where it is fewer. Its folds are the values from the
     /// step's own on, one each.
@@ -190,7 +201,9 @@ pub trait Shader {
     /// The expression for a number input at the pixel.
     fn input(&mut self, index: usize) -> String;
     /// The expression for a picture's `vec4f` at the place `x`, `y`, two values' names.
-    fn picture(&mut self, index: usize, x: &str, y: &str, edge: Edge) -> String;
+    fn picture(&mut self, index: usize, x: &str, y: &str, edge: Edge, grain: Grain) -> String;
+    /// The expression for how wide one pixel of a picture is.
+    fn pixel_size(&mut self, index: usize) -> String;
 }
 
 impl Program {
@@ -382,11 +395,12 @@ fn needed(steps: &[Step], wanted: &mut HashSet<Reg>) -> Vec<Step> {
             | Op::Y
             | Op::Item
             | Op::Items
+            | Op::PixelSize(_)
             | Op::Turn(_) => {}
             Op::One(_, a) | Op::Limit(a, _) | Op::Channel(a, _) | Op::Before(_, a) => {
                 wanted.insert(*a);
             }
-            Op::Two(_, a, b) | Op::Random(a, b) | Op::Read(_, a, b, _) => {
+            Op::Two(_, a, b) | Op::Random(a, b) | Op::Read(_, a, b, ..) => {
                 wanted.extend([*a, *b]);
             }
             Op::If(a, b, c) | Op::Smooth(a, b, c) | Op::Noise(a, b, c) => {
@@ -465,7 +479,7 @@ impl Run<'_> {
                 Op::Random(a, b) => super::noise::random(self.at(*a), self.at(*b)),
                 // Only where a picture or a place is read, which has no one answer: `eval`
                 // stops before it gets here.
-                Op::X | Op::Y | Op::Read(..) | Op::Channel(..) => 0.0,
+                Op::X | Op::Y | Op::Read(..) | Op::Channel(..) | Op::PixelSize(_) => 0.0,
                 Op::Loop {
                     depth,
                     most,
@@ -681,12 +695,14 @@ fn write_steps(steps: &[Step], indent: usize, shader: &mut dyn Shader, body: &mu
             Op::Smooth(a, b, x) => format!("formulaSmooth(v{a}, v{b}, v{x})"),
             Op::Noise(x, y, z) => format!("formulaNoise(v{x}, v{y}, v{z})"),
             Op::Random(a, b) => format!("formulaRandom(v{a}, v{b})"),
-            Op::Read(picture, x, y, edge) => {
+            Op::PixelSize(picture) => shader.pixel_size(usize::from(*picture)),
+            Op::Read(picture, x, y, edge, grain) => {
                 let read = shader.picture(
                     usize::from(*picture),
                     &format!("v{x}"),
                     &format!("v{y}"),
                     *edge,
+                    *grain,
                 );
                 format!("clamp({read}, vec4f(-1e9), vec4f(1e9))")
             }

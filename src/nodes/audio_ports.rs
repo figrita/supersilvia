@@ -15,6 +15,12 @@
 //! buckets as they are this frame. A field reader has no memory, so a spectrum as a field had
 //! to carry every fall speed it might be read at; a list is read on the CPU, and the memory is
 //! a `lag` node on the canvas. See [media.md](../../docs/media.md#the-spectrum).
+//!
+//! **Waveform and Raw Spectrum are the sound as numbers** ([`publish_lists`]), for drawing and
+//! for formulas: ports of their own, since a patch can want the Spectrum's 128 even steps of
+//! pitch and these at once, and a list that changed its length and its scale by an option
+//! would be another list to whatever it is cabled into. A row each, and nothing worked out for
+//! a row with no cable.
 
 use crate::audio::bands;
 
@@ -54,8 +60,8 @@ macro_rules! audio_inputs {
     };
 }
 
-/// A node's own outputs, then the three bands, the oscilloscope, the spectrum and the event
-/// each band fires.
+/// A node's own outputs, then the three bands, the oscilloscope, the waveform, the two spectra
+/// and the event each band fires.
 ///
 /// `volumeEvent` is not here: the microphone is the only source with a volume worth
 /// thresholding on its own, and it declares that one itself.
@@ -104,10 +110,24 @@ macro_rules! audio_outputs {
                 },
                 ..OutputDef::EMPTY
             },
-            // The analyzer's 128 log-spaced buckets as a number list: `publish_spectrum`.
+            // The three lists: `publish_lists`.
+            $crate::nodes::OutputDef {
+                key: $crate::nodes::audio_ports::WAVEFORM,
+                label: "Waveform",
+                ty: $crate::graph::PortType::ListNumber,
+                kind: $crate::nodes::OutputKind::List,
+                ..OutputDef::EMPTY
+            },
             $crate::nodes::OutputDef {
                 key: $crate::nodes::audio_ports::SPECTRUM,
                 label: "Spectrum",
+                ty: $crate::graph::PortType::ListNumber,
+                kind: $crate::nodes::OutputKind::List,
+                ..OutputDef::EMPTY
+            },
+            $crate::nodes::OutputDef {
+                key: $crate::nodes::audio_ports::RAW_SPECTRUM,
+                label: "Raw Spectrum",
                 ty: $crate::graph::PortType::ListNumber,
                 kind: $crate::nodes::OutputKind::List,
                 ..OutputDef::EMPTY
@@ -228,7 +248,7 @@ pub const SHOW_SCOPE: crate::nodes::OptionDef = crate::nodes::OptionDef::heading
 /// RGBA, which wastes three quarters of two kilobytes a frame. A single-channel layout would
 /// be a change to `render/` for a saving nobody could measure. A node publishing one every
 /// tick goes through [`Waveform`], which reuses the allocation.
-pub fn waveform_frame(waveform: &[u8; crate::audio::WAVEFORM_LEN]) -> crate::nodes::Frame {
+pub fn waveform_frame(waveform: &[f32; crate::audio::WAVEFORM_LEN]) -> crate::nodes::Frame {
     let mut pixels = vec![0; waveform.len() * 4];
     fill(&mut pixels, waveform);
     crate::nodes::Frame {
@@ -258,7 +278,7 @@ impl Waveform {
     /// This tick's waveform as a frame, in an allocation of the last few where one is free.
     pub fn frame(
         &mut self,
-        waveform: &[u8; crate::audio::WAVEFORM_LEN],
+        waveform: &[f32; crate::audio::WAVEFORM_LEN],
     ) -> std::sync::Arc<crate::nodes::Frame> {
         let free = self
             .frames
@@ -282,33 +302,54 @@ impl Waveform {
     }
 }
 
-/// Each sample as an opaque gray texel, into bytes already the right length.
-fn fill(bytes: &mut [u8], waveform: &[u8; crate::audio::WAVEFORM_LEN]) {
+/// Each sample as an opaque gray texel, 128 at silence, into bytes already the right length.
+fn fill(bytes: &mut [u8], waveform: &[f32; crate::audio::WAVEFORM_LEN]) {
     for (texel, sample) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(waveform) {
-        *texel = [*sample, *sample, *sample, 255];
+        let gray = sample.mul_add(127.0, 128.0).clamp(0.0, 255.0) as u8;
+        *texel = [gray, gray, gray, 255];
     }
 }
 
 /// The key of every audio source's Spectrum output.
 pub const SPECTRUM: &str = "spectrum";
 
-/// Publish `spectrum`, the analyzer's [`crate::audio::SCOPE_BINS`] log-spaced buckets from
-/// 20 Hz to 20 kHz, as `id`'s Spectrum list, each item times `gain`.
+/// The key of every audio source's Waveform output.
+pub const WAVEFORM: &str = "waveform";
+
+/// The key of every audio source's Raw Spectrum output.
+pub const RAW_SPECTRUM: &str = "rawSpectrum";
+
+/// Publish `analysis`'s three lists as `id`'s, each item times `gain`.
 ///
-/// Each item is the level of the loudest FFT bin under its bucket in this frame's analysis, on
-/// the decibel window the three bands are measured on: 0 at silence, 1 for a full-scale sine.
-/// Nothing holds a level up or lets it fall; a `lag` downstream does that where a hand sees it.
-pub fn publish_spectrum(
+/// **Spectrum** is the analyzer's [`crate::audio::SCOPE_BINS`] log-spaced buckets from 20 Hz to
+/// 20 kHz. Each item is the level of the loudest FFT bin under its bucket, smoothed as the
+/// bands are and on the decibel window they are measured on: 0 at silence, 1 for a full-scale
+/// sine. Nothing holds a level up or lets it fall; a `lag` downstream does that where a hand
+/// sees it.
+///
+/// **Waveform** is the newest [`crate::audio::WAVEFORM_LEN`] samples, oldest first, held to -1
+/// to 1 before the gain. **Raw Spectrum** is the FFT's own [`crate::audio::RAW_BINS`] bins,
+/// evenly spaced from 0 Hz, each its amplitude in the last window alone. These two are
+/// published only while something is cabled to them.
+pub fn publish_lists(
     id: crate::graph::NodeId,
     ctx: &mut crate::nodes::TickContext<'_>,
-    spectrum: &[f32; crate::audio::SCOPE_BINS],
+    analysis: &crate::audio::Analysis,
     gain: f64,
 ) {
-    ctx.publish_list(
-        id,
-        SPECTRUM,
-        spectrum.iter().map(|level| f64::from(*level) * gain),
-    );
+    let scaled = |v: &f32| f64::from(*v) * gain;
+    ctx.publish_list(id, SPECTRUM, analysis.spectrum.iter().map(scaled));
+    if ctx.is_read(id, WAVEFORM) {
+        let held = analysis.waveform.map(|v| v.clamp(-1.0, 1.0));
+        ctx.publish_list(id, WAVEFORM, held.iter().map(scaled));
+    } else {
+        ctx.withdraw_list(id, WAVEFORM);
+    }
+    if ctx.is_read(id, RAW_SPECTRUM) {
+        ctx.publish_list(id, RAW_SPECTRUM, analysis.raw_spectrum.iter().map(scaled));
+    } else {
+        ctx.withdraw_list(id, RAW_SPECTRUM);
+    }
 }
 
 /// Read the band tuning a node's controls are asking for.
@@ -334,22 +375,22 @@ mod tests {
     #[test]
     fn the_waveform_reuses_a_frame_nobody_holds() {
         let mut scope = Waveform::default();
-        let first = scope.frame(&[10; WAVEFORM_LEN]);
+        let first = scope.frame(&[-0.5; WAVEFORM_LEN]);
         let at = Arc::as_ptr(&first);
-        let second = scope.frame(&[20; WAVEFORM_LEN]);
+        let second = scope.frame(&[0.0; WAVEFORM_LEN]);
         assert_ne!(Arc::as_ptr(&second), at, "the first is still held");
-        assert_eq!(first.bytes().unwrap()[0], 10, "and was not written over");
+        assert_eq!(first.bytes().unwrap()[0], 64, "and was not written over");
 
         drop(first);
-        let third = scope.frame(&[30; WAVEFORM_LEN]);
+        let third = scope.frame(&[0.5; WAVEFORM_LEN]);
         assert_eq!(Arc::as_ptr(&third), at, "the released one is reused");
-        assert_eq!(&third.bytes().unwrap()[..4], &[30, 30, 30, 255]);
+        assert_eq!(&third.bytes().unwrap()[..4], &[191, 191, 191, 255]);
 
         // A `Weak` is how the renderer remembers what it uploaded; a frame it still knows by
         // pointer must not be rewritten, or it would look already uploaded.
         let weak = Arc::downgrade(&third);
         drop((second, third));
-        let fourth = scope.frame(&[40; WAVEFORM_LEN]);
+        let fourth = scope.frame(&[1.0; WAVEFORM_LEN]);
         assert_ne!(Arc::as_ptr(&fourth), weak.as_ptr());
     }
 }

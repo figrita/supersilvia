@@ -648,3 +648,111 @@ fn a_tapped_output_relinking_keeps_its_own_buffer_bound_and_delivers_nothing_old
         "A's reading is A's alone: {seen:?}"
     );
 }
+
+// ------------------------------------------------------------------ a formula's pixels
+
+/// `text` in a Color Formula over a picture of noise, no two pixels alike: the noise's own
+/// pixels and what the formula drew of them, as the half floats they are, four a pixel, rows
+/// bottom first.
+fn over_noise(text: &str, from: (u32, u32), to: (u32, u32)) -> (Vec<[u16; 4]>, Vec<[u16; 4]>) {
+    let mut g = Graph::new();
+    let [noise, drawn] = [0, 1].map(|_| add(&mut g, "output"));
+    let [grain, read] = [0, 1].map(|_| add(&mut g, "colorformula"));
+    let k = f64::from(from.1) / 2.0;
+    let place = format!("floor(x * {k} + 5000), floor(y * {k})");
+    for (id, text) in [
+        (
+            grain,
+            format!("rgb(random({place}), random({place} + 9000), 0.25)"),
+        ),
+        (read, text.to_string()),
+    ] {
+        assert_eq!(g.write_formula(id, "formula", &text), Some(true), "{text}");
+        assert!(g.get(id).unwrap().formula().unwrap().fault().is_none());
+    }
+    for (from, to) in [
+        ((grain, "output"), (noise, "input")),
+        ((noise, "frame"), (read, "pic1")),
+        ((read, "output"), (drawn, "input")),
+    ] {
+        g.connect(PortRef::new(from.0, from.1), PortRef::new(to.0, to.1))
+            .unwrap();
+    }
+    let shaders = [noise, drawn].map(|out| Arc::new(wgsl::build(&g, out).expect("cabled")));
+    let outputs = |send: bool, mode: OutputMode| {
+        [(noise, from), (drawn, to)]
+            .iter()
+            .zip(&shaders)
+            .map(|((id, size), s)| job(*id, *size, s, send, mode, resolve(&g, s, 0.0)))
+            .collect::<Vec<_>>()
+    };
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("a renderer");
+    link_all(&mut renderer, &outputs);
+    for n in 0..3 {
+        renderer.draw(&tick(n as f32, outputs(false, DRAW)));
+        drain(&gpu);
+    }
+    let of = |id| {
+        let texture = renderer.texture_of(id).expect("drawn");
+        let bytes = bytes_of(&gpu, &texture);
+        let halves = bytes.as_chunks::<2>().0;
+        halves
+            .iter()
+            .map(|b| u16::from_ne_bytes(*b))
+            .collect::<Vec<_>>()
+            .as_chunks::<4>()
+            .0
+            .to_vec()
+    };
+    (of(noise), of(drawn))
+}
+
+/// Where a pixel past the edge is read from: its number, and how many there are.
+type Past<'a> = &'a dyn Fn(i64, i64) -> i64;
+
+/// **`pixel1` is the pixel, to the bit**, and `px1` steps from one to the next, at any size
+/// and past every edge, where `pic1` between two is neither.
+#[test]
+fn a_formula_reads_single_pixels() {
+    let mirror = |i: i64, n: i64| {
+        let i = i.rem_euclid(2 * n);
+        i.min(2 * n - 1 - i)
+    };
+    let wrap = |i: i64, n: i64| i.rem_euclid(n);
+    let clamp = |i: i64, n: i64| i.clamp(0, n - 1);
+    let edges: [(&str, Past<'_>); 3] = [("", &mirror), (", wrap", &wrap), (", clamp", &clamp)];
+    for size in [(64, 36), (333, 217), (1920, 1080), (3840, 2160)] {
+        let (w, h) = (i64::from(size.0), i64::from(size.1));
+        for (word, past) in &edges {
+            // Four tenths off the middle of the pixel is the same pixel.
+            let text = format!("pixel1(x + 7.4 * px1, y - 5.4 * px1{word})");
+            let (noise, drawn) = over_noise(&text, size, size);
+            let wrong = (0..w * h)
+                .filter(|i| {
+                    let (x, y) = (past(i % w + 7, w), past(i / w - 5, h));
+                    drawn[*i as usize] != noise[(y * w + x) as usize]
+                })
+                .count();
+            assert_eq!(wrong, 0, "{size:?}{word}");
+        }
+    }
+    let (noise, drawn) = over_noise("pic1(x + 0.4 * px1, y)", (64, 36), (64, 36));
+    assert!(noise.iter().zip(&drawn).filter(|(a, b)| a == b).count() < 64);
+}
+
+/// Drawn at another size, a pixel is still one of the picture's own: a block of them larger, and
+/// smaller one in so many, by one side of each pair and never now one and now the other.
+#[test]
+fn a_picture_read_by_the_pixel_scales_in_whole_pixels() {
+    let (noise, drawn) = over_noise("pixel1(x, y)", (64, 36), (256, 144));
+    for (i, got) in drawn.iter().enumerate() {
+        let (x, y) = (i % 256 / 4, i / 256 / 4);
+        assert_eq!(*got, noise[y * 64 + x], "{x} {y}");
+    }
+    let (noise, drawn) = over_noise("pixel1(x, y)", (320, 180), (160, 90));
+    for (i, got) in drawn.iter().enumerate() {
+        let (x, y) = (i % 160 * 2 + 1, i / 160 * 2 + 1);
+        assert_eq!(*got, noise[y * 320 + x], "{x} {y}");
+    }
+}

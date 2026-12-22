@@ -7283,6 +7283,19 @@ a cable dragged out of the input starts from the output.
 **What lost: a `PortRef` that carries its side.** Every cable, file and command names a port by
 node and key, and one rule over the registry costs none of them anything.
 
+### The waveform and the raw spectrum are ports of their own
+
+**Chosen.** An audio source publishes Waveform and Raw Spectrum as lists beside its Spectrum
+([media.md](media.md#the-sound-as-numbers)).
+
+**What lost: an option on the Spectrum**, log-spaced decibels or even bins of amplitude. The two differ in
+length, in spacing and in scale, so switching it would turn whatever is cabled in wrong without a
+word, a Bands above all, and a patch that wants both would need a second node.
+
+**What lost: the raw spectrum in decibels**, on the Spectrum's scale. It would draw better in a row of
+bars and add up to nothing: the energy of a stretch of bins is a sum of amplitudes, and what is
+under the seventy-decibel window would be gone.
+
 ### A formula is a language of ours, and never WGSL
 
 **Chosen.** `formula` and `colorformula` take a small language and write the WGSL themselves
@@ -7321,6 +7334,14 @@ a loop is only ever where it has counted to, so a show put back to zero would no
 
 **What lost: four-part arithmetic on a color**, where `c * 0.9` fades the picture as well as
 darkening it. It is what a shader does and never what was meant.
+
+**What lost: `pixel1` on the pixels of the Output being drawn**, for a pattern that has none. One
+formula would then draw another picture in every Output it reaches, which no node here does
+([nodes.md](nodes.md#the-generator-contract)), and at a place the Output asks for, the middle of its own
+pixel, it would change nothing.
+
+**What lost: a third word, `pic1(x, y, sharp)`.** The one word there says what is past the edge, and
+a read wants both.
 
 **What lost: a shader for every key.** Each is a shader linked on another thread, some milliseconds for a short one and more for a long,
 and half a word is a mistake far more often than it is a formula.

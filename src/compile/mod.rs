@@ -811,15 +811,15 @@ impl<'a> CompileContext<'a> {
         name
     }
 
-    /// How wide the picture cabled into one of `id`'s inputs is for its height, as an `f32`
-    /// expression any stage may read: its frame is two units tall and twice this wide.
+    /// The size in pixels of the picture cabled into one of `id`'s inputs, as a `vec2u`
+    /// expression any stage may read.
     ///
     /// Each output says whose frame it draws (`OutputDef::frame`), so this walks up the cables
     /// through the nodes that leave a picture where it was to the texture it came from, and
     /// reads that texture's size as the shader runs: a picture that changes size rebuilds
-    /// nothing. 16:9 where the walk ends at no texture — nothing cabled in, a pattern, a
+    /// nothing. `None` where the walk ends at no texture — nothing cabled in, a pattern, a
     /// transform.
-    pub fn frame_aspect(&mut self, id: NodeId, key: &'static str) -> String {
+    pub fn frame_size(&mut self, id: NodeId, key: &'static str) -> Option<String> {
         let mut at = self.graph.source_of(PortRef::new(id, key));
         let mut seen = HashSet::new();
         while let Some(src) = at.filter(|src| seen.insert(*src)) {
@@ -830,11 +830,8 @@ impl<'a> CompileContext<'a> {
                 .and_then(|o| o.frame);
             at = match frame {
                 Some(FrameOf::Texture(port)) => {
-                    if self.utils_seen.insert(FRAME_ASPECT) {
-                        self.utils.push(FRAME_ASPECT);
-                    }
                     let tex = self.texture_uniform(src.node, port);
-                    return format!("frame_aspect(textureDimensions({tex}))");
+                    return Some(format!("textureDimensions({tex})"));
                 }
                 Some(FrameOf::Input(through)) => {
                     self.graph.source_of(PortRef::new(src.node, through))
@@ -842,7 +839,18 @@ impl<'a> CompileContext<'a> {
                 None => None,
             };
         }
-        UNFRAMED_ASPECT.to_string()
+        None
+    }
+
+    /// How wide the picture cabled into one of `id`'s inputs is for its height, as an `f32`
+    /// expression any stage may read: its frame is two units tall and twice this wide. 16:9
+    /// for one with no [`Self::frame_size`].
+    pub fn frame_aspect(&mut self, id: NodeId, key: &'static str) -> String {
+        let Some(size) = self.frame_size(id, key) else {
+            return UNFRAMED_ASPECT.to_string();
+        };
+        self.util(FRAME_ASPECT);
+        format!("frame_aspect({size})")
     }
 
     /// The sampler one of `id`'s texture outputs is read through: one of the module's

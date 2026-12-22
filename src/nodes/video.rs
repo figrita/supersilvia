@@ -222,7 +222,7 @@ impl VideoNode {
             delivered: None,
             black: Arc::new(Frame::solid(2, 2, [0, 0, 0, 255])),
             flat: Arc::new(crate::nodes::audio_ports::waveform_frame(
-                &[128; crate::audio::WAVEFORM_LEN],
+                &[0.0; crate::audio::WAVEFORM_LEN],
             )),
             scope: crate::nodes::audio_ports::Waveform::default(),
             sound: Sound::Silent,
@@ -316,12 +316,7 @@ impl VideoNode {
             // A flat line rather than nothing: a port that published no texture would sample
             // whatever was last uploaded under it.
             ctx.publish_frame(id, "oscilloscope", Arc::clone(&self.flat));
-            crate::nodes::audio_ports::publish_spectrum(
-                id,
-                ctx,
-                &[0.0; crate::audio::SCOPE_BINS],
-                1.0,
-            );
+            crate::nodes::audio_ports::publish_lists(id, ctx, &audio::Analysis::default(), 1.0);
             return;
         };
 
@@ -345,7 +340,7 @@ impl VideoNode {
             "oscilloscope",
             self.scope.frame(&read.analysis.waveform),
         );
-        crate::nodes::audio_ports::publish_spectrum(id, ctx, &read.analysis.spectrum, 1.0);
+        crate::nodes::audio_ports::publish_lists(id, ctx, &read.analysis, 1.0);
         for crossing in &read.crossings {
             let Some(port) = crate::nodes::audio_ports::EVENTS.get(crossing.band as usize) else {
                 continue;

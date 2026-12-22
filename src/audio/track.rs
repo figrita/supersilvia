@@ -575,12 +575,16 @@ mod tests {
                 .map(|i| {
                     let read = r.advance_to(f64::from(i) / 60.0);
                     let a = read.analysis;
-                    (a.rms, a.bands, a.spectrum, a.waveform, read.crossings)
+                    (
+                        (a.rms, a.bands, a.spectrum),
+                        (a.raw_spectrum, a.waveform),
+                        read.crossings,
+                    )
                 })
                 .collect::<Vec<_>>()
         };
         let fresh = film(&[]);
-        assert!(fresh.iter().any(|f| !f.4.is_empty()), "the band fires");
+        assert!(fresh.iter().any(|f| !f.2.is_empty()), "the band fires");
         // Just before the start, inside the reach of a continuous move; and far into the track,
         // on a step that leaves a hop part filled.
         assert_eq!(film(&[0.0]), fresh);
