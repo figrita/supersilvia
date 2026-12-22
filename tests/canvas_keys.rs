@@ -468,6 +468,44 @@ fn a_node_dropped_on_a_cable_splices_in() {
     );
 }
 
+/// A port's hover says what it is called and what it takes or gives, in a person's words, and
+/// its name in the tree is still its slug and its key.
+#[test]
+fn a_ports_hover_is_its_label_and_what_it_takes() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    for (name, words) in [
+        (
+            format!("checkerboard{cb}.color1 (varying color input)"),
+            "Odd Color: takes a picture",
+        ),
+        (
+            format!("checkerboard{cb}.frequency (varying number input)"),
+            "Frequency: takes a number, or one for every pixel",
+        ),
+        (
+            format!("checkerboard{cb}.output (varying color output)"),
+            "Output: gives a picture",
+        ),
+    ] {
+        let at = port(&h, &name);
+        // The tip waits for the pointer to rest.
+        move_to(&mut h, at);
+        h.run_steps(60);
+        assert!(h.query_by_label(words).is_some(), "no {words:?}");
+        assert!(h.query_by_label_contains("key:").is_none());
+    }
+    // A number control is named the same way.
+    let control = h
+        .get_by_label_contains(&format!("checkerboard{cb}.frequency 8"))
+        .rect()
+        .center();
+    move_to(&mut h, control);
+    h.run_steps(60);
+    assert!(h.query_by_label_contains("Frequency 8 ").is_some());
+}
+
 /// **A refused port says why.** Held over a port it cannot land on, a cable is told in words:
 /// a loop, a node feeding itself.
 #[test]

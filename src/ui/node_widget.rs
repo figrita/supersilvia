@@ -930,10 +930,7 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
         // The declared label, falling back to the key when that port is not on the
         // definition, so a port the instance carries and the kind does not still draws
         // something rather than nothing.
-        let label = in_def
-            .map(|i| i.label)
-            .or_else(|| out_def.map(|o| o.label))
-            .unwrap_or(port.key);
+        let label = port_label(node, port.key, !is_output);
         let room = label_room(
             band.width(),
             is_output,
@@ -2004,6 +2001,8 @@ fn number_spec(node: &Node, key: &str, value: f32, varying: bool) -> crate::ui::
     });
     let range = crate::nodes::control_range(def, node, key).unwrap_or(declared);
     crate::ui::number::NumberSpec {
+        label: def.input(key).map_or("", |i| i.label),
+        fader: false,
         value,
         default,
         range,
@@ -4170,6 +4169,17 @@ pub struct PortLook {
     pub fire: f32,
 }
 
+/// What a port's row is called: its declared label, or its key where that port is not on the
+/// definition, so a port the instance carries and the kind does not still has a name.
+fn port_label(node: &Node, key: &'static str, is_input: bool) -> &'static str {
+    if is_input {
+        node.def.input(key).map(|i| i.label)
+    } else {
+        node.def.output(key).map(|o| o.label)
+    }
+    .unwrap_or(key)
+}
+
 /// Draw one port dot and return its response.
 pub fn port(
     ui: &mut Ui,
@@ -4222,6 +4232,25 @@ pub fn port(
         }
         if convertible {
             text.push_str(" (convertible)");
+        }
+        text
+    };
+    let hover = || {
+        let mut text = format!(
+            "{}: {}",
+            port_label(node, slot.port.key, slot.is_input),
+            crate::ui::takes_or_gives(slot.ty, slot.is_input)
+        );
+        if let Some(value) = published {
+            let mut number = String::new();
+            let integral = node.def.output(slot.port.key).is_some_and(|o| o.integral);
+            readout(&mut number, value, integral);
+            text.push_str(", ");
+            text.push_str(&number);
+        }
+        if let Some(value) = published_color {
+            text.push_str(", ");
+            text.push_str(&crate::ui::color::to_hex(value));
         }
         text
     };
@@ -4306,12 +4335,9 @@ pub fn port(
         Sense::click_and_drag(),
     );
     if response.hovered() {
-        // `describe()` is also the accessibility name, unchanged, so a locator built on it
-        // keeps working; the second line is only for the hover, since the row now paints the
-        // label and the key it patches by is otherwise nowhere on the node.
-        response
-            .clone()
-            .on_hover_text(format!("{}\nkey: {}", describe(), slot.port.key));
+        // The words a person reads, not `describe()`: that is the name in the tree, which
+        // carries the slug and the key a test and an agent find the port by.
+        response.clone().on_hover_text(hover());
     }
     // Labeled so the agent clicks `checkerboard1.frequency (varying number input)` by name
     // rather than guessing coordinates. Layers 2 and 4 both read this.

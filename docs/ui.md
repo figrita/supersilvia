@@ -2317,8 +2317,8 @@ and the one chosen inserted between the two and wired both sides.
 
 The ring is twelve short segments on one radius — egui has no dashed circle and a dozen
 two-point dashes read as dotted at every zoom a port is legible at — drawn only on the frames
-a drag is in flight, so it costs nothing the rest of the time. A convertible port's hover text
-and its accessibility name both gain `(convertible)`, which is how a test and an agent see the
+a drag is in flight, so it costs nothing the rest of the time. A convertible port's
+accessibility name gains `(convertible)`, which is how a test and an agent see the
 state a picture shows.
 
 **A convertible port is one that `nodes::can_bridge` accepts**, and that is one question with
@@ -2530,7 +2530,7 @@ quick gesture and this is the findable one — a modifier nobody has been told a
 feature. See [the MIDI window](#the-midi-window).
 
 The control itself answers the range question without opening the popup at all: hovering it
-adds the range to the tooltip — `frequency 8/⬓ (0.1-64, step 0.1)` — which is what silvia's
+adds the range to the tooltip — `Frequency 8 /⬓ (0.1-64, step 0.1)`, by the row's label — which is what silvia's
 `Ctrl` + hover actually bought. See
 [decisions.md](decisions.md#the-s-numbers-range-editor-is-a-two-column-table-not-a-list-of-dragvalues).
 
@@ -2538,9 +2538,10 @@ adds the range to the tooltip — `frequency 8/⬓ (0.1-64, step 0.1)` — which
 
 **A port row paints `InputDef::label` or `OutputDef::label`**, not the port's key — `Sample
 Distance`, not `sampleDistance` — falling back to the key for a port whose definition cannot
-be found. The key stays what a cable, a saved file and the accessibility name use; it is on
-the row too, as a second line of the port dot's hover text, since it is what a patch file and
-an export report name. A label too long for its row is elided at the end with `…`, the same
+be found. The key stays what a cable, a saved file and the accessibility name use. **A port
+dot's hover is the label and what the port takes or gives**, in the words a refused cable uses:
+*Gate: takes a number*, *Output: gives a picture*, *Level: gives a number, 0.40*. A field is said
+by what it adds to a number: *Zoom: takes a number, or one for every pixel*. A label too long for its row is elided at the end with `…`, the same
 `fit` a select's value is cut with.
 
 Every `UniformNumber` output draws what it published this frame, right-aligned against its own
@@ -3792,8 +3793,11 @@ end of the channel's heading, which is a link to that workspace centerd on that 
 in the box, *No Output assigned*, named `Channel A: no Output assigned` for the tree. Then
 **Mix**: the **Crossfade** method first, above the fade it governs, then the balance as an
 `s-number` from −1 to +1, `A` and `B` at its two ends and no caption of its own — the tree
-names it `A / B balance`, and a binding's dot stands after the *Mix* heading — because the
-fade is a control and gets what every control gets — `Alt` + click binds it to a MIDI knob,
+names it `A / B balance`, and a binding's dot stands after the *Mix* heading. **Its drag is a
+fader's and not a scrub's**: the balance is where the pointer is along the track between the two
+steppers, from the press to the release and back from past either end, since the control is as
+long as the panel and is aimed at (`NumberSpec::fader`). `Shift` moves it by tenths. The
+fade is a control besides and gets what every control gets — `Alt` + click binds it to a MIDI knob,
 see [the MIDI window](#the-midi-window) — then **Blackout** and **Freeze**.
 
 **Blackout and Freeze are two presses side by side under the fade**, each half the panel and

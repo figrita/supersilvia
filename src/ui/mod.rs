@@ -2562,6 +2562,8 @@ fn range_editor(
             _ => return None,
         };
         Some(number::NumberSpec {
+            label: def.input(key)?.label,
+            fader: false,
             value,
             default,
             range: n
@@ -3075,6 +3077,17 @@ fn carried(ty: PortType) -> &'static str {
         PortType::ListColor => "a color list",
         PortType::Action => "an event",
         PortType::Solid => "a solid",
+    }
+}
+
+/// What a port takes or gives, as its hover says it: *takes a number*, *gives a picture*. A
+/// varying number is said by what it adds to a plain one.
+fn takes_or_gives(ty: PortType, is_input: bool) -> String {
+    match (ty, is_input) {
+        (PortType::VaryingNumber, true) => "takes a number, or one for every pixel".to_owned(),
+        (PortType::VaryingNumber, false) => "gives a number for every pixel".to_owned(),
+        (ty, true) => format!("takes {}", carried(ty)),
+        (ty, false) => format!("gives {}", carried(ty)),
     }
 }
 

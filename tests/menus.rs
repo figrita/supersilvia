@@ -97,6 +97,50 @@ fn a_save_says_so_and_unsaved_work_wears_a_dot() {
     std::fs::remove_dir_all(&base).ok();
 }
 
+/// The crossfader is under the pointer for the whole of a drag, from anywhere on its track to
+/// past its ends, and `Escape` puts it back.
+#[test]
+fn the_crossfader_follows_the_pointer() {
+    let mut h = harness();
+    let fade = h.get_by_label("A / B balance -1.00").rect();
+    // The track is what lies between the two caps.
+    let cap = supersilvia::ui::number::BUTTON_WIDTH;
+    let (left, width) = (fade.left() + cap, fade.width() - cap * 2.0);
+    let at = |share: f32| Pos2::new(left + width * share, fade.center().y);
+    let event = |h: &mut Harness<'_, App>, pos, pressed| {
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.step();
+    };
+    let travel = |h: &mut Harness<'_, App>, pos| {
+        h.input_mut().events.push(egui::Event::PointerMoved(pos));
+        h.run_steps(2);
+    };
+    travel(&mut h, at(0.1));
+    event(&mut h, at(0.1), true);
+    for share in [0.3, 0.75, 0.5, 0.9] {
+        travel(&mut h, at(share));
+        let want = share * 2.0 - 1.0;
+        let is = h.state().mixer().balance;
+        assert!((is - want).abs() < 0.02, "at {share}: {is}, not {want}");
+    }
+    travel(&mut h, at(1.2));
+    assert_eq!(h.state().mixer().balance, 1.0);
+    travel(&mut h, at(0.95));
+    assert!(
+        h.state().mixer().balance < 0.95,
+        "it leaves the end at once"
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().mixer().balance, -1.0, "put back");
+    event(&mut h, at(0.95), false);
+}
+
 /// The place of an example in the list by its title.
 fn example(title: &str) -> usize {
     supersilvia::examples::EXAMPLES
