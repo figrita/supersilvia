@@ -652,6 +652,11 @@ fn a_solid_on_a_picture_input_offers_a_render() {
     let to = port(&h, &format!("output{out}.input (varying color input)"));
     hold_and_move(&mut h, from, to);
     release_at(&mut h, to);
+    h.run_steps(60);
+    assert!(
+        h.query_by_label("Input: takes a picture").is_none(),
+        "the port's hover lies over the offer"
+    );
     h.get_by_label("convert with solidrender.solid to output")
         .click();
     h.run_steps(2);

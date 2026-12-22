@@ -4168,6 +4168,9 @@ pub struct PortLook {
     /// decaying to 0. Zero on every port that is not an action, and on every frame nothing
     /// has happened on.
     pub fire: f32,
+    /// The conversion menu or the browser is up, beside the port a cable was let go on: no hover,
+    /// which would lie over the list.
+    pub quiet: bool,
 }
 
 /// What a port's row is called: its declared label, or its key where that port is not on the
@@ -4199,6 +4202,7 @@ pub fn port(
         published,
         published_color,
         fire,
+        quiet,
     } = *look;
     let r = canvas::PORT_RADIUS * t.zoom;
     let hit = port_hit(slot.center, t);
@@ -4335,7 +4339,7 @@ pub fn port(
             .with(("port", slot.port.node, slot.port.key, slot.is_input)),
         Sense::click_and_drag(),
     );
-    if response.hovered() {
+    if !quiet && response.hovered() {
         // The words a person reads, not `describe()`: that is the name in the tree, which
         // carries the slug and the key a test and an agent find the port by.
         response.clone().on_hover_text(hover());

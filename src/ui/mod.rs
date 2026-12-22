@@ -2001,6 +2001,7 @@ fn ports(
             published,
             published_color,
             fire: pass.fires.get(&slot.port).copied().unwrap_or(0.0),
+            quiet: state.bridging.is_some() || state.browser.is_some(),
         };
         let response = node_widget::port(ui, slot, cx.node, &cx.t, &look, cx.theme());
         // Grabbing and not allowed, while a cable is in flight, are `gesture_cursor`'s.
