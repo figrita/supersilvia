@@ -7390,8 +7390,10 @@ fn a_drag_on_the_track_jumps_to_that_position() {
     let id = h.state().graph().iter().next().expect("one node").0;
 
     let rect = h.get_by_label_contains("checkerboard1.frequency 8").rect();
-    // Three quarters along a 1..64 track, clear of both the steppers and the number.
-    let from = Pos2::new(rect.left() + rect.width() * 0.75, rect.center().y);
+    // Nine tenths along a 0.1..64 track, which is the bar between the steppers, and clear
+    // of the number.
+    let track = rect.shrink2(egui::vec2(supersilvia::ui::number::BUTTON_WIDTH, 0.0));
+    let from = Pos2::new(track.left() + track.width() * 0.9, track.center().y);
     drag_with(
         &mut h,
         from,
@@ -7400,7 +7402,7 @@ fn a_drag_on_the_track_jumps_to_that_position() {
     );
     let jumped = float(&h, id, "frequency");
     assert!(
-        (jumped - 48.0).abs() <= 2.0,
+        (jumped - 57.6).abs() <= 2.0,
         "a press on the track lands where it was pressed, got {jumped}"
     );
 
@@ -11497,6 +11499,13 @@ fn the_picture_moves_to_the_image_node_and_the_meters_to_the_main_input() {
             ],
         })
         .expect("nodes that are there");
+    // A sound chosen, since with nothing chosen the meters' band says where to choose one.
+    h.state_mut()
+        .handle_main_input(supersilvia::ui::maininput::MainInputAction::SetAudio(
+            supersilvia::maininput::AudioSource::File {
+                asset: "nowhere.wav".to_owned(),
+            },
+        ));
     // Enough frames for the synth to have ticked both and for its snapshot to have come
     // back: the meters draw what `CpuNode::scope` published, and a node that has not ticked
     // has published nothing.
