@@ -220,6 +220,71 @@ def waveform(new):
     return e
 
 
+def knot(new):
+    e = new("The waveform drawn against itself", "The sound's own samples as places: a ring in silence, thrown wide by every beat")
+    e.note(
+        40,
+        40,
+        CHOOSE_AUDIO + " The Main Input's Waveform is the sound itself as a list, its newest 512 "
+        "samples from -1 to 1. The Formula puts each one on a ring, pushed sideways by its own "
+        "sample and up by one a little later, which the Cycle hands it. Silence is the plain "
+        "ring, and the louder the sound the further its dots are thrown, into the echoes of the "
+        "Output's last frame. Try the Cycle's Shift, or 0.7 larger in the Formula for a wilder "
+        "one.",
+    )
+    master = e.master(0, 0, length=8.0)
+    mi = main_input(e, uniforms=False)
+    few = e.add("resample", 0, 0, controls={"count": 256.0})
+    e.cable(mi, "waveform", few, "list")
+    later = e.add("cycle", 0, 0, controls={"count": 256.0, "shift": -24.0})
+    e.cable(few, "output", later, "list")
+    place = e.add(
+        "formula",
+        0,
+        0,
+        values={
+            "formula": {
+                "Formula": "// the push fades out where the ring's two ends meet\n"
+                "push = 0.7 * sin(pi * item / items) ^ 0.5\n"
+                "at = tau * item / items\n"
+                "out2 = 0.45 * sin(at) + push * b\n"
+                "0.45 * cos(at) + push * a"
+            }
+        },
+        width=300,
+    )
+    e.cable(few, "output", place, "a")
+    e.cable(later, "output", place, "b")
+    hues = e.add("range", 0, 0, controls={"count": 256.0, "from": 0.0, "to": 1.0}, options={"ends": "from"})
+    colors = e.add("hsla", 0, 0, controls={"s": 0.9, "l": 0.6})
+    e.cable(hues, "list", colors, "h")
+    dot = e.add("circle", 0, 0, controls={"radius": 0.8, "softness": 0.5, "foreground": "#ffffff", "background": "#00000000"})
+    dots = e.add(
+        "stamp",
+        0,
+        0,
+        controls={"size": 0.025, "bgColor": "#00000000"},
+        options={"layout": "points", "perCopy": "on"},
+    )
+    e.cable(dot, "color", dots, "input")
+    e.cable(place, "output", dots, "copyX")
+    e.cable(place, "out2", dots, "copyY")
+    e.cable(few, "output", dots, "count")
+    e.cable(colors, "output", dots, "copyColor")
+    out = e.output(0, 0)
+    grow = e.add("zoom", 0, 0, controls={"zoom": 1.015})
+    e.cable(out, "frame", grow, "input")
+    turn = e.add("rotate", 0, 0, controls={"angle": 0.002})
+    e.cable(grow, "output", turn, "input")
+    fade = e.add("colorshift", 0, 0, controls={"value": 0.93})
+    e.cable(turn, "output", fade, "input")
+    layer = e.add("layerblend", 0, 0, options={"blend_mode": "screen"})
+    e.cable(fade, "output", layer, "background")
+    e.cable(dots, "output", layer, "foreground")
+    e.cable(layer, "output", out, "input")
+    return e
+
+
 def solid(new):
     e = new("Sound morphs a solid", "The bass band morphs a crystal into a ball", "solids")
     e.note(
@@ -255,5 +320,6 @@ def examples(new):
         auto_gain(new),
         slew(new),
         waveform(new),
+        knot(new),
         solid(new),
     ]

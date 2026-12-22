@@ -1,0 +1,439 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "The waveform drawn against itself",
+  "kind": "video",
+  "blurb": "The sound's own samples as places: a ring in silence, thrown wide by every beat",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "First choose a sound in the Main Input panel on the left, under Audio: a microphone, a Sound file, or System audio (what you hear). The Main Input's Waveform is the sound itself as a list, its newest 512 samples from -1 to 1. The Formula puts each one on a ring, pushed sideways by its own sample and up by one a little later, which the Cycle hands it. Silence is the plain ring, and the louder the sound the further its dots are thrown, into the echoes of the Output's last frame. Try the Cycle's Shift, or 0.7 larger in the Formula for a wilder one."
+        }
+      },
+      "width": 380.0,
+      "height": 136.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "maininput",
+      "pos": {
+        "x": 520.0,
+        "y": 390.0
+      },
+      "controls": {},
+      "options": {
+        "uniforms": "off",
+        "events": "off"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "resample",
+      "pos": {
+        "x": 900.0,
+        "y": 390.0
+      },
+      "controls": {
+        "count": {
+          "Float": 256.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "cycle",
+      "pos": {
+        "x": 1160.0,
+        "y": 390.0
+      },
+      "controls": {
+        "count": {
+          "Float": 256.0
+        },
+        "shift": {
+          "Float": -24.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "formula",
+      "pos": {
+        "x": 1420.0,
+        "y": 390.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "// the push fades out where the ring's two ends meet\npush = 0.7 * sin(pi * item / items) ^ 0.5\nat = tau * item / items\nout2 = 0.45 * sin(at) + push * b\n0.45 * cos(at) + push * a"
+        }
+      },
+      "width": 300.0
+    },
+    {
+      "id": 7,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 650.0
+      },
+      "controls": {
+        "count": {
+          "Float": 256.0
+        },
+        "from": {
+          "Float": 0.0
+        },
+        "to": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "ends": "from"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "hsla",
+      "pos": {
+        "x": 900.0,
+        "y": 650.0
+      },
+      "controls": {
+        "s": {
+          "Float": 0.9
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "circle",
+      "pos": {
+        "x": 520.0,
+        "y": 826.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.8
+        },
+        "softness": {
+          "Float": 0.5
+        },
+        "foreground": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "stamp",
+      "pos": {
+        "x": 1800.0,
+        "y": 826.0
+      },
+      "controls": {
+        "size": {
+          "Float": 0.025
+        },
+        "bgColor": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "options": {
+        "layout": "points",
+        "perCopy": "on"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "output",
+      "pos": {
+        "x": 2356.0,
+        "y": 1048.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "zoom",
+      "pos": {
+        "x": 520.0,
+        "y": 1048.0
+      },
+      "controls": {
+        "zoom": {
+          "Float": 1.015
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "rotate",
+      "pos": {
+        "x": 900.0,
+        "y": 1048.0
+      },
+      "controls": {
+        "angle": {
+          "Float": 0.002
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "colorshift",
+      "pos": {
+        "x": 1160.0,
+        "y": 1048.0
+      },
+      "controls": {
+        "value": {
+          "Float": 0.93
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "layerblend",
+      "pos": {
+        "x": 2096.0,
+        "y": 1048.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "screen"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "waveform"
+      },
+      "to": {
+        "node": 4,
+        "key": "list"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "list"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "list"
+      },
+      "to": {
+        "node": 8,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "color"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "copyX"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "out2"
+      },
+      "to": {
+        "node": 10,
+        "key": "copyY"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "count"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "copyColor"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "frame"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    }
+  ]
+}

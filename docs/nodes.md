@@ -149,7 +149,7 @@ The registry is `&'static [&'static NodeDef]`. No trait objects, no vtables.
 A `VaryingColor` output is an **expression**. `OutputKind::Shader` inlines one into the
 consumer's module; `OutputKind::Texture` samples a frame the node's `tick` published. Nothing
 limits how many of either a node declares, and `video` has two textures — its picture and its
-oscilloscope — beside three uniform numbers, its Spectrum list and three actions.
+oscilloscope — beside three uniform numbers, three lists and three actions.
 
 **Every one of them is addressed by its port.** `publish_frame` takes a port key, `App::frames`
 and `FrameJob::sources` are keyed by `PortRef`, and the renderer's upload and uniform map are
@@ -1044,6 +1044,10 @@ middle — the spectrum interpolated between bucket centers — so no band is ev
 High runs the bands from high to low; any list is read as a spectrum, its items log-spaced over
 20 Hz to 20 kHz whatever its length, and an empty one is no bands.
 
+**Every audio source publishes its sound as numbers too**: Waveform, its newest 512 samples, and
+Raw Spectrum, the 512 even bins those levels are gathered from, both only while something is
+cabled to them ([media.md](media.md#the-sound-as-numbers)).
+
 **Lag is Slew's list form**, easing only: an item covers `1 − e^(−dt / Rise)` of the way up
 each tick and Fall's on the way down, so a step is 63% there after one of them, and zero lands
 at once; it steps on `dt`, so it holds while paused and across a jump. Its state is per item,
@@ -1749,7 +1753,7 @@ smoothings it is: `Rate Limit` leaves at a constant speed and arrives with a cor
 dt)` of the remaining gap each frame, so it slows as it lands. The same two knobs read as a
 speed in one and as an approach rate in the other, which is what keeps a fall slower than a
 rise in both. `audioin` publishes level, peak,
-three bands and a Spectrum list from the default input device, smoothed only as much as its control asks —
+three bands and three lists of the sound from the default input device, smoothed only as much as its control asks —
 zero by default. `camera` publishes a V4L2 device, or the GStreamer test pattern, as a
 texture; `auto` probes for the first node that can capture, since `/dev/video0` is an
 output-only loopback on any desktop running OBS. Its icon is silvia's camcorder, `📹`, not a

@@ -566,6 +566,55 @@ fn a_band_crossing_its_level_fires_an_event_placed_inside_the_frame() {
     );
 }
 
+/// A clip's own sound as numbers: a 100 Hz tone in the samples themselves, between -1 and 1,
+/// and in the two bins its frequency falls between.
+#[test]
+fn a_video_gives_its_sound_as_lists() {
+    let Some(file) = clip_with_sound("sound-lists") else {
+        return;
+    };
+    let (mut app, id) = app_with_video(&file);
+    let lists = ["waveform", "rawSpectrum"].map(|key| {
+        app.apply(Command::AddNode {
+            slug: "length",
+            at: Pos2::ZERO,
+            workspace: app.graph().default_workspace(),
+        })
+        .unwrap();
+        let length = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let from = PortRef::new(id, key);
+        app.apply(Command::Connect {
+            from,
+            to: PortRef::new(length, "list"),
+        })
+        .unwrap();
+        from
+    });
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let [wave, raw] = loop {
+        app.tick(1.0 / 60.0);
+        let read = lists.map(|l| app.snapshot().lists.get(&l).cloned().unwrap_or_default());
+        // Past the clip's start, where the window is half silence.
+        if read[1].iter().any(|v| *v > 0.5) {
+            break read;
+        }
+        assert!(Instant::now() < deadline, "the clip was never heard");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!((wave.len(), raw.len()), (512, 512));
+    let most = wave.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    assert!((0.7..=1.0).contains(&most), "{most}");
+    // 512 samples at 48 kHz are a little over one wave of 100 Hz.
+    let crossings = wave
+        .windows(2)
+        .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+        .count();
+    assert!((1..=2).contains(&crossings), "{crossings}");
+    let loudest = (0..512).max_by(|a, b| raw[*a].total_cmp(&raw[*b])).unwrap();
+    assert!((2..=3).contains(&loudest), "bin {loudest}, 47 Hz each");
+    assert!(raw[40..].iter().all(|v| *v < 0.02), "nothing high");
+}
+
 /// The bug this file's `PortRef` keys exist for.
 ///
 /// A node has as many outputs as it declares, and `video` has two textures: its picture and

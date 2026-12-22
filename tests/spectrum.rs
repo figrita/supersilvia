@@ -2,7 +2,7 @@
 
 //! The spectrum as a list, through the whole tick: an audio source's Spectrum reaches the List
 //! nodes in the frame it is published, Bands gathers it, and Lag eases a list and starts again
-//! with its node.
+//! with its node. And the Waveform and Raw Spectrum lists, published while they are read.
 //!
 //! No device is opened. A Main Input with no source chosen and a Video with no file are
 //! silence, which is 128 buckets of zero; the analysis behind a real signal is the pure
@@ -45,14 +45,20 @@ fn list(app: &App, port: PortRef) -> Option<Vec<f64>> {
     app.snapshot().lists.get(&port).cloned()
 }
 
-/// Every audio source declares the one Spectrum, a number list.
+/// Every audio source declares the same three number lists.
 #[test]
-fn every_audio_source_has_a_spectrum_list() {
+fn every_audio_source_has_the_three_lists() {
     for slug in ["audioin", "maininput", "video"] {
         let def = nodes::find(slug).unwrap();
-        let out = def.output("spectrum").expect("a Spectrum output");
-        assert_eq!(out.ty, PortType::ListNumber, "{slug}");
-        assert_eq!(out.label, "Spectrum", "{slug}");
+        for (key, label) in [
+            ("waveform", "Waveform"),
+            ("spectrum", "Spectrum"),
+            ("rawSpectrum", "Raw Spectrum"),
+        ] {
+            let out = def.output(key).unwrap_or_else(|| panic!("{slug} {key}"));
+            assert_eq!(out.ty, PortType::ListNumber, "{slug}");
+            assert_eq!(out.label, label, "{slug}");
+        }
     }
 }
 
@@ -95,6 +101,29 @@ fn the_spectrum_reaches_length_get_and_bands() {
             Some(16.0),
             "{source}: sixteen bands by default"
         );
+    }
+}
+
+/// Waveform and Raw Spectrum are lists on every audio source, 512 zeros in silence, and are
+/// worked out only while something is cabled to them.
+#[test]
+fn the_sound_as_numbers_is_published_only_while_it_is_read() {
+    for source in ["maininput", "video"] {
+        for key in ["waveform", "rawSpectrum"] {
+            let mut app = App::headless();
+            let input = added(&mut app, source);
+            let length = added(&mut app, "length");
+            let from = PortRef::new(input, key);
+            let to = PortRef::new(length, "list");
+            app.tick(1.0 / 60.0);
+            assert_eq!(list(&app, from), None, "{source} {key}");
+            connect(&mut app, from, to);
+            app.tick(1.0 / 60.0);
+            assert_eq!(list(&app, from), Some(vec![0.0; 512]), "{source} {key}");
+            app.apply(Command::Disconnect { to }).unwrap();
+            app.tick(1.0 / 60.0);
+            assert_eq!(list(&app, from), None, "{source} {key} unplugged");
+        }
     }
 }
 

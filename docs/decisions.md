@@ -7283,6 +7283,19 @@ a cable dragged out of the input starts from the output.
 **What lost: a `PortRef` that carries its side.** Every cable, file and command names a port by
 node and key, and one rule over the registry costs none of them anything.
 
+### The waveform and the raw spectrum are ports of their own
+
+**Chosen.** An audio source publishes Waveform and Raw Spectrum as lists beside its Spectrum
+([media.md](media.md#the-sound-as-numbers)).
+
+**What lost: an option on the Spectrum**, log-spaced decibels or even bins of amplitude. The two differ in
+length, in spacing and in scale, so switching it would turn whatever is cabled in wrong without a
+word, a Bands above all, and a patch that wants both would need a second node.
+
+**What lost: the raw spectrum in decibels**, on the Spectrum's scale. It would draw better in a row of
+bars and add up to nothing: the energy of a stretch of bins is a sum of amplitudes, and what is
+under the seventy-decibel window would be gone.
+
 ### A formula is a language of ours, and never WGSL
 
 **Chosen.** `formula` and `colorformula` take a small language and write the WGSL themselves

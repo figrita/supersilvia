@@ -331,6 +331,30 @@ draws.
 A Main Input with no source chosen and a `video` with no soundtrack publish 128 zeros, so a
 count read from the list does not change when the sound arrives.
 
+### The sound as numbers
+
+Two more number lists stand beside the Spectrum, for a patch that draws the sound itself or does
+its own arithmetic on it. Each has 512 items, so one matches the other item for item, and two of
+either fit a list's 1,024 by a Join.
+
+**Waveform** is the newest 512 samples, oldest first, from −1 to 1: 10.7 ms at 48 kHz. They are
+the samples the Oscilloscope draws, before it rounds them to a byte each, and past the DC
+blocker the analysis starts with, so an offset a microphone adds does not push the line off
+center. A frame at 60 a second is 800 samples, so one frame's waveform does not reach back to the
+last one's.
+
+**Raw Spectrum** is the FFT's own bins, evenly spaced: item *i* is *i* × 46.9 Hz at 48 kHz, the
+sample rate over 1,024, from 0 Hz to just under half the rate. A file is always read at 48 kHz and a
+device at its own rate. Each is the **amplitude** in the last window of 1,024 samples, 1 for a
+full-scale sine on the bin and half that on the two beside it, with nothing smoothed, gathered or
+turned into decibels. Music is quiet on this scale, its loudest bin a few
+tenths and its top octaves about a thousandth. `log10(a) * 20 / 70 + 1` in a Formula is the Spectrum's scale. **Bands** reads any list as
+log-spaced, so it is the Spectrum's reader and not this one's.
+
+Both are multiplied by Gain where the Spectrum is, both are 512 zeros in silence, and both are
+mono, as the whole analysis is: a source is mixed down before it is analyzed. They are published
+only while something is cabled to them, so a row with no cable shows no chart.
+
 ### Monitoring
 
 Every audio source has a `monitor` control: **zero is off and anything above it is the level**.

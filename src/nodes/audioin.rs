@@ -27,7 +27,8 @@ pub static DEF: NodeDef = NodeDef {
     icon: "🎤",
     label: "Audio In",
     tooltip: "The default input device, analyzed: level, peak, three bands, and an event \
-              each time a band crosses the level you set.",
+              each time a band crosses the level you set. Waveform and Raw Spectrum are the sound \
+              itself as lists, for formulas and for drawing it.",
     inputs: crate::audio_inputs![
         InputDef {
             key: "gain",
@@ -193,7 +194,7 @@ impl CpuNode for AudioIn {
             analysis.bands[2],
         ];
         ctx.publish_frame(id, "oscilloscope", self.scope.frame(&analysis.waveform));
-        crate::nodes::audio_ports::publish_spectrum(id, ctx, &analysis.spectrum, gain);
+        crate::nodes::audio_ports::publish_lists(id, ctx, &analysis, gain);
         for (i, key) in OUTPUTS.iter().enumerate() {
             ctx.publish(id, key, f64::from(raw[i]) * gain);
         }

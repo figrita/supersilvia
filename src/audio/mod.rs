@@ -64,8 +64,13 @@ pub const SCOPE_HI_HZ: f32 = 20_000.0;
 
 /// Samples in the published waveform, which becomes a 512x1 texture an oscilloscope
 /// samples. silvia's number, and it is the right one: a line drawn across a node is not
-/// worth more resolution than this.
+/// worth more resolution than this. It is also as many items as the [`RAW_BINS`], so the two
+/// lists an audio source publishes match item for item.
 pub const WAVEFORM_LEN: usize = 512;
+
+/// Bins in the published raw spectrum: the FFT's own from zero up, all but the last, which is
+/// half the sample rate itself. Bin `k` is `k` times the sample rate over [`FFT_SIZE`].
+pub const RAW_BINS: usize = FFT_SIZE / 2;
 
 /// The band index a volume crossing carries. Volume is not a band — it is the whole signal —
 /// but it thresholds identically, so it rides in the same log.
@@ -148,9 +153,12 @@ pub struct Analysis {
     /// `SCOPE_HI_HZ`, each the loudest bin under it on the bands' decibel window. What the
     /// scope draws behind the band markers, and every audio source's Spectrum list.
     pub spectrum: [f32; SCOPE_BINS],
-    /// The newest samples, `128` at silence. Uploaded as a 512x1 texture for an
-    /// oscilloscope, which is why it is bytes and not floats.
-    pub waveform: [u8; WAVEFORM_LEN],
+    /// The last step's FFT, a bin each, as an amplitude: 1 for a full-scale sine on the bin.
+    /// Nothing smoothed, gathered or measured in decibels.
+    pub raw_spectrum: [f32; RAW_BINS],
+    /// The newest samples, oldest first, 0 at silence. Past the DC blocker, so a full-scale
+    /// one can stand a little over 1.
+    pub waveform: [f32; WAVEFORM_LEN],
     /// When this was written, on the audio thread. `age` is what a consumer wants.
     pub published: Option<Instant>,
     /// Samples seen since the stream started.
@@ -166,7 +174,8 @@ impl Default for Analysis {
             peak: 0.0,
             bands: [0.0; BANDS],
             spectrum: [0.0; SCOPE_BINS],
-            waveform: [128; WAVEFORM_LEN],
+            raw_spectrum: [0.0; RAW_BINS],
+            waveform: [0.0; WAVEFORM_LEN],
             published: None,
             samples: 0,
             crossings: Crossings::default(),
@@ -215,6 +224,7 @@ pub struct Analyzer {
     /// What the last step computed, republished until the next one.
     bands: [f32; BANDS],
     scope_bins: [f32; SCOPE_BINS],
+    raw_bins: [f32; RAW_BINS],
 }
 
 /// Pole of the DC blocker. At 48 kHz this is a corner near 25 Hz: an offset a microphone
@@ -253,6 +263,7 @@ impl Analyzer {
             since_step: 0,
             bands: [0.0; BANDS],
             scope_bins: [0.0; SCOPE_BINS],
+            raw_bins: [0.0; RAW_BINS],
         }
     }
 
@@ -284,6 +295,7 @@ impl Analyzer {
         self.gates = [false; BANDS + 1];
         self.bands = [0.0; BANDS];
         self.scope_bins = [0.0; SCOPE_BINS];
+        self.raw_bins = [0.0; RAW_BINS];
     }
 
     /// Push one block of mono samples. Allocates nothing.
@@ -320,11 +332,11 @@ impl Analyzer {
         // meter is looking at.
         self.cross(BANDS, rms, self.samples);
 
-        let mut waveform = [128u8; WAVEFORM_LEN];
+        let mut waveform = [0.0; WAVEFORM_LEN];
         for (i, slot) in waveform.iter_mut().enumerate() {
             // The newest `WAVEFORM_LEN` samples, oldest first.
             let from = (self.head + FFT_SIZE - WAVEFORM_LEN.min(FFT_SIZE) + i) % FFT_SIZE;
-            *slot = (self.ring[from].mul_add(127.0, 128.0)).clamp(0.0, 255.0) as u8;
+            *slot = self.ring[from];
         }
 
         Analysis {
@@ -332,6 +344,7 @@ impl Analyzer {
             peak,
             bands: self.bands,
             spectrum: self.scope_bins,
+            raw_spectrum: self.raw_bins,
             waveform,
             published: Some(Instant::now()),
             samples: self.samples,
@@ -355,7 +368,11 @@ impl Analyzer {
         // what makes the ported band constants mean what they meant: they were tuned against
         // a browser's byte spectrum, which is this domain.
         for k in 0..self.smoothed_bins.len() {
-            let now = bands::to_db_fraction(self.magnitude(k));
+            let magnitude = self.magnitude(k);
+            if let Some(raw) = self.raw_bins.get_mut(k) {
+                *raw = magnitude;
+            }
+            let now = bands::to_db_fraction(magnitude);
             let s = &mut self.smoothed_bins[k];
             *s = *s * bands::BIN_SMOOTHING + now * (1.0 - bands::BIN_SMOOTHING);
         }
@@ -1034,6 +1051,55 @@ mod tests {
         }
     }
 
+    // ---------------------------------------------------------------- as it is
+
+    /// The waveform is the last samples pushed, in their order, however they were chunked.
+    #[test]
+    fn the_waveform_is_the_newest_samples_oldest_first() {
+        let tone = sine(1000.0, 48_000, FFT_SIZE * 4 + 77, 0.8);
+        let mut a = Analyzer::new(48_000);
+        let mut last = Analysis::default();
+        for block in tone.chunks(333) {
+            last = a.push(block);
+        }
+        for (got, want) in last.waveform.iter().zip(&tone[tone.len() - WAVEFORM_LEN..]) {
+            // What the DC blocker turns a kilohertz by.
+            assert!((got - want).abs() < 0.03, "{got} against {want}");
+        }
+    }
+
+    /// A tone on bin `k` is its own amplitude there, whatever the tone's size, half that on
+    /// the bins beside it, which is the window's, and next to nothing anywhere else.
+    #[test]
+    fn a_raw_bin_is_the_amplitude_at_its_own_frequency() {
+        for (k, amplitude) in [(20, 1.0), (100, 0.1), (400, 0.001)] {
+            let hz = k as f32 * 48_000.0 / FFT_SIZE as f32;
+            let mut a = Analyzer::new(48_000);
+            let raw = a
+                .push(&sine(hz, 48_000, FFT_SIZE * 4, amplitude))
+                .raw_spectrum;
+            assert!((raw[k] / amplitude - 1.0).abs() < 0.02, "{k}: {}", raw[k]);
+            for beside in [raw[k - 1], raw[k + 1]] {
+                assert!((beside / amplitude - 0.5).abs() < 0.02, "{k}: {beside}");
+            }
+            for (i, v) in raw.iter().enumerate().filter(|(i, _)| i.abs_diff(k) > 2) {
+                assert!(*v < amplitude * 0.02, "{k}: bin {i} reads {v}");
+            }
+        }
+    }
+
+    /// The raw spectrum is one window's: what came before the last 1,024 samples is gone
+    /// from it.
+    #[test]
+    fn the_raw_spectrum_holds_nothing_from_before() {
+        let mut a = Analyzer::new(48_000);
+        let loud = a.push(&sine(1000.0, 48_000, FFT_SIZE * 4, 1.0));
+        assert!(loud.raw_spectrum.iter().any(|v| *v > 0.5));
+        // Two windows, the first for the DC blocker to come to rest in.
+        let after = a.push(&vec![0.0; FFT_SIZE * 2]);
+        assert!(after.raw_spectrum.iter().all(|v| *v < 1e-3));
+    }
+
     // ---------------------------------------------------------------- thresholds
 
     #[test]
@@ -1142,12 +1208,12 @@ mod tests {
         let mut a = Analyzer::new(48_000);
         let r = a.push(&vec![0.0; FFT_SIZE]);
         assert!(
-            r.waveform.iter().all(|&s| s == 128),
+            r.waveform.iter().all(|&s| s == 0.0),
             "silence is the center"
         );
         let r = a.push(&sine(440.0, 48_000, FFT_SIZE, 1.0));
-        assert!(r.waveform.iter().any(|&s| s > 200), "and a tone swings");
-        assert!(r.waveform.iter().any(|&s| s < 55));
+        assert!(r.waveform.iter().any(|&s| s > 0.57), "and a tone swings");
+        assert!(r.waveform.iter().any(|&s| s < -0.57));
     }
 
     /// The producer-to-consumer handoff is what the whole design rests on: a value written
