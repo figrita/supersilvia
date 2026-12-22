@@ -310,6 +310,39 @@ def crt(new):
     return e
 
 
+def bend(new):
+    e = new("Bend a picture with a formula", "A checkerboard read from places a formula works out")
+    e.note(
+        40,
+        40,
+        "Color Formula reads Picture 1 at any place: pic1(x, y) is the picture as it is, and "
+        "adding to x or y takes each pixel from somewhere else. Here the place is turned about the "
+        "center, more the nearer it is, and rippled. A is how far it turns, swung by the "
+        "Oscillator, and B is the ripple. The last line darkens the edge. Cable any picture in.",
+    )
+    board = e.add("checkerboard", 0, 0, controls={"frequency": 5.0, "color1": "#ff4f8b", "color2": "#1b1b3a"})
+    e_osc = e.add("oscillator", 0, 0, controls={"speed": 0.125, "amplitude": 2.5, "offset": 0.0})
+    f = e.add(
+        "colorformula",
+        0,
+        0,
+        controls={"b": 0.06},
+        values={
+            "formula": {
+                "Formula": "p = turn((x, y), a * exp(-radius * 2))\n"
+                "wave = b * sin(radius * 20)\n"
+                "c = pic1(p * (1 + wave))\n"
+                "c * smoothstep(1.9, 0.4, radius)"
+            }
+        },
+        width=320,
+    )
+    e.cable(board, "output", f, "pic1")
+    e.cable(e_osc, "output", f, "a")
+    e.cable(f, "output", e.output(0, 0), "input")
+    return e
+
+
 def examples(new):
     return [
         blur(new),
@@ -324,4 +357,5 @@ def examples(new):
         glitch(new),
         pixel_sort(new),
         crt(new),
+        bend(new),
     ]

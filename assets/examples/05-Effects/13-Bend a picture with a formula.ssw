@@ -1,0 +1,152 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Bend a picture with a formula",
+  "kind": "video",
+  "blurb": "A checkerboard read from places a formula works out",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Color Formula reads Picture 1 at any place: pic1(x, y) is the picture as it is, and adding to x or y takes each pixel from somewhere else. Here the place is turned about the center, more the nearer it is, and rippled. A is how far it turns, swung by the Oscillator, and B is the ripple. The last line darkens the edge. Cable any picture in."
+        }
+      },
+      "width": 380.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "checkerboard",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 5.0
+        },
+        "color1": {
+          "Color": [
+            1.0,
+            0.3098039,
+            0.545098,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.1058824,
+            0.1058824,
+            0.227451,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 3,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 196.0
+      },
+      "controls": {
+        "speed": {
+          "Float": 0.125
+        },
+        "amplitude": {
+          "Float": 2.5
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "colorformula",
+      "pos": {
+        "x": 900.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.06
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "p = turn((x, y), a * exp(-radius * 2))\nwave = b * sin(radius * 20)\nc = pic1(p * (1 + wave))\nc * smoothstep(1.9, 0.4, radius)"
+        }
+      },
+      "width": 320.0
+    },
+    {
+      "id": 5,
+      "slug": "output",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "pic1"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    }
+  ]
+}
