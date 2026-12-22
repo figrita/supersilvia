@@ -286,41 +286,68 @@ impl Preferences {
     /// Read a file. A missing one, a truncated one and one from a newer supersilvia all
     /// give the defaults; the only trace is a warning in the log.
     pub fn load(path: &Path) -> Self {
-        Self::read(path).unwrap_or_default()
+        Self::read(path).0
     }
 
-    /// Read a file: `Some` when it was there and readable, and `None` with a warning when it
-    /// was missing — or there and not readable, which [`Store::flush`] keeps aside.
-    fn read(path: &Path) -> Option<Self> {
+    /// Read a file, and whether all of it was read. A value of the wrong kind falls back by
+    /// itself. A file with one, and one that is there and not readable, are kept aside by
+    /// [`Store::flush`].
+    fn read(path: &Path) -> (Self, bool) {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) => {
                 log::warn!("preferences {}: {e}; using defaults", path.display());
-                return None;
+                return (Self::default(), false);
             }
         };
-        match serde_json::from_str::<Self>(&text) {
-            Ok(prefs) if prefs.version > VERSION => {
-                log::warn!(
-                    "preferences {} are version {}, this build reads {VERSION}; using defaults",
-                    path.display(),
-                    prefs.version,
-                );
-                None
-            }
-            Ok(prefs) => Some(prefs),
+        let (prefs, whole) = match serde_json::from_str::<Self>(&text) {
+            Ok(prefs) => (prefs, true),
             Err(e) => {
-                log::warn!(
-                    "preferences {} are not readable: {e}; using defaults",
-                    path.display(),
-                );
-                None
+                let Ok(fields) = serde_json::from_str(&text) else {
+                    log::warn!(
+                        "preferences {} are not readable: {e}; using defaults",
+                        path.display(),
+                    );
+                    return (Self::default(), false);
+                };
+                (Self::salvaged(fields, path), false)
             }
+        };
+        if prefs.version > VERSION {
+            log::warn!(
+                "preferences {} are version {}, this build reads {VERSION}; using defaults",
+                path.display(),
+                prefs.version,
+            );
+            return (Self::default(), false);
         }
+        (prefs, whole)
+    }
+
+    /// The preferences these fields give, each one that cannot be read left at its default.
+    fn salvaged(mut fields: serde_json::Map<String, serde_json::Value>, path: &Path) -> Self {
+        fields.retain(|key, value| {
+            let alone = serde_json::Map::from_iter([(key.clone(), value.clone())]);
+            match serde_json::from_value::<Self>(alone.into()) {
+                Ok(_) => true,
+                Err(e) => {
+                    log::warn!(
+                        "preferences {}: {key} is not readable: {e}; using its default",
+                        path.display(),
+                    );
+                    false
+                }
+            }
+        });
+        serde_json::from_value(fields.into()).unwrap_or_default()
     }
 
     /// Write a file, or log why not. An unwritable path is not an error the user has to
     /// answer: the run continues with the preferences it has.
+    ///
+    /// Written beside itself and renamed into place, so a run cut off leaves the old file
+    /// whole. A file that is a link stays one. Where nothing can be made beside it, it is
+    /// written in place.
     pub fn save(&self, path: &Path) {
         if let Some(dir) = path.parent()
             && let Err(e) = std::fs::create_dir_all(dir)
@@ -333,7 +360,17 @@ impl Preferences {
         }
         match serde_json::to_string_pretty(self) {
             Ok(json) => {
-                if let Err(e) = std::fs::write(path, json + "\n") {
+                let json = json + "\n";
+                let target = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+                let mut staged = target.clone().into_os_string();
+                staged.push(".tmp");
+                let written = std::fs::write(&staged, &json)
+                    .and_then(|()| std::fs::rename(&staged, &target))
+                    .or_else(|_| {
+                        let _ = std::fs::remove_file(&staged);
+                        std::fs::write(&target, &json)
+                    });
+                if let Err(e) = written {
                     log::warn!("could not write {}: {e}", path.display());
                 }
             }
@@ -527,9 +564,10 @@ impl Store {
     /// Read the file at `path`, or start from the defaults when there is nowhere to read.
     pub fn load(path: Option<PathBuf>) -> Self {
         let read = path.as_deref().map(Preferences::read);
-        let unreadable = path.as_deref().is_some_and(Path::exists) && matches!(read, Some(None));
+        let unreadable = path.as_deref().is_some_and(Path::exists)
+            && read.as_ref().is_some_and(|(_, whole)| !whole);
         Self {
-            prefs: read.flatten().unwrap_or_default(),
+            prefs: read.map(|(prefs, _)| prefs).unwrap_or_default(),
             path,
             dirty: false,
             unreadable,
@@ -712,7 +750,7 @@ impl Store {
 
     /// Write, if something changed. Called once per frame.
     ///
-    /// A file that was there and could not be read is first renamed beside itself, with
+    /// A file that was there and could not all be read is first renamed beside itself, with
     /// `.bad` on its name, so the write does not lose whatever a hand put in it.
     pub fn flush(&mut self) {
         if !std::mem::take(&mut self.dirty) {

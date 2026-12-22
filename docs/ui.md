@@ -767,9 +767,10 @@ test](architecture.md#three-tiers-of-saved-state). Four rules hold the file toge
 
 1. **`#[serde(default)]` on the struct, and `Default` is exactly what the app did before
    there was a file.** A missing file, a truncated one and one from a newer build all load as
-   the defaults with a `log::warn`; a field this build does not know is ignored. Adding a
-   field never needs the version to move. **A file that is there and cannot be read is kept**:
-   nothing is written over it until something changes, and the first write renames it
+   the defaults with a `log::warn`; a field this build does not know is ignored, and one whose
+   value cannot be read takes its default by itself, the rest of the file standing. Adding a
+   field never needs the version to move. **A file that cannot be read, or not all of it, is
+   kept**: nothing is written over it until something changes, and the first write renames it
    `preferences.json.bad` beside the new one, so a hand edit gone wrong is not lost.
 2. **One store, ours, geometry included.** eframe's `persistence` feature is off, so no
    `app.ron` is written or read: the window, the UI zoom and where each of our own
@@ -782,6 +783,8 @@ test](architecture.md#three-tiers-of-saved-state). Four rules hold the file toge
 4. **A preference is never a `Command`.** It does not go through the bus and never enters the
    undo history, the same as Open, Save and Reset view. It is written to disk on change,
    debounced to the end of the frame: a dirty flag checked once, at most one write per frame.
+   The write goes into `preferences.json.tmp`, which is then renamed over the file, so a run
+   cut off in the middle leaves the last one whole.
    An unwritable path logs and the run continues with the preferences it has in memory.
 
 The window's geometry is read back from the viewport every frame and rounded to whole points,

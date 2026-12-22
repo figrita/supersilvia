@@ -390,3 +390,60 @@ fn saving_and_opening_record_a_recent_project_without_touching_the_undo_history(
         "opening a project is not a command either"
     );
 }
+
+/// One value of the wrong kind falls back by itself, and everything else in the file stands:
+/// the projects folder and the recent list above all. The file is still kept aside before the
+/// first write, which drops that value.
+#[test]
+fn one_bad_value_is_one_default() {
+    let path = dir("one-bad").join("preferences.json");
+    let edited = r#"{
+        "projects_dir": "/sets", "recent": ["/sets/friday"], "cable_droop": "yes",
+        "show_fps": true, "window": 5, "from_later": 3
+    }"#;
+    std::fs::write(&path, edited).unwrap();
+    let mut store = Store::load(Some(path.clone()));
+    let wanted = Preferences {
+        projects_dir: Some("/sets".into()),
+        recent: vec!["/sets/friday".into()],
+        show_fps: true,
+        ..Preferences::default()
+    };
+    assert_eq!(store.get(), &wanted);
+    store.set_show_costs(true);
+    store.flush();
+    let bad = supersilvia::preferences::bad_path(&path);
+    assert_eq!(std::fs::read_to_string(bad).unwrap(), edited);
+    assert_eq!(Preferences::load(&path).projects_dir, wanted.projects_dir);
+}
+
+/// A write lands whole or not at all: it goes into a file of its own, which then takes the
+/// name, and through a link to the file it names. Nothing is left beside it.
+#[test]
+fn a_write_replaces_the_file_whole() {
+    let dir = dir("whole");
+    let path = dir.join("preferences.json");
+    Preferences::default().save(&path);
+    // Another handle on the old file still reads the old file whole.
+    let mut before = std::fs::File::open(&path).unwrap();
+    let old = std::fs::read_to_string(&path).unwrap();
+    let changed = Preferences {
+        recent: vec!["/sets/friday".into()],
+        ..Preferences::default()
+    };
+    changed.save(&path);
+    let mut read = String::new();
+    std::io::Read::read_to_string(&mut before, &mut read).unwrap();
+    assert_eq!(read, old, "the old file was written over in place");
+    assert_eq!(Preferences::load(&path), changed);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+    #[cfg(unix)]
+    {
+        let link = dir.join("linked.json");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        Preferences::default().save(&link);
+        assert!(link.is_symlink(), "the link stays");
+        assert_eq!(Preferences::load(&path), Preferences::default());
+    }
+}
