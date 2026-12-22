@@ -45,6 +45,7 @@ node! {
               makes curved streaks. Samples is how many times the picture is read, and \
               the field twice that, so 32 runs everything upstream of the picture thirty-two \
               times and of the field sixty-four.",
+    frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "p" = Control::None,
         VaryingNumber "x" "X" at "p" = Control::num(1.0, -1.0, 1.0, 0.01, ""),
