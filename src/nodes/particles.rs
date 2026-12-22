@@ -727,7 +727,11 @@ impl CpuNode for Particles {
                 "speed" => ColorBy::Speed,
                 _ => ColorBy::Both,
             },
-            colors: ctx.color_list(id, "colors").into_owned(),
+            colors: ctx
+                .color_list(id, "colors")
+                .iter()
+                .map(|c| crate::nodes::alpha::premultiply(*c))
+                .collect(),
             clear: ctx.downs(id, "clear", &mut self.clear) > 0,
             dt: ctx.dt,
             rate: ctx.input(id, "rate") as f32,
