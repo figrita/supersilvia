@@ -254,7 +254,7 @@ mod tests {
         std::os::unix::fs::symlink("/dev/full", dir.join("loop.part")).unwrap();
         let mut w = Writer::start(&dir.join("loop.gif"), 256, 256, 10.0).unwrap();
         let noise: Vec<u8> = (0..256 * 256 * 4u32)
-            .map(|i| (i * 7919 >> 5) as u8)
+            .map(|i| ((i * 7919) >> 5) as u8)
             .collect();
         assert!((0..20).any(|_| w.push(&noise).is_err()), "a push finds out");
         drop(w);
