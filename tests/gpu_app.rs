@@ -1859,8 +1859,10 @@ fn a_reopened_project_starts_a_fresh_world_and_keeps_no_old_frame() {
         app.publish_plan();
         app.tick(1.0 / 60.0);
     }
-    app.save_project().unwrap();
-    let root = app.project().root().to_path_buf();
+    let root = std::env::temp_dir().join(format!("ssv-gpu-reopened-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    app.save_project_as(root.clone());
+    assert!(!app.dirty(), "{}", app.file_status());
 
     app.open_project(root.clone());
     app.tick(0.0);
@@ -2164,7 +2166,10 @@ fn a_thumbnail_and_a_snap_of_an_idle_output_draw_it_on_demand() {
     );
 
     // The save asks for a picture of every open workspace; the second's is this Output's.
-    idle.app.save_project().unwrap();
+    let root = std::env::temp_dir().join(format!("ssv-gpu-idle-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    idle.app.save_project_as(root);
+    assert!(!idle.app.dirty(), "{}", idle.app.file_status());
     lockstep(&mut [&mut idle, &mut seen]);
     assert_eq!(
         idle.app.read_output(out).unwrap(),

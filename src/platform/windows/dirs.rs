@@ -9,7 +9,7 @@
 //! default places, and a Documents folder moved in its Properties, or into OneDrive by its
 //! backup, is somewhere else; `SHGetKnownFolderPath` answers where it is.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
     FOLDERID_Documents, FOLDERID_LocalAppData, FOLDERID_RoamingAppData, KF_FLAG_DEFAULT,
@@ -57,4 +57,11 @@ fn known(folder: &GUID) -> Option<PathBuf> {
     // after its last read.
     unsafe { CoTaskMemFree(Some(path.as_ptr().cast())) };
     read.ok().map(PathBuf::from)
+}
+
+/// Nothing to wait for: a folder cannot be opened as a file here, `File::open` answering
+/// *Access is denied*, and flushing one takes a handle an ordinary program has no use for.
+/// NTFS keeps a rename whole through a crash by its own journal.
+pub fn sync(_dir: &Path) -> std::io::Result<()> {
+    Ok(())
 }

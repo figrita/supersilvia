@@ -39,6 +39,12 @@
 //! place before the manifest would open a save cut off between two of them as a mix of both,
 //! with a node that moved files loaded twice.
 //!
+//! **Nothing a save wrote is thrown away for want of a commit.** What a later save staged and
+//! never committed is moved into `unfinished/` when the project opens, by [`set_aside`], as is
+//! an autosave whose first save never committed, by [`set_autosave_aside`]. A folder holding
+//! only such files, no `project.ssp` having landed, is brought into a new project by
+//! [`UnfinishedSave`], which reads that folder and its autosave and never writes them.
+//!
 //! **A painting is a picture file in `assets/`**, `painting-<print>.png`, named by what is in
 //! it: a `drawingcanvas`'s picture, which the workspace file names and does not hold. A save
 //! writes each one that is not there yet before anything else, so the manifest's rename commits
@@ -75,6 +81,13 @@ pub const ASSETS: &str = "assets";
 pub const CACHE: &str = "cache";
 /// Where the unsaved edits are kept, under the root: see the module doc.
 pub const AUTOSAVE: &str = ".autosave";
+/// Where the workspace files of a save that never committed are kept, under the root, each
+/// save's in a folder of its own that [`UnfinishedSave`] reads.
+pub const UNFINISHED: &str = "unfinished";
+/// The file in the projects folder naming each unfinished save already brought in, one a line.
+pub const RECOVERED: &str = ".recovered";
+/// What a scratch project's folder in the system temp folder is called, before its numbers.
+const SCRATCH: &str = "supersilvia-scratch-";
 
 /// The `format` field of the project file. A file that does not carry this is not one.
 const FORMAT: &str = "supersilvia-project";
@@ -235,6 +248,10 @@ pub struct Project {
     /// written and gets a name derived from its own at the next save; a name in it whose
     /// workspace is gone names the file that save deletes.
     files: BTreeMap<WorkspaceId, String>,
+    /// The workspaces whose file is there and could not be read, each with its place in
+    /// project order. They are not in the graph; every save lists them again as they were and
+    /// leaves their files alone.
+    unread: Vec<(usize, ManifestWorkspace)>,
     /// The number of the save on disk, the manifest's `save`.
     saved: u64,
     /// The painting files that save names, `assets/painting-<print>.png`: what the next save
@@ -272,6 +289,7 @@ impl Project {
         Self {
             root,
             files: BTreeMap::new(),
+            unread: Vec::new(),
             saved: 0,
             paintings: BTreeSet::new(),
             session: Session::default(),
@@ -342,9 +360,7 @@ impl Project {
         use std::sync::atomic::{AtomicU32, Ordering};
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        Self::new(
-            std::env::temp_dir().join(format!("supersilvia-scratch-{}-{n}", std::process::id())),
-        )
+        Self::new(std::env::temp_dir().join(format!("{SCRATCH}{}-{n}", std::process::id())))
     }
 
     pub fn root(&self) -> &Path {
@@ -383,6 +399,7 @@ impl Project {
         let manifest: Manifest = serde_json::from_str(&text).map_err(LoadError::Json)?;
 
         let dir = root.join(WORKSPACES);
+        let mut warnings: Vec<LoadWarning> = set_aside(&root, manifest.save).into_iter().collect();
         // A save cut off after its commit is finished before anything is read. A folder that
         // cannot be written opens as it stands.
         let _ = finish(
@@ -392,7 +409,8 @@ impl Project {
             &manifest.removed,
             &mut || Ok(()),
         );
-        let mut warnings = Vec::new();
+        // After it, so the autosave is held against the files this save ends with.
+        warnings.extend(set_autosave_aside(&root));
         let mut files = BTreeMap::new();
         // Every workspace the project file names, whether or not its file could be read.
         let ids: HashSet<WorkspaceId> = manifest.workspaces.iter().map(|w| w.id).collect();
@@ -400,9 +418,17 @@ impl Project {
         // Every listed file is read before any node lands, so a workspace whose file is gone
         // is dropped before a node can name it.
         let mut listed = Vec::new();
-        for w in manifest.workspaces {
+        let mut unread = Vec::new();
+        for (place, w) in manifest.workspaces.into_iter().enumerate() {
             match workspace::read(&dir.join(&w.file)) {
                 Ok(file) => listed.push((w, file)),
+                Err(e) if !is_missing(&e) => {
+                    warnings.push(LoadWarning::UnreadableWorkspace {
+                        file: w.file.clone(),
+                        reason: e.to_string(),
+                    });
+                    unread.push((place, w));
+                }
                 Err(e) => warnings.push(LoadWarning::MissingWorkspace {
                     file: w.file,
                     reason: e.to_string(),
@@ -411,6 +437,17 @@ impl Project {
         }
 
         let mut graph = Graph::new();
+        // An unread workspace keeps its id, so no other is given it: not a later one, and not
+        // the empty one a project with nothing readable opens on.
+        let highest = ids.iter().map(|w| w.0).max().unwrap_or(0);
+        let mut next_workspace_id = manifest.next_workspace_id.max(highest);
+        let blank = (listed.is_empty() && !unread.is_empty()).then(|| {
+            next_workspace_id += 1;
+            Workspace {
+                id: WorkspaceId(next_workspace_id),
+                ..graph.workspaces()[0].clone()
+            }
+        });
         graph.set_workspaces(
             listed
                 .iter()
@@ -425,8 +462,9 @@ impl Project {
                     blurb: file.blurb.clone(),
                     layout: file.layout,
                 })
+                .chain(blank)
                 .collect(),
-            manifest.next_workspace_id,
+            next_workspace_id,
         );
         graph.set_next_node_id(manifest.next_node_id);
         // Every file and then the glue is one change, settled once at the end.
@@ -443,7 +481,7 @@ impl Project {
         for (w, mut file) in listed {
             files.insert(w.id, w.file);
             paintings.extend(painting_references(&file));
-            warnings.extend(read_paintings(&mut file, Some(&assets)));
+            warnings.extend(read_paintings(&mut file, &[&assets]));
             warnings.extend(file.insert_into(&mut graph, w.id, Ids::Keep));
         }
 
@@ -484,6 +522,7 @@ impl Project {
         let mut project = Self {
             root,
             files,
+            unread,
             saved: manifest.save,
             paintings,
             session,
@@ -508,7 +547,10 @@ impl Project {
     /// with fresh ones and every cable inside it re-pointed to match.
     fn adopt_strays(&mut self, graph: &mut Graph, warnings: &mut Vec<LoadWarning>) {
         let dir = self.root.join(WORKSPACES);
-        let known: HashSet<&str> = self.files.values().map(String::as_str).collect();
+        let known: Vec<&str> = (self.files.values())
+            .chain(self.unread.iter().map(|(_, w)| &w.file))
+            .map(String::as_str)
+            .collect();
         let Ok(entries) = std::fs::read_dir(&dir) else {
             return;
         };
@@ -517,8 +559,8 @@ impl Project {
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == workspace::EXTENSION))
             .filter(|p| {
-                p.file_name()
-                    .is_some_and(|n| !known.contains(n.to_string_lossy().as_ref()))
+                let name = file_name(p);
+                !known.iter().any(|k| same_file(&dir, k, &name))
             })
             .collect();
         // Read in name order, so two strays adopted together get their ids in an order that
@@ -530,7 +572,7 @@ impl Project {
             match workspace::read(&path) {
                 Ok(mut file) => {
                     self.paintings.extend(painting_references(&file));
-                    warnings.extend(read_paintings(&mut file, Some(&self.root.join(ASSETS))));
+                    warnings.extend(read_paintings(&mut file, &[&self.root.join(ASSETS)]));
                     let workspace = graph.add_workspace(
                         if file.name.is_empty() {
                             stem(&path)
@@ -563,7 +605,8 @@ impl Project {
     ///
     /// A workspace removed since the last save has its file deleted, and so does a save's
     /// own temporary file, and nothing else is ever deleted by a save — a stray somebody put
-    /// in the folder is adopted, not binned.
+    /// in the folder is adopted, not binned, and a workspace file Open could not read is left
+    /// as it is and listed again.
     pub fn save(&mut self, graph: &Graph) -> Result<(), LoadError> {
         self.save_with(graph, &mut || Ok(()))
     }
@@ -612,11 +655,19 @@ impl Project {
         // A workspace keeps the file it was written to, so renaming it does not orphan one.
         // Every name the last save wrote is taken, a removed workspace's included: that file
         // is deleted after this save writes, so a new workspace given it would be deleted too.
+        // So is every name in the folder, which may be a file Open could not read.
         let mut files: BTreeMap<WorkspaceId, String> = BTreeMap::new();
-        let mut taken: HashSet<String> = self.files.values().cloned().collect();
+        let mut taken = names_in(&dir);
+        taken.extend(self.files.values().cloned());
+        taken.extend(self.unread.iter().map(|(_, w)| w.file.clone()));
         for w in graph.workspaces() {
             let name = match self.files.get(&w.id) {
-                Some(existing) if !files.values().any(|f| f == existing) => existing.clone(),
+                Some(existing)
+                    if !is_reserved(existing)
+                        && !files.values().any(|f| folded(f) == folded(existing)) =>
+                {
+                    existing.clone()
+                }
                 _ => unique_file_name(&w.name, &taken),
             };
             taken.insert(name.clone());
@@ -626,10 +677,27 @@ impl Project {
         let save = self.saved + 1;
         let removed: Vec<String> = self
             .files
-            .iter()
-            .filter(|(id, _)| !files.contains_key(id))
-            .map(|(_, file)| file.clone())
+            .values()
+            .filter(|file| !files.values().any(|f| f == *file))
+            .cloned()
             .collect();
+        let mut workspaces: Vec<ManifestWorkspace> = graph
+            .workspaces()
+            .iter()
+            .map(|w| ManifestWorkspace {
+                id: w.id,
+                name: w.name.clone(),
+                kind: w.kind,
+                file: files[&w.id].clone(),
+                view: self.session.views.get(&w.id).copied().unwrap_or_default(),
+            })
+            .collect();
+        // One the graph holds again, out of an autosave from before its file went bad, is
+        // written by its own file above.
+        self.unread.retain(|(_, w)| !graph.has_workspace(w.id));
+        for (place, w) in &self.unread {
+            workspaces.insert((*place).min(workspaces.len()), w.clone());
+        }
         let manifest = Manifest {
             format: FORMAT.to_string(),
             version: VERSION,
@@ -638,17 +706,7 @@ impl Project {
             // A binding whose node is gone stays in the map for an undo, and not in the file.
             midi: self.midi.live_in(graph).saved(),
             main_input: self.main_input.clone(),
-            workspaces: graph
-                .workspaces()
-                .iter()
-                .map(|w| ManifestWorkspace {
-                    id: w.id,
-                    name: w.name.clone(),
-                    kind: w.kind,
-                    file: files[&w.id].clone(),
-                    view: self.session.views.get(&w.id).copied().unwrap_or_default(),
-                })
-                .collect(),
+            workspaces,
             open: self.session.open.iter().copied().collect(),
             active: self.session.active,
             next_node_id: graph.next_node_id(),
@@ -671,10 +729,10 @@ impl Project {
                 .map_err(LoadError::Io)?;
         }
         let staged = self.root.join(format!("{MANIFEST}.tmp"));
-        sync_dir(&dir)
+        crate::platform::dirs::sync(&dir)
             .and_then(|()| write_synced(&staged, &json))
             .and_then(|()| std::fs::rename(&staged, self.root.join(MANIFEST)))
-            .and_then(|()| sync_dir(&self.root))
+            .and_then(|()| crate::platform::dirs::sync(&self.root))
             .map_err(LoadError::Io)?;
         // Committed: the folder is this save now, whatever is left of it to finish.
         self.files = files;
@@ -721,8 +779,9 @@ impl Project {
     /// `shadow` is the project that writes there, kept between autosaves so a workspace
     /// removed since the last one has its file removed as a save's would. With none, or one
     /// rooted elsewhere, it is what is there opened, strays and all, so this save removes
-    /// every file it does not write and the last autosave stands until this one commits; a
-    /// folder that does not open as a project is emptied instead.
+    /// every file it does not write and the last autosave stands until this one commits. A
+    /// folder that does not open as a project is emptied instead, once what an autosave that
+    /// never finished left there is moved aside; where it cannot be, this one fails.
     pub fn autosave(&self, graph: &Graph, shadow: &mut Option<Project>) -> Result<(), LoadError> {
         let dir = self.autosave_dir();
         let writer = match shadow {
@@ -731,6 +790,17 @@ impl Project {
                 let there = if let Ok((there, _, _)) = Project::open(dir.clone()) {
                     there
                 } else {
+                    match set_autosave_aside(&self.root) {
+                        Some(LoadWarning::UnfinishedSave {
+                            failed: Some(why), ..
+                        }) => {
+                            return Err(LoadError::Io(std::io::Error::other(format!(
+                                "an earlier autosave could not be moved aside: {why}"
+                            ))));
+                        }
+                        Some(kept) => log::warn!("autosaving {}: {kept}", self.root.display()),
+                        None => {}
+                    }
                     remove_dir(&dir).map_err(LoadError::Io)?;
                     Project::new(dir)
                 };
@@ -814,6 +884,7 @@ impl Project {
         Ok(Self {
             root,
             files: self.files.clone(),
+            unread: self.unread.clone(),
             saved: self.saved,
             paintings: self.paintings.clone(),
             session: self.session.clone(),
@@ -958,13 +1029,7 @@ impl Project {
             }
         }
 
-        let taken: HashSet<String> = std::fs::read_dir(&dir)
-            .into_iter()
-            .flatten()
-            .filter_map(Result::ok)
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        let name = unique_file_name(&workspace.name, &taken);
+        let name = unique_file_name(&workspace.name, &names_in(&dir));
         let path = dir.join(&name);
         workspace::write(&file, &path).map_err(ExportError::File)?;
         // The picture travels beside the file, so the card in the other project has one
@@ -1016,6 +1081,18 @@ impl Project {
         assets: Option<&Path>,
         graph: &mut Graph,
     ) -> Result<(WorkspaceId, ImportReport), LoadError> {
+        self.import_text(text, name, assets.as_slice(), graph)
+    }
+
+    /// [`Self::import_workspace_text`], with each file looked for in every one of these
+    /// folders, the first that has it winning.
+    fn import_text(
+        &self,
+        text: &str,
+        name: &str,
+        assets: &[&Path],
+        graph: &mut Graph,
+    ) -> Result<(WorkspaceId, ImportReport), LoadError> {
         let mut read = workspace::parse(text)?;
 
         let mut report = ImportReport {
@@ -1039,31 +1116,24 @@ impl Project {
                 let Some(value) = node.options.get(option.key).filter(|v| !v.is_empty()) else {
                     continue;
                 };
-                let Some(beside) = assets else {
-                    report.missing.push(value.clone());
-                    continue;
-                };
                 let source = match value.strip_prefix(ASSETS).and_then(|r| r.strip_prefix('/')) {
-                    Some(name) => beside.join(name),
+                    Some(name) => first_file(assets.iter().map(|a| a.join(name))),
                     // A path from outside anybody's project means itself, here as anywhere.
-                    None => PathBuf::from(value),
+                    None => (!assets.is_empty()).then(|| PathBuf::from(value)),
                 };
-                match self.import_asset(&source) {
-                    Ok(reference) => {
+                match source.and_then(|source| self.import_asset(&source).ok()) {
+                    Some(reference) => {
                         report.assets.push(reference.clone());
                         node.options.insert(option.key.to_string(), reference);
                     }
-                    Err(_) => report.missing.push(value.clone()),
+                    None => report.missing.push(value.clone()),
                 }
             }
         }
         // Its paintings, read out of the folder it came with. Held in memory from here, they
         // are written into this project's `assets/` by its next save like any painting.
         for reference in painting_references(&read) {
-            if assets
-                .and_then(|beside| painting_path(beside, &reference))
-                .is_some_and(|p| p.is_file())
-            {
+            if first_file(assets.iter().filter_map(|a| painting_path(a, &reference))).is_some() {
                 report.assets.push(reference);
             } else {
                 report.missing.push(reference);
@@ -1499,7 +1569,7 @@ fn is_painting_name(reference: &str) -> bool {
 /// Read every painting a workspace file names out of `assets`, in place: from here each one is
 /// its pixels. One that cannot be read stays the name it was, opens as a blank canvas, and says
 /// so.
-fn read_paintings(file: &mut WorkspaceFile, assets: Option<&Path>) -> Vec<LoadWarning> {
+fn read_paintings(file: &mut WorkspaceFile, assets: &[&Path]) -> Vec<LoadWarning> {
     let mut warnings = Vec::new();
     for node in &mut file.nodes {
         for value in node.values.values_mut() {
@@ -1507,11 +1577,15 @@ fn read_paintings(file: &mut WorkspaceFile, assets: Option<&Path>) -> Vec<LoadWa
                 continue;
             };
             let reference = painting.file().to_string();
-            let read = assets
-                .ok_or_else(|| "no assets/ came with it".to_string())
-                .and_then(|assets| {
-                    painting_path(assets, &reference)
-                        .ok_or_else(|| "not a painting in assets/".to_string())
+            let paths = || assets.iter().filter_map(|a| painting_path(a, &reference));
+            let read = first_file(paths())
+                .or_else(|| paths().next())
+                .ok_or_else(|| {
+                    if assets.is_empty() {
+                        "no assets/ came with it".to_string()
+                    } else {
+                        "not a painting in assets/".to_string()
+                    }
                 })
                 .and_then(|path| crate::video::png::read(&path));
             match read {
@@ -1556,7 +1630,7 @@ fn write_paintings(graph: &Graph, assets: &Path) -> std::io::Result<BTreeSet<Str
         }
     }
     if !named.is_empty() && assets.is_dir() {
-        sync_dir(assets)?;
+        crate::platform::dirs::sync(assets)?;
     }
     Ok(named)
 }
@@ -1583,7 +1657,11 @@ fn write_painting(painting: &crate::graph::Painting, assets: &Path) -> std::io::
     };
     let fail = |reason: String| std::io::Error::other(format!("{}: {reason}", path.display()));
     crate::video::png::write(&staged, &image).map_err(fail)?;
-    std::fs::File::open(&staged)?.sync_all()?;
+    // For writing, though nothing more is written: Windows flushes no handle that only reads.
+    std::fs::File::options()
+        .write(true)
+        .open(&staged)?
+        .sync_all()?;
     std::fs::rename(&staged, &path)
 }
 
@@ -1598,17 +1676,24 @@ fn fingerprint(path: &Path) -> std::io::Result<u64> {
     use std::io::Read as _;
     let mut file = std::fs::File::open(path)?;
     let mut buffer = vec![0u8; 64 * 1024];
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut hash = FNV;
     loop {
         let n = file.read(&mut buffer)?;
         if n == 0 {
             return Ok(hash);
         }
-        for b in &buffer[..n] {
-            hash ^= u64::from(*b);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
+        hash = fnv(hash, &buffer[..n]);
     }
+}
+
+/// The hash FNV-1a starts from.
+const FNV: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// `hash` carried on over `bytes`, by FNV-1a.
+fn fnv(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, b| {
+        (hash ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Are these the same folder? Compared after resolving both, so a relative root and an
@@ -1755,6 +1840,22 @@ pub fn next_untitled(dir: &Path) -> String {
     name
 }
 
+/// The folder the launch opens or makes where there is no recent project: the first of
+/// `Untitled`, `Untitled 2`, … in `dir` that is a project, or is empty or not there. A folder
+/// holding anything else is somebody's, and is passed over.
+pub fn launch_root(dir: &Path) -> PathBuf {
+    let mut root = dir.join("Untitled");
+    let mut n = 1_u64;
+    while !Project::is_project(&root)
+        && root.exists()
+        && !root.read_dir().is_ok_and(|mut d| d.next().is_none())
+    {
+        n += 1;
+        root = dir.join(format!("Untitled {n}"));
+    }
+    root
+}
+
 /// The name Save as… offers a project called `name`: `name` where it is not in `dir`, and
 /// otherwise the next free count after it — `Friday 2` for `Friday`, and `Friday 3` rather than
 /// `Friday 2 2` for `Friday 2`.
@@ -1808,7 +1909,8 @@ pub fn new_project_path(dir: &Path, name: &str) -> Result<PathBuf, String> {
 /// A workspace name as a file name: safe, short, and never empty.
 ///
 /// Anything that is not a letter, a digit, a space or one of `-_.` becomes `-`, since a
-/// name is typed by a person and a path separator in one would write somewhere else.
+/// name is typed by a person and a path separator in one would write somewhere else. A name
+/// Windows keeps for a device takes a `_` before it, on every machine, since a project travels.
 fn sanitize(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
@@ -1824,18 +1926,67 @@ fn sanitize(name: &str) -> String {
     let out = out.trim().trim_matches('.').trim().to_string();
     if out.is_empty() {
         "workspace".to_string()
+    } else if is_reserved(&out) {
+        format!("_{out}")
     } else {
         out
     }
 }
 
+/// Is this a file name Windows keeps for a device — `CON`, `nul.txt`, `COM1.a.b`? It reads the
+/// part before the first dot, in any case, and `¹`, `²` and `³` as digits.
+fn is_reserved(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or_default().trim_end();
+    let base = base.to_uppercase();
+    let port = |rest: &str| {
+        let mut digits = rest.chars();
+        matches!(digits.next(), Some('1'..='9' | '¹' | '²' | '³')) && digits.next().is_none()
+    };
+    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || base.strip_prefix("COM").is_some_and(port)
+        || base.strip_prefix("LPT").is_some_and(port)
+}
+
+/// A file name as a filesystem that ignores case compares it: two names that fold to the same
+/// one are one file on Windows and on most Macs. Character by character through upper case,
+/// so `Σ`, `σ` and `ς` are one.
+fn folded(name: &str) -> String {
+    name.chars()
+        .flat_map(char::to_uppercase)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Do these two names mean one file in `dir`? The same name does; two that differ only in case
+/// do where the filesystem says so.
+fn same_file(dir: &Path, a: &str, b: &str) -> bool {
+    a == b || (folded(a) == folded(b) && same_folder(&dir.join(a), &dir.join(b)))
+}
+
+/// The first of these paths that is a file.
+fn first_file(mut paths: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    paths.find(|p| p.is_file())
+}
+
+/// Every name in a folder; none where it cannot be read.
+fn names_in(dir: &Path) -> HashSet<String> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
 /// A file name derived from a workspace name, with a numeric suffix where the plain one is
-/// already spoken for. Two workspaces called Tunnel get `Tunnel.ssw` and `Tunnel-2.ssw`.
+/// already spoken for, in any case. Two workspaces called Tunnel, or one Tunnel and one
+/// tunnel, get `Tunnel.ssw` and a `-2`.
 fn unique_file_name(name: &str, taken: &HashSet<String>) -> String {
+    let taken: HashSet<String> = taken.iter().map(|t| folded(t)).collect();
     let base = sanitize(name);
     let mut candidate = format!("{base}.{}", workspace::EXTENSION);
     let mut n = 1;
-    while taken.contains(&candidate) {
+    while taken.contains(&folded(&candidate)) {
         n += 1;
         candidate = format!("{base}-{n}.{}", workspace::EXTENSION);
     }
@@ -1888,8 +2039,8 @@ fn copy_asset(source: &Path, dir: &Path) -> std::io::Result<String> {
 /// Put a committed save's workspace files in place.
 ///
 /// Each `<file>.<save>.tmp` of the listed files is renamed over its file, then each file the
-/// save removed is deleted with its picture, then every other temporary workspace file —
-/// what a save that never committed left — is deleted.
+/// save removed is deleted with its picture, then every other temporary workspace file up to
+/// this save's number is deleted. One of a later save is [`set_aside`]'s.
 fn finish<'a>(
     dir: &Path,
     save: u64,
@@ -1905,12 +2056,15 @@ fn finish<'a>(
             after_each()?;
         }
     }
-    for file in removed.iter().filter(|f| !listed.contains(f.as_str())) {
+    for file in removed
+        .iter()
+        .filter(|f| !listed.iter().any(|l| same_file(dir, l, f)))
+    {
         let _ = std::fs::remove_file(dir.join(file));
         let _ = std::fs::remove_file(dir.join(thumbnail_name(file)));
     }
     for entry in std::fs::read_dir(dir)?.filter_map(Result::ok) {
-        if is_staged(&entry.file_name().to_string_lossy()) {
+        if staged_parts(&entry.file_name().to_string_lossy()).is_some_and(|(_, n)| n <= save) {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -1922,13 +2076,270 @@ fn staged_name(file: &str, save: u64) -> String {
     format!("{file}.{save}.tmp")
 }
 
-/// Is this a name [`staged_name`] makes?
-fn is_staged(name: &str) -> bool {
-    name.strip_suffix(".tmp")
-        .and_then(|rest| rest.rsplit_once('.'))
-        .is_some_and(|(file, save)| {
-            file.ends_with(&format!(".{}", workspace::EXTENSION)) && save.parse::<u64>().is_ok()
-        })
+/// The file and the save a name [`staged_name`] makes is for; `None` for any other name.
+fn staged_parts(name: &str) -> Option<(&str, u64)> {
+    let (file, save) = name.strip_suffix(".tmp")?.rsplit_once('.')?;
+    has_extension(file).then_some(file).zip(save.parse().ok())
+}
+
+/// Is this a workspace file's name?
+fn has_extension(name: &str) -> bool {
+    name.ends_with(&format!(".{}", workspace::EXTENSION))
+}
+
+/// Is this a file that is not there, rather than one that is and cannot be read?
+fn is_missing(e: &LoadError) -> bool {
+    matches!(e, LoadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// Move the workspace files of a save later than `save`, the one the project file commits,
+/// into a folder of their own under [`UNFINISHED`], where no save deletes them, and say so.
+///
+/// They are what a save that was cut off or refused had written by then, which may be some of
+/// its files or all of them. The folder is laid out as a project's is, so [`UnfinishedSave`]
+/// opens it.
+fn set_aside(root: &Path, save: u64) -> Option<LoadWarning> {
+    let dir = root.join(WORKSPACES);
+    let names: Vec<String> = names_in(&dir)
+        .into_iter()
+        .filter(|n| staged_parts(n).is_some_and(|(_, n)| n > save))
+        .collect();
+    let last = names
+        .iter()
+        .filter_map(|n| staged_parts(n))
+        .map(|p| p.1)
+        .max()?;
+    let folder = unfinished_folder(root, &format!("save-{last}"));
+    let to = root.join(&folder).join(WORKSPACES);
+    let moved = std::fs::create_dir_all(&to).and_then(|()| {
+        names
+            .iter()
+            .try_for_each(|name| std::fs::rename(dir.join(name), to.join(name)))
+    });
+    Some(LoadWarning::UnfinishedSave {
+        folder,
+        failed: moved.err().map(|e| e.to_string()),
+    })
+}
+
+/// The same for `.autosave/`, moved whole with the paintings in it, where its own manifest
+/// never landed and a workspace file in it says something none of the project's own does: the
+/// next autosave would empty it.
+fn set_autosave_aside(root: &Path) -> Option<LoadWarning> {
+    let from = root.join(AUTOSAVE);
+    if Project::is_project(&from) {
+        return None;
+    }
+    let texts = |dir: PathBuf, wanted: fn(&str) -> bool| -> HashSet<Option<Vec<u8>>> {
+        names_in(&dir)
+            .iter()
+            .filter(|n| wanted(n))
+            .map(|n| std::fs::read(dir.join(n)).ok())
+            .collect()
+    };
+    let staged = texts(from.join(WORKSPACES), |n| staged_parts(n).is_some());
+    let saved = texts(root.join(WORKSPACES), |n| staged_parts(n).is_none());
+    // One that cannot be read is kept: nothing says it is saved.
+    if staged
+        .iter()
+        .all(|text| text.is_some() && saved.contains(text))
+    {
+        return None;
+    }
+    let folder = unfinished_folder(root, "autosave");
+    let moved = std::fs::create_dir_all(root.join(UNFINISHED))
+        .and_then(|()| std::fs::rename(&from, root.join(&folder)));
+    Some(LoadWarning::UnfinishedSave {
+        folder,
+        failed: moved.err().map(|e| e.to_string()),
+    })
+}
+
+/// A folder under [`UNFINISHED`] that is not there, called `name` or the next free count after
+/// it, from the project's root.
+fn unfinished_folder(root: &Path, name: &str) -> String {
+    let mut folder = format!("{UNFINISHED}/{name}");
+    let mut n = 1;
+    while root.join(&folder).exists() {
+        n += 1;
+        folder = format!("{UNFINISHED}/{name}-{n}");
+    }
+    folder
+}
+
+/// What a save that never committed left in a folder with no project file: a first save cut
+/// off, or refused at its last step. Read whole when found; the folder is never written.
+#[derive(Debug)]
+pub struct UnfinishedSave {
+    source: PathBuf,
+    /// The workspaces with something on them, each its file's stem and text: the newest copy
+    /// of each that can be read.
+    workspaces: Vec<(String, String)>,
+    /// The files with no copy that can be read.
+    unread: Vec<String>,
+    /// When the newest of the files was written.
+    when: std::time::SystemTime,
+}
+
+impl UnfinishedSave {
+    /// The unfinished save in this folder: in its own `workspaces/`, and in its `.autosave/`,
+    /// whose files count whether or not that committed. `None` where it is a project, or
+    /// neither holds one.
+    pub fn find(source: &Path) -> Option<Self> {
+        if Project::is_project(source) {
+            return None;
+        }
+        // Each folder counts its saves for itself, so the newest copy is the one written last.
+        let mut copies: BTreeMap<String, Vec<(std::time::SystemTime, u64, PathBuf)>> =
+            BTreeMap::new();
+        for (dir, autosave) in [
+            (source.join(WORKSPACES), false),
+            (source.join(AUTOSAVE).join(WORKSPACES), true),
+        ] {
+            for name in names_in(&dir) {
+                let committed = autosave && has_extension(&name);
+                let Some((file, save)) =
+                    staged_parts(&name).or(committed.then_some((name.as_str(), 0)))
+                else {
+                    continue;
+                };
+                let path = dir.join(&name);
+                let when = std::fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::UNIX_EPOCH);
+                let copies = copies.entry(file.to_owned()).or_default();
+                copies.push((when, save, path));
+            }
+        }
+        if copies.is_empty() {
+            return None;
+        }
+        let mut found = Self {
+            source: source.to_path_buf(),
+            workspaces: Vec::new(),
+            unread: Vec::new(),
+            when: std::time::UNIX_EPOCH,
+        };
+        for (file, mut copies) in copies {
+            copies.sort_unstable_by(|a, b| b.cmp(a));
+            let read = copies.iter().find_map(|(when, _, path)| {
+                let text = std::fs::read_to_string(path).ok()?;
+                let empty = workspace::parse(&text).ok()?.nodes.is_empty();
+                Some((text, empty, *when))
+            });
+            match read {
+                Some((text, false, when)) => {
+                    found.when = found.when.max(when);
+                    found.workspaces.push((stem(Path::new(&file)), text));
+                }
+                Some((_, true, _)) => {}
+                None => found.unread.push(file),
+            }
+        }
+        Some(found)
+    }
+
+    /// Every unfinished save the launch looks for that has something in it and is not in
+    /// `into`'s [`RECOVERED`], oldest first: `Untitled` in the projects folder `into`, and the
+    /// scratch folders in the system's `temp` folder. Two holding the same thing are one.
+    pub fn at_launch(into: &Path, temp: &Path) -> Vec<Self> {
+        let scratch = names_in(temp)
+            .into_iter()
+            .filter(|n| n.starts_with(SCRATCH))
+            .map(|n| temp.join(n));
+        let mut found: Vec<Self> = std::iter::once(into.join("Untitled"))
+            .chain(scratch)
+            .filter_map(|source| Self::find(&source))
+            .filter(|save| !save.is_empty())
+            .collect();
+        found.sort_by(|a, b| (a.when, &a.source).cmp(&(b.when, &b.source)));
+        let recovered = std::fs::read_to_string(into.join(RECOVERED)).unwrap_or_default();
+        let mut seen: HashSet<String> = recovered.lines().map(str::to_owned).collect();
+        found.retain(|save| seen.insert(save.print()));
+        found
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.workspaces.is_empty()
+    }
+
+    /// How many workspaces it holds with something on them.
+    pub fn len(&self) -> usize {
+        self.workspaces.len()
+    }
+
+    /// What it holds, as [`RECOVERED`] names it: a hash of every workspace's name and text.
+    fn print(&self) -> String {
+        let hash = self.workspaces.iter().fold(FNV, |hash, (name, text)| {
+            fnv(fnv(fnv(hash, name.as_bytes()), &[0]), text.as_bytes())
+        });
+        format!("{hash:016x}")
+    }
+
+    /// Bring it into a new project in `into`, through the import a loose file takes, and hand
+    /// back that project's folder with what there is to say about it. It is noted in
+    /// [`RECOVERED`], so no launch brings it in again.
+    ///
+    /// # Errors
+    /// Nothing could be written in `into`. What was made of the new project is deleted.
+    pub fn recover(&self, into: &Path) -> Result<(PathBuf, Vec<LoadWarning>), LoadError> {
+        use std::io::Write as _;
+        // Opened before anything is made: with nowhere to note it, every launch would make
+        // another copy.
+        let mut note = std::fs::File::options()
+            .create(true)
+            .append(true)
+            .open(into.join(RECOVERED))
+            .map_err(LoadError::Io)?;
+        // Kept by a project for a later save, or in the temp folder, or in a folder of its own.
+        let around = enclosing(&self.source);
+        let name = match &around {
+            Some(project) => format!("{} recovered", file_name(project)),
+            None if file_name(&self.source).starts_with(SCRATCH) => "Recovered".to_owned(),
+            None => format!("{} recovered", file_name(&self.source)),
+        };
+        let root = into.join(next_copy(into, &name));
+        // A painting is beside the files that name it, the autosave's in the autosave, and media
+        // is the project's.
+        let assets = [
+            self.source.join(AUTOSAVE).join(ASSETS),
+            self.source.join(ASSETS),
+            around.as_ref().unwrap_or(&self.source).join(ASSETS),
+        ];
+        let made = self
+            .write_into(&root, &assets.each_ref().map(PathBuf::as_path))
+            .and_then(|warnings| {
+                writeln!(note, "{}", self.print()).map_err(LoadError::Io)?;
+                Ok(warnings)
+            });
+        match made {
+            Ok(warnings) => Ok((root, warnings)),
+            Err(e) => {
+                let _ = remove_dir(&root);
+                Err(e)
+            }
+        }
+    }
+
+    fn write_into(&self, root: &Path, assets: &[&Path]) -> Result<Vec<LoadWarning>, LoadError> {
+        let mut project = Project::new(root.to_path_buf());
+        let mut graph = Graph::new();
+        let empty = graph.default_workspace();
+        let mut warnings = vec![LoadWarning::Recovered {
+            project: file_name(root),
+            from: self.source.clone(),
+            unread: self.unread.clone(),
+        }];
+        for (name, text) in &self.workspaces {
+            let (id, report) = project.import_text(text, name, assets, &mut graph)?;
+            project.session.open.insert(id);
+            warnings.extend(report.warnings);
+        }
+        graph.remove_workspace(empty);
+        project.session.active = Active::Workspace(graph.default_workspace());
+        project.save(&graph)?;
+        Ok(warnings)
+    }
 }
 
 /// Write a file whole and wait until it is on the disk.
@@ -1937,11 +2348,6 @@ fn write_synced(path: &Path, text: &str) -> std::io::Result<()> {
     let mut file = std::fs::File::create(path)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()
-}
-
-/// Wait until a folder's entries — a rename, a new file — are on the disk.
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::File::open(dir)?.sync_all()
 }
 
 /// Delete a folder and everything in it; one that is not there is already gone.

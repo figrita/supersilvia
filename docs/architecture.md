@@ -917,6 +917,9 @@ friday/
   snaps/
     output3-20261001-201500.png   a Snap, named by its Output and the UTC time it was taken
   .autosave/           the unsaved edits: a project folder of its own, while there are any
+  unfinished/
+    save-8/            what a save that never committed had written, kept until someone deletes it
+    autosave/          the same of an autosave
 ```
 
 `renders/`, `recordings/` and `snaps/` are the person's own pictures, written beside the patch
@@ -1162,8 +1165,38 @@ category and title, so a node change that breaks an example says which.
   commit. After it the workspace files are renamed into place and the removed ones deleted,
   and Open does the same first, before it reads anything, for a save that was cut off after
   its commit. So a save cut off at any file opens as the last save whole or as this one
-  whole. Any other temporary workspace file is what a save that never committed left, and
-  both delete it. Save as… copies the folder — the media, the pictures, `renders/`,
+  whole. A temporary file numbered up to the save on disk is a leftover, and both delete it.
+- **What a later save wrote and never committed is kept.** Open moves the temporary files
+  numbered above the manifest's save into `unfinished/save-<n>/workspaces/`, which no save
+  touches, and says so once, in a toast and the problems list. They may be some of that save's
+  files or all of them, and nothing on disk says which, so it claims no more than *maybe only
+  part of it*. Open project… on that folder brings it in, as below. **An `.autosave/` whose own
+  manifest never landed is moved the same way**, whole and with its paintings, to
+  `unfinished/autosave`, since the next autosave empties that folder: on open, and again by the
+  autosave itself, which fails rather than delete one it cannot move. One whose files all match
+  the project's saved ones holds nothing new and is left to be emptied.
+- **A folder with temporary workspace files and no `project.ssp` opens as a new project**
+  (`project::UnfinishedSave`): a first save cut off, or refused at its last step. Its
+  `.autosave/` is read too, and of each workspace file name the copy written last that can be
+  read is taken, by its time and not its save number, since each folder counts its own. It is
+  imported into a project in the projects folder called after that folder — *Untitled
+  recovered*, or *Recovered* for one in the temp folder — with the media beside it. Empty workspaces are skipped, and the folder itself is only read.
+  The glue never reached the disk, so the problems list says that cables between workspaces,
+  the MIDI map and the Main Input are not in it. **The launch does the same by itself** for
+  `Untitled` in the projects folder and every `supersilvia-scratch-*` in the system temp
+  folder, each into a project of its own, and only once: `.recovered` in the projects folder
+  holds a hash of each one brought in, so the same work is not brought in again and newer work
+  in the same folder is. The last project still opens where there is one; where there is none,
+  the newest recovered one does.
+- **A workspace file that is there and cannot be read is left alone.** The project opens
+  without it and says so in a toast. Every save lists it again at its place in project order,
+  under its own id, and no workspace is given its file's name, so it is back once the file can
+  be read. Its cables to other workspaces are dropped, with a warning each, and a save does not
+  bring them back. A listed file that is *gone* is dropped from the next save.
+- **A workspace file's name works on every machine**: no two in a project differ only in case,
+  which Windows and most Macs take for one file, and a name Windows keeps for a device — `CON`,
+  `NUL`, `COM1` — takes a `_` before it.
+- Save as… copies the folder — the media, the pictures, `renders/`,
   `recordings/` and `snaps/`, which are the person's own work — but not `cache/`, which the copy
   makes again on demand the first time a clip plays, nor `.autosave/`.
 - **Save also asks for a picture of every open workspace** — the workspace's first Output in id
@@ -1184,12 +1217,15 @@ category and title, so a node change that breaks an example says which.
   successful Save — Save as deletes the old folder's too and copies none — and a Discard in
   the confirm. The autosave's own file names are its own, since only its graph, session,
   MIDI map and Main Input are ever read back, and it copies no media: it refers to
-  `assets/` as the project does.
+  `assets/` as the project does. Discard on the way to Open or New deletes it only once the
+  other project is on screen, so cancelling the dialog in between leaves the edits backed up.
+  A write that fails is said once, as every failure is, and tried again every thirty seconds
+  until one lands.
   **Open offers it back** when it is newer than `project.ssp` and differs from what that
   opened as (`Graph::same_document`) — [the recovery question](ui.md#the-menu-bar)
   — and deletes one that is neither; one that cannot be read is left where it is and not
-  offered. A project has a folder from the moment it exists (below), so there is no document
-  the autosave cannot reach.
+  offered. A project has a folder from the moment it exists (below); only the scratch project
+  a launch can be left on has none, and it is not autosaved.
 - **A stray file in `workspaces/` is adopted on open**: a `.ssw` the project file does not
   list is imported with an id remap, every cable inside it re-pointed, and reported. Someone
   who drops a workspace into the folder from a file manager gets what they meant.
@@ -1211,18 +1247,19 @@ category and title, so a node change that breaks an example says which.
   mix; a window on a node closes. The Main Input is not dropped either, but it follows the new
   project's choice, which the project opens with as it was saved, less any device. Open and
   New are refused while a render runs, since the render is reading the document.
-- **A project always has a folder.** There is no unsaved-anywhere state, so Save never asks
-  where. The first launch on a machine, with nothing recent, makes `Untitled/` in **the
+- **A project always has a folder**, so Save does not ask where. The first launch on a machine, with nothing recent, makes `Untitled/` in **the
   projects folder** — `supersilvia` in the person's documents folder unless the Preferences
   window chose another: on Linux `XDG_DOCUMENTS_DIR` as `user-dirs.dirs` names it, else
   `~/Documents`, `~/Documents` on macOS, and the Documents Known Folder on Windows, through
   `platform::dirs` — with one empty video
-  workspace, and the status line names its whole path; Save as… copies the folder wherever it
+  workspace, and the status line names its whole path. An `Untitled` that is somebody's folder
+  and not a project is passed over for `Untitled 2`. Save as… copies the folder wherever it
   should live and switches to it. Open project… starts in the projects folder. **A projects
   folder that cannot be made or read is said, never swapped for another**
-  (`project::projects_dir_problem`): the launch comes up on the empty document it started
-  with — a scratch project in the system temp folder, whose Save is Save as…, so a Save never
-  writes into the temp folder — and the status line says what failed and, on a Mac, what to
+  (`project::projects_dir_problem`): the launch comes up on the empty document every run
+  starts with — a scratch project in the system temp folder, whose Save is Save as…, so a Save
+  never writes into the temp folder; a launch whose last project will not open is left on the
+  same one — and the status line says what failed and, on a Mac, what to
   allow in System Settings ▸ Privacy & Security ▸ Files and Folders; New project says it in its window, Open project…
   on the status line before its dialog opens wherever the desktop opens it, and the
   Preferences window under the folder's path.
@@ -1233,8 +1270,8 @@ category and title, so a node change that breaks an example says which.
 
 Failures split the way [the compiler's do](#degrade-loudly-never-silently). `LoadError` means
 the project could not be read at all and what is on screen is untouched; `LoadWarning` means
-it opened with something dropped or answered another way — a listed file that is gone, a stray
-adopted, a cable refused, a node kind rebuilt out of cables — and each one is reported rather
+it opened with something dropped or answered another way — a listed file that is gone or
+cannot be read, a later save that never finished, a stray adopted, a cable refused, a node kind rebuilt out of cables — and each one is reported rather
 than swallowed.
 
 **Unsaved edits get one confirm**: Quit, Open and New

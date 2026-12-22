@@ -124,6 +124,12 @@ the table below is that the second list is short, and that you know exactly what
 | A cable whose ends are written by different files is in the manifest and in neither of them, and the rest of a shared node's set is there too | `Project::save` writes both kinds of glue; `WorkspaceFile::of` keeps only the cables with both ends among its nodes | `tests/project.rs` |
 | Glue is restored through `Graph::connect`, so a cable it refuses is a warning and the project still opens | `workspace::connect` from `Project::open` | `tests/project.rs` |
 | Save deletes a removed workspace's file and its picture, and nothing else, and no new workspace is given that file's name | `Project::save` against the mapping it last wrote | `tests/project.rs` |
+| A workspace file that is there and cannot be read is never written over, deleted or dropped from the project by a save | `Project::unread`, listed again by every save, and a new file's name checked against the folder | `tests/project.rs` |
+| No two workspace files of a project differ only in case, and none is named after a Windows device | `unique_file_name` over `folded` names, and `sanitize` | `tests/project.rs` |
+| What a save or an autosave wrote and never committed is never deleted by an open or a later save, and recovering it writes nothing where it was found | `project::set_aside` and `set_autosave_aside`, the latter run by Open and by the first autosave; `UnfinishedSave` | `tests/project.rs` |
+| Nothing is saved into the temp folder: Save asks for a folder until a project has replaced the scratch one | `Home::Scratch`, every `App`'s start | `tests/project.rs`, `tests/ui.rs` |
+| Discard deletes the autosave only when the app quits or another project replaces the one it backs up | `App::discarded`, read by `replace_project` | `tests/ui.rs`, `tests/autosave.rs` |
+| A failing autosave is said once for each run of failures, and tried again | `Autosave::landed` | `tests/autosave.rs` |
 | A save cut off after any one of its files opens as the last save whole or as that save whole | every file written to a temporary name, synced and renamed, the manifest's rename the commit, and `project::finish` run by Open before it reads | `tests/project.rs` |
 | A workspace's name, kind, layout mode and blurb ride in its own file, so they travel with an export | `WorkspaceFile` | `tests/workspace.rs`, `tests/project.rs` |
 | A hidden control is loaded from a file, not dropped as an unknown one | `NodeDef::input` searches `hidden`, and the loader asks it | `tests/workspace.rs` |

@@ -355,18 +355,21 @@ pub mod files {
 /// status line, `NOT_IN_NAMES` the characters a folder's name cannot hold here, and
 /// `DENIED_HINT` what to do about a folder this user is not allowed into, where there is
 /// something to say.
+///
+/// `sync` waits until a folder's entries — a rename, a new file — are on the disk, where the
+/// system lets a program ask for that.
 pub mod dirs {
     #[cfg(target_os = "linux")]
     pub use crate::platform::linux::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, sync,
     };
     #[cfg(target_os = "macos")]
     pub use crate::platform::macos::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, sync,
     };
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents, sync,
     };
 }
 

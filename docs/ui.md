@@ -451,7 +451,8 @@ closes one, which is [the key for it](#pictures-in-windows-of-their-own). A Save
 there that fails does none of what the question stood in front of: nothing quits, opens or
 starts, the edits stay on screen, and the question stays up with the reason under it to be
 answered again. Discard throws the [autosave](architecture.md#saving-and-opening) away with
-the edits and writes no more of them, so the next launch asks nothing: a recovery is only
+the edits once the app quits or the other project is on screen — Cancel in the dialog between
+leaves both — so the next launch asks nothing: a recovery is only
 ever offered for edits a crash, a kill or a lost GPU took. The window title is the project's folder name with a marker while there are
 unsaved edits, so the question is never a surprise.
 
@@ -789,7 +790,9 @@ always has; egui keeps it on the screen if the screen has shrunk since.
 whose folder is gone is shown **disabled** rather than dropped: the list is what was opened,
 and a missing entry says more than an absence does. It is also what the next launch reads:
 **the most recent project that is still there is the one that opens**, and a machine with
-none gets a new `Untitled` in the projects folder, with the status line naming its whole path. `App::save_project`, `App::open_project` and `App::new_project`
+none gets a new `Untitled` in the projects folder, with the status line naming its whole path.
+A launch that finds [an unfinished save](architecture.md#saving-and-opening) brings it into a
+project of its own, says so in a toast with a **Show**, and puts it on this list. `App::save_project`, `App::open_project` and `App::new_project`
 are what push to it, so every route in — the dialog, the command line, the launch — is
 covered by the three that already exist.
 

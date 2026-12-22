@@ -30,8 +30,12 @@ pub const INTERVAL_S: f64 = 30.0;
 #[derive(Default)]
 pub(super) struct Autosave {
     shared: Arc<Shared>,
-    /// The write in flight.
-    job: Option<std::thread::JoinHandle<()>>,
+    /// The write in flight, handing back why it failed where it did.
+    job: Option<std::thread::JoinHandle<Result<(), String>>>,
+    /// The last write failed.
+    failing: bool,
+    /// Why the first of a run of failed writes failed, until [`Autosave::update`] hands it back.
+    unsaid: Option<String>,
     /// The edit serial [`Shared::latest`] was recorded at, or `None` for a clean document.
     recorded: Option<u64>,
     /// `latest` has moved since the last write started.
@@ -104,6 +108,8 @@ impl Autosave {
     }
 
     /// Once a frame: record the document where it moved, and start a write where one is due.
+    /// A write that failed is due again after [`INTERVAL_S`], edited since or not. Hands back
+    /// why, once for each run of failures.
     pub(super) fn update(
         &mut self,
         now: f64,
@@ -111,9 +117,9 @@ impl Autosave {
         edit: u64,
         graph: &Arc<Graph>,
         project: &Project,
-    ) {
+    ) -> Option<String> {
         if !self.enabled {
-            return;
+            return None;
         }
         if self
             .job
@@ -130,27 +136,40 @@ impl Autosave {
         }
         let due = self.last.is_none_or(|last| now - last >= INTERVAL_S);
         if !self.changed || self.job.is_some() || !due {
-            return;
+            return self.unsaid.take();
         }
         self.changed = false;
         self.last = Some(now);
         let shared = Arc::clone(&self.shared);
         match std::thread::Builder::new()
             .name("autosave".into())
-            .spawn(move || {
-                if let Err(e) = shared.write_now() {
-                    log::warn!("autosave failed: {e}");
-                }
-            }) {
+            .spawn(move || shared.write_now().map_err(|e| e.to_string()))
+        {
             Ok(job) => self.job = Some(job),
-            Err(e) => log::warn!("could not start the autosave: {e}"),
+            Err(e) => self.landed(Err(e.to_string())),
+        }
+        self.unsaid.take()
+    }
+
+    /// A write ended.
+    fn landed(&mut self, written: Result<(), String>) {
+        let Err(why) = written else {
+            self.failing = false;
+            return;
+        };
+        log::warn!("autosave failed: {why}");
+        self.changed = true;
+        if !self.failing {
+            self.failing = true;
+            self.unsaid = Some(why);
         }
     }
 
     /// Wait for the write in flight, if there is one.
     pub(super) fn wait(&mut self) {
         if let Some(job) = self.job.take() {
-            let _ = job.join();
+            let written = job.join();
+            self.landed(written.unwrap_or_else(|_| Err("it stopped partway".to_owned())));
         }
     }
 
@@ -160,6 +179,8 @@ impl Autosave {
         self.wait();
         *lock(&self.shared.latest) = None;
         *lock(&self.shared.writer) = Writer::default();
+        self.failing = false;
+        self.unsaid = None;
         self.recorded = None;
         self.changed = false;
         self.last = None;
@@ -167,9 +188,8 @@ impl Autosave {
     }
 
     /// Delete the autosave and write no more of this document: its edits were discarded,
-    /// and it stays open with them for the frames before the app quits or opens another
-    /// project, so one more write would bring them back as a recovery. Opening or making a
-    /// project starts the autosave again ([`Autosave::reset`]).
+    /// and it stays open with them for the frames before the app quits, so one more write
+    /// would bring them back as a recovery.
     pub(super) fn forget(&mut self, project: &Project) {
         self.clear(project);
         self.enabled = false;

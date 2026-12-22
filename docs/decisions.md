@@ -2597,6 +2597,19 @@ whole or as this one whole. **Rejected: renaming each workspace file into place 
 manifest.** Every file is then whole, but a save cut off between two of them opens as a mix
 of both saves, and a shared node that moved files at that save loads twice.
 
+**Chosen: a save that never committed is kept and never opened in place.** Its files may be
+some of the save or all of it, and nothing on disk tells the two apart. So the project opens as
+its last whole save, and the files go to `unfinished/`, from which Open project… makes a new
+project. **Rejected: deleting them**, which loses the only copy of the work where it was the
+commit that failed. **Rejected: finishing that save on open**, which could mix two saves.
+**Rejected: a mark in the folder an unfinished save was recovered from**, so the launch does not
+repeat it: that folder is evidence, and is only read. The projects folder holds the list.
+
+**Chosen: a workspace file that cannot be read stays listed and untouched.** **Rejected:
+refusing to save** while one is unreadable, which holds the rest of the project hostage to it.
+**Rejected: moving it aside**, which takes it out of the project for a fault that may be a
+permission or a newer build's file.
+
 ### No backwards compatibility and no migration
 
 **Chosen.** supersilvia is pre-alpha and its file format is not yet stable, so a loader that

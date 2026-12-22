@@ -25,7 +25,7 @@ use crate::nodes;
 use emath::Pos2;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The `format` field. A file that does not carry this is not ours.
 const FORMAT: &str = "supersilvia-workspace";
@@ -172,12 +172,26 @@ pub enum LoadWarning {
     WrongValue { id: NodeId, key: String },
     /// The port is gone, or the graph refused the edge.
     DroppedConnection { reason: String },
-    /// The project file lists a workspace whose file could not be read. It is dropped.
+    /// The project file lists a workspace whose file is not there. It is dropped.
     MissingWorkspace { file: String, reason: String },
     /// A file in `workspaces/` the project file does not list, taken in with fresh ids.
     AdoptedWorkspace { file: String },
-    /// A file in `workspaces/` the project file does not list and that could not be read.
+    /// A file in `workspaces/` that is there and could not be read, listed or not. Its
+    /// workspace is not shown, and no save touches the file.
     UnreadableWorkspace { file: String, reason: String },
+    /// A save after the one opened never committed. What it had written is moved into
+    /// `folder`, under the project's own; `failed` is why, where it could not be.
+    UnfinishedSave {
+        folder: String,
+        failed: Option<String>,
+    },
+    /// `project` was made out of what a save that never committed left in `from`, `unread`
+    /// being the files of it that could not be read.
+    Recovered {
+        project: String,
+        from: PathBuf,
+        unread: Vec<String>,
+    },
     /// A painting whose picture file could not be read. The node opens on a blank canvas
     /// and keeps the name, so a later save does not forget which file it was.
     UnreadPainting {
@@ -215,7 +229,48 @@ impl std::fmt::Display for LoadWarning {
                 write!(f, "adopted {file:?}, which the project did not list")
             }
             Self::UnreadableWorkspace { file, reason } => {
-                write!(f, "could not read {file:?}: {reason}")
+                write!(
+                    f,
+                    "could not read workspace {file:?}, so it is not shown; saving leaves its \
+                     file as it is: {reason}"
+                )
+            }
+            Self::UnfinishedSave {
+                folder,
+                failed: None,
+            } => {
+                write!(
+                    f,
+                    "a later save did not finish; what it wrote, maybe only part of it, is in \
+                     {folder}, which Open project… can open"
+                )
+            }
+            Self::UnfinishedSave {
+                failed: Some(reason),
+                ..
+            } => {
+                write!(
+                    f,
+                    "a later save did not finish, and what it wrote could not be moved out of \
+                     the next save's way; copy the project's folder before saving: {reason}"
+                )
+            }
+            Self::Recovered {
+                project,
+                from,
+                unread,
+            } => {
+                write!(
+                    f,
+                    "{project} was made from an unfinished save in {}, which is left as it was. \
+                     It may not be everything: cables between workspaces, the MIDI map and the \
+                     Main Input were not in it",
+                    from.display()
+                )?;
+                if !unread.is_empty() {
+                    write!(f, ", and {} could not be read", unread.join(", "))?;
+                }
+                Ok(())
             }
             Self::UnreadPainting { id, file, reason } => {
                 write!(

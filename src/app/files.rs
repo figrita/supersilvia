@@ -12,6 +12,7 @@ use crate::platform::files::Pick;
 use crate::project::{self, Active, Project};
 use crate::ui::project::ProjectState;
 use crate::ui::tabs::TabState;
+use crate::workspace::LoadWarning;
 use eframe::egui;
 
 /// What a file dialog was opened for. The dialog runs on its own thread and reports back
@@ -658,6 +659,11 @@ impl App {
     /// every picture window on a node closes while the mix's stays, and the show plays from
     /// zero: nothing of the transport is saved.
     pub(super) fn replace_project(&mut self, project: Project, graph: Graph) {
+        // The edits Discard gave up are gone from here on, and nothing made since goes with
+        // them: an edit after it moves the serial.
+        if self.discarded.take() == Some(self.doc.edit()) {
+            self.autosave.clear(&self.project);
+        }
         self.doc.replace(graph);
         self.project = project;
         self.home = super::Home::Folder;
@@ -693,7 +699,7 @@ impl App {
     /// the error, because only the confirm has something waiting on the save; for a Save of
     /// its own the status line is the whole answer.
     pub fn save_project(&mut self) -> Result<(), String> {
-        // The launch's scratch project has no folder of its own: a Save is Save as…, and the
+        // The scratch project has no folder of its own: a Save is Save as…, and the
         // temp folder is written nothing.
         if self.home == super::Home::Scratch {
             let why = "this project has no folder yet: choose one".to_string();
@@ -807,11 +813,18 @@ impl App {
 
     /// Replace everything with the project in this folder.
     ///
-    /// It clears the history rather than pushing a step onto it: see `reset_history`.
+    /// It clears the history rather than pushing a step onto it: see `reset_history`. A folder
+    /// that is no project but holds a save that never finished is brought into a new one.
     pub fn open_project(&mut self, root: std::path::PathBuf) {
         if self.refuse_while_rendering() {
             return;
         }
+        if let Some(save) = project::UnfinishedSave::find(&root) {
+            self.open_unfinished(&save, &root);
+            return;
+        }
+        // An autosave still being written is not one that never finished.
+        self.autosave.wait();
         match Project::open(root.clone()) {
             Ok((project, graph, warnings)) => {
                 self.replace_project(project, graph);
@@ -831,12 +844,96 @@ impl App {
                 for w in &warnings {
                     log::warn!("opening {}: {w}", root.display());
                 }
+                // Work that is not on screen is said where a person is looking.
+                for w in &warnings {
+                    if matches!(
+                        w,
+                        LoadWarning::UnreadableWorkspace { .. }
+                            | LoadWarning::UnfinishedSave { .. }
+                    ) {
+                        self.say_failed(w.to_string());
+                    }
+                }
                 // Every one of them, where the line above has room for the first.
                 self.show.problems.opened(warnings);
                 self.prefs.push_recent(root);
             }
             Err(e) => self.fail(format!("open failed: {e}")),
         }
+    }
+
+    /// Bring an unfinished save the person opened into a new project in the projects folder,
+    /// and switch to that.
+    fn open_unfinished(&mut self, save: &project::UnfinishedSave, from: &std::path::Path) {
+        if save.is_empty() {
+            self.fail(format!(
+                "{} is not a project, and the unfinished save in it has nothing to recover",
+                name_of(from)
+            ));
+            return;
+        }
+        let Some(dir) = self.projects_dir() else {
+            self.fail(no_projects_dir());
+            return;
+        };
+        if let Some(problem) = project::projects_dir_problem(&dir, true) {
+            self.fail(problem);
+            return;
+        }
+        if let Some(recovered) = self.recover_save(save, &dir) {
+            self.open_project(recovered.root.clone());
+            self.say_recovered(vec![recovered]);
+        }
+    }
+
+    /// Bring one unfinished save into a new project in `dir`, or say why it could not be.
+    fn recover_save(
+        &mut self,
+        save: &project::UnfinishedSave,
+        dir: &std::path::Path,
+    ) -> Option<RecoveredSave> {
+        match save.recover(dir) {
+            Ok((root, warnings)) => {
+                self.prefs.push_recent(root.clone());
+                Some(RecoveredSave {
+                    root,
+                    workspaces: save.len(),
+                    warnings,
+                })
+            }
+            Err(e) => {
+                self.fail(format!("could not recover an unfinished save: {e}"));
+                None
+            }
+        }
+    }
+
+    /// Say what was recovered: a toast and the status line for all of it, and in the problems
+    /// list where each came from and what it may lack.
+    fn say_recovered(&mut self, recovered: Vec<RecoveredSave>) {
+        let Some(shows) = recovered.last().map(|r| r.root.join(project::MANIFEST)) else {
+            return;
+        };
+        let workspaces: usize = recovered.iter().map(|r| r.workspaces).sum();
+        let into: Vec<String> = recovered.iter().map(|r| name_of(&r.root)).collect();
+        let said = format!(
+            "recovered {workspaces} workspace{} from {} into {}",
+            if workspaces == 1 { "" } else { "s" },
+            if into.len() == 1 {
+                "an unfinished save"
+            } else {
+                "unfinished saves"
+            },
+            into.join(", ")
+        );
+        for r in recovered {
+            for w in &r.warnings {
+                log::warn!("recovering {}: {w}", r.root.display());
+            }
+            self.show.problems.also_opened(r.warnings);
+        }
+        self.say_written(said.clone(), shows.clone());
+        self.media.set_status_showing(said, shows);
     }
 
     /// Make a project in an empty folder and switch to it: one empty video workspace.
@@ -1032,6 +1129,8 @@ impl App {
     pub fn open_argument(&mut self, path: &std::path::Path) {
         if let Some(root) = project::enclosing(path) {
             self.open_project(root);
+        } else if project::UnfinishedSave::find(path).is_some() {
+            self.open_project(path.to_path_buf());
         } else if path.is_dir() {
             self.fail(format!("{} is not a project", name_of(path)));
         } else {
@@ -1039,27 +1138,56 @@ impl App {
         }
     }
 
-    /// The project to land in on launch: the most recent one still there, or a new
-    /// `Untitled` in the projects folder.
+    /// The project to land in on launch: the most recent one still there, or else the newest
+    /// one made out of an unfinished save, or else a new `Untitled` in the projects folder.
     ///
     /// A folder dialog before anyone has drawn anything is the wrong first thing to see, so
     /// a machine with nothing recent gets a project made for it rather than a question — and
     /// the status line says where, in full, since nobody chose the place.
     pub fn open_last_or_untitled(&mut self) {
-        if let Some(root) = self
+        self.launch(&std::env::temp_dir());
+    }
+
+    /// [`App::open_last_or_untitled`], with the folder scratch projects are looked for in: the
+    /// system's temp folder, or a test's own.
+    #[doc(hidden)]
+    pub fn launch(&mut self, temp: &std::path::Path) {
+        let last = self
             .prefs
             .get()
             .recent
             .iter()
             .find(|p| Project::is_project(p))
-            .cloned()
-        {
-            self.open_project(root);
-            return;
+            .cloned();
+        let recovered = self.recover_at_launch(temp);
+        match last.or_else(|| recovered.last().map(|r| r.root.clone())) {
+            Some(root) => self.open_project(root),
+            None => self.open_untitled(),
         }
+        self.say_recovered(recovered);
+    }
+
+    /// Bring in every unfinished save the launch looks for and has not brought in before. A
+    /// projects folder that cannot be used is left for [`App::open_untitled`] to say.
+    fn recover_at_launch(&mut self, temp: &std::path::Path) -> Vec<RecoveredSave> {
+        let Some(dir) = self.projects_dir() else {
+            return Vec::new();
+        };
+        let saves = project::UnfinishedSave::at_launch(&dir, temp);
+        if saves.is_empty() || project::projects_dir_problem(&dir, true).is_some() {
+            return Vec::new();
+        }
+        saves
+            .iter()
+            .filter_map(|save| self.recover_save(save, &dir))
+            .collect()
+    }
+
+    /// Open `Untitled` in the projects folder, or make it: under the next free name where that
+    /// one is a folder that is not a project.
+    fn open_untitled(&mut self) {
         let Some(dir) = self.projects_dir() else {
             self.fail(no_projects_dir());
-            self.home = super::Home::Scratch;
             return;
         };
         // A folder that cannot be made or read is said, and the editor comes up on the empty
@@ -1067,10 +1195,9 @@ impl App {
         if let Some(problem) = project::projects_dir_problem(&dir, true) {
             log::warn!("{problem}");
             self.fail(problem);
-            self.home = super::Home::Scratch;
             return;
         }
-        let root = dir.join("Untitled");
+        let root = project::launch_root(&dir);
         if Project::is_project(&root) {
             self.open_project(root);
         } else {
@@ -1081,6 +1208,13 @@ impl App {
             }
         }
     }
+}
+
+/// A project made out of an unfinished save, and what there is to say about it.
+struct RecoveredSave {
+    root: std::path::PathBuf,
+    workspaces: usize,
+    warnings: Vec<LoadWarning>,
 }
 
 /// The folder inside a project that Snaps are written into.
