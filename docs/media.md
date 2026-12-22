@@ -907,6 +907,9 @@ finished file stays as the `.part`, which the error names. A live recording goes
 for its muxer, which writes pieces that play before the file is closed
 ([rendering.md](rendering.md#live-recording)).
 
+A PNG or a GIF whose writing fails is taken away as a video is, so a full disk leaves the
+sequence's whole pictures and no cut-off one.
+
 **A size the encoder does not take is refused before anything is made**, by the widths and heights
 its element declares, which the plugins read from the GPU: Intel's H.264 takes 32 to 4096 pixels a
 side. The refusal names the limit.

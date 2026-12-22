@@ -471,7 +471,7 @@ impl Encoder {
 }
 
 /// Rename `from` to `to`, tried [`RENAMES`] times.
-fn renamed(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn renamed(from: &Path, to: &Path) -> std::io::Result<()> {
     for _ in 1..RENAMES {
         if std::fs::rename(from, to).is_ok() {
             return Ok(());

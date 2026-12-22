@@ -206,7 +206,7 @@ impl Writer {
                             rgba,
                         };
                         let path = destination.join(format!("{index:05}.png"));
-                        png::write(&path, &image).map_err(|e| format!("{}: {e}", path.display()))
+                        png::write(&path, &image)
                     };
                     if let Err(e) = result {
                         fail(e);

@@ -64,12 +64,27 @@ impl Write for Watched {
     }
 }
 
+/// The file while it is written, taken away as this drops unless it is [`Partial::kept`].
+struct Partial {
+    path: PathBuf,
+    kept: bool,
+}
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        if !self.kept {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
 /// A GIF in progress.
 pub struct Writer {
     encoder: GifEncoder<BufWriter<Watched>>,
     failure: Failure,
     dest: PathBuf,
-    partial: PathBuf,
+    // After the encoder: fields drop in order, and the file is closed before it is taken away.
+    partial: Partial,
     width: u32,
     height: u32,
     fps: f64,
@@ -108,7 +123,10 @@ impl Writer {
             encoder,
             failure,
             dest: dest.to_path_buf(),
-            partial,
+            partial: Partial {
+                path: partial,
+                kept: false,
+            },
             width,
             height,
             fps,
@@ -139,23 +157,30 @@ impl Writer {
     /// Close the file and put it where it was asked for.
     ///
     /// # Errors
-    /// The last of it could not be written, the file is empty, or the rename failed.
+    /// The last of it could not be written or the file is empty, and it is gone; or the rename
+    /// failed, and the file is whole at the path the error names.
     pub fn finish(self) -> Result<PathBuf, String> {
         let Self {
             encoder,
             failure,
             dest,
-            partial,
+            mut partial,
             ..
         } = self;
         // The encoder writes the trailer as it drops, and the buffer flushes behind it.
         drop(encoder);
         if let Some(why) = failed(&failure) {
-            let _ = std::fs::remove_file(&partial);
             return Err(why);
         }
-        super::fault::whole(&partial)?;
-        std::fs::rename(&partial, &dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+        super::fault::whole(&partial.path)?;
+        partial.kept = true;
+        super::encode::renamed(&partial.path, &dest).map_err(|e| {
+            format!(
+                "{}: {e} — the finished GIF is kept as {}",
+                dest.display(),
+                partial.path.display()
+            )
+        })?;
         Ok(dest)
     }
 }
@@ -224,6 +249,16 @@ mod tests {
         w.push(&[200; 4 * 4 * 2]).unwrap();
         assert_eq!(w.finish(), Err("the disk is full".to_string()));
         assert!(!dir.join("loop.gif").exists());
+        assert!(dir.join("loop.part").symlink_metadata().is_err());
+
+        std::os::unix::fs::symlink("/dev/full", dir.join("loop.part")).unwrap();
+        let mut w = Writer::start(&dir.join("loop.gif"), 256, 256, 10.0).unwrap();
+        let noise: Vec<u8> = (0..256 * 256 * 4u32)
+            .map(|i| (i * 7919 >> 5) as u8)
+            .collect();
+        assert!((0..20).any(|_| w.push(&noise).is_err()), "a push finds out");
+        drop(w);
+        assert!(dir.join("loop.part").symlink_metadata().is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
