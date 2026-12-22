@@ -45,8 +45,8 @@ use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber, VaryingColor, VaryingNumber};
 use crate::nodes::sim::{Domain, Inlet, InletReads, Kernel, Layer, Pass, Simulation, Texel};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Gate, InputDef, NodeDef, OptionDef, OptionKind, OutputDef,
-    OutputKind, Region, TickContext,
+    Category, Control, CpuDef, CpuNode, FrameOf, Gate, InputDef, NodeDef, OptionDef, OptionKind,
+    OutputDef, OutputKind, Region, TickContext,
 };
 
 /// What its push and its dye inputs are drawn into: the push on the grid, the dye at the
@@ -159,6 +159,7 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingColor,
             kind: OutputKind::Texture,
             wgsl: |node, ctx, _func| sampled(node, ctx, "dye", ""),
+            frame: Some(FrameOf::Texture("dye")),
             ..OutputDef::EMPTY
         },
         OutputDef {
@@ -167,6 +168,7 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingNumber,
             kind: OutputKind::Texture,
             wgsl: |node, ctx, _func| sampled(node, ctx, "flowx", ".x"),
+            frame: Some(FrameOf::Texture("flowx")),
             range: Some("units/s"),
             ..OutputDef::EMPTY
         },
@@ -176,6 +178,7 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingNumber,
             kind: OutputKind::Texture,
             wgsl: |node, ctx, _func| sampled(node, ctx, "flowy", ".y"),
+            frame: Some(FrameOf::Texture("flowy")),
             range: Some("units/s"),
             ..OutputDef::EMPTY
         },
@@ -185,6 +188,7 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingNumber,
             kind: OutputKind::Texture,
             wgsl: |node, ctx, _func| sampled(node, ctx, "curl", ".x"),
+            frame: Some(FrameOf::Texture("curl")),
             range: Some("1/s"),
             ..OutputDef::EMPTY
         },

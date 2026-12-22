@@ -38,8 +38,8 @@ use crate::graph::NodeId;
 use crate::graph::PortType::{UniformNumber, VaryingColor, VaryingNumber};
 use crate::nodes::sim::{Domain, Inlet, InletReads, Kernel, Layer, Pass, Simulation, Texel};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, OutputDef,
-    OutputKind, TickContext,
+    Category, Control, CpuDef, CpuNode, FrameOf, InputDef, NodeDef, OptionDef, OptionKind,
+    OutputDef, OutputKind, TickContext,
 };
 
 /// The picture, drawn at twice the Grid.
@@ -111,6 +111,7 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingNumber,
             kind: OutputKind::Texture,
             wgsl: |node, ctx, _func| sampled(node, ctx, "amount", ".z"),
+            frame: Some(FrameOf::Texture("amount")),
             range: Some("[0, ∞)"),
             ..OutputDef::EMPTY
         },
@@ -120,6 +121,7 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingNumber,
             kind: OutputKind::Texture,
             wgsl: |node, ctx, _func| sampled(node, ctx, "flowx", ".x"),
+            frame: Some(FrameOf::Texture("flowx")),
             range: Some("units/s"),
             ..OutputDef::EMPTY
         },
@@ -129,6 +131,7 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingNumber,
             kind: OutputKind::Texture,
             wgsl: |node, ctx, _func| sampled(node, ctx, "flowy", ".y"),
+            frame: Some(FrameOf::Texture("flowy")),
             range: Some("units/s"),
             ..OutputDef::EMPTY
         },

@@ -42,8 +42,8 @@ use crate::graph::PortType::{Action, ListColor, UniformNumber, VaryingColor, Var
 use crate::nodes::rng::Rng;
 use crate::nodes::sim::{Domain, Inlet, InletReads, Kernel, Layer, Pass, Simulation, Texel};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Gate, InputDef, NodeDef, OptionDef, OptionKind, OutputDef,
-    OutputKind, Region, TickContext,
+    Category, Control, CpuDef, CpuNode, FrameOf, Gate, InputDef, NodeDef, OptionDef, OptionKind,
+    OutputDef, OutputKind, Region, TickContext,
 };
 
 /// The most points a Particles holds: what the Intel iGPU moves and draws at Rate 4 inside a
@@ -193,6 +193,7 @@ pub static DEF: NodeDef = NodeDef {
     return vec4f(max(c.rgb, vec3f(0.0)), clamp(c.a, 0.0, 1.0));"
             )
         },
+        frame: Some(FrameOf::Texture("trail")),
         ..OutputDef::EMPTY
     }],
     options: &[

@@ -7,21 +7,22 @@ struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
     u_control_ramp3_t: f32,
-    u_list_hsla2_output: array<vec4f, 257>,
+    u_list_hsla2_output: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(104) var<storage, read> list_items: array<vec4f>;
 
 fn list_hsla2_output_len() -> f32 {
-    return u.u_list_hsla2_output[0].x;
+    return u.u_list_hsla2_output.x;
 }
 
 fn list_hsla2_output_at(item: f32, fallback: vec4f) -> vec4f {
-    let n = min(u32(u.u_list_hsla2_output[0].x), 256u);
+    let n = u32(u.u_list_hsla2_output.x);
     if (n == 0u) {
         return fallback;
     }
     let k = min(u32(max(item, 0.0)), n - 1u);
-    return u.u_list_hsla2_output[1u + k];
+    return list_items[u32(u.u_list_hsla2_output.z) + k];
 }
 
 fn ramp3_output(uv: vec2f) -> vec4f {

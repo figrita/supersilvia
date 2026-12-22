@@ -3081,7 +3081,7 @@ fn rendered_colors(g: &Graph, out: NodeId, size: u32, colors: &[[f32; 4]]) -> Ve
     let values: Vec<_> = resolve(g, &shader, &|_| 0.0)
         .into_iter()
         .map(|(name, value)| match value {
-            UniformValue::List(_) => (
+            UniformValue::ColorList(_) => (
                 name,
                 UniformValue::ColorList(
                     colors
