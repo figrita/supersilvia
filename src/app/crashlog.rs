@@ -481,6 +481,101 @@ pub struct Report {
     /// Each log's heading and its last lines: this run's, and the last run's where it closed
     /// unexpectedly.
     pub logs: Vec<(String, String)>,
+    /// The person's home folder, every way a path here may spell it. [`Report::text`] writes
+    /// `~` for it: a report is pasted where anyone can read it, and the folder carries a name.
+    pub homes: Vec<String>,
+}
+
+/// The home folder, and each other way this machine spells it: with its links followed, and
+/// as the temp folder's path starts where that is inside it, which on Windows can be in the
+/// short form (`C:\Users\ANABEL~1`). Longest first.
+fn homes() -> Vec<String> {
+    let Some(home) = std::env::home_dir() else {
+        return Vec::new();
+    };
+    let mut found = vec![home.clone()];
+    if let Ok(real) = home.canonicalize() {
+        let temp = std::env::temp_dir();
+        found.extend(
+            temp.ancestors()
+                .filter(|p| p.canonicalize().is_ok_and(|p| p == real))
+                .map(Path::to_path_buf),
+        );
+        found.push(real);
+    }
+    let mut spelled: Vec<String> = found
+        .iter()
+        .map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_owned())
+        .collect();
+    spelled.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    spelled.dedup();
+    spelled
+}
+
+/// `text` with `~` for each of these folders, whether a path in it is written plainly, as a
+/// URL, or in quotes with its backslashes doubled. A folder whose name only begins the same is
+/// left alone.
+fn without_homes(text: &str, homes: &[String]) -> String {
+    let mut out = text.to_owned();
+    for home in homes {
+        let home = home.trim_end_matches(['/', '\\']);
+        // A root, or a drive's, is nobody's home.
+        if home.is_empty() || home.ends_with(':') {
+            continue;
+        }
+        let as_url: String = home
+            .split(['/', '\\'])
+            .map(|part| match part.strip_suffix(':') {
+                Some(drive) => format!("{drive}:"),
+                None => percent_encoded(part),
+            })
+            .collect::<Vec<_>>()
+            .join("/");
+        for spelled in [home, as_url.as_str()] {
+            out = with_tilde(&out, spelled);
+        }
+    }
+    out
+}
+
+/// `text` with `~` wherever the folder `home` is written in it.
+fn with_tilde(text: &str, home: &str) -> String {
+    // Windows' own paths, whose separators come in either form and whose letters in any case.
+    let windows = home.as_bytes().get(1) == Some(&b':') || home.starts_with('\\');
+    let separator = |c: char| c == '/' || (windows && c == '\\');
+    let same = |a: char, b: char| a == b || (windows && a.to_lowercase().eq(b.to_lowercase()));
+    // How much of `at` the folder takes, where `at` starts with it.
+    let written = |at: &str| -> Option<usize> {
+        let mut rest = at;
+        for wanted in home.chars() {
+            let c = rest.chars().next()?;
+            if separator(wanted) && separator(c) {
+                rest = &rest[c.len_utf8()..];
+                if c == '\\' {
+                    rest = rest.strip_prefix('\\').unwrap_or(rest);
+                }
+            } else if same(c, wanted) {
+                rest = &rest[c.len_utf8()..];
+            } else {
+                return None;
+            }
+        }
+        let on = rest.chars().next();
+        let ends = !on.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '%'));
+        ends.then_some(at.len() - rest.len())
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if let Some(taken) = written(rest) {
+            out.push('~');
+            rest = &rest[taken..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
 }
 
 impl Report {
@@ -516,12 +611,13 @@ impl Report {
             last_run,
             check,
             logs,
+            homes: homes(),
         }
     }
 
     /// The block a person pastes into the bug channel or an issue: their words, then one
     /// header about this computer, then `--check` and each log in a fenced block, which
-    /// Discord and GitHub both show as code.
+    /// Discord and GitHub both show as code. The home folder is `~` all through it.
     pub fn text(&self, words: &Words) -> String {
         use std::fmt::Write as _;
         let said = |text: &str| {
@@ -557,7 +653,7 @@ impl Report {
         for (heading, tail) in &self.logs {
             let _ = write!(out, "\n{heading}\n```\n{}\n```\n", tail.trim_end());
         }
-        out
+        without_homes(&out, &self.homes)
     }
 }
 
@@ -1049,6 +1145,7 @@ mod tests {
             }),
             check: "supersilvia 0.9 --check\n\n  PASS  GPU  Intel Arc\n".to_owned(),
             logs: vec![("This run's log".to_owned(), "a\nb\n".to_owned())],
+            homes: Vec::new(),
         };
         let text = report.text(&Words {
             up: "  The mix went black.\n".to_owned(),
@@ -1078,6 +1175,61 @@ mod tests {
             text.ends_with("\nThis run's log\n```\na\nb\n```\n"),
             "{text}"
         );
+    }
+
+    /// Everything the report says about this computer has `~` where a path names the home
+    /// folder, however the path is written: a tester pastes it in public.
+    #[test]
+    fn a_report_never_names_the_home_folder() {
+        let report = |home: &str, line: &str| {
+            Report {
+                os: String::new(),
+                gpu: String::new(),
+                last_run: Some(Unexpected {
+                    why: Some(line.to_owned()),
+                    log: PathBuf::new(),
+                }),
+                check: format!("  PASS  folder  {line}\n"),
+                logs: vec![(format!("The log ({line})"), format!("{line}\n{line}"))],
+                homes: vec![home.to_owned()],
+            }
+            .text(&Words::default())
+        };
+        let ana = "/home/ana ø";
+        let windows = r"C:\Users\Ana B";
+        for (home, line, written) in [
+            (ana, "/home/ana ø/sets/a.mp4", "~/sets/a.mp4"),
+            (ana, "in /home/ana ø.", "in ~."),
+            (ana, "/home/ana ø", "~"),
+            (ana, "\"/home/ana ø\"", "\"~\""),
+            (ana, "file:///home/ana%20%C3%B8/a.mp4", "file://~/a.mp4"),
+            (windows, r"C:\Users\Ana B\a.mp4", r"~\a.mp4"),
+            (windows, r"\\?\C:\Users\Ana B\a.mp4", r"\\?\~\a.mp4"),
+            (windows, r"c:\users\ana b\a.mp4", r"~\a.mp4"),
+            (windows, "C:/Users/Ana B/a.mp4", "~/a.mp4"),
+            (windows, r#""C:\\Users\\Ana B\\a.mp4""#, r#""~\\a.mp4""#),
+            (windows, "file:///C:/Users/Ana%20B/a.mp4", "file:///~/a.mp4"),
+        ] {
+            let text = report(home, line);
+            let shown = text.matches(written).count();
+            assert_eq!(shown, 5, "{line} in {text}");
+            assert!(!text.to_lowercase().contains("ana"), "{line} in {text}");
+        }
+        for (home, line) in [
+            ("/home/ana", "/home/anabel/a.mp4"),
+            ("/home/ana", "/home/ana-old/a.mp4"),
+            ("/", "/usr/lib"),
+            (r"C:\", r"C:\Windows"),
+        ] {
+            assert_eq!(report(home, line).matches(line).count(), 5, "{line}");
+        }
+        // The real one, whose `--check` prints the folders under this machine's home.
+        let gathered = Report::gather(Line::new(Verdict::Pass, "GPU", String::new()), None);
+        let home = std::env::home_dir().unwrap();
+        let home = home.to_string_lossy();
+        assert!(gathered.check.contains(&*home), "{}", gathered.check);
+        let text = gathered.text(&Words::default());
+        assert!(!text.contains(&*home), "{text}");
     }
 
     /// A GitHub issue's title is the first line said, cut to 80 characters and encoded; none

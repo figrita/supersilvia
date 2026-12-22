@@ -3370,7 +3370,9 @@ opened, and the last 60 lines of this run's log, and of the last run's where it 
 gathering lands. It copies one block: the person's words under a bold **What's up?** — *Not
 filled in.* where it is empty — and their name after it where they gave one, then the
 version, OS and GPU, the last run, and `--check` and each log fenced with three backticks, so
-it pastes as code into Discord and into a GitHub issue alike. Once it has copied, it reads
+it pastes as code into Discord and into a GitHub issue alike. The home folder is `~` in all of
+it, however a path in it is written, since the report is pasted in public and the folder
+carries a name. Once it has copied, it reads
 *Copied. Now paste it in either place below*, until the next keystroke in a field. Under it
 are two buttons that open a page and copy nothing: **Open the Discord bug channel**, the
 Discord's bug report channel, and **Open a GitHub issue**, a new issue on the repository
