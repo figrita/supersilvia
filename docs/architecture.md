@@ -1151,6 +1151,11 @@ second arrange moves nothing on, its note at the first column's top; `tests/shad
 module an example compiles to to no diagnostic and the shader gate — each failure named by its
 category and title, so a node change that breaks an example says which.
 
+**An example holds 60 a second on an integrated GPU**: on a UHD 770 none takes more than 14 ms
+of the 16.7 a frame has. One that would cost more is brought down in the script, by a smaller Output (`lib.py`'s
+`LARGE`, `MEDIUM` and `HEAVY`), a cheaper picture under the effect, or an Output of its own for
+a picture an effect or a march reads many times a pixel, whose Frame is then one texture read.
+
 ### Saving and opening
 
 - **Save writes every file** — small, deterministic, pretty JSON with `BTreeMap`s, so a

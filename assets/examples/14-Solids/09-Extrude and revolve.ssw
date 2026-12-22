@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Pictures into solids: Extrude pushes out a blurred Text wherever it is brighter than Threshold, Depth deep, and Revolve spins the right half of a Polygon round the upright axis like a lathe into a spinning top. The Blur softens the letters' edge so the march can trust it; unplug it and the edges tear. Try Extrude's Depth and Bevel, the Polygon's Sides, and the Text's words."
+          "Text": "Pictures into solids: Extrude pushes out a blurred Text wherever it is brighter than Threshold, Depth deep, and Revolve spins the right half of a Polygon round the upright axis like a lathe into a spinning top. The Blur softens the letters' edge so the march can trust it; take it out and the edges tear. An Output draws the soft word once and Extrude takes its Frame, since a march reads its picture many times a pixel. Try Extrude's Depth and Bevel, the Polygon's Sides, and the Text's words."
         }
       },
       "width": 420.0
@@ -27,7 +27,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 1092.0,
-        "y": 306.0
+        "y": 926.0
       },
       "controls": {
         "length": {
@@ -162,7 +162,7 @@
       "id": 8,
       "slug": "extrude",
       "pos": {
-        "x": 1352.0,
+        "x": 1388.0,
         "y": 40.0
       },
       "controls": {
@@ -192,9 +192,32 @@
     },
     {
       "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 1092.0,
+        "y": 384.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "960x540",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 10,
       "slug": "solidrender",
       "pos": {
-        "x": 1732.0,
+        "x": 1768.0,
         "y": 40.0
       },
       "controls": {
@@ -217,10 +240,10 @@
       "options": {}
     },
     {
-      "id": 10,
+      "id": 11,
       "slug": "oscillator",
       "pos": {
-        "x": 1352.0,
+        "x": 1388.0,
         "y": 494.0
       },
       "controls": {
@@ -236,10 +259,10 @@
       }
     },
     {
-      "id": 11,
+      "id": 12,
       "slug": "output",
       "pos": {
-        "x": 2052.0,
+        "x": 2088.0,
         "y": 40.0
       },
       "controls": {
@@ -306,6 +329,16 @@
         "key": "output"
       },
       "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "frame"
+      },
+      "to": {
         "node": 8,
         "key": "profile"
       }
@@ -316,7 +349,7 @@
         "key": "solid"
       },
       "to": {
-        "node": 9,
+        "node": 10,
         "key": "solid"
       }
     },
@@ -326,27 +359,27 @@
         "key": "cycles"
       },
       "to": {
-        "node": 10,
+        "node": 11,
         "key": "clock"
       }
     },
     {
       "from": {
-        "node": 10,
+        "node": 11,
         "key": "output"
       },
       "to": {
-        "node": 9,
+        "node": 10,
         "key": "orbit"
       }
     },
     {
       "from": {
-        "node": 9,
+        "node": 10,
         "key": "output"
       },
       "to": {
-        "node": 11,
+        "node": 12,
         "key": "input"
       }
     }

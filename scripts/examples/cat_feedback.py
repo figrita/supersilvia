@@ -152,7 +152,7 @@ def reaction(new):
         "the first Zoom.",
     )
     master = e.master(0, 0, length=4.0)
-    out = e.output(0, 0, resolution="640x360")
+    out = e.output(0, 0, resolution="480x270")
     small = e.add("zoom", 0, 0, controls={"zoom": 1.0 / 3.0})
     spread = e.add("blur", 0, 0, controls={"blurX": 1.5, "blurY": 1.5}, options={"size": "5x5"})
     edge = e.add("sharpen", 0, 0, controls={"amount": 4.0, "radius": 5.0}, options={"method": "unsharp"})

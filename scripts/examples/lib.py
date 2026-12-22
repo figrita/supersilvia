@@ -28,6 +28,10 @@ REPO = Path(__file__).resolve().parent.parent.parent
 LOOP = 4.0
 FPS = 25.0
 RES = "1280x720"
+# What costs more than a 60 Hz frame leaves on an integrated GPU at RES is drawn smaller, at the
+# largest of these that fits: a synth holds its rate before it holds its pixels.
+LARGE = "960x540"
+MEDIUM = "800x450"
 HEAVY = "640x360"
 
 # Nodes an example never holds: each opens a device or a file the moment it loads.

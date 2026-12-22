@@ -57,7 +57,7 @@
         }
       },
       "options": {
-        "resolution": "640x360",
+        "resolution": "480x270",
         "writer": "gif"
       }
     },

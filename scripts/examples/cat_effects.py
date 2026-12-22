@@ -2,6 +2,7 @@
 """Effects: nodes that read a picture around each pixel, or in cells of it, and give back
 something new — a blur, a glow, a print, a painting, a broken signal."""
 
+from lib import LARGE, MEDIUM
 from tef_common import EMBER, NEON, RAINBOW, drifting_noise, times
 
 ORDER = 5
@@ -58,7 +59,7 @@ def emboss(new):
         "fractal",
         0,
         0,
-        controls={"scale": 1.3, "octaves": 4.0, "contrast": 1.0},
+        controls={"scale": 1.3, "octaves": 3.0, "contrast": 1.0},
         options={"type": "ridged", "repeat": "1"},
     )
     e.cable(master, "cycles", noise, "clock")
@@ -92,7 +93,7 @@ def bloom(new):
     glow = e.add("bloom", 0, 0, controls={"threshold": 0.2, "radius": 0.12}, options={"quality": "high"})
     e.cable(e.sway(0, 0, master, amplitude=1.2, offset=1.8), "output", glow, "intensity")
     e.cable(arms, "color", glow, "input")
-    e.cable(glow, "color", e.output(0, 0), "input")
+    e.cable(glow, "color", e.output(0, 0, resolution=MEDIUM), "input")
     return e
 
 
@@ -107,12 +108,12 @@ def edges(new):
         "Posterize out to see what soft edges give.",
     )
     master = e.master(0, 0, length=6.0)
-    noise = drifting_noise(e, master, colors=NEON, scale=0.9, contrast=1.0)
+    noise = drifting_noise(e, master, colors=NEON, scale=0.9, octaves=2.0, contrast=1.0)
     steps = e.add("posterize", 0, 0, controls={"levels": 6})
-    lines = e.add("edgedetection", 0, 0, controls={"strength": 2.0, "sampleDistance": 1.5}, options={"mode": "sobel"})
+    lines = e.add("edgedetection", 0, 0, controls={"strength": 2.0, "sampleDistance": 2.0}, options={"mode": "sobel"})
     e.cable(noise, "output", steps, "input")
     e.cable(steps, "output", lines, "input")
-    e.cable(lines, "output", e.output(0, 0), "input")
+    e.cable(lines, "output", e.output(0, 0, resolution=MEDIUM), "input")
     return e
 
 
@@ -129,7 +130,7 @@ def streaks(new):
         "is read for every pixel.",
     )
     master = e.master(0, 0, length=6.0)
-    noise = drifting_noise(e, master, colors=NEON, scale=2.4, octaves=2.0, contrast=1.3)
+    noise = drifting_noise(e, master, colors=NEON, scale=2.4, octaves=1.0, contrast=1.3)
     world = e.add("worldcoordinates", 0, 0)
     down = e.add("multiply", 0, 0, controls={"b": -1.0})
     e.cable(world, "y", down, "a")
@@ -137,7 +138,7 @@ def streaks(new):
     e.cable(noise, "output", comb, "input")
     e.cable(down, "output", comb, "x")
     e.cable(world, "x", comb, "y")
-    e.cable(comb, "output", e.output(0, 0), "input")
+    e.cable(comb, "output", e.output(0, 0, resolution=LARGE), "input")
     return e
 
 
@@ -268,14 +269,17 @@ def pixel_sort(new):
         40,
         "Pixel Sort cuts every column into chunks and sorts the pixels in each by brightness, "
         "so the fractal runs down the screen like wet paint. Chunks whose contrast is under "
-        "Threshold are left alone. Turn Threshold, or set Sort By to Hue and Direction to "
+        "Threshold are left alone. It reads its picture dozens of times a pixel, so the fractal is "
+        "drawn once by an Output of its own and the sort takes that Output's Frame. Turn Threshold, or set Sort By to Hue and Direction to "
         "Horizontal.",
     )
     master = e.master(0, 0, length=6.0)
     picture = julia(e, master, colors=EMBER, iterations=60)
     sorted_ = e.add("pixelsort", 0, 0, controls={"threshold": 0.2}, options={"direction": "vertical", "chunkSize": "32"})
-    e.cable(picture, "output", sorted_, "input")
-    e.cable(sorted_, "color", e.output(0, 0), "input")
+    drawn = e.output(0, 0, resolution=LARGE)
+    e.cable(picture, "output", drawn, "input")
+    e.cable(drawn, "frame", sorted_, "input")
+    e.cable(sorted_, "color", e.output(0, 0, resolution=LARGE), "input")
     return e
 
 

@@ -2,6 +2,7 @@
 """Sending and recording: an Output's own ways out — a rendered loop, a live recording, Syphon
 and NDI, a picture with its alpha, and a Snap."""
 
+from lib import LARGE
 from kit_perform import DUSK, EMBER, options
 
 ORDER = 16
@@ -148,12 +149,12 @@ def snapshots(new):
         "phyllotaxis",
         0,
         0,
-        controls={"count": 420, "radius": 1.25, "dotSize": 0.045, "bg": "#140a24", "fg": "#ffd166"},
+        controls={"count": 260, "radius": 1.25, "dotSize": 0.055, "bg": "#140a24", "fg": "#ffd166"},
     )
     e.cable(sway, "output", dots, "angle")
-    glow = e.add("bloom", 0, 0, controls={"threshold": 0.5, "intensity": 0.8, "radius": 0.02})
+    glow = e.add("bloom", 0, 0, controls={"threshold": 0.5, "intensity": 0.8, "radius": 0.02}, options={"quality": "low"})
     button = e.add("button", 0, 0)
-    out = e.output(0, 0)
+    out = e.output(0, 0, resolution=LARGE)
     e.cable(dots, "output", glow, "input")
     e.cable(glow, "color", out, "input")
     e.cable(button, "trigger", out, "snap")

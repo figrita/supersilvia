@@ -336,7 +336,9 @@
           "Float": 0.02
         }
       },
-      "options": {}
+      "options": {
+        "shadows": "none"
+      }
     },
     {
       "id": 15,
@@ -376,7 +378,7 @@
         }
       },
       "options": {
-        "resolution": "1280x720",
+        "resolution": "640x360",
         "writer": "gif"
       }
     }

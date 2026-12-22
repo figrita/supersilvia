@@ -6,6 +6,7 @@ makes it colors, Lag eases it and Reduce brings it back to one number."""
 
 from ast_common import CHOOSE_AUDIO
 from timekit import INK
+from lib import LARGE, MEDIUM
 
 ORDER = 9
 CATEGORY = "Lists"
@@ -153,7 +154,7 @@ def rolled(new):
     for row, r in lists.items():
         e.cable(r, "list", sky, row)
     e.cable(lists["copyScaleX"], "list", sky, "copyScaleY")
-    e.cable(sky, "output", e.output(0, 0), "input")
+    e.cable(sky, "output", e.output(0, 0, resolution=LARGE), "input")
     return e
 
 
@@ -204,7 +205,7 @@ def ripple(new):
         40,
         40,
         "A list into a maths node runs the maths once per item and gives a list back. Grid Points "
-        "lays out 16 × 9 dots; Pythagorean takes each dot's X and Y and gives its distance from "
+        "lays out 12 × 7 dots; Pythagorean takes each dot's X and Y and gives its distance from "
         "the middle, and the Sine of that distance, its Phase walked back by the Master Gear, "
         "is a wave rolling outward. Add 0.55 and every dot has a size, small in the troughs and "
         "big on the crests. Try the Sine's Frequency, or Grid Points' Columns and Rows.",
@@ -214,7 +215,7 @@ def ripple(new):
         "gridpoints",
         0,
         0,
-        controls={"columns": 16.0, "rows": 9.0, "width": 3.4, "height": 1.9},
+        controls={"columns": 12.0, "rows": 7.0, "width": 3.4, "height": 1.9},
     )
     far = e.add("pythagorean", 0, 0)
     e.cable(grid, "x", far, "a")
@@ -231,13 +232,13 @@ def ripple(new):
     )
     dot = e.add("circle", 0, 0, controls={"radius": 0.9, "softness": 0.06, "background": "#00000000"})
     e.cable(fill, "output", dot, "foreground")
-    dots = stamp(e, dot, "points", {"size": 0.21}, key="color")
+    dots = stamp(e, dot, "points", {"size": 0.27}, key="color")
     e.cable(grid, "x", dots, "count")
     e.cable(grid, "x", dots, "copyX")
     e.cable(grid, "y", dots, "copyY")
     e.cable(size, "output", dots, "copyScaleX")
     e.cable(size, "output", dots, "copyScaleY")
-    e.cable(dots, "output", e.output(0, 0), "input")
+    e.cable(dots, "output", e.output(0, 0, resolution=MEDIUM), "input")
     return e
 
 

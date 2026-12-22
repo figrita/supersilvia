@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Extrude pushes a picture out into a slab: solid where its brightness is over Threshold, Depth deep. The Blur softens the letters' edges first, which is what lets a low Steepness draw them smooth and fast \u2014 unplug it and the edges tear. Threshold is 0.25 so the letters come out full. Try Depth and Bevel, or type another word."
+          "Text": "Extrude pushes a picture out into a slab: solid where its brightness is over Threshold, Depth deep. The Blur softens the letters' edges first, which is what lets a low Steepness draw them smooth and fast \u2014 take it out and the edges tear. An Output draws the soft word once and Extrude takes its Frame, since it reads its picture many times a pixel. Threshold is 0.25 so the letters come out full. Try Depth and Bevel, or type another word."
         }
       },
       "width": 380.0
@@ -26,8 +26,8 @@
       "id": 2,
       "slug": "mastergear",
       "pos": {
-        "x": 832.0,
-        "y": 216.0
+        "x": 1092.0,
+        "y": 582.0
       },
       "controls": {
         "length": {
@@ -97,7 +97,7 @@
       "id": 5,
       "slug": "extrude",
       "pos": {
-        "x": 1092.0,
+        "x": 1388.0,
         "y": 40.0
       },
       "controls": {
@@ -129,9 +129,32 @@
     },
     {
       "id": 6,
+      "slug": "output",
+      "pos": {
+        "x": 1092.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 7,
       "slug": "solidrender",
       "pos": {
-        "x": 1472.0,
+        "x": 1768.0,
         "y": 40.0
       },
       "controls": {
@@ -148,10 +171,10 @@
       "options": {}
     },
     {
-      "id": 7,
+      "id": 8,
       "slug": "oscillator",
       "pos": {
-        "x": 1092.0,
+        "x": 1388.0,
         "y": 406.0
       },
       "controls": {
@@ -167,10 +190,10 @@
       }
     },
     {
-      "id": 8,
+      "id": 9,
       "slug": "output",
       "pos": {
-        "x": 1792.0,
+        "x": 2088.0,
         "y": 40.0
       },
       "controls": {
@@ -185,7 +208,7 @@
         }
       },
       "options": {
-        "resolution": "1280x720",
+        "resolution": "960x540",
         "writer": "gif"
       }
     }
@@ -207,6 +230,16 @@
         "key": "output"
       },
       "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "frame"
+      },
+      "to": {
         "node": 5,
         "key": "profile"
       }
@@ -217,7 +250,7 @@
         "key": "solid"
       },
       "to": {
-        "node": 6,
+        "node": 7,
         "key": "solid"
       }
     },
@@ -227,27 +260,27 @@
         "key": "cycles"
       },
       "to": {
-        "node": 7,
+        "node": 8,
         "key": "clock"
       }
     },
     {
       "from": {
-        "node": 7,
+        "node": 8,
         "key": "output"
       },
       "to": {
-        "node": 6,
+        "node": 7,
         "key": "orbit"
       }
     },
     {
       "from": {
-        "node": 6,
+        "node": 7,
         "key": "output"
       },
       "to": {
-        "node": 8,
+        "node": 9,
         "key": "input"
       }
     }
