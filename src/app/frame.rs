@@ -88,6 +88,7 @@ impl App {
             open: &self.project.session().open,
             active: self.project.session().active,
             dragging: self.canvas.dragging_nodes(),
+            unsaved: self.dirty(),
             // Where the menu bar is the operating system's, the readout and the meter stand at
             // the bar's right end.
             reserve: if self.native_menu.is_some()

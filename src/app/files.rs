@@ -719,6 +719,7 @@ impl App {
                 self.mark_thumbnails();
                 let status = self.media.saved_status(&self.project);
                 self.media.set_status(status);
+                self.say(format!("Saved {}", self.project.name()));
                 Ok(())
             }
             Err(e) => {

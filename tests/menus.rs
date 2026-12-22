@@ -70,6 +70,33 @@ fn checkerboard(h: &mut Harness<'_, App>) -> supersilvia::graph::NodeId {
         .expect("just added")
 }
 
+/// The project tab wears a dot while there is something to save, in room the tab has without
+/// it, and a Save says it saved, by the project's name, and takes the dot away.
+#[test]
+fn a_save_says_so_and_unsaved_work_wears_a_dot() {
+    let mut h = harness();
+    let base = std::env::temp_dir().join(format!("ssv-menus-{}-friday", std::process::id()));
+    std::fs::remove_dir_all(&base).ok();
+    h.state_mut().new_project(base.clone());
+    h.run_steps(2);
+    let mark = supersilvia::ui::tabs::UNSAVED;
+    let tab = h.get_by_label("tab project").rect();
+    assert!(h.query_by_label(mark).is_none());
+
+    checkerboard(&mut h);
+    assert!(
+        h.query_by_label(mark).is_some(),
+        "nothing says it is unsaved"
+    );
+    assert_eq!(h.get_by_label("tab project").rect(), tab, "the tab moved");
+
+    chord(&mut h, egui::Modifiers::COMMAND, egui::Key::S);
+    let name = base.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(h.state().toast(), Some(&*format!("Saved {name}")));
+    assert!(h.query_by_label(mark).is_none());
+    std::fs::remove_dir_all(&base).ok();
+}
+
 /// The place of an example in the list by its title.
 fn example(title: &str) -> usize {
     supersilvia::examples::EXAMPLES

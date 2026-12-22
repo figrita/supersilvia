@@ -96,6 +96,10 @@ a solids one a Sphere at the left, an Output at the right and Render 3D centered
 canvas as it was; on a canvas narrower than the nodes side by side they stand a fixed step
 apart, a node's width and a margin, and a wider node overlaps the next.
 
+**The project tab wears a dot while there is anything to save**, in the accent, in the padding at
+its right that is there either way, so a save or an edit moves nothing on the bar. Its hover is
+*Unsaved changes*. The window title carries the same mark for the desktop's own lists.
+
 **A tab's name is one line.** A tab is at most `TAB_MAX` wide, and a name longer than that
 ends in `…` rather than wrapping: a wrapped name makes its tab two lines tall in a bar one line
 tall. The whole name is under the pointer. The bar has no margin under it: a tab sits on the
@@ -3406,7 +3410,8 @@ repository is public. The window closes by its ✕ and keeps no place between ru
 `app/show.rs`: a line at the foot of the window, floating over the canvas so it moves nothing,
 each one line whatever it says. Three kinds:
 
-- **News of the editor itself** — *Editor hidden — press H to show*, *Undid Delete 3 nodes* —
+- **News of the editor itself** — *Editor hidden — press H to show*, *Undid Delete 3 nodes*,
+  *Saved Friday* —
   gone in four seconds. What `H` says replaces what it said last, since `H` twice is one state
   and not two; other news stacks, so three undos show three lines. One after an undo or a redo
   carries a **▸ go** where the change is out of view, and stays as long as a file written
