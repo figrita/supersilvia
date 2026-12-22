@@ -321,6 +321,9 @@ pub struct CanvasState {
     pub transform: Transform,
     /// The port a cable is currently being dragged from.
     dragging: Option<PortRef>,
+    /// The words for the cable last let go on something that would not take it, while they are
+    /// up: see [`refusal`].
+    refused: Option<Refused>,
     /// Where that port reaches, walked once for the drag rather than once per candidate
     /// port per frame: see [`drag_reach`].
     reach: Option<crate::graph::Reach>,
@@ -2954,19 +2957,29 @@ fn framed(world: Rect, rect: Rect, linear: bool, bounds: Option<Rect>, least: f3
 ///
 /// Only for the dimmed state. A port the cable fits needs no words, and a convertible one has
 /// its ring and its menu.
+///
+/// The words stay for [`REFUSED_SECONDS`] where a cable was let go on something that will not
+/// take it, since a hand that lets go before it has read them has lost the reason with them.
 fn refusal(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>) {
-    let (Some(src), Some(port), Some(p)) = (state.dragging, pass.hover.port, pass.pointer) else {
-        return;
+    let ctx = ui.ctx();
+    let now = ui.input(|i| i.time);
+    let words = if state.dragging.is_some() {
+        state.refused = None;
+        let Some(p) = pass.pointer else {
+            return;
+        };
+        refused_at(state, pass, p).map(|words| (words, p))
+    } else {
+        let gone = ui.input(|i| i.pointer.any_pressed());
+        match state.refused.take_if(|r| gone || now >= r.until) {
+            None => state.refused.as_ref().map(|r| {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(r.until - now));
+                (r.words.clone(), r.at)
+            }),
+            Some(_) => None,
+        }
     };
-    if port == src {
-        return;
-    }
-    let graph = pass.frame.graph;
-    let reach = drag_reach(&mut state.reach, graph, src);
-    if legal(graph, reach, src, port) || bridgeable(graph, reach, src, port) {
-        return;
-    }
-    let Some(words) = refusal_words(graph, reach, src, port) else {
+    let Some((words, p)) = words else {
         return;
     };
     // Below and right of the pointer, where a tooltip goes, and letting the pointer through:
@@ -2975,11 +2988,48 @@ fn refusal(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>) {
         .order(eframe::egui::Order::Tooltip)
         .interactable(false)
         .fixed_pos(p + vec2(14.0, 18.0))
-        .show(ui.ctx(), |ui| {
+        .show(ctx, |ui| {
             eframe::egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.label(words);
             });
         });
+}
+
+/// How long a refused cable's words stay after it is let go, in seconds.
+const REFUSED_SECONDS: f64 = 4.0;
+
+/// Why a cable let go where it was did not land, still on screen.
+#[derive(Debug)]
+struct Refused {
+    words: String,
+    /// Where it was let go, on screen.
+    at: Pos2,
+    /// When the words go, on egui's clock.
+    until: f64,
+}
+
+/// What a cable in flight is told at `p`: why the port there will not take it, or how a picture
+/// gets into the Main Mixer. `None` where it can land, and over open canvas.
+fn refused_at(state: &mut CanvasState, pass: &Pass<'_>, p: Pos2) -> Option<String> {
+    let src = state.dragging?;
+    let graph = pass.frame.graph;
+    if pass.frame.mixer.is_some_and(|r| r.contains(p)) {
+        let output = graph.get(src.node).is_some_and(|n| n.def.is_output);
+        return Some(
+            if output {
+                "Press Show on A on this Output"
+            } else {
+                "Cable this into an Output, then press Show on A there"
+            }
+            .to_owned(),
+        );
+    }
+    let port = pass.hover.port.filter(|port| *port != src)?;
+    let reach = drag_reach(&mut state.reach, graph, src);
+    if legal(graph, reach, src, port) || bridgeable(graph, reach, src, port) {
+        return None;
+    }
+    refusal_words(graph, reach, src, port)
 }
 
 /// Why a cable from `a` cannot land on `b`, in the words a hand reads: `ConnectError`, said
@@ -2995,20 +3045,20 @@ fn refusal_words(
         let output = graph.get(a.node)?.output(a.key).is_some();
         return Some(
             if output {
-                "an output can't take a cable"
+                "An output can't take a cable"
             } else {
-                "an input can't feed an input"
+                "An input can't feed an input"
             }
             .to_owned(),
         );
     };
     match graph.can_connect_within(reach, from, to) {
-        Err(ConnectError::SelfConnection(_)) => Some("a node can't feed itself".to_owned()),
-        Err(ConnectError::WouldCycle { .. }) => Some("would make a loop".to_owned()),
-        Err(ConnectError::Inactive(_)) => Some("the time mode puts this row away".to_owned()),
+        Err(ConnectError::SelfConnection(_)) => Some("A node can't feed itself".to_owned()),
+        Err(ConnectError::WouldCycle { .. }) => Some("This would make a loop".to_owned()),
+        Err(ConnectError::Inactive(_)) => Some("The time mode puts this row away".to_owned()),
         Err(
             ConnectError::TypeMismatch { from, to } | ConnectError::ActionMismatch { from, to },
-        ) => Some(format!("{} can't take {}", carried(to), carried(from))),
+        ) => Some(format!("This takes {}, not {}", carried(to), carried(from))),
         Ok(()) | Err(ConnectError::NoSuchNode(_) | ConnectError::NoSuchPort(_)) => None,
     }
 }
@@ -3080,7 +3130,10 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
         node_widget::port_at(&pass.slots, &pass.bodies, p, &t, pick)
     };
     let reach = drag_reach(&mut state.reach, graph, src);
+    let mut landed = false;
+    let mut missed = false;
     if let Some(p) = pass.on_canvas {
+        let over = pass.bodies.iter().find(|(_, r)| r.contains(p));
         if let Some(target) = near(&|s| legal(graph, reach, src, s.port), p)
             && let Some((from, to)) = orient(graph, src, target.port)
         {
@@ -3091,6 +3144,7 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
                 state.cable_hues.insert((from, to), step);
             }
             fx.commands.push(Command::Connect { from, to });
+            landed = true;
         } else if let Some(target) = near(&|s| bridgeable(graph, reach, src, s.port), p)
             && let Some((from, to)) = orient(graph, src, target.port)
         {
@@ -3101,9 +3155,27 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
                 to,
                 state.transform.to_world(pass.view.origin, target.center),
             ));
-        } else if near(&|_| true, p).is_none() && !pass.bodies.iter().any(|(_, r)| r.contains(p)) {
-            loose_cable(state, pass, src, p);
+            landed = true;
+        } else if near(&|_| true, p).is_none() {
+            match over {
+                None => loose_cable(state, pass, src, p),
+                Some((node, _)) => missed = *node != src.node,
+            }
         }
+    }
+    let words = |state: &mut CanvasState, at| {
+        if missed {
+            return Some("Let go on one of its ports".to_owned());
+        }
+        refused_at(state, pass, at)
+    };
+    if !landed
+        && let Some(at) = pass.pointer
+        && let Some(words) = words(state, at)
+    {
+        let until = ui.input(|i| i.time) + REFUSED_SECONDS;
+        state.refused = Some(Refused { words, at, until });
+        ui.ctx().request_repaint();
     }
     state.dragging = None;
     state.reach = None;

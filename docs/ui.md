@@ -1489,12 +1489,17 @@ than as an absent measurement.
   it *through a node* is neither of those two states: see
   [The conversion menu](#the-conversion-menu).
 - **A dimmed port under the pointer says why.** The dim says no; a line beside the pointer,
-  where a tooltip goes, says which no: *would make a loop*, *a node can't feed itself*, or
-  what each side carries — *a number can't take a picture*, *a picture can't take an
-  event*. It is `ConnectError` in the words a hand reads, a port named for what it carries:
+  where a tooltip goes, says which no: *This would make a loop*, *A node can't feed itself*, or
+  what each side carries — *This takes a number, not a picture*. It is `ConnectError` in the words a hand reads, a port named for what it carries:
   a picture, a field, a number, a color or an event (`ui::refusal_words`). The line passes the
   pointer through, so the canvas under it is still where the cable lands. A legal port needs
-  no words and a convertible one has its ring.
+  no words and a convertible one has its ring. **Let go there, the words stay four seconds** at
+  the place it was let go, or until the next press, so a hand that let go before it had read
+  them is not left guessing. A cable let go on a node but on none of its ports says *Let go on
+  one of its ports*.
+- **A cable carried onto the Main Mixer is told how a picture gets there**, in the same line:
+  *Cable this into an Output, then press Show on A there*, or, from an Output, *Press Show on A
+  on this Output*.
 - **A port answers the pointer in one shape.** Its square — three times the dot's radius on a
   side, the dot inside it, and short of the rows above and below — is where its widget takes
   a click or starts a drag, where it lights under the pointer, and where a cable let go lands
@@ -2282,7 +2287,11 @@ it where it was dropped.
 
 **Only one node, and one with no cables of its own**, is offered a cable
 (`nodes::attach::splice_ports`): a selection has no one input and one output to put into a
-cable, and a node already patched would be rewired by a drop meant only to move it. Which of
+cable, and a node already patched would be rewired by a drop meant only to move it. **A picture
+is not carried through a tint**: a node whose only picture inputs are swatches it paints with, a
+Slime Mold or a Circle, is put down beside the cable rather than into it. A swatch in the Color
+category, a Layer Blend's layer or a Palette's color, is what that node works on and does take
+it. Which of
 its ports carry the cable is asked of a copy of the graph with the old cable out and both new
 ones in, inputs and outputs in declaration order with the time rows last; the answer is
 kept for the node and the cable under the hand and forgotten when the hand opens, since a
@@ -2300,7 +2309,7 @@ and the one chosen inserted between the two and wired both sides.
 | --- | --- | --- |
 | legal | as it always is | the cable lands |
 | **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port |
-| illegal | dimmed | nothing |
+| illegal | dimmed | nothing lands, and the words why stay a while |
 
 The ring is twelve short segments on one radius — egui has no dashed circle and a dozen
 two-point dashes read as dotted at every zoom a port is legible at — drawn only on the frames
@@ -2316,7 +2325,7 @@ and a node between the two would close no loop.
 **The rows are a curated table**, `nodes::bridge`, and the curation is the feature. Each row
 is a **casting** — a way of reading this value as that type, named for what it does rather
 than for the node that does it, with silvia's own label and icon: *Luminosity*, *Red Channel*,
-*Grayscale*. Six pairs, and the twelve rows of the first two are silvia's, row for row:
+*Grayscale*. Seven pairs, and the twelve rows of the first two are silvia's, row for row:
 
 | released on | rows |
 | --- | --- |
@@ -2325,6 +2334,7 @@ than for the node that does it, with silvia's own label and icon: *Luminosity*, 
 | a color onto a **uniform number** | *Average*, *Brightest*, *Darkest* — the `tap`, reading the frame |
 | a field onto a **uniform number** | *Average*, *Highest*, *Lowest* — the same `tap`, through its `number` sidechain |
 | a picture onto a **uniform color** | *Mean Color* — the same `tap`, and only the one row |
+| a solid onto a **color** | *Render 3D* — a `solidrender`, and only the one row |
 | a number list onto a **uniform number** or a **field** | *Item*, a `get`; *Average*, *Highest*, *Lowest* and *Sum*, a `reduce` each; *Count*, a `length`; *Loudest Index*, a `reduce` |
 
 *Mean Color* is one row where the others are three because the extremes are extremes of a

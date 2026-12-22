@@ -723,6 +723,7 @@ impl eframe::App for App {
         self.set_pointer(crate::pointer::Surface::Canvas, None);
 
         let mut mixer_actions = Vec::new();
+        let mut mixer_rect = None;
         let mixer_collapsed = self.prefs.get().mixer_collapsed;
         let mixer_width = self.prefs.get().mixer_width;
         let mixer_resized = side_panel(
@@ -735,6 +736,7 @@ impl eframe::App for App {
                 // The Main Mixer: the decks, the fade and the method over the mix. It draws
                 // and returns; the pictures are slots it reserved, filled here the way a
                 // node's on-body render is.
+                mixer_rect = (!mixer_collapsed).then(|| ui.clip_rect());
                 let view = self.mixer_view();
                 let panel = crate::ui::mixer::show(
                     ui,
@@ -863,6 +865,7 @@ impl eframe::App for App {
                 render: render_view,
                 clipboard: can_paste,
                 nodes_menu_open: self.start.is_open(),
+                mixer: mixer_rect,
                 prefs: crate::ui::CanvasPrefs {
                     lock_cursor: prefs.lock_cursor_while_scrubbing,
                     scroll_x_inverted: prefs.scroll_x_inverted,

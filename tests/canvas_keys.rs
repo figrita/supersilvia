@@ -482,15 +482,117 @@ fn a_dimmed_port_says_why_it_will_not_take_the_cable() {
     hold_and_move(&mut h, from, back);
     h.run_steps(2);
     assert!(
-        h.query_by_label("would make a loop").is_some(),
+        h.query_by_label("This would make a loop").is_some(),
         "the loop is named"
     );
 
     let own = port(&h, &format!("invert{b}.input (varying color input)"));
     move_to(&mut h, own);
     h.run_steps(2);
-    assert!(h.query_by_label("would make a loop").is_none());
-    assert!(h.query_by_label("a node can't feed itself").is_some());
+    assert!(h.query_by_label("This would make a loop").is_none());
+    assert!(h.query_by_label("A node can't feed itself").is_some());
     release_at(&mut h, own);
     assert_eq!(h.state().graph().connections().len(), 1, "nothing landed");
+}
+
+/// The words outlast the cable: a hand that let go on a port that will not take it is still
+/// told why, until it presses again or the seconds pass.
+#[test]
+fn a_refused_cable_says_why_after_it_is_let_go() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(400.0, 200.0));
+    let from = port(
+        &h,
+        &format!("checkerboard{cb}.output (varying color output)"),
+    );
+    let to = port(&h, &format!("output{out}.show_a (action input)"));
+    hold_and_move(&mut h, from, to);
+    release_at(&mut h, to);
+    let words = "This takes an event, not a picture";
+    assert!(h.query_by_label(words).is_some(), "gone with the cable");
+    press_at(&mut h, Pos2::new(300.0, 700.0));
+    release_at(&mut h, Pos2::new(300.0, 700.0));
+    assert!(h.query_by_label(words).is_none(), "a press puts it away");
+
+    // On the node and not on a port of it.
+    let body = header(&h, "output", out);
+    hold_and_move(&mut h, from, body);
+    release_at(&mut h, body);
+    assert!(h.query_by_label("Let go on one of its ports").is_some());
+    assert!(h.state().graph().connections().is_empty());
+}
+
+/// A cable carried over the Main Mixer is told how a picture gets there, and still told once
+/// it is let go.
+#[test]
+fn a_cable_on_the_mixer_is_told_how_a_picture_gets_there() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(260.0, 200.0));
+    let mixer = Pos2::new(1000.0, 400.0);
+    let cases = [
+        (
+            format!("checkerboard{cb}.output (varying color output)"),
+            "Cable this into an Output, then press Show on A there",
+        ),
+        (
+            format!("output{out}.frame (varying color output)"),
+            "Press Show on A on this Output",
+        ),
+    ];
+    for (name, words) in cases {
+        let from = port(&h, &name);
+        hold_and_move(&mut h, from, mixer);
+        h.run_steps(2);
+        assert!(h.query_by_label(words).is_some(), "{name} is told nothing");
+        release_at(&mut h, mixer);
+        assert!(h.query_by_label(words).is_some(), "{name}: gone at once");
+    }
+    assert!(h.state().graph().connections().is_empty());
+}
+
+/// A solid let go on a picture input offers a Render 3D between the two, and choosing it cables
+/// both sides in one step.
+#[test]
+fn a_solid_on_a_picture_input_offers_a_render() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let ball = add_at(&mut h, "sphere", Pos2::new(40.0, 200.0));
+    let out = add_at(&mut h, "output", Pos2::new(400.0, 200.0));
+    let from = port(&h, &format!("sphere{ball}.solid (solid output)"));
+    let to = port(&h, &format!("output{out}.input (varying color input)"));
+    hold_and_move(&mut h, from, to);
+    release_at(&mut h, to);
+    h.get_by_label("convert with solidrender.solid to output")
+        .click();
+    h.run_steps(2);
+    assert_eq!(h.state().graph().connections().len(), 2);
+    assert_eq!(h.state().graph().len(), 3);
+    h.state_mut().undo();
+    assert_eq!(h.state().graph().len(), 2, "one undo takes it all back");
+}
+
+/// A Slime Mold let go on a cable is put down, not into it: the only pictures it takes are the
+/// colors it paints with.
+#[test]
+fn a_node_that_would_take_the_picture_as_a_tint_is_not_spliced_in() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 60.0));
+    let out = add_at(&mut h, "output", Pos2::new(560.0, 60.0));
+    connect(&mut h, (cb, "output"), (out, "input"));
+    let mold = add_at(&mut h, "circle", Pos2::new(300.0, 500.0));
+    let a = port(
+        &h,
+        &format!("checkerboard{cb}.output (varying color output)"),
+    );
+    let b = port(&h, &format!("output{out}.input (varying color input)"));
+    let from = header(&h, "circle", mold);
+    let to = a + (b - a) * 0.5;
+    hold_and_move(&mut h, from, to);
+    release_at(&mut h, to);
+    assert_eq!(h.state().graph().connections().len(), 1, "it went in");
 }
