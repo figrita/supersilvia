@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The Preferences window: the four theme anchors and silvia's sixteen looks, how the editor
+//! The Preferences window: the five theme anchors and silvia's sixteen looks, how the editor
 //! behaves, the synth's rate, and where things are kept, on four tabs.
 //!
 //! **One height for every tab.** The window is as tall as its tallest tab, so a click on the
@@ -16,8 +16,8 @@
 //! accessibility tree by construction, with no hand-rolled `widget_info` anywhere in it.
 //!
 //! **Live preview, not OK/Cancel.** Dragging an anchor re-tints the editor in the same frame,
-//! because the entire value of "a whole re-theme is four numbers" is watching what four
-//! numbers do. There is nothing to confirm and nothing to roll back: the four numbers are a
+//! because the entire value of "a whole re-theme is five colors" is watching what five
+//! colors do. There is nothing to confirm and nothing to roll back: the five colors are a
 //! preference, a preference is saved as it changes, and the way back to where you started is
 //! the `vapor` preset that [`Theme::default`](super::theme::Theme::default) is.
 //!
@@ -35,7 +35,7 @@ use eframe::egui::{
 };
 use std::path::Path;
 
-/// Which of the four a control is editing. The window's own vocabulary: `Theme`'s fields are
+/// Which of the five a control is editing. The window's own vocabulary: `Theme`'s fields are
 /// named for what they anchor, and these are named for what a person is looking at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Anchor {
@@ -43,19 +43,27 @@ pub enum Anchor {
     Number,
     Color,
     Event,
+    Solid,
 }
 
 impl Anchor {
-    pub const ALL: [Self; 4] = [Self::Main, Self::Number, Self::Color, Self::Event];
+    pub const ALL: [Self; 5] = [
+        Self::Main,
+        Self::Number,
+        Self::Color,
+        Self::Event,
+        Self::Solid,
+    ];
 
-    /// What the swatch is labeled. "Ports" on three of them because that is where the hue
-    /// is seen: a number port, a color port, an action port.
+    /// What the swatch is labeled. "Ports" on four of them because that is where the hue
+    /// is seen: a number port, a color port, an action port, a solid port.
     fn label(self) -> &'static str {
         match self {
             Self::Main => "Main UI",
             Self::Number => "Number ports",
             Self::Color => "Color ports",
             Self::Event => "Event ports",
+            Self::Solid => "Solid ports",
         }
     }
 
@@ -65,6 +73,7 @@ impl Anchor {
             Self::Number => theme.number,
             Self::Color => theme.color,
             Self::Event => theme.event,
+            Self::Solid => theme.solid,
         }
     }
 
@@ -74,6 +83,7 @@ impl Anchor {
             Self::Number => &mut theme.number,
             Self::Color => &mut theme.color,
             Self::Event => &mut theme.event,
+            Self::Solid => &mut theme.solid,
         };
         *slot = hsl;
     }
@@ -83,8 +93,8 @@ impl Anchor {
 /// other surface in `ui/` has.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PrefAction {
-    /// The four anchors, as they now stand. Emitted while a picker is dragged, so it arrives
-    /// many times a second and must stay cheap — it is four floats and a preference write.
+    /// The five anchors, as they now stand. Emitted while a picker is dragged, so it arrives
+    /// many times a second and must stay cheap — it is five colors and a preference write.
     SetTheme(Theme),
     /// One of the checkboxes, ticked or unticked.
     SetFlag(Flag, bool),
@@ -315,7 +325,7 @@ fn body(
             interface_size(ui, prefs, actions);
             rule(ui);
             ui.heading("Theme");
-            ui.label("Every color in the editor derives from these four.");
+            ui.label("Every color in the editor derives from these five.");
             ui.add_space(8.0);
             anchors(ui, state, theme, actions);
             rule(ui);
@@ -338,37 +348,45 @@ fn body(
     }
 }
 
-/// The four swatches in a row, each under its label, each the real `s-color`.
+/// The five swatches in a row, each under its label, each the real `s-color`.
 fn anchors(ui: &mut Ui, state: &mut PrefsState, theme: &Theme, actions: &mut Vec<PrefAction>) {
     let previously = state.picking;
     let mut picking = state.picking;
     let mut popups: Vec<(Anchor, Rect)> = Vec::new();
 
-    ui.columns(4, |cols| {
-        for (col, anchor) in cols.iter_mut().zip(Anchor::ALL) {
-            col.with_layout(Layout::top_down(Align::Center), |ui| {
-                ui.label(anchor.label());
-                let width = ui.available_width().min(72.0);
-                let (rect, _) = ui.allocate_exact_size(vec2(width, SWATCH), Sense::click());
-                let hsl = anchor.of(theme);
-                let value = rgba(hsl);
-                // `swatch` appends the color to whatever it is handed, exactly as a port's
-                // does, so the accessible name here reads "Main UI #3adceeff".
-                let response =
-                    color::swatch(ui, rect, anchor.label(), value, theme, true, false, 1.0);
-                crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
-                if response.clicked() {
-                    picking = if picking == Some(anchor) {
-                        None
-                    } else {
-                        Some(anchor)
-                    };
-                }
-                if picking == Some(anchor) {
-                    popups.push((anchor, rect));
-                }
-            });
-        }
+    // Columns a whole number of points wide, the remainder in the gaps: a fractional column
+    // rounds up in egui and widens the window.
+    let count = Anchor::ALL.len();
+    let (across, gaps) = (ui.available_width(), (count - 1) as f32);
+    let column = ((across - gaps * ui.spacing().item_spacing.x) / count as f32).floor();
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = (across - column * count as f32) / gaps;
+        ui.columns(count, |cols| {
+            for (col, anchor) in cols.iter_mut().zip(Anchor::ALL) {
+                col.with_layout(Layout::top_down(Align::Center), |ui| {
+                    ui.label(anchor.label());
+                    let width = ui.available_width().min(72.0);
+                    let (rect, _) = ui.allocate_exact_size(vec2(width, SWATCH), Sense::click());
+                    let hsl = anchor.of(theme);
+                    let value = rgba(hsl);
+                    // `swatch` appends the color to whatever it is handed, exactly as a port's
+                    // does, so the accessible name here reads "Main UI #3adceeff".
+                    let response =
+                        color::swatch(ui, rect, anchor.label(), value, theme, true, false, 1.0);
+                    crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
+                    if response.clicked() {
+                        picking = if picking == Some(anchor) {
+                            None
+                        } else {
+                            Some(anchor)
+                        };
+                    }
+                    if picking == Some(anchor) {
+                        popups.push((anchor, rect));
+                    }
+                });
+            }
+        });
     });
 
     // The click that opens a picker is also a click outside the picker, which had not been
@@ -1032,7 +1050,7 @@ fn presets(ui: &mut Ui, theme: &Theme, actions: &mut Vec<PrefAction>) {
         ui.columns(4, |cols| {
             for (col, preset) in cols.iter_mut().zip(row) {
                 // The look the editor is wearing is marked, and it stays marked only while
-                // the four numbers are still that preset's: drag an anchor and no preset is
+                // the five colors are still that preset's: drag an anchor and no preset is
                 // selected, because none of them is what is on screen any more.
                 let showing = preset.theme == *theme;
                 let label = format!("{} {}", preset.icon, preset.label);

@@ -7,7 +7,7 @@ HTML and CSS project kept outside this repository. The files in it that mattered
 
 | Path | Contents |
 | --- | --- |
-| `colors_and_type.css` | the four anchors, saturation ladder, type, radii, spacing |
+| `colors_and_type.css` | the anchors, saturation ladder, type, radii, spacing |
 | `ui_kits/editor/styles.css` | node, port, wire, s-number, s-color, menu, modal geometry |
 | `ui_kits/editor/*.jsx` | component structure |
 | `design_handoff_silvia/screenshots/**` | rendered reference images |
@@ -18,9 +18,9 @@ not derive from the anchors: the three audio band colors are literal red, green 
 because a convention is what makes a dot legible without a label —
 [media.md](media.md#the-scope-on-the-node) says why.
 
-## Four anchors
+## Five anchors
 
-Everything derives from four HSL anchors plus a saturation ladder. Neutrals are the theme hue
+Everything derives from five HSL anchors plus a saturation ladder. Neutrals are the theme hue
 at 5–25% of the theme saturation, never gray. Setting `main.s = 0.0` therefore yields a
 genuinely grayscale theme rather than a tinted one; a test asserts `r == g == b`.
 
@@ -32,39 +32,41 @@ The default is the canonical **vapor** preset:
 | number | 277, 84%, 58% | number ports, violet |
 | color | 330, 81%, 60% | color ports, magenta |
 | event | 45, 91%, 57% | action ports, amber |
+| solid | 115.5, 84%, 58% | solid ports, green |
 
-A whole re-theme is four numbers. That is the visual expression of the same discipline as the
+A whole re-theme is five colors. That is the visual expression of the same discipline as the
 compiler: one parameter, everything else derived.
 
-**A solid port is not a fifth anchor.** `Theme::solid` is the hue halfway along the short way
-from the event anchor to the main one, at the number anchor's saturation and lightness, so it
-moves with a re-theme and stands apart from the three port families.
+**The solid anchor is set by hand in every preset.** silvia has no solid ports, so the color is
+this editor's own. Derived from the other anchors it lands on the number port's color in looks
+whose anchors are near gray or close together. A test holds it a visible distance, in OKLab, from
+the number, color and event anchors of each preset.
 
-**And they are four numbers you can actually reach**, which was not true until the
+**And they are five colors you can actually reach**, which was not true until the
 Preferences window existed.
 
-`Edit ▸ Preferences…` puts the four colors up as four `s-color` swatches, with silvia's
+`Edit ▸ Preferences…` puts the five colors up as five `s-color` swatches, with silvia's
 sixteen presets under them. The editor re-tints as you drag a picker. See [the Preferences
 window](ui.md#the-preferences-window).
 
 Two image snapshots in `tests/ui.rs` hold the claim above: the same graph under two presets.
-A color that did not come from one of the four shows up there as a pixel that refused to
+A color that did not come from one of the five shows up there as a pixel that refused to
 move.
 
-The four colors above are the default, and the default is a preset — silvia's `vapor`,
+The five colors above are the default, and the default is a preset — silvia's `vapor`,
 rounded when the palette was first ported. silvia's own default look is `vanilla`: green
 number ports, orange color ports, violet event ports. It is one click away.
 
-**`UniformNumber` did not get a fifth anchor.** A uniform number is a number the CPU holds
+**`UniformNumber` did not get an anchor of its own.** A uniform number is a number the CPU holds
 rather than a different kind of quantity, so `src/ui/theme.rs` derives it from the number hue,
 the same color exactly, and the diamond is what tells the two apart. A
-fifth themeable color would say they are unrelated, and would make a re-theme five numbers to
+sixth themeable color would say they are unrelated, and would make a re-theme six colors to
 express a distinction the shape already carries.
 
 **The tokens beat the comments.** The hexes in the design system's CSS comments are the
 colors its HSL tokens were rounded *from* — `hsl(186,84%,58%)` is `#3adcee` where the
 comment reads `#3adfed`. The tokens are what the theme system interpolates, so the tokens
-win. A test pins all four.
+win. A test pins all five.
 
 ## Component rules worth stating
 
@@ -117,7 +119,7 @@ These are things the handoff specified that a reasonable person would guess wron
   tall, sharp at `RADIUS_SM`, 6 px of padding, 12 px clear of the port and of the next tag,
   elided past 132 px. Its ground, outline and label are the port's own hue at three
   lightnesses — `tag_fill`, `tag_border`, `tag_text` in `ui/theme.rs` — so it re-tints with
-  the four anchors and reads as the cable it stands in for. A tag naming a closed workspace
+  the five anchors and reads as the cable it stands in for. A tag naming a closed workspace
   is the same chip multiplied by `TAG_CLOSED`; closed is still in the project, so it is
   quieter rather than absent.
 - **A key is a cap.** Wherever a key the hand presses is named — the keyboard shortcuts window

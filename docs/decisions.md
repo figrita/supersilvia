@@ -4678,7 +4678,7 @@ The editor looks the way you like it, whichever project is open. Carry a project
 machine and it does not re-tint that machine's editor.
 
 That is the tier test read in the right direction. Two people can open the same project,
-disagree about the four colors, and the project still means the same thing.
+disagree about the five colors, and the project still means the same thing.
 
 **Rejected: letting a project carry its own theme.**
 
@@ -4695,7 +4695,7 @@ two questions: which one is in force right now, and which one did I just change?
 
 **Chosen.** Drag a color and the whole editor re-tints in the same frame.
 
-The point of "a whole re-theme is four numbers" is watching what those four numbers do. A
+The point of "a whole re-theme is five colors" is watching what those five colors do. A
 dialog that hides the result until you press OK makes you guess instead.
 
 **So there is nothing to cancel**, and that part is worth saying out loud. A preference saves
@@ -4720,7 +4720,7 @@ Files would be shareable, which is what people actually do with looks. That is w
 *for now* rather than settled.
 
 If presets become importable, the table becomes the built-in ones and the folder holds the
-rest. Nothing here blocks that. A preset is four colors and a name either way.
+rest. Nothing here blocks that. A preset is five colors and a name either way.
 
 **The sixteen are silvia's own**, ported from `js/settings.js` rather than invented.
 

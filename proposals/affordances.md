@@ -225,7 +225,7 @@ About · How To**.
 ![The app menu open under the hamburger](affordances/app-menu.png)
 ![The Theme modal: four anchor swatches, fifteen presets, six wire toggles](affordances/theme.png)
 
-*Left, the hamburger menu. Right, Theme — the four anchors are exactly `theme.rs`'s, and
+*Left, the hamburger menu. Right, Theme — its four anchors are `theme.rs`'s but for solid, and
 here they are typeable.*
 
 ![The Save modal with a thumbnail cycled from an Output node, and name, author and description fields](affordances/save.png)
@@ -400,7 +400,7 @@ tree as the agent's API; double-click-to-delete a cable; the Nodes menu generate
 | --- | --- | --- |
 | node context menu | Collapse, Delete Connections, Duplicate, Reset Controls, Clear MIDI, Delete, workspaces | Copy, Cut, Paste, Duplicate, Collapse, Reset controls, Disconnect all, Workspaces, Move to, Delete. No Clear MIDI |
 | Output node | show-A/B, snap, rec, frame history, VRAM, status | `Show on A`, `Show on B` and `Snap` as action inputs that are buttons, `Frame Out`, a resolution with its memory figure, a Render section in place of Rec, the status line. No frame history: it went with [history-delay.md](history-delay.md), declined |
-| theme | four anchors **editable**, 15 presets, wire settings | the four anchors as `s-color` swatches under `Edit ▸ Preferences…`, silvia's presets, and hover lighting, phi-spaced colors and droop for cables. No coil stripes, no glow |
+| theme | four anchors **editable**, 15 presets, wire settings | five anchors as `s-color` swatches under `Edit ▸ Preferences…`, silvia's presets, and hover lighting, phi-spaced colors and droop for cables. No coil stripes, no glow |
 | save/load | metadata, thumbnails, examples browser, merge | the project folder, a picture per workspace, import as merge; no author or description, no examples |
 | Main Input | a global source panel, `maininput` nodes read it | the same, plus screen capture through the portal, Syphon, NDI and a loopback; no demo video, and the analyzer is this app's scope rather than nine shaping knobs |
 
@@ -435,7 +435,7 @@ the canvas, and to a window of its own; `H` shows it alone and `F` fills the scr
 
 ### F5 — The theme editor
 
-**Built.** `Edit ▸ Preferences…`: the four anchors as `s-color` swatches, silvia's sixteen
+**Built.** `Edit ▸ Preferences…`: the five anchors as `s-color` swatches, silvia's sixteen
 presets, and the cable and scrolling toggles beside them. See
 [docs/ui.md](../docs/ui.md#the-preferences-window).
 
@@ -469,7 +469,7 @@ accessibility tree carries what drives it.
 | --- | --- | --- |
 | 1 | ~~F4 mixer as a render target~~ | A/B, eight crossfades, background projection, the mix in a window, and the thing `H` shows — built |
 | 2 | ~~F6 the stateful library~~ | the instruments and the simulations — built |
-| 3 | ~~F5 the theme editor~~ | four anchors become a product feature — built |
+| 3 | ~~F5 the theme editor~~ | the anchors become a product feature — built |
 | 4 | ~~F7 MIDI~~ | hands on the controls — built |
 
 ## Open questions
