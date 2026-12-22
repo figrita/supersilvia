@@ -1245,6 +1245,55 @@ fn an_inlet_reads_the_frame_an_output_drew_this_tick() {
     assert_eq!(renderer.errors.get(&id), None);
 }
 
+/// The mean of the motion over the grid, across.
+fn drift(read: &SimReadback) -> f64 {
+    let texels = read.halves("motion");
+    texels.iter().map(|t| f64::from(t[0])).sum::<f64>() / texels.len() as f64
+}
+
+/// **A push held for one tick is added whole, once.** A wind of `1 / dt` on Push X for a single
+/// tick, wrapping round with no swirl and no fade, leaves the fluid moving at one unit a second,
+/// whatever the tick's length and wherever the tick falls among the steps.
+#[test]
+fn a_push_of_one_tick_moves_the_fluid_by_all_of_it() {
+    let reading = Reading {
+        wrap: true,
+        ..still_water()
+    };
+    let mut renderer = renderer();
+    for hz in [24.0f32, 100.0, 144.0] {
+        for phase in 0..3 {
+            renderer.forget_project();
+            let (mut g, id) = fluid_graph();
+            let mut wind = |across: f32| {
+                g.get_mut(id)
+                    .expect("the fluid")
+                    .controls
+                    .insert("pushx", ControlValue::Float(across));
+                g.clone()
+            };
+            let (calm, blowing) = (wind(0.0), wind(hz));
+            let mut fluid = Fluid::new();
+            let mut tick = |g: &Graph| {
+                let sim = fluid.plan(&Reading {
+                    dt: 1.0 / hz,
+                    ..reading
+                });
+                step_water(&mut renderer, g, id, sim)
+            };
+            for _ in 0..phase {
+                tick(&calm);
+            }
+            tick(&blowing);
+            let moved = drift(&tick(&calm));
+            assert!(
+                (moved - 1.0).abs() < 0.01,
+                "{moved} at {hz} Hz, phase {phase}"
+            );
+        }
+    }
+}
+
 /// One on the sixteenth word of the state for every tick run, and one on the fifteenth for a
 /// tick's kept pass.
 static TICKED: Kernel = Kernel {

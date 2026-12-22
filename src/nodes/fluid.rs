@@ -4,8 +4,8 @@
 //! dyed by whatever is cabled into it.
 //!
 //! The solver is Plume's — the single-page toy this node ports, after Pavel Dobryakov's WebGL
-//! fluid — pass for pass: curl, vorticity confinement (**Swirl**) with the push and the
-//! buoyancy (**Rise**) added in the same pass, divergence with closed walls, pressure by
+//! fluid — pass for pass: curl, vorticity confinement (**Swirl**) with the buoyancy (**Rise**)
+//! added in the same pass, divergence with closed walls, pressure by
 //! **Accuracy** Jacobi iterations starting from 0.8 of the last step's, the gradient
 //! subtracted, then the motion and the dye each carried back along the motion and faded. Its
 //! constants are Plume's, in worldspace units: a speed is units a second on a frame 2 tall, so
@@ -28,7 +28,10 @@
 //! inlets — the push on the grid, the dye at the detail — drawn once a tick from whatever is
 //! cabled in, Stroke's capsules, a camera's motion, a knob for a wind. Each is added every
 //! second: the push to the motion in units a second squared, the dye to the dye, its alpha the
-//! density, capped at 6 as Plume caps it. A world with inlets steps after every Output, so
+//! density, capped at 6 as Plume caps it. The dye is added by each step, and **the push once a
+//! tick, for the tick's own `dt`** ([`PUSH`]), whether or not a step falls in it: a push held
+//! for a single tick, a Stroke's burst, moves the fluid by the same amount at any tick rate,
+//! where one read by the steps alone is missed by every tick that owes none. A world with inlets steps after every Output, so
 //! its outputs are the world the tick before left, as an Output's `frame` is, and its own Dye
 //! may go through any picture nodes and back into its Dye input.
 //!
@@ -344,8 +347,25 @@ fn run_cell(c: vec2i) {
     flips: &["scratch"],
 };
 
-/// The forces of one step: vorticity confinement toward the eddies' cores at Swirl, the push
-/// the inlet holds, and dense dye lifted at Rise.
+/// The push the inlet holds added to the motion for the pass's argument, in seconds: a tick's
+/// own `dt`, once a tick.
+pub static PUSH: Kernel = Kernel {
+    name: "push",
+    over: Domain::Cells,
+    layer: "motion",
+    wgsl_common: COMMON_WGSL,
+    wgsl: "
+fn run_cell(c: vec2i) {
+    let push = textureSampleLevel(inlet_push, sim_clamp, fluid_st(c), 0.0).xy;
+    let v = textureLoad(motion, c, 0).xy + push * u.u_arg;
+    textureStore(motion_next, c, vec4f(clamp(v, vec2f(-FLUID_FASTEST), vec2f(FLUID_FASTEST)), 0.0, 1.0));
+}
+",
+    flips: &["motion"],
+};
+
+/// The forces of one step: vorticity confinement toward the eddies' cores at Swirl, and dense
+/// dye lifted at Rise.
 pub static FORCE: Kernel = Kernel {
     name: "force",
     over: Domain::Cells,
@@ -361,10 +381,9 @@ fn run_cell(c: vec2i) {
     f = f / (length(f) + 1e-4);
     f = f * u.u_swirl * textureLoad(scratch, c, 0).x * vec2f(1.0, -1.0) * (2.0 / f32(u.u_height));
     let st = fluid_st(c);
-    let push = textureSampleLevel(inlet_push, sim_clamp, st, 0.0).xy;
     let density = min(fluid_sample(dye, st).a, 2.0);
     let lift = vec2f(0.0, u.u_rise / 64.0 * density);
-    let v = textureLoad(motion, c, 0).xy + (f + push + lift) * u.u_dt;
+    let v = textureLoad(motion, c, 0).xy + (f + lift) * u.u_dt;
     textureStore(motion_next, c, vec4f(clamp(v, vec2f(-FLUID_FASTEST), vec2f(FLUID_FASTEST)), 0.0, 1.0));
 }
 ",
@@ -523,7 +542,8 @@ fn run_cell(c: vec2i) {
 };
 
 /// Every kernel, for the test that compiles them all.
-pub static KERNELS: [&Kernel; 9] = [
+pub static KERNELS: [&Kernel; 10] = [
+    &PUSH,
     &CURL,
     &FORCE,
     &DIVERGE,
@@ -623,8 +643,8 @@ impl Fluid {
         }
     }
 
-    /// This tick of the fluid: its layers, a birth where it is new, and the steps the clock
-    /// paid for.
+    /// This tick of the fluid: its layers, a birth where it is new, the push for as long as the
+    /// tick was, and the steps the clock paid for.
     pub fn plan(&mut self, r: &Reading) -> Simulation {
         let mut passes = Vec::new();
         if !self.born {
@@ -647,6 +667,9 @@ impl Fluid {
         let steps = (due as u64).min(MAX_STEPS_PER_TICK);
         let step = (1.0 / self.rate) as f32;
         let accuracy = r.accuracy.clamp(1, 64);
+        if r.dt > 0.0 {
+            passes.push(Pass::of(&PUSH).with_arg(r.dt));
+        }
         for _ in 0..steps {
             passes.push(Pass::of(&CURL));
             passes.push(Pass::of(&FORCE));

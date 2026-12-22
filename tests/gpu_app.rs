@@ -2934,6 +2934,92 @@ fn a_stroke_stirs_a_fluid_through_the_whole_app() {
     );
 }
 
+/// A Stroke with a still brush, its pushes into a small Fluid with no swirl and no fades, ticked
+/// at `hz` until every program has linked, and `phase` ticks more; then pressed for one tick,
+/// or for one tick of no time where `paused`, and ticked until the Fluid has taken eight steps:
+/// how fast it moves in all, over its grid.
+fn burst_at(hz: f32, phase: u32, paused: bool) -> f64 {
+    use supersilvia::graph::{ControlValue, PortRef};
+    use supersilvia::{App, Command};
+
+    let dt = 1.0 / hz;
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    let stroke = add_node(&mut app, "stroke");
+    let fluid = add_node(&mut app, "fluid");
+    for key in ["pushx", "pushy"] {
+        app.apply(Command::Connect {
+            from: PortRef::new(stroke, key),
+            to: PortRef::new(fluid, key),
+        })
+        .unwrap();
+    }
+    for (key, value) in [("grid", "72"), ("detail", "512")] {
+        app.apply(Command::SetOption {
+            node: fluid,
+            key,
+            value: value.to_string(),
+        })
+        .unwrap();
+    }
+    let set = |app: &mut App, node, key, value| {
+        app.apply(Command::SetControl {
+            node,
+            key,
+            value: ControlValue::Float(value),
+        })
+        .unwrap();
+    };
+    set(&mut app, stroke, "down", 0.0);
+    set(&mut app, stroke, "burst", 10.0);
+    set(&mut app, fluid, "swirl", 0.0);
+    set(&mut app, fluid, "motionFade", 0.0);
+    app.publish_plan();
+    for _ in 0..5 {
+        app.tick(1.0 / 60.0);
+    }
+    let port = PortRef::new(fluid, "dye");
+    settled(&mut app, port);
+    for _ in 0..phase {
+        app.tick(dt);
+    }
+    let before = app.simulation(port).expect("published").steps;
+    set(&mut app, stroke, "down", 1.0);
+    app.tick(if paused { 0.0 } else { dt });
+    set(&mut app, stroke, "down", 0.0);
+    while app.simulation(port).expect("published").steps < before + 8 {
+        app.tick(dt);
+    }
+    settled(&mut app, port)
+        .halves("motion")
+        .iter()
+        .map(|v| f64::from(v[0].hypot(v[1])))
+        .sum()
+}
+
+/// **A Burst lands whole at any tick rate.** A press of one tick, the brush still, kicks the
+/// fluid as hard at 30, 100 and 144 ticks a second as at 60, whichever tick of the Fluid's
+/// sixty steps a second it falls on: above 60 some ticks owe no step at all.
+#[test]
+fn a_burst_kicks_a_fluid_the_same_at_any_tick_rate() {
+    let usual = burst_at(60.0, 0, false);
+    assert!(usual > 1.0, "a burst to compare with: {usual}");
+    for hz in [30.0, 100.0, 144.0] {
+        for phase in 0..5 {
+            let kicked = burst_at(hz, phase, false);
+            assert!(
+                (kicked - usual).abs() < 0.02 * usual,
+                "{kicked} at {hz} Hz, phase {phase}, against {usual}"
+            );
+        }
+    }
+    let late = burst_at(100.0, 0, true);
+    assert!(
+        (late - usual).abs() < 0.02 * usual,
+        "{late} for a press on a tick of no time, against {usual}"
+    );
+}
+
 /// **A render waits for a simulation's kernels and inlets.** Rendered on the first tick after
 /// they are added, a Stroke's Shape dyeing a Fluid is, frame for frame and to the byte, the
 /// film a second render of it makes with everything linked.

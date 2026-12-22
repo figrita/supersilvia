@@ -3524,13 +3524,13 @@ and Stardust 8.0, of which their Blooms 5.3 and 3.7. Accuracy is cheap per pass 
 passes of 20 to 30 µs each, the dispatch more than the work — and the dye at its Detail is not:
 a Rgba16Float layer of 1821x1024 costs 0.7 ms to fill with a constant.
 
-**Chosen: Stroke reads its segments two `vec4f`s a point.** Its list rides in the uniform block
-as `array<vec4f, 257>`, four numbers an element, and `_at` read one number at a time — seven
-reads a point, each a dynamic index into an element and a component, in a loop every pixel of
-its outputs runs; `own_list_quads` adds a `_quad(q)` that reads elements whole, and a point's
-eight numbers are two of them. The same numbers, so the same pictures to the bit (Drift and Ink
-rendered by `loop_gifs` before and after). Drift's dye inlet, the Stroke's Shape at 1821x1024,
-went from 3.3 to 1.5 ms, and Drift from 7.2 to 4.9 ms a tick; Ink from 4.5 to 3.6.
+**Chosen: Stroke reads its segments two `vec4f`s a point.** Its list lies in the lists' buffer
+four numbers to a `vec4f`, and `_at` read one number at a time — seven reads a point, each a
+dynamic index into an element and a component, in a loop every pixel of its outputs runs;
+`own_list_quads` adds a `_quad(q)` that reads elements whole, and a point's eight numbers are
+two of them. The same numbers, so the same pictures to the bit (Drift and Ink rendered by
+`loop_gifs` before and after). Drift's dye inlet, the Stroke's Shape at 1821x1024, went from 3.3
+to 1.5 ms, and Drift from 7.2 to 4.9 ms a tick; Ink from 4.5 to 3.6.
 
 **Chosen: the Fluid's Rate is 2 by default, a step a sixtieth of a second, as Plume steps, with
 Swirl at half Plume's strength.** Every pass of a step but the inlets is paid once a step, so
@@ -3587,6 +3587,16 @@ unit a second squared; Stroke's push is its capsule times the point's velocity t
 second, the rate Plume's splat adds the finger's motion at, which is what makes a brush carry
 the fluid along. **Rejected: the gain in the Fluid**, which would make a knob or an
 oscillator on Push thirty-eight times stronger than its number says.
+
+**Chosen: the push is added once a tick, for the tick's `dt`, and not by the steps.** A Stroke's
+Burst is a push of one tick, and a tick that owed no step — two in five at 100 Hz and the
+default Rate, more than half at 144 — was never read, while one that owed a step read it for the
+step's length and not its own. Added for the tick's own time it sums to the same kick at any
+rate, with nothing kept between ticks but the motion itself. The price is that Flow X and Flow Y
+hold a push not yet projected on a tick with no step. **Rejected: the kick spread over a
+thirtieth of a second in the Stroke**, which the steps sample at whatever phase they fall: it is
+never lost, and still a quarter to two fifths off at 75, 100 and 144 Hz; **rejected: a layer
+gathering the push between steps**, which is the motion under another name.
 
 **Chosen: Motion is one-scale Lucas–Kanade over a window, and it is a simulation node.** It
 needs last tick's picture, which only a layer keeps, and it hands its answer on as fields, so
