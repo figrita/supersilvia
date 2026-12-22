@@ -609,6 +609,8 @@ pub(super) struct Desk {
     last_run: Option<Unexpected>,
     /// The notice is on screen.
     notice: bool,
+    /// The project the launch would have opened, while the notice asks whether to.
+    reopen: Option<PathBuf>,
     /// The form, while its window is open.
     form: Option<crate::ui::report::ReportState>,
     /// What the form's report says about this computer, once gathered.
@@ -621,6 +623,16 @@ impl Desk {
     /// Whether the notice is on screen, which holds every other question back.
     pub(super) fn notice_up(&self) -> bool {
         self.notice
+    }
+
+    /// Have the notice ask about this project, which the launch then leaves closed.
+    pub(super) fn ask_to_reopen(&mut self, root: PathBuf) {
+        self.reopen = Some(root);
+    }
+
+    /// Ask no more: a project is open.
+    pub(super) fn forget_reopen(&mut self) {
+        self.reopen = None;
     }
 }
 
@@ -638,6 +650,21 @@ impl App {
             .last_run
             .as_ref()
             .filter(|_| self.crashlog.notice)
+    }
+
+    /// The project the notice asks whether to open again, if it asks.
+    pub fn reopen_asked(&self) -> Option<&Path> {
+        self.crashlog.reopen.as_deref()
+    }
+
+    /// Answer the notice: open the project it asks about, or start a new one instead.
+    pub fn answer_last_run(&mut self, open: bool) {
+        self.crashlog.notice = false;
+        match self.crashlog.reopen.take() {
+            Some(root) if open => self.open_project(root),
+            Some(_) => self.open_new_untitled(),
+            None => {}
+        }
     }
 
     /// Whether Help ▸ Report a problem…'s window is open.
@@ -738,12 +765,15 @@ impl App {
     }
 
     /// *supersilvia closed unexpectedly*: why, as the last run's log says, with Show log and
-    /// OK. Modal, like the recovery question, which waits behind it.
+    /// OK. Modal, like the recovery question, which waits behind it. Where the launch would open
+    /// the last project, it asks first: a project that ends the program would otherwise end it
+    /// at every launch.
     fn last_run_window(&mut self, ui: &egui::Ui) {
         let Some(last) = self.last_run_noticed().cloned() else {
             return;
         };
-        let mut ok = false;
+        let mut answered = None;
+        let reopen = self.crashlog.reopen.as_deref().map(project_name);
         egui::Modal::new(egui::Id::new("closed-unexpectedly")).show(ui.ctx(), |ui| {
             ui.set_width(420.0);
             ui.label(egui::RichText::new("supersilvia closed unexpectedly").strong());
@@ -756,6 +786,13 @@ impl App {
             });
             ui.add_space(4.0);
             ui.label("Help ▸ Report a problem… puts its log in a bug report.");
+            if let Some(name) = &reopen {
+                ui.add_space(4.0);
+                ui.label(format!(
+                    "The last project open was {name}. If it is what stopped supersilvia, \
+                     opening it may do so again."
+                ));
+            }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
@@ -769,15 +806,39 @@ impl App {
                 {
                     crate::platform::files::reveal_file(last.log.clone());
                 }
-                if ui.button("OK").clicked() {
-                    ok = true;
+                match &reopen {
+                    None => {
+                        if ui.button("OK").clicked() {
+                            answered = Some(true);
+                        }
+                    }
+                    Some(name) => {
+                        if ui.button(format!("Open {name}")).clicked() {
+                            answered = Some(true);
+                        }
+                        if ui.button("Start a new project").clicked() {
+                            answered = Some(false);
+                        }
+                    }
                 }
             });
         });
-        if ok {
-            self.crashlog.notice = false;
+        if let Some(open) = answered {
+            self.answer_last_run(open);
         }
     }
+}
+
+/// A project's name out of its folder, short enough for a button.
+fn project_name(root: &Path) -> String {
+    const MOST: usize = 40;
+    let name = root.file_name().unwrap_or(root.as_os_str());
+    let name = name.to_string_lossy();
+    if name.chars().count() <= MOST {
+        return name.into_owned();
+    }
+    let cut: String = name.chars().take(MOST - 1).collect();
+    format!("{cut}…")
 }
 
 /// A reason as the notice prints it: at most 300 characters, cut with an ellipsis.

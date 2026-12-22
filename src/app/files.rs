@@ -668,6 +668,7 @@ impl App {
         self.project = project;
         self.home = super::Home::Folder;
         self.recovery = None;
+        self.crashlog.forget_reopen();
         self.autosave.reset(&self.project);
         self.link.replace_project();
         self.transport(crate::transport::Command::Play);
@@ -1144,6 +1145,9 @@ impl App {
     /// A folder dialog before anyone has drawn anything is the wrong first thing to see, so
     /// a machine with nothing recent gets a project made for it rather than a question — and
     /// the status line says where, in full, since nobody chose the place.
+    ///
+    /// After a run that ended unexpectedly the project is asked about first, by the notice that
+    /// says so, and is opened by its answer: see [`App::answer_last_run`].
     pub fn open_last_or_untitled(&mut self) {
         self.launch(&std::env::temp_dir());
     }
@@ -1161,6 +1165,7 @@ impl App {
             .cloned();
         let recovered = self.recover_at_launch(temp);
         match last.or_else(|| recovered.last().map(|r| r.root.clone())) {
+            Some(root) if self.crashlog.notice_up() => self.crashlog.ask_to_reopen(root),
             Some(root) => self.open_project(root),
             None => self.open_untitled(),
         }
@@ -1186,6 +1191,15 @@ impl App {
     /// Open `Untitled` in the projects folder, or make it: under the next free name where that
     /// one is a folder that is not a project.
     fn open_untitled(&mut self) {
+        self.open_untitled_at(project::launch_root);
+    }
+
+    /// Make the next `Untitled` that is not there yet, and open that.
+    pub(super) fn open_new_untitled(&mut self) {
+        self.open_untitled_at(|dir| dir.join(project::next_untitled(dir)));
+    }
+
+    fn open_untitled_at(&mut self, place: fn(&std::path::Path) -> std::path::PathBuf) {
         let Some(dir) = self.projects_dir() else {
             self.fail(no_projects_dir());
             return;
@@ -1197,7 +1211,7 @@ impl App {
             self.fail(problem);
             return;
         }
-        let root = project::launch_root(&dir);
+        let root = place(&dir);
         if Project::is_project(&root) {
             self.open_project(root);
         } else {

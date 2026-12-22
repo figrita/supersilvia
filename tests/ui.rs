@@ -1602,6 +1602,46 @@ fn the_last_run_is_noticed_before_the_recovery_question() {
     );
 }
 
+/// After a run that went down, the launch opens the last project only when it is told to, and a
+/// new one otherwise: a project that ends the program would end it at every launch.
+#[test]
+fn a_launch_after_a_crash_asks_before_the_project_opens_again() {
+    use supersilvia::app::crashlog::Unexpected;
+    for (answer, opens) in [("Open friday", true), ("Start a new project", false)] {
+        let last = crashed_project(if opens { "reopen" } else { "reopen-not" });
+        let base = last.parent().unwrap().to_path_buf();
+        let mut store = supersilvia::preferences::Store::in_memory();
+        store.set_projects_dir(base.join("projects"));
+        store.push_recent(last.clone());
+        let mut h = Harness::builder()
+            .renderer(renderer())
+            .build_eframe(move |cc| {
+                let mut app = app(cc);
+                app.use_preferences(store);
+                app.notice_last_run(Some(Unexpected {
+                    why: None,
+                    log: std::path::PathBuf::from("/nowhere/previous.log"),
+                }));
+                app.launch(&base.join("temp"));
+                app
+            });
+        h.run_steps(3);
+        assert_eq!(h.state().reopen_asked(), Some(last.as_path()));
+        assert_ne!(h.state().project().root(), last, "it is not open yet");
+        assert!(h.query_by_label("OK").is_none());
+        assert!(
+            h.query_by_label_contains("The last project open was friday.")
+                .is_some()
+        );
+        h.get_by_label(answer).click();
+        h.run_steps(3);
+        assert!(h.state().last_run_noticed().is_none());
+        assert_eq!(h.state().project().root() == last, opens, "{answer}");
+        assert_eq!(h.query_by_label("Recover").is_some(), opens, "{answer}");
+        assert!(last.is_dir(), "either way it is left where it is");
+    }
+}
+
 /// A run that wrote no reason is said to have been stopped from outside.
 #[test]
 fn a_last_run_with_no_reason_says_what_that_means() {

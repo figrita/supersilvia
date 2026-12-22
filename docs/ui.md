@@ -473,7 +473,14 @@ why there is anything to recover. It says why the last run went down, as that ru
 wrote no reason, which is the system stopping it or a driver failing underneath it. **Show
 log** opens the folder holding that log with the file selected. A line under the reason says
 Help ▸ Report a problem… puts the log in a bug report. See [What a tester can
-send](#what-a-tester-can-send). Nothing else asks anything.
+send](#what-a-tester-can-send).
+
+**After such a run the launch does not open the last project by itself**, since a project that
+ends the program would end it at every launch. The notice names it — *The last project open was
+friday. If it is what stopped supersilvia, opening it may do so again.* — and has **Open friday**
+and **Start a new project** in place of OK. Until one is pressed the editor behind it is empty.
+Start a new project makes the next *Untitled* and leaves the last project as it is. A project
+named on the command line is opened without asking. Nothing else asks anything.
 
 **It is modal, and it closes the menus.** An `egui::Modal`, not an `egui::Window`: a window
 draws at `Order::Middle` and both ways to the library are `Order::Foreground` areas, so the
