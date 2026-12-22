@@ -132,6 +132,7 @@ const WORDS: &[(&str, &str)] = &[
     ("fluid", "liquid water smoke ink dye flow simulation"),
     ("fold", "kaleidoscope fractal repeat symmetry"),
     ("foldplane", "mirror reflect symmetry"),
+    ("format", "template number string print label bpm write"),
     (
         "formula",
         "math expression code equation shader script calculate function program sum noise",

@@ -44,6 +44,7 @@ pub mod drawingcanvas;
 pub mod edgedetection;
 pub mod euclideanrhythm;
 pub mod fluid;
+pub mod format;
 pub mod formula;
 pub mod fractals;
 pub mod gamepad;
@@ -1613,6 +1614,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &drawingcanvas::DEF,
     &text::DEF,
     &textvalue::DEF,
+    &format::DEF,
     // Solids.
     &solids::primitives::SPHERE,
     &solids::primitives::BOX,

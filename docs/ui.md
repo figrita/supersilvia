@@ -2382,7 +2382,7 @@ and a node between the two would close no loop.
 **The rows are a curated table**, `nodes::bridge`, and the curation is the feature. Each row
 is a **casting** — a way of reading this value as that type, named for what it does rather
 than for the node that does it, with silvia's own label and icon: *Luminosity*, *Red Channel*,
-*Grayscale*. Seven pairs, and the twelve rows of the first two are silvia's, row for row:
+*Grayscale*. Eight pairs, and the twelve rows of the first two are silvia's, row for row:
 
 | released on | rows |
 | --- | --- |

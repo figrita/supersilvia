@@ -969,7 +969,7 @@ device are on the node, and reopens it when they change.
 A `tick` reads the newest thing a device thread published and never waits. The thread side
 is `audio/` and `video/`.
 
-The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `clock`, `oscillator`,
+The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `format`, `clock`, `oscillator`,
 `animation`, `automation`, `slew`, `lastframe`, `button`, `clockdivider`, `counter`, `adsr`,
 `euclideanrhythm`, `stepsequencer` and the three in Gears, `mastergear`, `ratiogear` and
 `time`; `tap`, `sample`, `autoexposure`, `autogain`, `cellularautomata`, `slimemold` and
@@ -1101,6 +1101,13 @@ picture ([below](#the-library)), and
 
 - **Text Value** (`textvalue`) — words typed in one place and read wherever a cable reaches, as
   `number` is for a number.
+- **Format** (`format`) — numbers written into text, and what the conversion menu offers for a
+  number let go on a text input. Its **Template** is a text input with a place in it for each
+  number: `{a}` to `{d}` are **A** to **D**. A number is written with as many decimals as it
+  takes, up to two, and after a colon a place shows how to write it instead: `{a:0.0}` is always
+  one decimal, so a changing number keeps its width, and `{a:000}` at least three digits. A place
+  that names nothing stays in the text as it was typed, which is where a slip is seen, and `{{`
+  and `}}` are braces. A new one's template is `{a}`.
 
 ## Last Frame
 
@@ -1365,7 +1372,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | `Tap` | `tap`, `sample` |
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
-| `Text` | `text`, `textvalue` |
+| `Text` | `text`, `textvalue`, `format` |
 | `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
 | `Solid` | `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |

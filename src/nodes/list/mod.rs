@@ -213,16 +213,17 @@ pub static GET: NodeDef = NodeDef {
 /// The item at `index` of `list`, the index rounded and wrapped round its length; `None` for an
 /// empty list.
 pub fn get(list: &[f64], index: f64) -> Option<f64> {
-    if list.is_empty() {
-        return None;
-    }
+    list.get(at(list.len(), index)?).copied()
+}
+
+/// Which of `len` items `index` names, rounded and wrapped round; `None` where there are none.
+pub fn at(len: usize, index: f64) -> Option<usize> {
     let index = if index.is_finite() {
         index.round()
     } else {
         0.0
     };
-    let at = (index as i64).rem_euclid(list.len() as i64) as usize;
-    list.get(at).copied()
+    (len > 0).then(|| (index as i64).rem_euclid(len as i64) as usize)
 }
 
 struct Get;

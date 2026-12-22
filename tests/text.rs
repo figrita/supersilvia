@@ -150,3 +150,31 @@ fn words_nobody_changed_are_published_once() {
     }
     assert!(Arc::ptr_eq(&first, &text(&app, node)));
 }
+
+/// A number let go over a text input is offered Format, which starts as the number alone; its
+/// template then says what is written round it, and may itself arrive on a cable.
+#[test]
+fn a_number_becomes_text_through_format() {
+    use supersilvia::graph::{ControlValue, PortType};
+    let rows = nodes::bridge::bridges(PortType::UniformNumber, PortType::Text);
+    assert_eq!(rows.len(), 1);
+    assert_eq!((rows[0].label, rows[0].def.slug), ("Format", "format"));
+
+    let mut app = App::headless();
+    let (number, format) = (add(&mut app, "number"), add(&mut app, "format"));
+    app.apply(Command::SetControl {
+        node: number,
+        key: "value",
+        value: ControlValue::Float(98.5),
+    })
+    .unwrap();
+    cable(&mut app, (number, "output"), (format, "a"));
+    app.tick(FRAME);
+    assert_eq!(*text(&app, format), *"98.5");
+
+    let template = add(&mut app, "textvalue");
+    say(&mut app, template, "words", "{a:0} bpm");
+    cable(&mut app, (template, "text"), (format, "template"));
+    app.tick(FRAME);
+    assert_eq!(*text(&app, format), *"98 bpm");
+}
