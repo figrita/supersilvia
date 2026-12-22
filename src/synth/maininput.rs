@@ -47,7 +47,7 @@ enum Picture {
 enum Sound {
     #[default]
     Silent,
-    Decoding(mpsc::Receiver<audio::Track>),
+    Decoding(mpsc::Receiver<Result<audio::Track, String>>),
     Ready(Box<audio::Reader>),
 }
 
@@ -473,7 +473,7 @@ impl Live {
         let source = source.to_path_buf();
         let cache = cache.to_path_buf();
         std::thread::spawn(move || {
-            let track = audio::Track::decode(&source, &cache).unwrap_or_default();
+            let track = audio::Track::decode(&source, &cache);
             // Nobody may be listening any more, which is not an error.
             let _ = tx.send(track);
         });
@@ -621,7 +621,11 @@ impl Live {
     fn tick_audio(&mut self, want: &MainInput) {
         if let Sound::Decoding(rx) = &self.sound {
             match rx.try_recv() {
-                Ok(track) => {
+                Ok(Err(e)) => {
+                    self.error = Some(e);
+                    self.sound = Sound::Silent;
+                }
+                Ok(Ok(track)) => {
                     let mut reader = audio::Reader::new(Arc::new(track));
                     reader.analyzer_mut().config = want.bands;
                     self.sound = Sound::Ready(Box::new(reader));

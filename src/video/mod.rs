@@ -47,13 +47,14 @@
 
 pub mod clip;
 pub mod encode;
+pub(crate) mod file;
 pub mod gif;
 pub mod ndi;
 pub mod png;
 pub mod record;
 pub mod silence;
-pub mod syphon;
 pub mod steady;
+pub mod syphon;
 pub mod text;
 
 use crate::nodes::{Choices, Frame, Pixels};
@@ -372,7 +373,6 @@ struct Capture {
     delivery: Delivery,
 }
 
-impl Drop for Capture {
 impl Capture {
     /// An error since start-up, from the sink or the bus. Polled, since there is no GLib main
     /// loop to watch the bus for us.
@@ -402,6 +402,7 @@ impl Capture {
     }
 }
 
+impl Drop for Capture {
     fn drop(&mut self) {
         let _ = self.pipeline.set_state(gst::State::Null);
     }

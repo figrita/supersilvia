@@ -114,8 +114,8 @@ looks like this:
 supersilvia 0.9.0-alpha.6 --check
 
   PASS  GStreamer         1.24.2
-  PASS  pipelines         all 16
-  PASS  video import      all 5
+  PASS  pipelines         all 17
+  PASS  video import      all 6
   PASS  PNG and JPEG      all 3
   PASS  Text node         textoverlay
   PASS  cameras           v4l2src
