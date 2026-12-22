@@ -920,9 +920,8 @@ CPU as every published color is. **RGBA and HSLA are dual as the maths is**, by 
 knobs and single numbers their output is one `UniformColor` a frame, which a solid's Color
 takes; with a list in any input it is a color list, one color per item, so a Range into
 HSLA's Hue is a rainbow of as many colors as the Range has items; with a field in any input
-it is the picture it always was. A color list reaches a shader as a number list does, in the
-uniform block, premultiplied there, one `vec4f` an item and at most 256 of them
-(`uniform::COLOR_LIST_CAP`). Its row draws its colors as stripes. A renderer driven without
+it is the picture it always was. A color list reaches a shader as a number list does,
+premultiplied there, one `vec4f` an item and every one of its 1,024. Its row draws its colors as stripes. A renderer driven without
 the synth works a dual output's value out by `nodes::cpu::evaluate_duals`.
 
 **Get gathers.** With a list on its Index, a Get's Item is a list: the items those indices
@@ -2210,10 +2209,16 @@ Pyramid while their two widths scale alike, since a round shape squeezed one way
 that shape. A shape turned under its Transform rows or landing on something takes the bound, as
 every other solid does.
 
-**A list reaches a shader in the uniform block**, whole: `array<vec4f, 257>`, the length in
-the first element and 1,024 items packed four to an element after it
-(`UniformProvider::NodeList`), read through a `{list}_at(item, fallback)` the module carries.
-A length change rebuilds nothing.
+**A list reaches a shader whole**, in two parts (`UniformProvider::NodeList`): a `vec4f` in the
+uniform block, its length, its largest magnitude and where its items start, and its items in
+the module's one read-only storage buffer, `list_items: array<vec4f>` at binding 104
+(`compile::wgsl::ITEMS`), numbers packed four to an element and a color to each. A module reads
+them through a `{list}_at(item, fallback)` it carries. A length change rebuilds nothing. Why a
+storage buffer is in [decisions.md](decisions.md#a-lists-items-are-in-a-storage-buffer).
+
+**Which item a copy reads is worked out in integers**, `list_stretch` on a counted repeat and
+`list_cycle` on an endless one: a GPU's `f32` division may land just under a whole quotient, and
+an Intel GPU's does, which gave copy 7 of 14 the item before its own.
 
 ### Texture
 

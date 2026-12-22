@@ -168,6 +168,35 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     assert_eq!(shown(&gpu, &mut renderer), GREEN);
 }
 
+/// **A module whose values outgrow the device's uniform binding fails as a link does**: a
+/// bind group is made at the draw, outside the link's error scope, so nothing else would say
+/// it. The message is on the Output and the program before keeps drawing.
+#[test]
+fn a_module_past_the_uniform_binding_fails_to_link_and_says_so() {
+    let gpu = gpu::gpu();
+    let mut renderer = drawing(&gpu, &solid(1.0, 0.0, 0.0));
+    let names: Vec<String> = (0..=gpu::UNIFORM_BINDING / 4)
+        .map(|i| format!("u_{i}"))
+        .collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let vast = module(
+        &names,
+        &[],
+        "
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    return vec4f(0.0, u.u_0, 0.0, 1.0);
+}
+",
+    );
+    draw(&mut renderer, &vast, true);
+    draw_until_linked(&mut renderer, &vast);
+    draw(&mut renderer, &vast, false);
+    let error = renderer.errors.get(&NODE).expect("the Output says why");
+    assert!(error.starts_with("too many controls"), "{error}");
+    assert_eq!(shown(&gpu, &mut renderer), RED, "the program before");
+}
+
 /// **A superseded link is never shown.** An edit's link is held in flight and a newer one
 /// replaces it before it lands: every frame until the newer one lands is the old program's,
 /// never the superseded one's.

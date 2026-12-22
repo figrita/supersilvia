@@ -29,18 +29,19 @@ use super::ring::{Format, Ring, Slot};
 use super::shared::Shared;
 use super::timing::GpuTime;
 use super::timing::Timer;
-use super::uniforms::Arena;
+use super::uniforms::{Arena, Placed};
 use crate::compile::Shader;
 use crate::compile::wgsl::Resource;
 use crate::graph::{NodeId, PortRef};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// What a draw binds its uniform struct from: the tick's buffer and the draw's offset in it.
-#[derive(Clone, Copy)]
+/// What a draw binds its values from: the tick's buffer of uniform structs and the draw's
+/// offset in it, and its lists' items.
 pub struct Block<'a> {
     pub buffer: &'a wgpu::Buffer,
     pub offset: u32,
+    pub items: wgpu::BufferBinding<'a>,
 }
 
 /// The textures a draw may sample: every CPU node's upload and simulation's picture by port,
@@ -291,9 +292,9 @@ impl OutputRenderer {
         self.readbacks.wants_picture() || (self.programs.has_program() && !self.pictured)
     }
 
-    /// Pack this draw's uniform block into the tick's `arena` and say at which offset. `None`
+    /// Pack this draw's values into the tick's `arena` and say where they are. `None`
     /// with nothing to draw with.
-    pub fn push_block(&self, arena: &mut Arena, time: f32) -> Option<u32> {
+    pub fn push_block(&self, arena: &mut Arena, time: f32) -> Option<Placed> {
         let (program, setup) = self.programs.current()?;
         let size = self.nominal.unwrap_or_else(|| self.size());
         Some(arena.push(&program.uniforms, size, time, &setup.uniforms))
@@ -306,7 +307,7 @@ impl OutputRenderer {
         gpu: &Gpu,
         shared: &Shared,
         encoder: &mut wgpu::CommandEncoder,
-        block: Block<'_>,
+        block: &Block<'_>,
         sampled: &Sampled<'_>,
         timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) -> bool {
@@ -363,6 +364,7 @@ impl OutputRenderer {
                     Resource::Instances | Resource::Grids | Resource::Counts | Resource::Lists => {
                         program.instance_buffer(resource).as_entire_binding()
                     }
+                    Resource::Items => wgpu::BindingResource::Buffer(block.items.clone()),
                 },
             })
             .collect();

@@ -232,7 +232,13 @@ impl Reference {
         values: &[(Arc<str>, UniformValue)],
     ) {
         use supersilvia::compile::wgsl::Resource;
-        let block = uniforms::pack(&self.program.uniforms, self.size, time, values);
+        let block = uniforms::pack(
+            &self.program.uniforms,
+            self.size,
+            time,
+            values,
+            &mut Vec::new(),
+        );
         let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
             label: Some("reference uniforms"),
             size: block.len() as u64,
@@ -262,7 +268,8 @@ impl Reference {
                     | Resource::Instances
                     | Resource::Grids
                     | Resource::Counts
-                    | Resource::Lists => unreachable!("no taps or listed copies here"),
+                    | Resource::Lists
+                    | Resource::Items => unreachable!("no taps, listed copies or lists here"),
                 },
             })
             .collect();

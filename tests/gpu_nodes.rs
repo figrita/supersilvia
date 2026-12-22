@@ -43,7 +43,8 @@ fn resolve(
     resolve_lists(g, shader, published, &|_| Vec::new())
 }
 
-/// [`resolve`], with every list a CPU half publishes read from `lists`.
+/// [`resolve`], with every list a CPU half publishes read from `lists`, a color list's
+/// premultiplied colors four numbers each.
 fn resolve_lists(
     g: &Graph,
     shader: &Shader,
@@ -80,7 +81,13 @@ fn resolve_lists(
                     _ => UniformValue::Float(published(PortRef::new(*node, port))),
                 },
                 UniformProvider::NodeList { node, port } => {
-                    UniformValue::List(lists(PortRef::new(*node, port)))
+                    let at = PortRef::new(*node, port);
+                    let items = lists(at);
+                    if g.get(*node)?.output(port)?.ty == PortType::ListColor {
+                        UniformValue::ColorList(items.as_chunks::<4>().0.to_vec())
+                    } else {
+                        UniformValue::List(items)
+                    }
                 }
                 UniformProvider::NodeCount { node, port } => {
                     UniformValue::Vec2(supersilvia::nodes::phasor::split(f64::from(published(
@@ -912,6 +919,8 @@ fn a_regions_background_shows_through_a_transparent_input() {
 
 /// Half-transparent red as a picker holds it: straight, `#ff000080`.
 const HALF_RED: [f32; 4] = [1.0, 0.0, 0.0, 0.5];
+const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 const CLEAR: [f32; 4] = [0.0; 4];
 
@@ -1232,6 +1241,202 @@ fn a_two_item_list_on_tile_makes_a_checkerboard() {
         red,
         "the tile above it is whole"
     );
+}
+
+/// A Stamp with a list of its own in each of its six per-copy rows, over `below`: the Stamp,
+/// and the lists' nodes in the order of [`percopy::ROWS_2D`](nodes::percopy::ROWS_2D).
+fn stamp_of_six_lists(g: &mut Graph, below: Option<NodeId>) -> (NodeId, Vec<NodeId>) {
+    let white = swatch(g, [1.0; 4]);
+    let stamp = add(g, "stamp");
+    g.get_mut(stamp)
+        .unwrap()
+        .options
+        .insert("layout", "points".to_string());
+    set(g, stamp, "count", 2.0);
+    set(g, stamp, "size", 0.2);
+    g.connect(PortRef::new(white, "output"), PortRef::new(stamp, "input"))
+        .unwrap();
+    if let Some(below) = below {
+        g.connect(
+            PortRef::new(below, "output"),
+            PortRef::new(stamp, "bgColor"),
+        )
+        .unwrap();
+    }
+    let lists = nodes::percopy::ROWS_2D
+        .iter()
+        .map(|row| {
+            let range = add(g, "range");
+            let (node, port) = if row.ty == PortType::ListColor {
+                let color = add(g, "hsla");
+                g.connect(PortRef::new(range, "list"), PortRef::new(color, "h"))
+                    .unwrap();
+                (color, "output")
+            } else {
+                (range, "list")
+            };
+            g.connect(PortRef::new(node, port), PortRef::new(stamp, row.key))
+                .unwrap();
+            node
+        })
+        .collect();
+    (stamp, lists)
+}
+
+/// Three Stamps with a list in every row are eighteen lists in one module, more than a
+/// uniform binding on Direct3D 12 would hold at 4 KB each, and every one of them reaches its
+/// own copies.
+#[test]
+fn eighteen_lists_draw_where_a_uniform_binding_is_64_kb() {
+    const SIZE: usize = 64;
+    let mut g = Graph::new();
+    let mut below = None;
+    let mut values: std::collections::HashMap<NodeId, Vec<f32>> = std::collections::HashMap::new();
+    let rows = [-0.5_f32, 0.0, 0.5];
+    let hues = [RED, GREEN, BLUE];
+    for (y, hue) in rows.iter().zip(hues) {
+        let (stamp, lists) = stamp_of_six_lists(&mut g, below);
+        let copies = [
+            vec![-0.5, 0.5],
+            vec![*y],
+            vec![0.0],
+            vec![1.0],
+            vec![1.0],
+            [hue, [1.0; 4]].concat(),
+        ];
+        values.extend(lists.into_iter().zip(copies));
+        below = Some(stamp);
+    }
+    let out = add(&mut g, "output");
+    g.connect(
+        PortRef::new(below.unwrap(), "output"),
+        PortRef::new(out, "input"),
+    )
+    .unwrap();
+    let pixels = rendered_lists(&g, out, SIZE as u32, &|_| 0.0, &|p| {
+        values.get(&p.node).cloned().unwrap_or_default()
+    });
+    for (y, hue) in rows.iter().zip(hues) {
+        let hue = hue.map(|c| (c * 255.0) as u8);
+        assert_eq!(pixel_at(&pixels, SIZE, -0.5, *y), hue, "row {y}, item 0");
+        assert_eq!(
+            pixel_at(&pixels, SIZE, 0.5, *y),
+            [255; 4],
+            "row {y}, item 1"
+        );
+    }
+}
+
+/// A workspace's pass holds every tap on it in one module, so three pictures of six lists
+/// each are eighteen there, and it measures all three.
+#[test]
+fn a_pass_over_eighteen_lists_measures_where_a_uniform_binding_is_64_kb() {
+    let mut g = Graph::new();
+    let mut last = None;
+    for _ in 0..3 {
+        let (stamp, _) = stamp_of_six_lists(&mut g, None);
+        let tap = add(&mut g, "tap");
+        let input = g.get(tap).unwrap().inputs[0].key;
+        g.connect(PortRef::new(stamp, "output"), PortRef::new(tap, input))
+            .unwrap();
+        last = Some(stamp);
+    }
+    let out = add(&mut g, "output");
+    g.connect(
+        PortRef::new(last.unwrap(), "output"),
+        PortRef::new(out, "input"),
+    )
+    .unwrap();
+    let words = gpu::pass_words(&g, out, 3, (32, 32));
+    for tap in 0..3 {
+        assert_ne!(words[tap * TAP_WORDS], 0, "tap {tap} counted its points");
+    }
+}
+
+/// A color list is read to its end: the last of four copies is colored by item 768 of a
+/// thousand and twenty-four.
+#[test]
+fn a_color_list_is_read_past_its_256th_item() {
+    const SIZE: usize = 64;
+    let mut g = Graph::new();
+    let (stamp, lists) = stamp_of_six_lists(&mut g, None);
+    set(&mut g, stamp, "count", 4.0);
+    let out = add(&mut g, "output");
+    g.connect(PortRef::new(stamp, "output"), PortRef::new(out, "input"))
+        .unwrap();
+    let colors: Vec<f32> = (0..1024)
+        .flat_map(|i| if i < 768 { GREEN } else { RED })
+        .collect();
+    let pixels = rendered_lists(&g, out, SIZE as u32, &|_| 0.0, &|p| match lists
+        .iter()
+        .position(|l| *l == p.node)
+    {
+        Some(0) => vec![-0.75, -0.25, 0.25, 0.75],
+        Some(3 | 4) => vec![1.0],
+        Some(5) => colors.clone(),
+        _ => vec![0.0],
+    });
+    assert_eq!(pixel_at(&pixels, SIZE, 0.25, 0.0), [0, 255, 0, 255]);
+    assert_eq!(pixel_at(&pixels, SIZE, 0.75, 0.0), [255, 0, 0, 255]);
+}
+
+/// Which item copy `i` of `m` reads, on the GPU, is the CPU's `floor(i · n / m)` for every
+/// copy of every count to 1,024, and an endless repeat's item is its cell's number round the
+/// list's length, below zero too.
+#[test]
+fn a_copy_reads_the_item_the_cpu_says() {
+    const SIZE: usize = 1024;
+    let node = NodeId(1);
+    let shader = gpu::module(
+        &["u_n"],
+        &[],
+        &format!(
+            "
+{}
+{}
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {{
+    let i = floor(frag_coord.x);
+    let m = floor(frag_coord.y) + 1.0;
+    return vec4f(list_stretch(i, m, u.u_n), list_cycle(i - 512.0, m), 0.0, 1.0);
+}}
+",
+            nodes::percopy::STRETCH_WGSL,
+            nodes::percopy::CYCLE_WGSL
+        ),
+    );
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let size = (SIZE as u32, SIZE as u32);
+    let outputs = |n: f32, send, mode| {
+        let values = vec![(Arc::from("u_n"), UniformValue::Float(n))];
+        vec![job(node, size, &shader, send, mode, values)]
+    };
+    link_all(&mut renderer, &|send, mode| outputs(1.0, send, mode));
+    for n in [
+        1_usize, 2, 3, 5, 7, 12, 49, 100, 255, 256, 257, 1000, 1023, 1024,
+    ] {
+        renderer.draw(&tick(0.0, outputs(n as f32, false, DRAW)));
+        drain(&gpu);
+        let drawn = gpu::floats_of(&gpu, &renderer.texture_of(node).expect("drawn"));
+        let mut wrong = Vec::new();
+        for m in 1..=SIZE {
+            for i in 0..m {
+                let read = &drawn[4 * ((m - 1) * SIZE + i)..][..2];
+                let stretched = nodes::list::stretch(n, i, m);
+                let round = (i as i64 - 512).rem_euclid(m as i64);
+                if read != [stretched as f32, round as f32] {
+                    wrong.push((i, m, read[0], stretched, read[1], round));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "a list of {n}: {} copies, first {:?}",
+            wrong.len(),
+            wrong[0]
+        );
+    }
 }
 
 // --------------------------------------------------- a distortion moves, a noise is a field

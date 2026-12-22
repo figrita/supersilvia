@@ -1856,7 +1856,7 @@ impl Synth {
                             |items| {
                                 items
                                     .iter()
-                                    .take(crate::compile::uniform::COLOR_LIST_CAP)
+                                    .take(crate::nodes::list::CAP)
                                     .map(|c| alpha::premultiply(*c))
                                     .collect()
                             },

@@ -6890,9 +6890,6 @@ a repeat is the same solid in every cell, or the same picture in every tile, cel
   list cycles where the hash never repeated. Scatter keeps its Seed, which places its copies.
 - **Count either side**: a Counted Repeat's Count laid that many copies each side of the
   middle, so the count was always odd and a list of sixteen could not be sixteen copies.
-- **A storage buffer for the lists**, one binding per module: every kind of program — an
-  Output's, a probe's, a pass's — would carry a new binding. A list rides in the uniform block
-  instead, at 4 KB a list, under the 64 KB a uniform binding allows.
 - **Measuring the neighbors only where a list moves or sizes the copies.** A row of bars
   inside a ring is bigger than the ring's wedge with no list on the ring at all, and was cut at
   the wedge's edge. A repeat cannot see its input's size without bounds, so with none it measures
@@ -6902,6 +6899,30 @@ a repeat is the same solid in every cell, or the same picture in every tile, cel
 - **Holding each step to the cell's wall**, so a ray could not step into a taller neighbor. It
   held a ray running beside a wall to steps of a few hundredths until it ran out of them, and
   painted the sky with specks.
+
+### A list's items are in a storage buffer
+
+**Chosen.** Every list a module reads has its items in one read-only storage buffer, one after
+another, bound at the draw's own offset in a buffer the whole tick shares, and a `vec4f` header
+in the uniform block (`render/uniforms.rs`, [nodes.md](nodes.md#repetition)). Only the items a
+list has go up, not the cap's worth.
+
+**What is left with a limit is refused at the link**, by `render::program`'s `fits`, with a
+message on the Output: a bind group is made at the draw, outside the link's error scope, where a
+binding too big for the device was an error in the log and a picture that never came. The limits
+are the uniform struct against the device's largest uniform binding, which 4,096 `vec4f`s of
+knobs and cables reach on Direct3D 12, and the lists, counted at 1,024 colors each, against its
+largest storage binding, which is 8,192 lists at WebGPU's floor of 128 MB. The GPU tests' device
+is held to a 64 KB uniform binding whatever the adapter offers (`tests/common/gpu.rs`).
+
+**What lost: the lists whole in the uniform block**, `array<vec4f, 257>` each. It saved every
+kind of program — an Output's, a probe's, a pass's — a binding, but they are all bound by one
+function from one table, so the binding is one arm of each. It cost 4 KB a list however short,
+and sixteen lists filled the 64 KB a uniform binding is on Direct3D 12: three Stamps with a list
+in every row drew nothing there, and a workspace's pass, which holds a whole tab, ran out sooner.
+It also cut a color list at 256.
+
+**What lost: splitting a module by its size.** A pass can be split and an Output cannot.
 
 ### No mipmaps on a solid's textures
 

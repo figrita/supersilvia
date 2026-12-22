@@ -72,13 +72,14 @@ pub use viewer::Fit;
 use crate::compile::Shader;
 use crate::compile::wgsl::Sampler;
 use crate::graph::{NodeId, PortRef, WorkspaceId};
-use output::{Block, Sampled};
+use output::Sampled;
 use queue::{Recording, Throttle};
 use shared::Shared;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 use timing::Mark;
+use uniforms::Placed;
 
 /// How many draws may be on the GPU at once: the start of a draw that finds the one this many
 /// before it unfinished waits for it. Two, so a tick's first submissions queue behind the end
@@ -133,8 +134,7 @@ pub enum UniformValue {
     Vec4([f32; 4]),
     /// A number list: its items, at most [`crate::nodes::list::CAP`], in `f32`.
     List(Vec<f32>),
-    /// A color list: its premultiplied colors, at most
-    /// [`crate::compile::uniform::COLOR_LIST_CAP`], one `vec4f` each after the length.
+    /// A color list: its premultiplied colors, at most [`crate::nodes::list::CAP`].
     ColorList(Vec<[f32; 4]>),
     /// A texture published by a node: an Output's frame, or a CPU node's upload.
     NodeTexture(PortRef),
@@ -474,10 +474,11 @@ impl Renderer {
             if next.recording.used() && next.cost + cost > SUBMISSION_MS {
                 self.submit(&mut next, &mut last);
             }
-            let (Some(renderer), Some(&offset), Some(buffer)) = (
+            let (Some(renderer), Some(block)) = (
                 self.outputs.get_mut(&out.node),
-                offsets.get(&out.node),
-                self.uniforms.buffer(),
+                offsets
+                    .get(&out.node)
+                    .and_then(|placed| self.uniforms.block(*placed)),
             ) else {
                 continue;
             };
@@ -486,7 +487,7 @@ impl Renderer {
                 &self.gpu,
                 &self.shared,
                 next.recording.encoder(),
-                Block { buffer, offset },
+                &block,
                 &Sampled {
                     textures: &textures,
                     latest: &latest,
@@ -509,10 +510,11 @@ impl Renderer {
         let coda = &mut next.recording;
         self.stamps.mark(coda, Mark::OutputsTo, measuring);
         for pass in &job.passes {
-            let (Some(renderer), Some(&offset), Some(buffer)) = (
+            let (Some(renderer), Some(block)) = (
                 self.passes.get_mut(&pass.key),
-                pass_offsets.get(&pass.key),
-                self.uniforms.buffer(),
+                pass_offsets
+                    .get(&pass.key)
+                    .and_then(|placed| self.uniforms.block(*placed)),
             ) else {
                 continue;
             };
@@ -520,7 +522,7 @@ impl Renderer {
                 &self.gpu,
                 &self.shared,
                 coda.encoder(),
-                Block { buffer, offset },
+                &block,
                 &Sampled {
                     textures: &textures,
                     latest: &latest,
@@ -533,10 +535,11 @@ impl Renderer {
             if !drawing.contains(&probe.output) {
                 continue;
             }
-            let (Some(renderer), Some(&offset), Some(buffer)) = (
+            let (Some(renderer), Some(block)) = (
                 self.probes.get_mut(&probe.output),
-                probe_offsets.get(&probe.output),
-                self.uniforms.buffer(),
+                probe_offsets
+                    .get(&probe.output)
+                    .and_then(|placed| self.uniforms.block(*placed)),
             ) else {
                 continue;
             };
@@ -544,7 +547,7 @@ impl Renderer {
                 &self.gpu,
                 &self.shared,
                 coda.encoder(),
-                Block { buffer, offset },
+                &block,
                 &Sampled {
                     textures: &textures,
                     latest: &latest,
@@ -641,17 +644,17 @@ impl Renderer {
         }
     }
 
-    /// Pack every drawing Output's, probe's and pass's uniform block into the tick's buffer
-    /// and put it up, returning each Output's offset, each probe's by the Output it probes,
-    /// and each pass's by its key.
+    /// Pack every drawing Output's, probe's and pass's values into the tick's buffers and put
+    /// them up, returning where each Output's are, each probe's by the Output it probes, and
+    /// each pass's by its key.
     fn pack_uniforms(
         &mut self,
         job: &FrameJob,
         drawing: &HashSet<NodeId>,
     ) -> (
-        HashMap<NodeId, u32>,
-        HashMap<NodeId, u32>,
-        HashMap<PassKey, u32>,
+        HashMap<NodeId, Placed>,
+        HashMap<NodeId, Placed>,
+        HashMap<PassKey, Placed>,
     ) {
         self.uniforms.clear();
         let mut offsets = HashMap::new();

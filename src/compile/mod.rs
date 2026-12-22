@@ -212,6 +212,14 @@ impl Shader {
         (self.grid.max(1), self.grid.max(1))
     }
 
+    /// How many lists it reads.
+    pub fn lists(&self) -> usize {
+        self.uniforms
+            .values()
+            .filter(|p| p.ty() == UniformType::List)
+            .count()
+    }
+
     /// The complete source.
     pub fn source(&self) -> String {
         self.body.clone()
@@ -603,9 +611,7 @@ impl<'a> CompileContext<'a> {
         };
         let name = format!("{}{id}_{key}_at", node.def.slug);
         if self.emitted.insert(name.clone()) {
-            if self.utils_seen.insert(POINT_STATE) {
-                self.utils.push(POINT_STATE);
-            }
+            self.util(POINT_STATE);
             // The two of the point's coordinates the field is read at: its front view, or the
             // axes this input was given (`Node::axes`).
             let at = node.axes_of(key).read("q");
@@ -847,6 +853,13 @@ impl<'a> CompileContext<'a> {
         reference
     }
 
+    /// Have the module carry `util`, WGSL at module scope, once however many ask.
+    pub fn util(&mut self, util: &'static str) {
+        if self.utils_seen.insert(util) {
+            self.utils.push(util);
+        }
+    }
+
     /// The number list cabled into one of `id`'s inputs, as the stem of two functions in the
     /// module: `{stem}_len()`, its length as an `f32`, and `{stem}_at(item, fallback)`, the item
     /// at an `f32` index held to the list, or `fallback` where the list is empty. `None` where
@@ -854,10 +867,11 @@ impl<'a> CompileContext<'a> {
     ///
     /// A number list also carries `{stem}_most()`, the largest of its items' magnitudes.
     /// A color list's `{stem}_at(item, fallback)` takes and gives a `vec4f`, premultiplied, one
-    /// color an element, at most [`uniform::COLOR_LIST_CAP`] of them.
+    /// color an element where numbers are packed four to one.
     ///
-    /// The list rides in the uniform block whole ([`UniformProvider::NodeList`]), so a length
-    /// change rebuilds nothing and an item is one indexed read.
+    /// The list's header rides in the uniform block and its items in the module's storage
+    /// buffer ([`UniformProvider::NodeList`]), so a length change rebuilds nothing and an item
+    /// is one indexed read.
     pub fn list_input(&mut self, id: NodeId, key: &'static str) -> Option<String> {
         let src = self.graph.source_of(PortRef::new(id, key))?;
         let node = self.graph.get(src.node)?;
@@ -880,37 +894,36 @@ impl<'a> CompileContext<'a> {
         if color && self.emitted.insert(stem.clone()) {
             self.functions.push(format!(
                 "fn {stem}_len() -> f32 {{
-    return {reference}[0].x;
+    return {reference}.x;
 }}
 
 fn {stem}_at(item: f32, fallback: vec4f) -> vec4f {{
-    let n = min(u32({reference}[0].x), {cap}u);
+    let n = u32({reference}.x);
     if (n == 0u) {{
         return fallback;
     }}
     let k = min(u32(max(item, 0.0)), n - 1u);
-    return {reference}[1u + k];
-}}",
-                cap = uniform::COLOR_LIST_CAP
+    return list_items[u32({reference}.z) + k];
+}}"
             ));
         }
         if self.emitted.insert(stem.clone()) {
             self.functions.push(format!(
                 "fn {stem}_len() -> f32 {{
-    return {reference}[0].x;
+    return {reference}.x;
 }}
 
 fn {stem}_most() -> f32 {{
-    return {reference}[0].y;
+    return {reference}.y;
 }}
 
 fn {stem}_at(item: f32, fallback: f32) -> f32 {{
-    let n = u32({reference}[0].x);
+    let n = u32({reference}.x);
     if (n == 0u) {{
         return fallback;
     }}
     let k = min(u32(max(item, 0.0)), n - 1u);
-    return {reference}[1u + k / 4u][k % 4u];
+    return list_items[u32({reference}.z) + k / 4u][k % 4u];
 }}"
             ));
         }
@@ -1006,9 +1019,7 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
         }
 
         for util in def.wgsl_utils {
-            if self.utils_seen.insert(util) {
-                self.utils.push(util);
-            }
+            self.util(util);
         }
 
         // Mark before recursing so a diamond in the graph emits the function once. A cycle

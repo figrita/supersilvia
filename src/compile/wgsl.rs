@@ -6,8 +6,9 @@
 //!
 //! **Every binding is computable from the [`Shader`] alone**, with no reflection, all in
 //! group 0: the uniform struct at [`UNIFORMS`], the tap buffer at [`TAPS`] where the shader
-//! has taps, the four shared samplers at [`SAMPLERS`] where it has any texture, and one
-//! texture per `NodeTexture` uniform from [`TEXTURES`] up, in the uniforms' name order.
+//! has taps, the four shared samplers at [`SAMPLERS`] where it has any texture, one
+//! texture per `NodeTexture` uniform from [`TEXTURES`] up, in the uniforms' name order, and
+//! every list's items at [`ITEMS`] where it reads a list.
 //! [`bindings`] lists them and [`uniform_layout`] gives the struct's byte offsets, which are
 //! the WGSL uniform address space's own rules over the struct's fields in the order this
 //! module writes them.
@@ -39,6 +40,12 @@ pub const TAPS: u32 = 1;
 pub const SAMPLERS: u32 = 2;
 /// The first texture's binding.
 pub const TEXTURES: u32 = SAMPLERS + Sampler::ALL.len() as u32;
+
+/// The lists' items, `list_items: array<vec4f>`, read only, declared only where a list is read:
+/// every list the module reads, one after another, a color an element and numbers four to one.
+/// Each list's header in the uniform struct says where its own start. After the textures' range
+/// and the listed copies' bindings ([`super::instances`]).
+pub const ITEMS: u32 = 104;
 
 /// The two members every uniform struct starts with, the prelude's standard uniforms.
 const STANDARD: [(&str, &str); 2] = [("u_resolution", "vec2f"), ("u_time", "f32")];
@@ -100,6 +107,8 @@ pub enum Resource {
     Grids,
     Counts,
     Lists,
+    /// The items of every list the module reads: [`ITEMS`].
+    Items,
 }
 
 /// Every binding of a shader, in group 0, in binding order.
@@ -131,6 +140,9 @@ pub fn bindings(shader: &Shader) -> Vec<(u32, Resource)> {
             (COUNTS, Resource::Counts),
             (LISTS, Resource::Lists),
         ]);
+    }
+    if shader.lists() > 0 {
+        out.push((ITEMS, Resource::Items));
     }
     out
 }
@@ -164,7 +176,6 @@ pub struct UniformLayout {
 /// The size and alignment of a uniform member, by its WGSL type.
 fn size_align(ty: &str) -> (u32, u32) {
     match ty {
-        super::uniform::LIST_WGSL => (16 * super::uniform::LIST_VEC4S as u32, 16),
         "vec4f" => (16, 16),
         "vec2f" => (8, 8),
         _ => (4, 4),
@@ -385,6 +396,13 @@ fn head(ctx: &CompileContext) -> String {
         writeln!(
             body,
             "@group(0) @binding({binding}) var {name}: texture_2d<f32>;"
+        )
+        .unwrap();
+    }
+    if ctx.uniforms.values().any(|p| p.ty() == UniformType::List) {
+        writeln!(
+            body,
+            "@group(0) @binding({ITEMS}) var<storage, read> list_items: array<vec4f>;"
         )
         .unwrap();
     }

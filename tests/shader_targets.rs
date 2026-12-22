@@ -722,6 +722,7 @@ fn check_bindings(module: &naga::Module, shader: &Shader) -> Result<(), String> 
                 wgsl::Resource::Grids => "sd_grid".to_string(),
                 wgsl::Resource::Counts => "sd_count".to_string(),
                 wgsl::Resource::Lists => "sd_list".to_string(),
+                wgsl::Resource::Items => "list_items".to_string(),
             };
             (b, name)
         })

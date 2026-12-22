@@ -23,6 +23,7 @@ use supersilvia::compile::wgsl::{self, Sampler};
 use supersilvia::compile::{self, Shader, UniformProvider, UniformType};
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef};
 use supersilvia::render::adapter;
+use supersilvia::render::gpu::WANTED_FEATURES;
 use supersilvia::render::{
     FrameJob, Gpu, OutputJob, OutputMode, PassJob, PassKey, Renderer, UniformValue, readback,
 };
@@ -37,10 +38,26 @@ fn adapter() -> &'static (wgpu::Instance, wgpu::Adapter) {
     })
 }
 
-/// A device of its own on the process's adapter, which panics on any validation error.
+/// The largest uniform binding Direct3D 12 takes, which every device here is held to: an
+/// Intel GPU on Vulkan offers far more, and a module past it would draw here and nowhere on
+/// Windows.
+pub const UNIFORM_BINDING: u64 = 65_536;
+
+/// A device of its own on the process's adapter, which panics on any validation error and
+/// binds no more uniforms than [`UNIFORM_BINDING`].
 pub fn gpu() -> Gpu {
     let (instance, adapter) = adapter();
-    let gpu = Gpu::open(instance.clone(), adapter.clone()).expect("the adapter opens a device");
+    let mut limits = adapter.limits();
+    limits.max_uniform_buffer_binding_size =
+        limits.max_uniform_buffer_binding_size.min(UNIFORM_BINDING);
+    let (device, queue) = adapter::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("test"),
+        required_features: adapter.features() & WANTED_FEATURES,
+        required_limits: limits,
+        ..wgpu::DeviceDescriptor::default()
+    }))
+    .expect("the adapter opens a device");
+    let gpu = Gpu::from_parts(instance.clone(), adapter.clone(), device, queue);
     gpu.device()
         .on_uncaptured_error(Arc::new(|e| panic!("wgpu validation: {e}")));
     gpu
