@@ -1743,12 +1743,12 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
         // it says is *this is where the node you are holding goes*.
         let inserting = pass.hover.insert.is_some_and(|(i, ..)| i == ordinal);
         let emphasized = hovered || touches_hovered_port || inserting;
-        // 4px for data, 2px for action; 6px and brightened when emphasized, which is also
+        // 2.5px for data, 1.5px for action; wider and brightened when emphasized, which is also
         // the click-to-delete affordance for the nearest cable.
         let base = if from.ty == PortType::Action {
-            2.0
+            1.5
         } else {
-            4.0
+            2.5
         };
         // What it carries, or its own place on the hue circle. The step is handed out the
         // first time a cable is seen and kept for the session, so a cable's color does not

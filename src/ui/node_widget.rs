@@ -53,7 +53,7 @@ pub fn port_at<'s>(
         .min_by(|a, b| (a.center - p).length().total_cmp(&(b.center - p).length()))
 }
 
-/// The body's corner radius on screen, in points, at its top: `RADIUS_LG`, the pillowy one
+/// The body's corner radius on screen, in points, at its top: `RADIUS_LG`, the rounder one
 /// nothing else in the editor wears. Rounded to a whole point because `CornerRadius` is drawn
 /// in whole points, so anything derived from it has to agree.
 pub fn corner_radius(t: &Transform) -> f32 {
@@ -72,7 +72,7 @@ pub fn foot_radius(t: &Transform) -> f32 {
     (canvas::ROW_BLOCK_RADIUS * t.zoom).round()
 }
 
-/// The body's own `CornerRadius`, grown by `by` points: pillowy at the top, the slabs' radius
+/// The body's own `CornerRadius`, grown by `by` points: rounder at the top, the slabs' radius
 /// at the foot. Grown for a ring drawn around the body, which one number would square at the
 /// bottom or balloon at the top.
 pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
@@ -88,9 +88,8 @@ pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
 
 /// The shadow under one node body, painted before the body it belongs to.
 ///
-/// `Visuals::window_shadow` and not a number of its own: it is the shadow the Status box and
-/// the Preferences window already cast, so the canvas and the windows over it agree about
-/// where the light is, and tuning one tunes both.
+/// The color of `Visuals::window_shadow`, the shadow the Status box and the Preferences window
+/// cast, at a smaller offset and blur: a node lies on the canvas where a window floats over it.
 ///
 /// Scaled by the zoom, so the shadow stays fixed to the body rather than growing away from
 /// it as the canvas moves. Every node paints its own immediately before its fill, so a node
@@ -101,7 +100,11 @@ pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
 /// out before egui paints it — see [`hollow`] — which paints the same pixels for a fraction
 /// of the blending.
 pub fn shadow(ui: &Ui, layout: &canvas::NodeLayout<'_>, t: &Transform, origin: Pos2) {
-    let base = ui.style().visuals.window_shadow;
+    let base = eframe::egui::Shadow {
+        offset: [0, 2],
+        blur: 7,
+        ..ui.style().visuals.window_shadow
+    };
     let scaled = |v: f32| (v * t.zoom).round().clamp(0.0, 127.0);
     // Its own clamp, because an offset may be negative and the other three may not.
     let offset = |v: i8| (f32::from(v) * t.zoom).round().clamp(-128.0, 127.0) as i8;
@@ -464,7 +467,7 @@ pub fn body(
     let rect = cx.body();
     let radius = body_corners(&cx.t, 0.0);
 
-    // Body: sunken fill, pillowy 12px corners at the top and the slabs' own 6 at the foot. The
+    // Body: sunken fill, `RADIUS_LG` at the top and the slabs' own radius at the foot. The
     // border comes last — see below.
     ui.painter().rect_filled(rect, radius, theme.bg_sunken());
     row_bands(ui, cx, rect);
@@ -473,12 +476,12 @@ pub fn body(
         rect.min,
         Pos2::new(rect.max.x, rect.min.y + canvas::HEADER_HEIGHT * cx.zoom()),
     );
-    ui.painter().rect_filled(header, radius, theme.bg_header());
+    ui.painter().rect_filled(header, radius, theme.title_bar());
     // Square off the header's bottom corners so it meets the gap below it flush.
     ui.painter().rect_filled(
         Rect::from_min_max(Pos2::new(header.min.x, header.center().y), header.max),
         0.0,
-        theme.bg_header(),
+        theme.title_bar(),
     );
 
     // The close button, the `?` beside it, and where the title has to stop clear of both.

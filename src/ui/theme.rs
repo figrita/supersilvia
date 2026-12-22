@@ -3,9 +3,9 @@
 //! The design tokens, ported from the silvia design system.
 //!
 //! Everything is derived from five HSL anchors — main UI, number, color, event, solid —
-//! plus a saturation ladder. Neutrals are never gray: they are the theme hue at 5-25% of the theme
-//! saturation, which is why setting `main.s` to zero yields a genuinely grayscale theme
-//! rather than a tinted one. Pick five colors and the whole editor re-tints.
+//! plus a lightness ladder. Neutrals are near gray: the theme hue at a trace of the theme
+//! saturation, so setting `main.s` to zero yields a genuinely grayscale theme. Pick five colors
+//! and the whole editor's accents, ports and cables follow.
 
 use eframe::egui::{Color32, CornerRadius, Stroke, Visuals};
 use serde::{Deserialize, Serialize};
@@ -192,7 +192,9 @@ impl Preset {
 /// `solid` is this editor's own, chosen by hand in each look to stand apart from its other three
 /// port colors.
 ///
-/// `gothic`'s event is this editor's own too: silvia's navy is too dark to see on a node.
+/// `gothic`'s event is this editor's own too: silvia's navy is too dark to see on a node. So
+/// are the lightnesses of `mountain`'s number, color and event, `gothic`'s number and color and
+/// `coralreef`'s color, each lifted until its cable reads on the canvas.
 ///
 /// `vapor` is the exception to "ported verbatim": it carries this editor's own colors,
 /// which are silvia's vapor rounded when the palette was first brought across. Keeping them
@@ -207,9 +209,9 @@ pub const PRESETS: [Preset; 16] = [
         .solid(338.0, 0.85, 0.60),
     Preset::new("mountain", "Mountain", "🏔️")
         .main(225.0, 0.36, 0.59)
-        .number(157.0, 0.74, 0.24)
-        .color(0.0, 0.72, 0.35)
-        .event(22.0, 0.78, 0.26)
+        .number(157.0, 0.74, 0.33)
+        .color(0.0, 0.72, 0.50)
+        .event(22.0, 0.78, 0.42)
         .solid(262.0, 0.70, 0.72),
     Preset::new("honey", "Honey", "🍯")
         .main(38.0, 0.92, 0.50)
@@ -225,8 +227,8 @@ pub const PRESETS: [Preset; 16] = [
         .solid(115.5, 0.84, 0.58),
     Preset::new("gothic", "Gothic", "🦇")
         .main(220.0, 0.09, 0.46)
-        .number(215.0, 0.14, 0.34)
-        .color(0.0, 1.00, 0.28)
+        .number(215.0, 0.14, 0.50)
+        .color(0.0, 0.80, 0.48)
         .event(215.0, 0.40, 0.72)
         .solid(288.0, 0.55, 0.62),
     Preset::new("av", "AV", "👨‍🔧")
@@ -274,7 +276,7 @@ pub const PRESETS: [Preset; 16] = [
     Preset::new("coralreef", "Coral reef", "🪸")
         .main(351.0, 0.95, 0.71)
         .number(199.0, 0.89, 0.48)
-        .color(163.0, 0.88, 0.20)
+        .color(163.0, 0.88, 0.32)
         .event(221.0, 0.39, 0.64)
         .solid(295.0, 0.80, 0.64),
     Preset::new("polar", "Polar", "📄")
@@ -297,14 +299,17 @@ pub const PRESETS: [Preset; 16] = [
         .solid(75.0, 0.75, 0.66),
 ];
 
-/// The saturation ladder. Neutrals rise in saturation as they become more interactive.
+/// The lightness ladder. Neutrals rise in lightness as they become more interactive, at one
+/// saturation.
 impl Theme {
     fn sat(&self, fraction: f32) -> f32 {
         self.main.s * fraction
     }
 
-    fn neutral(&self, fraction: f32, l: f32) -> Color32 {
-        self.main.with(self.sat(fraction), l).color()
+    /// Near gray, so the chrome does not color the eye that is judging a picture beside it: a
+    /// hint of the look's own hue and no more.
+    fn neutral(&self, l: f32) -> Color32 {
+        self.main.with(self.sat(0.15).min(0.05), l).color()
     }
 
     pub fn primary(&self) -> Color32 {
@@ -330,58 +335,64 @@ impl Theme {
     }
 
     pub fn bg_primary(&self) -> Color32 {
-        self.neutral(0.15, 0.12)
+        self.neutral(0.118)
     }
     pub fn bg_secondary(&self) -> Color32 {
-        self.neutral(0.08, 0.16)
+        self.neutral(0.165)
     }
     pub fn bg_tertiary(&self) -> Color32 {
-        self.neutral(0.10, 0.20)
+        self.neutral(0.182)
     }
     pub fn bg_interactive(&self) -> Color32 {
-        self.neutral(0.20, 0.25)
+        self.neutral(0.235)
     }
     pub fn bg_hover(&self) -> Color32 {
-        self.neutral(0.25, 0.30)
+        self.neutral(0.285)
     }
     pub fn bg_active(&self) -> Color32 {
-        self.neutral(0.25, 0.35)
+        self.neutral(0.330)
     }
     /// Node body and floating chrome sit below `bg_primary`.
     pub fn bg_sunken(&self) -> Color32 {
-        self.neutral(0.20, 0.10)
+        self.neutral(0.095)
     }
-    /// Node header, darker still.
+    /// The bottom of a groove and the edge of a cap, darker still.
     pub fn bg_header(&self) -> Color32 {
-        self.neutral(0.25, 0.05)
+        self.neutral(0.085)
+    }
+
+    /// A node's title bar: plain gray, a step up from the body it heads. What the node makes is
+    /// said by its ports, not by its bar.
+    pub fn title_bar(&self) -> Color32 {
+        self.bg_secondary()
     }
 
     /// An Output's slot before its first frame: a screen that is off.
     pub fn screen_off(&self) -> Color32 {
-        self.neutral(0.25, 0.0)
+        self.neutral(0.0)
     }
 
     pub fn border_subtle(&self) -> Color32 {
-        self.neutral(0.15, 0.25)
+        self.neutral(0.230)
     }
     pub fn border_normal(&self) -> Color32 {
-        self.neutral(0.20, 0.35)
+        self.neutral(0.290)
     }
     pub fn border_strong(&self) -> Color32 {
-        self.neutral(0.25, 0.45)
+        self.neutral(0.400)
     }
 
     pub fn text_primary(&self) -> Color32 {
-        self.neutral(0.10, 0.95)
+        self.neutral(0.900)
     }
     pub fn text_secondary(&self) -> Color32 {
-        self.neutral(0.08, 0.80)
+        self.neutral(0.740)
     }
     pub fn text_muted(&self) -> Color32 {
-        self.neutral(0.05, 0.60)
+        self.neutral(0.550)
     }
     pub fn text_disabled(&self) -> Color32 {
-        self.neutral(0.05, 0.40)
+        self.neutral(0.380)
     }
 
     /// The canvas dot grid.
@@ -391,7 +402,7 @@ impl Theme {
     /// the plane is and how far you have panned, so a grid you have to hunt for is doing none
     /// of its job.
     pub fn grid_dot(&self) -> Color32 {
-        self.main.with(self.sat(0.28), 0.55).color_alpha(64)
+        self.main.with(self.sat(0.05), 0.55).color_alpha(38)
     }
 
     /// The anchor for one port type.
@@ -490,13 +501,13 @@ impl Theme {
         self.wire(ty)
     }
 
-    /// Wires are a lighter, less saturated version of their port, so a dense graph reads as
+    /// Wires are a less saturated version of their port, an action's lighter too, so a dense graph reads as
     /// cables over nodes rather than a second set of dots.
     pub fn wire(&self, ty: crate::graph::PortType) -> Color32 {
         let a = self.port_anchor(ty);
         match ty {
             crate::graph::PortType::Action => a.saturate(0.7).lighten(1.4).color(),
-            _ => a.saturate(0.8).lighten(1.2).color(),
+            _ => a.saturate(0.75).color(),
         }
     }
 }
@@ -517,11 +528,11 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// Radii, from the design system: sharp everywhere except nodes, which are pillowy.
+/// Radii, from the design system: tight everywhere, a node's top the roundest.
 pub const RADIUS_SHARP: u8 = 2;
-pub const RADIUS_SM: u8 = 4;
-pub const RADIUS_MD: u8 = 6;
-pub const RADIUS_LG: u8 = 12;
+pub const RADIUS_SM: u8 = 3;
+pub const RADIUS_MD: u8 = 4;
+pub const RADIUS_LG: u8 = 5;
 
 /// The cross-workspace tag: the pill beside a port whose cable goes to or comes from a node
 /// that is not on this workspace. Sharp like everything that is not a node, and sized from
@@ -546,17 +557,17 @@ pub const FONT_TITLE: f32 = 13.0;
 /// A section's heading inside a panel: small capitals' worth of size, in the strong face.
 pub const FONT_SECTION: f32 = 10.5;
 
-/// The family of the strong face, Space Grotesk SemiBold: headings, and a name that has to stand out
+/// The family of the strong face, Inter Medium: headings, and a name that has to stand out
 /// from the text around it. egui picks a face by family rather than by weight, so the weight
 /// is a family of its own.
 pub const STRONG: &str = "strong";
 
-/// The text face at `size`: Space Grotesk, with tabular digits.
+/// The text face at `size`: Inter, with tabular digits.
 pub fn ui_font(size: f32) -> eframe::egui::FontId {
     eframe::egui::FontId::proportional(size)
 }
 
-/// The strong face at `size`: Space Grotesk SemiBold.
+/// The strong face at `size`: Inter Medium.
 pub fn strong_font(size: f32) -> eframe::egui::FontId {
     eframe::egui::FontId::new(size, eframe::egui::FontFamily::Name(STRONG.into()))
 }
@@ -567,7 +578,7 @@ pub fn strong_font(size: f32) -> eframe::egui::FontId {
 /// em box with its own padding, where a letter's fills the line it is on. Giving the icon
 /// the difference back is what makes a header or a menu entry look like one object rather
 /// than a small picture next to some words.
-pub const ICON_BUMP: f32 = 4.0;
+pub const ICON_BUMP: f32 = 2.0;
 
 /// The font for an icon standing beside text of size `base`. Proportional, because the icon
 /// faces are, and a monospace cell would letterbox it.
@@ -666,7 +677,7 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
 
     ctx.set_fonts(fonts());
 
-    // Text is Space Grotesk, headings its SemiBold. Monospace is kept for what is read column by
+    // Text is Inter, headings its Medium. Monospace is kept for what is read column by
     // column: a path, a MIDI message, the Status box.
     ctx.all_styles_mut(|style| {
         use eframe::egui::{FontId, TextStyle};
@@ -715,17 +726,17 @@ const NOTO_EMOJI: &[u8] = include_bytes!("../../assets/fonts/NotoEmoji-Regular.t
 /// emoji font carries. 81 KB against the full face's 967.
 const NOTO_SANS_MATH: &[u8] = include_bytes!("../../assets/fonts/NotoSansMath-Subset.ttf");
 
-/// Space Grotesk Regular and SemiBold, cut to text by `scripts/text-fonts.py`, with tabular
+/// Inter Regular and Medium, cut to text by `scripts/text-fonts.py`, with tabular
 /// digits.
-const TEXT: &[u8] = include_bytes!("../../assets/fonts/SpaceGrotesk-Regular.ttf");
-const TEXT_SEMIBOLD: &[u8] = include_bytes!("../../assets/fonts/SpaceGrotesk-SemiBold.ttf");
+const TEXT: &[u8] = include_bytes!("../../assets/fonts/Inter-Regular.ttf");
+const TEXT_MEDIUM: &[u8] = include_bytes!("../../assets/fonts/Inter-Medium.ttf");
 
 /// The font stack, built from nothing: `default_fonts` is off, so
 /// [`eframe::egui::FontDefinitions::default`] returns empty and every family here is one this
 /// function writes in full, rather than one it reorders.
 ///
 /// Monospace is Hack alone, plus the two symbol fallbacks every family carries. Proportional
-/// and [`STRONG`] put their own text face first — Space Grotesk Regular and SemiBold — for the
+/// and [`STRONG`] put their own text face first — Inter Regular and Medium — for the
 /// same reason: it carries letters, digits and punctuation only, so an icon drawn as text
 /// still falls through to a face that has it.
 ///
@@ -738,7 +749,7 @@ pub fn fonts() -> eframe::egui::FontDefinitions {
     let mut defs = FontDefinitions::default();
     for (name, bytes) in [
         ("text", TEXT),
-        ("text-semibold", TEXT_SEMIBOLD),
+        ("text-medium", TEXT_MEDIUM),
         ("hack", HACK),
         ("noto-emoji-full", NOTO_EMOJI),
         ("noto-sans-math", NOTO_SANS_MATH),
@@ -764,7 +775,7 @@ pub fn fonts() -> eframe::egui::FontDefinitions {
     );
     defs.families.insert(
         FontFamily::Name(STRONG.into()),
-        std::iter::once("text-semibold".to_owned())
+        std::iter::once("text-medium".to_owned())
             .chain(fallbacks)
             .collect(),
     );
@@ -929,6 +940,28 @@ mod tests {
             }
             println!("{row}");
         }
+    }
+
+    /// A cable reads on the canvas at 3:1 or better in every look, whatever it carries.
+    #[test]
+    fn a_cable_reads_on_the_canvas_in_every_preset() {
+        use crate::graph::PortType;
+        let mut dim = Vec::new();
+        for preset in &PRESETS {
+            let t = preset.theme;
+            for ty in [
+                PortType::VaryingNumber,
+                PortType::VaryingColor,
+                PortType::Action,
+                PortType::Solid,
+            ] {
+                let ratio = contrast(t.wire(ty), t.bg_primary());
+                if ratio < 3.0 {
+                    dim.push(format!("{} {ty:?} {ratio:.2}", preset.key));
+                }
+            }
+        }
+        assert!(dim.is_empty(), "{dim:?}");
     }
 
     /// The danger color reads on every ground it is drawn on in every look: the bar's, a

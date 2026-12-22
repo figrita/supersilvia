@@ -41,16 +41,16 @@ pub const MARK_SIZE: f32 = 16.0;
 pub const MARK_MARGIN: f32 = 3.0;
 /// Clear space between the `?` and `✕` marks.
 pub const MARK_GAP: f32 = 1.0;
-/// Vertical pitch of one port row: a 12-point port and four points either side.
+/// Vertical pitch of one port row: a 10-point port and five points either side.
 pub const PORT_PITCH: f32 = 20.0;
 /// Port radius. Action ports are a little smaller and rounded-square.
-pub const PORT_RADIUS: f32 = 6.0;
-pub const ACTION_PORT_RADIUS: f32 = 5.0;
+pub const PORT_RADIUS: f32 = 5.0;
+pub const ACTION_PORT_RADIUS: f32 = 4.5;
 /// How much larger than the dot the pointer's target for it is. A port is easier to hit than
-/// to miss: 3x `PORT_RADIUS` is an 18-point square against a 20-point row pitch, so the rows
+/// to miss: 3.6x `PORT_RADIUS` is an 18-point square against a 20-point row pitch, so the rows
 /// above and below stay reachable. `node_widget::port_hit` is the square it makes, and it is
 /// the one shape a port answers in: the hover, the click and a cable let go.
-pub const PORT_HIT_SCALE: f32 = 3.0;
+pub const PORT_HIT_SCALE: f32 = 3.6;
 /// Spacing of the canvas dot grid: a port row's pitch.
 pub const GRID_PITCH: f32 = 20.0;
 
@@ -516,7 +516,7 @@ pub const ROW_BLOCK_INSET: f32 = 4.0;
 
 /// The corner an input or output block rounds on its own first and last row, on the side
 /// away from the ports. Options carry no such rounding of their own.
-pub const ROW_BLOCK_RADIUS: f32 = 5.0;
+pub const ROW_BLOCK_RADIUS: f32 = 3.0;
 
 /// Room a section boundary — inputs to outputs, outputs to options — takes beyond its two
 /// rows' own heights: four points either side of a two-point groove.

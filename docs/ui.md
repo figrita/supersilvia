@@ -769,7 +769,7 @@ the same thing.
 | `port_hover_highlight` | hovering a port lights every cable it carries and the port at the far end of each, and hovering a cable the ports at both its ends. On |
 | `cable_droop` | let a cable sag between its ports. On, as in silvia |
 | `phi_cables` | color every cable by a golden-angle walk of the hue circle rather than by what it carries, and outline each connected port to match. Off, where silvia has it on |
-| `node_shadow` | cast the window shadow under every node body. On |
+| `node_shadow` | cast a small shadow under every node body. On |
 | `scroll_x_inverted` | which way the wheel moves a Linear workspace along its strip |
 | `default_layout` | the mode a new workspace opens in. A workspace's own mode is saved with it |
 | `output_resolution` | the width and height a new Output is made at, `[1920, 1080]`. Absent is the Output's own, 1280x720. An Output's own size is saved with it |
@@ -911,9 +911,8 @@ picture window is not egui and is untouched. **There is no key for it**: `Ctrl` 
 `-` zoom the canvas, and a size that is set once for a screen and a pair of eyes does not need
 one. It is applied at start-up and is not project data and not undoable.
 
-*Nodes cast a shadow* puts the editor's own `window_shadow` under every node body — the
-shadow the Status box and the Preferences window already cast, so the canvas and the windows
-over it agree about where the light is. It is one rounded rect with a wide feather per drawn
+*Nodes cast a shadow* puts a small shadow under every node body, in the color of the one the
+Status box and the Preferences window cast. It is one rounded rect with a wide feather per drawn
 node, scaled by the zoom so it stays fixed to the body, painted immediately before that
 body's fill: under its own node, over the cables, and over any node drawn before it, so an
 overlap reads as a stack. On by default. Off is the flat canvas, where the graph sits in the
@@ -1982,9 +1981,9 @@ once and read the same wherever on the node the pointer landed.
   drawn with, so no square corner crosses the curve. A closed region is a heading bar and
   nothing else, which is the second case; a node with no band at all keeps its `BODY_PAD`,
   which is the same distance. **The body's bottom corners are the slabs' own radius**, not the
-  pillowy `RADIUS_LG` its top wears: `node_widget::foot_radius` is `ROW_BLOCK_RADIUS`, so the
+  rounder `RADIUS_LG` its top wears: `node_widget::foot_radius` is `ROW_BLOCK_RADIUS`, so the
   arc under an output slab, a heading bar or a picture is the same arc they round by, and both
-  pads are that radius — a 12 point curve under a 6 point one read as two feet.
+  pads are that radius — a wide curve under a tight one reads as two feet.
   silvia gets the same shape from `overflow: hidden` on `.node`, which egui has no equivalent
   of — a band there is clipped by the rounding rather than asked to respect it.
 
@@ -2244,8 +2243,8 @@ once and read the same wherever on the node the pointer landed.
 ## Cables
 
 Bezier for data, straight and dashed for action, as in the design system. A base width of
-4 px for data and 2 px for action, scaled by zoom; emphasized — 1.5 times the base and
-brightened, so 6 px for a data cable and 3 px for an action cable at zoom 1 — while it is the
+2.5 px for data and 1.5 px for action, scaled by zoom; emphasized — 1.5 times the base and
+brightened — while it is the
 cable nearest the pointer, which is also the click-to-delete affordance, **or** while the
 pointer is on either of its own ports, which is not: a port can carry several cables at once,
 and lighting all of them up is what tells a hand which wires a right-click there is about to
@@ -3821,8 +3820,8 @@ gesture at the same size in both directions; it lights under the pointer to say 
 on its outer edge points at the edge the panel goes to rather than being the one place the
 click lands.
 
-**Three levels of type, and one label column.** The panel's name is in the strong face (Space
-Grotesk SemiBold) a step up, on a band of its own; a section's heading is the strong face at the text
+**Three levels of type, and one label column.** The panel's name is in the strong face (Inter
+Medium) a step up, on a band of its own; a section's heading is the strong face at the text
 size; everything under it is the text face, a row's label in the secondary ink.
 `panel::row` puts every label in a column `LABEL_WIDTH` wide and every row at an `s-number`'s
 height, so the controls of a panel start at one x and a select and a number keep one rhythm.

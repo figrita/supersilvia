@@ -478,10 +478,10 @@ pub const TEETH: RegionDef = RegionDef {
 };
 
 /// Each of the Teeth's two s-numbers: narrower than a row's, so two and the colon fit where
-/// a row's one control and its label do, and wide enough to keep both steppers.
-const TEETH_NUMBER: f32 = 60.0;
+/// a row's one control does and leave the word Teeth clear, and wide enough to keep both steppers.
+const TEETH_NUMBER: f32 = 54.0;
 /// The colon's room between them.
-const COLON: f32 = 16.0;
+const COLON: f32 = 12.0;
 /// Where a row's control stops short of the body's right edge: the input block's inset and
 /// the control's own.
 const ROW_RIGHT: f32 = canvas::ROW_BLOCK_INSET + 8.0;

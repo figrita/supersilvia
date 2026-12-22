@@ -333,9 +333,9 @@ pub(crate) fn bevel_border(painter: &eframe::egui::Painter, rect: Rect, zoom: f3
     // Neither the radius nor the width is the caller's to choose: a bevel that is not this
     // bevel is not the same recessed thing, which is the whole point of one function.
     let radius = f32::from(theme::RADIUS_SM);
-    let width = (1.5 * zoom).max(1.0);
-    let dark = theme.border_normal().gamma_multiply(0.4);
-    let light = theme.text_muted();
+    let width = zoom.max(1.0);
+    let dark = theme.screen_off();
+    let light = theme.border_normal();
 
     // The stroke's own centerline: inset half a width from the rect silvia's `border-radius`
     // describes, same as `StrokeKind::Inside` would place it, with the corner radius shrunk to
@@ -430,7 +430,7 @@ fn chrome(
         // the two things this bar is before the number is read: cyan is a knob, violet is a
         // meter.
         let ground = if enabled {
-            theme.primary().gamma_multiply(0.2)
+            theme.primary().gamma_multiply(0.30)
         } else {
             theme.readout().gamma_multiply(0.15)
         };
