@@ -7,6 +7,7 @@
 
 use emath::Pos2;
 use std::path::{Path, PathBuf};
+use supersilvia::compile::Diagnostic::TooLong;
 use supersilvia::graph::Graph;
 use supersilvia::nodes::Assets as _;
 use supersilvia::project::{self, Project};
@@ -597,5 +598,70 @@ mod links {
         Project::open(root.clone()).unwrap();
         assert_eq!(files(&root.join("cache")), ["c.mp4"]);
         assert!(d.join("private.mp4").exists());
+    }
+}
+
+/// A node, the output that feeds it and the input it is fed at.
+type Link = (&'static str, &'static str, &'static str);
+
+/// A chain far longer than anyone patches, which a file may still hold, runs: pictures, and
+/// solids, whose bounds are followed up the chain too.
+#[test]
+fn a_very_long_chain_does_not_end_the_program() {
+    let node = |id: usize, slug: &str| {
+        serde_json::json!({
+            "id": id, "slug": slug, "pos": {"x": 0.0, "y": 0.0}, "controls": {}, "options": {},
+        })
+    };
+    let cable = |from: usize, out: &str, key: &str| {
+        serde_json::json!({
+            "from": {"node": from, "key": out}, "to": {"node": from + 1, "key": key},
+        })
+    };
+    let long = 3000;
+    // What each chain starts with, repeats and ends in.
+    let chains: [(&str, Link, &[Link]); 2] = [
+        (
+            "checkerboard",
+            ("zoom", "output", "input"),
+            &[("output", "output", "input")],
+        ),
+        (
+            "sphere",
+            ("union", "solid", "a"),
+            &[
+                ("solidrender", "solid", "solid"),
+                ("output", "output", "input"),
+            ],
+        ),
+    ];
+    for (name, middle, last) in chains {
+        let root = dir(&format!("chain-{name}")).join("project");
+        saved(&root);
+        let mut nodes = vec![node(1, name)];
+        let mut connections = Vec::new();
+        for (slug, out, key) in std::iter::repeat_n(&middle, long).chain(last) {
+            connections.push(cable(nodes.len(), out, key));
+            nodes.push(node(nodes.len() + 1, slug));
+        }
+        let (count, cables) = (nodes.len(), connections.len());
+        let text = serde_json::json!({
+            "format": "supersilvia-workspace", "version": 1, "name": "Chain", "kind": "video",
+            "layout": "linear", "nodes": nodes, "connections": connections,
+        });
+        std::fs::write(only_workspace(&root), text.to_string()).unwrap();
+        let mut app = App::headless();
+        app.open_project(root);
+        assert_eq!(app.graph().iter().count(), count, "{name}");
+        assert_eq!(app.graph().connections().len(), cables, "{name}");
+        app.publish_plan();
+        app.tick(0.016);
+        let output = supersilvia::graph::NodeId(count as u32);
+        let shader = supersilvia::compile::wgsl::build(app.graph(), output).unwrap();
+        assert!(
+            shader.diagnostics.iter().any(|d| matches!(d, TooLong(_))),
+            "and the Output says it is cut short: {:?}",
+            shader.diagnostics
+        );
     }
 }

@@ -192,6 +192,11 @@ both entry points. An output nobody has written a body
 for gets `no_wgsl`: a magenta (or zero) placeholder and a `Diagnostic::Untranslated`, so the
 module still validates.
 
+**A chain is followed 300 nodes up** (`compile::MOST_NESTED`). Each node's function is written
+from inside its consumer's, one call deeper, and a longer chain would run the thread out of
+stack and end the program. The node past the limit reads as nothing connected, and the Output's
+row in the Status box says which.
+
 **The function** is `fn name(uv: vec2f) -> vec4f` for a color and `-> f32` for a number,
 `fn name(p: vec3f) -> vec4f` for a solid, and a measurement is `fn name(p: vec2f)`. A parameter is immutable: a body that moves its
 coordinate declares `var st = uv;` first.

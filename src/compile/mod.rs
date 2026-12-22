@@ -51,7 +51,15 @@ pub enum Diagnostic {
         node: NodeId,
         slug: &'static str,
     },
+    /// More than [`MOST_NESTED`] nodes in a row follow this one, up to what is being emitted.
+    /// It reads as nothing connected.
+    TooLong(NodeId),
 }
+
+/// The most nodes in a row one emission follows upstream. Each is a call inside the last one's,
+/// so a chain without end would run the thread out of stack. Many times longer than any chain
+/// a person patches, and with room to spare in the smallest stack a thread here has.
+pub const MOST_NESTED: usize = 300;
 
 impl std::fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,6 +68,10 @@ impl std::fmt::Display for Diagnostic {
             Self::NoSuchInput { node, key } => write!(f, "node {node}: no input {key:?}"),
             Self::NoSuchOutput { node, key } => write!(f, "node {node}: no output {key:?}"),
             Self::Untranslated { node, slug } => write!(f, "node {node} ({slug}): no WGSL"),
+            Self::TooLong(node) => write!(
+                f,
+                "node {node} is left out: more than {MOST_NESTED} nodes in a row follow it"
+            ),
         }
     }
 }
@@ -232,6 +244,8 @@ pub struct CompileContext<'a> {
     /// The largest square a measurement runs over: see [`Shader::grid`].
     grid: u32,
     graph: &'a Graph,
+    /// How many nodes' functions are being emitted, each for the one before.
+    nested: usize,
     /// Emitted functions, callees before callers. WGSL needs no forward declarations, and the
     /// order keeps a module readable top to bottom.
     functions: Vec<String>,
@@ -275,6 +289,7 @@ impl<'a> CompileContext<'a> {
             graph,
             probe: false,
             grid: 0,
+            nested: 0,
             functions: Vec::new(),
             emitted: HashSet::new(),
             measured: HashSet::new(),
@@ -680,9 +695,16 @@ impl<'a> CompileContext<'a> {
         }
         let node = self.graph.get(src.node)?;
         let (slug, bounds) = (node.def.slug, node.def.bounds);
-        // Marked unknown first, so a loop in the graph cannot recurse for ever.
+        // Marked unknown first, so a loop in the graph cannot recurse for ever, and left so past
+        // the longest chain that is followed.
         self.bounds.insert(src.node, None);
-        let answer = bounds.and_then(|f| f(src.node, self)).map(|expr| {
+        if self.nested >= MOST_NESTED {
+            return None;
+        }
+        self.nested += 1;
+        let answer = bounds.and_then(|f| f(src.node, self));
+        self.nested -= 1;
+        let answer = answer.map(|expr| {
             let name = format!("sdb_{slug}{}", src.node);
             self.functions.push(format!(
                 "fn {name}() -> SdBounds {{\n    return {expr};\n}}"
@@ -1059,6 +1081,11 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
             return Some((func, out.ty));
         }
 
+        if self.nested >= MOST_NESTED {
+            self.diagnostics.push(Diagnostic::TooLong(src.node));
+            return None;
+        }
+
         for util in def.wgsl_utils {
             self.util(util);
         }
@@ -1070,6 +1097,7 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
         // A texture output samples a uniform rather than calling upstream, so its own
         // function still has to exist for consumers to call.
         self.returning = out.ty;
+        self.nested += 1;
         let mut body = (out.wgsl)(src.node, self, &func);
         // The probe: one atomic per evaluation, into the slot's spare word. Slots are
         // claimed by node, so a tapping node counts into the slot it already has.
@@ -1085,6 +1113,7 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
                 .push(format!("fn {own}(p: vec3f) -> vec4f {{\n{body}\n}}"));
             body = crate::nodes::solids::chain(src.node, self, &own);
         }
+        self.nested -= 1;
         self.functions.push(format!(
             "fn {func}({}) -> {} {{\n{body}\n}}",
             Self::param(out.ty),
