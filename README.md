@@ -67,7 +67,8 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
 
 [packaging/linux/TESTERS.md](packaging/linux/TESTERS.md),
 [packaging/macos/TESTERS.md](packaging/macos/TESTERS.md) and
-[packaging/windows/TESTERS.md](packaging/windows/TESTERS.md) walk through installing a download.
+[packaging/windows/TESTERS.md](packaging/windows/TESTERS.md) walk through installing a download. `SHA256SUMS.txt` on each release has the SHA-256 checksum of
+every file in it.
 
 A software renderer such as llvmpipe is refused. supersilvia needs a real GPU.
 

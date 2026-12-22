@@ -29,7 +29,8 @@
 //!
 //! **Nothing changes until a frame is known to fit.** Every plane's length and stride is
 //! checked before a texture is made or written, so a frame that does not fit leaves the
-//! texture holding the last one that did.
+//! texture holding the last one that did. One larger than the device's textures is refused the
+//! same way, before a texture that could not be made would fail the whole submission.
 //!
 //! **A new or resized texture is made and written in the same tick**, before the submission
 //! that samples it, so no frame shows it empty — *zero flash*. A texture is replaced rather
@@ -346,6 +347,17 @@ impl Sources {
                 continue;
             }
             source.uploaded = Arc::downgrade(frame);
+            let largest = gpu.device().limits().max_texture_dimension_2d;
+            if frame.width.max(frame.height) > largest {
+                log::error!(
+                    "{}.{}: a frame of {}x{} is larger than this GPU draws, {largest} on a side",
+                    job.port.node,
+                    job.port.key,
+                    frame.width,
+                    frame.height
+                );
+                continue;
+            }
             let surface = match &frame.pixels {
                 Pixels::IoSurface(s) => Some(
                     self.imports

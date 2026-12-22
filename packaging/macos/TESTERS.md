@@ -1,7 +1,9 @@
 # Trying supersilvia on your Mac
 
-Thank you for testing. This build is early, but it is signed and checked by Apple, so it opens
-like any app you download. None of it changes anything else on your Mac.
+Thank you for testing. This build is early. The downloads on the Releases page are signed by
+the developer and notarized: Apple has scanned them for malicious software and found none, which
+is not a review of the app. So it opens like any app you download. It changes nothing else on
+your Mac.
 
 **This is an alpha.** Projects you save with it may not open in the next build: the file
 format can still change without warning, and nothing converts old files. Keep anything you
@@ -17,6 +19,9 @@ uses is inside it.
 ## Install
 
 1. Download `supersilvia-<version>-macos-arm64.dmg` (or the `.zip`, if that is what you were sent).
+   To check that it arrived whole, download `SHA256SUMS.txt` from the same release into the same
+   folder, open Terminal there and run `shasum -a 256 --check --ignore-missing SHA256SUMS.txt`,
+   which should say **OK**.
 2. Open the `.dmg` and drag **supersilvia** onto the **Applications** folder beside it. From a
    `.zip`, double-click it and drag the app it unpacks into Applications.
 3. Eject the disk image.
@@ -24,7 +29,9 @@ uses is inside it.
 ## The first launch
 
 Open supersilvia from Applications. macOS says it was downloaded from the internet and asks
-whether to open it: click **Open**. It asks only the first time.
+whether to open it: click **Open**. It asks only the first time. If macOS says instead that it
+cannot check the app or that the developer is not known, do not open it: that copy is not one of
+the signed downloads. Say so on the Discord.
 
 ## Permissions
 

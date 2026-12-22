@@ -102,6 +102,20 @@ pub fn write(path: &Path, image: &Image) -> Result<(), String> {
     super::fault::whole(path)
 }
 
+/// The size a PNG says it is, off its first bytes and before anything is allocated for it.
+fn size(path: &Path) -> Result<(u32, u32), String> {
+    use std::io::Read as _;
+    let mut head = [0; 24];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut head))
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    if !head.starts_with(b"\x89PNG\r\n\x1a\n") || head[12..16] != *b"IHDR" {
+        return Err(format!("{}: not a PNG", path.display()));
+    }
+    let side = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    Ok((side(16), side(20)))
+}
+
 /// Read a PNG file back as RGBA8.
 ///
 /// # Errors
@@ -109,6 +123,13 @@ pub fn write(path: &Path, image: &Image) -> Result<(), String> {
 pub fn read(path: &Path) -> Result<Image, String> {
     if !path.is_file() {
         return Err(format!("{}: no such file", path.display()));
+    }
+    let (width, height) = size(path)?;
+    if width.max(height) > crate::nodes::output::MAX_SIDE {
+        return Err(format!(
+            "{}: {width}x{height} is too large to read",
+            path.display()
+        ));
     }
     gst::init().map_err(|e| e.to_string())?;
 

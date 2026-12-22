@@ -24,7 +24,11 @@ You do not need GStreamer or anything else: the folder carries the rest of what 
 
 ## Unpack it
 
-1. Download `supersilvia-<version>-windows-x86_64.zip`.
+1. Download `supersilvia-<version>-windows-x86_64.zip`. The build is not signed, so check that
+   it is the one on the Releases page: run
+   `Get-FileHash supersilvia-*-windows-x86_64.zip` in PowerShell, in the folder you downloaded it
+   to, and compare the hash with that file's line in `SHA256SUMS.txt` from the same release.
+   Capital and small letters are the same.
 2. **Unpack the whole `.zip`**: right-click it, choose **Extract All…** and pick a folder. The
    app does not start from inside the `.zip`, because it needs the files beside it.
 3. The app is `supersilvia\bin\supersilvia.exe` in the folder you picked. Keep it where it is,

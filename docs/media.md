@@ -480,6 +480,16 @@ clock from the open by `video::silence` — and its `error` says so, which is th
 header ([ui.md](ui.md#problems)): a camera warms up in a second or two, and one wedged on its
 first stream looked, until then, exactly like one warming up.
 
+**A camera that goes comes back** (`video::steady`), at the Camera node and the Main Input
+alike. While a camera is stopped, not responding or was never there, it is opened again once a
+second, and its last picture stays up. A camera that was running says *the camera stopped: it
+comes back when it is plugged in again* until a new frame arrives. Every try is on a thread of
+its own, which first lets go of the pipeline that died, since a device still held is busy; the
+tick reads the answer from a channel and waits on nothing. On Linux a path that is not there is
+refused before anything is listed or opened. *Auto* comes back as the camera it was, and not as
+whichever other one is plugged in. A pipeline that has failed is joined by no new reader. A
+screen cast is not opened again: the desktop ended it, and asking for another puts up its picker.
+
 A camera's texture output is **delayed**, like an Output's `frame` port: a consumer samples
 what the camera last published rather than descending into it. That is what makes a loop
 through a camera legal.
@@ -740,6 +750,17 @@ showing frame *n* means decoding from the last keyframe forward. That is why scr
 reverse and speed changes fall apart in a browser, and it is a property of the file rather
 than of the player.
 
+**Every file is opened through `video::file`**: a clip, its transcode, its soundtrack and its
+poster. It reads the size, the rate and the length, and it **refuses a playlist**: HLS, DASH,
+Smooth Streaming, SDP and the like are small texts that name addresses, whatever the file is
+called, and `decodebin` answers one by fetching them. So `decodebin`'s `autoplug-continue` is
+asked at every depth, and a type that is one of those, or whose demuxer's class says it reads
+from elsewhere, ends the pipeline before that demuxer is made: *clip.mp4 is a playlist, not a
+media file. supersilvia does not open what it points to.* It is why the probe is not
+`GstDiscoverer`, which has nowhere to ask. A file whose decoder is not installed says which:
+*clip.mp4 needs a decoder that is not installed: H.265 (Main Profile) decoder*.
+`tests/media.rs` opens playlists that name a listener of its own and holds it to hearing nothing.
+
 So a clip is **transcoded once on import** into an all-intra stream: a group-of-pictures of
 one, every frame a keyframe. From then on any frame is reachable at the same cost, and position becomes the
 primitive. Speed, direction and scrubbing all fall out of "which frame do I want this tick".
@@ -764,6 +785,21 @@ asks `CpuNode::waiting` after each frame it steps, and while the frame a clip as
 arrived it holds — the Output is not drawn, the transport does not move, and only the waiting
 nodes tick again — until it has, or five seconds have passed. A clip rendered twice is the same
 film to the byte, whatever live play left the decoder holding (`tests/gpu_app.rs`).
+
+**The transcode is on an even rate and the right way up.** A phone drops frames and slows down
+in the dark, and its container gives an average, which is the time of no frame in it; a frame
+asked for by its number is then a frame the file does not have. So the frames' times are read
+first, undecoded and up to 20,000 of them, a count rather than a time so that a clip has one rate
+on every machine. Where they keep the rate the file names, that is the rate. Otherwise it is the
+finest step they are laid on (`file::cadence`), at most 240 a second, and `videorate` repeats a
+frame where there is a gap: every source frame has a place, and none is skipped. A phone also
+films upright by storing the picture on its side with a tag, which `videoflip` turns by. The size
+cap is on the height as it stands, so an upright 1080x1920 clip is prepared at 608x1080.
+
+**A frame that is not there is answered once.** The original is played as it is for a poster, and
+it can still be uneven. A seek that lands on another frame is tried again, and when two agree the
+nearest frame stands for the one asked for, under its number, so a render does not wait for it
+and the worker rests.
 
 The transcode needs a hardware encoder and decoder pair: the first in the machine's `CODECS`
 whose encoder [works](#which-encoder-works) and whose decoder and parser are installed — on Linux
@@ -808,7 +844,8 @@ made on demand, Save never touches it, and it is listed nowhere: a cache, and de
 costs a re-import and nothing else.
 
 **Everything derived from a source is named after that source.** A transcode's file name is
-the source key *and* a hash of the size cap and the codec: importing the same file twice is
+the source key *and* a hash of the size cap, the codec and the way it is prepared
+(`clip::RECIPE`): importing the same file twice is
 free, two machines that chose different codecs keep separate entries in one folder, and the
 entries belonging to one asset can be found without knowing which codec made them — which is
 what lets [removing an asset](architecture.md#assets) take its cache with it. An asset is
@@ -909,7 +946,8 @@ The decode writes into a temporary named for itself and renames it over the trac
 so a `video` node and the Main Input decoding one clip at once both get the whole track. A
 file with no audio stream ends the decode as soon as `decodebin` has exposed its last pad, as
 an empty track, rather than leaving the pipeline waiting on an appsink nothing will reach; a
-decode error ends it with no track written.
+decode error, or a soundtrack whose decoder is not installed, ends it with no track written, which
+the Main Input says.
 
 The samples are indexed by time rather than played, which is what makes the analysis follow
 the picture wherever it goes: a scrub scrubs the sound, a clip played backwards reads
@@ -964,6 +1002,14 @@ and the node keeps no playhead of its own. A frame may claim a delay of zero, wh
 player clamps and so does this. A still is one frame with no delay, and Time and Offset do
 nothing to it. `frame` and
 `frames` are uniform numbers: where the playhead is, and how many there are.
+
+**A picture is measured before it is read.** Its size is in the file's first bytes and is only a
+claim: a GIF of 43 bytes can say 65535 pixels a side. So the size is read alone, and a side over
+16384, the largest texture of every GPU the app runs on, is refused on the node — *huge.gif is
+65535x65535: the largest picture is 16384 on a side* — as is a still over 512 MB decoded or a
+GIF whose one frame is over the bound below, *too large to load*. Each GIF frame is
+held to the same before it is allocated. `video::png` reads a PNG's header for itself, by the
+same rule, for the asset cards.
 
 **Its picture is bounded by count and by bytes**, 1024 frames or 256 MB, whichever comes
 first, because a wall of frames is a wall of megabytes and nothing in the file says how many
@@ -1141,7 +1187,11 @@ node that shows it. Unless it is a `.ssw`, which is a workspace and is
 **Every way in copies the file into the project.** The dialog's answer and the drop each call
 `Project::import_asset`, and what lands in the option is the reference it returns —
 `assets/gumbasia.webm` — not the path the file came from. A file already in this project's
-`assets/` is not copied again. Picking one out of the picker copies nothing at all: it is
+`assets/` is not copied again. **A file of 16 MB or more is copied on a thread**, one at a time,
+with *importing clip.mov…* on the status line: the node is there meanwhile with no file, and the
+reference is set when the copy is whole. A copy is written as `.<name>.part` and renamed, so one
+cut short is never listed as an asset. Where another project is opened first, the import is
+dropped and says so. Picking one out of the picker copies nothing at all: it is
 already a reference, and choosing it is one `SetOption`. A copy that fails says so on the status line and leaves the
 option unset, because a node playing nothing is visible and a reference to a file the project
 does not hold would not be. What that buys is in
@@ -1161,7 +1211,8 @@ so does the project tab's asset card, which is what makes those two the same obj
 **Out of the source, not out of the transcode.** A poster is wanted for every file in the
 folder including the ones no node has played yet, and those have no cache entry — waiting for
 one would mean the picture arriving only after somebody had already found the clip by hand.
-`clip::Player` is a `filesrc ! decodebin`, so it opens whatever the machine can decode.
+`clip::Player` is a `filesrc ! decodebin`, so it opens whatever the machine can decode, and it is
+turned upright as the transcode is.
 
 A second in, not frame zero: a cut usually opens on black, and a black card says nothing about
 which clip it is. Box-filtered rather than sampled, because a poster is a whole frame shrunk by

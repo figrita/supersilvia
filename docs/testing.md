@@ -20,7 +20,7 @@ contract.
 
 No camera and no microphone is opened here. `audio::Analyzer` is pure and is what the audio
 tests drive; `video::Camera` is tested against `videotestsrc`, which is the real pipeline and
-the real sink with only the source swapped. `video::clip` and `tests/video.rs` encode a
+the real sink with only the source swapped. `video::clip`, `tests/video.rs` and `tests/media.rs` encode a
 synthetic clip through the real hardware encoder, transcode it into a scratch cache and play
 it in both directions, so they do need a hardware codec pair — which `doctor.sh` checks for
 before `check.sh` gets as far as `cargo test`. An encoder that fails is a stand-in:

@@ -191,6 +191,8 @@ pub struct App {
     discarded: Option<u64>,
     /// **Test hook.** Every file dialog answered at once with this, rather than put up.
     dialog_answer: Option<Canned>,
+    /// Big files being copied into the project.
+    imports: files::Imports,
     /// Project ▸ New project…'s or Save as…'s window while it is up: the name being typed.
     project_name_ask: Option<crate::ui::project_name::ProjectNameState>,
     /// The unsaved edits written into `.autosave/`, off the frame thread.
@@ -457,6 +459,7 @@ impl App {
             home: Home::Scratch,
             discarded: None,
             dialog_answer: None,
+            imports: files::Imports::default(),
             autosave: autosave::Autosave::default(),
             closing: false,
             title: String::new(),

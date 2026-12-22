@@ -18,11 +18,11 @@
 //! never waits.
 
 use crate::nodes::{Frame, Layout, Mapped, Pixels, Planes, Yuv, YuvMatrix};
+use crate::video::file::{self, escape};
 use crate::video::{Delivery, propose_video_meta, sink_chain};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
-use gstreamer_pbutils as gst_pbutils;
 use gstreamer_video as gst_video;
 use gstreamer_video::prelude::VideoFrameExt as _;
 use std::path::{Path, PathBuf};
@@ -42,6 +42,19 @@ pub struct ClipInfo {
 }
 
 impl ClipInfo {
+    fn of(probed: &file::Probed) -> Self {
+        let fps = probed
+            .rate
+            .map_or(30.0, |r| f64::from(r.numer()) / f64::from(r.denom()));
+        Self {
+            width: probed.width,
+            height: probed.height,
+            fps,
+            frames: (probed.duration.as_secs_f64() * fps).round() as u64,
+            duration: probed.duration,
+        }
+    }
+
     /// The pipeline time of frame `index`.
     fn time_of(&self, index: u64) -> gst::ClockTime {
         gst::ClockTime::from_nseconds((index as f64 / self.fps * 1e9).round() as u64)
@@ -70,38 +83,14 @@ pub fn frame_at(position: f64, frames: u64, wrap: bool) -> u64 {
     }
 }
 
-/// Ask GStreamer what a file is. Blocks for up to a few seconds on a slow disk; call it
-/// from the transcode thread, not from a tick.
+/// Ask what a file is. Blocks for up to a few seconds on a slow disk; call it from the
+/// transcode thread, not from a tick.
+///
+/// # Errors
+/// The file is a playlist, needs a decoder this machine has not, holds no picture, or is no
+/// media at all.
 pub fn discover(path: &Path) -> Result<ClipInfo, String> {
-    gst::init().map_err(|e| e.to_string())?;
-    let uri = gst::glib::filename_to_uri(path, None).map_err(|e| e.to_string())?;
-    let discoverer = gst_pbutils::Discoverer::new(gst::ClockTime::from_seconds(10))
-        .map_err(|e| e.to_string())?;
-    let info = discoverer
-        .discover_uri(&uri)
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let video = info
-        .video_streams()
-        .into_iter()
-        .next()
-        .ok_or_else(|| format!("{}: no video stream", path.display()))?;
-    let rate = video.framerate();
-    let fps = if rate.denom() > 0 && rate.numer() > 0 {
-        f64::from(rate.numer()) / f64::from(rate.denom())
-    } else {
-        30.0
-    };
-    let duration = info
-        .duration()
-        .map_or(Duration::ZERO, |d| Duration::from_nanos(d.nseconds()));
-    let frames = (duration.as_secs_f64() * fps).round() as u64;
-    Ok(ClipInfo {
-        width: video.width(),
-        height: video.height(),
-        fps,
-        frames,
-        duration,
-    })
+    file::probe(path).map(|probed| ClipInfo::of(&probed))
 }
 
 // ------------------------------------------------------------------------------- codecs
@@ -252,6 +241,9 @@ pub struct Settings {
     pub codec: Codec,
 }
 
+/// How a clip is prepared, beyond its settings: an entry made another way is another entry.
+const RECIPE: &str = "even upright";
+
 /// FNV-1a. Stable across Rust versions, which `DefaultHasher` is not, and a cache keyed by
 /// an unstable hash would silently re-encode everything after a toolchain update.
 fn fnv1a(bytes: &[u8], mut hash: u64) -> u64 {
@@ -303,6 +295,7 @@ fn source_key(cache: &Path, source: &Path) -> Option<u64> {
 pub fn cache_path(cache: &Path, source: &Path, settings: Settings) -> Option<PathBuf> {
     let key = source_key(cache, source)?;
     let mut h = fnv1a(&settings.max_height.to_le_bytes(), key);
+    h = fnv1a(RECIPE.as_bytes(), h);
     h = fnv1a(settings.codec.name.as_bytes(), h);
     Some(cache.join(format!("{key:016x}-{h:016x}.mp4")))
 }
@@ -349,7 +342,7 @@ pub fn audio_cache_path(cache: &Path, source: &Path) -> Option<PathBuf> {
 /// change does not change what the first second looks like.
 pub fn poster_path(cache: &Path, source: &Path) -> Option<PathBuf> {
     let h = source_key(cache, source)?;
-    Some(cache.join(format!("{h:016x}.poster.png")))
+    Some(cache.join(format!("{h:016x}.upright.png")))
 }
 
 /// How wide a poster is written. Enough for a card at any zoom the project tab draws one at,
@@ -563,10 +556,14 @@ fn run_transcode(
     job: &Job,
 ) -> Result<PathBuf, String> {
     let (progress, slot) = (&job.progress, &job.pipeline);
-    let info = discover(source)?;
+    let probed = file::probe(source)?;
+    let info = ClipInfo::of(&probed);
     if info.frames == 0 {
         return Err(format!("{}: no frames", source.display()));
     }
+    let rate = file::rate_of(source, probed.rate, &|| {
+        job.canceled.load(Ordering::Acquire)
+    })?;
     let (width, height) = fit(info.width, info.height, settings.max_height);
     if let Some(dir) = dest.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -576,18 +573,22 @@ fn run_transcode(
     // The hardware encoder, with every frame a keyframe. Constant-quantizer rate control
     // is what an intra-only cache wants: the same quality on every frame, no bit budget
     // shifting between them. `queue`s put the decode and the encode on their own threads.
-    let description = format!(
-        "filesrc location=\"{}\" ! decodebin name=dec \
-         dec. ! queue ! videoconvert ! videoscale ! video/x-raw,width={width},height={height} \
-         ! queue ! {} ! mp4mux ! filesink location=\"{}\"",
-        escape(source),
-        settings.codec.encode_chain(),
-        escape(&partial),
-    );
-    let pipeline = gst::parse::launch(&description)
-        .map_err(|e| format!("{e}"))?
-        .downcast::<gst::Pipeline>()
-        .map_err(|_| "not a pipeline".to_string())?;
+    // `videorate` lays every frame on an even grid, which is what makes frame `n` a time.
+    let pipeline = file::launch(
+        source,
+        "decodebin",
+        &format!(
+            "dec. ! queue ! videoconvert ! {}videoscale \
+             ! video/x-raw,width={width},height={height} \
+             ! videorate ! video/x-raw,framerate={}/{} \
+             ! queue ! {} ! mp4mux ! filesink location=\"{}\"",
+            turning(&probed),
+            rate.numer(),
+            rate.denom(),
+            settings.codec.encode_chain(),
+            escape(&partial),
+        ),
+    )?;
     sink_other_streams(&pipeline, "dec");
     crate::platform::video::settle_before_eos(&pipeline);
 
@@ -600,25 +601,20 @@ fn run_transcode(
 
     let bus = pipeline.bus().ok_or("no bus")?;
     let total = info.duration.as_secs_f64().max(1e-9);
+    let mut trouble = file::Trouble::new(source);
     let outcome = loop {
         if job.canceled.load(Ordering::Acquire) {
             break Err("canceled".to_string());
         }
         match bus.timed_pop(gst::ClockTime::from_mseconds(200)) {
-            Some(msg) => match msg.view() {
-                gst::MessageView::Eos(_) => break Ok(()),
-                gst::MessageView::Error(e) => {
-                    break Err(format!(
-                        "{}: {}",
-                        e.src().map_or_else(
-                            || "pipeline".into(),
-                            gstreamer::prelude::GstObjectExt::path_string
-                        ),
-                        e.error()
-                    ));
+            Some(msg) => {
+                if let Some(e) = trouble.heard(&msg) {
+                    break Err(e);
                 }
-                _ => {}
-            },
+                if matches!(msg.view(), gst::MessageView::Eos(_)) {
+                    break Ok(());
+                }
+            }
             None => {
                 if let Some(pos) = pipeline.query_position::<gst::ClockTime>()
                     && let Ok(mut p) = progress.lock()
@@ -653,6 +649,17 @@ fn run_transcode(
     }
 }
 
+/// What stands a file's picture the way it was filmed, at the head of a chain that converts:
+/// the turn a phone writes beside a picture held on its side, and nothing where there is none.
+/// `videoflip` takes the note off with the turn, so nothing after it turns the picture again.
+fn turning(probed: &file::Probed) -> &'static str {
+    if probed.turned {
+        "videoflip video-direction=auto ! "
+    } else {
+        ""
+    }
+}
+
 /// The hardware encoder's smallest frame on either side.
 const MIN_SIDE: u32 = 128;
 
@@ -674,13 +681,6 @@ fn fit(width: u32, height: u32, max_height: u32) -> (u32, u32) {
     let w = (f64::from(width) * scale).round() as u32;
     let h = (f64::from(height) * scale).round() as u32;
     (w.max(MIN_SIDE) & !1, h.max(MIN_SIDE) & !1)
-}
-
-/// A path inside a quoted `gst-launch` string.
-fn escape(path: &Path) -> String {
-    path.to_string_lossy()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
 }
 
 /// A `decodebin` exposes a pad per stream and errors with *not-linked* if any stays
@@ -763,24 +763,28 @@ impl Player {
 
     /// Open a transcoded clip with one delivery, and fail rather than fall back.
     pub fn open_with(path: &Path, delivery: Delivery) -> Result<Self, String> {
-        let info = discover(path)?;
+        let probed = file::probe(path)?;
+        let info = ClipInfo::of(&probed);
         if info.frames == 0 {
             return Err(format!("{}: no frames", path.display()));
         }
         // `sync=false`: frames come when asked, not when their timestamp says. One buffer
         // and no dropping: the pipeline decodes exactly one frame ahead and then waits for
         // the worker to take it, so a flush seek never has a queue of stale frames to drain.
-        let description = format!(
-            "filesrc location=\"{}\" ! decodebin name=dec dec. ! queue ! {}",
-            escape(path),
-            sink_chain(delivery)
-                .ok_or("no DMA-BUF export on this machine")?
-                .replace("drop=true", "drop=false")
-        );
-        let pipeline = gst::parse::launch(&description)
-            .map_err(|e| format!("{e}"))?
-            .downcast::<gst::Pipeline>()
-            .map_err(|_| "not a pipeline".to_string())?;
+        let turn = match turning(&probed) {
+            "" => String::new(),
+            turn => format!("videoconvert ! {turn}"),
+        };
+        let pipeline = file::launch(
+            path,
+            "decodebin",
+            &format!(
+                "dec. ! queue ! {turn}{}",
+                sink_chain(delivery)
+                    .ok_or("no DMA-BUF export on this machine")?
+                    .replace("drop=true", "drop=false")
+            ),
+        )?;
         sink_other_streams(&pipeline, "dec");
         if delivery == Delivery::DmaBuf {
             crate::platform::video::dmabuf_context(&pipeline);
@@ -971,10 +975,15 @@ fn serve(
     error: &Mutex<Option<String>>,
 ) {
     let mut delivered = NOTHING;
+    // The frame the decoder last handed over, which stepping forward goes on from. It is not
+    // `delivered` where the frame asked for is not in the file.
+    let mut at = NOTHING;
     // How many seeks in a row have ended short of the frame `missing`, and a frame given up
     // on, which is not asked for again until another has arrived.
     let (mut missed, mut missing) = (0, NOTHING);
     let mut abandoned = NOTHING;
+    // The other frame that seeks for `astray` have landed on, and how many have.
+    let (mut astray, mut landed, mut strays) = (NOTHING, NOTHING, 0);
     // The stream has ended since the last seek, so stepping forward has nothing to step to.
     let mut at_end = false;
     while !stop.load(Ordering::Acquire) {
@@ -988,8 +997,9 @@ fn serve(
         // so an accurate seek lands exactly and costs one frame's decode. A seek that has
         // already come back short lands earlier and decodes through, for the reason at
         // `REWIND`.
-        let steps = want.wrapping_sub(delivered);
-        let sequential = delivered != NOTHING && !at_end && (1..=STEP_LIMIT).contains(&steps);
+        let steps = want.wrapping_sub(at);
+        let sequential =
+            at != NOTHING && !at_end && astray != want && (1..=STEP_LIMIT).contains(&steps);
         let from = if missing == want && missed > 0 {
             want.saturating_sub(REWIND)
         } else {
@@ -1006,6 +1016,7 @@ fn serve(
         {
             set_error(error, format!("seek to frame {want} failed"));
             delivered = want;
+            at = NOTHING;
             continue;
         }
         at_end = false;
@@ -1018,8 +1029,6 @@ fn serve(
                 if stop.load(Ordering::Acquire) {
                     return;
                 }
-                // Past the end: seek explicitly next time.
-                delivered = NOTHING;
                 ended = true;
                 break;
             };
@@ -1035,13 +1044,16 @@ fn serve(
                 break;
             }
         }
-        if let Some((index, frame)) = got {
-            publish.write(Some((index, Arc::new(frame))));
-            delivered = index;
-        }
-        if delivered == want {
-            (missed, missing) = (0, NOTHING);
-            abandoned = NOTHING;
+        // Past the end there is nothing to step from: the next frame is a seek.
+        at = match &got {
+            Some((index, _)) if !ended => *index,
+            _ => NOTHING,
+        };
+        let exact = matches!(&got, Some((index, _)) if *index == want);
+        // A frame the file does not hold: two seeks for it land on one other frame, or, at the
+        // end of the stream, every try has run out. The nearest there is stands for it.
+        let mut settled = false;
+        if exact {
         } else if ended {
             at_end = true;
             recover_from_short_end(pipeline);
@@ -1051,13 +1063,42 @@ fn serve(
             // Only a seek counts: a step forward that ran into the end asked for nothing new.
             missed += u32::from(!sequential);
             if missed >= END_RETRIES {
-                set_error(error, format!("frame {want} never decoded"));
-                abandoned = want;
+                settled = got.is_some();
+                if !settled {
+                    set_error(error, format!("frame {want} never decoded"));
+                    abandoned = want;
+                }
                 (missed, missing) = (0, NOTHING);
             }
+        } else if let Some((index, _)) = &got {
+            if astray != want {
+                (astray, landed, strays) = (want, NOTHING, 0);
+            }
+            if !sequential {
+                strays += 1;
+                settled = landed == *index || strays >= STRAY_LIMIT;
+                landed = *index;
+            }
+        } else {
+            // A frame that could not be read, which the error names.
+            abandoned = want;
+        }
+        if (exact || settled)
+            && let Some((_, frame)) = got
+        {
+            publish.write(Some((want, Arc::new(frame))));
+            delivered = want;
+            (missed, missing) = (0, NOTHING);
+            (astray, landed, strays) = (NOTHING, NOTHING, 0);
+            abandoned = NOTHING;
         }
     }
 }
+
+/// How many seeks for one frame may land on others, no two the same, before the last of them
+/// stands for it. Two that agree settle it sooner; one alone may be a frame a decoder let out
+/// late, for the reason at [`stamp_decoder_input`].
+const STRAY_LIMIT: u32 = 5;
 
 /// How many seeks in a row may end short of one frame before that frame is given up on. Each
 /// one loses the frame by a race rather than for a reason, and every one after the first

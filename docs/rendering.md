@@ -476,7 +476,10 @@ format change, the first bytes after an import — is made and written in the sa
 the submission that samples it, so there is no frame on which the texture is empty, and bytes
 never go into an import's memory. **Nothing changes until a frame is known to fit**: every
 plane's length and stride is checked first, so a frame that does not fit leaves the texture
-holding the last one that did.
+holding the last one that did. **A frame wider or taller than the device's largest texture is
+refused there too**, and logged once: asking for the texture would be a validation error in the
+submission every picture shares. A picture file that large is refused by its node before it is
+decoded ([media.md](media.md#images-and-gifs)).
 
 **Bytes go up as they lie, through `queue.write_texture`**, which copies them once into
 wgpu's staging and queues the copy ahead of the next submission. That copy is the only CPU
