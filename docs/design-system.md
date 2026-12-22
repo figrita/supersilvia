@@ -13,10 +13,11 @@ HTML and CSS project kept outside this repository. The files in it that mattered
 | `design_handoff_silvia/screenshots/**` | rendered reference images |
 
 supersilvia is egui, so markup does not transfer. **The token layer does**, and
-`src/ui/theme.rs` is that layer — the only place a color is defined. One triple there does
-not derive from the anchors: the three audio band colors are literal red, green and blue,
+`src/ui/theme.rs` is that layer — the only place a color is defined. Two things there do
+not derive from the anchors. The three audio band colors are literal red, green and blue,
 because a convention is what makes a dot legible without a label —
-[media.md](media.md#the-scope-on-the-node) says why.
+[media.md](media.md#the-scope-on-the-node) says why. The other is
+[the danger color](#one-danger-color).
 
 ## Five anchors
 
@@ -68,6 +69,19 @@ colors its HSL tokens were rounded *from* — `hsl(186,84%,58%)` is `#3adcee` wh
 comment reads `#3adfed`. The tokens are what the theme system interpolates, so the tokens
 win. A test pins all five.
 
+## One danger color
+
+`Theme::danger` is `#ff5c4d` in every look, and `Theme::danger_ground` is a raised panel's
+ground tinted 18% toward it. It says two things and no third: **something failed**, and **the
+show is black** — Blackout while it is on. A warning, Freeze, a MIDI binding, a pause, a running
+recording and the selection are the accent or the primary.
+
+**It never stands alone.** It is near a port color in some looks, so a triangle (`Icon::Warning`,
+or `▲` in the Status box, which is text) or a two-pixel edge comes with it. A test measures it
+against every ground it is drawn on in every preset: 4.5:1 or better on the panels, 4:1 on the
+lighter of a node's two row bands, and 3:1 on its own tint, where the words are in the ordinary
+ink.
+
 ## Component rules worth stating
 
 These are things the handoff specified that a reasonable person would guess wrong:
@@ -100,6 +114,10 @@ These are things the handoff specified that a reasonable person would guess wron
   border by the one radius, since a border rounded on a corner the fill left square puts the
   fill outside its own line. The active tab's lit top edge is held in at each end by that same
   radius rather than running the full width and squaring the two corners off again.
+- **Below half size a node is a tint, an icon and a name**: 38% of its first output's port
+  color over `bg_sunken`, with the name in the strong face in `text_primary`. It is the one place
+  a port's color fills a node, and the one text on the canvas that does not scale with it. See
+  [ui.md](ui.md#a-node-zoomed-out).
 - **A node casts the editor's own window shadow.** `Visuals::window_shadow` — the one the
   Status box and the Preferences window cast — laid under the body as a real `epaint::Shadow`,
   scaled by the zoom, behind the `node_shadow` preference. silvia's `box-shadow: 0 0 8px` was

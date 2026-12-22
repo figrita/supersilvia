@@ -1135,7 +1135,7 @@ fn scratch_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// **A failure toasts**, marked by the `⚠` and an edge in the accent, with the Status box
+/// **A failure toasts**, marked by the `⚠` and a thick edge in the danger color, with the Status box
 /// closed as it is by default — and **two at once both stand**: the toast keeps a short
 /// queue, so a Snap's line is not erased by the failure that follows it.
 #[test]
@@ -1169,7 +1169,47 @@ fn a_failure_toasts_beside_what_was_said_before_it() {
         h.state().file_status().starts_with("open failed"),
         "the status line says it too"
     );
+    let danger = supersilvia::ui::theme::Theme::default().danger();
+    let edges: Vec<f32> = painted_rects(&h)
+        .iter()
+        .filter(|r| r.stroke.color == danger)
+        .map(|r| r.stroke.width)
+        .collect();
+    assert_eq!(
+        edges,
+        [2.0],
+        "one toast in the danger color, by a thick edge"
+    );
     h.snapshot("toast_failure_under_a_snap");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// **The danger color is a failure's and Blackout's while it is on, and nothing else's.** An
+/// editor with nothing wrong paints none of it, with a warning counted and Freeze held as with
+/// nothing at all; Blackout and a failure each paint it, and it goes when they do.
+#[test]
+fn the_danger_color_says_a_failure_or_a_black_show_and_nothing_else() {
+    let dir = scratch_dir("danger");
+    let mut h = tall_harness();
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    assert_eq!(danger_marks(&h), 0, "nothing is wrong");
+
+    h.state_mut().set_freeze(true);
+    h.run_steps(2);
+    assert_eq!(danger_marks(&h), 0, "a frozen mix is a state, not an alarm");
+    h.state_mut().set_freeze(false);
+
+    h.state_mut().set_blackout(true);
+    h.run_steps(2);
+    assert!(danger_marks(&h) > 0, "Blackout on is one");
+    h.state_mut().set_blackout(false);
+    h.run_steps(2);
+    assert_eq!(danger_marks(&h), 0, "and off is not");
+
+    h.state_mut().open_project(dir.join("nowhere"));
+    h.run_steps(2);
+    assert!(danger_marks(&h) > 0, "a failure is the other");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -1297,6 +1337,7 @@ fn a_node_at_fault_wears_a_flag_and_its_row_goes_there() {
     }
     h.get_by_label_contains(&flag);
     h.run_steps(2);
+    assert!(danger_marks(&h) > 0, "in the danger color");
     h.snapshot("node_fault_flag");
     let problems = h.state().problems();
     assert_eq!(problems.len(), 1, "{problems:?}");
@@ -4542,14 +4583,15 @@ fn a_regions_own_number_learns_and_wears_its_binding() {
     h.snapshot("cosine_gradient_bound_number");
 }
 
-/// The Main Mixer's fade wears the dot every bound control wears, after the Mix heading over
-/// it and inside the panel, named for what drives it.
+/// The Main Mixer's fade wears the dot every bound control wears on its own corner, as
+/// Blackout and Freeze do, named for what drives it, and wearing it moves nothing.
 #[test]
-fn a_bound_fade_wears_the_mark_beside_its_heading() {
+fn a_bound_fade_wears_the_mark_on_its_corner() {
     use supersilvia::midi::{Target, Trigger};
 
     let mut h = tall_harness();
     h.step();
+    let before = h.get_by_label("A / B balance -1.00").rect();
     assert!(
         h.query_by_label_contains("A / B balance bound to")
             .is_none()
@@ -4559,9 +4601,10 @@ fn a_bound_fade_wears_the_mark_beside_its_heading() {
     h.run_steps(2);
     let mark = h.get_by_label("A / B balance bound to CC 1 ch 1").rect();
     let fade = h.get_by_label("A / B balance -1.00").rect();
+    assert_eq!(fade, before, "a binding moved the fade");
     assert!(
-        mark.max.y <= fade.min.y && mark.min.x >= fade.min.x && mark.max.x <= fade.max.x,
-        "over the fade, beside its heading: {mark:?} over {fade:?}"
+        mark.center().distance(fade.min) < 4.0,
+        "on its corner: {mark:?} at {fade:?}"
     );
     h.snapshot("mixer_fade_bound");
 }
@@ -6318,6 +6361,60 @@ fn painted_text(h: &Harness<'_, App>) -> Vec<String> {
     out
 }
 
+/// Every shape of the last frame, with the ones inside a `Shape::Vec` on their own.
+fn painted_shapes(h: &Harness<'_, App>) -> Vec<egui::Shape> {
+    fn walk(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    walk(shape, out);
+                }
+            }
+            egui::Shape::Noop => {}
+            other => out.push(other.clone()),
+        }
+    }
+    let mut out = Vec::new();
+    for clipped in &h.output().shapes {
+        walk(&clipped.shape, &mut out);
+    }
+    out
+}
+
+/// Every rectangle painted in the last frame.
+fn painted_rects(h: &Harness<'_, App>) -> Vec<egui::epaint::RectShape> {
+    painted_shapes(h)
+        .into_iter()
+        .filter_map(|shape| match shape {
+            egui::Shape::Rect(rect) => Some(rect),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How many shapes of the last frame are in the danger color: a rectangle, an icon's piece or
+/// a line of text.
+fn danger_marks(h: &Harness<'_, App>) -> usize {
+    let danger = supersilvia::ui::theme::Theme::default().danger();
+    painted_shapes(h)
+        .iter()
+        .filter(|shape| match shape {
+            egui::Shape::Rect(r) => r.fill == danger || r.stroke.color == danger,
+            egui::Shape::Path(p) => p.fill == danger,
+            egui::Shape::Mesh(m) => m.vertices.iter().any(|v| v.color == danger),
+            egui::Shape::Text(t) => {
+                t.fallback_color == danger
+                    || t.galley
+                        .job
+                        .sections
+                        .iter()
+                        .any(|s| s.format.color == danger)
+            }
+            _ => false,
+        })
+        .count()
+}
+
 /// A port label leaves at the zoom the control on its row leaves, all the way down.
 ///
 /// One threshold, `canvas::DETAIL_ZOOM`, because a node that draws every control and no
@@ -6346,6 +6443,230 @@ fn a_port_label_leaves_at_the_zoom_its_control_does() {
     }
     assert!(with_both, "the sweep started above the threshold");
     assert!(with_neither, "and ended below it");
+}
+
+/// Step the wheel at the canvas's top left until it is zoomed out to `zoom` or a little under.
+fn zoom_out_to(h: &mut Harness<'_, App>, zoom: f32) {
+    let at = Pos2::new(30.0, 60.0);
+    while h.state().canvas_transform().zoom > zoom {
+        scroll_at(h, at, egui::MouseWheelUnit::Line, egui::vec2(0.0, -0.1));
+        h.step();
+    }
+    h.run_steps(2);
+}
+
+/// Zoomed out past `canvas::DETAIL_ZOOM` a node is its icon and its name in full, on a tint of
+/// what it makes, and **nothing moves at the threshold**: the body is the same rect and every
+/// port the same place in it, just above and just below. Its header marks, its rows and its
+/// trace go together; an Output keeps its picture.
+#[test]
+fn past_the_detail_zoom_a_node_is_its_icon_and_name_in_the_same_place() {
+    use supersilvia::ui::canvas::DETAIL_ZOOM;
+    let mut h = wide_harness();
+    h.step();
+    let fish = add_at(&mut h, "fisheye", Pos2::new(0.0, 0.0));
+    let osc = add_at(&mut h, "oscillator", Pos2::new(220.0, 0.0));
+    let out = add_at(&mut h, "output", Pos2::new(560.0, 0.0));
+    let nodes = [("fisheye", fish), ("oscillator", osc), ("output", out)];
+    // Every body and every port, as a share of the zoom from the first body's corner.
+    let places = |h: &Harness<'_, App>| {
+        let zoom = h.state().canvas_transform().zoom;
+        let body = |(slug, id): (&str, _)| h.get_by_label(&format!("{slug}{id} body")).rect();
+        let origin = body(nodes[0]).min;
+        let mut at: Vec<Pos2> = Vec::new();
+        for (slug, id) in nodes {
+            let rect = body((slug, id));
+            at.extend([rect.min, rect.max]);
+            let node = h.state().graph().get(id).unwrap();
+            for port in node.inputs.iter().chain(&node.outputs) {
+                let name = format!("{slug}{id}.{} (", port.key);
+                // An input folded away with its heading has no port to place.
+                at.extend(h.query_by_label_contains(&name).map(|p| p.rect().center()));
+            }
+        }
+        at.into_iter()
+            .map(|p| ((p - origin) / zoom).to_pos2())
+            .collect::<Vec<_>>()
+    };
+
+    let near = places(&h);
+    assert!(near.len() > 15, "three bodies and their ports: {near:?}");
+    zoom_out_to(&mut h, DETAIL_ZOOM + 0.02);
+    assert!(h.state().canvas_transform().zoom >= DETAIL_ZOOM);
+    let above = places(&h);
+    assert!(painted_text(&h).iter().any(|t| t == "Fisheye Lens"));
+    assert!(h.query_by_label(&format!("close fisheye{fish}")).is_some());
+    assert!(
+        h.query_by_label(&format!("oscillator{osc}.trace"))
+            .is_some()
+    );
+
+    while h.state().canvas_transform().zoom >= DETAIL_ZOOM {
+        wheel(&mut h, -0.02);
+        h.step();
+    }
+    h.run_steps(2);
+    let below = places(&h);
+    for (what, there) in [("above", &above), ("below", &below)] {
+        assert_eq!(near.len(), there.len());
+        for (a, b) in near.iter().zip(there) {
+            assert!((*a - *b).length() < 0.1, "{what}: {a:?} went to {b:?}");
+        }
+    }
+    let text = painted_text(&h);
+    for name in ["Fisheye Lens", "Oscillator", "Output"] {
+        assert!(text.iter().any(|t| t == name), "{name} in {text:?}");
+    }
+    assert!(!text.iter().any(|t| t == "Trace"), "{text:?}");
+    assert!(h.query_by_label(&format!("close fisheye{fish}")).is_none());
+    assert!(
+        h.query_by_label(&format!("oscillator{osc}.trace"))
+            .is_none()
+    );
+
+    let theme = supersilvia::ui::theme::Theme::default();
+    let filled = |h: &Harness<'_, App>, label: String, color| {
+        let rect = h.get_by_label(&label).rect();
+        painted_rects(h)
+            .into_iter()
+            .any(|r| r.fill == color && r.rect.min.distance(rect.min) < 0.5)
+    };
+    for (slug, id) in nodes {
+        let first = h.state().graph().get(id).unwrap().outputs[0].ty;
+        assert!(
+            filled(
+                &h,
+                format!("{slug}{id} body"),
+                theme.far_ground(Some(first))
+            ),
+            "{slug} is tinted by its first output"
+        );
+    }
+    // The picture's ground, where the Output's own drawing puts it: 16:9 at the body's foot.
+    let body = h.get_by_label(&format!("output{out} body")).rect();
+    assert!(
+        painted_rects(&h)
+            .iter()
+            .any(|r| r.fill == theme.screen_off()
+                && (r.rect.max - body.max).length() < 0.5
+                && (r.rect.height() - body.width() * 9.0 / 16.0).abs() < 0.5),
+        "an Output keeps its picture"
+    );
+}
+
+/// What a person needs to see of a node they cannot read still shows: which one is selected,
+/// which the pointer is on, and which is at fault, with why on the mark's hover. The node still
+/// answers to its name, and a hand still carries it.
+#[test]
+fn a_zoomed_out_node_still_shows_selection_hover_and_a_fault() {
+    let mut h = harness();
+    h.step();
+    let gif = add_at(&mut h, "imagegif", Pos2::new(0.0, 0.0));
+    let add = add_at(&mut h, "add", Pos2::new(300.0, 0.0));
+    h.state_mut()
+        .apply(Command::SetOption {
+            node: gif,
+            key: "file",
+            value: "assets/nowhere.gif".to_string(),
+        })
+        .unwrap();
+    zoom_out_to(&mut h, 0.4);
+    let flag = format!("imagegif{gif} fault");
+    for _ in 0..200 {
+        h.step();
+        if h.query_by_label_contains(&flag).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let body = h.get_by_label(&format!("imagegif{gif} body")).rect();
+    let mark = h.get_by_label_contains(&flag).rect();
+    assert!(body.contains_rect(mark), "{mark:?} in {body:?}");
+    assert!(mark.width() >= 12.0, "big enough to see: {mark:?}");
+    assert!(
+        danger_marks(&h) > 1,
+        "in the danger color, beside the badge"
+    );
+    let words = |h: &Harness<'_, App>| painted_text(h).join("\n");
+    hover_at(&mut h, mark.center());
+    h.run_steps(60);
+    let why = h.state().problems()[0].text.clone();
+    let why = why.split_once(": ").expect("the node, then why").1;
+    assert!(words(&h).contains(why), "{why:?} in {:?}", words(&h));
+
+    let theme = supersilvia::ui::theme::Theme::default();
+    let edge = |h: &Harness<'_, App>, id| {
+        let rect = h.get_by_label(&format!("add{id} body")).rect();
+        painted_rects(h)
+            .into_iter()
+            .filter(|r| r.stroke.width > 0.0 && r.rect.min.distance(rect.min) < 0.5)
+            .map(|r| r.stroke)
+            .next_back()
+            .expect("an edge")
+    };
+    h.state_mut().select_only(&[]);
+    h.run_steps(2);
+    assert_eq!(edge(&h, add).color, theme.border_subtle());
+    let at = h.get_by_label(&format!("add{add} body")).rect().center();
+    hover_at(&mut h, at);
+    assert_eq!(
+        edge(&h, add).color,
+        theme.border_strong(),
+        "under the pointer"
+    );
+    h.run_steps(60);
+    assert!(words(&h).contains(&format!("add{add} — Add")), "its name");
+
+    click_at(&mut h, at);
+    assert_eq!(h.state().canvas_selection(), vec![add]);
+    assert_eq!(edge(&h, add).color, theme.primary());
+    assert!(edge(&h, add).width >= 2.0);
+
+    let before = h.state().graph().get(add).unwrap().pos;
+    drag_with(
+        &mut h,
+        at,
+        at + egui::vec2(40.0, 24.0),
+        egui::Modifiers::NONE,
+    );
+    let moved = h.state().graph().get(add).unwrap().pos - before;
+    assert!(moved.x > 50.0 && moved.y > 30.0, "carried: {moved:?}");
+}
+
+/// The zoomed-out canvas: a long name on two lines, a node one row tall, one with a fold of
+/// its own left out, one that makes nothing, an Output with its picture, and one selected.
+#[test]
+fn a_zoomed_out_canvas_is_icons_and_names() {
+    let mut h = harness();
+    h.step();
+    for (slug, x, y) in [
+        ("fractal", 0.0, 0.0),
+        ("edgedetection", 220.0, 0.0),
+        ("luminosity", 460.0, 0.0),
+        ("note", 460.0, 130.0),
+        ("oscillator", 0.0, 420.0),
+        ("add", 320.0, 420.0),
+        ("stepsequencer", 540.0, 420.0),
+        ("output", 740.0, 0.0),
+    ] {
+        add_at(&mut h, slug, Pos2::new(x, y));
+    }
+    let id = |h: &Harness<'_, App>, slug: &str| {
+        let found = h.state().graph().iter().find(|(_, n)| n.def.slug == slug);
+        found.expect("added").0
+    };
+    let (edge, out) = (id(&h, "edgedetection"), id(&h, "output"));
+    h.state_mut()
+        .apply(Command::Connect {
+            from: PortRef::new(edge, "output"),
+            to: PortRef::new(out, "input"),
+        })
+        .unwrap();
+    h.state_mut().select_only(&[edge]);
+    zoom_out_to(&mut h, 0.36);
+    h.input_mut().events.push(egui::Event::PointerGone);
+    h.run_steps(3);
+    h.snapshot("zoomed_out_nodes");
 }
 
 /// Every character the registry draws has a glyph in the font stack the app installs.
@@ -10131,6 +10452,400 @@ fn the_mixer_panel_names_the_deck_workspace() {
     assert!(h.query_by_label("Channel B: no Output assigned").is_some());
 }
 
+/// A deck's workspace name is a link: a click shows that workspace, with the Output in view.
+#[test]
+fn a_decks_workspace_name_goes_to_its_output() {
+    let mut h = tall_harness();
+    h.step();
+    let home = h.state().graph().default_workspace();
+    add_node(&mut h, ADD_OUTPUT);
+    let (out, _) = h.state().graph().iter().next().expect("the Output");
+    h.state_mut().press(PortRef::new(out, "show_a"), true);
+    h.run_steps(2);
+    h.state_mut().press(PortRef::new(out, "show_a"), false);
+    h.state_mut().activate(Active::Project);
+    h.run_steps(2);
+    assert_eq!(h.state().active_workspace(), None);
+    // The project's card says the name too, on the canvas's side.
+    let (a, b) = (
+        h.get_by_label("Channel A").rect(),
+        h.get_by_label("Channel B").rect(),
+    );
+    let link = h
+        .get_all_by_label("Workspace 1")
+        .map(|n| n.rect())
+        .find(|r| r.left() > a.right() && r.right() < b.left())
+        .expect("over deck A");
+    click_at(&mut h, link.center());
+    h.run_steps(2);
+    assert_eq!(h.state().active_workspace(), Some(home));
+    assert_eq!(h.state().canvas_throbbing(), Some(out), "and points at it");
+}
+
+/// The crossfader's rect, the middle of its cap's travel at a share of it, and its value.
+fn fade(h: &Harness<'_, App>) -> egui::Rect {
+    h.get_by_label_contains("A / B balance ").rect()
+}
+
+fn fade_at(h: &Harness<'_, App>, share: f32) -> Pos2 {
+    let (track, _) = supersilvia::ui::number::fader_track(fade(h));
+    Pos2::new(track.left() + track.width() * share, track.center().y)
+}
+
+fn balance(h: &Harness<'_, App>) -> f32 {
+    h.state().mixer().balance
+}
+
+/// Hold modifiers down, or none, for the frames that follow.
+fn hold_modifiers(h: &mut Harness<'_, App>, held: egui::Modifiers) {
+    h.input_mut()
+        .events
+        .push(egui::Event::ModifiersChanged(held));
+    h.step();
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+/// **`Shift` moves the crossfader by tenths of the hand's travel** from where the drag had
+/// brought it, and letting go of it goes on from there rather than jumping to the pointer.
+#[test]
+fn a_shift_drag_moves_the_crossfader_finely() {
+    let mut h = tall_harness();
+    h.step();
+    let (from, to) = (fade_at(&h, 0.2), fade_at(&h, 0.5));
+    press_at(&mut h, from);
+    move_to(&mut h, to);
+    assert!((balance(&h) - 0.0).abs() < 0.02, "{}", balance(&h));
+    let began = balance(&h);
+    hold_modifiers(&mut h, egui::Modifiers::SHIFT);
+    let far = fade_at(&h, 1.0);
+    move_to(&mut h, far);
+    let moved = balance(&h) - began;
+    assert!(
+        (moved - 0.1).abs() < 0.03,
+        "half the travel at a tenth is a twentieth of it: {moved}"
+    );
+    hold_modifiers(&mut h, egui::Modifiers::NONE);
+    release_at(&mut h, far);
+    assert!((balance(&h) - began - moved).abs() < 0.03);
+}
+
+/// **With the cursor locked while scrubbing the crossfader moves by the hand's raw motion**,
+/// and stops at its ends rather than running past them.
+#[test]
+fn a_locked_cursor_drags_the_crossfader_by_its_motion() {
+    let mut h = tall_harness();
+    let mut prefs = supersilvia::preferences::Store::in_memory();
+    prefs.set_flag(supersilvia::preferences::Flag::CursorLock, true);
+    h.state_mut().use_preferences(prefs);
+    h.run_steps(2);
+    let (track, _) = supersilvia::ui::number::fader_track(fade(&h));
+    let at = fade_at(&h, 0.25);
+    press_at(&mut h, at);
+    move_to(&mut h, at + egui::vec2(8.0, 0.0));
+    let push = |h: &mut Harness<'_, App>, x: f32| {
+        h.input_mut()
+            .events
+            .push(egui::Event::MouseMoved(egui::vec2(x, 0.0)));
+        h.step();
+    };
+    let before = balance(&h);
+    push(&mut h, track.width() * 0.25);
+    assert!((balance(&h) - before - 0.5).abs() < 0.03, "{}", balance(&h));
+    push(&mut h, track.width() * 3.0);
+    assert_eq!(balance(&h), 1.0, "held at the end");
+    push(&mut h, -track.width() * 0.5);
+    assert!(
+        (balance(&h) - 0.0).abs() < 0.03,
+        "and it leaves the end at once"
+    );
+}
+
+/// **The wheel, the arrow keys and the reset keys all move a hovered crossfader**, with
+/// `Shift` and `Ctrl` as on any number, and none of it reaches the canvas or the undo history.
+#[test]
+fn the_wheel_and_the_keys_move_the_crossfader() {
+    let mut h = tall_harness();
+    h.step();
+    let zoom = h.state().canvas_transform().zoom;
+    let undo = h.state().undo_len();
+    let at = fade_at(&h, 0.5);
+    let line = egui::MouseWheelUnit::Line;
+    scroll_at(&mut h, at, line, egui::vec2(0.0, 1.0));
+    assert!(balance(&h) > -1.0, "a notch up");
+    h.run_steps(20);
+    let up = balance(&h);
+    scroll_at(&mut h, at, line, egui::vec2(0.0, -1.0));
+    h.run_steps(20);
+    assert!(balance(&h) < up, "and a notch down");
+    assert_eq!(h.state().canvas_transform().zoom, zoom, "not the canvas's");
+
+    h.key_press(egui::Key::CloseBracket);
+    h.step();
+    assert_eq!(balance(&h), 1.0, "] is B's end");
+    h.key_press(egui::Key::OpenBracket);
+    h.step();
+    assert_eq!(balance(&h), -1.0, "[ is A's");
+    h.key_press(egui::Key::ArrowUp);
+    h.step();
+    assert!(near(balance(&h), -0.99), "{}", balance(&h));
+    h.key_press_modifiers(egui::Modifiers::CTRL, egui::Key::ArrowUp);
+    h.step();
+    assert!(near(balance(&h), -0.89), "{}", balance(&h));
+    h.key_press_modifiers(egui::Modifiers::NONE, egui::Key::ArrowDown);
+    h.step();
+    assert!(near(balance(&h), -0.90), "{}", balance(&h));
+    for key in [egui::Key::D, egui::Key::R] {
+        h.state_mut().set_balance(0.4);
+        h.step();
+        h.key_press(key);
+        h.step();
+        assert_eq!(balance(&h), -1.0, "{key:?} puts it back on A");
+    }
+    assert_eq!(h.state().undo_len(), undo, "a mix is not an edit");
+}
+
+/// **A click on the crossfader types its value**, a double click the same: Enter sets it,
+/// `Escape` leaves it, the arrows step inside the field, and nothing under it moves while the
+/// field is open.
+#[test]
+fn a_click_types_the_crossfaders_value() {
+    let mut h = tall_harness();
+    h.step();
+    let below = h.get_by_label("Blackout").rect();
+    let at = fade_at(&h, 0.5);
+    let type_in = |h: &mut Harness<'_, App>, text: &str| {
+        click_at(h, at);
+        h.run_steps(2);
+        h.input_mut()
+            .events
+            .push(egui::Event::Text(text.to_string()));
+        h.step();
+    };
+    type_in(&mut h, "0.25");
+    assert_eq!(h.get_by_label("Blackout").rect(), below, "the panel jumped");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(near(balance(&h), 0.25), "{}", balance(&h));
+
+    type_in(&mut h, "0.9");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(near(balance(&h), 0.25), "Escape keeps what was there");
+
+    click_at(&mut h, at);
+    h.run_steps(2);
+    h.key_press(egui::Key::ArrowUp);
+    h.run_steps(2);
+    assert!(near(balance(&h), 0.26), "{}", balance(&h));
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+
+    double_click(&mut h, "A / B balance 0.26");
+    h.run_steps(2);
+    h.input_mut()
+        .events
+        .push(egui::Event::Text("-0.5".to_string()));
+    h.step();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(near(balance(&h), -0.5), "{}", balance(&h));
+}
+
+/// **The crossfader's two steppers** step it by a hundredth, `Shift` and `Ctrl` as elsewhere
+/// where they are a move, and they show while the pointer is on it and take their room always:
+/// arriving moves neither the cap nor the letters.
+#[test]
+fn the_crossfaders_steppers_step_it_and_show_under_the_pointer() {
+    let mut h = tall_harness();
+    h.step();
+    let (track, [dec, inc]) = supersilvia::ui::number::fader_track(fade(&h));
+    assert!(dec.right() <= track.left() && track.right() <= inc.left());
+    let letters = |h: &Harness<'_, App>| -> Vec<Pos2> {
+        painted_shapes(h)
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::Text(t)
+                    if matches!(t.galley.text(), "A" | "B") && fade(h).contains(t.pos) =>
+                {
+                    Some(t.pos)
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let still = letters(&h);
+    assert_eq!(still.len(), 2, "a letter at each end");
+    let shapes = |h: &Harness<'_, App>| {
+        painted_shapes(h)
+            .iter()
+            .filter(|s| dec.contains_rect(s.visual_bounding_rect()))
+            .count()
+    };
+    assert_eq!(shapes(&h), 0, "no minus at rest");
+    move_to(&mut h, inc.center());
+    h.step();
+    assert!(shapes(&h) > 0, "a minus under the pointer");
+    assert_eq!(letters(&h), still);
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::PointingHand,
+        "a stepper is a button"
+    );
+    click_at(&mut h, inc.center());
+    assert!(near(balance(&h), -0.99), "{}", balance(&h));
+    click_at(&mut h, inc.center());
+    click_at(&mut h, dec.center());
+    assert!(near(balance(&h), -0.99), "{}", balance(&h));
+    let middle = track.center();
+    move_to(&mut h, middle);
+    h.step();
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeHorizontal,
+        "and the groove is a track"
+    );
+}
+
+/// The crossfader has no range of its own to edit, so a right click on it opens nothing and
+/// changes nothing; its hover says its value, its ends and its step.
+#[test]
+fn a_right_click_leaves_the_crossfader_alone_and_its_hover_says_its_value() {
+    let mut h = tall_harness();
+    h.state_mut().set_balance(0.2);
+    h.run_steps(2);
+    let at = fade_at(&h, 0.5);
+    right_click(&mut h, at);
+    h.run_steps(3);
+    assert!(near(balance(&h), 0.2));
+    assert!(h.state().open_control().is_none(), "no range editor");
+    assert!(h.query_by_label_contains("(learning MIDI)").is_none());
+    move_to(&mut h, at + egui::vec2(3.0, 0.0));
+    h.run_steps(6);
+    assert!(
+        painted_text(&h)
+            .iter()
+            .any(|t| t.starts_with("A / B balance 0.20") && t.contains("step")),
+        "{:?}",
+        painted_text(&h)
+    );
+}
+
+/// **The whole panel is on screen in a 1280 by 720 window**, in the order a show reads it: the
+/// mix over the two decks, side by side over the crossfader, then the presses, the crossfade and
+/// the projection.
+#[test]
+fn the_mixer_panel_fits_a_720_window_with_the_mix_first() {
+    let mut h = Harness::builder()
+        .renderer(renderer())
+        .with_size(egui::vec2(1280.0, 720.0))
+        .build_eframe(app);
+    h.run_steps(3);
+    let a = h.get_by_label("Channel A: no Output assigned").rect();
+    let b = h.get_by_label("Channel B: no Output assigned").rect();
+    let fade = fade(&h);
+    assert_eq!((a.top(), a.size()), (b.top(), b.size()), "side by side");
+    assert!(a.right() < b.left());
+    let mix = h.get_by_label("Mix").rect();
+    assert!(mix.bottom() + 150.0 < a.top(), "a large picture over them");
+    let mut above = a.bottom();
+    assert!(above < fade.top());
+    above = fade.bottom();
+    for name in [
+        "Blackout",
+        "mix resolution Match display",
+        "pop out the mix",
+        "send the mix over NDI",
+    ] {
+        let at = h.get_by_label(name).rect();
+        assert!(at.top() > above, "{name} at {at:?} over {above}");
+        above = at.bottom();
+    }
+    assert!(above < 720.0, "the last row ends at {above}");
+    h.snapshot("mixer_panel_720");
+}
+
+/// **The panel holds at every width a hand leaves it and at every interface size**: nothing in
+/// it reaches past its edges or over what is beside it, a long workspace name is cut to its deck,
+/// and the crossfader still travels end to end.
+#[test]
+fn the_mixer_panel_holds_when_it_is_narrow_and_scaled() {
+    for scale in [0.9, 1.0, 1.25, 1.5] {
+        for width in [170.0, 240.0, 380.0, 520.0] {
+            let mut h = Harness::builder()
+                .renderer(renderer())
+                .with_size(egui::vec2(1280.0, 1000.0) / scale)
+                .with_pixels_per_point(scale)
+                .build_eframe(move |cc| {
+                    supersilvia::video::ndi::pretend_missing(true);
+                    supersilvia::platform::syphon::pretend_unavailable(true);
+                    let mut store = supersilvia::preferences::Store::in_memory();
+                    store.set_mixer_width(width);
+                    App::new(cc, store)
+                });
+            h.step();
+            add_node(&mut h, ADD_OUTPUT);
+            let (out, _) = h.state().graph().iter().next().expect("the Output");
+            let id = h.state().graph().default_workspace();
+            let name = "Friday night opening set, second half";
+            h.state_mut()
+                .apply(Command::RenameWorkspace {
+                    id,
+                    name: name.to_string(),
+                })
+                .unwrap();
+            h.state_mut().press(PortRef::new(out, "show_a"), true);
+            h.run_steps(4);
+            let at = format!("{width} wide at {scale}");
+            let bar = h.get_by_label("Hide Main Mixer").rect();
+            let (left, right) = (bar.left(), bar.right());
+            let link = h.get_by_label(name).rect();
+            let b = h.get_by_label("Channel B").rect();
+            assert!(link.right() <= b.left(), "{at}: {link:?} over B at {b:?}");
+            assert!(
+                link.left() > left + 8.0,
+                "{at}: the name is over its letter"
+            );
+            for label in [
+                "Channel B: no Output assigned",
+                "A / B balance -1.00",
+                "Blackout",
+                "Freeze",
+                "mix resolution Match display",
+                "pop out the mix",
+                "fullscreen the mix",
+                "send the mix over NDI",
+            ] {
+                let rect = h.get_by_label(label).rect();
+                assert!(
+                    rect.left() >= left - 0.5 && rect.right() <= right + 0.5,
+                    "{at}: {label} at {rect:?} past {left}..{right}"
+                );
+            }
+            // The words in an empty deck stay in its box.
+            let deck = h.get_by_label("Channel B: no Output assigned").rect();
+            let words = painted_shapes(&h)
+                .iter()
+                .find_map(|s| match s {
+                    egui::Shape::Text(t) if t.galley.text() == "No Output assigned" => {
+                        Some(s.visual_bounding_rect())
+                    }
+                    _ => None,
+                })
+                .expect("the words");
+            assert!(deck.contains_rect(words), "{at}: {words:?} in {deck:?}");
+            let end = fade_at(&h, 1.0);
+            let start = fade_at(&h, 0.5);
+            press_at(&mut h, start);
+            move_to(&mut h, end + egui::vec2(6.0, 0.0));
+            release_at(&mut h, end);
+            assert_eq!(balance(&h), 1.0, "{at}: B's end is reached");
+        }
+    }
+}
+
 /// **There is no projector.** The mix is a picture like any other, and the Main Mixer
 /// panel carries the same two marks every picture wears. The window itself is the pictures
 /// thread's, which a harness has none of — so what is asserted here is the editor's own
@@ -11249,7 +11964,8 @@ fn the_status_box_draws_in_whole_cells() {
     let odd: Vec<String> = h.ctx.fonts_mut(|fonts| {
         let cell = fonts.glyph_width(&font, 'a');
         let mut odd = Vec::new();
-        for c in "┌┐└┘├┤│─█░▏▎▍▌▋▊▉▾▸◰…·—×".chars() {
+        for c in "┌┐└┘├┤│─█░▏▎▍▌▋▊▉▾▸▲◰…·—×".chars()
+        {
             let width = fonts.glyph_width(&font, c);
             if (width - cell).abs() > 0.01 {
                 odd.push(format!("{c} U+{:04X} {width}", c as u32));
@@ -12488,6 +13204,10 @@ fn an_outputs_record_row_says_what_it_is_doing() {
         h.query_by_label_contains("output1.record.status the Output has nothing connected")
             .is_some(),
         "the row says why"
+    );
+    assert!(
+        danger_marks(&h) > 1,
+        "a triangle and the line, in the danger color"
     );
     assert_eq!(
         h.get_by_label("output1.record").rect(),

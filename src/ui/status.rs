@@ -87,7 +87,7 @@ pub struct StatusView {
     pub file: String,
     /// Whether that line is about a file it can show — a Snap, a render — with a link.
     pub file_shows: bool,
-    /// Whether that line says something failed, which it says in the accent.
+    /// Whether that line says something failed, which it says in the danger color.
     pub file_failed: bool,
     pub tick: u64,
     /// **The editor's frame**, which is only how often the canvas is redrawn: this frame, the
@@ -247,8 +247,10 @@ pub enum Ink {
     Text,
     Muted,
     Heading,
-    /// Over budget, dropping, failing: something to look at.
+    /// Over budget, dropping, warned about: something to look at.
     Accent,
+    /// Failed. The text it colors starts with [`FAILED`].
+    Danger,
     /// Something to click.
     Link,
     /// The frame and the rules.
@@ -257,6 +259,9 @@ pub enum Ink {
     /// A bar's empty cells.
     Empty,
 }
+
+/// The triangle before a line that says something failed: the danger color never stands alone.
+const FAILED: &str = "▲ ";
 
 /// What clicking a span asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1053,8 +1058,15 @@ impl Builder {
             .map_or_else(|| "—".to_string(), |(latest, _)| fixed(latest));
         let notes = notes(o);
         let idle = o.state == OutputState::Idle;
-        let warm = matches!(o.state, OutputState::Error(_) | OutputState::Diagnostic(_))
-            || o.dropped_per_s > 0.0;
+        let failed = matches!(o.state, OutputState::Error(_));
+        let warm = matches!(o.state, OutputState::Diagnostic(_)) || o.dropped_per_s > 0.0;
+        let noted = if failed {
+            Ink::Danger
+        } else if warm {
+            Ink::Accent
+        } else {
+            Ink::Muted
+        };
         let mut row = Line::new()
             .put("  ", Ink::Text)
             .act(
@@ -1075,10 +1087,8 @@ impl Builder {
             )
             .act("▸ go", Act::Go(o.node), Some(format!("go to {}", o.name)));
         if !notes.is_empty() {
-            row = row.put(
-                format!("  {notes}"),
-                if warm { Ink::Accent } else { Ink::Muted },
-            );
+            let mark = if failed { FAILED } else { "" };
+            row = row.put(format!("  {mark}{notes}"), noted);
         }
         self.boxed_whole(row, output_tip(o));
     }
@@ -1164,7 +1174,7 @@ impl Builder {
                 .act(link, Act::Show, Some("show the file".into()));
             self.boxed_whole(row, file);
         } else if view.file_failed {
-            self.row("file", file, Ink::Accent);
+            self.row("file", format!("{FAILED}{file}"), Ink::Danger);
         } else {
             self.row("file", file, Ink::Text);
         }
@@ -1556,6 +1566,7 @@ fn ink(theme: &Theme, ink: Ink) -> Color32 {
         Ink::Muted => theme.text_muted(),
         Ink::Heading => theme.text_secondary(),
         Ink::Accent => theme.accent(),
+        Ink::Danger => theme.danger(),
         Ink::Link => theme.primary(),
         Ink::Rule => theme.border_strong(),
         Ink::Bar => theme.primary_muted(),
@@ -2146,6 +2157,33 @@ mod tests {
         assert_eq!(line.tip.as_deref(), Some("more"));
     }
 
+    /// What failed is in the danger color and never by the color alone: a shader that failed
+    /// and a failed file line each start with a triangle. A diagnostic and a drop are warnings,
+    /// in the accent.
+    #[test]
+    fn a_failure_is_in_the_danger_color_behind_a_triangle() {
+        let mut v = view(4.0, 1.0);
+        v.outputs[1].state = OutputState::Error("0:12: 'x' undeclared".into());
+        v.outputs[2].state = OutputState::Diagnostic("a loop unrolled".into());
+        v.file = "save failed: No space left on device".into();
+        v.file_failed = true;
+        let lines = built(&v, &StatusFolds::unfolded(), 100);
+        let said = |ink: Ink| -> Vec<String> {
+            lines
+                .iter()
+                .flat_map(|l| &l.spans)
+                .filter(|s| s.ink == ink)
+                .map(|s| s.text.trim().to_string())
+                .collect()
+        };
+        let danger = said(Ink::Danger);
+        assert_eq!(danger.len(), 2, "{danger:?}");
+        assert!(danger.iter().all(|t| t.starts_with(FAILED)), "{danger:?}");
+        assert!(danger.iter().any(|t| t.contains("shader error")));
+        assert!(danger.iter().any(|t| t.contains("save failed")));
+        assert!(said(Ink::Accent).iter().any(|t| t.contains("diagnostic")));
+    }
+
     /// One cell's letter for each ink, under the text it colors.
     fn ink_letter(ink: Ink) -> char {
         match ink {
@@ -2153,6 +2191,7 @@ mod tests {
             Ink::Muted => 'm',
             Ink::Heading => 'H',
             Ink::Accent => 'A',
+            Ink::Danger => 'D',
             Ink::Link => 'L',
             Ink::Rule => '-',
             Ink::Bar => 'B',

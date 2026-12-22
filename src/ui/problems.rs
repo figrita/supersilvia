@@ -86,6 +86,8 @@ fn badge_id() -> Id {
 const COUNT_CHARS: usize = 3;
 /// Horizontal padding either side of the badge's contents.
 const PAD: f32 = 4.0;
+/// The side of the glyph's square before an error's row.
+const MARK: f32 = 14.0;
 /// How wide the list is, whatever it holds.
 const LIST_WIDTH: f32 = 460.0;
 /// How tall the list's rows may run before they scroll.
@@ -132,10 +134,10 @@ pub fn badge(ui: &mut Ui, count: Count, theme: &Theme) -> bool {
             theme.bg_secondary(),
         );
     }
-    // The accent while anything is an error: the palette's one color for failing. Warnings
-    // alone are the ordinary ink, and the glyph and the count say the rest.
+    // The danger color while anything is an error. Warnings alone are the ordinary ink, and
+    // the glyph and the count say the rest.
     let ink = if count.errors > 0 {
-        theme.accent()
+        theme.danger()
     } else {
         theme.text_secondary()
     };
@@ -238,18 +240,27 @@ pub fn list(ctx: &Context, problems: &[Problem], theme: &Theme) -> Listed {
 }
 
 /// One problem: what it is, the line cut to the row, and `▸ go` at the right where there is
-/// a node to go to.
+/// a node to go to. An error is a `⚠` and its word in the danger color; a warning's row keeps
+/// the glyph's place empty, so every line starts at one column.
 fn row(ui: &mut Ui, i: usize, problem: &Problem, theme: &Theme) -> Option<ProblemAction> {
     let small = FontId::proportional(theme::FONT_TINY);
     let height = ui.spacing().interact_size.y;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let (word, ink) = match problem.severity {
-        Severity::Error => ("error", theme.accent()),
+        Severity::Error => ("error", theme.danger()),
         Severity::Warning => ("warn", theme.text_muted()),
     };
     let word_width = 6.0 * ui.ctx().fonts_mut(|f| f.glyph_width(&small, '0'));
+    let mark = Rect::from_center_size(
+        pos2(rect.min.x + MARK / 2.0, rect.center().y),
+        egui::Vec2::splat(MARK),
+    );
+    if problem.severity == Severity::Error {
+        icon::paint(ui.painter(), mark, Icon::Warning, ink);
+    }
+    let word_at = mark.max.x + PAD;
     ui.painter().text(
-        rect.left_center(),
+        pos2(word_at, rect.center().y),
         Align2::LEFT_CENTER,
         word,
         small.clone(),
@@ -257,7 +268,7 @@ fn row(ui: &mut Ui, i: usize, problem: &Problem, theme: &Theme) -> Option<Proble
     );
     let go_width = if problem.go.is_some() { 48.0 } else { 0.0 };
     let text_rect = Rect::from_min_max(
-        pos2(rect.min.x + word_width, rect.min.y),
+        pos2(word_at + word_width, rect.min.y),
         pos2(rect.max.x - go_width, rect.max.y),
     );
     let line = ui

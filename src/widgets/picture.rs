@@ -113,27 +113,48 @@ fn working(r: &mut RegionUi<'_>) {
 }
 
 /// The black ground and the slot over it: what every picture on a node shares.
+fn ground(r: &mut RegionUi<'_>, picture: Picture, fit: crate::render::Fit) -> RegionEvent {
+    RegionEvent::Picture(slot(
+        r.ui.painter(),
+        r.id,
+        picture,
+        r.rect,
+        fit,
+        r.corner,
+        r.theme,
+    ))
+}
+
+/// Paint the black ground of a node's picture in `rect` and reserve the slot over it.
 ///
 /// Rounded only where this band is the foot of the body — `corner` is zero above another
 /// region, since there is no arc there for the picture to stay inside.
-fn ground(r: &mut RegionUi<'_>, picture: Picture, fit: crate::render::Fit) -> RegionEvent {
-    let radius = r.corner as u8;
-    r.ui.painter().rect_filled(
-        r.rect,
+pub fn slot(
+    painter: &eframe::egui::Painter,
+    node: crate::graph::NodeId,
+    picture: Picture,
+    rect: eframe::egui::Rect,
+    fit: crate::render::Fit,
+    corner: f32,
+    theme: &crate::ui::theme::Theme,
+) -> crate::ui::Thumbnail {
+    let radius = corner as u8;
+    painter.rect_filled(
+        rect,
         CornerRadius {
             nw: 0,
             ne: 0,
             sw: radius,
             se: radius,
         },
-        r.theme.screen_off(),
+        theme.screen_off(),
     );
-    RegionEvent::Picture(crate::ui::Thumbnail {
-        node: r.id,
+    crate::ui::Thumbnail {
+        node,
         port: picture.port(),
-        rect: r.rect,
-        slot: r.ui.painter().add(eframe::egui::Shape::Noop),
+        rect,
+        slot: painter.add(eframe::egui::Shape::Noop),
         fit,
-        corner: r.corner,
-    })
+        corners: corner.into(),
+    }
 }

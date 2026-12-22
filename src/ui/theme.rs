@@ -317,6 +317,18 @@ impl Theme {
         Hsl::new(self.main.h + 30.0, self.sat(0.50), 0.55).color()
     }
 
+    /// Something failed, or the show is black: the one alarm color, literal as the audio bands
+    /// are ([`Self::band`]), so it means the same thing in every look. It is near a port color
+    /// in some of them, so it never stands alone: a triangle or a thick edge comes with it.
+    pub fn danger(&self) -> Color32 {
+        Color32::from_rgb(0xff, 0x5c, 0x4d)
+    }
+
+    /// The ground under a failure's words: a raised panel's, tinted with [`Self::danger`].
+    pub fn danger_ground(&self) -> Color32 {
+        self.bg_secondary().lerp_to_gamma(self.danger(), 0.18)
+    }
+
     pub fn bg_primary(&self) -> Color32 {
         self.neutral(0.15, 0.12)
     }
@@ -444,6 +456,28 @@ impl Theme {
         a.with(a.s * 0.55, 0.16).color()
     }
 
+    /// The ground of a node drawn as its icon and its name, on a canvas zoomed out past
+    /// `canvas::DETAIL_ZOOM`: the body's fill tinted with the color of what the node makes, and
+    /// a neutral for a node with no port at all.
+    ///
+    /// The tint is [`FAR_TINT`] of the port's color, less where the color is so light that
+    /// [`Self::text_primary`] on it would fall under [`FAR_CONTRAST`].
+    pub fn far_ground(&self, ty: Option<crate::graph::PortType>) -> Color32 {
+        let Some(ty) = ty else {
+            return self.bg_tertiary();
+        };
+        let (body, port) = (self.bg_sunken(), self.port(ty));
+        let ink = self.text_primary();
+        let mut tint = FAR_TINT;
+        loop {
+            let ground = body.lerp_to_gamma(port, tint);
+            if tint <= 0.1 || contrast(ink, ground) >= FAR_CONTRAST {
+                return ground;
+            }
+            tint -= 0.02;
+        }
+    }
+
     /// Its outline, a step brighter than the ground and dimmer than the label.
     pub fn tag_border(&self, ty: crate::graph::PortType) -> Color32 {
         let a = self.port_anchor(ty);
@@ -465,6 +499,22 @@ impl Theme {
             _ => a.saturate(0.8).lighten(1.2).color(),
         }
     }
+}
+
+/// How much of a port's color a zoomed-out node's ground takes: [`Theme::far_ground`].
+const FAR_TINT: f32 = 0.38;
+/// The least contrast between that ground and the name on it: WCAG's 4.5 for small text, and a
+/// little over.
+const FAR_CONTRAST: f32 = 4.8;
+
+/// The WCAG contrast ratio of two opaque colors, 1 to 21.
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    let luminance = |c: Color32| {
+        let [r, g, b, _] = eframe::egui::Rgba::from(c).to_array();
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// Radii, from the design system: sharp everywhere except nodes, which are pillowy.
@@ -570,6 +620,7 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
     visuals.faint_bg_color = theme.bg_secondary();
     visuals.override_text_color = Some(theme.text_primary());
     visuals.hyperlink_color = theme.primary();
+    visuals.error_fg_color = theme.danger();
     visuals.selection.bg_fill = theme.primary().gamma_multiply(0.35);
     visuals.selection.stroke = Stroke::new(1.0, theme.primary());
     visuals.window_stroke = Stroke::new(1.0, theme.border_subtle());
@@ -847,6 +898,59 @@ mod tests {
                 ..preset.theme
             };
             assert_eq!(back, expected, "{} did not load", preset.key);
+        }
+    }
+
+    /// The name on a zoomed-out node reads at 4.5:1 or better in every look, whatever the node
+    /// makes, and its ground is not the canvas's.
+    #[test]
+    fn a_zoomed_out_node_reads_in_every_preset() {
+        use crate::graph::PortType;
+        use std::fmt::Write as _;
+        for preset in &PRESETS {
+            let t = preset.theme;
+            let kinds = [
+                Some(PortType::VaryingNumber),
+                Some(PortType::VaryingColor),
+                Some(PortType::Action),
+                Some(PortType::Solid),
+                Some(PortType::UniformNumber),
+                Some(PortType::UniformColor),
+                Some(PortType::ListNumber),
+                Some(PortType::ListColor),
+                None,
+            ];
+            let mut row = format!("{:<10}", preset.key);
+            for ty in kinds {
+                let ratio = contrast(t.text_primary(), t.far_ground(ty));
+                let _ = write!(row, " {ratio:5.2}");
+                assert!(ratio >= 4.5, "{}: {ty:?} is {ratio}", preset.key);
+                assert_ne!(t.far_ground(ty), t.bg_primary(), "{}: {ty:?}", preset.key);
+            }
+            println!("{row}");
+        }
+    }
+
+    /// The danger color reads on every ground it is drawn on in every look: the bar's, a
+    /// list's, a node's two row bands and a toast's own tint, where it is the glyph and the
+    /// words are the ordinary ink; and dark ink reads on it, Blackout's caption.
+    #[test]
+    fn the_danger_color_reads_in_every_preset() {
+        for preset in &PRESETS {
+            let t = preset.theme;
+            for (ground, least) in [
+                (t.bg_header(), 4.5),
+                (t.bg_primary(), 4.5),
+                (t.bg_secondary(), 4.5),
+                (t.bg_tertiary(), 4.0),
+                (t.danger_ground(), 3.0),
+            ] {
+                let ratio = contrast(t.danger(), ground);
+                assert!(ratio >= least, "{}: {ratio} on {ground:?}", preset.key);
+            }
+            assert!(contrast(t.bg_header(), t.danger()) >= 4.5, "{}", preset.key);
+            let ratio = contrast(t.text_primary(), t.danger_ground());
+            assert!(ratio >= 4.5, "{}: a toast's words at {ratio}", preset.key);
         }
     }
 

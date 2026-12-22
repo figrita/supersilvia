@@ -59,9 +59,10 @@ pub struct NumberSpec {
     /// What a person calls this control, for its tooltip. Empty where the name it is found by
     /// is one a person reads already.
     pub label: &'static str,
-    /// A fader rather than a scrub: a drag puts the value where the pointer is along the trough,
-    /// so the hand and the fill travel together. For a control long enough to be aimed at.
-    pub fader: bool,
+    /// A fader rather than a scrub, with what stands at its two ends: a cap on a groove
+    /// ([`fader_chrome`]), and a drag puts the cap where the pointer is, so the hand and the cap
+    /// travel together. For a control long enough to be aimed at.
+    pub fader: Option<(&'static str, &'static str)>,
     pub value: f32,
     /// What the definition says this control is when nothing has been dialed: `D`.
     pub default: f32,
@@ -284,6 +285,8 @@ struct Chrome {
     /// them — so "is there a cap here" and "is there a cap at all" are the same question.
     dec_rect: Rect,
     inc_rect: Rect,
+    /// Where a typed entry's field goes: the trough, or a field of its own over a fader.
+    field: Rect,
 }
 
 /// Points sampled evenly around an arc, both ends included — the corner geometry
@@ -386,8 +389,13 @@ fn chrome(
     spec: &NumberSpec,
     theme: &Theme,
     enabled: bool,
+    // A typed entry is open on it, whose field stands where a fader's cap would.
+    typing: bool,
     zoom: f32,
 ) -> Chrome {
+    if let Some(ends) = spec.fader {
+        return fader_chrome(ui, rect, spec, ends, typing, theme);
+    }
     let radius = CornerRadius::same(theme::RADIUS_SM);
     let painter = ui.painter();
     painter.rect_filled(rect, radius, theme.bg_interactive());
@@ -516,6 +524,212 @@ fn chrome(
         trough,
         dec_rect,
         inc_rect,
+        field: trough,
+    }
+}
+
+/// How tall a fader is.
+pub const FADER_HEIGHT: f32 = 36.0;
+/// The room at each end of a fader for the letter that names it.
+const FADER_END: f32 = 20.0;
+/// How wide a fader's cap is.
+const FADER_CAP: f32 = 18.0;
+/// How thick a fader's groove is.
+const FADER_GROOVE: f32 = 6.0;
+/// How many ticks stand along a fader: its ends, its middle and three between each.
+const FADER_TICKS: usize = 9;
+/// The least a fader's cap travels before its steppers give up their room.
+const FADER_TRAVEL: f32 = 60.0;
+
+/// Where a fader in `rect` carries the middle of its cap, end to end, and its two steppers, or
+/// [`Rect::NOTHING`] where it is too narrow for them.
+pub fn fader_track(rect: Rect) -> (Rect, [Rect; 2]) {
+    let room = rect.shrink2(vec2(FADER_END, 0.0));
+    let steppers = room.width() > FADER_TRAVEL + FADER_CAP + BUTTON_WIDTH * 2.0;
+    let (inset, caps) = if steppers {
+        (
+            BUTTON_WIDTH,
+            [
+                room.with_max_x(room.min.x + BUTTON_WIDTH),
+                room.with_min_x(room.max.x - BUTTON_WIDTH),
+            ],
+        )
+    } else {
+        (0.0, [Rect::NOTHING; 2])
+    };
+    // Never without width: a drag divides by it.
+    let half = ((room.width() - FADER_CAP) * 0.5 - inset).max(0.5);
+    (
+        Rect::from_center_size(rect.center(), vec2(half * 2.0, rect.height())),
+        caps,
+    )
+}
+
+/// A fader's cap at `at`: a step down the ink ladder at rest and at its top under a hand, with a
+/// line down its middle where the value is read against the ticks.
+fn fader_cap(painter: &eframe::egui::Painter, at: Pos2, height: f32, over: bool, theme: &Theme) {
+    let cap = Rect::from_center_size(at, vec2(FADER_CAP, height));
+    let fill = if over {
+        theme.text_primary()
+    } else {
+        theme.text_secondary()
+    };
+    painter.rect(
+        cap,
+        theme::RADIUS_SM,
+        fill,
+        Stroke::new(1.0, theme.bg_header()),
+        eframe::egui::StrokeKind::Outside,
+    );
+    painter.line_segment(
+        [
+            Pos2::new(at.x, cap.min.y + 4.0),
+            Pos2::new(at.x, cap.max.y - 4.0),
+        ],
+        Stroke::new(2.0, theme.bg_header()),
+    );
+}
+
+/// A fader's chrome: a sunken strip with a name at each end, a ticked groove between them, and
+/// a cap on it where the value is. The groove is lit either side of the cap, and each end's name
+/// with it, by how much of that end the value holds, so which one is up reads without a number.
+///
+/// Its two steppers are painted while the pointer is on it and their room is kept while it is
+/// not, so nothing moves as a hand arrives.
+fn fader_chrome(
+    ui: &Ui,
+    rect: Rect,
+    spec: &NumberSpec,
+    (low, high): (&str, &str),
+    typing: bool,
+    theme: &Theme,
+) -> Chrome {
+    let painter = ui.painter();
+    let (track, [dec_rect, inc_rect]) = fader_track(rect);
+    let radius = CornerRadius::same(theme::RADIUS_MD);
+    let middle = rect.center().y;
+    let x_of = |fraction: f32| track.min.x + track.width() * fraction;
+    let share = spec.fraction();
+
+    painter.rect_filled(rect, radius, theme.bg_sunken());
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, theme.border_normal()),
+        eframe::egui::StrokeKind::Inside,
+    );
+
+    for (word, x, held) in [
+        (low, rect.min.x + FADER_END * 0.5 + 1.0, 1.0 - share),
+        (high, rect.max.x - FADER_END * 0.5 - 1.0, share),
+    ] {
+        painter.text(
+            Pos2::new(x, middle),
+            Align2::CENTER_CENTER,
+            word,
+            theme::strong_font(theme::FONT_BASE),
+            theme.text_muted().lerp_to_gamma(theme.text_primary(), held),
+        );
+    }
+
+    let ppp = ui.ctx().pixels_per_point();
+    let whole = |v: f32| ((v * ppp).floor() + 0.5) / ppp;
+    for i in 0..FADER_TICKS {
+        let along = i as f32 / (FADER_TICKS - 1) as f32;
+        let reach = if i % (FADER_TICKS / 2) == 0 {
+            11.0
+        } else {
+            7.0
+        };
+        let x = whole(x_of(along));
+        painter.line_segment(
+            [Pos2::new(x, middle - reach), Pos2::new(x, middle + reach)],
+            Stroke::new(1.0, theme.border_strong()),
+        );
+    }
+
+    let groove = Rect::from_center_size(
+        rect.center(),
+        vec2(track.width() + FADER_GROOVE, FADER_GROOVE),
+    );
+    let round = (FADER_GROOVE * 0.5) as u8;
+    painter.rect_filled(groove, round, theme.bg_header());
+    let at = x_of(share);
+    let lit = |held: f32| theme.primary().gamma_multiply(0.15 + 0.65 * held);
+    painter.rect_filled(
+        groove.with_max_x(at),
+        CornerRadius {
+            nw: round,
+            sw: round,
+            ne: 0,
+            se: 0,
+        },
+        lit(1.0 - share),
+    );
+    painter.rect_filled(
+        groove.with_min_x(at),
+        CornerRadius {
+            nw: 0,
+            sw: 0,
+            ne: round,
+            se: round,
+        },
+        lit(share),
+    );
+
+    let over = ui.rect_contains_pointer(rect);
+    if over {
+        let pointer = ui.ctx().pointer_latest_pos();
+        for (r, mark) in [(dec_rect, Icon::Minus), (inc_rect, Icon::Plus)] {
+            if !r.is_positive() {
+                continue;
+            }
+            if pointer.is_some_and(|p| r.contains(p)) {
+                painter.rect_filled(
+                    r.shrink2(vec2(0.0, 8.0)),
+                    theme::RADIUS_SHARP,
+                    theme.bg_hover(),
+                );
+            }
+            icon::paint(
+                painter,
+                Rect::from_center_size(r.center(), vec2(MARK, MARK)),
+                mark,
+                theme.text_secondary(),
+            );
+        }
+    }
+
+    if !typing {
+        fader_cap(
+            painter,
+            Pos2::new(at, middle),
+            rect.height() - 8.0,
+            over,
+            theme,
+        );
+    }
+
+    // Where a bound fader out of pick-up is: a hairline across the strip in the accent, over
+    // the cap, since the two are close together when it is about to be picked up.
+    if let Some(ghost) = spec.ghost {
+        let x = x_of(spec.fraction_of(ghost));
+        painter.line_segment(
+            [
+                Pos2::new(x, rect.min.y + 3.0),
+                Pos2::new(x, rect.max.y - 3.0),
+            ],
+            Stroke::new(1.5, theme.accent()),
+        );
+    }
+    if spec.learning {
+        crate::ui::learning_ring(ui, rect, 1.0, theme);
+    }
+    Chrome {
+        trough: track,
+        dec_rect,
+        inc_rect,
+        field: Rect::from_center_size(rect.center(), vec2(84.0_f32.min(rect.width()), HEIGHT)),
     }
 }
 
@@ -561,7 +775,8 @@ pub fn scrub(
         trough,
         dec_rect,
         inc_rect,
-    } = chrome(ui, rect, spec, theme, enabled, zoom);
+        ..
+    } = chrome(ui, rect, spec, theme, enabled, false, zoom);
     let painter = ui.painter();
 
     // A connected control's number is the value arriving down the cable, so it is drawn as
@@ -577,8 +792,9 @@ pub fn scrub(
     // Where the number sits is where the value is, and everything else on the bar is track.
     // The rect is measured from the shown text, so a unit widens it along with the number —
     // there is no separate fit to fall out of step and clip the unit off, as silvia's does.
-    // A varying value's picture says what the word would, so the word is left off it.
-    let shown = if spec.varying && spec.picture.is_some() {
+    // A varying value's picture says what the word would, so the word is left off it, and a
+    // fader's cap says it against its ticks; the hover says it in digits.
+    let shown = if spec.fader.is_some() || spec.varying && spec.picture.is_some() {
         String::new()
     } else {
         spec.with_unit()
@@ -683,7 +899,7 @@ pub fn scrub(
         // The press is what the split is read from: a scrub that started on the number stays a
         // scrub once it leaves it. A fader has no such split, since all of it is track.
         if let Some(pos) = press
-            && !spec.fader
+            && spec.fader.is_none()
             && !value_rect.contains(pos)
             && !dec_rect.contains(pos)
             && !inc_rect.contains(pos)
@@ -737,7 +953,7 @@ pub fn scrub(
         } else {
             response.drag_delta().x
         };
-        if spec.fader {
+        if spec.fader.is_some() {
             // From where the pointer is, or from its raw motion where it is held still: the
             // place is kept rather than read, so `Shift` can move it by tenths. Held, it stops
             // at the ends of the trough, where the hand would see a pointer stop.
@@ -938,7 +1154,8 @@ enum Typing {
 /// The control as a text field, while one is open on it.
 ///
 /// **The chrome stays.** Only the value, in the trough between the caps, becomes an editable
-/// field — the background, the caps and the bevel are the same `chrome` call `scrub` makes,
+/// field, or on a fader a field over the middle of its groove — the background, the caps and
+/// the bevel are the same `chrome` call `scrub` makes,
 /// so clicking a control to type into it does not swap it for a bare text box.
 ///
 /// **Up and down step, rather than moving a cursor there is nowhere to move it to.** silvia's
@@ -957,7 +1174,13 @@ fn typed_entry(
         return Typing::Idle;
     };
 
-    let trough = chrome(ui, rect, spec, theme, true, zoom).trough;
+    let field = chrome(ui, rect, spec, theme, true, true, zoom).field;
+    if spec.fader.is_some() {
+        // A recess of its own over the groove, since a fader has no digits to edit in place.
+        ui.painter()
+            .rect_filled(field, theme::RADIUS_SM, theme.bg_interactive());
+        bevel_border(ui.painter(), field, zoom, theme);
+    }
 
     let multiplier = multiplier(ui.ctx().input(|i| i.modifiers));
     if let Some(next) = arrow_step(ui, spec, multiplier) {
@@ -973,20 +1196,19 @@ fn typed_entry(
     // readout's makes the number jump the moment it is clicked, which is the one frame the
     // eye is already on it.
     let row = ui.ctx().fonts_mut(|f| f.row_height(&font));
-    let pad = ((trough.height() - row) * 0.5).max(0.0);
-    let output = ui
-        .scope_builder(eframe::egui::UiBuilder::new().max_rect(trough), |ui| {
-            TextEdit::singleline(&mut text)
-                .id(edit_id)
-                .font(font)
-                .horizontal_align(eframe::egui::Align::Center)
-                .text_color(theme.text_primary())
-                .background_color(Color32::TRANSPARENT)
-                .margin(vec2(2.0, pad))
-                .desired_width(trough.width())
-                .show(ui)
-        })
-        .inner;
+    let pad = ((field.height() - row) * 0.5).max(0.0);
+    // A child that takes no room of its own: the control has its room already, and a field
+    // shorter than the control would otherwise pull up what stands under it.
+    let mut inside = ui.new_child(eframe::egui::UiBuilder::new().max_rect(field));
+    let output = TextEdit::singleline(&mut text)
+        .id(edit_id)
+        .font(font)
+        .horizontal_align(eframe::egui::Align::Center)
+        .text_color(theme.text_primary())
+        .background_color(Color32::TRANSPARENT)
+        .margin(vec2(2.0, pad))
+        .desired_width(field.width())
+        .show(&mut inside);
     let response = output.response;
 
     // The frame the field first appears on is the frame it takes the keyboard — and the frame
@@ -1314,7 +1536,7 @@ mod tests {
         let range = ControlRange { min, max, step };
         NumberSpec {
             label: "Frequency",
-            fader: false,
+            fader: None,
             value,
             default: min,
             range,
