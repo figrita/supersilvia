@@ -960,6 +960,14 @@ picture the project keeps: silvia forgot a painting on a reload, and here it is 
 and a tick that changed nothing publishes the same `Arc` and uploads nothing. A canvas nobody
 has painted on publishes a blank of its background at the size Canvas Size names, and a painting
 of another size is stretched to it, once, when the menu moves.
+**A picture is measured before it is read.** Its size is in the file's first bytes and is only a
+claim: a GIF of 43 bytes can say 65535 pixels a side. So the size is read alone, and a side over
+16384, the largest texture of every GPU the app runs on, is refused on the node — *huge.gif is
+65535x65535: the largest picture is 16384 on a side* — as is a still over 512 MB decoded or a
+GIF whose one frame is over the bound below, *too large to load*. Each GIF frame is
+held to the same before it is allocated. `video::png` reads a PNG's header for itself, by the
+same rule, for the asset cards.
+
 
 **On disk it is a PNG in the project's `assets/`**, beside the media a node was handed:
 
