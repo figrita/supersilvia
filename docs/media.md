@@ -162,7 +162,7 @@ not alpha**: ScreenCaptureKit leaves what is outside a window clear, so the fram
 layout and the conversion pass writes it opaque. That is read in `SCStream.h`, where the
 stream's background colour is clear by default, and not on a captured screen. **The menu
 bar's *Stop sharing* ends the stream, and the end reaches the status line two ways**, each
-writing *the source stopped* where the camera's `error` reads a pipeline's end of stream: the
+writing *the source stopped* where a pipeline's end of stream is read as *the screen stopped*: the
 delegate's `stream:didStopWithError:`, whose error is taken as optional because a nil one has
 been seen despite the header, and a sample whose `SCStreamFrameInfoStatus` is
 `SCFrameStatusStopped`. A stop the system caused rather than the person carries its reason
@@ -415,6 +415,10 @@ listing — the microphones', the cameras' — is started, and a node that takes
 Plasma's own consumer of a screen cast (`plasma-screencast-node-<n>`, a live window
 thumbnail), so the burst comes and goes with Plasma, not with anything the app does. Seen with
 PipeWire's plugin on Fedora 44, 28 September 2026.
+
+**A camera that cannot be opened says so in plain words** — *the camera is in use by another
+program*, *the camera has no picture of that size: set Size to Auto* — and never by the pipeline,
+which the log has with the element that failed and its own message (`fault::source`).
 
 **Nothing converts a camera's frame on the CPU, and nothing copies it before the upload.** The
 sink asks for any of the formats the renderer uploads as they are — RGB in four byte orders,

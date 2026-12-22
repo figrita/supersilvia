@@ -10,6 +10,9 @@
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use std::path::Path;
+use std::sync::LazyLock;
+
+use crate::repeats::Repeats;
 
 /// The error on `pipeline`'s bus, if one was posted, in plain words, every one of them logged.
 /// Never waits.
@@ -90,6 +93,74 @@ fn plain(error: &gst::glib::Error, element: Option<&str>, debug: &str) -> (Strin
         },
         true,
     )
+}
+
+/// Why a pipeline reading `what` — *the camera* — stopped, in plain words, with the element,
+/// its message and `description`, the whole pipeline, in the log. Never waits. A camera is
+/// tried again every second, so a line already logged is held back.
+///
+/// End-of-stream counts. A camera unplugged and a screen cast the desktop stopped — its own
+/// "stop sharing" button — both arrive as one rather than as an error, and without it the
+/// source freezes on its last frame and says nothing.
+pub(super) fn source(pipeline: &gst::Pipeline, what: &str, description: &str) -> Option<String> {
+    let bus = pipeline.bus()?;
+    let mut said: Option<(String, bool)> = None;
+    // Asked for together, since the bus drops every message ahead of the one asked for.
+    while let Some(message) = bus.pop_filtered(&[gst::MessageType::Error, gst::MessageType::Eos]) {
+        let gst::MessageView::Error(e) = message.view() else {
+            said.get_or_insert_with(|| (format!("{what} stopped"), false));
+            continue;
+        };
+        let (error, debug) = (e.error(), e.debug().unwrap_or_default());
+        let from = message.src().map(|s| s.path_string().to_string());
+        log_source(&format!(
+            "{} ({}): {error}; {debug}",
+            from.unwrap_or_default(),
+            description
+        ));
+        let more = plain_source(&error, what, &debug);
+        if said.as_ref().is_none_or(|s| !s.1 && more.1) {
+            said = Some(more);
+        }
+    }
+    said.map(|(words, _)| words)
+}
+
+/// What is said of a source whose pipeline would not start and gave no reason of its own.
+/// `why` and `description` go to the log.
+pub(super) fn unopened(what: &str, why: &str, description: &str) -> String {
+    log_source(&format!("{description}: {why}"));
+    format!("{what} could not be opened: the log says why")
+}
+
+fn log_source(line: &str) {
+    static SAID: LazyLock<Repeats> = LazyLock::new(Repeats::default);
+    if let Some(line) = SAID.say(line) {
+        log::warn!("video source: {line}");
+    }
+}
+
+/// An error of a source's pipeline in plain words, and whether they say more than that its
+/// frames stopped.
+fn plain_source(error: &gst::glib::Error, what: &str, debug: &str) -> (String, bool) {
+    if error.matches(gst::ResourceError::NotFound) {
+        return (format!("{what} is not there: is it plugged in?"), true);
+    }
+    if error.matches(gst::ResourceError::Busy) {
+        return (format!("{what} is in use by another program"), true);
+    }
+    if error.matches(gst::ResourceError::NotAuthorized) {
+        return (format!("{what} may not be used: allow it first"), true);
+    }
+    if debug.contains("not-negotiated") {
+        let words = format!("{what} has no picture of that size: set Size to Auto");
+        return (words, true);
+    }
+    if debug.contains("streaming stopped, reason") {
+        return (format!("{what} stopped"), false);
+    }
+    let words = error.message().trim().trim_end_matches('.').to_string();
+    (format!("{what} could not be read: {words}"), true)
 }
 
 /// Whether `path` is a file with something in it, which is what a finished video, GIF or PNG
