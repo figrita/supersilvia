@@ -1,19 +1,20 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# The GStreamer the macOS bundle and the Windows folder carry: every element supersilvia makes,
-# by name in src/ or inside a pipeline string there, the demuxers, parsers and decoders
-# decodebin reaches for the files nodes::Accepts lets in, and the device providers a menu
-# lists, each beside the plugin it is in. packaging/macos/build-app.sh and
-# packaging/windows/build.sh read it, carry each plugin named here for their machine, and
-# follow the libraries those plugins link. A plugin no row names is not carried.
+# The GStreamer the macOS bundle, the Windows folder and the Linux bundle carry: every element
+# supersilvia makes, by name in src/ or inside a pipeline string there, the demuxers, parsers and
+# decoders decodebin reaches for the files nodes::Accepts lets in, and the device providers a
+# menu lists, each beside the plugin it is in. packaging/macos/build-app.sh,
+# packaging/windows/build.sh and packaging/linux/gstreamer/carry.sh read it, carry each plugin
+# named here for their machine, and follow the libraries those plugins link. A plugin no row names
+# is not carried.
 #
 # One row per feature:  <feature> <plugin> [machines]
 #
 #   feature   an element or a device provider, as gst-inspect-1.0 names it; `*` carries the
 #             plugin for what it registers besides elements
 #   plugin    the plugin's name, as gst-inspect-1.0 says it: gst<plugin>.dll on Windows,
-#             libgst<plugin>.dylib on macOS
-#   machines  macos, windows or both, comma-separated; every machine where it is left out
+#             libgst<plugin>.dylib on macOS, libgst<plugin>.so on Linux
+#   machines  macos, windows and linux, comma-separated; every machine where it is left out
 #
 # The plugin is written here rather than looked up because a hardware codec's elements are
 # registered only on a machine with that hardware, which the machine building the package
@@ -75,8 +76,8 @@ vp9dec                  vpx
 dav1ddec                dav1d
 avdec_mpeg4             libav
 avdec_mpeg2video        libav
-avdec_h264              libav           windows
-avdec_h265              libav           windows
+avdec_h264              libav           windows,linux
+avdec_h265              libav           windows,linux
 avdec_aac               libav
 avdec_ac3               libav
 avdec_wmav2             libav
@@ -84,6 +85,24 @@ mpg123audiodec          mpg123
 opusdec                 opus
 vorbisdec               vorbis
 flacdec                 flac
+
+# Linux: a camera, a microphone, the screen, and VA-API's codecs with the conversion that hands
+# their frames to the GPU (platform/linux/). A webcam's JPEG reaches vajpegdec only through jpegparse.
+v4l2src                 video4linux2    linux
+v4l2deviceprovider      video4linux2    linux
+pulsesrc                pulseaudio      linux
+pulsedeviceprovider     pulseaudio      linux
+pipewiresrc             pipewire        linux
+pipewiredeviceprovider  pipewire        linux
+vapostproc              va              linux
+vajpegdec               va              linux
+jpegparse               jpegformat      linux
+vah264enc               va              linux
+vah264dec               va              linux
+vah265enc               va              linux
+vah265dec               va              linux
+vaav1enc                va              linux
+vaav1dec                va              linux
 
 # macOS: VideoToolbox, a camera and a microphone (platform/macos/video.rs, platform/macos/audio.rs)
 vtenc_h264_hw           applemedia      macos
@@ -111,14 +130,14 @@ d3d12h265dec            d3d12           windows
 d3d12av1dec             d3d12           windows
 d3d12h264enc            d3d12           windows
 # NVENC, Quick Sync and AMF: platform::video::CODECS
-nvh264enc               nvcodec         windows
-nvh264dec               nvcodec         windows
-nvcudah264enc           nvcodec         windows
-nvh265enc               nvcodec         windows
-nvh265dec               nvcodec         windows
-nvcudah265enc           nvcodec         windows
-nvav1enc                nvcodec         windows
-nvav1dec                nvcodec         windows
+nvh264enc               nvcodec         windows,linux
+nvh264dec               nvcodec         windows,linux
+nvcudah264enc           nvcodec         windows,linux
+nvh265enc               nvcodec         windows,linux
+nvh265dec               nvcodec         windows,linux
+nvcudah265enc           nvcodec         windows,linux
+nvav1enc                nvcodec         windows,linux
+nvav1dec                nvcodec         windows,linux
 qsvh264enc              qsv             windows
 qsvh264dec              qsv             windows
 qsvh265enc              qsv             windows

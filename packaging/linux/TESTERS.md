@@ -1,9 +1,10 @@
 # Trying supersilvia on Linux
 
 Thank you for testing. This build is early. It is one file, an AppImage, that runs without
-being installed and changes nothing on your system. What it does not carry is the media
-framework and the drivers, which every video app on Linux takes from the system: you install
-those from your distribution once, below, and `--check` tells you whether anything is missing.
+being installed and changes nothing on your system. It carries the media framework it plays and
+records with. The one thing it takes from your system is your GPU's drivers: most desktops have
+them already, the few that need adding are below, and `--check` tells you whether any is
+missing.
 
 **This is an alpha.** Projects you save with it may not open in the next build: the file
 format can still change without warning, and nothing converts old files. Keep anything you
@@ -15,71 +16,65 @@ bug report channel, https://discord.gg/prRuJ6rvy.
 **You need**
 
 - A 64-bit PC (x86_64).
-- A distribution from 2024 or later: **Ubuntu 24.04** or newer, **Debian 13**, **Fedora 40**
-  or newer, or **Arch**. The AppImage needs glibc 2.39 and GStreamer 1.24 or newer, so Ubuntu
-  22.04 and Debian 12 are too old.
+- A distribution from 2022 or later: **Ubuntu 22.04**, **Debian 12**, **Linux Mint 21**, or
+  anything newer, **Fedora**, **Arch** or **openSUSE Tumbleweed**. The AppImage needs glibc
+  2.35, and nothing else about the distribution's version matters.
 - A GPU with a **Vulkan** driver: Intel or AMD with Mesa, which your distribution installs.
   Software rendering is refused.
 - A **Wayland** session — KDE Plasma or GNOME, which most distributions default to — for the
   pop-out and fullscreen picture windows. Under X11 the editor opens but those windows do not.
 
-## Install what it uses
+## Your GPU's drivers
 
-One command for your distribution. It is GStreamer and its plugins, PipeWire's GStreamer plugin
-for screen capture, and the Vulkan driver.
+supersilvia draws with your GPU's Vulkan driver, and records, renders video and imports video
+files on your GPU's video engine. Desktops install the first. Some leave the second out, and
+then `--check`'s **hardware codec** line warns: install it as below. If that line passes, there
+is nothing to install.
 
-**Ubuntu 24.04 and later, Debian 13:**
+**Ubuntu 22.04 and later, Linux Mint 21 and later, Debian 12 and 13:**
 
 ```sh
-sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
-  gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pipewire gstreamer1.0-pulseaudio \
-  mesa-vulkan-drivers mesa-va-drivers
+sudo apt install mesa-vulkan-drivers mesa-va-drivers     # AMD, and Intel's Vulkan
+sudo apt install intel-media-va-driver-non-free          # Intel
 ```
 
-On an Intel GPU also install `intel-media-va-driver-non-free`. It is outside the repositories
-a new system starts with:
+The Intel one is outside the repositories a new system starts with:
 
 - **Ubuntu:** enable *multiverse* first, with `sudo add-apt-repository multiverse`.
-- **Debian 13:** enable *non-free* first. It is not the *non-free-firmware* that the installer
+- **Debian:** enable *non-free* first. It is not the *non-free-firmware* that the installer
   turns on. Add the word `non-free` after `main` in `/etc/apt/sources.list` (or on the
   `Components:` lines of `/etc/apt/sources.list.d/debian.sources`), then run `sudo apt update`.
 
-**Linux Mint 22** is built on Ubuntu 24.04 and takes the same packages. Its usual desktop
-session is X11, where the editor opens but the pop-out and fullscreen picture windows do not.
-The login screen also offers Cinnamon on Wayland, which Mint 22 calls experimental. supersilvia
-has not been tried on Mint, in either session.
-
-**Fedora:**
+**Fedora** leaves H.264 and HEVC out of its video drivers. Enable
+[RPM Fusion](https://rpmfusion.org/Configuration), free and nonfree, then:
 
 ```sh
-sudo dnf install gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free \
-  gstreamer1-plugins-ugly-free gstreamer1-plugin-libav pipewire-gstreamer mesa-vulkan-drivers
-```
-
-Fedora leaves the H.264 and HEVC codecs out, and importing a video file needs your GPU's video
-engine to encode one. Enable [RPM Fusion](https://rpmfusion.org/Configuration), free and
-nonfree, then:
-
-```sh
-sudo dnf swap ffmpeg-free ffmpeg --allowerasing            # H.264 and HEVC files
 sudo dnf swap mesa-va-drivers mesa-va-drivers-freeworld    # AMD
 sudo dnf install intel-media-driver                        # Intel
 ```
 
-RPM Fusion's [multimedia page](https://rpmfusion.org/Howto/Multimedia) has the rest.
-
 **Arch:**
 
 ```sh
-sudo pacman -S gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly \
-  gst-libav gst-plugin-pipewire gst-plugin-va vulkan-icd-loader
 sudo pacman -S vulkan-intel intel-media-driver   # Intel
 sudo pacman -S vulkan-radeon                     # AMD
 ```
 
-**Steam Deck** is not supported yet, and supersilvia has not been tried on one. SteamOS keeps its
-system read-only, and a system update can remove the packages you add with `pacman`, so what
-supersilvia needs would not stay installed.
+**openSUSE Tumbleweed:**
+
+```sh
+sudo zypper install libvulkan_intel intel-media-driver   # Intel
+```
+
+On AMD, openSUSE's own Mesa leaves H.264 and HEVC out, and the
+[Packman](https://en.opensuse.org/Additional_package_repositories#Packman) repository's has them.
+
+**Linux Mint** usually runs an X11 session, where the editor opens but the pop-out and
+fullscreen picture windows do not. The login screen also offers Cinnamon on Wayland, which Mint
+22 calls experimental. supersilvia has not been tried on Mint, in either session.
+
+**Steam Deck:** supersilvia needs nothing installed there now, so it may run in Desktop Mode, but
+it has not been tried on one. If you have a Deck, `--check`'s output from it is very welcome.
 
 **NVIDIA** has had less testing than Intel. supersilvia renders on the strongest GPU the machine has — a discrete
 card, NVIDIA or AMD, before an integrated one — so a machine with an NVIDIA card renders on it
@@ -88,8 +83,7 @@ press Restart to apply, or start it with `SUPERSILVIA_ADAPTER` in front of the c
 which wins over the preference: `SUPERSILVIA_ADAPTER=integrated` for the integrated GPU, or a
 piece of a GPU's name, such as `intel`, `radeon` or `nvidia`. On a virtual machine with no GPU,
 tick Allow a software GPU there, or set `SUPERSILVIA_SOFTWARE_GPU=1`. `--check` names the GPU
-it picked. Install
-`gstreamer1.0-plugins-bad` / `gst-plugins-bad` for the NVENC codecs.
+it picked. Install NVIDIA's own driver from your distribution, which brings Vulkan and the NVENC codecs with it.
 
 ## Run it
 
@@ -123,18 +117,17 @@ FUSE by adding `--appimage-extract-and-run` straight after the file name
 ## What `--check` says
 
 It asks your system everything supersilvia uses, without opening a window, and prints a line
-for each. On an Ubuntu 24.04 machine with an Intel GPU and the packages above, the start of it
-looks like this:
+for each. On a machine with an Intel GPU and its driver, it starts like this:
 
 ```
 supersilvia 0.9.0-alpha.6 --check
 
-  PASS  GStreamer         1.24.2
+  PASS  GStreamer         1.28.7
   PASS  pipelines         all 17
   PASS  video import      all 6
   PASS  PNG and JPEG      all 3
   PASS  Text node         textoverlay
-  PASS  cameras           v4l2src
+  PASS  cameras           all 2
   PASS  microphones       pulsesrc
   PASS  screen capture    pipewiresrc
   PASS  zero-copy video   vapostproc
@@ -147,31 +140,28 @@ supersilvia 0.9.0-alpha.6 --check
 
 - **PASS** — there.
 - **WARN** — missing, and supersilvia runs without it, with one feature off: the line says
-  which, and the plugin set in brackets is the package to install (`gst-plugins-good` is
-  `gstreamer1.0-plugins-good` on Ubuntu, `gstreamer1-plugins-good` on Fedora and
-  `gst-plugins-good` on Arch).
+  which, and what it wants.
 - **FAIL** — supersilvia cannot run until it is fixed. The check then exits with 1.
 
 The lines that matter most:
 
 | line | what it means |
 | --- | --- |
-| **GStreamer**, **pipelines** | the media framework and the elements every picture goes through. A FAIL here is a missing `gst-plugins-base` |
-| **hardware codec** | recording, rendering to a video and importing a video file encode on your GPU's video engine, through VA-API or NVIDIA's NVENC, and this line encodes a few frames to see that it works. A WARN means none of the three do, and says why: *plugin not installed* is a package from above, *nothing for this GPU or its driver* a video driver that is missing, and *the driver refuses it* an encoder that is there and does not run. PNG sequences and GIFs still render |
-| **video import**, **clip formats** | the containers and decoders for files you import; a WARN names which formats are off |
+| **GStreamer**, **pipelines** | the media framework and the elements every picture goes through. The AppImage carries them, so a FAIL here is a bug worth reporting |
+| **hardware codec** | recording, rendering to a video and importing a video file encode on your GPU's video engine, through VA-API or NVIDIA's NVENC, and this line encodes a few frames to see that it works. A WARN means none of the three do, and says why: *nothing for this GPU or its driver* is a video driver that is missing (above), and *the driver refuses it* an encoder that is there and does not run. PNG sequences and GIFs still render |
+| **zero-copy video** | clips drawn straight from an Intel or AMD GPU's video engine. A WARN is that same missing video driver, or an NVIDIA GPU, where clips play all the same |
 | **cameras**, **microphones**, **screen capture** | the Main Input's three kinds of source |
 | **GPU** | the graphics card supersilvia draws on, or every card it was offered and why each was refused |
 | **session** | Wayland, or what X11 costs |
+| **media libraries** | the sound, screen capture and video driver libraries every desktop has: a WARN names the one that is missing and what is off without it |
 | **Vulkan loader**, **window libraries** | libraries opened while running rather than at start |
 | **NDI® runtime** | only needed for NDI, below |
 
 Paste the whole output into a bug report.
 
 If the AppImage will not start at all — not even `--check` — the terminal says which library
-it could not find. It needs these from your system: GStreamer 1.24 or newer (`libgstreamer`,
-`libgstbase`, `libgstapp`, `libgstaudio`, `libgstvideo`, `libgstpbutils`, `libgstallocators`),
-GLib, ALSA (`libasound`), udev (`libudev`) and fontconfig, all of which a desktop has once the
-packages above are in, and glibc 2.39 or newer.
+it could not find. It needs ALSA (`libasound`), udev (`libudev`) and glibc 2.35 or newer, all
+of which a desktop has.
 
 ## NDI
 
@@ -192,7 +182,7 @@ NDI® is a registered trademark of Vizrt NDI AB. [https://ndi.video](https://ndi
 | inside a project | `assets/` the media you imported, `renders/` your renders, `snaps/` your Snaps, `cache/` the re-encoded copies of your clips (made again if you delete it), `.autosave/` unsaved changes (below) |
 | preferences | `~/.config/supersilvia/preferences.json`. Preferences ▸ Files opens it; edit it with supersilvia closed, since it writes its own copy while it runs. A file it cannot read is kept as `preferences.json.bad` |
 | the log | `~/.local/share/supersilvia/logs/`: `supersilvia.log` for the run going on, `previous.log` for the one before. `--check` names it |
-| GStreamer's plugin list | `~/.cache/gstreamer-1.0/`, shared with every GStreamer app |
+| the list of media plugins | `~/.cache/supersilvia/gstreamer.bin`, made again if you delete it |
 
 **Project ▸ Show project folder** opens the folder of the project you are in. After a Snap or
 a render, the note at the foot of the window that says where it went has a **Show** that
@@ -231,8 +221,7 @@ If it crashed, the log says the most. On a system with `systemd-coredump`,
 ## Removing it
 
 Delete the AppImage. Nothing else was installed. To remove what it saved too, delete
-`~/.config/supersilvia/`, `~/.local/share/supersilvia/` and — only if you do not want your
+`~/.config/supersilvia/`, `~/.local/share/supersilvia/`, `~/.cache/supersilvia/` and — only if you do not want your
 projects, renders and Snaps —
 `~/Documents/supersilvia/`, or the projects folder Preferences ▸ Files names if you changed it.
-The packages you installed above are ordinary system packages other apps use as well; leave
-them, or remove them with your package manager.
+Any drivers you installed above are ordinary system packages other apps use as well; leave them.

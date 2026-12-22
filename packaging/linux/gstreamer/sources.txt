@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The source of every library the Linux bundle builds for itself, at the release it carries:
+#   <folder it unpacks to> <SHA-256> <URL>
+# build.sh beside this builds them, and sources.sh archives them as the source offer. GStreamer's version is the macOS and Windows bundles'
+# (packaging/macos/build-app.sh, packaging/windows/env.sh): the three move together.
+glib-2.86.5 ce85a947bb8b3c0204dbeff79aec39bcb46371c6fafb64ba5b8726c71e038d5f https://download.gnome.org/sources/glib/2.86/glib-2.86.5.tar.xz
+libgudev-237 0d06b21170d20c93e4f0534dbb9b0a8b4f1119ffb00b4031aaeb5b9148b686aa https://download.gnome.org/sources/libgudev/237/libgudev-237.tar.xz
+cairo-1.18.4 445ed8208a6e4823de1226a74ca319d3600e83f6369f99b14265006599c32ccb https://cairographics.org/releases/cairo-1.18.4.tar.xz
+fribidi-1.0.16 1b1cde5b235d40479e91be2f0e88a309e3214c8ab470ec8a2744d82a5a9ea05c https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz
+pango-1.50.14 1d67f205bfc318c27a29cfdfb6828568df566795df0cb51d2189cde7f2d581e8 https://download.gnome.org/sources/pango/1.50/pango-1.50.14.tar.xz
+orc-0.4.44 4aeb97aea2b58224029dc2b23d7d064cfa990cb4fb8c4da440bcbe9c95bc5d2d https://gstreamer.freedesktop.org/src/orc/orc-0.4.44.tar.xz
+mpg123-1.34.1 e96ff1978a60511fa2e23c06bcd056d81f57e2a11de7d3dcbbaca71975fcb0ad https://www.mpg123.de/download/mpg123-1.34.1.tar.bz2
+dav1d-1.5.5 ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e https://download.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
+ffmpeg-7.1.6 d1406dea139dba8b99409d78222272fe25fe30cc5dad7e11c70874f45e4ed17f https://ffmpeg.org/releases/ffmpeg-7.1.6.tar.xz
+libva-2.20.0 117f8d658a5fc9ea406ca80a3eb4ae1d70b15a54807c9ed77199c812bed73b60 https://github.com/intel/libva/archive/refs/tags/2.20.0.tar.gz
+gstreamer-1.28.7 787329b2c5758e228a71d926a6dcf960bceaacca3cadd63874ba665dfcda013e https://gstreamer.freedesktop.org/src/gstreamer/gstreamer-1.28.7.tar.xz
+gst-plugins-base-1.28.7 ed6e5410f496d171818763af2265e7977154bc7f9b827e98acf8c5bed21dd5a7 https://gstreamer.freedesktop.org/src/gst-plugins-base/gst-plugins-base-1.28.7.tar.xz
+gst-plugins-good-1.28.7 87256969c82cf3bc8574301f3e7044a90de0ac500a5a27d8ba38c4dde894dd8b https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-1.28.7.tar.xz
+gst-plugins-bad-1.28.7 dc525383c18b2c265bbe6a43d498656cd918aaa130aa4e3abeabcdaa741c3ffe https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-1.28.7.tar.xz
+gst-plugins-ugly-1.28.7 2b681170ddc22b6b283cafeed48f427c30a17056974a6a9ed137c354e0f7730c https://gstreamer.freedesktop.org/src/gst-plugins-ugly/gst-plugins-ugly-1.28.7.tar.xz
+gst-libav-1.28.7 58da51dd39ecf1cf6faade34cc6412001be2e2e145bca8ae0f45336f60a36ab2 https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-1.28.7.tar.xz
+pipewire-1.0.9 a295b3856bc7f55f70be5273f6bad4410cc7893f9ae376f0c04c64357ff824ce https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.0.9/pipewire-1.0.9.tar.gz
+gst-plugin-dav1d-0.15.0 1af679769a9e89f97c224ea4c5b3663b40dfae2d265c4d2953c8b9413aefa273 https://static.crates.io/crates/gst-plugin-dav1d/gst-plugin-dav1d-0.15.0.crate

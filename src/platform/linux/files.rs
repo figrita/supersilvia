@@ -85,9 +85,14 @@ fn open_directory(file: &Path) -> Result<(), String> {
 }
 
 /// `xdg-open` on a path, waited for so a reveal leaves no zombie behind for the rest of the
-/// session.
+/// session. What it opens may be a GStreamer app, which the list of plugins the AppImage's
+/// launcher keeps for this one (`packaging/linux/launch.sh`) is not for.
 fn xdg_open(path: &Path) {
-    match std::process::Command::new("xdg-open").arg(path).spawn() {
+    let opened = std::process::Command::new("xdg-open")
+        .arg(path)
+        .env_remove("GST_REGISTRY_1_0")
+        .spawn();
+    match opened {
         Ok(mut child) => {
             let _ = child.wait();
         }

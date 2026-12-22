@@ -1,20 +1,24 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Where the AppImage's binary is built: Ubuntu 24.04, the oldest mainstream distribution with
-# GStreamer 1.24, which the binary needs. A binary links the glibc it was built against as its
-# floor, so one built here runs on glibc 2.39 and every later one — Ubuntu 24.04, Debian 13,
-# current Fedora and Arch — where one built on a newer box would refuse to start on the older.
-# build.sh builds this image and runs cargo in it; nothing here is installed on the host.
-FROM docker.io/library/ubuntu:24.04
+# Where the Linux bundle is built: Ubuntu 22.04, whose glibc 2.35 is then the oldest it runs on —
+# Ubuntu 22.04, Debian 12, Mint 21, and every later release of each — with the GStreamer it
+# carries built from packaging/linux/gstreamer/sources.txt. The context is packaging/linux/gstreamer.
+# packaging/appimage/build.sh builds this image and runs cargo in it; nothing is installed on the
+# host.
+FROM docker.io/library/ubuntu:22.04
 
-# The -dev packages of what the binary links: GStreamer and its base libraries (app, audio,
-# video, pbutils, allocators), glib, ALSA, udev and fontconfig. Wayland, xkbcommon, X11 and
-# Vulkan are opened at run time and need nothing at build time.
+# The build tools; then the machine's own libraries the bundle links and leaves behind (ALSA, udev,
+# fontconfig, freetype, harfbuzz, libdrm, PulseAudio); then the codecs carried as Ubuntu builds
+# them, all under BSD-like licences. Wayland, xkbcommon, X11 and Vulkan are opened at run time.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl build-essential pkg-config \
-      libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-      libasound2-dev libudev-dev libfontconfig-dev \
+      ca-certificates curl build-essential pkg-config ninja-build nasm flex bison gettext \
+      python3-pip python3-packaging patch patchelf file bzip2 xz-utils \
+      libasound2-dev libudev-dev libfontconfig-dev libfreetype-dev libharfbuzz-dev libdrm-dev \
+      libpulse-dev libdbus-1-dev zlib1g-dev \
+      libffi-dev libpcre2-dev libpixman-1-dev libpng-dev libjpeg-turbo8-dev libjpeg-dev \
+      libogg-dev libvorbis-dev libopus-dev libflac-dev libvpx-dev \
+ && pip3 install --no-cache-dir meson==1.9.1 \
  && rm -rf /var/lib/apt/lists/*
 
 # rust-toolchain.toml asks for stable with rustfmt and clippy; the stable installed here is
@@ -24,3 +28,22 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
       | CARGO_HOME=/usr/local/cargo sh -s -- -y --profile minimal --no-modify-path \
  && rustup component add rustfmt clippy \
  && chmod -R a+rX /usr/local/rustup /usr/local/cargo
+
+COPY build.sh sources.txt pipewire-clock.patch /gstreamer/
+RUN /gstreamer/build.sh glib
+RUN /gstreamer/build.sh text
+RUN /gstreamer/build.sh codecs
+RUN /gstreamer/build.sh ffmpeg
+RUN /gstreamer/build.sh host
+RUN /gstreamer/build.sh core
+RUN /gstreamer/build.sh plugins
+RUN /gstreamer/build.sh pipewire
+RUN /gstreamer/build.sh rust
+
+# harfbuzz's package brings Ubuntu's own GLib to link against. The binary links the carried one.
+RUN cd /usr/lib/x86_64-linux-gnu && for lib in glib gobject gio gmodule gthread; do rm -f lib$lib-2.0.so lib$lib-2.0.a; done
+
+ENV PKG_CONFIG_PATH=/opt/supersilvia-gstreamer/lib/pkgconfig LD_LIBRARY_PATH=/opt/supersilvia-gstreamer/lib
+
+# carry.sh loads every plugin once, and the PipeWire one against the oldest PipeWire it meets.
+RUN apt-get update && apt-get install -y --no-install-recommends libpipewire-0.3-0 && rm -rf /var/lib/apt/lists/*

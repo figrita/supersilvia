@@ -2,7 +2,7 @@
 
 **Status: the metadata is in, and two builds exist.** [`packaging/`](../packaging/) holds
 the desktop entry, the MIME type, the AppStream metainfo, a Flatpak manifest, the AppImage
-build (`packaging/appimage/`), the macOS `.app` build (`packaging/macos/`), and every icon
+build (`packaging/appimage/`), which is the Linux bundled tree below, the macOS `.app` build (`packaging/macos/`), and every icon
 rendered from [`assets/icon/`](../assets/icon/) by `scripts/make-icons.py`; `main.rs` bakes
 the 256 in and sets the app id a Wayland compositor matches the entry by. What is still not
 built is CI and a release pipeline: there is no `.github/` and nothing is published to any

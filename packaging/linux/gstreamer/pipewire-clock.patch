@@ -1,0 +1,16 @@
+pw_stream_get_nsec arrived in PipeWire 0.3.85, and the plugin links the machine's library, which is
+0.3.48 on Ubuntu 22.04 and 0.3.65 on Debian 12. This is what the function does, in its place.
+
+--- a/src/gst/gstpipewireclock.c
++++ b/src/gst/gstpipewireclock.c
+@@ -33,7 +33,9 @@
+   GstClockTime result;
+   uint64_t now;
+ 
+-  now = pw_stream_get_nsec(pclock->stream);
++  struct timespec ts;
++  clock_gettime(CLOCK_MONOTONIC, &ts);
++  now = SPA_TIMESPEC_TO_NSEC(&ts);
+ #if 0
+   struct pw_time t;
+   if (pclock->stream == NULL ||

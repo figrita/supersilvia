@@ -44,8 +44,9 @@ fall back to the desktop's unknown-window icon — which is what happened before
 
 | | | state |
 | --- | --- | --- |
-| [`linux/`](linux/) | desktop entries — the app, and one each for the two kinds of picture window — MIME type for `.ssw`, AppStream metadata, the crates' notices, `install.sh` into any prefix, and [the page for testers](linux/TESTERS.md) | `install.sh` works; the page's packages are tried as [below](#the-appimage), on Fedora 44, Ubuntu 24.04 and Arch and on nothing else: not on Debian, Linux Mint or a Steam Deck |
-| [`appimage/`](appimage/) | `build.sh`: the binary built on Ubuntu 24.04 in a container (`Containerfile`), its glibc and linked libraries checked, its symbols split off, the AppDir, `AppRun`, `.DirIcon`, appimagetool; `symbolize.sh` names a backtrace from those symbols | built here; unpacked, resolved and `--check`ed in clean Fedora 44, Ubuntu 24.04 and Arch containers; its window has not been opened on a desktop here |
+| [`linux/`](linux/) | desktop entries — the app, and one each for the two kinds of picture window — MIME type for `.ssw`, AppStream metadata, the crates' notices, `install.sh` into any prefix, and [the page for testers](linux/TESTERS.md) | `install.sh` works; the page's packages are tried as [below](#the-appimage) |
+| [`linux/gstreamer/`](linux/gstreamer/) | the GStreamer the AppImage carries, built from source, and what puts it beside the app | [below](#the-appimage) |
+| [`appimage/`](appimage/) | `build.sh`: the binary and its GStreamer built on Ubuntu 22.04 in a container (`Containerfile`), its symbols split off, the AppDir, `AppRun`, `.DirIcon`, appimagetool; `symbolize.sh` names a backtrace from those symbols | built here; `--check`ed in clean containers of nine distribution releases; its window opened and recorded from on Fedora 44 |
 | [`flatpak/`](flatpak/) | the Flathub manifest, `io.github.figrita.supersilvia` | skeleton; needs `cargo-sources.json`, a tag and a current runtime |
 | [`windows/`](windows/) | `build.sh`: cross-compiled from Linux with cargo-xwin against GStreamer's MSVC release, set up by `env.sh`, the relocatable folder and its `.zip`; `wine.sh` to run it; the icon and version from `build.rs`; [the page for testers](windows/TESTERS.md); `spout-interop/`, Spout between supersilvia and the Spout SDK on GitHub's Windows machines | built here; `--check`ed and opened under Wine 11. A release run starts it on Windows Server 2025, which has no GPU it takes, so only as far as the box that says so. Its editor has not been opened on Windows here |
 | [`macos/`](macos/) | `build-app.sh`: the `.app` with GStreamer and Syphon inside, its `.dmg` and `.zip`, signed ad hoc or with a Developer ID, and [the page for testers](macos/TESTERS.md) | built and opened on one Apple Silicon Mac; not tried on a Mac that has never had Homebrew or GStreamer |
@@ -58,26 +59,49 @@ packaging/appimage/build.sh     # target/supersilvia-<version>-linux-x86_64.AppI
 
 It needs podman or docker — or, inside a distrobox, the host's podman, which it reaches through
 `flatpak-spawn` — and [appimagetool](https://github.com/AppImage/appimagetool/releases) on
-`PATH` or in `APPIMAGETOOL`. The binary is built in a container from
-[`appimage/Containerfile`](appimage/Containerfile), Ubuntu 24.04, into `target/appimage/`:
-a binary links the glibc it was built against as its floor, and the development box's is
-newer than any LTS distribution's, so a binary from `cargo build` here would refuse to start on
-Ubuntu 24.04. Ubuntu 24.04 is the floor because it is the oldest mainstream distribution with
-GStreamer 1.24, which the `gstreamer` crates' `v1_24` feature makes the binary need.
+`PATH` or in `APPIMAGETOOL`. Everything in it is built in a container from
+[`appimage/Containerfile`](appimage/Containerfile), Ubuntu 22.04: a binary links the glibc it
+was built against as its floor, and 22.04's 2.35 is older than that of Debian 12, Mint 21, the
+Steam Runtime and every later release.
 
-**GStreamer, the Vulkan driver and the windowing libraries are the machine's, not the
-AppImage's**, as they are for every video app on Linux: GStreamer's plugins come with the
-distribution's codecs, VA-API drivers and PipeWire, and a bundled copy would be a second
-GStreamer beside the system's, missing whichever of those it did not carry. So the requirement
-is made explicit twice. `build.sh` holds the binary to a glibc of 2.39 or older and to linking
-nothing past `LINKED` — glibc, GLib, GStreamer's core and base libraries, ALSA, udev and
-fontconfig — failing the build otherwise; and **`supersilvia --check`** (`src/check.rs`) asks a
-running machine for everything the app opens after start-up — every GStreamer element by the
-plugin set it ships in, a hardware codec pair, the GPU `render::adapter` would pick, the Vulkan
-loader and the windowing libraries, the session, the audio server, the MIDI sequencer and the
-NDI® runtime — with a PASS, a WARN or a FAIL for each and an exit code of 1 on a FAIL.
-[`linux/TESTERS.md`](linux/TESTERS.md) is what to install on each distribution and what each
-line means.
+**It carries GStreamer**, built from source in that image, since no distribution that old has the
+1.24 the `gstreamer` crates' `v1_24` feature needs. [`linux/gstreamer/`](linux/gstreamer/) is all
+of it:
+
+| | |
+| --- | --- |
+| `sources.txt` | every source, its version, checksum and address. GStreamer's are the version and the checksums the `.app` and the Windows folder carry |
+| `build.sh` | builds them in the image, one step a layer. FFmpeg is configured LGPL, decoders alone: nothing here encodes video in software |
+| `pipewire-clock.patch` | PipeWire's plugin asks its library for the time through a call Ubuntu 22.04's and Debian 12's do not have; it reads the same clock itself |
+| `carry.sh` | copies the plugins [`gstreamer-plugins.txt`](gstreamer-plugins.txt) names for Linux beside the binary, and every library those and the binary link, then loads each from there |
+| `sources.sh` | the sources in one tar, which goes on the release beside the AppImage, as the LGPL has it |
+
+**What stays the machine's is what has to match the machine**: glibc and libstdc++; the drivers
+and the libraries that open them (Vulkan, libva, libdrm); the clients of its servers (PulseAudio,
+PipeWire, ALSA, udev, Wayland, X11); and its fonts (fontconfig, freetype, harfbuzz). A libva older
+than the driver is refused by it, and the driver follows the kernel and Mesa. `carry.sh`'s `HOST`
+is that list, and a library that is neither built, on it nor Ubuntu's stops the build, as does
+anything that asks for a glibc past 2.35.
+
+**A folder like any other.** Each library finds the next by its place beside it (an `$ORIGIN`
+RPATH) and GStreamer finds its plugins from where `libgstreamer` was loaded, so nothing is put in
+the environment and a program the app starts inherits no library of ours.
+[`linux/launch.sh`](linux/launch.sh), the AppRun, only keeps the system's GStreamer apart: it
+drops the variables that would add plugins built against another one, and gives the list of
+plugins a file of its own, `~/.cache/supersilvia/gstreamer.bin`. `target/AppDir` therefore runs
+from wherever it is put, by its `AppRun`, and is what a Steam depot would hold.
+
+**An AppImage is mounted at a new path at every launch**, which GStreamer reads as every plugin
+having moved, so it lists them all again. That takes about a second here, nearly all of it the VA-API
+and NVENC plugins asking the drivers for their codecs, and `video::ndi::start` keeps it off the
+thread that opens the window. The unpacked folder does it once.
+
+**`supersilvia --check`** (`src/check.rs`) asks a running machine for everything the app opens
+after start-up — every GStreamer element, a hardware codec pair, the GPU `render::adapter` would
+pick, the Vulkan loader, the windowing libraries and those the carried plugins take from the
+machine, the session, the audio server, the MIDI sequencer and the NDI® runtime — with a PASS, a
+WARN or a FAIL for each and an exit code of 1 on a FAIL. [`linux/TESTERS.md`](linux/TESTERS.md)
+is what to install on each distribution and what each line means.
 
 **The AppImage's binary carries no symbols; they are kept beside it.** The container builds
 `dist` with line tables added (`CARGO_PROFILE_DIST_DEBUG=line-tables-only`, nothing stripped),
@@ -110,31 +134,31 @@ zstd and zlib and nothing else, and the mksquashfs it carries writes zstd alone.
 mounts and unpacks the larger block as it does the smaller, under FUSE and with
 `--appimage-extract-and-run`.
 
-**What was tried**, on clean Fedora 44, Ubuntu 24.04 and Arch containers with the packages
-TESTERS.md names and nothing else, no display, and an Intel iGPU handed in as
-`/dev/dri`. On all three the AppImage unpacks with `--appimage-extract` and runs with
-`--appimage-extract-and-run` — a container has no FUSE, and run bare it says so and stops —
-`ldd` finds every library the binary links, `--version` answers, and `--check` exits 0 with
-every GStreamer line, the GPU on the distribution's own Mesa and the Vulkan loader passing. The
-hardware codec line passes on Ubuntu 24.04 (`intel-media-va-driver-non-free`) and Arch
-(`intel-media-driver`), and on Fedora only with RPM Fusion's `intel-media-driver`, as
-TESTERS.md says; Fedora's own `gst-libav` lacks the H.264 and HEVC decoders. The session, audio
-server and MIDI lines warn, as a container has none, and pass the session with Wayland's
-variable set. On Ubuntu 22.04 the binary refuses to start: its glibc is 2.35. Not tried: a
-window, a picture, a camera, a microphone, an imported clip, NDI, FUSE, AMD or NVIDIA.
+**What was tried**, in clean containers with no GStreamer in them, only the Vulkan and VA-API
+drivers TESTERS.md names and the client libraries above, no display, and an Intel iGPU handed in
+as `/dev/dri`: Ubuntu 22.04, 24.04 and 26.04, Debian 12 and 13, Fedora 43 and 44, Arch and
+openSUSE Tumbleweed. On all nine `--check` exits 0, with every GStreamer line, the GPU and the
+hardware codec — a few frames encoded — passing, and again with every symbol bound at the start
+(`LD_BIND_NOW=1`), which finds one the machine's libraries lack. Fedora's Intel driver is RPM
+Fusion's. The session, audio server and MIDI lines warn, as a container has none. In the Steam
+Runtime 4 container the same lines pass once a VA-API driver is added, and the GPU does not: Steam
+hands the machine's own Vulkan driver in, and a plain container has only the software one.
+On a Fedora 44 desktop with that iGPU the window opens, draws and records H.264, and on an NVIDIA
+card there `--check` passes, NVENC's encoder and decoder with it. Not tried: Mint, a Steam Deck,
+Steam itself, and AMD.
 
-## The GStreamer the Windows folder and the `.app` carry
+## The GStreamer the downloads carry
 
-The AppImage takes GStreamer from the machine. The Windows folder and the macOS `.app` carry
-GStreamer's official release instead, and only the part of it the app opens:
-[`gstreamer-plugins.txt`](gstreamer-plugins.txt) is that list, read by both scripts. It has a
+The AppImage carries a GStreamer built from source ([above](#the-appimage)); the Windows folder
+and the macOS `.app` carry GStreamer's official release. Each takes only the part of it the app
+opens: [`gstreamer-plugins.txt`](gstreamer-plugins.txt) is that list, read by all three scripts. It has a
 row for every element `src/` makes, by name or inside a pipeline string — the hardware codecs of
 `platform::video::CODECS` included — every demuxer, parser and decoder `decodebin` reaches for
 the files `nodes::Accepts` lets in, and the device providers a menu lists, each beside the
 plugin it is in and the machines it is for. Each script carries the plugin of every row for its
 machine, the plugin scanner, and every library those and the binary link, followed until
-nothing new appears: from each DLL's import table on Windows, with `llvm-objdump -p`, and with
-`otool -L` on the Mac. On Windows an import that is neither carried nor in
+nothing new appears: with `readelf -d` on Linux, from each DLL's import table on Windows, with
+`llvm-objdump -p`, and with `otool -L` on the Mac. On Windows an import that is neither carried nor in
 [`windows/system-dlls.txt`](windows/system-dlls.txt), the list of what Windows itself has,
 stops the build; the Visual C++ runtime is the one exception
 ([windows/README.md](windows/README.md)). A plugin no row names is not carried, so neither is
@@ -146,14 +170,19 @@ registered only on a machine with that hardware, which the machine building the 
 not be: under Wine, which is how the Windows release is installed and inspected here, no
 NVENC, Quick Sync, AMF or Direct3D 12 codec registers at all. So `build.sh` checks only that
 each plugin's file is in the release, and `build-app.sh` checks every row against the release's
-own `gst-inspect-1.0` before it copies anything, and again from inside the bundle.
+own `gst-inspect-1.0` before it copies anything, and again from inside the bundle. `carry.sh`
+checks every row but the VA-API and NVENC plugins', which `--check` answers for on a machine with the GPU.
 
 **When `src/` makes a new element**, or a format `decodebin` has to reach, add its row with the
 plugin `gst-inspect-1.0 <element>` names on any machine that has it, and the same element to
 `platform::check::GROUPS` for each machine, so `--check` asks for it there. A hardware codec's
 is a row of `platform::video::CODECS` instead, which `--check` tries by encoding with it: a group
 warns about every element that is missing, and no machine has every vendor's. A plugin the release
-lacks stops the build. On Windows, `packaging/windows/wine.sh --check` then says whether each
+lacks stops the build. An element nothing in `src/` names, such as a parser `decodebin` puts in
+front of a decoder, shows itself missing in the tests alone: on Linux, run the `video`, `media` and
+library tests with `LD_LIBRARY_PATH=target/AppDir/usr/lib` and a `GST_REGISTRY_1_0` of their own.
+What only a test uses — `audiotestsrc`, `rawvideoparse`, `multipartdemux` — is not carried, and
+those fail there. On Windows, `packaging/windows/wine.sh --check` then says whether each
 group of elements loads from the folder; the hardware codec line warns under Wine whatever is
 carried.
 
@@ -176,8 +205,9 @@ started twice, to stand at its *cannot start* box, and has to write a log that c
 while it runs and keep the first run's at the second. `--check` runs after it and
 is printed, not judged: these machines have no GPU worth the name and no hardware codec pair,
 so its FAILs there say nothing about a tester's. When all of that passes, the AppImage, the
-Windows `.zip`, the `.dmg`, the Mac `.zip` and `gstreamer-<version>-source.tar` — GStreamer's
-source and `SOURCE-OFFER.txt`, which the LGPL has go with the downloads that carry it — go on a
+Windows `.zip`, the `.dmg`, the Mac `.zip`, `gstreamer-<version>-source.tar` — GStreamer's
+source and `SOURCE-OFFER.txt`, which the LGPL has go with the downloads that carry it — and
+`supersilvia-<version>-linux-libraries-source.tar`, the same for the AppImage, go on a
 **draft** release with `SHA256SUMS.txt`, the SHA-256 of each as `sha256sum` writes it, marked a
 pre-release where the version has a `-`, for a person to look over and publish. A run again for the same tag replaces the draft's files.
 
@@ -218,7 +248,9 @@ down as files, so it can be read without running anything:
 | the Windows folder | `licenses/` |
 
 Each holds `LICENSE`, `rust-crates.txt` and `assets/` — the `licenses/` folder — and the
-`.app` adds Syphon's and GStreamer's, which it carries; no Linux package carries GStreamer.
+`.app` adds Syphon's and GStreamer's, which it carries. The AppImage adds `libraries/`: a README
+of what it carries and from where, and each library's licence. The Flatpak and `install.sh` carry
+no GStreamer.
 The Windows folder adds GStreamer's, and the DirectX Shader Compiler's, which a crate links into
 the binary whole; Help ▸ Licences shows the compiler's after the crates, from
 [`windows/dxc-LICENSE.txt`](windows/dxc-LICENSE.txt).

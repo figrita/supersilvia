@@ -3375,7 +3375,7 @@ ways:
 | **supersilvia** | LICENSE whole: the notice, the section 7 permission, the GNU AGPL |
 | **Rust crates** | every crate compiled into the binary, its declared licence, and every licence text its package carries — `platform::notices::RUST_CRATES` |
 | **Assets** | the repository's `licenses/` folder, file by file: the notices carried over from silvia |
-| **GStreamer** | its LGPL, and that Linux does not carry it: a source build or an install links the distribution's, the AppImage the host's, the Flatpak the `org.freedesktop.Platform` runtime's — `platform::notices::GSTREAMER` |
+| **GStreamer** | its LGPL, and which Linux packages carry it: the AppImage does, a source build or an install links the distribution's, the Flatpak the `org.freedesktop.Platform` runtime's — `platform::notices::GSTREAMER` |
 | **NDI®** | the trademark line, and that the runtime is Vizrt's, installed by the user and never shipped |
 
 **Static height, and cheap at any length.** The crates' tab is twelve thousand lines. Every

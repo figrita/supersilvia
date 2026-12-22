@@ -6,9 +6,9 @@
 //!
 //! A library the binary links is the loader's to find before `main` runs, so a missing one
 //! stops the app before it can say anything; `packaging/linux/TESTERS.md` names those. The
-//! ones here are opened by name once the app is running — by wgpu, winit and the picture
-//! windows — and are looked for where the loader would look: `LD_LIBRARY_PATH`, the loader's
-//! cache, and the usual library folders.
+//! ones here are opened once the app is running — by wgpu, winit, the picture windows and the
+//! plugins of a GStreamer carried beside the app — and are looked for where the loader would
+//! look: `LD_LIBRARY_PATH`, the loader's cache, and the usual library folders.
 
 use crate::check::{Group, Line, Verdict, el};
 use std::path::{Path, PathBuf};
@@ -19,11 +19,14 @@ const GOOD: &str = "gst-plugins-good";
 const BAD: &str = "gst-plugins-bad";
 const UGLY: &str = "gst-plugins-ugly";
 const LIBAV: &str = "gst-libav";
+/// The plugin registers nothing without a driver, so a machine that has it may miss either.
+const VA: &str = "gst-plugins-bad, and your GPU's VA-API driver";
 const PIPEWIRE: &str = "pipewire's GStreamer plugin";
 
 /// Every element the app makes on Linux, by name in `src/` or inside a pipeline string there,
 /// and those `decodebin` reaches for the files `nodes::Accepts` lets in — the Linux side of
-/// `packaging/gstreamer-plugins.txt`, which no Linux package reads, since none carries GStreamer.
+/// `packaging/gstreamer-plugins.txt`, which the AppImage carries. The plugin sets are where a
+/// source build's distribution has them.
 pub const GROUPS: &[Group] = &[
     Group {
         what: "pipelines",
@@ -73,7 +76,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         what: "cameras",
         required: false,
-        elements: &[el("v4l2src", GOOD)],
+        elements: &[el("v4l2src", GOOD), el("jpegparse", BAD)],
     },
     Group {
         what: "microphones",
@@ -88,7 +91,7 @@ pub const GROUPS: &[Group] = &[
     Group {
         what: "zero-copy video",
         required: false,
-        elements: &[el("vapostproc", BAD)],
+        elements: &[el("vapostproc", VA)],
     },
     Group {
         what: "clip formats",
@@ -132,6 +135,17 @@ const X11: &[&str] = &[
     "libXrandr.so.2",
     "libXi.so.6",
     "libxkbcommon-x11.so.0",
+];
+
+/// What the plugins of a carried GStreamer take from the machine (`carry.sh`'s `HOST`), each
+/// with what is off without it.
+const MEDIA: &[(&str, &str)] = &[
+    ("libpulse.so.0", "microphones and system audio"),
+    ("libpipewire-0.3.so.0", "screen capture"),
+    (
+        "libva-drm.so.2",
+        "VA-API, the video engine of an Intel or AMD GPU",
+    ),
 ];
 
 /// Folders the loader searches on the distributions the AppImage is for, where its cache is
@@ -211,6 +225,9 @@ pub fn machine() -> Vec<Line> {
             format!("{} not found", missing.join(", ")),
         )
     });
+    if carries_gstreamer() {
+        lines.push(media_libraries(|name| find_library(name).is_some()));
+    }
     lines.push(audio_server());
     lines.push(if Path::new("/dev/snd/seq").exists() {
         Line::new(Verdict::Pass, "MIDI", "/dev/snd/seq")
@@ -222,6 +239,30 @@ pub fn machine() -> Vec<Line> {
         )
     });
     lines
+}
+
+/// Whether GStreamer is the one beside the app, as in the AppImage, rather than the system's.
+fn carries_gstreamer() -> bool {
+    std::env::current_exe().is_ok_and(|exe| {
+        exe.parent()
+            .is_some_and(|bin| bin.join("../lib/gstreamer-1.0").is_dir())
+    })
+}
+
+/// The machine's libraries that carried plugins load, `there` saying which it has.
+fn media_libraries(there: impl Fn(&str) -> bool) -> Line {
+    let label = "media libraries";
+    let missing: Vec<String> = MEDIA
+        .iter()
+        .filter(|(name, _)| !there(name))
+        .map(|(name, off)| format!("no {name}, so no {off}"))
+        .collect();
+    if missing.is_empty() {
+        let names: Vec<&str> = MEDIA.iter().map(|(name, _)| *name).collect();
+        Line::new(Verdict::Pass, label, names.join(", "))
+    } else {
+        Line::new(Verdict::Warn, label, missing.join("; "))
+    }
 }
 
 /// Which session the editor would open in, and what that costs.
@@ -342,6 +383,14 @@ mod tests {
             "unquoted"
         );
         assert_eq!(pretty_name("NAME=x\n"), None);
+    }
+
+    #[test]
+    fn a_missing_media_library_says_what_is_off() {
+        assert_eq!(media_libraries(|_| true).verdict, Verdict::Pass);
+        let line = media_libraries(|name| name != "libpipewire-0.3.so.0");
+        assert_eq!(line.verdict, Verdict::Warn);
+        assert_eq!(line.detail, "no libpipewire-0.3.so.0, so no screen capture");
     }
 
     #[test]

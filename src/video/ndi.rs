@@ -78,7 +78,7 @@ pub const RUNTIME_URL: &str = "https://ndi.video";
 const PROVIDER: &str = "ndideviceprovider";
 
 /// Register the NDI plugin with GStreamer, once for the process. Every entry point here calls
-/// it; the app calls it at start-up.
+/// it, and [`start`]'s thread does at start-up.
 pub fn register() -> Result<(), String> {
     static REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
     REGISTERED
@@ -131,12 +131,11 @@ fn state() -> u8 {
 
 /// Register the plugin and find out, on a thread of its own, whether the NDI runtime loads.
 /// Once for the process; the app calls it at start-up so the answer is in before anything asks.
+/// Registering starts GStreamer, which asks each GPU's driver for its codecs when its list of
+/// plugins is out of date, as it is at every launch of an AppImage: the window does not wait.
 pub fn start() {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
-        if let Err(e) = register() {
-            log::warn!("ndi: {e}");
-        }
         let spawned = std::thread::Builder::new()
             .name("ndi-probe".into())
             .spawn(|| RUNTIME.store(probe(), Ordering::Release));

@@ -643,8 +643,8 @@ argument and the decisions.
 
 **The plugin is compiled in; the runtime is the user's.** GStreamer's NDI plugin,
 `gst-plugin-ndi` (MPL-2.0, at our `gstreamer` 0.25), is a Cargo dependency, and `video::ndi::
-register` hands it to GStreamer as a static plugin at start-up, before any device monitor
-runs, so its elements replace any `ndi` plugin the system's GStreamer carries and no
+register` hands it to GStreamer as a static plugin at start-up, on the NDI probe's thread, and
+before any device monitor runs, so its elements replace any `ndi` plugin the system's GStreamer carries and no
 distribution has to package it. The plugin opens the proprietary NDI runtime, `libndi`, with
 `libloading` only when an element starts — `libndi.dylib` on a Mac, `libndi.so.6` or `.5` on
 Linux, from `NDI_RUNTIME_DIR_V6` or `NDI_RUNTIME_DIR_V5` where set, else by bare name through

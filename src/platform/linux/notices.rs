@@ -11,7 +11,7 @@
 /// carry.
 pub const RUST_CRATES: &str = include_str!("../../../packaging/linux/rust-crates.txt");
 
-/// GStreamer, which Linux takes from the system rather than carrying.
+/// GStreamer, which the AppImage carries and every other Linux build takes from the system.
 pub const GSTREAMER: &str = "\
 GStreamer
 =========
@@ -20,12 +20,16 @@ supersilvia captures, decodes, encodes and plays video through GStreamer, which 
 software under the GNU Lesser General Public License, version 2.1 or later; each of its
 plugins is under the LGPL or a more permissive licence.
 
-On Linux supersilvia does not carry GStreamer. It links to the GStreamer the system
-provides: a distribution's packages for a source build or an install, the host's own under
-the AppImage, and the org.freedesktop.Platform runtime's in the Flatpak. That copy, under the
-licence files its packager installed beside it, is the one that runs, and it can be updated,
-rebuilt or replaced without touching supersilvia. Its source is at
-https://gstreamer.freedesktop.org/src/
+The AppImage carries GStreamer and the libraries it uses, FFmpeg's decoders and GLib among
+them, in usr/lib/. They are ordinary shared libraries, and you may put your own build of one
+in its place: --appimage-extract unpacks the AppImage into a folder, which AppRun starts.
+Every file carried, its source and its licence are in
+usr/share/licenses/supersilvia/libraries/, and the sources themselves are beside the download,
+in supersilvia-<version>-linux-libraries-source.tar.
+
+A source build, an install and the Flatpak carry no GStreamer. They link the system's: a
+distribution's packages, or the org.freedesktop.Platform runtime's in the Flatpak, under the
+licence files installed beside it. Its source is at https://gstreamer.freedesktop.org/src/
 
 Compiled into supersilvia itself are the Rust bindings to GStreamer (gstreamer-rs, MIT or
 Apache-2.0) and GStreamer's NDI plugin from gst-plugins-rs (gst-plugin-ndi, MPL-2.0), both

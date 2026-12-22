@@ -1522,6 +1522,27 @@ element the Mac uses at the same version.
 
 **Rejected: embedding the whole framework**, 680 MB of both architectures and every plugin.
 
+### The AppImage carries a GStreamer built from source, and leaves the drivers' side to the machine
+
+**Chosen.** `packaging/linux/gstreamer/` builds GStreamer 1.28.7, GLib, Pango, FFmpeg's decoders
+and PipeWire's plugin on Ubuntu 22.04 and puts the plugins the app uses beside it
+([packaging/README.md](../packaging/README.md#the-appimage)). It costs 15 MB. For it, nobody
+installs a media framework, a clip plays the same on every distribution whatever codecs that one
+leaves out, distributions with an older GStreamer or none run it, and the unpacked folder is a
+Steam depot. libva, PipeWire's and PulseAudio's client libraries stay the machine's, because they
+have to match its drivers and its servers. FFmpeg's fixes are ours to follow from here on, by
+moving `sources.txt`.
+
+**Rejected: the machine's GStreamer.** It took a package list for each distribution, Fedora's
+needed codecs from a third party, 1.24 shut out Ubuntu 22.04 and Debian 12, and neither SteamOS nor
+the Steam Runtime can have it added.
+
+**Rejected: Cerbero**, GStreamer's own builder of its official releases. It releases no Linux
+binaries, and it builds its own copy of the libraries that have to be the machine's.
+
+**Rejected: a software video encoder**, now that one could be carried. It would keep a machine
+with no hardware encoder rendering, too slowly to be worth having.
+
 ### A version tag builds the downloads on GitHub, with the scripts a person runs
 
 **Chosen.** `.github/workflows/release.yml` runs on a tag `v<version>` and nothing else, calls

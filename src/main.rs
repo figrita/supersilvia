@@ -26,8 +26,8 @@ fn main() -> eframe::Result {
     // `app::crashlog`.
     crashlog::start();
     backtrace_on_panic();
-    // The NDI plugin compiled in, registered before any GStreamer element is made, and the
-    // user's NDI runtime looked for on a thread of its own. See `video::ndi`.
+    // The NDI plugin compiled in registered, and the user's NDI runtime looked for, on a
+    // thread of its own. See `video::ndi`.
     supersilvia::video::ndi::start();
     // The hardware video encoders tried, on a thread of its own. See `video::hardware`.
     supersilvia::video::hardware::start();

@@ -62,16 +62,16 @@ jobs:
       - name: Start it
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base \
-            libasound2t64 libudev1 libfontconfig1
+          sudo apt-get install -y --no-install-recommends libasound2t64 libudev1 libfontconfig1
           image=$(ls target/supersilvia-*.AppImage)
           APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version
           APPIMAGE_EXTRACT_AND_RUN=1 "$image" --check || echo "--check exited $?"
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: target/supersilvia-*.AppImage
+          path: |
+            target/supersilvia-*.AppImage
+            target/supersilvia-*-linux-libraries-source.tar
           if-no-files-found: error
       # The AppImage's symbols, kept on the run for 90 days and left off the release: what
       # packaging/appimage/symbolize.sh names a tester's backtrace with.
