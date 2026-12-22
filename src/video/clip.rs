@@ -18,7 +18,7 @@
 //! never waits.
 
 use crate::nodes::{Frame, Layout, Mapped, Pixels, Planes, Yuv, YuvMatrix};
-use crate::video::{Delivery, propose_video_meta, sink_chain};
+use crate::video::{Delivery, locate, propose_video_meta, sink_chain};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -496,17 +496,17 @@ fn run_transcode(
     // is what an intra-only cache wants: the same quality on every frame, no bit budget
     // shifting between them. `queue`s put the decode and the encode on their own threads.
     let description = format!(
-        "filesrc location=\"{}\" ! decodebin name=dec \
+        "filesrc name=in ! decodebin name=dec \
          dec. ! queue ! videoconvert ! videoscale ! video/x-raw,width={width},height={height} \
-         ! queue ! {} ! mp4mux ! filesink location=\"{}\"",
-        escape(source),
+         ! queue ! {} ! mp4mux ! filesink name=out",
         settings.codec.encode_chain(),
-        escape(&partial),
     );
     let pipeline = gst::parse::launch(&description)
         .map_err(|e| format!("{e}"))?
         .downcast::<gst::Pipeline>()
         .map_err(|_| "not a pipeline".to_string())?;
+    locate(&pipeline, "in", source)?;
+    locate(&pipeline, "out", &partial)?;
     sink_other_streams(&pipeline, "dec");
     crate::platform::video::settle_before_eos(&pipeline);
 
@@ -593,13 +593,6 @@ fn fit(width: u32, height: u32, max_height: u32) -> (u32, u32) {
     let w = (f64::from(width) * scale).round() as u32;
     let h = (f64::from(height) * scale).round() as u32;
     (w.max(MIN_SIDE) & !1, h.max(MIN_SIDE) & !1)
-}
-
-/// A path inside a quoted `gst-launch` string.
-fn escape(path: &Path) -> String {
-    path.to_string_lossy()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
 }
 
 /// A `decodebin` exposes a pad per stream and errors with *not-linked* if any stays
@@ -690,8 +683,7 @@ impl Player {
         // and no dropping: the pipeline decodes exactly one frame ahead and then waits for
         // the worker to take it, so a flush seek never has a queue of stale frames to drain.
         let description = format!(
-            "filesrc location=\"{}\" ! decodebin name=dec dec. ! queue ! {}",
-            escape(path),
+            "filesrc name=in ! decodebin name=dec dec. ! queue ! {}",
             sink_chain(delivery)
                 .ok_or("no DMA-BUF export on this machine")?
                 .replace("drop=true", "drop=false")
@@ -700,6 +692,7 @@ impl Player {
             .map_err(|e| format!("{e}"))?
             .downcast::<gst::Pipeline>()
             .map_err(|_| "not a pipeline".to_string())?;
+        locate(&pipeline, "in", path)?;
         sink_other_streams(&pipeline, "dec");
         if delivery == Delivery::DmaBuf {
             crate::platform::video::dmabuf_context(&pipeline);
@@ -1203,14 +1196,14 @@ mod tests {
         let description = format!(
             "videotestsrc pattern=ball num-buffers={frames} \
              ! video/x-raw,width={width},height={height},framerate=30/1 ! videoconvert \
-             ! {} ! mp4mux ! filesink location=\"{}\"",
+             ! {} ! mp4mux ! filesink name=out",
             codec.encode_chain(),
-            escape(&path)
         );
         let p = gst::parse::launch(&description)
             .unwrap()
             .downcast::<gst::Pipeline>()
             .unwrap();
+        locate(&p, "out", &path).unwrap();
         crate::platform::video::settle_before_eos(&p);
         p.set_state(gst::State::Playing).unwrap();
         let bus = p.bus().unwrap();

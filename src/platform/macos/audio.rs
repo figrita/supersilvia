@@ -30,6 +30,7 @@
 //! on the synth's thread.
 
 use crate::audio::device::DEFAULT_MONITOR;
+use crate::platform::Head;
 use crate::platform::audio::Source;
 use objc2::AllocAnyThread;
 use objc2_core_audio::{
@@ -89,9 +90,11 @@ pub fn sources() -> Vec<Source> {
 /// `provide-clock=false` and `do-timestamp=true`, as Linux's `pulsesrc`: the pipeline hands
 /// blocks to an analyzer as they arrive, and nothing downstream of the sink cares what time it
 /// is.
-pub fn element(name: &str) -> Result<String, String> {
-    Ok(format!(
-        "osxaudiosrc unique-id=\"{name}\" provide-clock=false do-timestamp=true"
+pub fn element(name: &str) -> Result<Head, String> {
+    Ok(Head::on(
+        "osxaudiosrc name=device provide-clock=false do-timestamp=true",
+        "unique-id",
+        name,
     ))
 }
 
@@ -535,18 +538,20 @@ mod tests {
     /// A named input is `osxaudiosrc` by its UID, and GStreamer parses the line.
     #[test]
     fn a_named_input_is_osxaudiosrc_by_its_uid() {
-        let line = element("BuiltInMicrophoneDevice").unwrap();
-        assert_eq!(
-            line,
-            "osxaudiosrc unique-id=\"BuiltInMicrophoneDevice\" provide-clock=false \
-             do-timestamp=true"
-        );
         gstreamer::init().unwrap();
-        // Parsed in the null state: built, never started.
-        let src = gstreamer::parse::launch(&line).unwrap();
-        assert_eq!(
-            src.property::<Option<String>>("unique-id").as_deref(),
-            Some("BuiltInMicrophoneDevice")
-        );
+        for uid in ["BuiltInMicrophoneDevice", "odd\" ! fakesink name=\"x\\"] {
+            let head = element(uid).unwrap();
+            // Parsed in the null state: built, never started.
+            let pipeline = gstreamer::parse::launch(&format!("{} ! fakesink", head.text))
+                .unwrap()
+                .downcast::<gstreamer::Pipeline>()
+                .unwrap();
+            head.set_on(&pipeline).unwrap();
+            let src = pipeline.by_name(Head::NAMED).unwrap();
+            assert_eq!(
+                src.property::<Option<String>>("unique-id").as_deref(),
+                Some(uid)
+            );
+        }
     }
 }

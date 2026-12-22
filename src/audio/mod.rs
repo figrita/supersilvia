@@ -647,20 +647,24 @@ impl Capture {
     }
 
     /// Analyze what `source`, the head of a GStreamer pipeline, hands over, as `name`.
-    fn open_gst(name: &str, source: &str) -> Result<Self, String> {
+    fn open_gst(name: &str, source: &crate::platform::Head) -> Result<Self, String> {
         use gstreamer::prelude::*;
         let rate = track::RATE;
         gstreamer::init().map_err(|e| format!("{name}: {e}"))?;
         let (feed, mut analyze) = feed(rate, 1);
         let pipeline = gstreamer::parse::launch(&format!(
-            "{source} \
+            "{} \
              ! audioconvert ! audioresample \
              ! audio/x-raw,format=F32LE,channels=1,rate={rate},layout=interleaved \
-             ! appsink name=sink sync=false max-buffers=4 drop=true"
+             ! appsink name=sink sync=false max-buffers=4 drop=true",
+            source.text
         ))
         .map_err(|e| format!("{name}: {e}"))?
         .downcast::<gstreamer::Pipeline>()
         .map_err(|_| format!("{name}: not a pipeline"))?;
+        source
+            .set_on(&pipeline)
+            .map_err(|e| format!("{name}: {e}"))?;
         let sink = pipeline
             .by_name("sink")
             .ok_or_else(|| format!("{name}: no sink"))?

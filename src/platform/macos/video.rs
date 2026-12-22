@@ -40,6 +40,7 @@
 //! where x264's QP 26 lands; `proposals/macos-media.md` has the measurements.
 
 use crate::nodes::{Frame, IoSurface, Pixels};
+use crate::platform::Head;
 use crate::video::clip::Codec;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -124,9 +125,9 @@ fn find(id: &str) -> Option<Listed> {
 /// The source element for the camera with this unique ID, held to frames in system memory:
 /// looked up in the last listing, and listed again when it is not there. An error names an
 /// ID no camera here has.
-pub fn device_element(id: &str) -> Result<String, String> {
+pub fn device_element(id: &str) -> Result<Head, String> {
     let camera = find(id).ok_or_else(|| format!("no camera {id} on this Mac"))?;
-    Ok(source_element(camera.index))
+    Ok(source_element(camera.index).into())
 }
 
 /// The formats and sizes the camera with this unique ID offers, GL textures among them, from

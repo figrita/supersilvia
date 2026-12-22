@@ -19,7 +19,8 @@
 //! color with its alpha dropped is the picture over black, which is what every viewer shows.
 
 use crate::video::clip::Codec;
-use crate::video::png::{escape, launch, run_to_end};
+use crate::video::locate;
+use crate::video::png::{launch, run_to_end};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -77,11 +78,11 @@ impl Encoder {
         let rate = gst::Fraction::new((fps * 1000.0).round() as i32, 1000);
         let description = format!(
             "appsrc name=src format=time is-live=false ! videoconvert ! queue ! {} ! mp4mux \
-             ! filesink location=\"{}\"",
+             ! filesink name=out",
             codec.delivery_chain(),
-            escape(&partial),
         );
         let pipeline = launch(&description)?;
+        locate(&pipeline, "out", &partial)?;
         crate::platform::video::settle_before_eos(&pipeline);
         let src = pipeline
             .by_name("src")

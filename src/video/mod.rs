@@ -62,6 +62,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -230,6 +231,17 @@ pub(crate) fn propose_video_meta(
     true
 }
 
+/// Set the file the `filesrc` or `filesink` called `name` reads or writes. A path is never
+/// written into a pipeline's description, whose parser takes a name ending in a backslash to
+/// run on past its quotes and reads the rest of the text as elements.
+pub(crate) fn locate(pipeline: &gst::Pipeline, name: &str, path: &Path) -> Result<(), String> {
+    pipeline
+        .by_name(name)
+        .ok_or_else(|| format!("no {name}"))?
+        .set_property("location", path);
+    Ok(())
+}
+
 /// Where a camera pipeline starts. The rest of the pipeline is the same for every source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -320,13 +332,13 @@ impl Source {
     /// screen the machine delivers without GStreamer, the capture's own slots.
     fn head(&self) -> Result<Head, String> {
         Ok(Head::Element(match self {
-            Self::Device(path) => platform::video::device_element(path)?,
+            Self::Device(name) => platform::video::device_element(name)?,
             Self::Auto => return self.resolved()?.head(),
             Self::Screen(stream) => return Ok(stream.head()),
             Self::Syphon(stream) => return Ok(stream.head()),
             Self::Ndi(name) => ndi::video_head(name),
-            Self::Test => "videotestsrc is-live=true".to_string(),
-            Self::Described(head) => head.clone(),
+            Self::Test => "videotestsrc is-live=true".to_string().into(),
+            Self::Described(head) => head.clone().into(),
         }))
     }
 
@@ -496,7 +508,8 @@ impl Camera {
             _ => sink_chain(delivery).ok_or("no sink chain")?,
         };
         let description = format!(
-            "{element}{caps}{} ! {tail}",
+            "{}{caps}{} ! {tail}",
+            element.text,
             if source.decoded() {
                 " ! decodebin name=decode"
             } else {
@@ -507,6 +520,7 @@ impl Camera {
             .map_err(|e| format!("{description}: {e}"))?
             .downcast::<gst::Pipeline>()
             .map_err(|_| "not a pipeline".to_string())?;
+        element.set_on(&pipeline)?;
         if delivery == Delivery::DmaBuf {
             platform::video::dmabuf_context(&pipeline);
         }
@@ -572,6 +586,10 @@ impl Camera {
                 .build(),
         );
 
+        let description = match &element.device {
+            Some((_, name)) => format!("{name}: {description}"),
+            None => description,
+        };
         let capture = Arc::new(Capture {
             pipeline,
             readers,

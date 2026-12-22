@@ -41,7 +41,7 @@ impl Stream {
     // The signature every backend answers `platform::screen` with, over nothing to read.
     #[allow(clippy::unused_self)]
     pub fn head(&self) -> Head {
-        Head::Element(ELEMENT.to_string())
+        Head::Element(ELEMENT.to_string().into())
     }
 }
 
@@ -74,6 +74,9 @@ mod tests {
         let Head::Element(element) = cast.stream().head() else {
             panic!("a pipeline element");
         };
-        assert!(element.starts_with("d3d11screencapturesrc"), "{element}");
+        assert!(
+            element.text.starts_with("d3d11screencapturesrc"),
+            "{element:?}"
+        );
     }
 }

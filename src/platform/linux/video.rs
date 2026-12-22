@@ -9,6 +9,7 @@
 //! `tests/rules.rs` steps over, named there by both files.
 
 use crate::nodes::{DmaBuf, Frame, Pixels};
+use crate::platform::Head;
 use crate::video::clip::Codec;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -122,9 +123,14 @@ fn can_capture(path: &str) -> bool {
     ok
 }
 
-/// The source element for a V4L2 device node such as `/dev/video0`.
-pub fn device_element(path: &str) -> Result<String, String> {
-    Ok(format!("v4l2src device={path}"))
+/// The source element for a V4L2 device node, `/dev/video` and its number. Any other name is
+/// refused.
+pub fn device_element(path: &str) -> Result<Head, String> {
+    let number = path.strip_prefix("/dev/video").unwrap_or_default();
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("{path:?} is not a camera"));
+    }
+    Ok(Head::on("v4l2src name=device", "device", path))
 }
 
 /// Have `decodebin` decode JPEG with `vajpegdec` where the element exists.

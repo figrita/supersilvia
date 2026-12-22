@@ -14,6 +14,7 @@
 //! resolved by the server on connect, which means **the loopback follows the default
 //! output**: change your output to the headset and what is captured changes with it.
 
+use crate::platform::Head;
 use crate::platform::audio::Source;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -65,9 +66,11 @@ pub fn sources() -> Vec<Source> {
 /// `provide-clock=false` and `do-timestamp=true`: the pipeline exists to hand blocks to an
 /// analyzer as they arrive, and nothing downstream of the sink cares what time it is, so
 /// there is no reason for the sound card to become the pipeline's clock.
-pub fn element(name: &str) -> Result<String, String> {
-    Ok(format!(
-        "pulsesrc device=\"{name}\" provide-clock=false do-timestamp=true"
+pub fn element(name: &str) -> Result<Head, String> {
+    Ok(Head::on(
+        "pulsesrc name=device provide-clock=false do-timestamp=true",
+        "device",
+        name,
     ))
 }
 

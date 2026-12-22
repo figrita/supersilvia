@@ -15,6 +15,7 @@
 //! providers list the same endpoints again under other names.
 
 use crate::audio::device::DEFAULT_MONITOR;
+use crate::platform::Head;
 use crate::platform::audio::Source;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -70,17 +71,17 @@ pub fn sources() -> Vec<Source> {
 /// `provide-clock=false` and `do-timestamp=true`, as Linux's `pulsesrc`: the pipeline hands
 /// blocks to an analyzer as they arrive, and nothing downstream of the sink cares what time it
 /// is.
-pub fn element(name: &str) -> Result<String, String> {
-    let device = if name == DEFAULT_MONITOR {
-        "loopback=true".to_string()
+pub fn element(name: &str) -> Result<Head, String> {
+    const INPUT: &str = "wasapi2src name=device provide-clock=false do-timestamp=true";
+    const OUTPUT: &str =
+        "wasapi2src name=device loopback=true provide-clock=false do-timestamp=true";
+    Ok(if name == DEFAULT_MONITOR {
+        Head::from(OUTPUT.to_string())
     } else if let Some(id) = name.strip_suffix(MONITOR) {
-        format!("device={} loopback=true", super::quoted(id))
+        Head::on(OUTPUT, "device", id)
     } else {
-        format!("device={}", super::quoted(name))
-    };
-    Ok(format!(
-        "wasapi2src {device} provide-clock=false do-timestamp=true"
-    ))
+        Head::on(INPUT, "device", name)
+    })
 }
 
 /// A loopback read without GStreamer. Never made here: every name, the loopback's included,
@@ -114,18 +115,14 @@ mod tests {
     fn each_name_opens_what_it_says() {
         let id = "{0.0.0.00000000}.{d3c1d5e2-0000-4b6a-9f1e-123456789abc}";
         let input = element("{0.0.1.00000000}.{aa}").unwrap();
-        assert!(
-            input.contains("device=\"{0.0.1.00000000}.{aa}\""),
-            "{input}"
-        );
-        assert!(!input.contains("loopback"), "{input}");
+        let named = |id: &str| Some(("device", id.to_string()));
+        assert_eq!(input.device, named("{0.0.1.00000000}.{aa}"));
+        assert!(!input.text.contains("loopback"), "{input:?}");
         let output = element(&format!("{id}{MONITOR}")).unwrap();
-        assert!(
-            output.contains(&format!("device=\"{id}\" loopback=true")),
-            "{output}"
-        );
+        assert_eq!(output.device, named(id));
+        assert!(output.text.contains("loopback=true"), "{output:?}");
         let default = element(DEFAULT_MONITOR).unwrap();
-        assert!(default.contains("loopback=true"), "{default}");
-        assert!(!default.contains("device="), "{default}");
+        assert!(default.text.contains("loopback=true"), "{default:?}");
+        assert_eq!(default.device, None);
     }
 }

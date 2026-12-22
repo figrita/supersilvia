@@ -48,6 +48,7 @@
 
 use super::{Camera, Source};
 use crate::nodes::{Choices, Frame, Layout, Pixels};
+use crate::platform::Head;
 use crate::platform::ndi::Preload;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -386,11 +387,6 @@ impl Format {
     }
 }
 
-/// A string inside a quoted `gst-launch` property.
-fn quoted(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
 /// One stream sent under one name: an `appsrc ! ndisink` pipeline of its own, announced on the
 /// network from the moment it is made until it is dropped.
 pub struct Sender {
@@ -411,16 +407,18 @@ impl Sender {
         }
         // `leaky-type=downstream`: past two queued frames the oldest goes, so a slow encoder
         // sends the newest. `sync=false`: sent as it arrives, stamped with the time it came.
-        let description = format!(
+        let head = Head::on(
             "appsrc name=src is-live=true format=time do-timestamp=true max-buffers=2 \
              leaky-type=downstream block=false \
-             ! ndisink ndi-name=\"{}\" sync=false",
-            quoted(name)
+             ! ndisink name=device sync=false",
+            "ndi-name",
+            name,
         );
-        let pipeline = gst::parse::launch(&description)
-            .map_err(|e| format!("{description}: {e}"))?
+        let pipeline = gst::parse::launch(&head.text)
+            .map_err(|e| format!("{}: {e}", head.text))?
             .downcast::<gst::Pipeline>()
             .map_err(|_| "not a pipeline".to_string())?;
+        head.set_on(&pipeline)?;
         let src = pipeline
             .by_name("src")
             .ok_or("no appsrc")?
@@ -597,11 +595,12 @@ pub fn menu() -> Choices {
 /// The head of a camera pipeline on the source NDI names `name`: its picture, off the
 /// demuxer. `ndisrc` hands UYVY for a source with no alpha and BGRA for one with it, its
 /// default, both in [`super::UPLOADABLE`].
-pub(super) fn video_head(name: &str) -> String {
+pub(super) fn video_head(name: &str) -> Head {
     preloaded();
-    format!(
-        "ndisrc ndi-name=\"{}\" ! ndisrcdemux name=ndidemux ndidemux.video",
-        quoted(name)
+    Head::on(
+        "ndisrc name=device ! ndisrcdemux name=ndidemux ndidemux.video",
+        "ndi-name",
+        name,
     )
 }
 
@@ -609,16 +608,17 @@ pub(super) fn video_head(name: &str) -> String {
 /// demuxer, from a receiver of its own that asks for no picture (`bandwidth=10`, NDI's
 /// audio-only) and waits for the source for as long as it takes, since NDI's own receiver takes
 /// a sender up again when it returns.
-pub fn audio_head(name: &str) -> Result<String, String> {
+pub fn audio_head(name: &str) -> Result<Head, String> {
     register()?;
     preloaded();
     if let Some(why) = missing() {
         return Err(why.to_string());
     }
-    Ok(format!(
-        "ndisrc ndi-name=\"{}\" bandwidth=10 timeout=0 connect-timeout=0 \
+    Ok(Head::on(
+        "ndisrc name=device bandwidth=10 timeout=0 connect-timeout=0 \
          ! ndisrcdemux name=ndidemux ndidemux.audio",
-        quoted(name)
+        "ndi-name",
+        name,
     ))
 }
 

@@ -59,6 +59,7 @@
 //! those edits back, and only when it is newer than the last save and differs from it: see
 //! [`Project::autosave`] and [`Project::autosave_to_offer`].
 
+use crate::folder::{self, names_in};
 use crate::graph::{Graph, NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::maininput::MainInput;
 use crate::mixer::Mixer;
@@ -399,27 +400,37 @@ impl Project {
         let manifest: Manifest = serde_json::from_str(&text).map_err(LoadError::Json)?;
 
         let dir = root.join(WORKSPACES);
+        // Every workspace the project file names, whether or not its file could be read.
+        let ids: HashSet<WorkspaceId> = manifest.workspaces.iter().map(|w| w.id).collect();
+        // A file it names by anything but a name is left alone before anything is touched.
+        let (workspaces, elsewhere): (Vec<_>, Vec<_>) = manifest
+            .workspaces
+            .into_iter()
+            .partition(|w| is_workspace_file(&dir, &w.file));
         let mut warnings: Vec<LoadWarning> = set_aside(&root, manifest.save).into_iter().collect();
+        warnings.extend(
+            elsewhere
+                .into_iter()
+                .map(|w| LoadWarning::NotAWorkspaceFile { file: w.file }),
+        );
         // A save cut off after its commit is finished before anything is read. A folder that
         // cannot be written opens as it stands.
         let _ = finish(
             &dir,
             manifest.save,
-            manifest.workspaces.iter().map(|w| w.file.as_str()),
+            workspaces.iter().map(|w| w.file.as_str()),
             &manifest.removed,
             &mut || Ok(()),
         );
         // After it, so the autosave is held against the files this save ends with.
         warnings.extend(set_autosave_aside(&root));
         let mut files = BTreeMap::new();
-        // Every workspace the project file names, whether or not its file could be read.
-        let ids: HashSet<WorkspaceId> = manifest.workspaces.iter().map(|w| w.id).collect();
 
         // Every listed file is read before any node lands, so a workspace whose file is gone
         // is dropped before a node can name it.
         let mut listed = Vec::new();
         let mut unread = Vec::new();
-        for (place, w) in manifest.workspaces.into_iter().enumerate() {
+        for (place, w) in workspaces.into_iter().enumerate() {
             match workspace::read(&dir.join(&w.file)) {
                 Ok(file) => listed.push((w, file)),
                 Err(e) if !is_missing(&e) => {
@@ -663,7 +674,7 @@ impl Project {
         for w in graph.workspaces() {
             let name = match self.files.get(&w.id) {
                 Some(existing)
-                    if !is_reserved(existing)
+                    if folder::is_plain(existing)
                         && !files.values().any(|f| folded(f) == folded(existing)) =>
                 {
                     existing.clone()
@@ -954,8 +965,8 @@ impl Project {
                 let Some(value) = node.options.get(option.key).filter(|v| !v.is_empty()) else {
                     continue;
                 };
-                let source = self.resolve(value);
-                let Ok(copied) = copy_asset(&source, &assets) else {
+                let Some(Ok(copied)) = self.own_asset(value).map(|a| copy_asset(&a, &assets))
+                else {
                     report.missing.push(value.clone());
                     continue;
                 };
@@ -978,7 +989,7 @@ impl Project {
                     // Still a name: its file, under the same name, since the name is what the
                     // exported file says.
                     match (
-                        painting_path(&self.root.join(ASSETS), &reference),
+                        painting_held(&self.root.join(ASSETS), &reference),
                         painting_path(&assets, &reference),
                     ) {
                         (Some(from), Some(to)) => std::fs::create_dir_all(&assets)
@@ -1116,11 +1127,12 @@ impl Project {
                 let Some(value) = node.options.get(option.key).filter(|v| !v.is_empty()) else {
                     continue;
                 };
-                let source = match value.strip_prefix(ASSETS).and_then(|r| r.strip_prefix('/')) {
-                    Some(name) => first_file(assets.iter().map(|a| a.join(name))),
-                    // A path from outside anybody's project means itself, here as anywhere.
-                    None => (!assets.is_empty()).then(|| PathBuf::from(value)),
-                };
+                // `assets/<name>` and nothing else: a file from elsewhere would name anything
+                // on this machine and have it copied into a project that is handed on.
+                let source = value
+                    .strip_prefix(ASSETS)
+                    .and_then(|r| r.strip_prefix('/'))
+                    .and_then(|name| assets.iter().find_map(|a| folder::held_in(a, name)));
                 match source.and_then(|source| self.import_asset(&source).ok()) {
                     Some(reference) => {
                         report.assets.push(reference.clone());
@@ -1133,7 +1145,10 @@ impl Project {
         // Its paintings, read out of the folder it came with. Held in memory from here, they
         // are written into this project's `assets/` by its next save like any painting.
         for reference in painting_references(&read) {
-            if first_file(assets.iter().filter_map(|a| painting_path(a, &reference))).is_some() {
+            if assets
+                .iter()
+                .any(|a| painting_held(a, &reference).is_some())
+            {
                 report.assets.push(reference);
             } else {
                 report.missing.push(reference);
@@ -1261,18 +1276,18 @@ impl Project {
     /// A reference under `assets/` is joined onto the root natively, which is what makes a
     /// forward-slash reference mean the same thing wherever the folder is. Anything else —
     /// an absolute path somebody typed into the option by hand — is its own answer.
+    ///
+    /// A reference that would climb out of `assets/`, and one to another machine, resolve to a
+    /// file in `assets/` that is not there.
     pub fn resolve(&self, reference: &str) -> PathBuf {
-        let Some(rest) = reference
-            .strip_prefix(ASSETS)
-            .and_then(|r| r.strip_prefix('/'))
-        else {
-            return PathBuf::from(reference);
-        };
-        let mut path = self.root.join(ASSETS);
-        for segment in rest.split('/') {
-            path.push(segment);
-        }
-        path
+        resolve_in(&self.root, reference)
+    }
+
+    /// The file a reference under `assets/` names, where it is there and in this project's
+    /// folder: the only file that leaves with an export.
+    fn own_asset(&self, reference: &str) -> Option<PathBuf> {
+        reference.strip_prefix(ASSETS)?.strip_prefix('/')?;
+        Some(self.resolve(reference)).filter(|p| folder::is_held(&self.root, p))
     }
 
     /// Where the files derived from this project's media go: `cache/` beside `assets/`.
@@ -1513,21 +1528,29 @@ impl Project {
 
 impl Assets for AssetPaths {
     fn resolve(&self, reference: &str) -> PathBuf {
-        let Some(rest) = reference
-            .strip_prefix(ASSETS)
-            .and_then(|r| r.strip_prefix('/'))
-        else {
-            return PathBuf::from(reference);
-        };
-        let mut path = self.root.join(ASSETS);
-        for segment in rest.split('/') {
-            path.push(segment);
-        }
-        path
+        resolve_in(&self.root, reference)
     }
 
     fn cache_dir(&self) -> PathBuf {
         self.root.join(CACHE)
+    }
+}
+
+/// Where a reference points in the project at `root`: see [`Project::resolve`].
+fn resolve_in(root: &Path, reference: &str) -> PathBuf {
+    let assets = root.join(ASSETS);
+    let refused = || assets.join(format!("_{}", reference.replace(['/', '\\', ':'], "_")));
+    match reference
+        .strip_prefix(ASSETS)
+        .and_then(|r| r.strip_prefix('/'))
+    {
+        Some(rest) if rest.split('/').all(folder::stays) => {
+            let mut path = assets;
+            path.extend(rest.split('/'));
+            path
+        }
+        None if !folder::is_remote(Path::new(reference)) => PathBuf::from(reference),
+        _ => refused(),
     }
 }
 
@@ -1547,12 +1570,13 @@ fn painting_path(assets: &Path, reference: &str) -> Option<PathBuf> {
     let name = reference
         .strip_prefix(ASSETS)
         .and_then(|r| r.strip_prefix('/'))?;
-    let plain = !name.is_empty()
-        && !name.contains(['/', '\\'])
-        && name != ".."
-        && name != "."
-        && Path::new(name).file_name().is_some_and(|n| n == name);
-    plain.then(|| assets.join(name))
+    folder::is_plain(name).then(|| assets.join(name))
+}
+
+/// [`painting_path`], where the file is there and in the folder `assets` is in.
+fn painting_held(assets: &Path, reference: &str) -> Option<PathBuf> {
+    painting_path(assets, reference)?;
+    folder::held_in(assets, reference.strip_prefix(ASSETS)?.strip_prefix('/')?)
 }
 
 /// Whether a reference has the name a save gives a painting, `assets/painting-<print>.png`:
@@ -1577,9 +1601,8 @@ fn read_paintings(file: &mut WorkspaceFile, assets: &[&Path]) -> Vec<LoadWarning
                 continue;
             };
             let reference = painting.file().to_string();
-            let paths = || assets.iter().filter_map(|a| painting_path(a, &reference));
-            let read = first_file(paths())
-                .or_else(|| paths().next())
+            let read = (assets.iter().find_map(|a| painting_held(a, &reference)))
+                .or_else(|| assets.iter().find_map(|a| painting_path(a, &reference)))
                 .ok_or_else(|| {
                     if assets.is_empty() {
                         "no assets/ came with it".to_string()
@@ -1926,25 +1949,11 @@ fn sanitize(name: &str) -> String {
     let out = out.trim().trim_matches('.').trim().to_string();
     if out.is_empty() {
         "workspace".to_string()
-    } else if is_reserved(&out) {
+    } else if folder::is_reserved(&out) {
         format!("_{out}")
     } else {
         out
     }
-}
-
-/// Is this a file name Windows keeps for a device — `CON`, `nul.txt`, `COM1.a.b`? It reads the
-/// part before the first dot, in any case, and `¹`, `²` and `³` as digits.
-fn is_reserved(name: &str) -> bool {
-    let base = name.split('.').next().unwrap_or_default().trim_end();
-    let base = base.to_uppercase();
-    let port = |rest: &str| {
-        let mut digits = rest.chars();
-        matches!(digits.next(), Some('1'..='9' | '¹' | '²' | '³')) && digits.next().is_none()
-    };
-    matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || base.strip_prefix("COM").is_some_and(port)
-        || base.strip_prefix("LPT").is_some_and(port)
 }
 
 /// A file name as a filesystem that ignores case compares it: two names that fold to the same
@@ -1961,21 +1970,6 @@ fn folded(name: &str) -> String {
 /// do where the filesystem says so.
 fn same_file(dir: &Path, a: &str, b: &str) -> bool {
     a == b || (folded(a) == folded(b) && same_folder(&dir.join(a), &dir.join(b)))
-}
-
-/// The first of these paths that is a file.
-fn first_file(mut paths: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
-    paths.find(|p| p.is_file())
-}
-
-/// Every name in a folder; none where it cannot be read.
-fn names_in(dir: &Path) -> HashSet<String> {
-    std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect()
 }
 
 /// A file name derived from a workspace name, with a numeric suffix where the plain one is
@@ -2039,7 +2033,7 @@ fn copy_asset(source: &Path, dir: &Path) -> std::io::Result<String> {
 /// Put a committed save's workspace files in place.
 ///
 /// Each `<file>.<save>.tmp` of the listed files is renamed over its file, then each file the
-/// save removed is deleted with its picture, then every other temporary workspace file up to
+/// save removed from this folder is deleted with its picture, then every other temporary workspace file up to
 /// this save's number is deleted. One of a later save is [`set_aside`]'s.
 fn finish<'a>(
     dir: &Path,
@@ -2058,6 +2052,7 @@ fn finish<'a>(
     }
     for file in removed
         .iter()
+        .filter(|f| is_workspace_file(dir, f))
         .filter(|f| !listed.iter().any(|l| same_file(dir, l, f)))
     {
         let _ = std::fs::remove_file(dir.join(file));
@@ -2080,6 +2075,12 @@ fn staged_name(file: &str, save: u64) -> String {
 fn staged_parts(name: &str) -> Option<(&str, u64)> {
     let (file, save) = name.strip_suffix(".tmp")?.rsplit_once('.')?;
     has_extension(file).then_some(file).zip(save.parse().ok())
+}
+
+/// Does the project file mean a workspace file in `dir` by this: the name of one, and never a
+/// path to one? The only files an open or a save reads, renames or deletes by name.
+fn is_workspace_file(dir: &Path, name: &str) -> bool {
+    has_extension(name) && folder::names_one_in(dir, name)
 }
 
 /// Is this a workspace file's name?

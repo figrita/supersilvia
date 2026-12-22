@@ -83,6 +83,55 @@ pub mod console {
     pub use crate::platform::windows::console::attach;
 }
 
+/// The source at the head of a pipeline, and the device it opens.
+///
+/// **A device's name is set on the element and never written into the pipeline's text**, which
+/// GStreamer reads as elements: a name comes out of a project somebody else may have written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Head {
+    /// The pipeline fragment. Where there is a `device`, the element it is set on is named
+    /// [`Head::NAMED`].
+    pub text: String,
+    /// The property naming the device, and the name.
+    pub device: Option<(&'static str, String)>,
+}
+
+impl Head {
+    /// What the element taking the device is called in its pipeline.
+    pub const NAMED: &str = "device";
+
+    /// `text`, which holds `name=device`, opening the device called `name` by `property`.
+    pub fn on(text: impl Into<String>, property: &'static str, name: &str) -> Self {
+        Self {
+            text: text.into(),
+            // A property is a C string, which ends at the first of these.
+            device: Some((property, name.replace('\0', ""))),
+        }
+    }
+
+    /// Set the device on a pipeline parsed out of a description holding this text.
+    ///
+    /// # Errors
+    /// The pipeline has no such element.
+    pub fn set_on(&self, pipeline: &gstreamer::Pipeline) -> Result<(), String> {
+        use gstreamer::prelude::*;
+        if let Some((property, name)) = &self.device {
+            pipeline
+                .by_name(Self::NAMED)
+                .ok_or("no device element")?
+                .set_property(property, name);
+        }
+        Ok(())
+    }
+}
+
+impl From<String> for Head {
+    /// A fragment that names no device.
+    fn from(text: String) -> Self {
+        Self { text, device: None }
+    }
+}
+
 /// Screen capture: the desktop's own picker, and the session that must outlive whatever reads
 /// its answer.
 ///
@@ -110,9 +159,8 @@ pub mod screen {
     /// Where a stream's frames come from.
     #[derive(Debug, Clone)]
     pub enum Head {
-        /// A GStreamer source element, written as a pipeline fragment, whose output a pipeline
-        /// delivers.
-        Element(String),
+        /// A GStreamer source element, whose output a pipeline delivers.
+        Element(crate::platform::Head),
         /// Frames the capture delivers itself: the newest, which a reader takes, and the
         /// reason the capture ended, once it has, with a line saying what it captures.
         Slots {
@@ -622,4 +670,39 @@ pub mod video {
         device_element, dmabuf_caps, dmabuf_chain, dmabuf_context, dmabuf_format, dmabuf_frame,
         dmabuf_imports, first_capture_device, prefer_hardware_jpeg, settle_before_eos,
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Head;
+    use gstreamer as gst;
+    use gstreamer::prelude::*;
+
+    /// A device's name reaches its element as it is, and makes no element of its own: a
+    /// Windows path with its backslashes, and names that would end a quoted string.
+    #[test]
+    fn a_devices_name_is_never_pipeline_text() {
+        gst::init().expect("gstreamer");
+        for name in [
+            r"\\?\usb#vid_046d&pid_0825&mi_00#7&1a2b3c&0&0000#{e5323777}\global",
+            "a\" ! fakesink name=\"b",
+            "a ! fakesink",
+            "a\\",
+            "",
+        ] {
+            let head = Head::on("filesrc name=device", "location", name);
+            let text = format!("{} ! capsfilter caps=\"video/x-raw\" ! fakesink", head.text);
+            let pipeline = gst::parse::launch(&text)
+                .expect("it parses")
+                .downcast::<gst::Pipeline>()
+                .expect("a pipeline");
+            head.set_on(&pipeline).expect("the element is there");
+            assert_eq!(pipeline.children().len(), 3, "{name:?}");
+            let set: Option<String> = pipeline
+                .by_name(Head::NAMED)
+                .expect("the element is there")
+                .property("location");
+            assert_eq!(set.as_deref(), Some(name));
+        }
+    }
 }

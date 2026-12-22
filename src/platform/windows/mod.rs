@@ -49,27 +49,3 @@ pub mod screen;
 #[allow(unsafe_code)]
 pub mod syphon;
 pub mod video;
-
-/// `value` as a quoted string GStreamer's pipeline parser reads back unchanged: a device's
-/// path or ID, which on Windows holds backslashes, braces and `#`.
-fn quoted(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A Media Foundation camera's path survives the parser: its backslashes and its quotes
-    /// come back as they went in.
-    #[test]
-    fn a_quoted_value_is_read_back_as_it_was() {
-        gstreamer::init().expect("gstreamer");
-        let path = r"\\?\usb#vid_046d&pid_0825&mi_00#7&1a2b3c&0&0000#{e5323777}\global";
-        let caps: gstreamer::Caps = format!("video/x-raw,path={}", quoted(path))
-            .parse()
-            .expect("caps");
-        let read = caps.structure(0).and_then(|s| s.get::<String>("path").ok());
-        assert_eq!(read.as_deref(), Some(path));
-    }
-}

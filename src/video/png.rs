@@ -10,6 +10,7 @@
 //! It lives in `video/` because that is where GStreamer lives, and `video/` takes no
 //! graphical dependency: this hands out RGBA bytes and never a texture.
 
+use super::locate;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -59,11 +60,9 @@ pub fn write(path: &Path, image: &Image) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
 
-    let description = format!(
-        "appsrc name=src ! videoconvert ! pngenc snapshot=true ! filesink location=\"{}\"",
-        escape(path)
-    );
-    let pipeline = launch(&description)?;
+    let pipeline =
+        launch("appsrc name=src ! videoconvert ! pngenc snapshot=true ! filesink name=out")?;
+    locate(&pipeline, "out", path)?;
     let src = pipeline
         .by_name("src")
         .ok_or("no appsrc")?
@@ -109,12 +108,11 @@ pub fn read(path: &Path) -> Result<Image, String> {
     }
     gst::init().map_err(|e| e.to_string())?;
 
-    let description = format!(
-        "filesrc location=\"{}\" ! pngdec ! videoconvert ! video/x-raw,format=RGBA ! \
+    let pipeline = launch(
+        "filesrc name=in ! pngdec ! videoconvert ! video/x-raw,format=RGBA ! \
          appsink name=sink sync=false",
-        escape(path)
-    );
-    let pipeline = launch(&description)?;
+    )?;
+    locate(&pipeline, "in", path)?;
     let sink = pipeline
         .by_name("sink")
         .ok_or("no appsink")?
@@ -181,12 +179,4 @@ pub(super) fn run_to_end(pipeline: &gst::Pipeline) -> Result<(), String> {
         }
     }
     Err("timed out".to_string())
-}
-
-/// A path inside a `gst-launch` description, where `"` and `\` are the two characters that
-/// would end the string early.
-pub(super) fn escape(path: &Path) -> String {
-    path.to_string_lossy()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
 }

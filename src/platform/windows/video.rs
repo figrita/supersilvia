@@ -32,6 +32,7 @@
 //! A screen delivers bytes, so [`dmabuf_caps`] and [`dmabuf_format`] have nothing to say.
 
 use crate::nodes::Frame;
+use crate::platform::Head;
 use crate::video::clip::Codec;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -92,8 +93,8 @@ pub fn first_capture_device() -> Option<String> {
 }
 
 /// The source element for the camera at this device path.
-pub fn device_element(path: &str) -> Result<String, String> {
-    Ok(format!("mfvideosrc device-path={}", super::quoted(path)))
+pub fn device_element(path: &str) -> Result<Head, String> {
+    Ok(Head::on("mfvideosrc name=device", "device-path", path))
 }
 
 /// Nothing: decodebin's own order is kept for a webcam's JPEG.

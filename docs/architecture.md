@@ -301,8 +301,9 @@ the folder.
 | `ui/` | `egui` | draws, and returns `Command`s. Never mutates the graph. The canvas is one pass, `ui::show`, handed a `CanvasFrame` — everything it reads this frame, borrowed — and handing back `Effects`, the commands and every request beside them, which `App::apply_canvas` performs in one place. Each node on screen is drawn from a `NodeCtx` and the `canvas::NodeLayout` the pass made of it once. |
 | `widgets/` | `egui`, `ui/`, `nodes/` | what a node draws below its rows: `widgets::def` is the one table from a `nodes::Region` to the widget that sizes and draws it, so the registry names a region without naming the toolkit. |
 | `workspace.rs` | `graph/`, `nodes/` | one workspace as a file: the `.ssw` DTO, its warnings, and the id remap an import needs. |
+| `folder.rs` | nothing | what a project folder may name and hold: which names are one file in a folder on every machine, and which files are really inside it. |
 | `examples.rs` | nothing | the Example Library: every `assets/examples/` workspace file, compiled in by `build.rs`'s list — [the Example Library](#the-example-library). |
-| `project.rs` | `workspace.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. |
+| `project.rs` | `workspace.rs`, `folder.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. |
 | `synth/` | `clock.rs`, `graph/`, `compile/`, `nodes/`, `audio/`, `video/`, `maininput.rs`, `mixer.rs`, `render/` | the **running state**, the tick over it, and the thread it runs on: the clock, every `CpuNode`, what they published, the Main Input's capture, the offline render — and the `Renderer`, on the `render::Gpu` it was made on, which the renderer holds: a clone of the one device and its one queue. Holds the editor's `Graph` through a shared `Arc`, handed across on an edit, and writes only a copy of its own — a MIDI knob or a node's `write_control`, through `Arc::make_mut`. It names no graphics crate — `tests/rules.rs` keeps `wgpu`, `egui` and `eframe` out — because what a node computes may not depend on what draws it, and because it hands the renderer nothing to draw with: the renderer keeps the handle it was made on. |
 | `app/` | all of them | owns the **document**, applies commands, drives the frame. `App` keeps the view and the frame — the canvas, the tabs, the start menu, the theme, the preferences window, the confirm and the frame meters — and owns the rest as four parts, a struct each whose fields only its own module can reach, so one part reaches another only by being handed it: `document/` is `Document` — the graph, the undo ring, the edit serials and the clipboard, with `apply` its one door; `link/` is `SynthLink` — the synth's host, the snapshot, the plan and its counters, what it keeps per Output and per pass, handed the session by `App::with_link`; `midi` is `MidiDesk` — learning, the monitor, the map as last sent and the barriers; `media` is `Media` — the assets and their pictures, the file dialog, the status line and the offline render's bookkeeping. Where two parts move together it is `App` that says so, at one call site: `edit` is `App::apply`, which hands what an applied command did to whoever owns it. `mod.rs` holds the struct, the workspaces on screen and the frame's housekeeping; `files`, `frame`, `maininput`, `render`, `show` and `undo` each `impl App` over the parts' methods. |
 | `check.rs` | GStreamer, `render/`, `platform/`, `video/`, `preferences.rs`, `project.rs` | `supersilvia --check`, `--version` and `--help`, answered before `main` makes anything else: the report of what the machine gives the app — GStreamer and every element a pipeline makes, grouped by what each serves and named by the plugin set a distribution packages it in, a hardware codec pair, the GPU `render::adapter` picks, `platform::check::machine`'s lines, and the NDI® runtime — each line a PASS, a WARN for a feature it turns off, or a FAIL for what the app cannot run without, which makes the exit code 1. The binary ships without the machine's libraries, and this is how a tester finds out what theirs lacks ([packaging/linux/TESTERS.md](../packaging/linux/TESTERS.md)). |
@@ -1037,7 +1038,8 @@ resolves it through the project, which is what keeps `nodes/` from knowing where
 `cpu.rs` declares an `Assets` trait, `project.rs` implements it, and `Synth::tick` is handed
 an `&dyn Assets` rather than the project, which it passes to the context. A reference that is
 not under `assets/` — an absolute path somebody typed into the option by hand — resolves to
-itself, so nothing is forced into the folder.
+itself, so nothing is forced into the folder. One that climbs out of `assets/` with `..`, or
+names another machine as Windows writes one, resolves to a file in `assets/` that is not there.
 
 **`cache/` is what was derived from the media**: a clip's all-intra transcode and its decoded
 soundtrack, named by a fingerprint the way [media.md](media.md#video-files) describes. It is
@@ -1098,7 +1100,8 @@ counter and every cable inside the file is re-pointed to match, because a file's
 stable once it is in a project and mean nothing outside one. The workspace gets a fresh
 `WorkspaceId` and is appended to project order, opened and shown. Its media is looked for in
 the `assets/` beside the file — or `../assets/` when the file is inside a `workspaces/`
-folder, which is where an export into a project put it — and copied in through
+folder, which is where an export into a project put it — and nowhere else: `assets/<name>`,
+a file directly in that folder. It is copied in through
 `import_asset`, so the references land pointing at this project's own copies; a painting is
 read out of the same folder into its node, and written into this project's `assets/` by the next
 save. One that cannot
@@ -1114,6 +1117,25 @@ in the folder through an undo, for the same reason Save deletes nothing under `a
 
 **A loose `.ssw` outside any project** goes through the same import: `supersilvia tunnel.ssw`
 makes a project named after the file in the projects directory and imports it into that.
+
+### A folder somebody else wrote
+
+**A project and a workspace file are read as something a stranger may have written.** Both name
+other files as text, and a name out of a file is a name and never a path (`folder.rs`):
+
+- A workspace's `file` and each name in the manifest's `removed` list is one file directly in
+  `workspaces/`, ending in `.ssw`. A path, a drive, a stream of another file and a name Windows
+  keeps for a device are refused on every machine: the workspace is dropped with a warning, and
+  nothing is read, renamed or deleted by such a name. The autosave's manifest is held to the
+  same rule. A file with an odd name that is really in the folder is read, and the next save
+  gives it one every machine can hold.
+- An import takes media from `assets/<name>` alone, and an export takes it from the project's
+  own `assets/` alone, both with links followed. Any other reference is reported missing. A
+  workspace file could otherwise name a private file and have it copied into a project that is
+  then handed on.
+- A device's name and a file's path are set as properties on their GStreamer elements
+  (`platform::Head`, `video::locate`) and never written into a pipeline's text, where they would
+  be read as elements. On Linux a camera is `/dev/video` and a number, and nothing else opens.
 
 ### The Example Library
 

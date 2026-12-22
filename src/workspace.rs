@@ -174,6 +174,9 @@ pub enum LoadWarning {
     DroppedConnection { reason: String },
     /// The project file lists a workspace whose file is not there. It is dropped.
     MissingWorkspace { file: String, reason: String },
+    /// The project file names a workspace's file by something that is not a file name: a path
+    /// to somewhere else. It is not read, and dropped.
+    NotAWorkspaceFile { file: String },
     /// A file in `workspaces/` the project file does not list, taken in with fresh ids.
     AdoptedWorkspace { file: String },
     /// A file in `workspaces/` that is there and could not be read, listed or not. Its
@@ -224,6 +227,12 @@ impl std::fmt::Display for LoadWarning {
             Self::DroppedConnection { reason } => write!(f, "dropped a connection: {reason}"),
             Self::MissingWorkspace { file, reason } => {
                 write!(f, "workspace file {file:?} is missing: {reason}")
+            }
+            Self::NotAWorkspaceFile { file } => {
+                write!(
+                    f,
+                    "{file:?} is not the name of a workspace file, so it was not opened"
+                )
             }
             Self::AdoptedWorkspace { file } => {
                 write!(f, "adopted {file:?}, which the project did not list")

@@ -93,16 +93,16 @@ impl Track {
 
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
         let description = format!(
-            "filesrc location=\"{}\" ! decodebin name=dec \
+            "filesrc name=in ! decodebin name=dec \
              dec. ! queue ! audioconvert ! audioresample \
              ! audio/x-raw,format=S16LE,channels=1,rate={RATE},layout=interleaved \
-             ! appsink name=sink sync=false max-buffers=0",
-            escape(path),
+             ! appsink name=sink sync=false max-buffers=0"
         );
         let pipeline = gst::parse::launch(&description)
             .map_err(|e| format!("{e}"))?
             .downcast::<gst::Pipeline>()
             .map_err(|_| "not a pipeline".to_string())?;
+        crate::video::locate(&pipeline, "in", path)?;
         let sink = pipeline
             .by_name("sink")
             .ok_or("no appsink")?
@@ -429,13 +429,6 @@ impl Reader {
             dropped,
         }
     }
-}
-
-/// A path inside a quoted `gst-launch` string.
-fn escape(path: &Path) -> String {
-    path.to_string_lossy()
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
 }
 
 /// Everything that is not audio goes to a `fakesink`, or `decodebin` errors with *not-linked*.

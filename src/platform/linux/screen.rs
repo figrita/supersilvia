@@ -71,10 +71,9 @@ pub struct Stream {
 impl Stream {
     /// The pipeline's source element for this stream.
     pub fn head(&self) -> crate::platform::screen::Head {
-        crate::platform::screen::Head::Element(format!(
-            "pipewiresrc fd={} path={}",
-            self.fd, self.node
-        ))
+        crate::platform::screen::Head::Element(
+            format!("pipewiresrc fd={} path={}", self.fd, self.node).into(),
+        )
     }
 }
 
