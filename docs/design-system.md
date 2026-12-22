@@ -47,6 +47,23 @@ the number, color and event anchors of each preset.
 **A cable reads on the canvas in every look**, at 3:1 or better, which a test holds. The
 anchors silvia gives `mountain`, `gothic` and `coralreef` were too dark for it, and are lifted.
 
+## Three heights, one light
+
+The chrome is lit from above, and everything in it is at one of three heights. `ui/surface.rs`
+draws them and nothing else does.
+
+| Height | What is there | How it is drawn |
+| --- | --- | --- |
+| lowest | the canvas | `Theme::canvas`, the darkest ground, shaded for 10 px where a bar or a panel meets it |
+| raised | bars, panels' headings, nodes, buttons, selects, caps | a shade lighter at the top than at the foot, a 1 px light line along the top edge, a dark outline in `Theme::edge` |
+| recessed | numbers, text fields, tick boxes, dials, tracks, pictures | `Theme::well`, shaded for 5 px under the top edge, and for a panel's picture or a fader a light line on the lip below |
+
+**All of it is flat triangles.** A shade is one mesh of a rounded rectangle's own corners with a
+color at each, so it covers the pixels the plain fill did and nothing is blurred. The node's
+shadow is the only blur on the canvas.
+
+**A menu's entries stay flat on the menu.** They are a list, not buttons.
+
 **And they are five colors you can actually reach**, which was not true until the
 Preferences window existed.
 
@@ -131,13 +148,14 @@ These are things the handoff specified that a reasonable person would guess wron
   blur's per-node tessellation cost, and that approximation was rejected outright. See
   [decisions.md](decisions.md#a-nodes-shadow-is-a-real-one-or-none-never-an-approximation-of-one).
 - **A groove marks where a node's sections meet.** Between two non-empty sections — inputs to
-  outputs, or either to options — a two-hairline groove (`bg_sunken` above `border_subtle`)
+  outputs, or either to options — a two-hairline groove (`Theme::edge` above a lighter line)
   stands in for silvia's `<hr>` (`border-top: 2px groove`), which a browser renders as a line
   carved into the surface rather than a flat one. This one is kept: a groove border is two flat
   tones, not a blur, so the same shape a browser paints is the same shape drawn here.
 - **A tab says which one it is with the primary anchor and nothing else**: the active tab is
-  `bg_tertiary` with a two-pixel `primary` line along its top edge, an inactive one is
-  `bg_sunken` and `bg_secondary` under the pointer. Every one of those is a neutral off the
+  `Theme::canvas`, with a two-pixel `primary` line along its top edge and no line under it, so
+  the canvas opens up through the bar into it. An inactive one lies raised on the bar in
+  `bg_secondary`, `bg_hover` under the pointer. Every one of those is a neutral off the
   ladder in `ui/theme.rs`; no color is written anywhere else.
 - **A cross-workspace tag is a chip in its cable's color, not a badge of its own.** 18 px
   tall, sharp at `RADIUS_SM`, 6 px of padding, 12 px clear of the port and of the next tag,
@@ -170,7 +188,7 @@ These are things the handoff specified that a reasonable person would guess wron
   key cap's legend, the Status box's character grid and the library's emoji are text, and stay
   text.
 - **A select hugs its value.** The handoff's `.node-option select` is a native `<select>`:
-  `bg_interactive`, 1 px `border_normal` at `RADIUS_SM`, `padding: 4px 6px`, `primary_muted`
+  raised in `bg_interactive` with a 1 px `Theme::edge` outline at `RADIUS_SM`, `primary_muted`
   on hover and `primary` plus a ring on focus. Two things follow from *native* that a
   reimplementation drops by default and this one does not. It is **the width of its content**,
   never a fixed box — so a short choice takes the room a short choice needs and a file path
@@ -200,8 +218,8 @@ These are things the handoff specified that a reasonable person would guess wron
   [ui.md](ui.md#interaction-rules).
 - Wires are 2.5 px data, 1.5 px dashed action, in a less saturated version of the port color; an
   action's is lighter too.
-- The editor background carries a **24 unit** dot grid. `GRID_PITCH` is 24 *world* units, so
-  it is 24 px only at zoom 1; the world pitch quadruples whenever the on-screen pitch would
+- The editor background carries a **20 unit** dot grid. `GRID_PITCH` is 20 *world* units, so
+  it is 20 px only at zoom 1; the world pitch quadruples whenever the on-screen pitch would
   fall below `MIN_GRID_SCREEN_PITCH` (18), which is below about 0.75 zoom. See
   [ui.md](ui.md) for why the dot count has to stay bounded. The dot is near gray at a
   low alpha — bright enough to read as a grid, because the grid is what says where the plane is

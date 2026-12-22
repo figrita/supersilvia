@@ -469,19 +469,24 @@ pub fn body(
 
     // Body: sunken fill, `RADIUS_LG` at the top and the slabs' own radius at the foot. The
     // border comes last — see below.
-    ui.painter().rect_filled(rect, radius, theme.bg_sunken());
+    ui.painter().rect_filled(rect, radius, theme.body());
     row_bands(ui, cx, rect);
 
     let header = Rect::from_min_max(
         rect.min,
         Pos2::new(rect.max.x, rect.min.y + canvas::HEADER_HEIGHT * cx.zoom()),
     );
-    ui.painter().rect_filled(header, radius, theme.title_bar());
-    // Square off the header's bottom corners so it meets the gap below it flush.
-    ui.painter().rect_filled(
-        Rect::from_min_max(Pos2::new(header.min.x, header.center().y), header.max),
-        0.0,
+    // Round at the top with the body, and square where it meets the gap below it.
+    crate::ui::surface::bar(
+        ui.painter(),
+        header,
+        CornerRadius {
+            sw: 0,
+            se: 0,
+            ..radius
+        },
         theme.title_bar(),
+        theme,
     );
 
     // The close button, the `?` beside it, and where the title has to stop clear of both.
@@ -522,10 +527,10 @@ pub fn body(
             if cx.selected {
                 theme.primary()
             } else {
-                theme.border_subtle()
+                theme.edge()
             },
         ),
-        eframe::egui::StrokeKind::Inside,
+        eframe::egui::StrokeKind::Outside,
     );
 
     let response = header_marks(ui, cx, header, &marks, fx);
@@ -1749,8 +1754,8 @@ pub const UNBIND_ON_NODE: &str = "right-click the control to unbind";
 /// `canvas::HEADER_GAP` alone, since the header is not a section for a groove to separate two
 /// of. A browser paints a `groove` border as a line carved into the surface, darker on the
 /// side facing the content above it and lighter on the side facing the content below; two
-/// adjacent hairlines stand in for that here, `bg_sunken` (already the darkest neutral in the
-/// ladder) above `border_subtle`. The caller clips to the body, since this is a bare pair of
+/// adjacent hairlines stand in for that here, `Theme::edge` (the dark every seam in the
+/// chrome is) above `border_subtle`. The caller clips to the body, since this is a bare pair of
 /// `hline`s rather than a shape sharing the body's own rounded corners.
 fn groove(
     painter: &eframe::egui::Painter,
@@ -1759,7 +1764,7 @@ fn groove(
     y: f32,
     theme: &crate::ui::theme::Theme,
 ) {
-    painter.hline(x0..=x1, y - 0.5, Stroke::new(1.0, theme.bg_sunken()));
+    painter.hline(x0..=x1, y - 0.5, Stroke::new(1.0, theme.edge()));
     painter.hline(x0..=x1, y + 0.5, Stroke::new(1.0, theme.border_subtle()));
 }
 
@@ -3582,7 +3587,7 @@ fn formula_row(
             theme.bg_interactive()
         },
         None,
-        theme.border_normal(),
+        theme.edge(),
     );
     let font = FontId::proportional(crate::ui::theme::font_size(
         crate::ui::theme::FONT_TINY,
@@ -3951,7 +3956,7 @@ fn select_button(
         SelectState::Overridden => (theme.border_subtle(), theme.bg_interactive()),
         SelectState::Open => (theme.primary(), theme.bg_interactive()),
         SelectState::Idle if response.hovered() => (theme.primary_muted(), theme.bg_interactive()),
-        SelectState::Idle => (theme.border_normal(), theme.bg_interactive()),
+        SelectState::Idle => (theme.edge(), theme.bg_interactive()),
     };
     if select.state == SelectState::Open {
         ui.painter().rect_stroke(

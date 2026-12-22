@@ -102,7 +102,7 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         r.ui.painter()
             .with_clip_rect(r.ui.clip_rect().intersect(rect));
     let radius = CornerRadius::same((CORNER * z).round() as u8);
-    painter.rect_filled(square, radius, r.theme.bg_primary());
+    painter.rect_filled(square, radius, r.theme.well());
     painter.rect_stroke(
         square,
         radius,

@@ -15,6 +15,7 @@
 
 use crate::graph::NodeId;
 use crate::ui::icon::{self, Icon};
+use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
     self, Align2, Area, Context, FontId, Id, Order, Rect, RichText, Sense, Ui, WidgetType, pos2,
@@ -224,7 +225,7 @@ pub fn list(ctx: &Context, problems: &[Problem], theme: &Theme) -> Listed {
                     });
                 ui.separator();
                 let clear = ui
-                    .button("Clear")
+                    .raised_button("Clear")
                     .on_hover_text("Forget what was said: the failures, the last Open's warnings and the last export's report. What is still wrong stays.");
                 crate::ui::accessible(&clear, WidgetType::Button, "Clear problems");
                 if clear.clicked() {

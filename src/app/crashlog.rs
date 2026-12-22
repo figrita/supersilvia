@@ -30,6 +30,7 @@
 
 use super::App;
 use crate::check::{Line, Verdict};
+use crate::ui::surface::RaisedButton as _;
 use eframe::egui;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -919,7 +920,7 @@ impl App {
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
-                    .button("Show log")
+                    .raised_button("Show log")
                     .on_hover_text(format!(
                         "{}, in {}",
                         last.log.display(),
@@ -931,15 +932,15 @@ impl App {
                 }
                 match &reopen {
                     None => {
-                        if ui.button("OK").clicked() {
+                        if ui.raised_button("OK").clicked() {
                             answered = Some(true);
                         }
                     }
                     Some(name) => {
-                        if ui.button(format!("Open {name}")).clicked() {
+                        if ui.raised_button(format!("Open {name}")).clicked() {
                             answered = Some(true);
                         }
-                        if ui.button("Start a new project").clicked() {
+                        if ui.raised_button("Start a new project").clicked() {
                             answered = Some(false);
                         }
                     }

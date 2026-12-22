@@ -21,8 +21,10 @@ use crate::audio::{BANDS, Scope, bands, device};
 use crate::maininput::{AudioSource, MainInput, VideoSource};
 use crate::ui::Thumbnail;
 use crate::ui::number;
-use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed, heading};
+use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed};
 use crate::ui::scope;
+use crate::ui::surface::RaisedButton as _;
+use crate::ui::surface::RaisedSelect as _;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{ComboBox, FontId, Sense, Ui, vec2};
 
@@ -151,7 +153,7 @@ pub fn show(
 
     // A source's status line is there only while a source is: with none, the picture box and
     // the analyzer say so themselves, and a line under them saying it again is noise.
-    heading(ui, "Video", theme);
+    panel::section(ui, "Video", theme);
     video_source(ui, view, theme, &mut out);
     ui.add_space(ROW_GAP);
     picture(ui, view, theme, &mut out);
@@ -160,7 +162,7 @@ pub fn show(
     }
     ui.add_space(SECTION_GAP);
 
-    heading(ui, "Audio", theme);
+    panel::section(ui, "Audio", theme);
     audio_source(ui, view, theme, &mut out);
     if view.input.audio != AudioSource::None {
         status_line(ui, view.audio_status, theme);
@@ -188,7 +190,7 @@ pub fn show(
     );
     ui.add_space(SECTION_GAP);
 
-    heading(ui, "Analyzer", theme);
+    panel::section(ui, "Analyzer", theme);
     analyzer(ui, view, theme, &mut out);
 
     if let Some(error) = view.error {
@@ -238,7 +240,7 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
             SYPHON_ELSEWHERE
         })
         .width(ui.available_width())
-        .show_ui(ui, |ui| {
+        .show_raised(ui, |ui| {
             for (key, label) in VIDEO_CHOICES.into_iter().filter(|(key, _)| offered(key)) {
                 ui.selectable_value(&mut chosen, key, label);
             }
@@ -302,7 +304,7 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
             ComboBox::from_id_salt("main-input-camera-device")
                 .selected_text(label)
                 .width(ui.available_width())
-                .show_ui(ui, |ui| {
+                .show_raised(ui, |ui| {
                     ui.selectable_value(&mut pick, String::new(), "First one found");
                     for (id, name) in view.cameras {
                         let label = crate::video::camera_label(id, name);
@@ -331,7 +333,7 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
             }
         }
         VideoSource::File { asset } => {
-            let button = ui.button(short(asset)).on_hover_text(asset.as_str());
+            let button = ui.raised_button(short(asset)).on_hover_text(asset.as_str());
             if button.clicked() {
                 out.actions.push(open_file(view, false));
             }
@@ -339,7 +341,7 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
         }
         VideoSource::Screen => {
             if ui
-                .button("Choose another screen…")
+                .raised_button("Choose another screen…")
                 .on_hover_text("Ask the desktop again. The picker it shows is its own.")
                 .clicked()
             {
@@ -392,7 +394,7 @@ fn syphon_source(
             server
         })
         .width(ui.available_width())
-        .show_ui(ui, |ui| {
+        .show_raised(ui, |ui| {
             for label in &view.syphon {
                 ui.selectable_value(&mut pick, label.clone(), label.as_str());
             }
@@ -446,7 +448,7 @@ fn ndi_source(
             source
         })
         .width(ui.available_width())
-        .show_ui(ui, |ui| {
+        .show_raised(ui, |ui| {
             for name in &view.ndi {
                 ui.selectable_value(&mut pick, name.clone(), name.as_str());
             }
@@ -514,7 +516,7 @@ fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     let select = ComboBox::from_id_salt("main-input-audio")
         .selected_text(audio_label(&current, view.devices))
         .width(ui.available_width())
-        .show_ui(ui, |ui| {
+        .show_raised(ui, |ui| {
             ui.selectable_value(&mut chosen, AudioSource::None, "None");
             // The loopback first, above the devices: it is the one a person comes looking
             // for, and it is a standing instruction rather than a device — it follows the
@@ -582,7 +584,7 @@ fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     let mut anchor = select;
     let mut current_file = "";
     if let AudioSource::File { asset } = &view.input.audio {
-        let button = ui.button(short(asset)).on_hover_text(asset.as_str());
+        let button = ui.raised_button(short(asset)).on_hover_text(asset.as_str());
         if button.clicked() {
             out.actions.push(open_file(view, true));
         }

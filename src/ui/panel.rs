@@ -32,8 +32,7 @@ use crate::ui::theme::{self, Theme};
 use eframe::egui::layers::ShapeIdx;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Align2, CornerRadius, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind,
-    Ui, vec2,
+    Align, Align2, FontId, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, vec2,
 };
 
 /// How wide a folded panel is. Room for the arrow, and for the name written up it.
@@ -49,6 +48,9 @@ const ARROW: f32 = 14.0;
 /// The label column of a [`row`]: wide enough for the longest label either panel has, so the
 /// controls beside them line up.
 pub const LABEL_WIDTH: f32 = 76.0;
+
+/// How far a panel's contents stand in from its sides. Its bars run through it, edge to edge.
+pub const MARGIN: f32 = 8.0;
 
 /// The space above a section's heading.
 pub const SECTION_GAP: f32 = 12.0;
@@ -100,15 +102,12 @@ pub fn header(ui: &mut Ui, title: &str, side: Side, theme: &Theme) -> bool {
     // A band of its own, so the panel's name reads as the top of the panel rather than as
     // one more line in it, and it lights under the pointer. Without that a bar that is
     // entirely a button looks like a heading that happens to have an arrow on it.
-    ui.painter().rect_filled(
-        rect,
-        CornerRadius::same(theme::RADIUS_SM),
-        if response.hovered() {
-            theme.bg_hover()
-        } else {
-            theme.bg_secondary()
-        },
-    );
+    let fill = if response.hovered() {
+        theme.bg_hover()
+    } else {
+        theme.title_bar()
+    };
+    crate::ui::surface::bar(ui.painter(), across(rect), 0, fill, theme);
     let gap = ui.spacing().item_spacing.x;
     let (arrow, name_at) = match side {
         Side::Left => (
@@ -139,8 +138,12 @@ pub fn header(ui: &mut Ui, title: &str, side: Side, theme: &Theme) -> bool {
         theme::strong_font(theme::FONT_TITLE),
         theme.text_primary(),
     );
-    ui.add_space(SECTION_GAP * 0.5);
     response.clicked()
+}
+
+/// `rect` out to the panel's own edges, over the margin its contents stand in from them.
+fn across(rect: Rect) -> Rect {
+    rect.expand2(vec2(MARGIN, 0.0))
 }
 
 /// A folded panel: its name up the spine, the whole strip clickable. True when clicked.
@@ -186,7 +189,27 @@ pub fn spine(ui: &mut Ui, title: &str, side: Side, theme: &Theme) -> bool {
     response.clicked()
 }
 
-/// A section's heading inside a panel: the strong face at the text size, in the primary ink.
+/// How tall a section's bar is.
+const SECTION: f32 = 20.0;
+
+/// The bar a section of a panel opens with: its name on a raised strip from one side of the
+/// panel to the other, a step lower than the panel's own header.
+pub fn section(ui: &mut Ui, text: &str, theme: &Theme) {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), SECTION), Sense::hover());
+    crate::ui::accessible(&response, eframe::egui::WidgetType::Label, text);
+    crate::ui::surface::bar(ui.painter(), across(rect), 0, theme.bg_secondary(), theme);
+    ui.painter().text(
+        rect.left_center(),
+        Align2::LEFT_CENTER,
+        text,
+        theme::strong_font(theme::FONT_BASE),
+        theme.text_primary(),
+    );
+    ui.add_space(ROW_GAP);
+}
+
+/// A name over a picture inside a section: the strong face at the text size, in the primary ink.
 pub fn heading(ui: &mut Ui, text: &str, theme: &Theme) -> Response {
     ui.label(
         eframe::egui::RichText::new(text)
@@ -240,9 +263,10 @@ pub fn screen(ui: &mut Ui, theme: &Theme) -> (Rect, ShapeIdx) {
     painter.rect_stroke(
         rect,
         PICTURE_RADIUS,
-        Stroke::new(1.0, theme.border_subtle()),
-        StrokeKind::Inside,
+        Stroke::new(1.0, theme.edge()),
+        StrokeKind::Outside,
     );
+    crate::ui::surface::lip(painter, rect.expand(1.0), theme);
     (rect, slot)
 }
 

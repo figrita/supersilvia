@@ -29,6 +29,8 @@ use super::color;
 use super::icon::{self, Icon};
 use super::theme::{Hsl, PRESETS, Theme};
 use crate::preferences::{Flag, Preferences};
+use crate::ui::surface::RaisedButton as _;
+use crate::ui::surface::RaisedSelect as _;
 use eframe::egui::{
     Align, Button, Context, FontId, Label, Layout, Rect, RichText, ScrollArea, Sense, TextStyle,
     Ui, UiBuilder, Window, vec2,
@@ -673,10 +675,10 @@ fn performance(ui: &mut Ui, prefs: &Preferences, actions: &mut Vec<PrefAction>) 
 fn files(ui: &mut Ui, view: &PrefsView<'_>, theme: &Theme, actions: &mut Vec<PrefAction>) {
     let show = format!("Show in {}", crate::platform::files::MANAGER);
     file_row(ui, "Projects folder", |ui| {
-        if ui.add(Button::new("Change…")).clicked() && !view.file_busy {
+        if ui.raised_button("Change…").clicked() && !view.file_busy {
             actions.push(PrefAction::ChangeProjects);
         }
-        let entry = ui.add_enabled(view.projects.is_some(), Button::new(show.as_str()));
+        let entry = ui.raised_enabled(view.projects.is_some(), Button::new(show.as_str()));
         crate::ui::pointing(&entry);
         if entry.clicked() {
             actions.push(PrefAction::ShowProjects);
@@ -698,10 +700,10 @@ fn files(ui: &mut Ui, view: &PrefsView<'_>, theme: &Theme, actions: &mut Vec<Pre
     ui.add_space(6.0);
     let chosen = view.prefs.recordings_dir.is_some();
     file_row(ui, "Recordings folder", |ui| {
-        if ui.add(Button::new("Choose…")).clicked() && !view.file_busy {
+        if ui.raised_button("Choose…").clicked() && !view.file_busy {
             actions.push(PrefAction::ChooseRecordings);
         }
-        let entry = ui.add_enabled(chosen, Button::new("In the project"));
+        let entry = ui.raised_enabled(chosen, Button::new("In the project"));
         crate::ui::pointing(&entry);
         if entry.clicked() {
             actions.push(PrefAction::RecordingsInProject);
@@ -716,7 +718,7 @@ fn files(ui: &mut Ui, view: &PrefsView<'_>, theme: &Theme, actions: &mut Vec<Pre
     ui.add_space(6.0);
     let recent = view.prefs.recent.len();
     file_row(ui, "Recent projects", |ui| {
-        let entry = ui.add_enabled(recent > 0, Button::new("Clear"));
+        let entry = ui.raised_enabled(recent > 0, Button::new("Clear"));
         crate::ui::pointing(&entry);
         if entry.clicked() {
             actions.push(PrefAction::ClearRecent);
@@ -731,12 +733,12 @@ fn files(ui: &mut Ui, view: &PrefsView<'_>, theme: &Theme, actions: &mut Vec<Pre
     ui.add_space(6.0);
     file_row(ui, "Preferences file", |ui| {
         let there = view.file.is_some();
-        let entry = ui.add_enabled(there, Button::new("Open"));
+        let entry = ui.raised_enabled(there, Button::new("Open"));
         crate::ui::pointing(&entry);
         if entry.clicked() {
             actions.push(PrefAction::OpenPreferencesFile);
         }
-        let entry = ui.add_enabled(there, Button::new("Show"));
+        let entry = ui.raised_enabled(there, Button::new("Show"));
         crate::ui::pointing(&entry);
         if entry.clicked() {
             actions.push(PrefAction::ShowPreferencesFile);
@@ -844,7 +846,7 @@ fn gpu(ui: &mut Ui, view: &PrefsView<'_>, theme: &Theme, actions: &mut Vec<PrefA
         let button = ui.text_style_height(&TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
         ui.set_min_height(button.max(ui.spacing().interact_size.y));
         let note = if view.gpu_restart {
-            let restart = ui.add(Button::new("Restart to apply")).on_hover_text(
+            let restart = ui.raised_button("Restart to apply").on_hover_text(
                 "Close supersilvia as Quit does, asking first about unsaved changes, and \
                      start it again on this project.",
             );
@@ -899,7 +901,7 @@ fn use_gpu(
             .selected_text(selected)
             .width(ui.available_width().min(320.0))
             .truncate()
-            .show_ui(ui, |ui| {
+            .show_raised(ui, |ui| {
                 if ui
                     .selectable_label(prefs.gpu.is_none(), AUTOMATIC)
                     .clicked()

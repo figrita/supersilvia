@@ -41,6 +41,7 @@ pub mod shortcuts;
 pub mod start;
 pub mod status;
 pub mod strip;
+pub mod surface;
 pub mod tabs;
 pub mod text;
 pub mod theme;
@@ -112,9 +113,8 @@ pub fn refused(response: &eframe::egui::Response) {
     }
 }
 
-/// A framed field's chrome: a ground at `RADIUS_SM` and a one-point hairline inside its edge,
-/// silvia's `background` and `1px solid` border. The press button, the text field, the
-/// tick's box and the select all wear it. `level` fills the field from the left, a fraction of
+/// A pressable field's chrome: a raised surface at `RADIUS_SM` with a one-point outline inside
+/// its edge. The press button and the select wear it. `level` fills the field from the left, a fraction of
 /// its width in a tint of its own, between the ground and the hairline.
 pub fn field(
     painter: &eframe::egui::Painter,
@@ -124,18 +124,12 @@ pub fn field(
     border: eframe::egui::Color32,
 ) {
     let radius = eframe::egui::CornerRadius::same(theme::RADIUS_SM);
-    painter.rect_filled(rect, radius, ground);
+    surface::raised(painter, rect, radius, ground, border);
     if let Some((fraction, tint)) = level {
-        let mut done = rect;
-        done.max.x = rect.min.x + rect.width() * fraction.clamp(0.0, 1.0);
+        let mut done = rect.shrink(1.0);
+        done.max.x = done.min.x + done.width() * fraction.clamp(0.0, 1.0);
         painter.rect_filled(done, radius, tint);
     }
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0, border),
-        eframe::egui::StrokeKind::Inside,
-    );
 }
 
 /// What a control waiting for a MIDI message adds to its accessible name, which is how a test
@@ -1307,9 +1301,11 @@ fn view(
         });
     } else {
         if !frame.cleared {
-            painter.rect_filled(rect, 0.0, frame.theme.bg_primary());
+            painter.rect_filled(rect, 0.0, frame.theme.canvas());
         }
         grid(state, frame.theme, &painter, rect);
+        // Out to the panels around it, over the margin it stands in from them.
+        surface::canvas_shade(ui.painter(), ui.clip_rect());
     }
     View {
         rect,

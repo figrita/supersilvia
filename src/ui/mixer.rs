@@ -20,6 +20,7 @@ use crate::mixer::{Method, Resolution};
 use crate::ui::Thumbnail;
 use crate::ui::number;
 use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed, heading};
+use crate::ui::surface::RaisedSelect as _;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{ComboBox, FontId, Modifiers, Rect, Sense, Ui, vec2};
 
@@ -213,7 +214,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
         out.actions.push(MixerAction::SetCollapsed(true));
     }
 
-    heading(ui, "Mix", theme);
+    panel::section(ui, "Mix", theme);
     out.mix = Some(panel::screen(ui, theme));
     ui.add_space(ROW_GAP);
     decks(ui, view, theme, &mut out);
@@ -227,7 +228,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
         ComboBox::from_id_salt("crossfade-method")
             .selected_text(method.label())
             .width(ui.available_width())
-            .show_ui(ui, |ui| {
+            .show_raised(ui, |ui| {
                 for m in Method::ALL {
                     ui.selectable_value(&mut method, m, m.label());
                 }
@@ -240,7 +241,7 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
     });
     ui.add_space(SECTION_GAP);
 
-    heading(ui, "Projection", theme);
+    panel::section(ui, "Projection", theme);
     panel::row(ui, "Resolution", theme, |ui| {
         if let Some(resolution) = resolution_picker(ui, view.resolution, view.display, theme) {
             out.actions.push(MixerAction::SetResolution(resolution));
@@ -576,11 +577,7 @@ fn worded_mark(
     } else {
         theme.bg_interactive()
     };
-    let border = if lit {
-        theme.primary()
-    } else {
-        theme.border_normal()
-    };
+    let border = if lit { theme.primary() } else { theme.edge() };
     crate::ui::field(ui.painter(), rect, fill, None, border);
     let ink = if lit {
         theme.primary()
@@ -693,17 +690,9 @@ fn hold(
     } else if switch.on {
         (theme.accent(), theme.accent(), theme.bg_primary())
     } else if response.hovered() {
-        (
-            theme.bg_hover(),
-            theme.border_normal(),
-            theme.text_primary(),
-        )
+        (theme.bg_hover(), theme.edge(), theme.text_primary())
     } else {
-        (
-            theme.bg_interactive(),
-            theme.border_normal(),
-            theme.text_secondary(),
-        )
+        (theme.bg_interactive(), theme.edge(), theme.text_secondary())
     };
     crate::ui::field(ui.painter(), rect, fill, None, border);
     if alarm {

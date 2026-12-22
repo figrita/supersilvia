@@ -294,7 +294,7 @@ pub fn closed(
     } else if response.hovered() {
         theme.primary_muted()
     } else {
-        theme.border_normal()
+        theme.edge()
     };
     let painter = ui.painter();
     if open {

@@ -80,7 +80,7 @@ pub fn meter(
 ) {
     let painter = ui.painter_at(rect);
     let radius = theme::RADIUS_SM;
-    painter.rect_filled(rect, CornerRadius::same(radius), theme.bg_interactive());
+    painter.rect_filled(rect, CornerRadius::same(radius), theme.well());
     let open = progress.is_some_and(|p| p.open());
     // The caption is laid out first, so the hairlines can part around it.
     let text = progress.as_ref().map(caption);

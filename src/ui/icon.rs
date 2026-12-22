@@ -422,7 +422,8 @@ fn named(ui: &Ui, response: &Response, name: &str) {
 /// An egui button showing only `icon`, square, named `name`.
 pub fn button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
     let (size, atom) = square(ui);
-    let response = ui.add(egui::Button::new(Atom::custom(Id::new("icon"), atom)).min_size(size));
+    let button = egui::Button::new(Atom::custom(Id::new("icon"), atom)).min_size(size);
+    let response = crate::ui::surface::on_raised(ui, |ui| ui.add(button), |r| r);
     paint(
         ui.painter(),
         inside(ui, response.rect),
@@ -442,8 +443,9 @@ pub fn menu_button<R>(
 ) -> InnerResponse<Option<R>> {
     let (size, atom) = square(ui);
     let button = egui::Button::new(Atom::custom(Id::new("icon"), atom)).min_size(size);
+    let button = egui::containers::menu::MenuButton::from_button(button);
     let (response, inner) =
-        egui::containers::menu::MenuButton::from_button(button).ui(ui, add_contents);
+        crate::ui::surface::on_raised(ui, |ui| button.ui(ui, add_contents), |(r, _)| r);
     paint(
         ui.painter(),
         inside(ui, response.rect),

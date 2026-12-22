@@ -318,7 +318,7 @@ fn paint(r: &mut RegionUi<'_>, square: Rect, puck: &Puck, hand: Option<Hand>) {
         r.ui.painter()
             .with_clip_rect(r.ui.clip_rect().intersect(square));
     let radius = CornerRadius::same((CORNER * z).round() as u8);
-    painter.rect_filled(square, radius, r.theme.bg_primary());
+    painter.rect_filled(square, radius, r.theme.well());
 
     let hairline = Stroke::new((1.0 * z).max(1.0), r.theme.border_subtle());
     let c = square.center();

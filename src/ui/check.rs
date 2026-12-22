@@ -85,11 +85,11 @@ pub fn tick(
     );
 
     let painter = ui.painter();
-    crate::ui::field(
+    crate::ui::surface::recessed(
         painter,
         square,
-        theme.bg_secondary(),
-        None,
+        theme::RADIUS_SM,
+        theme.well(),
         if response.hovered() {
             theme.primary_muted()
         } else {

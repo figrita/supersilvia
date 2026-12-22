@@ -12,6 +12,7 @@
 //! thread, composes the block, copies it and opens the links (`app::crashlog`).
 
 use super::theme::Theme;
+use crate::ui::surface::RaisedButton as _;
 use eframe::egui::{
     self, Align2, Button, CollapsingHeader, Context, RichText, ScrollArea, TextEdit, Ui, Window,
     vec2,
@@ -138,7 +139,7 @@ pub fn show(
             ui.add_space(8.0);
             let label = if state.copied { COPIED } else { COPY };
             let copy = ui
-                .add_enabled(
+                .raised_enabled(
                     view.gathered.is_some(),
                     Button::new(RichText::new(label).size(16.0).strong())
                         .min_size(vec2(ui.available_width(), 36.0)),
@@ -151,11 +152,11 @@ pub fn show(
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button(DISCORD).clicked() {
+                if ui.raised_button(DISCORD).clicked() {
                     actions.push(ReportAction::OpenDiscord);
                 }
                 if ui
-                    .button(GITHUB)
+                    .raised_button(GITHUB)
                     .on_hover_text("Its title is the first line of What's up?")
                     .clicked()
                 {

@@ -1483,11 +1483,12 @@ read and a write of every pixel it covers, and the Intel iGPU shares its memory 
 everything else on the machine. Two rules keep it down without changing a pixel:
 
 - **The window is cleared to the ground.** eframe clears it to `theme::clear_color` — the
-  panels' and the canvas's own `bg_primary`, opaque — before each frame, and on a window
-  cleared that way (`Ground::Cleared`, wherever eframe hands the app a GPU) no panel fills
-  `panel_fill` and the canvas leaves its ground out: `theme::apply_cleared` makes the panels'
-  fill transparent, and `CanvasFrame::cleared` skips the ground. A clear is nearly free where a
-  fill is not, and the grounds are a screenful of fill between them. A window keeps its fill,
+  canvas's own `Theme::canvas`, opaque — before each frame, and on a window
+  cleared that way (`Ground::Cleared`, wherever eframe hands the app a GPU) the canvas leaves
+  its ground out: `CanvasFrame::cleared` skips it, and `theme::apply_cleared` takes egui's own
+  panel fill away. A clear is nearly free where a fill is not,
+  and the canvas is most of a screenful. The bars and the side panels stand above the canvas in
+  a lighter gray, so each fills its own. A window keeps its fill,
   since it floats over something else. egui_kittest
   clears to a color of its own, so there every ground is painted as it always was, and the
   UI snapshots are unchanged.
@@ -1926,7 +1927,7 @@ once and read the same wherever on the node the pointer landed.
   be pointed at. **It stays on a collapsed header**, which is the node most likely to be asked
   what it does.
 - **The header itself is 26 points tall** — the taller of silvia's 20px icon padded 0.25rem
-  top and bottom, and its title padded 0.5rem — with a 1px `border_subtle` rule where it meets
+  top and bottom, and its title padded 0.5rem — raised, with a 1px `Theme::edge` seam where it meets
   the first row, standing in for the seam silvia's own header reads as against a lighter row
   fill.
 - **A node whose measured taps of its own input cross 8 wears an amber `⚠`**, one square left
@@ -1997,11 +1998,10 @@ once and read the same wherever on the node the pointer landed.
   It is silvia's `.section-toggle` — a header with `gap: 6px` between a rotating arrow and its
   label, on a section of its own ground — in supersilvia's own tokens: the bar pulls in by
   `ROW_BLOCK_INSET` on each side and by `widgets::HEADING_PAD` above and below, so two stacked
-  headings are two strips with air between them, and it is `bg_secondary`, silvia's own
-  `.mixer-section` ground and a step *above* the body's `bg_sunken` rather than below it,
-  brightening toward `bg_hover` under the pointer, under a dimmed `border_subtle` hairline with
-  a brighter one along its bottom edge — the one-hairline version of the s-number's own bevel,
-  so a heading reads as a slab sitting in the body rather than as a hole cut in it. The triangle is an equilateral one with
+  headings are two strips with air between them, and it is a raised face in the title bar's own gray, a
+  step *above* the body rather than below it, brightening toward `bg_hover` under the pointer,
+  with a dark seam at its foot, so a heading reads as a slab sitting in the body rather than as
+  a hole cut in it. The triangle is an equilateral one with
   rounded corners in a fixed box, `widgets::TRIANGLE` wide, `widgets::TRIANGLE_GAP` clear of
   the label; its box's left edge lines up with a port row's label inset. It **turns** rather
   than swapping — `animate_bool_with_time` over `widgets::TURN_TIME`, silvia's own 0.15 s —
@@ -2912,8 +2912,8 @@ the port under the pointer must not be the one that cannot be seen.
 ## Options and the file button
 
 Option rows are the third stacked section of a node, below the outputs, and every one of them
-draws a **select**: `bg_interactive` at `RADIUS_SM`, a chevron, and a border that is the whole
-of its state — `border_normal` at rest, `primary_muted` under the pointer, `primary` with a
+draws a **select**: raised in `bg_interactive` at `RADIUS_SM`, a chevron, and a border that is
+the whole of its state — `Theme::edge` at rest, `primary_muted` under the pointer, `primary` with a
 ring around it while its list is up. A ring rather than a thicker stroke, so nothing moves
 when it opens. See [design-system.md](design-system.md#component-rules-worth-stating) for
 where those come from.
@@ -2946,7 +2946,7 @@ the single row they sit in at the foot of the option block — silvia's
 way `justify-content: space-around` lays them out — unless a caption would not fit its equal
 share, when each share is its own tick's width and what is left is spread evenly
 (`check::shares`). The box is silvia's
-`input[type="checkbox"]`: 13 points of `bg_secondary` at `RADIUS_SM` with a `border_normal`
+`input[type="checkbox"]`: 13 points of `Theme::well`, recessed, at `RADIUS_SM` with a `Theme::edge`
 hairline that brightens to `primary_muted` under the pointer, holding a checkmark in
 `primary` when it is on, and the caption beside it is part of the target, because silvia
 wraps both in a `<label>`. Nothing else about a tick is special: it is stored in

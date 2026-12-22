@@ -775,7 +775,7 @@ fn paint_globe(
         painter.multiply_opacity(INERT);
     }
     let hair = (1.0 * z).max(1.0);
-    painter.circle_filled(c, radius, r.theme.bg_primary());
+    painter.circle_filled(c, radius, r.theme.well());
 
     // The graticule, every thirty degrees: the far half dim behind the near.
     let near = r.theme.border_normal();
@@ -945,7 +945,7 @@ fn sun(
         painter.multiply_opacity(INERT);
     }
     let hair = (1.0 * z).max(1.0);
-    painter.circle_filled(c, radius, r.theme.bg_primary());
+    painter.circle_filled(c, radius, r.theme.well());
     for ring in [1.0 / 3.0, 2.0 / 3.0] {
         painter.circle_stroke(c, radius * ring, Stroke::new(hair, r.theme.border_subtle()));
     }
