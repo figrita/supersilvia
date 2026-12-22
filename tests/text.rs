@@ -187,7 +187,7 @@ fn a_number_picks_a_line() {
     let (number, pick) = (add(&mut app, "number"), add(&mut app, "pickline"));
     say(&mut app, pick, "lines", "one\ntwo\nthree");
     cable(&mut app, (number, "output"), (pick, "index"));
-    let mut at = |app: &mut App, index: f32| {
+    let at = |app: &mut App, index: f32| {
         app.apply(Command::SetControl {
             node: number,
             key: "value",

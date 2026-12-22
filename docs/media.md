@@ -763,10 +763,12 @@ end is kept. `textoverlay` would place them outside the frame at every Baseline 
 nothing, so they are drawn on a taller sheet and the frame is cut from it.
 
 **Shrink to fit** draws the words at Size, or at the largest size under it that keeps all of them in
-the frame with 25 pixels clear on every side. It is found by drawing: `textoverlay` says how wide
+the frame with 25 pixels clear on every side, a sixth of a side too short for that. It is found by drawing: `textoverlay` says how wide
 and how tall the words came out, and at most ten drawings end within a twentieth of the largest
 size. A line may break between words and never inside one, so one long word shrinks rather than
-being broken. Words that fit already are the same picture with it on or off.
+being broken. Words drawn smaller are placed by their own ink, since `textoverlay` sets the middle
+by the font's height rather than the letters' and would cut the top off words that fill the frame.
+Words that fit already are the same picture with it on or off.
 
 The fonts are the machine's. The Font menu is every family the machine lists, by its first
 name, after pango's three generics — read once, the first time the menu is drawn, through the
