@@ -786,6 +786,71 @@ fn an_encoder_writes_a_clip_frame_by_frame() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Two frames pushed at `dest`, ready to finish.
+fn two_frames(dest: &std::path::Path) -> supersilvia::video::encode::Encoder {
+    let (w, h) = (320, 180);
+    let mut encoder =
+        supersilvia::video::encode::Encoder::start(dest, w, h, 24.0).expect("a hardware encoder");
+    for _ in 0..2 {
+        let frame = [90, 40, 200, 255].repeat((w * h) as usize);
+        encoder.push(&frame).unwrap();
+    }
+    encoder
+}
+
+/// A finished file that cannot take its name is kept, and the error says where: here a folder
+/// with something in it has the name.
+#[test]
+fn a_finished_file_that_cannot_take_its_name_is_kept() {
+    if codec().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("supersilvia-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dest = dir.join("take.mp4");
+    let encoder = two_frames(&dest);
+    std::fs::create_dir_all(dest.join("in the way")).unwrap();
+    let error = encoder.finish().expect_err("the name is taken");
+    let kept = dest.with_extension("part");
+    assert!(kept.is_file(), "the recording is still there: {error}");
+    assert!(
+        error.contains(&kept.display().to_string()),
+        "and the error names it: {error}"
+    );
+    let info = supersilvia::video::clip::discover(&kept).expect("a whole clip");
+    assert_eq!(info.frames, 2, "{info:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A name that comes free a moment later is taken: a virus scanner or a player lets go.
+#[test]
+fn a_name_held_for_a_moment_is_waited_for() {
+    if codec().is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("supersilvia-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dest = dir.join("take.mp4");
+    let encoder = two_frames(&dest);
+    let blocker = dest.join("in the way");
+    std::fs::create_dir_all(&blocker).unwrap();
+    let partial = dest.with_extension("part");
+    let freed = {
+        let dest = dest.clone();
+        std::thread::spawn(move || {
+            // The first rename has been refused once the encoder's file is whole and the name
+            // is still held a moment after.
+            std::thread::sleep(Duration::from_millis(300));
+            std::fs::remove_dir_all(&dest).unwrap();
+        })
+    };
+    assert_eq!(encoder.finish().expect("the name came free"), dest);
+    freed.join().unwrap();
+    assert!(dest.is_file());
+    assert!(!partial.exists(), "the partial is gone");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// **What a dropped clip says while it is being prepared**, and where it says it.
 ///
 /// A first import transcodes the file into the cache, which on a long clip is minutes, and

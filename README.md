@@ -65,8 +65,9 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.5.
 | macOS on Apple Silicon | `supersilvia-<version>-macos-arm64.dmg` | Runs on Metal. Needs macOS 14.2 or later. Signed and notarized. Intel Macs are not supported. |
 | Windows, 64-bit | `supersilvia-<version>-windows-x86_64.zip` | Runs on Direct3D 12. Needs Microsoft's Visual C++ Redistributable (x64). Newer and less tested than Linux and macOS. Screen capture offers the main monitor only. Spout stands where Syphon does on a Mac. |
 
-[packaging/linux/TESTERS.md](packaging/linux/TESTERS.md) and
-[packaging/macos/TESTERS.md](packaging/macos/TESTERS.md) walk through installing a download.
+[packaging/linux/TESTERS.md](packaging/linux/TESTERS.md),
+[packaging/macos/TESTERS.md](packaging/macos/TESTERS.md) and
+[packaging/windows/TESTERS.md](packaging/windows/TESTERS.md) walk through installing a download.
 
 A software renderer such as llvmpipe is refused. supersilvia needs a real GPU.
 

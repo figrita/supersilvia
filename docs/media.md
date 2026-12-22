@@ -827,7 +827,8 @@ encoder's own keyframe interval, since a render is a thing you send someone and 
 scrubs it here. Frames go in one at a time as RGBA8 rows-top-first, each stamped with its
 index over the frame rate, so the file's clock is the render's and not the wall's; the file
 is written to a `.part` beside its name and renamed at the end, so a half-written render is
-never mistaken for a clip. The Output's **Writer** select chooses this over the PNG sequence,
+never mistaken for a clip. A rename that is refused is tried again for a second, and then the
+finished file stays as the `.part`, which the error names. The Output's **Writer** select chooses this over the PNG sequence,
 which stays the lossless hand-off to an editor. See
 [rendering.md](rendering.md#the-render-job).
 

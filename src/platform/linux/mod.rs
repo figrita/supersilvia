@@ -15,6 +15,7 @@ pub mod alert;
 pub mod audio;
 pub mod check;
 pub mod clock;
+pub mod console;
 pub mod dirs;
 #[allow(unsafe_code)]
 pub mod filedrop;

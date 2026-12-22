@@ -5722,11 +5722,16 @@ copy nothing, so there is one way to the clipboard and it is the one the person 
 
 **How a run ended is read out of its own log.** The log's last line is `== closed` and a
 reason is a line starting `!! `, so one file answers both whether the run went down and why.
-The file is held under an exclusive lock for the life of the process, which the operating
-system lets go of however it ends, so a second supersilvia started beside the first is told
-apart from a run that died: it finds the lock held and writes a log of its own.
+An empty file beside it is held under an exclusive lock for the life of the process, which the
+operating system lets go of however it ends, so a second supersilvia started beside the first is
+told apart from a run that died: it finds the lock held and writes a log of its own.
 
-**Rejected: a marker file beside the log**, written at start and deleted at exit. Two files
+**Rejected: the lock on the log itself.** Linux and macOS let every other handle read a locked
+file and Windows lets none, so there Report a problem could not read the log of the run it was
+opened in.
+
+**Rejected: a marker file beside the log**, written at start and deleted at exit, whose being
+there is the message, as the lock file's never is. Two files
 whose meaning depends on each other, and a second instance reads the first's marker as a
 crash unless a process id is checked, which is a guess after a reboot.
 

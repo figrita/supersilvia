@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+// Explorer opens no console window beside the app, whose closing would end it.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
 use supersilvia::App;
@@ -9,10 +11,14 @@ fn main() -> eframe::Result {
     // `--check`, `--version` and `--help` answer on the terminal and exit before anything opens
     // a window, logging to stderr alone, so a flag leaves the last run's log as it found it.
     // See `supersilvia::check`.
-    if let Some(flag) = std::env::args()
+    let flag = std::env::args()
         .nth(1)
-        .filter(|arg| supersilvia::check::is_flag(arg))
-    {
+        .filter(|arg| supersilvia::check::is_flag(arg));
+    // A run that was asked for neither joins no terminal, so closing one never ends it.
+    if flag.is_some() || std::env::var_os("RUST_LOG").is_some() {
+        supersilvia::platform::console::attach();
+    }
+    if let Some(flag) = flag {
         env_logger::init();
         std::process::exit(supersilvia::check::command_line(&flag).unwrap_or(2));
     }

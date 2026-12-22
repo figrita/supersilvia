@@ -3322,8 +3322,9 @@ once a box has said why the app could not start; a line starting `!! ` is a reas
 went down — a panic, a lost GPU, a start that cannot go on. The next launch reads the file
 before writing a line of its own, keeps it as `previous.log`, and a log with no closing line
 is a run that closed unexpectedly, for the reason it wrote last. While one supersilvia runs,
-its log is locked; a second one started beside it writes `supersilvia-<pid>.log` and judges
-nothing, and the next launch to hold the main log deletes those whose process has gone. A
+it holds a lock on `supersilvia.lock` beside the log; a second one started beside it writes
+`supersilvia-<pid>.log` and judges nothing, and the next launch to hold the main log deletes
+those whose process has gone. A
 Restart to apply writes `== closed` and lets go of the lock before it starts the next run, so
 that run holds the main log.
 

@@ -112,6 +112,7 @@ comment. These modules are allowed it, each where its parent module declares it:
 - `platform::macos::syphon` — Syphon's framework classes, declared by hand
 - `platform::windows::check` — the kernel's version, read by `RtlGetVersion`
 - `platform::windows::clock` — the thread's CPU times, read by `GetThreadTimes`
+- `platform::windows::console` — the parent's console joined, and the output streams named
 - `platform::windows::dirs` — the shell's Known Folders, and the strings it hands back
 - `platform::windows::fonts` — DirectWrite's system font collection, through COM
 - `platform::windows::d3d12` — GStreamer's Direct3D 12 library, declared by hand

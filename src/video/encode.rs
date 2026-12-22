@@ -8,7 +8,8 @@
 //! RGBA8 rows-top-first — what `nodes::Frame` and the capture readback already are — each
 //! stamped with its index over the frame rate, so the file's clock is the render's and not
 //! the wall's. It writes to a `.part` beside the destination and renames at the end, so a
-//! half-written file is never mistaken for a clip. A live recording stamps its frames the same
+//! half-written file is never mistaken for a clip; a whole one that cannot take its name stays
+//! under the `.part`, and the error says so. A live recording stamps its frames the same
 //! way, one per slot of the show's clock, and fills a slot no picture reached with
 //! [`Encoder::repeat`], the frame before sent again over the same memory
 //! (`video/record.rs`).
@@ -24,6 +25,12 @@ use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use gstreamer_video as gst_video;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How many times a finished file's rename is tried, and the wait between two: a virus scanner,
+/// a search indexer or a player that has the file open lets go within it or not at all.
+const RENAMES: u32 = 20;
+const RENAME_WAIT: Duration = Duration::from_millis(50);
 
 /// An encode in progress.
 pub struct Encoder {
@@ -40,6 +47,8 @@ pub struct Encoder {
     /// The frame pushed last, for [`Encoder::repeat`]: a buffer shares its memory with its
     /// copies.
     last: Option<gst::Buffer>,
+    /// The partial is a whole file that could not take its name, and outlives this.
+    keep: bool,
 }
 
 impl Encoder {
@@ -98,6 +107,7 @@ impl Encoder {
             frame_ns: (1.0e9 / fps).round() as u64,
             frames: 0,
             last: None,
+            keep: false,
         })
     }
 
@@ -161,11 +171,13 @@ impl Encoder {
         self.src.current_level_bytes() / frame.max(1)
     }
 
-    /// End the stream, wait for the file to close, and put it under its name.
+    /// End the stream, wait for the file to close, and put it under its name, waiting up to a
+    /// second for the name.
     ///
     /// # Errors
-    /// The encoder failed on the way out, or the rename did.
-    pub fn finish(self) -> Result<PathBuf, String> {
+    /// The encoder failed on the way out, and the file is gone; or the rename did, and the file
+    /// is whole at the path the error names.
+    pub fn finish(mut self) -> Result<PathBuf, String> {
         let ended = self
             .src
             .end_of_stream()
@@ -175,8 +187,14 @@ impl Encoder {
         let _ = self.pipeline.set_state(gst::State::Null);
         match result {
             Ok(()) => {
-                std::fs::rename(&self.partial, &self.dest)
-                    .map_err(|e| format!("{}: {e}", self.dest.display()))?;
+                renamed(&self.partial, &self.dest).map_err(|e| {
+                    self.keep = true;
+                    format!(
+                        "{}: {e} — the finished video is kept as {}",
+                        self.dest.display(),
+                        self.partial.display()
+                    )
+                })?;
                 Ok(self.dest.clone())
             }
             Err(e) => {
@@ -187,11 +205,25 @@ impl Encoder {
     }
 }
 
+/// Rename `from` to `to`, tried [`RENAMES`] times.
+fn renamed(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 1..RENAMES {
+        if std::fs::rename(from, to).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(RENAME_WAIT);
+    }
+    std::fs::rename(from, to)
+}
+
 impl Drop for Encoder {
     /// A dropped encoder is an abandoned file: stop the pipeline and take the partial away.
-    /// After `finish` the partial is already renamed, so there is nothing to take.
+    /// After `finish` the partial is already renamed, so there is nothing to take, or it is
+    /// the finished file and is kept.
     fn drop(&mut self) {
         let _ = self.pipeline.set_state(gst::State::Null);
-        let _ = std::fs::remove_file(&self.partial);
+        if !self.keep {
+            let _ = std::fs::remove_file(&self.partial);
+        }
     }
 }

@@ -35,10 +35,33 @@ and followed until nothing new appears
 `licenses/` holds supersilvia's licence, GStreamer's, the shader compiler's, every Rust
 crate's and the list of GStreamer files carried.
 
-**The Visual C++ runtime** (`VCRUNTIME140.dll` and its siblings) is not in the folder. Both
-the binary and GStreamer's DLLs import it, and Wine supplies its own, but a clean Windows
-machine needs Microsoft's *Visual C++ Redistributable* (x64) installed until the folder
-carries it.
+**Every import is accounted for.** A DLL that a carried file imports is carried too, or is
+Windows' own by [`system-dlls.txt`](system-dlls.txt), or stops the build, named with the file
+that wants it. A new name goes in that list only when Windows itself installs it.
+
+**The Visual C++ runtime** is the exception the build says aloud. `vcruntime140.dll`,
+`vcruntime140_1.dll` and `msvcp140.dll` are imported by the binary and by GStreamer's DLLs, are
+not part of Windows, and are not in the folder unless `SUPERSILVIA_VC_REDIST` names a folder to
+take them from; without them a clean machine needs Microsoft's *Visual C++ Redistributable*
+(x64). Set, the DLLs go into `bin/`, where Windows looks first for the binary and where
+GStreamer points the plugin scanner's `PATH`, with a notice in `licenses/`.
+
+**They are not carried by default because of who may hand them out.** Microsoft lets a licensed
+Visual Studio user distribute the files under Visual Studio's own `VC\Redist` with a program
+([the list](https://learn.microsoft.com/visualstudio/releases/2022/redistribution)); Visual
+Studio Community is free for an individual and for open source, and its terms have to be
+accepted by whoever makes the release. GStreamer's installer leaves the same three files in the
+Wine prefix here, but it installs them under the runtime's own licence, which refuses handing
+them on "combined with any of your applications", and cargo-xwin's download holds the headers
+and import libraries and no DLL. So neither copy is used.
+
+**No console opens beside the app.** `src/main.rs` makes it a program of the *windows*
+subsystem, and `platform::console` joins the terminal it was started from for `--check`,
+`--version` and `--help`, and for any run with `RUST_LOG` set, which ends if that terminal is
+closed. Output sent to a file or a pipe goes there. A shell does not wait for such a program: its
+prompt comes back before the answer, and a script has to wait for the process to read its exit
+code (`Start-Process -Wait -PassThru` in PowerShell, `start /wait` in `cmd`). What GStreamer
+prints for `GST_DEBUG` reaches a terminal only through a file: `GST_DEBUG_FILE`, or `2> gst.txt`.
 
 **The icon.** `build.rs` writes a resource script naming `assets/icon/supersilvia.ico` and the
 version, compiles it with `llvm-rc` (or the SDK's `rc` on Windows), and links the `.res` into

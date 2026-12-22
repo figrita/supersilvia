@@ -1083,7 +1083,8 @@ to close. Every one but Stop is said on the status line with the file — *recor
 recordings/output3-….mp4 — stopped: the resolution changed*, the file under the name of the
 folder it is in. A stop lets the reads still on the
 GPU land, for at most two seconds of the clock, then closes the queue; the writer finishes the
-file on its own thread and the synth polls it. A crash leaves the `.part`. A writer that fails —
+file on its own thread and the synth polls it. A crash leaves the `.part`, and so does a
+finished file that cannot take its name, whose reason says where it is. A writer that fails —
 no encoder, a full disk — ends the recording, and its reason is the row's.
 
 **A render and a recording never run at once.** A render steps the clock a recording follows,
