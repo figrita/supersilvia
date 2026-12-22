@@ -4341,7 +4341,7 @@ pub fn port(
     );
     if !quiet && response.hovered() {
         // The words a person reads, not `describe()`: that is the name in the tree, which
-        // carries the slug and the key a test and an agent find the port by.
+        // carries the slug and the key a test finds the port by.
         response.clone().on_hover_text(hover());
     }
     // Labeled so the agent clicks `checkerboard1.frequency (varying number input)` by name
