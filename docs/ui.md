@@ -1713,7 +1713,7 @@ toggling each into the opposite of what it was and scrambling them.
 | `Delete` or `Backspace` | delete the selection on this workspace, one undo step |
 | `Ctrl`+D | duplicate it beside itself, as the menu's Duplicate does; the copies become the selection |
 | `Ctrl`+A | select every node on this workspace |
-| `Escape` | put back a node drag, or drop a held cable; with nothing in hand, close the front one of Keyboard shortcuts, Preferences and Undo History; with none of them open, clear the selection |
+| `Escape` | put back a node drag, or drop a held cable; with nothing in hand, close the front one of Keyboard shortcuts, Preferences, Undo History, About and Licences; with none of them open, clear the selection |
 | `Home` | Frame All: glide the view to fit every node on this workspace; a strip too long for the window shows its Output |
 | `.` | Frame Selected: glide it to fit the selection |
 
@@ -3504,10 +3504,10 @@ constant no row names, and one fails on any key a menu entry prints that the tab
 list. So a key constant added to `menu::keys` reaches the window as one row in the group it
 is answered in, and its entry as one `.shortcut(...)`.
 
-**`Escape` closes it, and Preferences and Undo History**, the front one first
+**`Escape` closes it, and Preferences, Undo History, About and Licences**, the front one first
 (`App::close_on_escape`), read after everything drawn has had the key: a field, a menu, a
 popup, a scrub and a held cable each take it first, and a press one of them took closes no
-window. The canvas leaves its selection alone while one of the three is open. The other
+window. The canvas leaves its selection alone while one of them is open. The other
 windows close by their ✕: a report half typed is not a key press away from gone.
 
 ## The Status box

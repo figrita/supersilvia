@@ -98,11 +98,11 @@ fn a_save_says_so_and_unsaved_work_wears_a_dot() {
     std::fs::remove_dir_all(&base).ok();
 }
 
-/// `Escape` closes the front one of Shortcuts, Preferences and Undo History, one a press, and
-/// leaves the selection until they are gone; a menu open over them takes the key first.
+/// `Escape` closes the front one of Shortcuts, Preferences, Undo History, About and Licences, one a
+/// press, and leaves the selection until they are gone; a menu open over them takes the key first.
 #[test]
 fn escape_closes_the_front_window_before_it_clears_the_selection() {
-    use supersilvia::ui::placed::{PREFERENCES, SHORTCUTS, UNDO_HISTORY};
+    use supersilvia::ui::placed::{ABOUT, LICENCES, PREFERENCES, SHORTCUTS, UNDO_HISTORY};
 
     let mut h = harness();
     let node = checkerboard(&mut h);
@@ -149,6 +149,15 @@ fn escape_closes_the_front_window_before_it_clears_the_selection() {
     assert!(up(&h, PREFERENCES));
     escape(&mut h);
     assert!(!up(&h, PREFERENCES));
+
+    for (item, title) in [("About supersilvia", ABOUT), ("Licences", LICENCES)] {
+        open(&mut h, "Help");
+        h.get_by_label_contains(item).click();
+        h.run_steps(3);
+        assert!(up(&h, title), "{title}");
+        escape(&mut h);
+        assert!(!up(&h, title), "{title}");
+    }
 }
 
 /// The crossfader is under the pointer for the whole of a drag, from anywhere on its track to

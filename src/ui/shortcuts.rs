@@ -103,7 +103,7 @@ pub const TABLE: &[Group] = &[
             any(&[keys::SHORTCUTS, keys::SHORTCUTS_ALT], "This window"),
             one(
                 ESCAPE,
-                "Close this window, Preferences or Undo History, the front one first",
+                "Close this window, Preferences, Undo History, About or Licences, the front one first",
             ),
         ],
     },

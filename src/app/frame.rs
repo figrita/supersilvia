@@ -173,6 +173,8 @@ impl App {
             (placed::SHORTCUTS, self.help.shortcuts),
             (placed::PREFERENCES, self.prefs_window.is_some()),
             (placed::UNDO_HISTORY, self.undo_history.is_some()),
+            (placed::ABOUT, self.help.about),
+            (placed::LICENCES, self.help.licences.is_some()),
         ]
         .into_iter()
         .filter_map(|(title, open)| open.then_some(title))
@@ -212,6 +214,8 @@ impl App {
         match front {
             placed::SHORTCUTS => self.help.shortcuts = false,
             placed::PREFERENCES => self.prefs_window = None,
+            placed::ABOUT => self.help.about = false,
+            placed::LICENCES => self.help.licences = None,
             _ => self.undo_history = None,
         }
         ctx.request_repaint();

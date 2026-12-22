@@ -15,6 +15,7 @@
 //! there.
 
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};
+use crate::nodes::sim::InletReads;
 use crate::nodes::{Category, Control, NodeDef, REGISTRY, is_time_row};
 use emath::Pos2;
 
@@ -145,9 +146,15 @@ pub fn splice_ports(
 ///
 /// A swatch with no cable is a color of its own, so a node has its picture without one. The
 /// Color category's swatches are the exception: a Layer Blend's layers, a Mux's inputs and a
-/// Palette's color are what the node is for.
+/// Palette's color are what the node is for. So is one a simulation's inlet reads, a Fluid's
+/// Dye and Motion's picture.
 fn is_tint(def: &NodeDef, key: &str) -> bool {
+    let read_whole = def
+        .inlets
+        .iter()
+        .any(|i| matches!(i.reads, InletReads::Color(read) if read == key));
     def.category != Category::Color
+        && !read_whole
         && def
             .input(key)
             .is_some_and(|input| matches!(input.control, Control::Color { .. }))
@@ -209,7 +216,7 @@ mod tests {
     fn a_picture_is_not_spliced_through_a_tint() {
         let (mut g, cb, out) = wired();
         let (from, to) = (PortRef::new(cb, "output"), PortRef::new(out, "input"));
-        for slug in ["slimemold", "circle", "perlin", "text", "fluid", "dither"] {
+        for slug in ["slimemold", "circle", "perlin", "text", "dither"] {
             let node = add_to_graph(&mut g, slug, Pos2::ZERO).unwrap();
             assert_eq!(splice_ports(&g, node, from, to), None, "{slug}");
         }
@@ -218,6 +225,7 @@ mod tests {
             ("palette", "input"),
             ("tile", "input"),
             ("camcordercrt", "input"),
+            ("fluid", "dyeIn"),
         ] {
             let node = add_to_graph(&mut g, slug, Pos2::ZERO).unwrap();
             let ports = splice_ports(&g, node, from, to);
