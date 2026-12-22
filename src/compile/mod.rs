@@ -1043,8 +1043,10 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
             PortType::VaryingColor => format!("defaultUvMap({uv})"),
             PortType::UniformColor => "vec4f(0.0)".to_string(),
             PortType::VaryingNumber | PortType::UniformNumber => "0.0".to_string(),
-            // An event and a list never reach a shader.
-            PortType::Action | PortType::ListNumber | PortType::ListColor => String::new(),
+            // An event, a list and text never reach a shader.
+            PortType::Action | PortType::ListNumber | PortType::ListColor | PortType::Text => {
+                String::new()
+            }
             // Nothing, a long way off: a union with it is the other side alone.
             PortType::Solid => format!("vec4f({SOLID_FAR}, 0.5, 0.5, 0.5)"),
         }

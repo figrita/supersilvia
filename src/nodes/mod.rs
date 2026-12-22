@@ -110,6 +110,7 @@ pub mod tap;
 #[cfg(test)]
 pub mod test_support;
 pub mod text;
+pub mod textvalue;
 pub mod time;
 pub mod timing;
 pub mod transform;
@@ -174,9 +175,9 @@ pub struct ScaledDef {
 /// CPU publishes is.
 pub type EvalColorFn = fn(node: NodeId, ctx: &TickContext<'_>) -> [f32; 4];
 
-/// The generator every `OutputKind::Uniform`, `OutputKind::List` and `OutputKind::Action`
+/// The generator every `OutputKind::Uniform`, `List`, `Text` and `Action`
 /// output carries, and any output nobody has written a body for. A uniform number is resolved
-/// to a uniform before the compiler could ever call it and a list or an action never reaches
+/// to a uniform before the compiler could ever call it and a list, text or an action never reaches
 /// the compiler at all, so a call is a
 /// placeholder of the function's type and a
 /// [`Diagnostic::Untranslated`](crate::compile::Diagnostic::Untranslated) naming the node.
@@ -345,6 +346,8 @@ pub enum Category {
     Math,
     /// Makes, reads and reshapes lists: any number of values a frame.
     List,
+    /// Words: what holds them, writes them and picks among them, and the picture they become.
+    Text,
     /// Values that change over time on the CPU.
     Control,
     /// The clocks: the one place a rate is set, changed or divided, and ambient time as a
@@ -370,6 +373,7 @@ impl Category {
         Self::Tap,
         Self::Math,
         Self::List,
+        Self::Text,
         Self::Control,
         Self::Gear,
         Self::Solid,
@@ -387,6 +391,7 @@ impl Category {
             Self::Effect => "Effect",
             Self::Math => "Math",
             Self::List => "List",
+            Self::Text => "Text",
             Self::Control => "Control",
             Self::Gear => "Gears",
             Self::Solid => "Solids",
@@ -410,6 +415,7 @@ impl Category {
             // the menu for.
             Self::Math => "🧮",
             Self::List => "📋",
+            Self::Text => "🔤",
             Self::Control => "🎛",
             Self::Gear => "⚙",
             Self::Solid => "🧊",
@@ -431,7 +437,9 @@ impl Category {
             | Self::Transform
             | Self::Effect => Some(WorkspaceKind::Video),
             Self::Solid => Some(WorkspaceKind::Solids),
-            Self::Math | Self::List | Self::Control | Self::Gear | Self::Output => None,
+            Self::Math | Self::List | Self::Text | Self::Control | Self::Gear | Self::Output => {
+                None
+            }
         }
     }
 }
@@ -517,6 +525,9 @@ pub enum OutputKind {
     /// A list, published by the node's CPU half from `tick`. The port type is a list one; it
     /// never reaches the compiler, and the generator is never called.
     List,
+    /// A string, published by the node's CPU half from `tick`. The port type is `Text`; it
+    /// never reaches the compiler, and the generator is never called.
+    Text,
     /// An event, fired by the node's CPU half from `tick`. The port type is `Action`; it
     /// never reaches the compiler, never becomes a uniform, and the generator is never
     /// called.
@@ -1601,6 +1612,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &imagegif::DEF,
     &drawingcanvas::DEF,
     &text::DEF,
+    &textvalue::DEF,
     // Solids.
     &solids::primitives::SPHERE,
     &solids::primitives::BOX,
@@ -2465,15 +2477,24 @@ mod tests {
         }
     }
 
-    /// A node's values and its ports share one map on the instance — a range is keyed by the
-    /// input it narrows — so a `ValueDef` keyed like one of the node's own ports would be two
-    /// different things under one key.
+    /// A text input's words are the text value under its own key, so every one has it. Any
+    /// other value keyed like one of the node's ports would be two different things under one
+    /// key, since the instance keeps an input's range among its values by the input's key.
     #[test]
-    fn a_declared_value_does_not_collide_with_a_port() {
+    fn a_value_shares_a_key_with_a_port_only_as_a_text_inputs_words() {
         for def in REGISTRY {
+            for input in def.inputs.iter().filter(|i| i.ty.is_text()) {
+                assert!(
+                    def.value(input.key)
+                        .is_some_and(|v| matches!(v.kind, ValueKind::Text { .. })),
+                    "{}.{}: a text input with no words of its own",
+                    def.slug,
+                    input.key,
+                );
+            }
             for v in def.values {
                 assert!(
-                    def.input(v.key).is_none(),
+                    def.input(v.key).is_none_or(|i| i.ty.is_text()),
                     "{}: value {:?} is also an input",
                     def.slug,
                     v.key,
@@ -2765,12 +2786,13 @@ mod tests {
                             p.key,
                         );
                     }
-                    // A uniform port, a list or an action is a CPU port; it is named for what
+                    // A uniform port, a list, text or an action is a CPU port; it is named for what
                     // `tick` publishes, not for a field in a shader.
                     PortType::UniformNumber
                     | PortType::UniformColor
                     | PortType::ListNumber
                     | PortType::ListColor
+                    | PortType::Text
                     | PortType::Action => {}
                     PortType::Solid => assert_eq!(
                         p.key, "solid",
@@ -2830,7 +2852,7 @@ mod tests {
             let publishes = def.outputs.iter().any(|p| {
                 matches!(
                     p.kind,
-                    OutputKind::Uniform | OutputKind::List | OutputKind::Action
+                    OutputKind::Uniform | OutputKind::List | OutputKind::Text | OutputKind::Action
                 )
             }) || def
                 .outputs
@@ -3518,6 +3540,15 @@ mod tests {
                 assert_eq!(
                     p.ty.is_list(),
                     p.kind == OutputKind::List,
+                    "{}.{}: type {:?} against kind {:?}",
+                    def.slug,
+                    p.key,
+                    p.ty,
+                    p.kind,
+                );
+                assert_eq!(
+                    p.ty.is_text(),
+                    p.kind == OutputKind::Text,
                     "{}.{}: type {:?} against kind {:?}",
                     def.slug,
                     p.key,

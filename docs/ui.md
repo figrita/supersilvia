@@ -581,8 +581,8 @@ lands. That pairing is silvia's — its quick menu and its quake bar are the sam
 node — and it is why the browser holds both positions itself rather than being told them.
 
 **The rows are the nodes' shapes, not their names.** Each carries the icon, the label, and
-the port glyphs the node would arrive with, in port colors and shapes, a circle, a diamond or a
-square as the node draws them, in the node's own left-to-right order. Choosing by shape is how anyone patching at speed reads a menu, and the same row
+the port glyphs the node would arrive with, in port colors and shapes, a circle, a diamond, a
+square or a plus as the node draws them, in the node's own left-to-right order. Choosing by shape is how anyone patching at speed reads a menu, and the same row
 function draws the Nodes menu's submenus, so the two lists cannot drift apart.
 
 **A node is searched by name and by the ordinary words for it.** A label says what a node is
@@ -2288,7 +2288,7 @@ which would reshuffle every color each time a cable went.
 
 **A connected port is then outlined in its cable's color**, a ring just outside the dot. The
 dot goes on saying what the port *is*; the ring says what it is wired to. The ring follows the
-port's shape — round, square for an action, diamond for a uniform — because a round ring
+port's shape — round, square for an action, diamond for a uniform, plus for text — because a round ring
 around a square would undo half of why the square is a square. An output with several cables
 wears the first in graph order, so the outline on a fanned-out port does not change for
 reasons that have nothing to do with it.

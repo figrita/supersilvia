@@ -158,6 +158,7 @@ fn published(app: &App, id: NodeId, def: &nodes::NodeDef) -> Vec<(String, String
                 }
                 OutputKind::Uniform => format!("{:?}", app.uniform(port)),
                 OutputKind::List => format!("{:?}", app.snapshot().lists.get(&port)),
+                OutputKind::Text => format!("{:?}", app.snapshot().texts.get(&port)),
                 // A world stepped on the GPU is what its tick described: its shape, its numbers
                 // and the steps it has taken. `tests/gpu_sims.rs` and
                 // `tests/gpu_app.rs` hold the GPU's half.

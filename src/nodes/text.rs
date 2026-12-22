@@ -6,10 +6,9 @@
 //! GStreamer's pango plugin — [`crate::video::text`] — rather than by a font crate, because
 //! `nodes/` may take no graphical dependency and a rasterizer is one.
 //!
-//! **The words are a value, not an option.** They are the multi-line box `note` already draws,
-//! four lines tall, declared as a [`ValueKind::Text`] and drawn by the node's own code: an
-//! option's row knows four shapes and a paragraph is none of them. See
-//! docs/decisions.md under *A node's own values are not options*.
+//! **The words are a text input, with a box of their own.** What is typed is a
+//! [`ValueKind::Text`] under the input's key, four lines tall, and a cable's words stand in its
+//! place while one is plugged in. Empty words draw nothing. See docs/nodes.md under *Text*.
 //!
 //! **The colors are the patch's.** The pipeline draws white on black and only the coverage is
 //! used: `ink` is that picture as a port, and `output` is WGSL mixing Text Color into
@@ -30,7 +29,7 @@
 //! browser did for silvia.
 
 use crate::graph::NodeId;
-use crate::graph::PortType::VaryingColor;
+use crate::graph::PortType::{Text, VaryingColor};
 use crate::nodes::{
     Category, Control, CpuDef, CpuNode, Frame, FrameOf, InputDef, NodeDef, NumberField, OptionDef,
     OptionKind, OutputDef, OutputKind, TickContext, ValueDef, ValueKind,
@@ -47,16 +46,22 @@ const WORDS: &str = "This\nMachine\nKills\nFascists";
 
 pub static DEF: NodeDef = NodeDef {
     slug: "text",
-    category: Category::Source,
+    category: Category::Text,
     icon: "✏",
     label: "Text",
-    tooltip: "Words as a picture. Type into the box; Text Color and Background Color are \
+    tooltip: "Words as a picture. Type into the box, or cable text into it; Text Color and Background Color are \
               mixed over the letters, so the patch colors them. The fonts are the machine's, \
               and a face it does not have falls back to one it does.",
     // Prose in a column the width of a number control is a column of single words, which is
     // what widened `note`.
     width: Some(232.0),
     inputs: &[
+        InputDef {
+            key: "words",
+            label: "Words",
+            ty: Text,
+            control: Control::None,
+        },
         InputDef {
             key: "textColor",
             label: "Text Color",

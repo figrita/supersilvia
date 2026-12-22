@@ -4,7 +4,7 @@
 
 use crate::graph::NodeId;
 
-/// The port types: six that carry data, on two axes, the event, and the solid.
+/// The port types: six that carry data on two axes, the event, the solid, and text.
 ///
 /// A data port has a [`Kind`] — a number or a color — and a [`Rate`]. `Varying` is one
 /// value per pixel, `float f(vec2 uv)` or `vec4 f(vec2 uv)`, meaningful only inside a
@@ -24,6 +24,10 @@ use crate::graph::NodeId;
 /// `Solid` is a shape in three dimensions: `vec4 f(vec3 p)`, the signed distance to its
 /// surface and the color there. It varies over a point rather than a pixel, connects only to
 /// another `Solid`, and reaches a picture through a node that marches rays into it.
+///
+/// `Text` is a string, held on the CPU and published when it changes. It connects only to
+/// another `Text`, never reaches a shader, and has no rate: there is no field of words and no
+/// list of them. A number becomes text through a node that says how it is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PortType {
     VaryingNumber,
@@ -34,6 +38,7 @@ pub enum PortType {
     ListColor,
     Action,
     Solid,
+    Text,
 }
 
 /// What a port carries, whatever its rate.
@@ -43,6 +48,7 @@ pub enum Kind {
     Color,
     Event,
     Solid,
+    Text,
 }
 
 /// How often a data port's value varies: once per pixel, once per frame, or once per item of
@@ -61,16 +67,18 @@ impl PortType {
             Self::VaryingColor | Self::UniformColor | Self::ListColor => Kind::Color,
             Self::Action => Kind::Event,
             Self::Solid => Kind::Solid,
+            Self::Text => Kind::Text,
         }
     }
 
-    /// `None` for an event, which has no value to vary. A solid varies, over a point.
+    /// `None` for an event, which has no value to vary, and for text, which is no value a
+    /// shader or a list holds. A solid varies, over a point.
     pub fn rate(self) -> Option<Rate> {
         match self {
             Self::VaryingNumber | Self::VaryingColor | Self::Solid => Some(Rate::Varying),
             Self::UniformNumber | Self::UniformColor => Some(Rate::Uniform),
             Self::ListNumber | Self::ListColor => Some(Rate::List),
-            Self::Action => None,
+            Self::Action | Self::Text => None,
         }
     }
 
@@ -86,7 +94,8 @@ impl PortType {
         self.rate() == Some(Rate::List)
     }
 
-    /// The same kind at the other rate. An event is itself, having no rate to move between.
+    /// The same kind at the other rate. An event, a solid and text are themselves, having no
+    /// rate to move between.
     #[must_use]
     pub fn with_rate(self, rate: Rate) -> Self {
         match (self.kind(), rate) {
@@ -96,7 +105,7 @@ impl PortType {
             (Kind::Color, Rate::Uniform) => Self::UniformColor,
             (Kind::Number, Rate::List) => Self::ListNumber,
             (Kind::Color, Rate::List) => Self::ListColor,
-            (Kind::Event | Kind::Solid, _) => self,
+            (Kind::Event | Kind::Solid | Kind::Text, _) => self,
         }
     }
 
@@ -111,12 +120,18 @@ impl PortType {
             Self::ListColor => "color list",
             Self::Action => "action",
             Self::Solid => "solid",
+            Self::Text => "text",
         }
     }
 
     /// A function of a point in three dimensions rather than of a pixel.
     pub fn is_solid(self) -> bool {
         self == Self::Solid
+    }
+
+    /// A string.
+    pub fn is_text(self) -> bool {
+        self == Self::Text
     }
 
     /// Data ports carry a value. Action ports carry an event on the CPU and obey different
@@ -127,7 +142,7 @@ impl PortType {
 
     /// Ports whose value lives on the CPU rather than in a shader.
     pub fn is_cpu(self) -> bool {
-        self.is_uniform() || self.is_list() || !self.is_data()
+        self.is_uniform() || self.is_list() || self.is_text() || !self.is_data()
     }
 
     /// May an output of this type feed an input of `to`?

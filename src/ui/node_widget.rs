@@ -947,6 +947,10 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
         {
             continue;
         }
+        // A text input's row is its box, and the port's hover names it.
+        if is_input && canvas::text_value(node, index).is_some() {
+            continue;
+        }
 
         // A uniform output says what it published, against its own dot, with the label
         // pushed left of it. A port that has published nothing draws nothing: that is a
@@ -1019,6 +1023,26 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
             taken += width;
             at.x -= width;
         }
+        // Text is itself, in its cable's color and cut to a share of the row, so words that change length move
+        // no label off it.
+        let published_text = (is_output && port.ty.is_text())
+            .then(|| cx.frame.uniforms.text(at_port))
+            .flatten();
+        if let Some(text) = published_text {
+            let line = one_line(text);
+            let (shown, _) = fit_text(
+                ui.ctx(),
+                &small,
+                &line,
+                band.width() * TEXT_READOUT,
+                Keep::Start,
+            );
+            let drawn = ui
+                .painter()
+                .text(at, align, &shown, small.clone(), theme.wire(port.ty));
+            taken = at.x - (drawn.min.x - READOUT_GAP * zoom);
+            at.x -= taken;
+        }
         let thumb = (is_output && port.ty.is_varying())
             .then(|| cx.frame.thumbs.get(&PortRef::new(cx.id, port.key)))
             .flatten();
@@ -1071,6 +1095,20 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
             .text(at, align, &shown, small.clone(), theme.text_secondary());
     }
 }
+
+/// How much of a text output's row its words take, at most.
+const TEXT_READOUT: f32 = 0.6;
+
+/// Text on one line: its breaks as spaces, and no more of it than any row could show.
+fn one_line(text: &str) -> String {
+    text.chars()
+        .take(ONE_LINE)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// The most characters [`one_line`] keeps.
+const ONE_LINE: usize = 120;
 
 /// What a list output's row draws: a number list as bars, a color list as swatches.
 enum ListRow<'a> {
@@ -2268,6 +2306,7 @@ pub fn controls(
         readout_lines(ui, cx, r);
     }
     option_rows(ui, cx, fx, open);
+    text_inputs(ui, cx, fx);
     value_rows(ui, cx, fx, open);
     check_row(ui, cx, fx);
     // The grip that sizes the text box: its height on any node with one, and the body's
@@ -2276,16 +2315,18 @@ pub fn controls(
         let corner = cx
             .layout
             .blocks()
-            .filter(|(r, _)| matches!(r.row, canvas::Row::Value(_)))
-            .last()
-            .map_or(cx.layout.rect, |(r, band)| {
+            .filter_map(|(r, band)| match r.row {
                 // The box's own corner, over whatever the row says under it.
-                let foot = match r.row {
-                    canvas::Row::Value(i) => canvas::value_foot(cx.node, i),
-                    _ => 0.0,
-                };
-                band.with_max_y(band.max.y - foot)
-            });
+                canvas::Row::Value(i) => {
+                    Some(band.with_max_y(band.max.y - canvas::value_foot(cx.node, i)))
+                }
+                canvas::Row::Input(i) => {
+                    canvas::text_value(cx.node, i).map(|_| canvas::text_box(band))
+                }
+                _ => None,
+            })
+            .last()
+            .unwrap_or(cx.layout.rect);
         fx.commands.extend(size_grip(ui, cx, corner));
     }
     if let Some(at) = live_at {
@@ -3306,6 +3347,7 @@ fn option_row(
             valid: opt.validate.is_none_or(|v| v(value)),
             rows: 1,
             mono: false,
+            read_only: false,
             wrong: None,
         };
         if let Some(next) = crate::ui::text::edit(ui, band, name, field, theme, zoom).text {
@@ -3479,43 +3521,12 @@ fn value_rows(
     fx: &mut Effects,
     open: &mut Option<crate::ui::OpenControl>,
 ) {
-    use crate::command::Command;
-    let (node, id) = (cx.node, cx.id);
-    for (index, value_def) in node.def.values.iter().enumerate() {
+    for (index, value_def) in cx.node.def.values.iter().enumerate() {
         let Some(band) = cx.block(canvas::Row::Value(index)) else {
             continue;
         };
         match value_def.kind {
-            nodes::ValueKind::Text {
-                rows, placeholder, ..
-            } => {
-                let text = node
-                    .values
-                    .get(value_def.key)
-                    .and_then(crate::graph::Value::text)
-                    .unwrap_or_default();
-                let field = crate::ui::text::Field {
-                    value: text,
-                    placeholder,
-                    // Nothing a note can hold is invalid: it is prose, and the border says
-                    // "this will not compile" about things that compile.
-                    valid: true,
-                    // The box's lines, which is what makes it a box rather than a row; its
-                    // height is the layout's, and what does not fit scrolls.
-                    rows,
-                    mono: false,
-                    wrong: None,
-                };
-                let name = cx.control(value_def.key);
-                let edited = crate::ui::text::edit(ui, band, name, field, cx.theme(), cx.zoom());
-                if let Some(next) = edited.text {
-                    fx.commands.push(Command::SetValue {
-                        node: id,
-                        key: value_def.key,
-                        value: crate::graph::Value::Text(next),
-                    });
-                }
-            }
+            nodes::ValueKind::Text { .. } => text_box(ui, cx, fx, band, value_def, None),
             nodes::ValueKind::Formula { rows, .. } => {
                 formula_row(ui, cx, fx, open, band, value_def.key, rows);
             }
@@ -3526,6 +3537,70 @@ fn value_rows(
             | nodes::ValueKind::Painting
             | nodes::ValueKind::Numbers => {}
         }
+    }
+}
+
+/// A box of the node's own words, or of the words `arriving` on a cable into them: those are
+/// shown dimmed and cannot be typed into, in the same box, and the typed ones come back with the
+/// cable gone.
+fn text_box(
+    ui: &mut Ui,
+    cx: &NodeCtx<'_>,
+    fx: &mut Effects,
+    band: Rect,
+    value_def: &nodes::ValueDef,
+    arriving: Option<&str>,
+) {
+    let nodes::ValueKind::Text {
+        rows, placeholder, ..
+    } = value_def.kind
+    else {
+        return;
+    };
+    let typed = cx
+        .node
+        .values
+        .get(value_def.key)
+        .and_then(crate::graph::Value::text)
+        .unwrap_or_default();
+    let field = crate::ui::text::Field {
+        value: arriving.unwrap_or(typed),
+        // An empty box with a cable in it is waiting for words, not asking for them.
+        placeholder: if arriving.is_some() { "" } else { placeholder },
+        // Nothing a note can hold is invalid: it is prose, and the border says "this will not
+        // compile" about things that compile.
+        valid: true,
+        // The box's lines, which is what makes it a box rather than a row; its height is the
+        // layout's, and what does not fit scrolls.
+        rows,
+        mono: false,
+        read_only: arriving.is_some(),
+        wrong: None,
+    };
+    let name = cx.control(value_def.key);
+    let edited = crate::ui::text::edit(ui, band, name, field, cx.theme(), cx.zoom());
+    if let Some(next) = edited.text {
+        fx.commands.push(crate::command::Command::SetValue {
+            node: cx.id,
+            key: value_def.key,
+            value: crate::graph::Value::Text(next),
+        });
+    }
+}
+
+/// The box on each text input's row: the words typed there, or the ones a cable brings.
+fn text_inputs(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) {
+    for (index, port) in cx.node.inputs.iter().enumerate() {
+        let Some(value) = canvas::text_value(cx.node, index) else {
+            continue;
+        };
+        let Some(block) = cx.layout.block(canvas::Row::Input(index)) else {
+            continue;
+        };
+        let source = cx.frame.graph.source_of(PortRef::new(cx.id, port.key));
+        let arriving = source.map(|source| cx.frame.uniforms.text(source).unwrap_or_default());
+        let band = cx.screen(canvas::text_box(block));
+        text_box(ui, cx, fx, band, &cx.node.def.values[value], arriving);
     }
 }
 
@@ -3560,6 +3635,7 @@ fn formula_row(
         valid: fault.is_none(),
         rows,
         mono: true,
+        read_only: false,
         wrong: fault.map(|f| (f.start, f.end)).filter(|_| !formula.waits()),
     };
     let edited = text::code(ui, box_rect, cx.control(key), field, theme, zoom);
@@ -4519,7 +4595,7 @@ const CONVERTIBLE_DASHES: usize = 12;
 // no two of them imply each other, so a state enum would need a variant per combination.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default)]
-pub struct PortLook {
+pub struct PortLook<'a> {
     /// A cable is in flight that cannot land here, even through a node.
     pub dimmed: bool,
     /// A cable is in flight that cannot land here but a node between the two could carry.
@@ -4536,6 +4612,8 @@ pub struct PortLook {
     /// ([`crate::synth::Uniforms::get`]) — or as a color.
     pub published: Option<f64>,
     pub published_color: Option<[f32; 4]>,
+    /// What a text output says.
+    pub published_text: Option<&'a str>,
     /// How brightly this port is throbbing because it just fired: 1 on the frame it fired and
     /// decaying to 0. Zero on every port that is not an action, and on every frame nothing
     /// has happened on.
@@ -4562,7 +4640,7 @@ pub fn port(
     slot: &PortSlot,
     node: &Node,
     t: &Transform,
-    look: &PortLook,
+    look: &PortLook<'_>,
     theme: &crate::ui::theme::Theme,
 ) -> Response {
     let PortLook {
@@ -4573,6 +4651,7 @@ pub fn port(
         outline,
         published,
         published_color,
+        published_text,
         fire,
         quiet,
     } = *look;
@@ -4607,6 +4686,10 @@ pub fn port(
             text.push(' ');
             text.push_str(&crate::ui::color::to_hex(value));
         }
+        if let Some(words) = published_text {
+            text.push(' ');
+            text.push_str(&one_line(words));
+        }
         if convertible {
             text.push_str(" (convertible)");
         }
@@ -4628,6 +4711,11 @@ pub fn port(
         if let Some(value) = published_color {
             text.push_str(", ");
             text.push_str(&crate::ui::color::to_hex(value));
+        }
+        if let Some(words) = published_text {
+            text.push_str(", \u{201c}");
+            text.push_str(&one_line(words));
+            text.push('\u{201d}');
         }
         text
     };
@@ -4670,7 +4758,7 @@ pub fn port(
         }
     }
 
-    // Action ports are rounded squares and uniforms diamonds, not circles: shape carries the
+    // Action ports are rounded squares, uniforms diamonds and text a plus, not circles: shape carries the
     // type as well as color, so the distinction survives a colorblind viewer and a grayscale
     // theme. A data input with nothing in it is a hole, not a gap: the whole interior is the
     // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
@@ -4679,7 +4767,7 @@ pub fn port(
     let ring = Stroke::new(1.5 * t.zoom, color);
     if connected || !slot.is_input || slot.ty == PortType::Action {
         painter.add(dot(color, Stroke::NONE));
-    } else if slot.ty.is_uniform() || slot.ty.is_list() {
+    } else if slot.ty.is_uniform() || slot.ty.is_list() || slot.ty.is_text() {
         painter.add(dot(theme.port_hole(slot.ty), ring));
     } else {
         painter.add(dot(theme.port_hole(slot.ty), Stroke::NONE));
@@ -4733,8 +4821,8 @@ const LIST_EDGE: f32 = 1.0;
 
 /// A port's own shape on screen, `gap` world units outside the dot: a rounded square for an
 /// action, a diamond for a uniform, two overlapping diamonds for a list — the second a little to
-/// the right, so a list reads as several of the uniform's diamond — and a circle for everything
-/// else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two cannot
+/// the right, so a list reads as several of the uniform's diamond — a plus for text, and a circle
+/// for everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two cannot
 /// disagree about the shape.
 fn port_shape(slot: &PortSlot, zoom: f32, gap: f32, fill: Color32, stroke: Stroke) -> Shape {
     let c = slot.center;
@@ -4783,11 +4871,47 @@ fn port_shape(slot: &PortSlot, zoom: f32, gap: f32, fill: Color32, stroke: Strok
     if slot.ty.is_uniform() {
         return diamond(c, r, fill, stroke);
     }
+    if slot.ty.is_text() {
+        return plus(c, r, fill, stroke);
+    }
     Shape::Circle(CircleShape {
         center: c,
         radius: r,
         fill,
         stroke,
+    })
+}
+
+/// How thick a text port's arms are, as a share of how far they reach.
+const PLUS_ARM: f32 = 0.42;
+
+/// A thick plus reaching `r` from `c`: a text port's shape.
+///
+/// It starts at an inner corner and goes round clockwise, because egui fills a closed path as a
+/// fan from its first point: every point of a plus is in sight of an inner corner, and not of a
+/// tip, so from there the fan covers the plus and nothing past it.
+pub fn plus(c: Pos2, r: f32, fill: Color32, stroke: Stroke) -> Shape {
+    let a = r * PLUS_ARM;
+    Shape::Path(PathShape {
+        points: [
+            (-a, -a),
+            (-a, -r),
+            (a, -r),
+            (a, -a),
+            (r, -a),
+            (r, a),
+            (a, a),
+            (a, r),
+            (-a, r),
+            (-a, a),
+            (-r, a),
+            (-r, -a),
+        ]
+        .map(|(x, y)| c + vec2(x, y))
+        .to_vec(),
+        closed: true,
+        fill,
+        stroke: stroke.into(),
     })
 }
 

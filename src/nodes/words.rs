@@ -331,6 +331,7 @@ const WORDS: &[(&str, &str)] = &[
     ("syphon", "resolume obs share receive spout"),
     ("tap", "measure average brightness analyze level"),
     ("text", "words letters font title type name lyrics"),
+    ("textvalue", "words string type name title caption"),
     ("threshold", "gate cut step binary trigger"),
     ("tile", "copies repeat wrap pattern grid"),
     ("time", "seconds clock elapsed animate"),

@@ -31,7 +31,7 @@ how it got here. A spec, not a changelog.
 
 | Document | What it covers |
 | --- | --- |
-| [architecture.md](architecture.md) | The model: a graph is an expression. Module layering, the six port types, the compiler, Output-as-memory, feedback, CPU nodes, workspaces and suspension, the clock, the command bus, and the project on disk — the three tiers of saved state, assets, export and import. |
+| [architecture.md](architecture.md) | The model: a graph is an expression. Module layering, the nine port types, the compiler, Output-as-memory, feedback, CPU nodes, workspaces and suspension, the clock, the command bus, and the project on disk — the three tiers of saved state, assets, export and import. |
 | [rendering.md](rendering.md) | The GPU side, on wgpu: the per-Output ring, every Output drawn every tick and the one wait that slows the tick, precision, Render 3D and what a march costs, the paint callbacks and the viewport they are given, and the one device the synth, the editor and every picture window share. |
 | [loop-bounding.md](loop-bounding.md) | The counter wgpu puts into every shader loop: what naga writes, why it is there, what it costs the loop-heavy nodes on the iGPU, every loop in the library, and the options with a recommendation. |
 | [nodes.md](nodes.md) | The node definition model, the recipe for adding one, CPU nodes, solids, and the catalogue of the library. |

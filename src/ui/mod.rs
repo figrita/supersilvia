@@ -2002,6 +2002,9 @@ fn ports(
             outline: outline.get(&slot.port).copied(),
             published,
             published_color,
+            published_text: (!slot.is_input)
+                .then(|| pass.frame.uniforms.text(slot.port))
+                .flatten(),
             fire: pass.fires.get(&slot.port).copied().unwrap_or(0.0),
             quiet: state.bridging.is_some() || state.browser.is_some(),
         };
@@ -3104,7 +3107,7 @@ fn refusal_words(
 }
 
 /// What a port carries, as a refusal says it: a picture, a field, a number, a color, a list,
-/// an event or a solid.
+/// an event, a solid or text.
 fn carried(ty: PortType) -> &'static str {
     match ty {
         PortType::VaryingColor => "a picture",
@@ -3115,6 +3118,7 @@ fn carried(ty: PortType) -> &'static str {
         PortType::ListColor => "a color list",
         PortType::Action => "an event",
         PortType::Solid => "a solid",
+        PortType::Text => "text",
     }
 }
 

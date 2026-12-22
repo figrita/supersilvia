@@ -50,8 +50,7 @@ control and leaves it unconnected: it costs nothing, it is scrubbable, and it sa
 control's own range, a recorded curve — and unlike silvia's untyped bag every one of them is
 declared up front by a `ValueDef`. What separates it from an option is who draws it; see
 [nodes.md](nodes.md#a-nodes-own-values) and
-[decisions.md](decisions.md#a-nodes-own-values-are-not-options). A `tick` reads one with
-`ctx.text(id, key)`, the way it reads an option with `ctx.option`.
+[decisions.md](decisions.md#a-nodes-own-values-are-not-options).
 
 The consequence to know when porting: a silvia node that keeps a *number* in `values` becomes
 a node with another input here, not a node with a private field.
@@ -173,8 +172,9 @@ rest of the app:
   its Clock In, and a sequencer ignores its Time while something is cabled into Step.
 - `ctx.option(id, key)` — the current value of any option, whatever its
   [kind](nodes.md#option-kinds).
-- `ctx.text(id, key)` — the text one of the node's own
-  [values](nodes.md#a-nodes-own-values) holds. `text`'s words are the one there is.
+- `ctx.text(id, key)` — the words on a [text input](nodes.md#text): what the cable's source
+  published, or what is typed in the input's own box where nothing is plugged in. A source that
+  has published nothing gives no words, never the typed ones.
 - `ctx.path(id, key)` — where an `Asset` option points, as a path. The option holds a
   reference — `assets/gumbasia.webm` for a file in the project, an absolute path for one
   somebody typed — and this resolves it through the project. `None` where the option is

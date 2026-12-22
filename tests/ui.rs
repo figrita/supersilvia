@@ -2128,7 +2128,7 @@ fn a_note_cannot_be_dragged_narrower_than_its_kind() {
 fn the_text_nodes_grip_changes_only_its_height() {
     let mut h = harness();
     h.step();
-    add_node(&mut h, ("Source", "add text"));
+    add_node(&mut h, ("Text", "add text"));
     h.run_steps(2);
 
     let id = h.state().graph().iter().next().expect("one node").0;
@@ -8129,7 +8129,7 @@ fn a_range_editor_field_is_typed_and_a_click_elsewhere_commits_it() {
 fn a_number_option_takes_digits_and_commits_once_clamped() {
     let mut h = harness();
     h.step();
-    add_node(&mut h, ("Source", "add text"));
+    add_node(&mut h, ("Text", "add text"));
     let id = h.state().graph().iter().next().expect("one node").0;
     let size = |h: &Harness<'_, App>| {
         h.state()
@@ -16793,4 +16793,64 @@ fn a_bends_axes_chip_picks_its_plane_and_undo_puts_it_back() {
     assert_eq!(axes(&h), Axes::TOP);
     h.state_mut().undo();
     assert_eq!(axes(&h), Axes::FRONT);
+}
+
+/// A text input's words are typed on its own row. A cable brings others into the same box,
+/// dimmed and closed to the keyboard, without the node changing size; the typed ones come back
+/// with the cable gone.
+#[test]
+fn a_text_inputs_box_shows_what_a_cable_brings_and_keeps_what_was_typed() {
+    let mut h = wide_harness();
+    h.step();
+    let value = add_at(&mut h, "textvalue", egui::pos2(40.0, 60.0));
+    let text = add_at(&mut h, "text", egui::pos2(360.0, 60.0));
+    // Its letters are drawn on a thread of their own, so a picture of them is of any moment.
+    h.state_mut()
+        .apply(Command::SetOption {
+            node: text,
+            key: "preview",
+            value: "off".to_string(),
+        })
+        .unwrap();
+    h.run_steps(3);
+    let height = node_height(&h, text);
+
+    h.get_by_label(&format!("textvalue{value}.words ")).click();
+    h.step();
+    type_text(&mut h, "Now playing");
+    h.run_steps(2);
+    assert!(
+        h.query_by_label(&format!("textvalue{value}.text (text output) Now playing"))
+            .is_some(),
+        "the output says its words"
+    );
+
+    h.state_mut()
+        .apply(Command::Connect {
+            from: PortRef::new(value, "text"),
+            to: PortRef::new(text, "words"),
+        })
+        .expect("text into text");
+    h.run_steps(3);
+    let boxed = format!("text{text}.words Now playing");
+    assert_eq!(node_height(&h, text), height, "the node kept its size");
+    h.snapshot("a_text_cable");
+    h.get_by_label(&boxed).click();
+    h.step();
+    type_text(&mut h, "nothing");
+    h.run_steps(2);
+    assert!(h.query_by_label(&boxed).is_some(), "and took no typing");
+
+    h.state_mut()
+        .apply(Command::Disconnect {
+            to: PortRef::new(text, "words"),
+        })
+        .unwrap();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label_contains(&format!("text{text}.words This\nMachine"))
+            .is_some(),
+        "the typed words are back"
+    );
+    assert_eq!(node_height(&h, text), height);
 }

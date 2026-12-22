@@ -181,6 +181,8 @@ pub struct Snapshot {
     pub lists: HashMap<PortRef, Vec<f64>>,
     /// Every color list published, straight colors.
     pub color_lists: HashMap<PortRef, Vec<[f32; 4]>>,
+    /// What every text output says, by port.
+    pub texts: HashMap<PortRef, Arc<str>>,
     pub frames: HashMap<PortRef, Arc<Frame>>,
     pub actions: HashMap<PortRef, Vec<Event>>,
     pub held: HashSet<PortRef>,
@@ -253,6 +255,7 @@ impl Snapshot {
         self.uniform_colors.clear();
         self.lists.clear();
         self.color_lists.clear();
+        self.texts.clear();
         self.frames.clear();
         self.actions.clear();
         self.held.clear();
@@ -320,9 +323,9 @@ impl Snapshot {
     }
 }
 
-/// A view of the two uniform maps and the list map, for the canvas.
+/// A view of the uniform, list and text maps, for the canvas.
 ///
-/// `Copy` and three words wide, so threading it to every node costs no copy of any map. It
+/// `Copy` and five words wide, so threading it to every node costs no copy of any map. It
 /// is the whole of what the canvas knows about live values: `ui/` reads it and nothing else,
 /// and it is declared in `synth/` so reading it costs no dependency on the tree that draws
 /// it.
@@ -332,6 +335,7 @@ pub struct Uniforms<'a> {
     colors: &'a HashMap<PortRef, [f32; 4]>,
     lists: &'a HashMap<PortRef, Vec<f64>>,
     color_lists: &'a HashMap<PortRef, Vec<[f32; 4]>>,
+    texts: &'a HashMap<PortRef, Arc<str>>,
 }
 
 // One caller inside this crate; a hasher parameter here would spread across every function
@@ -343,12 +347,14 @@ impl<'a> Uniforms<'a> {
         colors: &'a HashMap<PortRef, [f32; 4]>,
         lists: &'a HashMap<PortRef, Vec<f64>>,
         color_lists: &'a HashMap<PortRef, Vec<[f32; 4]>>,
+        texts: &'a HashMap<PortRef, Arc<str>>,
     ) -> Self {
         Self {
             numbers,
             colors,
             lists,
             color_lists,
+            texts,
         }
     }
 
@@ -359,6 +365,7 @@ impl<'a> Uniforms<'a> {
             &snapshot.uniform_colors,
             &snapshot.lists,
             &snapshot.color_lists,
+            &snapshot.texts,
         )
     }
 
@@ -390,6 +397,11 @@ impl<'a> Uniforms<'a> {
     /// What a color list port published this tick, straight colors.
     pub fn color_list(self, port: PortRef) -> Option<&'a [[f32; 4]]> {
         self.color_lists.get(&port).map(Vec::as_slice)
+    }
+
+    /// What a text port says.
+    pub fn text(self, port: PortRef) -> Option<&'a str> {
+        self.texts.get(&port).map(|text| &**text)
     }
 
     /// What arrives at an input whose source is `source`.

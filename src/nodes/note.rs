@@ -15,9 +15,8 @@
 //! one-line field. Those four are all there will ever be. A value is drawn by the node's own
 //! code, so the shapes stay open: a box of prose here, a pad or a step grid next.
 //!
-//! **Why the text is not a control.** A `Control` belongs to an input port, and every port
-//! has a type. There is no port type a paragraph could be — nothing downstream can read it,
-//! it has no wire color, and the compiler has no name for it.
+//! **Why it is not a text input.** Nothing downstream reads a note. Words a patch reads are
+//! typed into a text input's box, such as a Text Value's.
 //!
 //! A note compiles to nothing. It has no outputs, so no Output can reach it and it never
 //! enters a shader. Typing in one marks nothing for rebuild and costs only the frame the

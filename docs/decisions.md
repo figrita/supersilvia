@@ -1224,6 +1224,31 @@ at the demo's eighty it was a 17 ms pass the editor waited behind. What lost is 
 the rule above protects, a count driven per pixel, which on this node bought a longer pass for
 detail ten steps already give. See [loop-bounding.md](loop-bounding.md#lyapunov).
 
+### Text is a port type, with its box on the row
+
+**Chosen.** `PortType::Text` is a ninth port type: a string on the CPU, feeding only another
+text input. Every text input has a box on its own row holding the words it reads while nothing
+is plugged in, and showing the cable's, dimmed, while something is.
+
+**Why a type.** Words arrive from outside a patch, a track's title or a message from another
+program, and have to reach the node that draws them. Without a type each way in would be an
+option on the Text node, and nothing could be put between.
+
+**Why it has no rate.** The rates say how often a number varies: per pixel, per frame, per item.
+There is no field of words. **Rejected: a list of text.** Every list node is arithmetic, and
+what a list of lines is wanted for, one line out of several, is one node with a box of lines on
+it.
+
+**Rejected: a number feeding text for free**, as a uniform feeds a field. How a number is
+written, how many places and what is said round it, is the whole of the question, so it is a
+node, offered where the cable is let go.
+
+**Rejected: the typed words as the fallback for an empty cable.** A title that ends would bring
+back whatever the box last said, in the middle of a show.
+
+**The box is the row, with no label.** The port's hover names it. A label over a box of words is
+a line of the node's height spent on what the words already say.
+
 ### A list stretches, and maths runs on it per item
 
 **Chosen.** Wherever a list of `n` items is read over `m`, item `i` reads item
@@ -5065,9 +5090,9 @@ code can only be shared between nodes because the first meaning is the only one.
 
 **Rejected: a `Control` holding a string.**
 
-A `Control` belongs to an input port. Every port has a type. There is no port type a
-paragraph could be: nothing downstream can read it, it has no wire color, and the compiler
-has no name for it. Lyapunov's `sequence` got the same answer for the same reason.
+A `Control` belongs to an input port, and a note has none: nothing downstream reads it. Where
+something does, the port is a [text input](#text-is-a-port-type-with-its-box-on-the-row) and its
+typed words are still a value, under the port's own key.
 
 **A node has to declare its values, which silvia's do not.**
 
@@ -6418,8 +6443,8 @@ Baseline and Texture Size mean here what they mean there, and the size goes to p
 pixels.
 
 **The words are a value, and the colors are ports.** The string is the multi-line box `note`
-already draws, declared as a `ValueKind::Text` — see *A node's own values are not options*,
-which this is the second user of. It reaches no generator and no uniform, so a keystroke is a
+already draws, declared as a `ValueKind::Text` — see *A node's own values are not options* —
+under a text input's key. It reaches no generator and no uniform, so a keystroke is a
 new pipeline and never a new shader. The picture is white on black and only its coverage is
 used: `ink` is the raster as a port and `output` is WGSL mixing Text Color into Background
 Color by it, silvia's own `mix(bg, textColor, mask)` and the shape `cellularautomata` takes,

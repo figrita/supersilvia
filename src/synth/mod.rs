@@ -151,6 +151,8 @@ pub struct Synth {
     lists: HashMap<PortRef, Vec<f64>>,
     /// What every color list output published this frame, straight.
     color_lists: HashMap<PortRef, Vec<[f32; 4]>>,
+    /// What every text output says, by port.
+    texts: HashMap<PortRef, Arc<str>>,
     /// What every texture-publishing CPU node published this frame.
     frames: HashMap<PortRef, Arc<Frame>>,
     /// Every simulation a node steps on the GPU: its shape as the last tick left it, and the
@@ -426,6 +428,7 @@ impl Default for Synth {
             uniform_colors: HashMap::new(),
             lists: HashMap::new(),
             color_lists: HashMap::new(),
+            texts: HashMap::new(),
             frames: HashMap::new(),
             sims: HashMap::new(),
             actions: HashMap::new(),
@@ -852,6 +855,7 @@ impl Synth {
             .retain(|p, _| graph.get(p.node).is_some());
         self.lists.retain(|p, _| graph.get(p.node).is_some());
         self.color_lists.retain(|p, _| graph.get(p.node).is_some());
+        self.texts.retain(|p, _| graph.get(p.node).is_some());
         self.frames.retain(|p, _| graph.get(p.node).is_some());
         self.sims.retain(|p, _| graph.get(p.node).is_some());
         self.seen.retain(|id, _| graph.get(*id).is_some());
@@ -980,6 +984,7 @@ impl Synth {
                     &mut self.uniform_colors,
                     &mut self.lists,
                     &mut self.color_lists,
+                    &mut self.texts,
                     &mut self.frames,
                     &mut self.sims,
                     &mut self.actions,
@@ -1061,6 +1066,7 @@ impl Synth {
                 &mut self.uniform_colors,
                 &mut self.lists,
                 &mut self.color_lists,
+                &mut self.texts,
                 &mut self.frames,
                 &mut self.sims,
                 &mut self.actions,
@@ -1507,6 +1513,7 @@ impl Synth {
         self.uniform_colors.clear();
         self.lists.clear();
         self.color_lists.clear();
+        self.texts.clear();
         self.actions.clear();
         self.late_actions.clear();
         self.jumps.clear();
@@ -2056,6 +2063,7 @@ impl Synth {
         out.uniform_colors.clone_from(&self.uniform_colors);
         out.lists.clone_from(&self.lists);
         out.color_lists.clone_from(&self.color_lists);
+        out.texts.clone_from(&self.texts);
         out.frames.clone_from(&self.frames);
         out.actions.clone_from(&self.actions);
         out.held.clone_from(&self.held);

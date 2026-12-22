@@ -226,6 +226,7 @@ mod tests {
                 "Tap",
                 "Math",
                 "List",
+                "Text",
                 "Control",
                 "Gears",
                 "Solids",
@@ -246,6 +247,7 @@ mod tests {
         want.extend([
             "Math",
             "List",
+            "Text",
             "Control",
             "Gears",
             "Video",

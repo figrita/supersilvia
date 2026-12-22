@@ -26,6 +26,7 @@ fn port_ty(ty: PortType) -> &'static str {
         PortType::ListColor => "color list",
         PortType::Action => "action",
         PortType::Solid => "solid",
+        PortType::Text => "text",
     }
 }
 
@@ -80,6 +81,7 @@ fn main() {
                         OutputKind::Texture => "texture",
                         OutputKind::Uniform => "uniform",
                         OutputKind::List => "list",
+                        OutputKind::Text => "text",
                         OutputKind::Action => "action",
                     },
                     "range": o.range, "delayed": port.delayed, "dual": o.eval.is_some() || o.eval_color.is_some() || o.gathers,

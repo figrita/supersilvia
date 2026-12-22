@@ -603,7 +603,7 @@ pub fn paint_row(
 }
 
 /// One port of a row's signature, in the shape the node draws it: a circle for a varying value,
-/// a diamond for a uniform, two for a list, a rounded square for an action. The signature is the node in
+/// a diamond for a uniform, two for a list, a rounded square for an action, a plus for text. The signature is the node in
 /// miniature, so it tells the rates apart the way the node does, by shape and not by shade.
 fn glyph(painter: &eframe::egui::Painter, c: Pos2, ty: crate::graph::PortType, theme: &Theme) {
     let color = theme.port(ty);
@@ -614,6 +614,8 @@ fn glyph(painter: &eframe::egui::Painter, c: Pos2, ty: crate::graph::PortType, t
             eframe::egui::CornerRadius::same((side * 0.25) as u8),
             color,
         );
+    } else if ty.is_text() {
+        painter.add(super::node_widget::plus(c, DOT * 1.3, color, Stroke::NONE));
     } else if ty.is_uniform() || ty.is_list() {
         let r = DOT * 1.4;
         let diamond = |c: Pos2, r: f32, stroke: Stroke| {

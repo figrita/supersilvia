@@ -467,6 +467,7 @@ impl Theme {
             crate::graph::Kind::Color => self.color,
             crate::graph::Kind::Event => self.event,
             crate::graph::Kind::Solid => self.solid,
+            crate::graph::Kind::Text => self.text,
         };
         // A uniform is its kind's color exactly; the diamond alone says which rate it is,
         // so the two rates read as one family under any theme.
@@ -1012,6 +1013,7 @@ mod tests {
                 Some(PortType::VaryingColor),
                 Some(PortType::Action),
                 Some(PortType::Solid),
+                Some(PortType::Text),
                 Some(PortType::UniformNumber),
                 Some(PortType::UniformColor),
                 Some(PortType::ListNumber),
@@ -1041,6 +1043,7 @@ mod tests {
                 PortType::VaryingColor,
                 PortType::Action,
                 PortType::Solid,
+                PortType::Text,
             ] {
                 let ratio = contrast(t.wire(ty), t.canvas());
                 if ratio < 3.0 {

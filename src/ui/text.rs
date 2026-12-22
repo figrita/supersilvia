@@ -160,6 +160,8 @@ pub struct Field<'a> {
     pub rows: u8,
     /// Set in the monospace face, as code is.
     pub mono: bool,
+    /// The words are somebody else's: shown dimmed, scrolled, and never typed into.
+    pub read_only: bool,
     /// The bytes of `value` that are wrong, underlined while the field holds that very text.
     pub wrong: Option<(usize, usize)>,
 }
@@ -182,9 +184,14 @@ pub fn edit(
         valid,
         rows,
         mono,
+        read_only,
         wrong,
     } = field;
-    let id = ui.id().with(("text", &name));
+    // A box that turns read-only is another box, so the one being typed into loses the keyboard
+    // and its draft goes with it.
+    let id = ui
+        .id()
+        .with((if read_only { "arriving" } else { "text" }, &name));
     // While focused the field owns its own draft, so a keystroke this frame is never
     // overwritten by the value last frame's command bus wrote back before this one lands.
     // Unfocused, it always shows the node's own value, which is what lets an external change
@@ -227,7 +234,11 @@ pub fn edit(
     let pad = Margin::symmetric(pad_x(zoom), points(pad_y.max(0.0)));
     // A box of lines lays its text out as `box_galley` does rather than at the width
     // `TextEdit` offers, and the caret and a selection are placed on that same galley.
-    let color = theme.text_primary();
+    let color = if read_only {
+        theme.text_muted()
+    } else {
+        theme.text_primary()
+    };
     let spacing = ui.spacing().extra_text_line_spacing;
     let width = rect.width();
     let mut layouter = |ui: &Ui, text: &dyn eframe::egui::TextBuffer, _offered: f32| {
@@ -265,6 +276,7 @@ pub fn edit(
                 // padding rather than up against the border.
                 .desired_width(rect.width())
                 .desired_rows(lines as usize)
+                .interactive(!read_only)
                 .clip_text(lines == 1);
             if lines == 1 {
                 return field.show(ui);

@@ -14,7 +14,7 @@ recursive descent from an Output's input.
 
 Everything below follows from that.
 
-### Eight port types, and one asymmetry
+### Nine port types, and one asymmetry
 
 | | lives | shape |
 | --- | --- | --- |
@@ -26,10 +26,12 @@ Everything below follows from that.
 | `ListColor` | CPU | any number of colors per frame |
 | `Action` | CPU | an event, many-to-many, never compiled |
 | `Solid` | GPU | `fn f(p: vec3f) -> vec4f` — a shape in three dimensions: the signed distance in `.x`, the color in `.yzw` |
+| `Text` | CPU | a string, published when it changes, never compiled |
 
-Six of the eight sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
+Six of the nine sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
 **kind**, number or color, and a **rate**, varying, uniform or list. Every cell of the
 two-by-three is filled. `Action` is an event, and an event has no rate.
+Neither has `Text`.
 
 **A list feeds a list and nothing else**, and a uniform feeds a list input as a list of one.
 A list's length may change every frame, so a one-value input never takes one quietly: a list dropped there is offered a node that picks a
@@ -43,6 +45,10 @@ shows it and every video node can take it from there. **Every number input on a 
 takes a field**, as a video node's does: a solid has a point where a field has a `uv`, so a
 field is read at the point's front view, `p.xy`, or along the axes its input's chip chooses, and Cast reads it by another projection. [nodes.md](nodes.md#solids) has the generator contract and the library, and
 [rendering.md](rendering.md#render-3d) what a render costs.
+
+**Text is a kind of its own too**, `Kind::Text`, and feeds only text. It has no rate: there is
+no field of words, and no list of them. A number becomes text through a node that says how it
+is written ([nodes.md](nodes.md#text)), and text becomes a picture through the Text node.
 
 A field is meaningful only inside a shader, where `uv` exists. A `UniformNumber` is exactly one
 number on the CPU, and it is the same thing a number control already is — one float, constant

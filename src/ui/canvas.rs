@@ -627,12 +627,36 @@ pub fn input_has_control(node: &Node, index: usize) -> bool {
         .is_some_and(|p| node.controls.contains_key(p.key))
 }
 
-/// Height of one row. A row carrying a control is taller, and a value's row is as tall as
-/// its declared lines, or the node's own `dragged_height` where a hand has set one.
+/// Which of the node's values holds the words of the text input at `index`: the one under its
+/// own key. `None` for an input that is not text.
+pub fn text_value(node: &Node, index: usize) -> Option<usize> {
+    let port = node.inputs.get(index).filter(|p| p.ty.is_text())?;
+    node.def.values.iter().position(|v| v.key == port.key)
+}
+
+/// The box on a text input's row, out of the row's own block: clear of the port on the left,
+/// and pulled in above and below as a value's box is.
+pub fn text_box(block: Rect) -> Rect {
+    Rect::from_min_max(
+        block.min + vec2(TEXT_BOX_LEFT, VALUE_INSET),
+        block.max - vec2(0.0, VALUE_INSET),
+    )
+}
+
+/// Where a text input's box starts, from the node's edge: past the half of the port that lies
+/// over the body.
+const TEXT_BOX_LEFT: f32 = PORT_RADIUS + 5.0;
+
+/// Height of one row. A row carrying a control is taller, and a value's row, or a text input's,
+/// is as tall as its declared lines, or the node's own `dragged_height` where a hand has set
+/// one.
 pub fn row_height(node: &Node, row: Row) -> f32 {
     match row {
         Row::Input(i) if input_has_control(node, i) || speed_tall(node, i) => CONTROL_ROW_PITCH,
-        Row::Input(_) | Row::Output(_) => PORT_PITCH,
+        Row::Input(i) => text_value(node, i).map_or(PORT_PITCH, |value| {
+            value_height(node, value) + 2.0 * VALUE_INSET
+        }),
+        Row::Output(_) => PORT_PITCH,
         // A render's numbers and a recording's FPS are control rows; the selects, the Render
         // button and the Record row are option rows.
         Row::Render(i) if (RENDER_SELECTS..RENDER_SELECTS + RENDER_CONTROLS).contains(&i) => {
@@ -745,9 +769,13 @@ pub fn rows(node: &Node) -> impl Iterator<Item = (Row, f32)> + '_ {
         .chain(render_heading(node).then_some(Row::RecordHeading))
         .chain((0..record.min(n)).map(Row::Record))
         // A value a region draws has no row of its own, and says so by declaring no lines.
+        // A text input's words are drawn on the input's row.
         .chain(
             (0..node.def.values.len().min(n))
-                .filter(|i| node.def.values[*i].rows() > 0)
+                .filter(|i| {
+                    let value = &node.def.values[*i];
+                    value.rows() > 0 && node.def.input(value.key).is_none()
+                })
                 .map(Row::Value),
         )
         // How the Output leaves, under a heading of its own.
@@ -1592,7 +1620,12 @@ mod tests {
                         + headings
                         + node.outputs.len()
                         + selects
-                        + node.def.values.iter().filter(|v| v.rows() > 0).count()
+                        + node
+                            .def
+                            .values
+                            .iter()
+                            .filter(|v| v.rows() > 0 && node.def.input(v.key).is_none())
+                            .count()
                         + usize::from(node.def.checks() > 0)
                         + 3 * usize::from(render_heading(node))
                         + if render_shown(node) { RENDER_ROWS } else { 0 }

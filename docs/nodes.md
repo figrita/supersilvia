@@ -341,7 +341,7 @@ to. That code knows four shapes: a select, a file button, a tick, a one-line fie
 can declare a choice and get a row for free, without anyone writing drawing code for it.
 
 **A value is drawn by the node's own code**, so the list of shapes stays open. There are
-six: `Text`, a box of prose; `Formula`, a box of arithmetic ([below](#formulas)); `Points`, a curve a hand performed — `{ time, value }` each,
+six: `Text`, a box of prose, a note's or a [text input](#text)'s; `Formula`, a box of arithmetic ([below](#formulas)); `Points`, a curve a hand performed — `{ time, value }` each,
 with the ends it is drawn against on the declaration; `Cells`, a grid of `lanes` by
 `steps` a hand lights one cell at a time — `stepsequencer`'s pattern, stored as one string a
 lane, `x` for a lit cell and `.` for an unlit one, the notation every rhythm table uses, so the
@@ -969,7 +969,7 @@ device are on the node, and reopens it when they change.
 A `tick` reads the newest thing a device thread published and never waits. The thread side
 is `audio/` and `video/`.
 
-The nodes with a `cpu` half and nothing else are `number`, `clock`, `oscillator`,
+The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `clock`, `oscillator`,
 `animation`, `automation`, `slew`, `lastframe`, `button`, `clockdivider`, `counter`, `adsr`,
 `euclideanrhythm`, `stepsequencer` and the three in Gears, `mastergear`, `ratiogear` and
 `time`; `tap`, `sample`, `autoexposure`, `autogain`, `cellularautomata`, `slimemold` and
@@ -1079,6 +1079,28 @@ input, and a dropped one is forgotten. A reset forgets them all.
 A list's row draws its items as a bar chart the height of the row, from zero, with its count
 beside it (`×8`). The chart's width is fixed, so a list that grows never moves the label; past
 one item a pixel column, a column draws the lowest and highest of the items under it.
+
+## Text
+
+A `Text` port carries a string, once and until it changes: `TickContext::publish_text` compares
+what a node says with what it said last, so a still string is published once.
+
+**Every text input has a box of its own.** The words typed there are what it reads until a cable
+is plugged in; then it reads the cable's, and the box shows them, dimmed and closed to the
+keyboard. The typed words stay where they were and are back when the cable goes, and the box is
+one size throughout. The words are a `ValueKind::Text` [value](#a-nodes-own-values) under the
+input's own key, which a registry test holds every text input to having, so they are saved,
+undone and sized by hand as a note's are. A node declares the input with `Control::None` and the
+value beside it, and its `tick` reads `ctx.text(id, key)`.
+
+**No words arriving is no words.** A source that says nothing, or has not run, leaves the input
+empty rather than showing what was typed: a title that ends is a title gone.
+
+Text feeds only text. Every node whose job is words is in the **Text** category: **Text**, the
+picture ([below](#the-library)), and
+
+- **Text Value** (`textvalue`) — words typed in one place and read wherever a cable reaches, as
+  `number` is for a number.
 
 ## Last Frame
 
@@ -1334,7 +1356,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 
 | | |
 | --- | --- |
-| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `text`, `mouseinput`, `gamepad` |
+| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `maininput`, `video`, `imagegif`, `drawingcanvas`, `mouseinput`, `gamepad` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
@@ -1343,6 +1365,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | `Tap` | `tap`, `sample` |
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
+| `Text` | `text`, `textvalue` |
 | `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
 | `Solid` | `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
@@ -1352,8 +1375,8 @@ The left column is the node's own `Category`, not a heading invented here: the N
 `Category::ALL` crossed with `REGISTRY`, each solid's `Family` inside Solids, and the
 workspace's kind deciding which categories lead and which are gathered under one
 (`nodes::library::menu`). `Category::kind` says whose library a category is — the video
-categories a video workspace's, Solids a solids one's, and Math, Control, Gears and Output
-both — and that is all the browser filters by.
+categories a video workspace's, Solids a solids one's, and Math, List, Text, Control, Gears and
+Output both — and that is all the browser filters by.
 
 The `Convert` nodes are one macro over one table: a `VaryingColor` in, a `VaryingNumber`
 out, eleven ways of asking a picture for a number per pixel. `decompose::CONVERSIONS` holds
@@ -1842,8 +1865,8 @@ which. **Transparent** keeps a source's alpha rather than reading it opaque. Whe
 runtime is missing, the status line says so and where it looked. See [media.md](media.md#ndi);
 NDI® is a registered trademark of Vizrt NDI AB, [ndi.video](https://ndi.video).
 
-`text` is the one node that puts a letter on the screen. The words are the multi-line box
-`note` draws, four lines tall and [a value](#a-nodes-own-values) rather than an option, and
+`text` is the one node that puts a letter on the screen. The words are its **Words** input,
+a [text input](#text) whose box is four lines tall, and
 the letters are rasterized by GStreamer's pango plugin — no font crate is taken on — into a
 picture of the size **Texture Size** names, any width and height the [resolution
 picker](ui.md#options-and-the-file-button) makes. `ink` is that picture as a port, white on black,

@@ -821,6 +821,8 @@ pub struct TickContext<'a> {
     /// Every color list published so far this frame, straight colors, each at most
     /// [`crate::nodes::list::CAP`] items.
     color_lists: &'a mut HashMap<PortRef, Vec<[f32; 4]>>,
+    /// Every text published so far, kept until its node publishes another.
+    texts: &'a mut HashMap<PortRef, Arc<str>>,
     frames: &'a mut HashMap<PortRef, Arc<Frame>>,
     /// Every simulation published so far, with the passes the renderer has not run yet.
     sims: &'a mut HashMap<PortRef, crate::nodes::Simulation>,
@@ -897,6 +899,7 @@ impl<'a> TickContext<'a> {
         uniform_colors: &'a mut HashMap<PortRef, [f32; 4]>,
         lists: &'a mut HashMap<PortRef, Vec<f64>>,
         color_lists: &'a mut HashMap<PortRef, Vec<[f32; 4]>>,
+        texts: &'a mut HashMap<PortRef, Arc<str>>,
         frames: &'a mut HashMap<PortRef, Arc<Frame>>,
         sims: &'a mut HashMap<PortRef, crate::nodes::Simulation>,
         actions: &'a mut HashMap<PortRef, Vec<Event>>,
@@ -924,6 +927,7 @@ impl<'a> TickContext<'a> {
             uniform_colors,
             lists,
             color_lists,
+            texts,
             frames,
             sims,
             actions,
@@ -1245,15 +1249,20 @@ impl<'a> TickContext<'a> {
             .eval(out, &input, at, &mut self.carried.borrow_mut())
     }
 
-    /// The text one of `id`'s own [values](crate::nodes::ValueKind::Text) holds.
-    ///
-    /// A value is document data like an option, so this reads it the same way; what differs
-    /// is who drew it, which is nothing a tick has to know. `text`'s words are the one there
-    /// is.
+    /// The text on one of `id`'s text inputs: what is cabled in, and the words typed into its
+    /// box where nothing is. A cable whose source has published nothing brings no words, never
+    /// the typed ones. A text value with no port is read the same way.
     pub fn text(&self, id: NodeId, key: &str) -> &str {
-        self.graph
-            .get(id)
-            .and_then(|n| n.values.get(key))
+        let Some(node) = self.graph.get(id) else {
+            return "";
+        };
+        if let Some(port) = node.input(key)
+            && let Some(source) = self.graph.source_of(PortRef::new(id, port.key))
+        {
+            return self.texts.get(&source).map_or("", |text| text);
+        }
+        node.values
+            .get(key)
             .and_then(crate::graph::Value::text)
             .unwrap_or("")
     }
@@ -1312,6 +1321,15 @@ impl<'a> TickContext<'a> {
                 .take(crate::nodes::list::CAP)
                 .map(|v| if v.is_finite() { v } else { 0.0 }),
         );
+    }
+
+    /// Publish one of `id`'s text outputs. The words stand until the node publishes others, so
+    /// saying the same thing every tick allocates nothing.
+    pub fn publish_text(&mut self, id: NodeId, port: &'static str, text: &str) {
+        let at = PortRef::new(id, port);
+        if self.texts.get(&at).is_none_or(|shown| **shown != *text) {
+            self.texts.insert(at, Arc::from(text));
+        }
     }
 
     /// Whether anything is cabled to one of `id`'s outputs: what a list only a few patches read
@@ -1641,6 +1659,7 @@ impl Assets for NoAssets {
 pub fn evaluate_duals(graph: &Graph) -> Duals {
     let mut d = Duals::default();
     let (mut frames, mut sims, mut actions) = (HashMap::new(), HashMap::new(), HashMap::new());
+    let mut texts = HashMap::new();
     let (late, held, readbacks) = (HashMap::new(), HashSet::new(), HashMap::new());
     let (seeks, touches, mut jumps) = (HashMap::new(), HashMap::new(), HashSet::new());
     let (mut control_writes, mut value_writes) = (Vec::new(), Vec::new());
@@ -1660,6 +1679,7 @@ pub fn evaluate_duals(graph: &Graph) -> Duals {
             &mut d.colors,
             &mut d.lists,
             &mut d.color_lists,
+            &mut texts,
             &mut frames,
             &mut sims,
             &mut actions,
