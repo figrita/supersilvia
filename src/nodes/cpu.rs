@@ -803,6 +803,8 @@ pub struct TickContext<'a> {
     /// The item a dual node's `eval` is reading, while [`Self::publish_per_item`] runs it once
     /// per item of a list. `None` for every other read.
     item: Option<Item>,
+    /// What a formula's `before` carries from one item to the next while a list is worked out.
+    carried: std::cell::RefCell<Vec<f64>>,
 }
 
 /// One item of a dual node's list-mode output: which node, which item, and how many.
@@ -867,6 +869,7 @@ impl<'a> TickContext<'a> {
             value_writes,
             free: None,
             item: None,
+            carried: std::cell::RefCell::default(),
         }
     }
 
@@ -1167,6 +1170,22 @@ impl<'a> TickContext<'a> {
             .get(id)
             .and_then(|n| n.options.get(key))
             .map_or("", String::as_str)
+    }
+
+    /// What one output of `id`'s formula gives, for the frame or for the item being worked out.
+    pub fn formula(&self, id: NodeId, out: usize, keys: &[&'static str]) -> f64 {
+        let Some(formula) = self.graph.get(id).and_then(Node::formula) else {
+            return 0.0;
+        };
+        let at = self
+            .item
+            .filter(|item| item.node == id)
+            .map_or((0, 1), |item| (item.index, item.count));
+        let input = |k: usize| keys.get(k).map_or(0.0, |key| self.input(id, key));
+        // Items run in order within one output, and the first starts afresh.
+        formula
+            .program()
+            .eval(out, &input, at, &mut self.carried.borrow_mut())
     }
 
     /// The text one of `id`'s own [values](crate::nodes::ValueKind::Text) holds.

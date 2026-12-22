@@ -70,6 +70,16 @@ pub enum UniformProvider {
     /// rebuild: the branches
     /// are all in the program and this says which one runs.
     Option { node: NodeId, key: &'static str },
+    /// A number typed in a node's formula, by its place among them.
+    ///
+    /// `code` says which formula: a shader goes on running while its successor links, and the
+    /// numbers it reads are its own formula's rather than whatever the node holds by then
+    /// (`synth::formulas`).
+    Formula {
+        node: NodeId,
+        code: u64,
+        index: usize,
+    },
 }
 
 impl UniformProvider {
@@ -77,6 +87,7 @@ impl UniformProvider {
         match self {
             Self::NodeTexture { .. } => UniformType::Sampler2D,
             Self::Option { .. } => UniformType::Int,
+            Self::Formula { .. } => UniformType::Float,
             Self::NodeCount { .. } => UniformType::Vec2,
             Self::NodeList { .. } => UniformType::List,
             // A control and a published uniform each carry their own: both are one value a

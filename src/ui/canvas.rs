@@ -351,6 +351,18 @@ pub fn value_height(node: &Node, index: usize) -> f32 {
     }
 }
 
+/// What stands under a value's box in the same row: a formula's two lines for what is wrong,
+/// beside its Functions button. Always there, so nothing moves when there is something to say.
+pub fn value_foot(node: &Node, index: usize) -> f32 {
+    match node.def.values.get(index).map(|v| v.kind) {
+        Some(crate::nodes::ValueKind::Formula { .. }) => FORMULA_FOOT,
+        _ => 0.0,
+    }
+}
+
+/// See [`value_foot`]: the gap over it and two lines of `FONT_TINY`.
+pub const FORMULA_FOOT: f32 = 30.0;
+
 /// The least a dragged text box can be: two lines, so it still reads as a box of text.
 pub const MIN_TEXT_HEIGHT: f32 = OPTION_ROW_PITCH + VALUE_LINE;
 /// The most: a few screenfuls of a note, past which collapsing it is the answer.
@@ -642,7 +654,7 @@ pub fn row_height(node: &Node, row: Row) -> f32 {
         // line after that adds a line of text rather than a whole row's padding. The inset
         // is part of the row rather than taken out of it, so the box keeps the whole height
         // it was given and the node grows by the margin.
-        Row::Value(i) => value_height(node, i) + 2.0 * VALUE_INSET,
+        Row::Value(i) => value_height(node, i) + value_foot(node, i) + 2.0 * VALUE_INSET,
     }
 }
 

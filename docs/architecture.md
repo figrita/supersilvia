@@ -292,6 +292,7 @@ the folder.
 | `graph/` | `nodes/`, nothing graphical | topology only. No graphics, no egui, no code generation. A node names its `NodeDef`, which is the whole of what `graph/` takes from `nodes/`. |
 | `compile/` | `graph/`, `nodes/` | pure string generation. |
 | `nodes/` | `graph/`, `compile/`, `audio/`, `video/` | static data plus one generator per output, and a CPU half where a node has state. What a node draws below its rows is named here, as a `nodes::Region`, and drawn in `widgets/`. |
+| `formula/` | `nodes/`, for `phasor`'s wrap | the formula language: text to a `Program`, run on the CPU or written as WGSL — [nodes.md](nodes.md#formulas). |
 | `audio/` | `cpal`, `realfft`, `triple_buffer`, GStreamer, `platform/` | the audio thread and its analysis. Publishes uniform numbers; owns no node. Two capture backends — cpal for the default input, a GStreamer pipeline for a named source, whose element and names are `platform::audio`'s: PulseAudio's on Linux, which is the only way there to reach a monitor. |
 | `video/` | GStreamer, `platform/` | capture and decode pipelines. Publishes frames as the source's own buffer, mapped in its own layout, or as a DMA-BUF descriptor; owns no GPU object. The elements at a pipeline's ends — a camera's source, a screen's, the hardware codecs, the DMA-BUF export — are `platform::video`'s and `platform::screen`'s; everything between them is here. |
 | `midi/` | `graph/`, `platform/` | the wire's vocabulary — a message, a source — and the map from a message to a control. Owns no node and no window. The device and its reader thread are `platform::midi`'s; the reader's queue belongs to the synth, which drains it inside the tick. |
@@ -1374,6 +1375,12 @@ on the next frame, and a `Presentation` option reaches no shader at all. So four
 kinds sit on the cheap side of the boundary with `SetControl`, and which side an option is on
 is not a judgement call — `tests/compile.rs` compiles every option's choices and asserts that
 a `Code` option changes the WGSL and that nothing else does.
+
+**`SetFormula` asks the code.** The numbers in a formula are uniforms, so an edit that changes
+only those, a remark or a name marks nothing; one that changes a sign or a function marks the
+Outputs downstream. It arrives when the typing pauses rather than on every key
+(`ui::text::code`), and a formula with a mistake in it changes nothing that runs
+([nodes.md](nodes.md#formulas)).
 
 **A measurement adds no clause.** No Output compiles a measurement — a tap cabled into one
 is a pass-through there, see [cpu.md](cpu.md#taps-the-other-direction) — so an edit marks

@@ -418,11 +418,36 @@ impl Document {
                 // A value the definition does not declare is not a value. The range half of
                 // the map is `SetRange`'s business and arrives through its own command, so
                 // this refuses one rather than writing a range nothing fitted.
-                if value.range().is_some() || n.def.value(key).is_none() {
+                // A formula has `SetFormula`, since writing one can change the shader.
+                if value.range().is_some()
+                    || value.formula().is_some()
+                    || n.def.value(key).is_none_or(|v| v.dialect().is_some())
+                {
                     return Err(CommandError::NoSuchKey(node, key));
                 }
                 n.values.insert(key, value.clone());
                 // Deliberately no recompile: a value reaches no generator and no uniform.
+            }
+            Command::SetFormula {
+                node,
+                key,
+                ref text,
+            } => {
+                let held = self
+                    .graph
+                    .get(node)
+                    .ok_or(CommandError::NoSuchNode(node))?
+                    .values
+                    .get(key)
+                    .and_then(crate::graph::Value::formula)
+                    .ok_or(CommandError::NoSuchKey(node, key))?;
+                if held.text() == text {
+                    out.nothing = true;
+                    return Ok(out);
+                }
+                if self.graph_mut().write_formula(node, key, text) == Some(true) {
+                    self.mark(&mut out, node);
+                }
             }
             Command::SetOption {
                 node,
@@ -697,6 +722,10 @@ impl Document {
             }
         }
         if cmd.reshapes() {
+            // A formula waiting for its cables may have been given them.
+            for node in self.graph_mut().settle_formulas() {
+                self.mark(&mut out, node);
+            }
             self.shape += 1;
         }
         // A new edit becomes an undo step, and anything undone is no longer reachable.

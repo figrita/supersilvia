@@ -2036,12 +2036,12 @@ once and read the same wherever on the node the pointer landed.
   [decisions.md](decisions.md#a-region-declares-its-own-heading-its-own-width-and-its-own-hit-rect).
 
   **And a hand may size a text box.** A node holding a text box of more than one line — the
-  note and the Text node — wears a **grip** in the bottom-right corner of the box: three
+  note, the Text node, Formula and Color Formula — wears a **grip** in the bottom-right corner of the box: three
   hairlines across the corner, in the accent under the pointer, the mark a browser draws on a
   resizable textarea. Dragging it writes `Command::SetNodeSize`: document data like a
   position, so it is undoable, the whole drag coalesces into one step, and it rides in the
-  workspace file. **The box's height on both**, as `Node::dragged_height`; **the body's width
-  too on the note**, the one kind with `NodeDef::resizable`, as `Node::dragged_width`.
+  workspace file. **The box's height on each**, as `Node::dragged_height`; **the body's width
+  too on the note and the two formulas**, the kinds with `NodeDef::resizable`, as `Node::dragged_width`.
   `canvas::node_width` is the *larger* of `canvas::natural_width` — the rows' and the regions'
   answer above — and what was dragged, clamped below `canvas::MAX_NODE_WIDTH`, and
   `canvas::value_height` holds a dragged height between `MIN_TEXT_HEIGHT` and
@@ -2053,6 +2053,15 @@ once and read the same wherever on the node the pointer landed.
   that is the document's own does not move with the zoom, and does not wait a frame for the
   text to be measured. Its text breaks into the same lines at every zoom, with the box's right
   edge about 1% of its room and a point clear of the longest line ([Cost](#cost)).
+
+  **A formula's box holds a draft** (`ui::text::code`): what is typed goes to the document 0.35 s
+  after the last key, when the box is left, or when a shortcut is pressed, as one
+  `Command::SetFormula`, and the pauses of one edit coalesce into one undo step. Under the box is
+  a **foot** two lines tall, `canvas::FORMULA_FOOT`, that is there whether or not it has anything
+  to say, so a mistake moves nothing. It says what is wrong in red, with the line's number where
+  there is more than one, whole on hover; the part it is about is underlined in the box, whose
+  border is the invalid red. At its right end the **Functions** button opens the list of what a
+  formula can use, with how each is written, from `formula::words`.
 
 - **Collapsed, a node is its header and nothing else.** `canvas::rows` yields nothing, so the
   body and the port bands follow from that one early return. The height has exactly one term

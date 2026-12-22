@@ -340,7 +340,7 @@ to. That code knows four shapes: a select, a file button, a tick, a one-line fie
 can declare a choice and get a row for free, without anyone writing drawing code for it.
 
 **A value is drawn by the node's own code**, so the list of shapes stays open. There are
-five: `Text`, a box of prose; `Points`, a curve a hand performed — `{ time, value }` each,
+six: `Text`, a box of prose; `Formula`, a box of arithmetic ([below](#formulas)); `Points`, a curve a hand performed — `{ time, value }` each,
 with the ends it is drawn against on the declaration; `Cells`, a grid of `lanes` by
 `steps` a hand lights one cell at a time — `stepsequencer`'s pattern, stored as one string a
 lane, `x` for a lit cell and `.` for an unlit one, the notation every rhythm table uses, so the
@@ -376,8 +376,80 @@ input it narrows, not under a `ValueDef`, because every number control can have 
 is nothing for a node to declare. A registry test stops a node declaring a value with the same
 name as one of its own ports, which is the only way those two could collide.
 
+**A formula is the one value that reaches a shader**, so it does not go in by `SetValue`:
+`Command::SetFormula` carries the text, reads it, and marks the Outputs downstream only where
+the code changed.
+
 None of the three is ever a step away from being saved. All three are document data: undoable,
 and written into the `.ssw`.
+
+## Formulas
+
+`formula` gives numbers from arithmetic typed on it, and `colorformula` a picture. The language
+is `src/formula/`: `parse` reads the text into a `Program`, a list of steps over numbered values,
+and the program is run on the CPU by `Program::eval` and written as WGSL by `Program::wgsl`.
+
+**Nothing typed reaches a shader as text.** A name is looked up, a typed number becomes a
+uniform (`UniformProvider::Formula`), and the WGSL is written from the steps, so a workspace from
+a stranger can do arithmetic and nothing else. The caps are in `formula/mod.rs`, checked as the
+text is read: 8,000 letters, brackets 48 deep, 4,000 steps, 20,000 steps a pixel with the loops
+turned, 64 picture reads a pixel, 256 numbers, loops 3 deep. They bound one node. A picture read
+runs whatever draws that picture, so nodes that read many times each multiply when they are
+chained, as two Blurs do; an Output between them stops it.
+
+**The lines.** `r = length(x, y)` names a value for the lines after it, a name may be given a new
+value, and the last line is the result. A line ends at its end or at a `;`, and goes on past it
+inside brackets or after a sign. `//` starts a remark. Upper and lower case are one. The signs,
+loosest first: `or`, `and`, `not`, comparisons, `+ -`, `* / %`, a leading `-`, `^`. A comparison
+is 1 or 0, equal is within 10⁻⁵, and anything further from 0 than that is true.
+
+**The values** are numbers, points and colors. `(x, y)` is a point, with `.x` and `.y`; it goes
+wherever a function wants a place, and arithmetic does both halves. In Color Formula three or four
+numbers in brackets are a color, as `rgb` of them is. A color has `.r`, `.g`, `.b`
+and `.a`. The names that hold something from the start are `a` to `d`, `x` and `y` in worldspace,
+`radius`, `angle` (radians, 0 to `tau`, anticlockwise from the right), `pi`, `tau`, and in the
+Formula node `item` and `items`. Angles in functions are radians. `formula::words` is the list of
+functions, which the node's Functions button shows; a test compiles every entry as it is written.
+
+**No answer is 0**, on both sides alike: dividing by less than 10⁻⁹, a remainder over less than
+10⁻⁵, the root or logarithm of a negative, a negative to a fraction, zero to a negative. Nothing
+is ever infinite: inputs, places and pictures are held to ±10⁹, the parser knows how large each
+value can get and puts in a clamp only where a product could pass an `f32`, and a color goes out
+within ±10,000, which a 16-bit texture holds.
+
+**There is no time and no memory.** A clock is a cable: a gear's Phase into A. Typing `t` or
+`time` says so. What a formula gives is a function of what is cabled in, so feedback stays with
+an Output's Frame Out and an accumulator with the nodes that are one.
+
+**A list goes in as into any dual node** ([below](#dual-outputs)): the formula runs once an item,
+`item` counts them from 0 and `items` is how many. `before(r, 0)` is what `r` came to on the item
+before, and 0 on the first: a running sum, a walk. It carries nothing to the next frame, so the
+list out is a function of the list in. There is no reading another item by number; Get and
+Lookup do that.
+
+**`sum(i, 1, 8, ...)`**, `average` and `product` run their last part once for each whole `i`.
+Typed ends are part of the code and the loop is exactly that long. Ends that are worked out are a
+loop of at most 64 turns.
+
+**A color is premultiplied**, and arithmetic is written for that once, in the parser: a number
+acts on the color and leaves its alpha, so `c * 0.9` darkens and does not fade; adding two colors
+keeps the larger alpha; multiplying two multiplies theirs; `mix` and `average` blend all four; and
+a power, a floor or `.r` reads the color as seen. A number where a color goes is an opaque gray.
+
+**`pic1(x, y)`** reads a picture anywhere, as often as the formula likes and at a place another
+read gave. Past its edge a texture mirrors, and `pic1(x, y, wrap)` or `clamp` tile or hold it by
+its own frame (`CompileContext::frame_aspect`).
+
+**The program that runs is the last that was one.** `graph::Value::Formula` holds the text as
+typed, that program, and what is wrong with the text if anything is. A file holds the text alone
+while the two agree and `{ text, runs }` where they do not, so a workspace saved in the middle of a line opens
+with its picture. A formula that reads `x` or `y` is a field, and where the cables around its
+node do not allow one (a list comes in, or what it feeds takes one number a frame) it waits in
+the same way, and `Graph::settle_formulas` takes it up when they do.
+
+**Changing a number links nothing.** The code's print leaves the numbers out, so the module is the
+same to the letter. An edit that does change the code links beside the shader that is drawing, and
+that one goes on reading its own numbers, not the new formula's (`synth::formulas`).
 
 ## Option kinds
 
@@ -1063,14 +1135,20 @@ number. Producers tick before consumers, so a chain of duals resolves inside one
 `smoothstep` and `threshold` — every `Math` node but `random`, which is a CPU node because
 silvia's answers one number for the whole frame from a hash of its seed, and one number for
 the frame is what a uniform number is — plus `reframerange` and `sliderule`, the two `Convert`
-nodes built the same dual way. Each `eval` is the WGSL body in Rust with WGSL's semantics where
+nodes built the same dual way, and `formula`, whose `eval` is its [program](#formulas) run on the
+CPU. Each other `eval` is the WGSL body in Rust with WGSL's semantics where
 they differ, in `f64` where the shader is in `f32`, since a number between nodes is an `f64`
 ([cpu.md](cpu.md#the-shader-boundary)): a Multiply on a gear's Cycles is the count times its
 factor however long the show runs. The two implementations are held equal on the GPU by
 `a_dual_nodes_two_implementations_agree` in `tests/gpu_nodes.rs`: the node in circle mode,
 one input driven by a constant field and the rest knobs, measured through a tap's `number`
 sidechain, against what the tick published on the same values. A dual node with no
-equivalence case is itself a test failure.
+equivalence case is itself a test failure. A formula is held to it over random ones, by
+`random_formulas_agree_on_both_sides` beside it.
+
+**A formula that asks for `x` or `y` is `VaryingNumber` whatever comes in** (`Node::reads_point`),
+which `effective_rate` answers first, and `repin` counts such a node as one with a field cabled
+in: no list goes into it, nor into a dual node that feeds it.
 
 **To add one**, write the `eval` beside the `wgsl` — `eval(f)` before the `=` in the `node!`
 macro — and add a case to `DUAL_CASES`. The registry test
@@ -1206,10 +1284,10 @@ Perlin's `value`, to what those words mean, on the GPU.
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
-| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt` |
+| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
 | `Tap` | `tap`, `sample` |
-| `Math` | `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
+| `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
 | `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |

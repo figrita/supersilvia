@@ -334,6 +334,43 @@ def camcorder(new):
     return e
 
 
+def typed(new):
+    e = new("Feedback in a formula", "Three glowing dots drawn into a flow, all of it typed")
+    e.note(
+        40,
+        40,
+        "Picture 1 is the Output's last frame. The formula reads it from a little nearer the "
+        "center and a little turned, so everything flows outward in a spiral, takes a little light "
+        "off, and lays the glow of three moving dots over it. Try 0.97 nearer 1 for a longer tail, a "
+        "larger turn, or - instead of + in the first line. Nothing is remembered in the node: the "
+        "memory is the Output's.",
+    )
+    master = e.master(0, 0, length=8.0)
+    out = e.output(0, 0)
+    f = e.add(
+        "colorformula",
+        0,
+        0,
+        values={
+            "formula": {
+                "Formula": "p = turn((x, y), 0.03 + 0.02 * sin(radius * 6))\n"
+                "flow = pic1(p * 0.975) * 0.97 - 0.004\n"
+                "at = a * tau\n"
+                "glow = sum(i, 1, 3, hsv(i / 3, 0.8, 1) * 0.002 /\n"
+                "  (0.002 + sqr(x - cos(at + i * tau / 3) * 0.8)\n"
+                "  + sqr(y - sin(at * 2 + i * tau / 3) * 0.5)))\n"
+                "max(flow, glow)"
+            }
+        },
+        width=360,
+        height=110,
+    )
+    e.cable(master, "wrapped", f, "a")
+    e.cable(out, "frame", f, "pic1")
+    e.cable(f, "output", out, "input")
+    return e
+
+
 def examples(new):
     made = [
         tunnel(new),
@@ -346,5 +383,6 @@ def examples(new):
         camcorder(new),
         two_outputs(new),
         buffer(new),
+        typed(new),
     ]
     return made

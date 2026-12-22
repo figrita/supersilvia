@@ -263,6 +263,17 @@ pub enum Command {
         key: &'static str,
         value: crate::graph::Value,
     },
+    /// Write a node's formula as typed, right or wrong: a mistake is stored with the last that
+    /// worked, which goes on running ([`crate::formula::Formula`]).
+    ///
+    /// The one value whose edit can rebuild a shader and change a port's type, so it is a
+    /// command of its own. It rebuilds only where the code changed: a formula's numbers are
+    /// uniforms. It coalesces per key, as [`Self::SetValue`] does.
+    SetFormula {
+        node: NodeId,
+        key: &'static str,
+        text: String,
+    },
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -523,7 +534,9 @@ impl Command {
             Self::SetRange { node, key, .. } => format!("Change {} range", row(*node, key)),
             Self::SetAxes { node, key, .. } => format!("Change {} axes", row(*node, key)),
             Self::ClearRange { node, key } => format!("Reset {} range", row(*node, key)),
-            Self::SetValue { node, key, .. } => format!("Edit {}", row(*node, key)),
+            Self::SetValue { node, key, .. } | Self::SetFormula { node, key, .. } => {
+                format!("Edit {}", row(*node, key))
+            }
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -604,6 +617,7 @@ impl Command {
             | Self::SetOption { node, .. }
             | Self::SetSettings { node, .. }
             | Self::SetValue { node, .. }
+            | Self::SetFormula { node, .. }
             | Self::SetAxes { node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
             Self::ShowOn { nodes, workspace }

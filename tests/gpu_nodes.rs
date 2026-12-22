@@ -94,6 +94,9 @@ fn resolve_lists(
                         PortRef::new(*node, port),
                     ))))
                 }
+                UniformProvider::Formula { node, index, .. } => UniformValue::Float(
+                    g.get(*node)?.formula()?.program().constants()[*index] as f32,
+                ),
                 UniformProvider::Option { node, key } => {
                     let n = g.get(*node)?;
                     let value = n.options.get(key).map_or("", |v| v.as_str());
@@ -2251,6 +2254,11 @@ fn a_tap_measures_the_mean_color_of_its_input() {
 type DualCase = (&'static str, &'static [&'static [(&'static str, f32)]]);
 
 const DUAL_CASES: &[DualCase] = &[
+    // As it is added; `random_formulas_agree_on_both_sides` has the language.
+    (
+        "formula",
+        &[&[("a", 0.25), ("b", 0.5)], &[("a", 1.0), ("b", -7.5)]],
+    ),
     (
         "add",
         &[
@@ -2529,6 +2537,167 @@ fn a_dual_nodes_two_implementations_agree() {
             );
         }
     }
+}
+
+/// Numbers drawn from a seed, the same on every run.
+struct Dice(u64);
+
+impl Dice {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % n
+    }
+
+    fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
+        of[self.below(of.len())]
+    }
+
+    /// An expression `deep` calls deep, over A to D, `i` in a sum, and a few numbers.
+    fn expression(&mut self, deep: usize, names: &[&str]) -> String {
+        if deep == 0 || self.below(6) == 0 {
+            return self.pick(names).to_string();
+        }
+        let deep = deep - 1;
+        match self.below(9) {
+            0..=2 => {
+                let sign = self.pick(&[
+                    "+", "-", "*", "/", "%", "^", "<", ">=", "==", "and", "or", "+", "-", "*",
+                ]);
+                format!(
+                    "({} {sign} {})",
+                    self.expression(deep, names),
+                    self.expression(deep, names)
+                )
+            }
+            3 | 4 => {
+                let f = self.pick(&[
+                    "sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "sqr", "exp", "log",
+                    "log2", "log10", "abs", "sign", "floor", "ceil", "round", "int", "frac",
+                    "saturate", "not", "-", "noise",
+                ]);
+                format!("{f}({})", self.expression(deep, names))
+            }
+            5 | 6 => {
+                let f = self.pick(&[
+                    "pow", "mod", "min", "max", "step", "atan2", "length", "above", "below",
+                    "equal", "noise", "random",
+                ]);
+                format!(
+                    "{f}({}, {})",
+                    self.expression(deep, names),
+                    self.expression(deep, names)
+                )
+            }
+            7 => {
+                let f = self.pick(&["if", "clamp", "mix", "smoothstep", "wrap", "noise"]);
+                format!(
+                    "{f}({}, {}, {})",
+                    self.expression(deep, names),
+                    self.expression(deep, names),
+                    self.expression(deep, names)
+                )
+            }
+            _ => {
+                let f = self.pick(&["sum", "average", "product"]);
+                let to = self.pick(&["1", "3", "5", "0", "b"]);
+                let with: Vec<&str> = names.iter().copied().chain(["i"]).collect();
+                format!("{f}(i, 1, {to}, {})", self.expression(deep.min(2), &with))
+            }
+        }
+    }
+}
+
+/// **The language means one thing.** Formulas made at random, over values that sit on the
+/// edges its rules are about, are worked out by the tick and by the shader and have to agree.
+///
+/// The two round apart, so a formula is only held to it where it is steady: one whose answer
+/// jumps when its inputs move by a hundred-thousandth of themselves (a floor at a whole number,
+/// a tangent at its pole) says nothing about either side. The steady ones are nearly all.
+#[test]
+fn random_formulas_agree_on_both_sides() {
+    use supersilvia::formula::{Dialect, parse};
+    const TRIED: usize = 240;
+    const EDGES: [f32; 12] = [
+        0.0, 1.0, -1.0, 2.0, -2.0, 0.5, -0.3, 3.7, 100.0, -100.0, 0.01, -7.25,
+    ];
+    // Named before the formula, so that they can be nudged as the inputs are.
+    const NUMBERS: [&str; 7] = ["0", "1", "2", "0.5", "0.000001", "1000000", "3"];
+    const E: f64 = 1e-5;
+
+    let mut dice = Dice(11);
+    let mut compared = 0;
+    for _ in 0..TRIED {
+        let names = ["a", "b", "c", "d", "n0", "n1", "n2", "n3", "n4", "n5", "n6"];
+        let body = dice.expression(4, &names);
+        let text = |by: f64| {
+            let text: String = NUMBERS
+                .iter()
+                .enumerate()
+                .map(|(i, n)| match by {
+                    0.0 => format!("n{i} = {n}\n"),
+                    _ => format!("n{i} = {n} * {} + {}\n", 1.0 + by, by * 0.01),
+                })
+                .collect();
+            text + &format!("r = {body}\n0.5 + 0.5 * r / (1 + abs(r))")
+        };
+        let values = [
+            [0.0, 0.25, 0.625, 1.0][dice.below(4)],
+            EDGES[dice.below(12)],
+            EDGES[dice.below(12)],
+            EDGES[dice.below(12)],
+        ];
+        let with = |numbers: f64, by: [f64; 4]| {
+            let program = parse(&text(numbers), Dialect::Number)
+                .unwrap_or_else(|f| panic!("{}: {f:?}", text(numbers)));
+            program.eval(
+                0,
+                &|i| f64::from(values[i]) * (1.0 + by[i]) + by[i] * 0.01,
+                (0, 1),
+                &mut Vec::new(),
+            )
+        };
+        let cpu = with(0.0, [0.0; 4]);
+        assert!((0.0..=1.0).contains(&cpu), "{body} gave {cpu}");
+        let steady = [
+            (E, [E, -E, E, -E]),
+            (-E, [-E, E, E, E]),
+            (0.0, [E; 4]),
+            (E, [0.0; 4]),
+            (-E, [-E, -E, E, -E]),
+        ]
+        .into_iter()
+        .all(|(numbers, by)| (with(numbers, by) - cpu).abs() < 2e-4);
+        let text = text(0.0);
+
+        let mut g = Graph::new();
+        let under = add(&mut g, "formula");
+        g.write_formula(under, "formula", &text).expect("a formula");
+        let field = constant_field(&mut g, values[0]);
+        g.connect(field, PortRef::new(under, "a")).unwrap();
+        for (key, value) in [("b", values[1]), ("c", values[2]), ("d", values[3])] {
+            set(&mut g, under, key, value);
+        }
+        let cb = add(&mut g, "checkerboard");
+        let (t, out) = tapped(&mut g, PortRef::new(cb, "output"));
+        g.connect(PortRef::new(under, "output"), PortRef::new(t, "number"))
+            .unwrap();
+        let s = tap::decode(&slot(tap_words(&g, out, 2)));
+        assert_eq!(s.count, 64 * 64);
+        assert!((-0.001..=1.001).contains(&s.mean), "{text}: {}", s.mean);
+        if steady {
+            compared += 1;
+            assert!(
+                (cpu - f64::from(s.mean)).abs() < 1e-3,
+                "{text}\n{values:?}: the tick says {cpu}, the shader says {}",
+                s.mean
+            );
+        }
+    }
+    println!("{compared} of {TRIED} compared");
+    assert!(compared * 10 > TRIED * 7, "{compared} of {TRIED} steady");
 }
 
 /// And the family is the whole family: a dual node nobody added to `DUAL_CASES` would go

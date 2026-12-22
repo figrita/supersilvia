@@ -1918,6 +1918,75 @@ fn a_note_holds_text_that_is_not_a_control_an_option_or_a_port() {
     h.snapshot("note");
 }
 
+/// Type into a formula's box, over everything in it.
+fn type_formula(h: &mut Harness<'_, App>, name: &str, text: &str) {
+    h.get_by_label_contains(name).click();
+    h.step();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.step();
+    h.input_mut()
+        .events
+        .push(egui::Event::Text(text.to_string()));
+    h.step();
+}
+
+/// What is typed is the node's once the typing rests, not before; a mistake says so in the foot
+/// under the box, which is there either way, so the node is as tall as it was; and all of it
+/// goes back in one step.
+#[test]
+fn a_formula_applies_when_the_typing_rests_and_a_mistake_moves_nothing() {
+    let mut h = wide_harness();
+    h.step();
+    add_node(&mut h, ("Math", "add formula"));
+    let id = h.state().graph().iter().next().expect("one node").0;
+    let text = |h: &Harness<'_, App>| {
+        let node = h.state().graph().get(id).expect("the node");
+        node.formula().expect("its formula").text().to_string()
+    };
+    let steps = h.state().undo_len();
+    let tall = node_height(&h, id);
+
+    let wrong = "r = length(x, y)\nsin(r * 9 - a) * smothstep(1, 0, r)";
+    type_formula(&mut h, "formula1.formula a", wrong);
+    assert_eq!(text(&h), "a + b", "still typing");
+    h.run_steps(4);
+    assert_eq!(text(&h), wrong);
+    assert!(
+        h.query_by_label_contains("says Line 2: Nothing is called smothstep")
+            .is_some()
+    );
+    assert_eq!(node_height(&h, id), tall);
+    h.snapshot("formula_mistake");
+
+    type_formula(&mut h, "formula1.formula r", "sin(a * tau) * b");
+    h.run_steps(4);
+    assert!(h.query_by_label_contains(" says ").is_none());
+    assert_eq!(
+        h.state().undo_len(),
+        steps + 2,
+        "a click between two edits parts them"
+    );
+    h.state_mut().undo();
+    h.state_mut().undo();
+    assert_eq!(text(&h), "a + b");
+}
+
+/// The list of what a formula can use hangs from the node, and goes with a click elsewhere.
+#[test]
+fn a_formulas_functions_are_a_click_away() {
+    let mut h = wide_harness();
+    h.step();
+    add_node(&mut h, ("Effect", "add colorformula"));
+    h.get_by_label("colorformula1.formula functions").click();
+    h.run_steps(2);
+    assert!(h.state().open_control().is_some());
+    assert!(h.query_by_label("smoothstep(0, 1, a)").is_some());
+    h.snapshot("formula_functions");
+    h.get_by_label("colorformula1.formula functions").click();
+    h.run_steps(2);
+    assert!(h.state().open_control().is_none());
+}
+
 /// A note is the one node a hand can drag wider, and the width it is dragged to is the
 /// node's own from then on: it goes through the bus, so it is one undo step and it rides in
 /// the file. The grip sits in the box's bottom-right corner, where silvia's `resize: both`

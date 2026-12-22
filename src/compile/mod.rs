@@ -777,6 +777,23 @@ impl<'a> CompileContext<'a> {
         reference
     }
 
+    /// Register and name the uniform carrying the number at `index` among those typed in `id`'s
+    /// formula, `code` its print. The print is in the name, so an edit that keeps every number
+    /// and changes a sign is another uniform, read from another formula.
+    pub fn formula_uniform(&mut self, id: NodeId, code: u64, index: usize) -> String {
+        let name = format!("u_formula_{id}_{code:x}_{index}");
+        let reference = Self::uniform_ref(&name);
+        self.uniforms.insert(
+            name,
+            UniformProvider::Formula {
+                node: id,
+                code,
+                index,
+            },
+        );
+        reference
+    }
+
     /// Register and name the texture uniform for one of `id`'s texture outputs.
     ///
     /// A `texture_2d<f32>` binding, sampled with the sampler [`CompileContext::sampler`] names

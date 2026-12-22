@@ -778,10 +778,10 @@ fn every_wgsl_node_compiles_connected_and_unconnected() {
         (Category::Generate, 24),
         (Category::Color, 22),
         (Category::Transform, 24),
-        (Category::Effect, 22),
+        (Category::Effect, 23),
         (Category::Convert, 15),
         (Category::Tap, 0),
-        (Category::Math, 18),
+        (Category::Math, 19),
         (Category::Solid, 58),
     ];
     for (category, expected) in groups {

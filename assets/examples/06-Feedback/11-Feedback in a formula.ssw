@@ -1,0 +1,115 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Feedback in a formula",
+  "kind": "video",
+  "blurb": "Three glowing dots drawn into a flow, all of it typed",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Picture 1 is the Output's last frame. The formula reads it from a little nearer the center and a little turned, so everything flows outward in a spiral, takes a little light off, and lays the glow of three moving dots over it. Try 0.97 nearer 1 for a longer tail, a larger turn, or - instead of + in the first line. Nothing is remembered in the node: the memory is the Output's."
+        }
+      },
+      "width": 380.0,
+      "height": 100.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 414.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "output",
+      "pos": {
+        "x": 960.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "colorformula",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "p = turn((x, y), 0.03 + 0.02 * sin(radius * 6))\nflow = pic1(p * 0.975) * 0.97 - 0.004\nat = a * tau\nglow = sum(i, 1, 3, hsv(i / 3, 0.8, 1) * 0.002 /\n  (0.002 + sqr(x - cos(at + i * tau / 3) * 0.8)\n  + sqr(y - sin(at * 2 + i * tau / 3) * 0.5)))\nmax(flow, glow)"
+        }
+      },
+      "width": 360.0,
+      "height": 110.0
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 4,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "frame"
+      },
+      "to": {
+        "node": 4,
+        "key": "pic1"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    }
+  ]
+}
