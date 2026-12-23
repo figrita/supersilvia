@@ -455,6 +455,7 @@ pub fn button(ui: &mut Ui, icon: Icon, name: &str) -> Response {
 }
 
 /// A menu button showing only `icon`, square, named `name`, opening `add_contents` below it.
+/// Bare until a hand is on it or its menu is open, as it stands beside tabs and names.
 pub fn menu_button<R>(
     ui: &mut Ui,
     icon: Icon,
@@ -462,10 +463,11 @@ pub fn menu_button<R>(
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<Option<R>> {
     let (size, atom) = square(ui);
-    let button = egui::Button::new(Atom::custom(Id::new("icon"), atom)).min_size(size);
-    let button = egui::containers::menu::MenuButton::from_button(button);
+    let button = egui::Button::new(Atom::custom(Id::new("icon"), atom))
+        .min_size(size)
+        .frame_when_inactive(false);
     let (response, inner) =
-        crate::ui::surface::on_raised(ui, |ui| button.ui(ui, add_contents), |(r, _)| r);
+        egui::containers::menu::MenuButton::from_button(button).ui(ui, add_contents);
     paint(
         ui.painter(),
         inside(ui, response.rect),

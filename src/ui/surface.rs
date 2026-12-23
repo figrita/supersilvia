@@ -132,9 +132,12 @@ pub fn bar(
 
 /// The shade a recess has under its top edge, over whatever fills it.
 pub fn inner_shade(painter: &Painter, rect: Rect, radius: impl Into<CornerRadius>) {
-    let radius = radius.into();
+    painter.add(shade(rect, radius.into()));
+}
+
+fn shade(rect: Rect, radius: CornerRadius) -> Shape {
     let band = rect.with_max_y(rect.max.y.min(rect.min.y + SHADE));
-    painter.add(gradient(
+    gradient(
         band,
         CornerRadius {
             sw: 0,
@@ -143,7 +146,7 @@ pub fn inner_shade(painter: &Painter, rect: Rect, radius: impl Into<CornerRadius
         },
         Color32::from_black_alpha(80),
         Color32::TRANSPARENT,
-    ));
+    )
 }
 
 /// A recess: a text field, a tick box, a track.
@@ -154,10 +157,22 @@ pub fn recessed(
     fill: Color32,
     edge: Color32,
 ) {
+    painter.extend(recessed_shapes(rect, radius, fill, edge));
+}
+
+/// A recess's shapes, for one whose rect is known only after what stands in it is drawn.
+pub fn recessed_shapes(
+    rect: Rect,
+    radius: impl Into<CornerRadius>,
+    fill: Color32,
+    edge: Color32,
+) -> Vec<Shape> {
     let radius = radius.into();
-    painter.rect_filled(rect, radius, fill);
-    inner_shade(painter, rect, radius);
-    painter.rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside);
+    vec![
+        Shape::rect_filled(rect, radius, fill),
+        shade(rect, radius),
+        Shape::rect_stroke(rect, radius, Stroke::new(1.0, edge), StrokeKind::Inside),
+    ]
 }
 
 /// The lip under a recess, where the surface it is cut into catches the light again.

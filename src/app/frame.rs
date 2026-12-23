@@ -814,7 +814,7 @@ impl eframe::App for App {
         let tabs_frame = egui::Frame::side_top_panel(ui.style())
             .fill(self.theme.bg_primary())
             .inner_margin(egui::Margin {
-                left: 8,
+                left: 4,
                 right: 8,
                 top: 2,
                 bottom: 0,

@@ -106,7 +106,8 @@ pub fn header(ui: &mut Ui, title: &str, side: Side, theme: &Theme) -> bool {
             Pos2::new(rect.left() + HEADER + gap, rect.center().y),
         ),
         Side::Right => (
-            Pos2::new(rect.right() - HEADER * 0.5, rect.center().y),
+            // Its point on the line the panel's contents end at.
+            Pos2::new(rect.right() - 3.0, rect.center().y),
             Pos2::new(rect.left() + gap, rect.center().y),
         ),
     };

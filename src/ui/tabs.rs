@@ -129,19 +129,21 @@ impl TabBar<'_> {
 ///
 /// Hand-painted rather than an `egui::Button`, for the same reason every control on the
 /// canvas is: the widget carries the name the tree sees, which is the tab's identity, not
-/// whatever text happens to fit in it.
+/// whatever text happens to fit in it. `tail` is room kept after the name.
 fn tab(
     ui: &mut Ui,
     icon: Option<Icon>,
     label: &str,
+    tail: f32,
     name: &str,
     active: bool,
     dragging: bool,
-    theme: &Theme,
 ) -> eframe::egui::Response {
-    let galley = tab_galley(ui, label, theme);
+    let theme = theme::of(ui.ctx());
+    let galley = tab_galley(ui, label, &theme);
     let lead = icon.map_or(0.0, |_| TAB_ICON + TAB_ICON_GAP);
-    let width = (lead + galley.size().x + TAB_PAD * 2.0).min(TAB_MAX);
+    let content = lead + galley.size().x + tail;
+    let width = (content + TAB_PAD * 2.0).min(TAB_MAX);
     let (rect, response) = ui.allocate_exact_size(vec2(width, TAB_HEIGHT), Sense::click());
     crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
     let owned = name.to_string();
@@ -184,16 +186,18 @@ fn tab(
     } else {
         crate::ui::surface::face(painter, rect, corner, fill);
     }
-    // A lit top edge says "this one" without a second color. Held in by the corner radius at each end, so it
-    // stops where the arc starts rather than squaring the two corners off again.
+    // A lit top edge says "this one" without a second color: the tab's own shape, seen only
+    // along its top, so it runs from side to side and rounds with the corners.
     if active {
-        let inset = f32::from(theme::RADIUS_SM);
-        painter.line_segment(
-            [
-                pos2(rect.min.x + inset, rect.min.y + 1.0),
-                pos2(rect.max.x - inset, rect.min.y + 1.0),
-            ],
-            Stroke::new(2.0, theme.primary()),
+        painter
+            .with_clip_rect(rect.with_max_y(rect.min.y + LIT))
+            .rect_filled(rect, corner, theme.primary());
+    } else {
+        // The seam the bar ends in runs on under every tab but the one showing.
+        painter.hline(
+            rect.x_range(),
+            rect.max.y - 0.5,
+            Stroke::new(1.0, theme.edge()),
         );
     }
     if offered {
@@ -219,7 +223,6 @@ fn tab(
     } else {
         theme.text_secondary()
     };
-    let content = lead + galley.size().x;
     let left = rect.center().x - content * 0.5;
     if let Some(icon) = icon {
         icon::paint(
@@ -243,10 +246,10 @@ fn tab(
 /// What the unsaved mark says, under the pointer and in the tree.
 pub const UNSAVED: &str = "Unsaved changes";
 
-/// The dot that says the project holds edits no save has written. It stands in the padding at
-/// the tab's right, which is there with it or without it, so a save moves nothing on the bar.
+/// The dot that says the project holds edits no save has written. It stands after the tab's
+/// name, in room the tab keeps with it or without it, so a save moves nothing on the bar.
 fn unsaved_mark(ui: &Ui, tab: eframe::egui::Rect, theme: &Theme) {
-    let center = pos2(tab.max.x - TAB_PAD * 0.5 - 0.5, tab.center().y);
+    let center = pos2(tab.max.x - TAB_PAD - UNSAVED_RADIUS, tab.center().y);
     ui.painter()
         .circle_filled(center, UNSAVED_RADIUS, theme.accent());
     let hit = eframe::egui::Rect::from_center_size(center, vec2(TAB_PAD, TAB_HEIGHT));
@@ -257,8 +260,12 @@ fn unsaved_mark(ui: &Ui, tab: eframe::egui::Rect, theme: &Theme) {
     mark.on_hover_text(UNSAVED);
 }
 
-/// The unsaved mark's radius, inside the padding it stands in.
+/// The unsaved mark's radius, and the room it and the space before it take after the name.
 const UNSAVED_RADIUS: f32 = 2.5;
+const UNSAVED_ROOM: f32 = 5.0 + UNSAVED_RADIUS * 2.0;
+
+/// How thick the lit top edge of the tab showing is.
+const LIT: f32 = 2.0;
 
 /// The square a tab's icon is painted in, and the space between it and the tab's name.
 const TAB_ICON: f32 = 12.0;
@@ -368,6 +375,7 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
             - bar.reserve
             - button_room
             - tab_width(ui, Some(Icon::Project), project_label, theme)
+            - UNSAVED_ROOM
             - TAB_GAP;
         let widths: Vec<(WorkspaceId, f32)> = bar
             .workspaces
@@ -405,10 +413,10 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
             ui,
             Some(Icon::Project),
             project_label,
+            UNSAVED_ROOM,
             "tab project",
             bar.active == Active::Project,
             false,
-            theme,
         );
         if bar.unsaved {
             unsaved_mark(ui, project.rect, theme);
@@ -432,10 +440,10 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
                 ui,
                 icon_of(workspace.kind),
                 &workspace.name,
+                0.0,
                 &format!("tab {}", workspace.name),
                 bar.active == Active::Workspace(id),
                 bar.dragging,
-                theme,
             );
             if bar.dragging && response.contains_pointer() {
                 actions.push(TabAction::DropTarget(id));

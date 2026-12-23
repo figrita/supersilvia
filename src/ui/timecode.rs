@@ -18,6 +18,7 @@
 //! [docs/ui.md](../../docs/ui.md#the-time-readout).
 
 use crate::transport::{Command, Report};
+use crate::ui::surface;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
     self, Align2, Color32, FontId, Rect, Response, Sense, Stroke, Ui, WidgetType, pos2, vec2,
@@ -27,8 +28,6 @@ use eframe::egui::{
 const TIME_CHARS: usize = 9;
 /// Horizontal padding either side of the time.
 const PAD: f32 = 6.0;
-/// Space between two pieces.
-const GAP: f32 = 2.0;
 
 /// The accessible names of the readout's three pieces.
 pub const PAUSE: &str = "time.pause";
@@ -56,23 +55,34 @@ pub fn clock(t: f64) -> String {
 pub fn show(ui: &mut Ui, report: Report, enabled: bool, theme: &Theme) -> Option<Command> {
     let mut asked = None;
     ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
+        ui.spacing_mut().item_spacing.x = 0.0;
         if !enabled {
             ui.disable();
         }
         let height = ui.spacing().interact_size.y;
-        if reset(ui, height, theme).clicked() {
+        // One well under all three, so they read as one control, as a number's do.
+        let well = ui.painter().add(egui::Shape::Noop);
+        let back = reset(ui, height, theme);
+        if back.clicked() {
             asked = Some(Command::Seek(0.0));
         }
         time(ui, report.playhead, height, theme);
         let playing = report.playing;
-        if pause(ui, playing, height, theme).clicked() {
+        let pause = pause(ui, playing, height, theme);
+        if pause.clicked() {
             asked = Some(if playing {
                 Command::Pause
             } else {
                 Command::Play
             });
         }
+        let shapes = surface::recessed_shapes(
+            pause.rect.union(back.rect),
+            theme::RADIUS_SM,
+            theme.well(),
+            theme.edge(),
+        );
+        ui.painter().set(well, egui::Shape::Vec(shapes));
     });
     asked
 }
@@ -82,18 +92,6 @@ fn text_width(ui: &Ui, chars: usize) -> f32 {
     let font = FontId::proportional(theme::FONT_BASE);
     let advance = ui.ctx().fonts_mut(|f| f.glyph_width(&font, '0'));
     advance * chars as f32 + PAD * 2.0
-}
-
-/// A piece's ground and hairline, the tab's own: sunken at rest, lit on a hover.
-fn ground(ui: &Ui, rect: Rect, response: &Response, theme: &Theme) {
-    let fill = if response.hovered() && ui.is_enabled() {
-        theme.bg_interactive()
-    } else {
-        theme.well()
-    };
-    let radius = egui::CornerRadius::same(theme::RADIUS_SM);
-    let painter = ui.painter();
-    crate::ui::surface::recessed(painter, rect, radius, fill, theme.edge());
 }
 
 /// The ink a piece's text or icon is drawn in.
@@ -116,7 +114,11 @@ fn square(
     let (rect, response) = ui.allocate_exact_size(vec2(height, height), Sense::click());
     crate::ui::pointing(&response);
     crate::ui::accessible(&response, WidgetType::Button, name);
-    ground(ui, rect, &response, theme);
+    // Lit inside the well's outline while a hand is on it.
+    if response.hovered() && ui.is_enabled() {
+        ui.painter()
+            .rect_filled(rect.shrink(1.0), theme::RADIUS_SM, theme.bg_interactive());
+    }
     icon(ui.painter(), rect.shrink(height * 0.3), ink(ui, theme));
     response
 }

@@ -99,14 +99,15 @@ a solids one a Sphere at the left, an Output at the right and Render 3D centered
 canvas as it was; on a canvas narrower than the nodes side by side they stand a fixed step
 apart, a node's width and a margin, and a wider node overlaps the next.
 
-**The project tab wears a dot while there is anything to save**, in the accent, in the padding at
-its right that is there either way, so a save or an edit moves nothing on the bar. Its hover is
+**The project tab wears a dot while there is anything to save**, in the accent, after its name,
+in room the tab keeps either way, so a save or an edit moves nothing on the bar. Its hover is
 *Unsaved changes*. The window title carries the same mark for the desktop's own lists.
 
 **A tab's name is one line.** A tab is at most `TAB_MAX` wide, and a name longer than that
 ends in `…` rather than wrapping: a wrapped name makes its tab two lines tall in a bar one line
 tall. The whole name is under the pointer. The bar has no margin under it: a tab sits on the
-canvas it shows.
+canvas it shows. The dark seam the bar ends in runs on under every tab but the one showing,
+which opens onto the canvas through it and is lit along its whole top edge.
 
 | gesture | what it does |
 | --- | --- |
@@ -130,7 +131,8 @@ something the strip itself could not show. Whether it is needed, and which tabs 
 worked out fresh from the available width every frame rather than carried from the last one,
 so it never flickers in and out at the boundary: the room the tabs are measured against only
 loses the chevron's own width once they do not fit without it (`tabs::fitting`). The `+` is
-always drawn; the chevron, when it is, stands after it. Both are painted
+always drawn; the chevron, when it is, stands after it. Both are bare until a hand is on them,
+so neither passes for a tab, and both are painted
 ([design-system.md](design-system.md#component-rules-worth-stating)).
 
 **`Ctrl`+Tab walks the tabs `Ctrl`+1..9 counts**, the project tab first, and `Ctrl`+Shift+Tab
@@ -192,7 +194,8 @@ stands left of it. **View ▸ Time** shows and hides
 it, beside View ▸ Costs — the preference `show_time`, **on by default**, since pause
 lives here. It draws and returns a `transport::Command` that `App::transport` sends — a hand
 on the instrument, **never an edit**, so none of it reaches the undo history — and **nothing
-of it is saved**: a project opens playing, at zero ([cpu.md](cpu.md#the-transport)). From the
+of it is saved**: a project opens playing, at zero ([cpu.md](cpu.md#the-transport)). Its three
+pieces stand in one well, as a number's do, and a button lights under the pointer. From the
 left:
 
 | piece | name in the tree | what it does |
