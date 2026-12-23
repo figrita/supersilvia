@@ -314,11 +314,13 @@ on a thread, which takes only a `text/uri-list` over the editor's own surface an
 the drag enters. `App::feed_file_drags` puts what it hears into egui's input before each frame,
 as hovered and dropped files and, since a drag holds the pointer, as the pointer's position — so
 a drop from Dolphin lands under the hand as one on X11, Windows or the Mac does. With the project tab showing there is no
-canvas, so media is an asset and nothing else, and it joins the Media list, chosen. A `.ssw` is
-imported as a workspace on either. **While a file is held over the window** an outline in `primary`,
+canvas, so media is an asset and nothing else, and it joins the Media list, chosen. On a timeline
+media is a clip, where the rows say it was let go, or [at the
+playhead](media.md#media-on-its-way-onto-a-timeline). A `.ssw` is
+imported as a workspace on any of them. **While a file is held over the window** an outline in `primary`,
 as a tab offered a node is lit, rings where it would land — the canvas, or the page — and one line at its top says what
 the drop will make: `new Video node on Tunnel`, `tunnel.ssw: import as workspace`,
-`gumbasia.webm: add to assets`, several files counted on the same line. The line is one line
+`gumbasia.webm: add to assets`, `clip.mp4: add to Timeline 1`, several files counted on the same line. The line is one line
 of fixed height however many files are held, truncated rather than wrapped, and it goes the
 frame the files leave or land (`App::show_drop_hint`, from egui's `hovered_files`).
 
@@ -845,6 +847,7 @@ the same thing.
 | `main_input_collapsed`, `mixer_collapsed` | the Main Input panel folded to the left edge and the Main Mixer to the right, each to its spine. The Main Input starts folded and the Mixer open |
 | `timeline_mixer_collapsed` | the same for the Main Mixer while a timeline is in front, which keeps its own answer. On |
 | `main_input_folds` | which of [the Main Input panel](#the-main-input-panel)'s sections are folded. None |
+| `timeline_input_folds` | the same while a timeline is in front, which keeps its own answer. All but Media |
 | `main_input_width`, `mixer_width` | the width each panel's edge was last dragged to. Absent is the panel's own, 300 and 380 — see [the two side panels](#the-two-side-panels) |
 | `tick_rate` | how often the synth ticks: the editor's display, 60 or 30 — see [below](#the-preferences-window) |
 | `gpu` | the GPU the next start renders on, by its name, PCI ids and backend (`render::adapter::AdapterId`). Absent is Automatic, the strongest. `SUPERSILVIA_ADAPTER` wins over it — see [below](#the-preferences-window) |
@@ -4109,7 +4112,9 @@ a source is asked of the choice and never of the frame, since the synth holds a 
 while there is none.
 
 **Each section folds** to its heading, by a click anywhere on it, and Media to its header, and stays
-folded: the preference `main_input_folds`. It is what makes room on a short screen.
+folded: the preference `main_input_folds`. It is what makes room on a short screen. **A timeline in
+front has folds of its own**, `timeline_input_folds`, and starts with all but Media folded, since
+the panel is there for what goes on the rows.
 
 **Media is under a header of its own** (`ui/maininput/media.rs`), since it is the project's and no
 part of the Main Input. It is the project's files as small tiles, a
@@ -4131,6 +4136,15 @@ import, removal or look at the project tab found, and never reads the folder its
 While it is held its picture is at the pointer, what would take it is outlined, and a line at the
 top of the canvas says what letting go would do, as they do for [a file held over the
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
+
+**With a timeline in front, Media is what goes on it.** A choice under the search is between
+**Files** and **Patches**, each with how many there are. A patch is an Output, under its
+workspace's name with its picture as it is now, a second one on a workspace counted; a timeline is
+not among them. Either is dragged onto the rows, which show it as the clip it would be and put it
+down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at the playhead.
+The menu also goes to a file's details, or to a patch's workspace. A model is no clip, so a double
+click on one goes to its details as it does over a patch.
+([media.md](media.md#media-on-its-way-onto-a-timeline))
 
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
 source*, *Timeline*, any named capture device the machine has, or a sound file. *Video source* is the
