@@ -501,7 +501,7 @@ pub(in crate::ui) fn patch(
     theme: &Theme,
 ) -> (Response, crate::ui::Thumbnail) {
     let w = ui.interact(rect, ui.id().with(("patch", node)), Sense::click_and_drag());
-    crate::ui::accessible(&w, WidgetType::Button, &format!("patch card {name}"));
+    crate::ui::accessible(&w, WidgetType::Button, format_args!("patch card {name}"));
     let screen = Rect::from_min_size(rect.min, wide(rect.width()));
     paint_picture(ui, theme, saved, screen, Color32::WHITE);
     let slot = ui.painter().add(eframe::egui::Shape::Noop);

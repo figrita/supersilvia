@@ -219,11 +219,11 @@ impl CpuNode for Player {
     }
 
     fn waiting(&self) -> bool {
-        self.pictures.waiting() || self.sounds.loading()
+        self.pictures.waiting() || self.sounds.waiting()
     }
 
     fn preparing(&self) -> bool {
-        self.pictures.preparing() || self.sounds.loading()
+        self.pictures.preparing() || self.sounds.waiting()
     }
 
     fn layers(&self) -> Option<&Arc<Layers>> {

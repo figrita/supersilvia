@@ -159,33 +159,30 @@ fn file_tile(
     let open = || MainInputAction::OpenMedia(file.reference.clone());
     // Not every file is a clip: a model is a node's, and a font is a text's.
     let clip = onto.zip(source_of(&file.reference));
-    let does = match &clip {
-        Some((onto, source)) => {
-            let add = || MainInputAction::AddToTimeline(source.clone());
-            if w.double_clicked() {
-                out.actions.push(add());
-            }
-            w.context_menu(|ui| {
-                if ui.button(format!("Add to {onto}")).clicked() {
-                    out.actions.push(add());
-                    ui.close();
-                }
-                if ui.button("Show its details").clicked() {
-                    out.actions.push(open());
-                    ui.close();
-                }
-            });
-            "Drag it onto the timeline. Double-click to add it at the playhead."
+    let does = if let Some((onto, source)) = &clip {
+        let add = || MainInputAction::AddToTimeline(source.clone());
+        if w.double_clicked() {
+            out.actions.push(add());
         }
-        None => {
-            if w.double_clicked() {
+        w.context_menu(|ui| {
+            if ui.button(format!("Add to {onto}")).clicked() {
+                out.actions.push(add());
+                ui.close();
+            }
+            if ui.button("Show its details").clicked() {
                 out.actions.push(open());
+                ui.close();
             }
-            if onto.is_some() {
-                "It does not go on a timeline. Double-click for its details."
-            } else {
-                "Drag it onto the canvas. Double-click for its details."
-            }
+        });
+        "Drag it onto the timeline. Double-click to add it at the playhead."
+    } else {
+        if w.double_clicked() {
+            out.actions.push(open());
+        }
+        if onto.is_some() {
+            "It does not go on a timeline. Double-click for its details."
+        } else {
+            "Drag it onto the canvas. Double-click for its details."
         }
     };
     w.on_hover_text(format!("{}\n{does}", file.name));

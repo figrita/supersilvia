@@ -25,6 +25,7 @@ pub mod device;
 pub mod loudness;
 pub mod monitor;
 pub mod stretch;
+mod takes;
 pub mod tape;
 pub mod track;
 
