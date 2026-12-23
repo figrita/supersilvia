@@ -459,6 +459,7 @@ fn draw(
             uniforms: values.clone(),
             taps: shader.taps.len(),
             clear: false,
+            beneath: Vec::new(),
             layers: None,
         }],
         ..FrameJob::default()

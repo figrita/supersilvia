@@ -55,6 +55,7 @@ pub mod gradients;
 pub mod hsla;
 pub mod imagegif;
 pub mod lastframe;
+pub mod lens;
 pub mod library;
 pub mod list;
 pub mod macros;
@@ -598,6 +599,7 @@ pub enum FrameOf {
     Input(&'static str),
 }
 
+#[allow(clippy::struct_excessive_bools)] // each is true of an output on its own
 pub struct OutputDef {
     pub key: &'static str,
     pub label: &'static str,
@@ -665,6 +667,10 @@ pub struct OutputDef {
     /// `tick` reads the type to know which to publish. A registry test holds one to a
     /// `UniformNumber` output of a node with a `cpu` half.
     pub gathers: bool,
+    /// True for a `Texture` that is what is beneath its patch's clip on a timeline: nothing
+    /// publishes it, and the compositor draws it before each Output that reads it. The plan
+    /// asks this to know which Outputs those are.
+    pub beneath: bool,
 }
 
 impl OutputDef {
@@ -687,6 +693,7 @@ impl OutputDef {
         integral: false,
         wraps_at: f64::INFINITY,
         gathers: false,
+        beneath: false,
     };
 }
 
@@ -1686,6 +1693,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &video::DEF,
     &imagegif::DEF,
     &turntable::DEF,
+    &lens::DEF,
     &drawingcanvas::DEF,
     &text::DEF,
     &textvalue::DEF,
@@ -2941,7 +2949,8 @@ mod tests {
     /// A uniform number is produced by `tick`, so a node publishing one has a CPU half, and
     /// a node with a CPU half has something to publish. Either alone is a definition that
     /// can never carry a value. A solid with a file has a CPU half too, which reads the file
-    /// for the node's own shader and publishes it under no output.
+    /// for the node's own shader and publishes it under no output. What is beneath a clip is a
+    /// texture with none: the renderer draws it.
     #[test]
     fn uniform_outputs_and_cpu_state_come_together() {
         for def in REGISTRY {
@@ -2953,7 +2962,7 @@ mod tests {
             }) || def
                 .outputs
                 .iter()
-                .any(|p| p.kind == OutputKind::Texture && !def.is_output);
+                .any(|p| p.kind == OutputKind::Texture && !def.is_output && !p.beneath);
             let reads = def.category == Category::Solid
                 && def.options.iter().any(|o| o.kind == OptionKind::Asset);
             // A timeline publishes the pictures of its files, under no output either.

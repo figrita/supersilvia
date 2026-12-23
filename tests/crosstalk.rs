@@ -194,6 +194,7 @@ fn output(
             .collect(),
         taps: 0,
         clear: false,
+        beneath: Vec::new(),
         layers: None,
     }
 }

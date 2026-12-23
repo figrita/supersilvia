@@ -481,6 +481,18 @@ fn layers_are_back_first_and_a_transition_is_one_of_them() {
     let layers = timeline.layers(90, |c| (c.id != ids[0]).then(|| port(c)).flatten());
     assert_eq!(ids_of(&layers), [ids[1], over[0]]);
     assert_eq!(layers[0].over, None);
+    // A row that is off is not there: neither drawn nor beneath anything.
+    let row = timeline
+        .rows
+        .iter()
+        .find(|r| r.clips.iter().any(|c| c.id == ids[0]));
+    let off = Change::SetRow {
+        id: row.unwrap().id,
+        name: String::new(),
+        off: true,
+    };
+    let timeline = timeline.apply(&[off]).unwrap();
+    assert_eq!(ids_of(&timeline.layers(90, port)), over);
 }
 
 /// Numbers that look random and are the same every run.
