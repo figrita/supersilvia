@@ -2468,7 +2468,7 @@ and the one chosen inserted between the two and wired both sides.
 
 | state | drawn | what a release does |
 | --- | --- | --- |
-| legal | a third bigger, brighter, and filled with its own color | the cable lands |
+| legal | a third bigger and brighter, and still hollow where nothing is plugged in | the cable lands |
 | **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port, and the ports' hovers stay down under it |
 | illegal | dimmed | nothing lands, and the words why stay a while |
 

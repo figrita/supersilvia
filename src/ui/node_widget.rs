@@ -4784,14 +4784,9 @@ pub fn port(
     // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
     // smaller dot floating inside it. An action port is solid either way.
     let dot = |fill, stroke| port_shape(slot, t.zoom, grown, fill, stroke);
-    let ring = Stroke::new(1.5 * t.zoom, color);
-    // Lit from inside while the cable in flight can land in it: a thin ring among dimmed ones
-    // is not seen from across the canvas.
-    let inside = if offer == Offer::Takes {
-        theme.port(slot.ty)
-    } else {
-        theme.port_hole(slot.ty)
-    };
+    // Grown with the dot, and never filled: a filled input is one with a cable in it.
+    let ring = Stroke::new(1.5 * t.zoom * (1.0 + grown / canvas::PORT_RADIUS), color);
+    let inside = theme.port_hole(slot.ty);
     if connected || !slot.is_input || slot.ty == PortType::Action {
         painter.add(dot(color, Stroke::NONE));
     } else if slot.ty.is_uniform() || slot.ty.is_list() || slot.ty.is_text() {
