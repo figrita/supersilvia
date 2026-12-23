@@ -1525,7 +1525,7 @@ fn header_marks(
 /// worth looking at and not the furniture on it.
 ///
 /// `from` is where this node's pictures start in `fx.thumbnails`.
-fn picture_marks(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, from: usize) {
+pub(in crate::ui) fn picture_marks(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, from: usize) {
     let theme = cx.theme();
     let name = cx.name();
     for index in from..fx.thumbnails.len() {
@@ -2334,10 +2334,8 @@ pub fn controls(
             canvas::send_shown(cx.node),
         );
     }
-    // The `!` beside the Render button, clicked: its popup hangs under it.
-    let mut live_at = None;
     if canvas::render_shown(cx.node) {
-        render_section(ui, cx, fx, open, &mut live_at);
+        render_section(ui, cx, fx, open, "Render");
     }
     if canvas::record_shown(cx.node) {
         record_section(ui, cx, fx, open);
@@ -2372,15 +2370,6 @@ pub fn controls(
             .last()
             .unwrap_or(cx.layout.rect);
         fx.commands.extend(size_grip(ui, cx, corner));
-    }
-    if let Some(at) = live_at {
-        toggle(
-            open,
-            crate::ui::OpenControl::Live {
-                node: cx.id,
-                at: cx.world(at),
-            },
-        );
     }
 }
 
@@ -2693,14 +2682,14 @@ fn heading_options(
 }
 
 /// An Output's Render section, under its heading: each setting on a row of its own, and the
-/// button that starts a render or cancels the one running, with its progress behind it. Every
-/// number here goes inert while any render runs, since the document is closed.
-fn render_section(
+/// button that starts a render, `word` on it, or cancels the one running, with its progress
+/// behind it. Every number here goes inert while any render runs, since the document is closed.
+pub(in crate::ui) fn render_section(
     ui: &mut Ui,
     cx: &NodeCtx<'_>,
     fx: &mut Effects,
     open: &mut Option<crate::ui::OpenControl>,
-    live_at: &mut Option<Pos2>,
+    word: &str,
 ) {
     let enabled = cx.frame.render.is_none();
     for (i, key) in nodes::output::RENDER_SETTINGS.into_iter().enumerate() {
@@ -2717,7 +2706,11 @@ fn render_section(
         }
     }
     if let Some(band) = cx.block(canvas::Row::Render(canvas::RENDER_BUTTON)) {
-        render_button(ui, cx, fx, band, live_at);
+        // The `!` beside the button, clicked: its popup hangs under it.
+        if let Some(at) = render_button(ui, cx, fx, band, word) {
+            let (node, at) = (cx.id, cx.world(at));
+            toggle(open, crate::ui::OpenControl::Live { node, at });
+        }
     }
 }
 
@@ -2964,16 +2957,19 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
 
 /// The button that starts a render of this Output or cancels the one running, with its
 /// progress behind it, and the `!` beside it where a source upstream can only answer now.
+/// `word` is what it says while it would start one. Answers where the popup of the `!` goes, as
+/// it is clicked.
 fn render_button(
     ui: &mut Ui,
     cx: &NodeCtx<'_>,
     fx: &mut Effects,
     band: Rect,
-    live_at: &mut Option<Pos2>,
-) {
+    word: &str,
+) -> Option<Pos2> {
     use crate::ui::press;
     let (id, theme, zoom, render) = (cx.id, cx.theme(), cx.zoom(), cx.frame.render);
     let live = cx.frame.live.get(&id).is_some_and(|l| !l.is_empty());
+    let mut live_at = None;
     let height = press::SIZE * zoom;
     let pad = 8.0 * zoom;
     // The `!` takes a square off the button's right end, only when there is one.
@@ -3011,7 +3007,7 @@ fn render_button(
             );
         }
         if w.clicked() {
-            *live_at = Some(rect.left_bottom());
+            live_at = Some(rect.left_bottom());
         }
         crate::ui::accessible(&w, WidgetType::Button, format_args!("{name}.live"));
     }
@@ -3036,7 +3032,7 @@ fn render_button(
         ),
         None if recording => ("Stop recording to render".to_string(), None),
         None if no_encoder.is_some() => (NO_ENCODER_CAPTION.to_string(), None),
-        None => ("Render".to_string(), None),
+        None => (word.to_string(), None),
     };
     // Another Output's render closes this one's button with the rest of the document.
     let enabled = mine.is_some() || (render.is_none() && !recording);
@@ -3060,6 +3056,7 @@ fn render_button(
             cancel: mine.is_some(),
         });
     }
+    live_at
 }
 
 /// The Render button's caption where it is to be saved as a video and no encoder here works.
@@ -3860,7 +3857,7 @@ const CHEVRON_GAP: f32 = 6.0;
 /// **The chevron is painted, not typed.** A glyph would be at the mercy of the font stack —
 /// the one thing every fallback face is allowed to render as `◻` — and this is chrome, not
 /// content.
-fn select_button(
+pub(in crate::ui) fn select_button(
     ui: &mut Ui,
     band: Rect,
     room: f32,
@@ -4058,7 +4055,7 @@ pub fn select_popup(
     at: Pos2,
     width: f32,
     value: &str,
-    choices: &'static [(&'static str, &'static str)],
+    choices: &[(&str, &str)],
     devices: bool,
     theme: &crate::ui::theme::Theme,
 ) -> Selected {

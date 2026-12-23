@@ -1475,6 +1475,9 @@ impl App {
         if let Some(nodes) = out.cancel_node_drag {
             self.cancel_node_drag(&nodes);
         }
+        if let Some(node) = out.cancel_timeline {
+            self.cancel_timeline_drag(node);
+        }
         // Letting go ends the gesture, so two scrubs of one control are two undo steps rather
         // than one that walks back both. The **release**, not the button being up: a key
         // repeat holds its gesture the way a drag does, and has no release to end it. After

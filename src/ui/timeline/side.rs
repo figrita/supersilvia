@@ -1,16 +1,294 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The panel beside the picture: what the selected clip has to set, or the timeline itself.
+//! The panel beside the picture: what the clips selected have to set, or with none selected the
+//! timeline itself, or while a file is being made of it, how.
+//!
+//! Every row is a node's row, drawn by the same functions a little larger. Nothing in it moves
+//! for what it reports: a row that has something to say later is there from the start.
+
+mod clip;
+mod output;
 
 use super::{Desk, Drawn, View};
-use eframe::egui::Ui;
+use crate::timeline::{ClipId, Timeline};
+use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
+use crate::ui::icon::{self, Icon};
+use crate::ui::node_widget::{self, Keep, Select, SelectState};
+use crate::ui::number::{self, NumberAction, NumberSpec};
+use crate::ui::theme::{self, Theme};
+use crate::ui::{OpenControl, accessible, cursor, panel, press};
+use eframe::egui::{
+    Align2, CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2, vec2,
+};
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
-#[derive(Debug, Clone, Default)]
-pub(super) struct Side {}
+#[derive(Debug, Clone)]
+pub(super) struct Side {
+    /// The sections that are folded, by their names.
+    folded: BTreeSet<&'static str>,
+    /// The row whose list is down, or whose number has its menu up.
+    list: Option<&'static str>,
+    menu: Option<&'static str>,
+    /// The popup of one of the Output's own rows, and whether the frame's size is being picked.
+    open: Option<OpenControl>,
+    sizing: bool,
+    /// The timeline as it was under the press of the drag there is, for a number that is worked
+    /// out from there.
+    began: Option<Arc<Timeline>>,
+    /// The frame before a preset of Export changed it.
+    was: Option<(u32, u32)>,
+    /// What was selected the frame before.
+    seen: BTreeSet<ClipId>,
+}
 
-pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, _out: &mut Drawn) {
-    let name = desk
-        .subject(view.timeline)
-        .map_or_else(|| "Timeline".to_owned(), |c| view.media.name(&c.source));
-    ui.label(name);
+impl Default for Side {
+    fn default() -> Self {
+        Self {
+            folded: BTreeSet::from([clip::CROP]),
+            list: None,
+            menu: None,
+            open: None,
+            sizing: false,
+            began: None,
+            was: None,
+            seen: BTreeSet::new(),
+        }
+    }
+}
+
+/// How much larger than a node at its own size the panel's rows are.
+const ZOOM: f32 = 1.15;
+
+/// A row's margin from the panel's sides, as a node's rows have it.
+const LEFT: f32 = 12.0 * ZOOM;
+const RIGHT: f32 = 8.0 * ZOOM;
+
+impl Desk {
+    /// Choosing a clip leaves Export for what the clip has to set.
+    pub(super) fn follow(&mut self) {
+        if self.side.seen != self.selected {
+            self.exporting &= self.selected.is_empty();
+            self.side.seen.clone_from(&self.selected);
+        }
+        if !self.exporting {
+            self.side.was = None;
+        }
+    }
+}
+
+pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
+    let area = ui.max_rect();
+    ui.painter().rect_filled(area, 0.0, view.theme.bg_primary());
+    let edge = Stroke::new(1.0, view.theme.edge());
+    ui.painter().vline(area.min.x + 0.5, area.y_range(), edge);
+    if !ui.input(|i| i.pointer.any_down()) {
+        desk.side.began = None;
+    }
+    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    if desk.exporting {
+        output::export(ui, desk, view, out);
+    } else if desk.selected.is_empty() {
+        output::timeline(ui, desk, view, out);
+    } else {
+        clip::show(ui, desk, view, out);
+    }
+}
+
+/// The panel's name in a bar as tall as the side panels' own, and what it is of at the far end.
+fn title(ui: &mut Ui, name: &str, kind: &str, theme: &Theme) -> Rect {
+    let size = vec2(ui.available_width(), panel::HEADER);
+    let (bar, response) = ui.allocate_exact_size(size, Sense::hover());
+    accessible(&response, WidgetType::Label, format_args!("{name} {kind}"));
+    let painter = ui.painter();
+    let small = node_widget::tiny(ZOOM);
+    let end = pos2(bar.max.x - RIGHT, bar.center().y);
+    let kind = painter.text(end, Align2::RIGHT_CENTER, kind, small, theme.text_muted());
+    let font = theme::strong_font(theme::FONT_TITLE);
+    let room = kind.min.x - 8.0 - bar.min.x - LEFT;
+    let (name, _) = node_widget::fit_text(ui.ctx(), &font, name, room, Keep::Start);
+    let at = pos2(bar.min.x + LEFT, bar.center().y);
+    let ink = theme.text_primary();
+    painter.text(at, Align2::LEFT_CENTER, name, font, ink);
+    let seam = Stroke::new(1.0, theme.edge());
+    painter.hline(bar.x_range(), bar.max.y - 0.5, seam);
+    bar
+}
+
+/// What is under the title, which scrolls where it is taller than the panel.
+fn scrolled(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
+    ScrollArea::vertical()
+        .id_salt(name)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            add(ui);
+            ui.add_space(8.0);
+        });
+}
+
+/// How a row of the panel is drawn.
+#[derive(Clone, Copy)]
+struct Rows<'a> {
+    theme: &'a Theme,
+    lock_cursor: bool,
+    /// Room kept at the end of every row, past its control.
+    end: f32,
+}
+
+impl Rows<'_> {
+    /// The next row's place, `tall` as a node measures it.
+    fn band(ui: &mut Ui, tall: f32) -> Rect {
+        let size = vec2(ui.available_width(), tall * ZOOM);
+        ui.allocate_exact_size(size, Sense::hover()).0
+    }
+
+    /// The bar over a section, and whether what is under it is out.
+    fn section(self, ui: &mut Ui, name: &'static str, side: &mut Side) -> bool {
+        let strip = Self::band(ui, HEADING_HEIGHT);
+        let open = !side.folded.contains(name);
+        let called = format!("section {name}");
+        let bar =
+            crate::widgets::heading_bar(ui, strip, [0.0; 2], name, &called, open, ZOOM, self.theme);
+        if bar && open {
+            side.folded.insert(name);
+        } else if bar {
+            side.folded.remove(name);
+        }
+        open
+    }
+
+    fn label(self, ui: &Ui, band: Rect, text: &str) {
+        ui.painter().text(
+            pos2(band.min.x + LEFT, band.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            node_widget::tiny(ZOOM),
+            self.theme.text_secondary(),
+        );
+    }
+
+    /// A row that says something and has nothing to set.
+    fn words(self, ui: &mut Ui, label: &str, words: &str) {
+        let band = Self::band(ui, OPTION_ROW_PITCH);
+        self.label(ui, band, label);
+        let response = ui.interact(band, ui.id().with(("words", label)), Sense::hover());
+        accessible(
+            &response,
+            WidgetType::Label,
+            format_args!("{label} {words}"),
+        );
+        ui.painter().text(
+            pos2(band.max.x - RIGHT - self.end, band.center().y),
+            Align2::RIGHT_CENTER,
+            words,
+            node_widget::tiny(ZOOM),
+            self.theme.text_primary(),
+        );
+    }
+
+    /// A number and what was done to it, and its row and its own place in it.
+    fn number(
+        self,
+        ui: &mut Ui,
+        name: &str,
+        spec: &NumberSpec,
+    ) -> (Option<NumberAction>, Rect, Rect) {
+        let band = Self::band(ui, CONTROL_ROW_PITCH);
+        self.label(ui, band, spec.label);
+        let size = vec2(number::WIDTH, number::HEIGHT) * ZOOM;
+        let right = band.max.x - RIGHT - self.end;
+        let slot = Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size);
+        let (theme, lock) = (self.theme, self.lock_cursor);
+        let action = number::scrub(ui, slot, name, spec, theme, true, lock, ZOOM);
+        (action, band, slot)
+    }
+
+    /// One of a few, side by side. None is lit where the clips differ.
+    fn segments(
+        self,
+        ui: &mut Ui,
+        label: &str,
+        name: &str,
+        captions: &[&str],
+        chosen: Option<usize>,
+    ) -> Option<usize> {
+        let band = Self::band(ui, OPTION_ROW_PITCH);
+        self.label(ui, band, label);
+        let wide = press::choice_width(ui.ctx(), captions, ZOOM);
+        let tall = SELECT_HEIGHT * ZOOM;
+        let right = band.max.x - RIGHT - self.end;
+        let at = pos2(right - wide, band.center().y - tall * 0.5);
+        let rect = Rect::from_min_size(at, vec2(wide, tall));
+        let chosen = chosen.unwrap_or(usize::MAX);
+        press::choice(ui, rect, captions, chosen, name, self.theme, ZOOM)
+    }
+
+    /// One of several, from a list. A dash where the clips differ.
+    fn select(
+        self,
+        ui: &mut Ui,
+        label: &'static str,
+        side: &mut Side,
+        choices: &[&str],
+        chosen: Option<usize>,
+    ) -> Option<usize> {
+        let band = Self::band(ui, OPTION_ROW_PITCH);
+        self.label(ui, band, label);
+        let shown = chosen.and_then(|i| choices.get(i).copied());
+        let shown = shown.unwrap_or(number::MIXED);
+        let open = side.list == Some(label);
+        let select = Select {
+            value: shown,
+            keep: Keep::Start,
+            state: if open {
+                SelectState::Open
+            } else {
+                SelectState::Idle
+            },
+            fill: None,
+        };
+        let band = band.with_max_x(band.max.x - self.end);
+        let room = band.width() * 0.6;
+        let name = format!("choose {}", label.to_lowercase());
+        let button = node_widget::select_button(ui, band, room, name, &select, self.theme, ZOOM);
+        if button.clicked() {
+            side.list = (!open).then_some(label);
+        }
+        if side.list != Some(label) {
+            return None;
+        }
+        let pairs: Vec<(&str, &str)> = choices.iter().map(|c| (*c, *c)).collect();
+        let (at, wide) = (button.rect.left_bottom(), button.rect.width());
+        let picked = node_widget::select_popup(ui, at, wide, shown, &pairs, false, self.theme);
+        if picked.dismissed && !button.clicked() {
+            side.list = None;
+        }
+        let picked = picked.chosen?;
+        choices.iter().position(|c| *c == picked)
+    }
+
+    /// Two buttons' worth of a row: what the word says is done at its far end.
+    fn button(self, ui: &mut Ui, band: Rect, word: &str, name: &str) -> bool {
+        let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
+        let tall = SELECT_HEIGHT * ZOOM;
+        let at = pos2(band.max.x - RIGHT - wide, band.center().y - tall * 0.5);
+        let rect = Rect::from_min_size(at, vec2(wide, tall));
+        press::click(ui, rect, word, name, self.theme, ZOOM, None)
+    }
+}
+
+/// A small mark that is a button, named and explained by what it does.
+fn mark(ui: &Ui, rect: Rect, icon: Icon, name: &str, says: &str, theme: &Theme) -> bool {
+    let button = ui.interact(rect, ui.id().with(("mark", name)), Sense::click());
+    accessible(&button, WidgetType::Button, name);
+    cursor(&button, CursorIcon::PointingHand);
+    let ink = if button.hovered() {
+        theme.text_primary()
+    } else {
+        theme.text_muted()
+    };
+    icon::paint(ui.painter(), rect, icon, ink);
+    let clicked = button.clicked();
+    button.on_hover_text(says);
+    clicked
 }

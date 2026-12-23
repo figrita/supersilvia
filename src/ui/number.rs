@@ -1633,6 +1633,22 @@ mod tests {
         );
     }
 
+    /// Several values that differ are no one number: a dash, on an empty track.
+    #[test]
+    fn values_that_differ_are_a_dash() {
+        let differing = NumberSpec {
+            mixed: true,
+            unit: "Hz",
+            ..spec(32.0)
+        };
+        assert_eq!(differing.with_unit(), MIXED);
+        assert_eq!(differing.fraction(), 0.0);
+        assert_eq!(
+            differing.value, 32.0,
+            "a scrub starts from the first of them"
+        );
+    }
+
     /// A value that rounds to zero is written as one, from whichever side it came.
     #[test]
     fn zero_never_wears_a_minus() {

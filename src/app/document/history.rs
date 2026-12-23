@@ -392,9 +392,21 @@ impl Document {
             Some(Command::MoveNodes { moves })
                 if moves.len() == nodes.len() && moves.iter().zip(nodes).all(|((a, _), b)| a == b)
         );
-        if !mine {
-            return false;
-        }
+        mine && self.drop_step()
+    }
+
+    /// Drop the open gesture's step, where the hand is dragging on this timeline: a drag on its
+    /// rows put back, on the terms [`Self::cancel_scrub`] gives a scrub.
+    pub(in crate::app) fn cancel_timeline(&mut self, node: NodeId) -> bool {
+        let mine = matches!(
+            &self.gesture.hand,
+            Some(Command::EditTimeline { node: n, edit }) if *n == node && edit.live
+        );
+        mine && self.drop_step()
+    }
+
+    /// Take the step on top of the ring back, graph and serial, and leave none of it.
+    fn drop_step(&mut self) -> bool {
         let Some(step) = self.undo.pop() else {
             return false;
         };
