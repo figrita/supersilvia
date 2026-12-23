@@ -244,7 +244,7 @@ fn readout(ui: &mut Ui, rect: Rect, value: f32, name: &str, theme: &Theme, scale
 /// A track with the part behind the head filled, and a head on it. Returns where a hand put
 /// it, while it is putting it: a drag reports every frame, so the caller's command coalesces
 /// into one undo step exactly as a number scrub does.
-fn slider(
+pub(crate) fn slider(
     ui: &mut Ui,
     rect: Rect,
     value: f32,

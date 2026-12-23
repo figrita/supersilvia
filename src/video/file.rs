@@ -254,9 +254,19 @@ pub(crate) fn probe(path: &Path) -> Result<Probed, String> {
     read
 }
 
+/// How long a clip or a sound plays, or `None` where it cannot be read or does not say. Blocks
+/// as [`probe`] does.
+pub(crate) fn seconds(path: &Path) -> Option<f64> {
+    let pipeline = launch(path, "decodebin", "").ok()?;
+    drain(&pipeline, false, |_| {});
+    let read = settle(&pipeline, path).map(|_| length(&pipeline));
+    let _ = pipeline.set_state(gst::State::Null);
+    read.ok().filter(|d| !d.is_zero()).map(|d| d.as_secs_f64())
+}
+
 /// Take a probe's pipeline to its first frame, or say why it has none. What it lacks is handed
 /// back where it settled without everything the file holds.
-fn settle(pipeline: &gst::Pipeline, path: &Path) -> Result<Option<String>, String> {
+pub(crate) fn settle(pipeline: &gst::Pipeline, path: &Path) -> Result<Option<String>, String> {
     let bus = pipeline.bus().ok_or("no bus")?;
     let started = pipeline.set_state(gst::State::Paused);
     // A start that failed has said why already.

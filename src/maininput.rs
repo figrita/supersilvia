@@ -170,6 +170,20 @@ impl MainInput {
         video.into_iter().chain(audio)
     }
 
+    /// Name `to` wherever it names the asset `from`.
+    pub fn repoint(&mut self, from: &str, to: &str) {
+        if let VideoSource::File { asset } = &mut self.video
+            && asset == from
+        {
+            to.clone_into(asset);
+        }
+        if let AudioSource::File { asset } = &mut self.audio
+            && asset == from
+        {
+            to.clone_into(asset);
+        }
+    }
+
     /// Neither a picture nor a sound is chosen.
     pub fn is_unset(&self) -> bool {
         self.video == VideoSource::None && self.audio == AudioSource::None

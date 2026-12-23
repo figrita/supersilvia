@@ -330,7 +330,7 @@ impl App {
     /// beside `assets/`, so it travels with the set and never overwrites the last one — a
     /// folder for a sequence, and the same name with `.mp4` on it for a video.
     pub fn render_folder(&self, output: NodeId) -> PathBuf {
-        let renders = self.project.root().join("renders");
+        let renders = self.project.root().join(crate::project::library::RENDERS);
         let stem = format!("output{}", output.0);
         let mut n = 1;
         loop {

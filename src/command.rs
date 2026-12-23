@@ -239,6 +239,12 @@ pub enum Command {
         key: &'static str,
         value: String,
     },
+    /// Point every option that names the asset `from` at `to`: the project tab's Replace. One
+    /// command, so a file replaced on a dozen nodes is one undo step.
+    ReplaceAsset {
+        from: String,
+        to: String,
+    },
     /// Set some of one node's options and number controls together: what a button on the
     /// node's body writes — `lyapunov`'s Random Seq.
     ///
@@ -531,6 +537,11 @@ impl Command {
             Self::SetControls { node: id, .. } | Self::SetSettings { node: id, .. } => {
                 format!("Change {}", nodes(&[*id]))
             }
+            Self::ReplaceAsset { from, .. } => format!(
+                "Replace {}",
+                from.rsplit_once('/')
+                    .map_or(from.as_str(), |(_, name)| name)
+            ),
             Self::SetRange { node, key, .. } => format!("Change {} range", row(*node, key)),
             Self::SetAxes { node, key, .. } => format!("Change {} axes", row(*node, key)),
             Self::ClearRange { node, key } => format!("Reset {} range", row(*node, key)),
@@ -628,9 +639,10 @@ impl Command {
             | Self::SetBlurb { id, .. }
             | Self::MoveWorkspace { id, .. }
             | Self::DuplicateWorkspace { id, .. } => (Vec::new(), Some(*id)),
-            Self::AddWorkspace { .. } | Self::ImportWorkspace { .. } | Self::AddExample { .. } => {
-                (Vec::new(), None)
-            }
+            Self::AddWorkspace { .. }
+            | Self::ImportWorkspace { .. }
+            | Self::AddExample { .. }
+            | Self::ReplaceAsset { .. } => (Vec::new(), None),
         };
         Subject { nodes, workspace }
     }

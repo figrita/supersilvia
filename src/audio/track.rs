@@ -92,34 +92,9 @@ impl Track {
             return Self::open(cached);
         }
 
-        let pipeline = file::launch(
-            path,
-            "decodebin",
-            &format!(
-                "dec. ! queue ! audioconvert ! audioresample \
-                 ! audio/x-raw,format=S16LE,channels=1,rate={RATE},layout=interleaved \
-                 ! appsink name=sink sync=false max-buffers=0"
-            ),
-        )?;
-        let sink = pipeline
-            .by_name("sink")
-            .ok_or("no appsink")?
-            .downcast::<gst_app::AppSink>()
-            .map_err(|_| "sink is not an appsink".to_string())?;
-        // The video pads have to go somewhere or `decodebin` errors with *not-linked*, which
-        // is the same trap the transcode falls into — and the same one that lost the audio
-        // there by sinking it and never putting it back.
-        sink_other_streams(&pipeline, "dec", &sink);
-        let bus = pipeline.bus().ok_or("no bus")?;
-
-        pipeline
-            .set_state(gst::State::Playing)
-            .map_err(|e| format!("decode audio: {e}"))?;
-
         // Written straight through to a temporary, so an hour of audio never sits in memory
         // on the way to the disk it is going to anyway.
         let Some(cached) = cached else {
-            let _ = pipeline.set_state(gst::State::Null);
             return Err(format!("{}: cannot read", path.display()));
         };
         if let Some(dir) = cached.parent() {
@@ -135,46 +110,7 @@ impl Track {
         );
 
         // Ends at EOS, or at the first error, which leaves no track behind.
-        let mut wrote = 0usize;
-        let mut trouble = file::Trouble::new(path);
-        let mut failed = None;
-        while failed.is_none() {
-            while let Some(message) = bus.pop() {
-                failed = failed.or(trouble.heard(&message));
-            }
-            if failed.is_some() {
-                break;
-            }
-            let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(100)) else {
-                if sink.is_eos() {
-                    // Nothing heard, for want of a decoder, is not a file with no sound.
-                    if wrote == 0 {
-                        failed = bus
-                            .iter()
-                            .find_map(|m| trouble.heard(&m))
-                            .or_else(|| trouble.lacks());
-                    }
-                    break;
-                }
-                continue;
-            };
-            let Some(buffer) = sample.buffer() else {
-                continue;
-            };
-            let Ok(map) = buffer.map_readable() else {
-                continue;
-            };
-            // S16LE, asked for explicitly in the caps rather than in native order, so this
-            // does not quietly depend on the machine.
-            let bytes = map.as_slice();
-            let whole = bytes.len() - bytes.len() % SAMPLE_BYTES;
-            if out.write_all(&bytes[..whole]).is_err() {
-                break;
-            }
-            wrote += whole / SAMPLE_BYTES;
-        }
-        let _ = pipeline.set_state(gst::State::Null);
-        if let Some(e) = failed {
+        if let Err(e) = pull(path, RATE, |bytes| out.write_all(bytes).is_ok()) {
             drop(out);
             let _ = std::fs::remove_file(&partial);
             return Err(e);
@@ -285,6 +221,101 @@ impl Track {
         out.resize(FFT_SIZE - have.len(), 0.0);
         out.extend_from_slice(&have);
     }
+}
+
+/// Decode the sound of `path` to mono `i16` at `rate`, handing `take` each piece as it comes
+/// until it says to stop. A file with no sound hands over nothing.
+fn pull(path: &Path, rate: u32, mut take: impl FnMut(&[u8]) -> bool) -> Result<(), String> {
+    let pipeline = file::launch(
+        path,
+        "decodebin",
+        &format!(
+            "dec. ! queue ! audioconvert ! audioresample \
+             ! audio/x-raw,format=S16LE,channels=1,rate={rate},layout=interleaved \
+             ! appsink name=sink sync=false max-buffers=0"
+        ),
+    )?;
+    let sink = pipeline
+        .by_name("sink")
+        .ok_or("no appsink")?
+        .downcast::<gst_app::AppSink>()
+        .map_err(|_| "sink is not an appsink".to_string())?;
+    // The video pads have to go somewhere or `decodebin` errors with *not-linked*, which
+    // is the same trap the transcode falls into — and the same one that lost the audio
+    // there by sinking it and never putting it back.
+    sink_other_streams(&pipeline, "dec", &sink);
+    let bus = pipeline.bus().ok_or("no bus")?;
+
+    pipeline
+        .set_state(gst::State::Playing)
+        .map_err(|e| format!("decode audio: {e}"))?;
+
+    let mut wrote = 0usize;
+    let mut trouble = file::Trouble::new(path);
+    let mut failed = None;
+    while failed.is_none() {
+        while let Some(message) = bus.pop() {
+            failed = failed.or(trouble.heard(&message));
+        }
+        if failed.is_some() {
+            break;
+        }
+        let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(100)) else {
+            if sink.is_eos() {
+                // Nothing heard, for want of a decoder, is not a file with no sound.
+                if wrote == 0 {
+                    failed = bus
+                        .iter()
+                        .find_map(|m| trouble.heard(&m))
+                        .or_else(|| trouble.lacks());
+                }
+                break;
+            }
+            continue;
+        };
+        let Some(buffer) = sample.buffer() else {
+            continue;
+        };
+        let Ok(map) = buffer.map_readable() else {
+            continue;
+        };
+        // S16LE, asked for explicitly in the caps rather than in native order, so this
+        // does not quietly depend on the machine.
+        let bytes = map.as_slice();
+        let whole = bytes.len() - bytes.len() % SAMPLE_BYTES;
+        if !take(&bytes[..whole]) {
+            break;
+        }
+        wrote += whole / SAMPLE_BYTES;
+    }
+    let _ = pipeline.set_state(gst::State::Null);
+    failed.map_or(Ok(()), Err)
+}
+
+/// How finely [`peaks`] cuts a sound, and the rate it is heard at for it.
+const PEAK_RATE: u32 = 8_000;
+const PEAKS_PER_SECOND: u32 = 50;
+
+/// The loudest sample of every fiftieth of a second of `path`, 0 to 1, for drawing the shape of
+/// a sound. Blocks for as long as reading the file takes, and keeps nothing on the disk.
+///
+/// # Errors
+/// The file could not be decoded.
+pub fn peaks(path: &Path) -> Result<Vec<f32>, String> {
+    let each = (PEAK_RATE / PEAKS_PER_SECOND) as usize;
+    let (mut out, mut loudest, mut heard) = (Vec::new(), 0u16, 0);
+    pull(path, PEAK_RATE, |bytes| {
+        for sample in bytes.as_chunks::<SAMPLE_BYTES>().0 {
+            loudest = loudest.max(i16::from_le_bytes(*sample).unsigned_abs());
+            heard += 1;
+            if heard == each {
+                out.push(f32::from(loudest) / 32768.0);
+                (loudest, heard) = (0, 0);
+            }
+        }
+        true
+    })?;
+    Ok(out)
 }
 
 /// A crossing placed inside the read that found it.

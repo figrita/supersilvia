@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What a file looks like on a card: a small picture of it, and how long it plays.
+//!
+//! A clip's picture is one frame of it, a picture's is itself made small, and a sound's is the
+//! shape of its loudness, white on nothing so it is drawn in whatever color the theme says.
+//! Each is written into the project's `cache/` the first time and read back after that.
+
+use super::png::Image;
+use super::{clip, file, png};
+use crate::nodes::Accepts;
+use std::path::Path;
+
+/// What a file is, by its extension, which is all its name tells without opening it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    Picture,
+    Clip,
+    Sound,
+    Other,
+}
+
+impl Kind {
+    pub fn of(name: &str) -> Self {
+        [Self::Picture, Self::Clip, Self::Sound]
+            .into_iter()
+            .find(|kind| kind.accepts().matches(name))
+            .unwrap_or(Self::Other)
+    }
+
+    /// The files of this kind, as a dialog filters to them.
+    pub fn accepts(self) -> Accepts {
+        match self {
+            Self::Picture => Accepts::IMAGE,
+            Self::Clip => Accepts::VIDEO,
+            Self::Sound => Accepts::AUDIO,
+            Self::Other => Accepts::ANY,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Picture => "Image",
+            Self::Clip => "Video",
+            Self::Sound => "Audio",
+            Self::Other => "File",
+        }
+    }
+}
+
+/// A file's picture, where there is one of it, and its length in seconds, where it has one.
+#[derive(Debug, Default)]
+pub struct Look {
+    pub image: Option<Image>,
+    pub seconds: Option<f64>,
+}
+
+/// The shape a sound's picture is drawn in: a bar every [`STEP`] pixels, [`BAR`] wide.
+const SOUND: (u32, u32) = (clip::POSTER_WIDTH, 180);
+const STEP: u32 = 4;
+const BAR: u32 = 2;
+
+impl Look {
+    /// Look at `path`, which is a `kind`, keeping its picture in `cache`. Blocks for as long as
+    /// decoding takes: **call this on a worker.**
+    pub fn at(cache: &Path, path: &Path, kind: Kind) -> Self {
+        let kept = clip::poster_path(cache, path);
+        let image = kept.as_deref().and_then(|kept| {
+            if kept.is_file() {
+                return png::read(kept).ok();
+            }
+            let made = match kind {
+                Kind::Picture => picture(path, kept),
+                Kind::Clip => clip::write_poster(path, kept).and_then(|()| png::read(kept)),
+                Kind::Sound => crate::audio::track::peaks(path)
+                    .map(|peaks| bars(&peaks))
+                    .and_then(|image| png::write(kept, &image).map(|()| image)),
+                Kind::Other => return None,
+            };
+            made.inspect_err(|e| log::debug!("no picture of {}: {e}", path.display()))
+                .ok()
+        });
+        Self {
+            image,
+            seconds: matches!(kind, Kind::Clip | Kind::Sound)
+                .then(|| file::seconds(path))
+                .flatten(),
+        }
+    }
+}
+
+/// A picture no wider than a poster, kept where making it small was work.
+fn picture(path: &Path, kept: &Path) -> Result<Image, String> {
+    crate::folder::check(path).map_err(|e| e.to_string())?;
+    let full = image::ImageReader::open(path)
+        .and_then(image::ImageReader::with_guessed_format)
+        .map_err(|e| e.to_string())?
+        .decode()
+        .map_err(|e| e.to_string())?;
+    let small = full.width() > clip::POSTER_WIDTH || full.height() > clip::POSTER_WIDTH;
+    let shown = if small {
+        full.thumbnail(clip::POSTER_WIDTH, clip::POSTER_WIDTH)
+    } else {
+        full
+    }
+    .to_rgba8();
+    let shown = Image {
+        width: shown.width(),
+        height: shown.height(),
+        rgba: shown.into_raw(),
+    };
+    if small {
+        png::write(kept, &shown)?;
+    }
+    Ok(shown)
+}
+
+/// The shape of a sound: its peaks as bars about the middle, the loudest the full height.
+fn bars(peaks: &[f32]) -> Image {
+    let (width, height) = SOUND;
+    let mut image = Image::new(width, height);
+    let count = width / STEP;
+    let top = peaks.iter().copied().fold(0.01, f32::max);
+    for bar in 0..count {
+        let at = |bar: u32| bar as usize * peaks.len() / count as usize;
+        let loudest = peaks[at(bar)..at(bar + 1).max(at(bar) + 1).min(peaks.len())]
+            .iter()
+            .copied()
+            .fold(0.0, f32::max);
+        let half = ((loudest / top * height as f32 * 0.45) as u32).max(1);
+        for y in height / 2 - half..height / 2 + half {
+            for x in bar * STEP..bar * STEP + BAR {
+                let i = ((y * width + x) * 4) as usize;
+                image.rgba[i..i + 4].fill(255);
+            }
+        }
+    }
+    image
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sounds_picture_is_tall_where_it_is_loud() {
+        let mut peaks = vec![0.1; 500];
+        peaks.extend(vec![0.8; 500]);
+        let image = bars(&peaks);
+        let lit = |x: u32| {
+            (0..image.height)
+                .filter(|y| image.rgba[((y * image.width + x) * 4 + 3) as usize] > 0)
+                .count()
+        };
+        assert!(lit(0) * 4 < lit(image.width - STEP), "quiet, then loud");
+        assert_eq!(lit(BAR), 0, "a gap between two bars");
+        // A sound too short for a bar each, and none at all, are still a line.
+        assert!(bars(&[0.5]).rgba.iter().any(|b| *b > 0));
+        assert!(bars(&[]).rgba.iter().any(|b| *b > 0));
+    }
+}

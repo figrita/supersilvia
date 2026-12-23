@@ -308,6 +308,70 @@ fn removing_an_asset_takes_its_cache_entries_with_it() {
     assert!(other.is_file(), "and nothing else did");
 }
 
+/// A renamed asset keeps what was derived from it, and an autosave keeps being newer than the
+/// save, or older. A name that is taken, or is no file's, changes nothing.
+#[test]
+fn renaming_an_asset_keeps_its_cache_and_the_times_of_the_saves() {
+    use supersilvia::video::clip;
+    let dir = dir("rename");
+    let mut project = Project::new(dir.join("friday"));
+    let reference = project
+        .import_asset(&file(&dir, "elsewhere/clip.webm", b"a clip"))
+        .unwrap();
+    project
+        .import_asset(&file(&dir, "elsewhere/other.webm", b"another"))
+        .unwrap();
+    let mut graph = Graph::new();
+    let video = nodes::add_to_graph(&mut graph, "video", Pos2::ZERO).unwrap();
+    let options = &mut graph.get_mut(video).unwrap().options;
+    options.insert("file", reference.clone());
+    project.save(&graph).unwrap();
+    project.autosave(&graph, &mut None).unwrap();
+    let times = |project: &Project| {
+        [project.root().to_path_buf(), project.autosave_dir()].map(|d| {
+            d.join("project.ssp")
+                .metadata()
+                .unwrap()
+                .modified()
+                .unwrap()
+        })
+    };
+    let before = times(&project);
+
+    let cache = project.cache_dir();
+    std::fs::create_dir_all(&cache).unwrap();
+    let settings = clip::Settings {
+        short_side: 720,
+        codec: supersilvia::platform::video::CODECS[0],
+    };
+    let made = |source: &std::path::Path| {
+        [
+            clip::cache_path(&cache, source, settings),
+            clip::audio_cache_path(&cache, source),
+            clip::poster_path(&cache, source),
+        ]
+        .map(Option::unwrap)
+    };
+    for path in made(&project.resolve(&reference)) {
+        std::fs::write(path, b"derived").unwrap();
+    }
+
+    for stem in ["other", "OTHER", "", "a/b", "nul"] {
+        assert!(project.rename_asset(&reference, stem).is_err(), "{stem:?}");
+    }
+    let to = project.rename_asset(&reference, " take 2 ").unwrap();
+    assert_eq!(to, "assets/take 2.webm");
+    assert_eq!(names(&project), ["other.webm", "take 2.webm"]);
+    for path in made(&project.resolve(&to)) {
+        assert!(path.is_file(), "{} came along", path.display());
+    }
+    assert_eq!(times(&project), before);
+    for root in [project.root().to_path_buf(), project.autosave_dir()] {
+        let (_, saved, _) = Project::open(root).unwrap();
+        assert_eq!(saved.get(video).unwrap().options["file"], to);
+    }
+}
+
 #[test]
 fn removing_something_that_is_not_an_asset_is_refused() {
     let dir = dir("remove-outside");

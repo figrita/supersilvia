@@ -2835,7 +2835,7 @@ The cost is memory in the undo ring, and it is why the ring is
 `Ctrl`+1, and it is what an empty project shows.
 
 **Rejected: a modal.** A modal is chrome that stops the instrument, and this is a tool for a
-stage. **Rejected: a pane beside the canvas.** It costs canvas width every frame for a list
+stage. **Rejected: only a pane beside the canvas.** It costs canvas width every frame for a list
 that is looked at between songs. A tab costs nothing while it is not showing, is big enough
 for thumbnails, and makes "the page you land on is the page that says what the project holds"
 true without a second mechanism.
@@ -2860,9 +2860,9 @@ ever holding them because there was one workspace.
 
 **Chosen.** One rule places every import and export: **a thing enters a project at the list it
 joins, and leaves from the thing.** Import… is at the top of the project tab's Workspaces and
-Assets sections, and dropping a file on the window is the same import — a `.ssw` is a
+Media sections, and dropping a file on the window is the same import — a `.ssw` is a
 workspace, anything else is media. Export is on the workspace's card and on the Workspace
-menu, and on each asset's card.
+menu, and in each file's details.
 
 **Rejected: both on one menu.** An import has no single object to act on, so it would be a
 menu entry that asks *where does this go* — and the answer is always "the list you can see".

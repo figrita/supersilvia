@@ -123,6 +123,25 @@ impl Document {
         self.edit
     }
 
+    /// The asset `from` is called `to` now, in the graph, every state an undo or a redo goes
+    /// back to, and what was copied out of the project at `root`. The file is the same one, so
+    /// it is no edit: nothing to undo, and nothing unsaved.
+    pub(super) fn rename_asset(&mut self, from: &str, to: &str, root: &std::path::Path) {
+        use crate::project::library::repoint;
+        repoint(self.graph_mut(), from, to);
+        for step in self.undo.iter_mut().chain(&mut self.redo) {
+            step.rewrite(|graph| {
+                repoint(graph, from, to);
+            });
+        }
+        let clip = &mut self.clipboard.clip;
+        if clip.from.as_deref().is_none_or(|from| from == root) {
+            for node in &mut clip.nodes {
+                crate::project::library::repoint_node(node, from, to);
+            }
+        }
+    }
+
     pub(super) fn clipboard(&self) -> &Clipboard {
         &self.clipboard
     }

@@ -30,6 +30,7 @@
 //! - [`frame`] — the `eframe::App` body and what it paints.
 //! - [`gpu`] — the GPU a start asks for: the environment over the preference over the rule.
 //! - [`restart`] — Restart to apply: Quit's close, and the same executable started again.
+//! - [`library`] — the project tab: its page, its preview, and what is done to a file there.
 //! - [`maininput`] — the left panel's view, and what a gesture on it sets.
 //! - [`show`] — the pop-outs and the toast.
 //! - [`undo`] — undo and redo by name: the toast that says what changed, and the history.
@@ -45,6 +46,7 @@ mod files;
 mod frame;
 pub mod gpu;
 mod leaving;
+mod library;
 mod link;
 mod maininput;
 mod media;
@@ -83,7 +85,7 @@ use crate::synth::{Host, Msg, Snapshot};
 use crate::ui::CanvasState;
 use crate::ui::ask::{Answer, Ask};
 use crate::ui::menu::MenuAction;
-use crate::ui::project::{ProjectAction, ProjectPage, ProjectState};
+use crate::ui::project::ProjectState;
 use crate::ui::tabs::{TabAction, TabState};
 use eframe::egui;
 use std::collections::{HashMap, HashSet};
@@ -155,6 +157,10 @@ pub struct App {
     drop_target: Option<crate::graph::WorkspaceId>,
     /// What the project tab has open: a rename, a delete asking, a card being dragged.
     project_tab: ProjectState,
+    /// The file the project tab is playing.
+    preview: Option<library::Previewed>,
+    /// The file the project tab asks about deleting.
+    removing: Option<String>,
     /// The workspace the last `ImportWorkspace` landed under, for the caller to open. Not
     /// session state that outlives a frame: it is taken the moment it is read.
     imported: Option<crate::graph::WorkspaceId>,
@@ -451,6 +457,8 @@ impl App {
             native_actions: Vec::new(),
             drop_target: None,
             project_tab: ProjectState::default(),
+            preview: None,
+            removing: None,
             imported: None,
             theme: crate::ui::theme::Theme::default(),
             next_drop: FIRST_DROP,
@@ -993,103 +1001,6 @@ impl App {
             .collect();
         if !nodes.is_empty() {
             let _ = self.apply(Command::ShowOn { nodes, workspace });
-        }
-    }
-
-    /// The project tab, which replaces the canvas while it is showing.
-    fn show_project_tab(&mut self, ui: &mut egui::Ui) {
-        let counts = |id: crate::graph::WorkspaceId| self.doc.graph().on_workspace(id).count();
-        let name = self.project.name();
-        let assets = self.asset_cards();
-        let page = ProjectPage {
-            name: &name,
-            workspaces: self.doc.graph().workspaces(),
-            open: &self.project.session().open,
-            counts: &counts,
-            thumbnails: self.media.thumbnails(),
-            assets: &assets,
-        };
-        let actions = crate::ui::project::show(ui, &mut self.project_tab, &page, &self.theme);
-        drop(assets);
-        for action in actions {
-            self.handle_project_tab(action);
-        }
-    }
-
-    /// Every file in `assets/`, with who is using it and a picture where there is one.
-    ///
-    /// Usage is `project::asset_users`, which walks every node's `Asset` options: an asset
-    /// reference *is* an option, and that is the honest question to ask.
-    fn asset_cards(&self) -> Vec<crate::ui::project::AssetCard> {
-        let users = project::asset_users(self.doc.graph());
-        self.project
-            .assets()
-            .into_iter()
-            .map(|asset| {
-                let using = users
-                    .get(&asset.reference)
-                    .map(Vec::as_slice)
-                    .unwrap_or_default();
-                crate::ui::project::AssetCard {
-                    users: using
-                        .iter()
-                        .filter_map(|(node, key)| self.asset_user(*node, key))
-                        .collect(),
-                    thumbnail: self
-                        .media
-                        .asset_thumbnails()
-                        .get(&asset.reference)
-                        .cloned()
-                        .flatten(),
-                    icon: crate::ui::project::icon_for(&asset.name),
-                    name: asset.name,
-                    reference: asset.reference,
-                    size: asset.size,
-                }
-            })
-            .collect()
-    }
-
-    /// One node that references an asset, named the way a cross-workspace tag is, and
-    /// pointed at the workspace clicking it would go to.
-    fn asset_user(&self, node: NodeId, key: &str) -> Option<crate::ui::project::AssetUser> {
-        let n = self.doc.graph().get(node)?;
-        let workspace = self.home_of(node)?;
-        let where_ = self.doc.graph().workspace(workspace)?;
-        Some(crate::ui::project::AssetUser {
-            node,
-            workspace,
-            label: format!("{}{node}.{key} on {}", n.def.slug, where_.name),
-        })
-    }
-
-    /// Answer one thing the project tab asked for.
-    #[allow(clippy::needless_pass_by_value)]
-    fn handle_project_tab(&mut self, action: ProjectAction) {
-        match action {
-            ProjectAction::Open(id) => self.open_workspace(id),
-            ProjectAction::Close(id) => self.close_workspace(id),
-            ProjectAction::Add(kind) => self.add_workspace(kind),
-            ProjectAction::Rename { id, name } => {
-                let _ = self.apply(Command::RenameWorkspace { id, name });
-            }
-            ProjectAction::SetBlurb { id, blurb } => {
-                let _ = self.apply(Command::SetBlurb { id, blurb });
-            }
-            ProjectAction::Delete(id) => self.ask_to_delete(id),
-            ProjectAction::Move { id, to } => {
-                let _ = self.apply(Command::MoveWorkspace { id, to });
-            }
-            ProjectAction::Duplicate(id) => self.duplicate_workspace(id),
-            ProjectAction::Export(id) => self.ask_for_file(FileAsk::ExportWorkspace(id)),
-            ProjectAction::ImportWorkspace => self.ask_for_file(FileAsk::ImportWorkspace),
-            ProjectAction::ImportAsset => self.ask_for_file(FileAsk::ImportAsset),
-            ProjectAction::ExportAsset(reference) => {
-                self.ask_for_file(FileAsk::ExportAsset(reference));
-            }
-            ProjectAction::RevealAsset(reference) => self.reveal_asset(&reference),
-            ProjectAction::RemoveAsset(reference) => self.remove_asset(&reference),
-            ProjectAction::Navigate { workspace, node } => self.navigate_to(workspace, node),
         }
     }
 

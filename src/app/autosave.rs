@@ -195,6 +195,13 @@ impl Autosave {
         }
     }
 
+    /// A file was renamed under the document: take the document again, which says the new name
+    /// though nothing was edited. Waits for a write in flight, whose files the rename goes over.
+    pub(super) fn take_again(&mut self) {
+        self.wait();
+        self.recorded = None;
+    }
+
     /// Start over on this project, leaving its folder as it is: a project opened, made or
     /// recovered.
     pub(super) fn reset(&mut self, project: &Project) {

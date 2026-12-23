@@ -2,63 +2,63 @@
 
 //! The project tab: what the project holds, as a page rather than a modal.
 //!
-//! Two lists, which are the two things a project holds. **Workspaces** — one card per
-//! workspace in project order, open or not, which is the whole reason this exists, since a
-//! closed workspace has no tab and would otherwise be invisible. **Assets** — one card per
-//! file in `assets/`, used or not, with which nodes on which workspaces reference it.
+//! **Workspaces** across the top, a card to each in project order, open or not: a closed one
+//! has no tab and would otherwise be invisible. **Media** under them, every file in `assets/`
+//! and every one the project has made, with one file's details beside it: see [`media`].
 //!
 //! Like [`crate::ui::show`] and [`crate::ui::tabs::show`] it draws and returns
 //! [`ProjectAction`]s; it never mutates, never opens a dialog and never touches a file.
-//! Reading a picture off disk and copying a file out are `App`'s, which is why a card is
-//! handed a texture rather than a path.
+//! Reading a picture off disk, playing one and copying a file out are `App`'s, which is why a
+//! card is handed a texture rather than a path.
 //!
 //! **A thing enters a project at the list and leaves from the thing.** Import… is at the top
-//! of each section, because that is the list it adds to; Export is on the card, because it
-//! acts on that one thing.
+//! of each section, because that is the list it adds to; Export is on the card and in the
+//! details, because it acts on that one thing.
 //!
-//! A tab, not a modal and not a pane. A modal is chrome that stops the instrument and this is
-//! a tool for a stage; a pane costs canvas width every frame for a list that is looked at
-//! between songs.
+//! The page itself never scrolls: the workspaces, the files and the details each do, so the
+//! search and the buttons stay where they are however much there is.
+
+mod media;
+
+pub use media::{AssetCard, AssetUser, Place, SIZE, SIZES, size_of};
 
 use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
+use crate::ui::icon::{self, Icon};
 use crate::ui::menu::why;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::tabs;
 use crate::ui::theme::{self, Theme};
+use crate::video::look::Kind;
+use crate::video::preview::Shown;
 use eframe::egui::{
-    Align, Button, Layout, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle, Ui,
-    WidgetInfo, WidgetType, pos2,
+    Align, Align2, Button, Color32, CursorIcon, FontId, Id, Key, Layout, Rect, Response,
+    ScrollArea, Sense, Stroke, StrokeKind, TextEdit, TextureHandle, Ui, UiBuilder, Vec2,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 use std::collections::{BTreeSet, HashMap};
 
-/// The picture of a workspace. 16:9, at the scale an Output's own render is drawn on the
-/// canvas, so a card is the size it will be whether or not there is a picture yet.
-pub const THUMB: eframe::egui::Vec2 = eframe::egui::vec2(160.0, 90.0);
-
-/// The icon an asset shows where there is no picture of it. By extension, because that is
-/// all a file in `assets/` tells us without opening it — and a poster that has not been
-/// decoded yet, or could not be, is exactly that case.
+/// The icon a file shows where there is no picture of it.
 pub fn icon_for(name: &str) -> &'static str {
-    let extension = name
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    match extension.as_str() {
-        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "mts" | "ts" => "🎬",
-        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "tif" | "tiff" => "🖼",
-        "wav" | "mp3" | "flac" | "ogg" | "opus" | "aac" | "m4a" => "🔊",
-        _ => "📄",
+    match Kind::of(name) {
+        Kind::Clip => "🎬",
+        Kind::Picture => "🖼",
+        Kind::Sound => "🔊",
+        Kind::Other => "📄",
     }
 }
-/// Padding inside a card.
-const PAD: f32 = 10.0;
-/// The widest the list gets, so a card is a card rather than a stripe across a wide window.
-const LIST_WIDTH: f32 = 640.0;
-/// How wide the blurb's editor is on a card.
-const BLURB_WIDTH: f32 = 200.0;
+
+/// Between two cards, and between two parts of the page.
+const GAP: f32 = 10.0;
+/// The narrowest a workspace's card is. They share the row's width evenly.
+const CARD: f32 = 180.0;
+/// The two lines under a card's picture.
+const LINE: f32 = 18.0;
+const CAPTION: f32 = 2.0 * LINE + 4.0;
+/// The most of the page's height the workspaces take before they scroll.
+const WORKSPACES: f32 = 0.42;
 
 /// What the project tab asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ProjectAction {
     /// Give this workspace a tab and show it.
     Open(WorkspaceId),
@@ -83,72 +83,135 @@ pub enum ProjectAction {
     ImportWorkspace,
     /// Copy a file into `assets/`.
     ImportAsset,
-    /// Copy one asset back out to a folder.
+    /// Copy one file back out to a folder.
     ExportAsset(String),
-    /// Open the folder the asset is in, in the desktop's file manager.
+    /// Open the folder the file is in, in the desktop's file manager.
     RevealAsset(String),
-    /// Delete it, which is refused while anything references it.
+    /// Delete the file, which `App` asks about first, since no undo brings it back.
     RemoveAsset(String),
+    /// Call the file this, keeping its ending.
+    RenameAsset { reference: String, stem: String },
+    /// Point everything that plays this asset at another file.
+    ReplaceAsset(String),
+    /// Bring something the project made into its assets.
+    UseAsMedia(String),
+    /// Open the folder the media is in.
+    ShowMediaFolder,
+    /// Play the file in the details, or stop it.
+    Play(bool),
+    /// Take it to this many seconds in.
+    Seek(f64),
+    /// The size of a file's picture, a preference.
+    SetMediaSize(f32),
     /// Show the workspace this node is on and center it. Session state, not an edit.
     Navigate {
         workspace: WorkspaceId,
         node: NodeId,
     },
+    /// Unfold the Main Input panel.
+    ShowMainInput,
 }
 
-/// The page's own state: a rename, a blurb being typed, a card being dragged.
+/// A line of text being typed over what it names.
+#[derive(Debug)]
+struct Typing<T> {
+    what: T,
+    text: String,
+    /// Whether the editor has been given the keyboard yet. Asked for once, not every frame.
+    focused: bool,
+}
+
+/// What a [`Typing`] ended a frame with.
+enum Typed {
+    Still,
+    Dropped,
+    Done(String),
+}
+
+impl<T> Typing<T> {
+    fn new(what: T, text: &str) -> Self {
+        Self {
+            what,
+            text: text.to_owned(),
+            focused: false,
+        }
+    }
+
+    /// One that is always there, and takes the keyboard only when it is clicked.
+    fn shown(what: T, text: &str) -> Self {
+        Self {
+            focused: true,
+            ..Self::new(what, text)
+        }
+    }
+
+    /// Draw the editor in `rect`. Enter and clicking away commit, Escape drops it: the same
+    /// three answers the tab bar's editor gives.
+    fn show(&mut self, ui: &mut Ui, rect: Rect, name: &str, hint: &str) -> Typed {
+        let editor = ui.put(
+            rect,
+            TextEdit::singleline(&mut self.text)
+                .id(Id::new(("project tab", name)))
+                .hint_text(hint)
+                .margin(vec2(4.0, 0.0)),
+        );
+        crate::ui::accessible(&editor, WidgetType::TextEdit, name);
+        if !std::mem::replace(&mut self.focused, true) {
+            editor.request_focus();
+        }
+        if editor.lost_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+            Typed::Dropped
+        } else if editor.lost_focus() {
+            Typed::Done(self.text.trim().to_owned())
+        } else {
+            Typed::Still
+        }
+    }
+}
+
+/// The page's own state: a name being typed, a card being dragged, which files are listed and
+/// which one is chosen.
 ///
 /// Session state the way `CanvasState` is — not in any file, not undoable.
 #[derive(Debug, Default)]
 pub struct ProjectState {
-    /// The card whose name is being edited, the text so far, and whether the editor has
-    /// been given the keyboard yet. Focus is asked for once, not every frame.
-    renaming: Option<(WorkspaceId, String, bool)>,
-    /// The card whose blurb is being edited, and the text so far. Unlike the name, the
-    /// blurb is edited in place with no button to start it: the line *is* the editor.
-    blurb: Option<(WorkspaceId, String)>,
+    renaming: Option<Typing<WorkspaceId>>,
+    describing: Option<Typing<WorkspaceId>>,
     /// The card under the pointer during a reorder drag.
     dragging: Option<WorkspaceId>,
+    /// The workspaces are folded away to their heading.
+    folded: bool,
+    media: media::MediaState,
 }
 
-/// One node that references an asset, and where to go to see it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AssetUser {
-    pub node: NodeId,
-    /// Which workspace clicking it goes to: the first open one the node is on.
-    pub workspace: WorkspaceId,
-    /// `video3.file on Tunnel`, which is what the tree and the button both say.
-    pub label: String,
-}
+impl ProjectState {
+    /// The file the details are about.
+    pub fn selected(&self) -> Option<&str> {
+        self.media.selected.as_deref()
+    }
 
-/// One file in `assets/`, as the page draws it.
-pub struct AssetCard {
-    pub name: String,
-    /// What a node's option holds to name it: `assets/<name>`.
-    pub reference: String,
-    pub size: u64,
-    /// Which nodes on which workspaces reference it. Empty is what makes Remove possible.
-    pub users: Vec<AssetUser>,
-    /// A picture, for the formats there is one for. A video's first frame is a decode, so
-    /// a clip shows its icon instead.
-    pub thumbnail: Option<TextureHandle>,
-    /// The icon a card with no picture shows.
-    pub icon: &'static str,
+    /// Choose a file, and list whatever shows it.
+    pub fn select(&mut self, reference: impl Into<String>) {
+        self.media.select(reference.into());
+    }
 }
 
 /// Everything the page needs to draw itself, read-only.
 pub struct ProjectPage<'a> {
-    /// The project's name, which is its folder's.
-    pub name: &'a str,
     pub workspaces: &'a [Workspace],
     pub open: &'a BTreeSet<WorkspaceId>,
-    /// How many nodes each workspace shows, for the line under its name.
-    pub counts: &'a dyn Fn(WorkspaceId) -> usize,
+    /// How many nodes each workspace shows, for the line under its name, and whether an Output
+    /// is among them, which is what its picture is of.
+    pub counts: &'a dyn Fn(WorkspaceId) -> (usize, bool),
     /// Each workspace's picture, where one has been read off disk. A workspace with no
     /// entry, or a `None`, gets the placeholder.
     pub thumbnails: &'a HashMap<WorkspaceId, Option<TextureHandle>>,
-    /// Every file in `assets/`, in name order.
-    pub assets: &'a [AssetCard],
+    /// Every file in `assets/`, in name order, and then every one the project has made.
+    pub files: &'a [AssetCard],
+    /// How wide a file's picture is.
+    pub media_size: f32,
+    /// The chosen file as it plays, and its picture now.
+    pub preview: Option<(Shown, Option<TextureHandle>)>,
 }
 
 /// Draw the page and return every action the interaction asked for.
@@ -159,213 +222,399 @@ pub fn show(
     theme: &Theme,
 ) -> Vec<ProjectAction> {
     let mut actions = Vec::new();
-    eframe::egui::ScrollArea::vertical().show(ui, |ui| {
-        // Clamped to what there is: a right-aligned control inside a width the panel does
-        // not have would be laid out off the edge of it.
-        ui.set_max_width(LIST_WIDTH.min(ui.available_width()));
-        ui.add_space(PAD);
-        ui.heading(page.name);
-        ui.add_space(PAD);
-
-        ui.horizontal(|ui| {
-            crate::ui::panel::heading(ui, "Workspaces", theme);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let kinds = |ui: &mut Ui| {
-                    for kind in WorkspaceKind::ALL.iter().copied() {
-                        if ui.button(tabs::label_of(kind)).clicked() {
-                            actions.push(ProjectAction::Add(kind));
-                            ui.close();
-                        }
-                    }
-                };
-                crate::ui::surface::on_raised(
-                    ui,
-                    |ui| ui.menu_button("New workspace", kinds),
-                    |shown| &shown.response,
-                );
-                // A workspace enters the project at the list it joins, which is this one.
-                if ui.raised_button("Import…").clicked() {
-                    actions.push(ProjectAction::ImportWorkspace);
-                }
-            });
-        });
+    let height = ui.available_height();
+    workspaces_bar(ui, state, page, theme, &mut actions);
+    if state.folded {
+        state.dragging = None;
+    } else {
         ui.add_space(4.0);
-
-        // Where each card ended up, so a dropped card knows which index it was dropped on.
-        let mut rows: Vec<(WorkspaceId, Rect)> = Vec::new();
-        for workspace in page.workspaces {
-            let rect = card(ui, state, page, workspace, theme, &mut actions);
-            rows.push((workspace.id, rect));
-        }
-
-        // Drag to reorder: the index of the card the pointer let go over.
-        if let Some(id) = state.dragging
-            && ui.input(|i| i.pointer.any_released())
-        {
-            if let Some(at) = ui.ctx().pointer_latest_pos()
-                && let Some(to) = rows.iter().position(|(_, r)| at.y <= r.max.y)
-                && rows.get(to).is_some_and(|(over, _)| *over != id)
-            {
-                actions.push(ProjectAction::Move { id, to });
-            }
-            state.dragging = None;
-        }
-
-        ui.add_space(PAD);
-        assets(ui, page, theme, &mut actions);
-    });
+        ScrollArea::vertical()
+            .id_salt("workspaces")
+            .max_height((height * WORKSPACES).max(CARD * 0.7))
+            .auto_shrink([false, true])
+            .show(ui, |ui| workspaces(ui, state, page, theme, &mut actions));
+    }
+    ui.add_space(GAP);
+    let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+    ui.painter().hline(
+        line.x_range(),
+        line.center().y,
+        Stroke::new(1.0, theme.border_subtle()),
+    );
+    ui.add_space(GAP * 0.5);
+    media::show(ui, &mut state.media, page, theme, &mut actions);
     actions
 }
 
-/// One workspace's card. Returns the rectangle it took, for the reorder drop test.
+/// The heading that folds the workspaces, how many there are, and what adds one.
+fn workspaces_bar(
+    ui: &mut Ui,
+    state: &mut ProjectState,
+    page: &ProjectPage<'_>,
+    theme: &Theme,
+    actions: &mut Vec<ProjectAction>,
+) {
+    ui.horizontal(|ui| {
+        let fold = if state.folded {
+            Icon::TriangleRight
+        } else {
+            Icon::TriangleDown
+        };
+        let title = ui
+            .scope_builder(UiBuilder::new().sense(Sense::click()), |ui| {
+                let (at, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
+                icon::paint(ui.painter(), at, fold, theme.text_muted());
+                crate::ui::panel::heading(ui, "Workspaces", theme);
+                quiet(ui, &page.workspaces.len().to_string(), theme);
+            })
+            .response;
+        crate::ui::cursor(&title, CursorIcon::PointingHand);
+        crate::ui::accessible(
+            &title,
+            WidgetType::Button,
+            if state.folded {
+                "show workspaces"
+            } else {
+                "hide workspaces"
+            },
+        );
+        if title.clicked() {
+            state.folded = !state.folded;
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let kinds = |ui: &mut Ui| {
+                for kind in WorkspaceKind::ALL.iter().copied() {
+                    if ui.button(tabs::label_of(kind)).clicked() {
+                        actions.push(ProjectAction::Add(kind));
+                        ui.close();
+                    }
+                }
+            };
+            crate::ui::surface::on_raised(
+                ui,
+                |ui| ui.menu_button("New workspace", kinds),
+                |shown| &shown.response,
+            );
+            // A workspace enters the project at the list it joins, which is this one.
+            if ui.raised_button("Import…").clicked() {
+                actions.push(ProjectAction::ImportWorkspace);
+            }
+        });
+    });
+}
+
+/// A line of the secondary kind: a count, a size.
+fn quiet(ui: &mut Ui, text: &str, theme: &Theme) -> Response {
+    ui.add(
+        eframe::egui::Label::new(eframe::egui::RichText::new(text).color(theme.text_muted()))
+            .truncate(),
+    )
+}
+
+/// Cards of at least `least` side by side across `width`: how many, and how wide each is.
+fn columns(width: f32, least: f32) -> (usize, f32) {
+    let count = (((width + GAP) / (least + GAP)).floor() as usize).max(1);
+    let each = (width - GAP * (count - 1) as f32) / count as f32;
+    (count, each.floor())
+}
+
+/// A 16:9 picture `width` across.
+fn wide(width: f32) -> Vec2 {
+    vec2(width, (width * 9.0 / 16.0).round())
+}
+
+fn workspaces(
+    ui: &mut Ui,
+    state: &mut ProjectState,
+    page: &ProjectPage<'_>,
+    theme: &Theme,
+    actions: &mut Vec<ProjectAction>,
+) {
+    let (count, width) = columns(ui.available_width(), CARD);
+    let size = wide(width) + vec2(0.0, CAPTION);
+    let rows = page.workspaces.len().div_ceil(count);
+    let height = rows as f32 * (size.y + GAP) - GAP;
+    let (all, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    // Where each card is, so a dropped card knows which index it was dropped on.
+    let place = |i: usize| {
+        let at = vec2(
+            (i % count) as f32 * (size.x + GAP),
+            (i / count) as f32 * (size.y + GAP),
+        );
+        Rect::from_min_size(all.min + at, size)
+    };
+    for (i, workspace) in page.workspaces.iter().enumerate() {
+        card(ui, state, page, workspace, place(i), theme, actions);
+    }
+
+    let Some(id) = state.dragging else {
+        return;
+    };
+    let from = page.workspaces.iter().position(|w| w.id == id);
+    let over = ui.ctx().pointer_latest_pos().and_then(|at| {
+        (0..page.workspaces.len()).find(|i| place(*i).expand(GAP * 0.5).contains(at))
+    });
+    if let (Some(from), Some(to)) = (from, over)
+        && from != to
+    {
+        // A line down the side it would land on.
+        let rect = place(to);
+        let x = if to < from {
+            rect.min.x - GAP * 0.5
+        } else {
+            rect.max.x + GAP * 0.5
+        };
+        ui.painter()
+            .vline(x, rect.y_range(), Stroke::new(2.0, theme.primary()));
+        if ui.input(|i| i.pointer.any_released()) {
+            actions.push(ProjectAction::Move { id, to });
+        }
+    }
+    if !ui.input(|i| i.pointer.any_down()) {
+        state.dragging = None;
+    }
+}
+
+/// One workspace: its picture, which opens it and is what a drag moves, and under it its name
+/// and what it says about itself.
 fn card(
     ui: &mut Ui,
     state: &mut ProjectState,
     page: &ProjectPage<'_>,
     workspace: &Workspace,
+    rect: Rect,
     theme: &Theme,
     actions: &mut Vec<ProjectAction>,
-) -> Rect {
+) {
     let id = workspace.id;
     let is_open = page.open.contains(&id);
+    let (nodes, has_output) = (page.counts)(id);
+    let base = ui.id().with(("workspace", id));
 
-    let frame = eframe::egui::Frame::new()
-        .fill(theme.bg_primary())
-        .stroke(Stroke::new(
-            1.0,
-            if state.dragging == Some(id) {
-                theme.primary()
-            } else {
-                theme.border_subtle()
-            },
-        ))
-        .corner_radius(theme::RADIUS_MD)
-        .inner_margin(PAD as i8);
-
-    // The card itself is a widget: `UiBuilder::sense` registers its sense *below* everything
-    // drawn inside it, so the buttons on it still take their own clicks and what is left
-    // over — the picture, the name, the space around them — is the card's.
-    let response = ui
-        .scope_builder(
-            eframe::egui::UiBuilder::new().sense(Sense::click_and_drag()),
-            |ui| {
-                frame.show(ui, |ui| {
-                    // The card fills the list rather than shrinking to its contents, so the
-                    // section's own buttons line up with its right edge and two cards of
-                    // different lengths are the same shape.
-                    ui.set_min_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        picture(
-                            ui,
-                            theme,
-                            page.thumbnails.get(&id).and_then(Option::as_ref),
-                            THUMB,
-                            "🖼",
-                        );
-
-                        ui.vertical(|ui| {
-                            if state.renaming.as_ref().is_some_and(|(w, _, _)| *w == id) {
-                                if let Some(action) = rename_editor(ui, state, id) {
-                                    actions.push(action);
-                                }
-                            } else {
-                                // Nothing drawn on the card is interactive on its own
-                                // account, labels included — `theme::apply` turns text
-                                // selection off everywhere so a click on the name is a click
-                                // on the card.
-                                ui.label(workspace.name.as_str());
-                            }
-                            ui.label(format!(
-                                "{}{} · {} · {}",
-                                tabs::glyph_of(workspace.kind)
-                                    .map_or(String::new(), |g| format!("{g} ")),
-                                tabs::label_of(workspace.kind),
-                                if is_open { "open" } else { "closed" },
-                                node_count((page.counts)(id)),
-                            ));
-                            blurb_editor(ui, state, workspace, actions);
-
-                            // Onto a second line where the window is narrow, rather than off
-                            // the card's edge.
-                            ui.horizontal_wrapped(|ui| {
-                                if is_open {
-                                    if ui.raised_button("Close").clicked() {
-                                        actions.push(ProjectAction::Close(id));
-                                    }
-                                } else if ui.raised_button("Open").clicked() {
-                                    actions.push(ProjectAction::Open(id));
-                                }
-                                if ui.raised_button("Rename").clicked() {
-                                    state.renaming = Some((id, workspace.name.clone(), false));
-                                }
-                                if named(
-                                    ui.raised_button("Duplicate"),
-                                    &format!("duplicate {}", workspace.name),
-                                )
-                                .clicked()
-                                {
-                                    actions.push(ProjectAction::Duplicate(id));
-                                }
-                                // Export leaves from the thing, so it is on the card as
-                                // well as on the Workspace menu.
-                                if named(
-                                    ui.raised_button("Export"),
-                                    &format!("export {}", workspace.name),
-                                )
-                                .clicked()
-                                {
-                                    actions.push(ProjectAction::Export(id));
-                                }
-                                let delete = ui
-                                    .raised_enabled(
-                                        page.workspaces.len() > 1,
-                                        Button::new("Delete"),
-                                    )
-                                    .on_disabled_hover_text(why::ONLY_WORKSPACE);
-                                if named(delete, &format!("delete {}", workspace.name)).clicked() {
-                                    actions.push(ProjectAction::Delete(id));
-                                }
-                            });
-                        });
-                    });
-                });
-            },
-        )
-        .response;
-
-    // A click opens it and a drag moves it in the list.
-    crate::ui::cursor(
-        &response,
-        if response.dragged() {
-            eframe::egui::CursorIcon::Grabbing
+    let screen = Rect::from_min_size(rect.min, wide(rect.width()));
+    let picture = ui.interact(screen, base.with("picture"), Sense::click_and_drag());
+    let texture = page.thumbnails.get(&id).and_then(Option::as_ref);
+    paint_picture(ui, theme, texture, screen, Color32::WHITE);
+    if texture.is_none() {
+        let why = if has_output {
+            "No picture until it is saved"
         } else {
-            eframe::egui::CursorIcon::PointingHand
+            "No Output yet"
+        };
+        ui.painter().text(
+            screen.center(),
+            Align2::CENTER_CENTER,
+            why,
+            theme::ui_font(theme::FONT_BASE),
+            theme.text_muted(),
+        );
+    }
+    let line = if state.dragging == Some(id) || picture.has_focus() {
+        theme.primary()
+    } else if picture.hovered() || is_open {
+        theme.border_strong()
+    } else {
+        theme.border_subtle()
+    };
+    outline(ui, screen, line);
+    crate::ui::cursor(
+        &picture,
+        if picture.dragged() {
+            CursorIcon::Grabbing
+        } else {
+            CursorIcon::PointingHand
         },
     );
     let name = format!("workspace card {}", workspace.name);
-    let selected = is_open;
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, name.clone()));
-    if response.clicked() {
+    picture.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, is_open, name.clone()));
+    if picture.clicked() {
         // Click opens and activates, whether or not it had a tab.
         actions.push(ProjectAction::Open(id));
     }
-    if response.drag_started() {
+    if picture.drag_started() {
         state.dragging = Some(id);
     }
-    if state.dragging == Some(id)
-        && let Some(at) = ui.ctx().pointer_latest_pos()
-    {
-        // A line under the pointer, so a drag says where it would land.
-        ui.painter().line_segment(
-            [
-                pos2(response.rect.min.x, at.y),
-                pos2(response.rect.max.x, at.y),
-            ],
-            Stroke::new(2.0, theme.primary()),
+
+    // The two lines, clear of the button at their end.
+    let button = ui.spacing().interact_size.y;
+    let text = Rect::from_min_max(
+        pos2(rect.min.x + 2.0, screen.max.y + 4.0),
+        pos2(rect.max.x - button - 4.0, rect.max.y),
+    );
+    let (mut title, under) = text.split_top_bottom_at_y(text.min.y + LINE);
+    let mut said = if workspace.blurb.is_empty() {
+        node_count(nodes)
+    } else {
+        workspace.blurb.clone()
+    };
+    if !is_open {
+        said.push_str(", closed");
+    }
+    let caption = ui.interact(text, base.with("caption"), Sense::click());
+    crate::ui::accessible(
+        &caption,
+        WidgetType::Label,
+        format_args!(
+            "{}: {}, {said}",
+            workspace.name,
+            tabs::label_of(workspace.kind)
+        ),
+    );
+    if caption.double_clicked() {
+        state.renaming = Some(Typing::new(id, &workspace.name));
+    }
+
+    // The mark its tab wears.
+    if let Some(mark) = tabs::icon_of(workspace.kind) {
+        let (at, rest) = title.split_left_right_at_x(title.min.x + LINE);
+        let at = Rect::from_center_size(at.center() - vec2(2.0, 0.0), Vec2::splat(12.0));
+        icon::paint(ui.painter(), at, mark, theme.text_secondary());
+        title = rest;
+    }
+
+    if let Some(typing) = state.renaming.as_mut().filter(|t| t.what == id) {
+        match typing.show(ui, title, "workspace name", "") {
+            Typed::Still => {}
+            Typed::Dropped => state.renaming = None,
+            Typed::Done(name) => {
+                state.renaming = None;
+                if !name.is_empty() && name != workspace.name {
+                    actions.push(ProjectAction::Rename { id, name });
+                }
+            }
+        }
+    } else {
+        line_of(
+            ui,
+            title,
+            &workspace.name,
+            theme::FONT_BASE,
+            theme.text_primary(),
         );
     }
-    ui.add_space(6.0);
-    response.rect
+    if let Some(typing) = state.describing.as_mut().filter(|t| t.what == id) {
+        match typing.show(ui, under, "workspace description", "What it is for") {
+            Typed::Still => {}
+            Typed::Dropped => state.describing = None,
+            Typed::Done(blurb) => {
+                state.describing = None;
+                if blurb != workspace.blurb {
+                    actions.push(ProjectAction::SetBlurb { id, blurb });
+                }
+            }
+        }
+    } else {
+        line_of(ui, under, &said, theme::FONT_BASE - 1.0, theme.text_muted());
+    }
+
+    let mut menu = |ui: &mut Ui| card_menu(ui, state, page, workspace, is_open, actions);
+    picture.context_menu(&mut menu);
+    caption.context_menu(&mut menu);
+    let corner = Rect::from_min_size(
+        pos2(rect.max.x - button, screen.max.y + 4.0),
+        Vec2::splat(button),
+    );
+    ui.scope_builder(UiBuilder::new().max_rect(corner), |ui| {
+        icon::menu_button(
+            ui,
+            Icon::More,
+            &format!("more for {}", workspace.name),
+            menu,
+        );
+    });
+}
+
+/// What can be done with a workspace, on its button and on a right click.
+fn card_menu(
+    ui: &mut Ui,
+    state: &mut ProjectState,
+    page: &ProjectPage<'_>,
+    workspace: &Workspace,
+    is_open: bool,
+    actions: &mut Vec<ProjectAction>,
+) {
+    let id = workspace.id;
+    let mut chosen = None;
+    if is_open {
+        if ui.button("Close tab").clicked() {
+            chosen = Some(ProjectAction::Close(id));
+        }
+    } else if ui.button("Open tab").clicked() {
+        chosen = Some(ProjectAction::Open(id));
+    }
+    if ui.button("Rename").clicked() {
+        state.renaming = Some(Typing::new(id, &workspace.name));
+        ui.close();
+    }
+    if ui.button("Edit description").clicked() {
+        state.describing = Some(Typing::new(id, &workspace.blurb));
+        ui.close();
+    }
+    if ui.button("Duplicate").clicked() {
+        chosen = Some(ProjectAction::Duplicate(id));
+    }
+    // Export leaves from the thing, so it is on the card as well as on the Workspace menu.
+    if ui.button("Export…").clicked() {
+        chosen = Some(ProjectAction::Export(id));
+    }
+    ui.separator();
+    let delete = ui
+        .add_enabled(page.workspaces.len() > 1, Button::new("Delete…"))
+        .on_disabled_hover_text(why::ONLY_WORKSPACE);
+    if delete.clicked() {
+        chosen = Some(ProjectAction::Delete(id));
+    }
+    if let Some(action) = chosen {
+        actions.push(action);
+        ui.close();
+    }
+}
+
+/// One line of text in `rect`, cut in its middle where it is too long: a name's end is as often
+/// what tells it from the next as its start is.
+fn line_of(ui: &Ui, rect: Rect, text: &str, size: f32, color: Color32) {
+    let font = theme::ui_font(size);
+    let lay = |text: String| ui.painter().layout_no_wrap(text, font.clone(), color);
+    let mut galley = lay(text.to_owned());
+    let mut fits = text.chars().count();
+    while galley.size().x > rect.width() && fits > 1 {
+        let less = (fits as f32 * rect.width() / galley.size().x) as usize;
+        fits = less.min(fits - 1);
+        galley = lay(crate::ui::prefs::middle_cut(text, fits));
+    }
+    let at = pos2(rect.min.x, rect.center().y - galley.size().y * 0.5);
+    ui.painter()
+        .with_clip_rect(rect.intersect(ui.clip_rect()))
+        .galley(at, galley, color);
+}
+
+fn outline(ui: &Ui, rect: Rect, color: Color32) {
+    ui.painter().rect_stroke(
+        rect,
+        theme::RADIUS_SM,
+        Stroke::new(1.0, color),
+        StrokeKind::Inside,
+    );
+}
+
+/// The black a picture stands on, and the picture letterboxed in it where there is one.
+fn paint_picture(
+    ui: &Ui,
+    theme: &Theme,
+    texture: Option<&TextureHandle>,
+    rect: Rect,
+    tint: Color32,
+) {
+    ui.painter()
+        .rect_filled(rect, theme::RADIUS_SM, theme.screen_off());
+    if let Some(texture) = texture {
+        let picture = texture.size_vec2();
+        let scale = f32::min(rect.width() / picture.x, rect.height() / picture.y);
+        eframe::egui::Image::new(texture)
+            .corner_radius(theme::RADIUS_SM)
+            .tint(tint)
+            .paint_at(ui, Rect::from_center_size(rect.center(), picture * scale));
+    }
 }
 
 /// A card's picture, letterboxed inside the space reserved for it — or the placeholder
@@ -374,198 +623,34 @@ pub fn picture(
     ui: &mut Ui,
     theme: &Theme,
     texture: Option<&TextureHandle>,
-    size: eframe::egui::Vec2,
+    size: Vec2,
     icon: &str,
 ) {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter()
-        .rect_filled(rect, theme::RADIUS_SM, theme.screen_off());
-    match texture {
-        Some(texture) => {
-            let picture = texture.size_vec2();
-            let scale = f32::min(size.x / picture.x, size.y / picture.y);
-            let fitted = Rect::from_center_size(rect.center(), picture * scale);
-            eframe::egui::Image::new(texture)
-                .corner_radius(theme::RADIUS_SM)
-                .paint_at(ui, fitted);
-        }
-        None => {
-            ui.painter().text(
-                rect.center(),
-                eframe::egui::Align2::CENTER_CENTER,
-                icon,
-                eframe::egui::FontId::proportional(size.y * 0.4),
-                theme.text_muted(),
-            );
-        }
+    paint_picture(ui, theme, texture, rect, Color32::WHITE);
+    if texture.is_none() {
+        placeholder(ui, theme, rect, icon);
     }
-    ui.painter().rect_stroke(
-        rect,
-        theme::RADIUS_SM,
-        Stroke::new(1.0, theme.border_subtle()),
-        StrokeKind::Inside,
+    outline(ui, rect, theme.border_subtle());
+}
+
+/// The icon in an empty picture.
+fn placeholder(ui: &Ui, theme: &Theme, rect: Rect, icon: &str) {
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        FontId::proportional(rect.height().min(120.0) * 0.4),
+        theme.text_muted(),
     );
-}
-
-/// The blurb, edited in place: one line that is the editor rather than a label with a
-/// button beside it. Committed on Enter or on losing focus, as a `SetBlurb`.
-fn blurb_editor(
-    ui: &mut Ui,
-    state: &mut ProjectState,
-    workspace: &Workspace,
-    actions: &mut Vec<ProjectAction>,
-) {
-    let id = workspace.id;
-    let mut text = match &state.blurb {
-        Some((w, text)) if *w == id => text.clone(),
-        _ => workspace.blurb.clone(),
-    };
-    let editor = ui.add(
-        eframe::egui::TextEdit::singleline(&mut text)
-            .id(ui.id().with(("blurb", id)))
-            // A width of its own rather than whatever is left: the cards are a list, and a
-            // field that is a different length on each of them reads as a mistake.
-            .desired_width(BLURB_WIDTH)
-            .hint_text("what this workspace is for"),
-    );
-    if editor.changed() {
-        state.blurb = Some((id, text.clone()));
-    }
-    let committed = editor.lost_focus() || ui.input(|i| i.key_pressed(eframe::egui::Key::Enter));
-    if committed && state.blurb.as_ref().is_some_and(|(w, _)| *w == id) {
-        let (_, blurb) = state.blurb.take().expect("checked above");
-        if blurb != workspace.blurb {
-            actions.push(ProjectAction::SetBlurb { id, blurb });
-        }
-    }
-}
-
-/// The inline rename on a card. Enter and clicking away commit, Escape drops it — the same
-/// three answers the tab bar's editor gives.
-fn rename_editor(ui: &mut Ui, state: &mut ProjectState, id: WorkspaceId) -> Option<ProjectAction> {
-    let (_, text, focused) = state.renaming.as_mut()?;
-    let editor =
-        ui.add(eframe::egui::TextEdit::singleline(text).id(ui.id().with(("rename card", id))));
-    if !*focused {
-        editor.request_focus();
-        *focused = true;
-    }
-    if ui.input(|i| i.key_pressed(eframe::egui::Key::Escape)) {
-        state.renaming = None;
-        return None;
-    }
-    if !editor.lost_focus() {
-        return None;
-    }
-    let (id, name, _) = state.renaming.take()?;
-    let name = name.trim();
-    (!name.is_empty()).then(|| ProjectAction::Rename {
-        id,
-        name: name.to_string(),
-    })
-}
-
-/// The Assets section: every file in `assets/`, used or not.
-fn assets(ui: &mut Ui, page: &ProjectPage<'_>, theme: &Theme, actions: &mut Vec<ProjectAction>) {
-    ui.horizontal(|ui| {
-        crate::ui::panel::heading(ui, "Assets", theme);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if named(ui.raised_button("Import…"), "import asset").clicked() {
-                actions.push(ProjectAction::ImportAsset);
-            }
-        });
-    });
-    ui.add_space(4.0);
-    if page.assets.is_empty() {
-        ui.label("Nothing yet. A file dropped on the window lands here.");
-        return;
-    }
-    for asset in page.assets {
-        asset_card(ui, asset, theme, actions);
-    }
-}
-
-/// One asset's card: its picture or its icon, its name and size, and who is using it.
-fn asset_card(ui: &mut Ui, asset: &AssetCard, theme: &Theme, actions: &mut Vec<ProjectAction>) {
-    let frame = eframe::egui::Frame::new()
-        .fill(theme.bg_primary())
-        .stroke(Stroke::new(1.0, theme.border_subtle()))
-        .corner_radius(theme::RADIUS_MD)
-        .inner_margin(PAD as i8);
-
-    let response = ui
-        .scope_builder(eframe::egui::UiBuilder::new().sense(Sense::hover()), |ui| {
-            frame.show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    picture(ui, theme, asset.thumbnail.as_ref(), THUMB * 0.5, asset.icon);
-                    ui.vertical(|ui| {
-                        ui.label(asset.name.as_str());
-                        ui.label(size_of(asset.size));
-                        if asset.users.is_empty() {
-                            ui.label("used by nothing");
-                        } else {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label("used by");
-                                for user in &asset.users {
-                                    // Each user goes there when clicked, the way a
-                                    // cross-workspace tag does.
-                                    if ui.link(user.label.as_str()).clicked() {
-                                        actions.push(ProjectAction::Navigate {
-                                            workspace: user.workspace,
-                                            node: user.node,
-                                        });
-                                    }
-                                }
-                            });
-                        }
-                        ui.horizontal(|ui| {
-                            if named(
-                                ui.raised_button("Export"),
-                                &format!("export {}", asset.name),
-                            )
-                            .clicked()
-                            {
-                                actions.push(ProjectAction::ExportAsset(asset.reference.clone()));
-                            }
-                            if named(
-                                ui.raised_button("Reveal"),
-                                &format!("reveal {}", asset.name),
-                            )
-                            .clicked()
-                            {
-                                actions.push(ProjectAction::RevealAsset(asset.reference.clone()));
-                            }
-                            if named(
-                                ui.raised_button("Remove"),
-                                &format!("remove {}", asset.name),
-                            )
-                            .clicked()
-                            {
-                                actions.push(ProjectAction::RemoveAsset(asset.reference.clone()));
-                            }
-                        });
-                    });
-                });
-            });
-        })
-        .response;
-
-    crate::ui::accessible(
-        &response,
-        eframe::egui::WidgetType::Other,
-        format_args!("asset card {}", asset.name),
-    );
-    ui.add_space(6.0);
 }
 
 /// Give a widget the name the accessibility tree sees, where the text on it is not unique.
 ///
-/// Four cards each carrying a Remove would otherwise be four widgets called Remove, and a
-/// test or an agent could reach none of them by name. **The widget carries the name; the
-/// geometry carries the click** — the same split cables and tags are drawn under.
+/// **The widget carries the name; the geometry carries the click** — the same split cables and
+/// tags are drawn under.
 fn named(response: Response, name: &str) -> Response {
-    crate::ui::accessible(&response, eframe::egui::WidgetType::Button, name);
+    crate::ui::accessible(&response, WidgetType::Button, name);
     response
 }
 
@@ -576,16 +661,4 @@ pub fn node_count(n: usize) -> String {
     } else {
         format!("{n} nodes")
     }
-}
-
-/// A file's size in whichever unit reads as a number rather than a wall of digits.
-pub fn size_of(bytes: u64) -> String {
-    #[allow(clippy::cast_precision_loss)]
-    let n = bytes as f64;
-    for (limit, unit) in [(1e9, "GB"), (1e6, "MB"), (1e3, "kB")] {
-        if n >= limit {
-            return format!("{:.1} {unit}", n / limit);
-        }
-    }
-    format!("{bytes} B")
 }

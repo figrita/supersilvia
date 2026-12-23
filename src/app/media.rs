@@ -14,8 +14,11 @@ use super::render::Outcome;
 use crate::graph::{Graph, NodeId, WorkspaceId};
 use crate::project::{AssetInfo, Project};
 use crate::synth::Snapshot;
+use crate::video::look::Kind;
+use crate::video::look::Look;
+use crate::video::png::Image;
 use eframe::egui;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -23,16 +26,26 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 /// not a PNG, or it is larger than a texture may be: a card with no picture draws its placeholder.
 fn load_picture(ctx: &egui::Context, path: &std::path::Path) -> Option<egui::TextureHandle> {
     let image = crate::video::png::read(path).ok()?;
-    if image.width.max(image.height) as usize > ctx.input(|i| i.max_texture_side) {
-        return None;
-    }
-    let size = [image.width as usize, image.height as usize];
-    Some(ctx.load_texture(
-        path.display().to_string(),
-        egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba),
-        egui::TextureOptions::LINEAR,
-    ))
+    texture(ctx, &path.display().to_string(), &image)
 }
+
+/// A picture as egui draws one.
+pub(super) fn colors(image: &Image) -> egui::ColorImage {
+    let size = [image.width as usize, image.height as usize];
+    egui::ColorImage::from_rgba_unmultiplied(size, &image.rgba)
+}
+
+/// A picture as a texture, unless it is larger than one may be.
+fn texture(ctx: &egui::Context, name: &str, image: &Image) -> Option<egui::TextureHandle> {
+    let fits = image.width.max(image.height) as usize <= ctx.input(|i| i.max_texture_side);
+    fits.then(|| ctx.load_texture(name, colors(image), egui::TextureOptions::LINEAR))
+}
+
+/// How long the project tab's listing stands before the folders are read again.
+const RELIST: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The folders read once: whose project, its assets, and what it has made.
+type Listing = (PathBuf, Vec<AssetInfo>, Vec<AssetInfo>);
 
 #[derive(Default)]
 pub(super) struct Media {
@@ -43,19 +56,24 @@ pub(super) struct Media {
     /// ways to change — an import, a removal, a workspace arriving with media, and the
     /// project being replaced — and each one refreshes it.
     assets: Vec<AssetInfo>,
-    /// The poster being decoded, and the asset it is for.
+    /// What the project has made, as the project tab last listed it.
+    made: Vec<AssetInfo>,
+    /// The folders being read for the project tab, and when they last were.
+    listing: Option<Receiver<Listing>>,
+    listed: Option<std::time::Instant>,
+    /// The file being looked at, for its picture and its length.
     ///
-    /// One at a time. A poster is a GStreamer pipeline decoding a real file, and a folder of
+    /// One at a time. A look is a GStreamer pipeline decoding a real file, and a folder of
     /// twenty clips is not a reason to open twenty of them at once while the show is running.
-    poster: Option<(String, Receiver<Result<(), String>>)>,
-    /// Assets no poster could be made for — a font, a text file, a clip whose codec this
-    /// machine cannot decode. Remembered so it is not attempted again every frame.
-    posterless: HashSet<String>,
+    look: Option<(String, Receiver<Look>)>,
     /// Each workspace's picture as a texture, loaded from disk once and forgotten when a
     /// save rewrites it. `None` where there is no file: the card draws its placeholder.
     thumbnails: HashMap<WorkspaceId, Option<egui::TextureHandle>>,
-    /// The same for an asset that has a picture of its own, keyed by its reference.
+    /// The same for a file, keyed by its reference: `None` for one there is no picture of, a
+    /// font, or a clip whose codec this machine cannot decode, so it is looked at once.
     asset_thumbnails: HashMap<String, Option<egui::TextureHandle>>,
+    /// How long each file that plays does, in seconds.
+    seconds: HashMap<String, f64>,
     /// Workspaces whose picture a save asked for, and the Output that will supply it.
     ///
     /// A save marks them and moves on; the renderer reads each one back a frame or two
@@ -148,6 +166,16 @@ impl Media {
         self.assets = project.assets();
     }
 
+    /// What the project has made, newest first, once the project tab has listed it.
+    pub(super) fn made(&self) -> &[AssetInfo] {
+        &self.made
+    }
+
+    /// How long a file plays, once it has been looked at.
+    pub(super) fn seconds(&self, reference: &str) -> Option<f64> {
+        self.seconds.get(reference).copied()
+    }
+
     /// Each asset's picture, where one has been made.
     pub(super) fn asset_thumbnails(&self) -> &HashMap<String, Option<egui::TextureHandle>> {
         &self.asset_thumbnails
@@ -163,8 +191,10 @@ impl Media {
     pub(super) fn forget_project(&mut self, project: &Project) {
         self.thumbnails.clear();
         self.asset_thumbnails.clear();
-        self.posterless.clear();
-        self.poster = None;
+        self.seconds.clear();
+        self.look = None;
+        self.made.clear();
+        (self.listing, self.listed) = (None, None);
         self.thumbnails_pending.clear();
         self.records.forget_project();
         self.refresh_assets(project);
@@ -173,23 +203,50 @@ impl Media {
     /// An asset left the project, and its picture with it.
     pub(super) fn forget_asset(&mut self, reference: &str, project: &Project) {
         self.asset_thumbnails.remove(reference);
-        self.posterless.remove(reference);
+        self.seconds.remove(reference);
+        // One being looked at or listed now is of the folder as it was.
+        (self.look, self.listing) = (None, None);
+        self.made.retain(|f| f.reference != reference);
+        self.listed = None;
         self.refresh_assets(project);
     }
 
-    /// Read at most one picture off disk per frame, and turn it into a texture.
+    /// A file has another name, and keeps its picture.
+    pub(super) fn rename_asset(&mut self, from: &str, to: &str, project: &Project) {
+        let picture = self.asset_thumbnails.remove(from);
+        let seconds = self.seconds.remove(from);
+        for file in &mut self.made {
+            if file.reference == from {
+                to.clone_into(&mut file.reference);
+                to.rsplit('/')
+                    .next()
+                    .unwrap_or(to)
+                    .clone_into(&mut file.name);
+            }
+        }
+        self.forget_asset(from, project);
+        if let Some(picture) = picture {
+            self.asset_thumbnails.insert(to.to_owned(), picture);
+        }
+        if let Some(seconds) = seconds {
+            self.seconds.insert(to.to_owned(), seconds);
+        }
+    }
+
+    /// Read at most one workspace's picture off disk per frame, and look at one file at a time.
     ///
     /// One, because reading a PNG is a GStreamer pipeline: doing every card's on the frame
     /// a project tab first appears would be the one thing the UI is not allowed to do, which
     /// is cost the render a frame. A card with nothing yet draws its placeholder, and has
-    /// its picture the frame after.
+    /// its picture the frame after. A file's is read, decoded and made small on a worker, and
+    /// kept in `cache/` where the transcode and the soundtrack already are.
     pub(super) fn load_one_picture(
         &mut self,
         ctx: &egui::Context,
         graph: &Graph,
         project: &Project,
     ) {
-        self.collect_poster(ctx, project);
+        self.collect_look(ctx);
         let wanted = graph
             .workspaces()
             .iter()
@@ -202,80 +259,99 @@ impl Media {
             self.thumbnails.insert(id, texture);
             return;
         }
-        let Some(asset) = self
-            .assets
-            .iter()
-            .find(|a| !self.asset_thumbnails.contains_key(&a.reference))
-            .cloned()
+        if self.look.is_some() {
+            return;
+        }
+        let Some(file) = (self.assets.iter())
+            .chain(&self.made)
+            .find(|f| !self.asset_thumbnails.contains_key(&f.reference))
         else {
             return;
         };
-        let path = project.resolve(&asset.reference);
-        // A PNG is its own picture and needs no decode.
-        if asset
-            .name
-            .rsplit_once('.')
-            .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("png"))
-        {
-            let texture = load_picture(ctx, &path);
-            self.asset_thumbnails.insert(asset.reference, texture);
-            return;
-        }
-        // Everything else gets a poster: one frame out of it, written into `cache/` where
-        // the transcode and the soundtrack already live, so it is made once per file rather
-        // than once per session.
-        let Some(poster) = crate::video::clip::poster_path(&project.cache_dir(), &path) else {
-            self.asset_thumbnails.insert(asset.reference, None);
+        let (paths, file) = (project.asset_paths(), file.clone());
+        let (cache, reference) = (project.cache_dir(), file.reference.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let kind = if file.frames > 0 {
+                Kind::Picture
+            } else {
+                Kind::of(&file.name)
+            };
+            let _ = tx.send(Look::at(&cache, &paths.face(&file), kind));
+            wake.request_repaint();
+        });
+        self.look = Some((reference, rx));
+    }
+
+    /// Take a finished look at a file, if one finished. Never waits. A worker that died without
+    /// answering found nothing.
+    fn collect_look(&mut self, ctx: &egui::Context) {
+        let Some((reference, rx)) = self.look.take() else {
             return;
         };
-        if poster.is_file() {
-            let texture = load_picture(ctx, &poster);
-            self.asset_thumbnails.insert(asset.reference, texture);
-            return;
-        }
-        if self.posterless.contains(&asset.reference) {
-            self.asset_thumbnails.insert(asset.reference, None);
-            return;
-        }
-        // Nothing is written into `asset_thumbnails` yet: the entry is what stops the search
-        // coming back here, and the answer is not known until the worker says so.
-        if self.poster.is_none() {
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = tx.send(crate::video::clip::write_poster(&path, &poster));
-            });
-            self.poster = Some((asset.reference, rx));
+        let look = match rx.try_recv() {
+            Err(TryRecvError::Empty) => {
+                self.look = Some((reference, rx));
+                return;
+            }
+            Ok(look) => look,
+            Err(TryRecvError::Disconnected) => Look::default(),
+        };
+        let texture = look
+            .image
+            .and_then(|image| texture(ctx, &reference, &image));
+        self.asset_thumbnails.insert(reference.clone(), texture);
+        if let Some(seconds) = look.seconds {
+            self.seconds.insert(reference, seconds);
         }
     }
 
-    /// Take a finished poster, if one finished. Never waits.
-    fn collect_poster(&mut self, ctx: &egui::Context, project: &Project) {
-        let Some((reference, rx)) = self.poster.take() else {
-            return;
-        };
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => {
-                self.poster = Some((reference, rx));
-                return;
+    /// Keep the listing true while the project tab is on screen, where files come and go
+    /// without this program being asked: read again, off the frame, each time [`RELIST`] has
+    /// gone by.
+    pub(super) fn relist(&mut self, ctx: &egui::Context, project: &Project) {
+        if let Some(rx) = &self.listing {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Ok((root, assets, made)) if root == project.root() => self.take(assets, made),
+                _ => {}
             }
-            // The worker died without answering, which is a failure like any other.
-            Err(TryRecvError::Disconnected) => Err("no answer".to_string()),
-        };
-        match result {
-            Ok(()) => {
-                let path = crate::video::clip::poster_path(
-                    &project.cache_dir(),
-                    &project.resolve(&reference),
-                );
-                let texture = path.as_deref().and_then(|p| load_picture(ctx, p));
-                self.asset_thumbnails.insert(reference, texture);
-            }
-            Err(e) => {
-                log::debug!("no poster for {reference}: {e}");
-                self.posterless.insert(reference);
-            }
+            self.listing = None;
+            self.listed = Some(std::time::Instant::now());
         }
+        let due = self.listed.map(|at| RELIST.saturating_sub(at.elapsed()));
+        if let Some(left) = due.filter(|left| !left.is_zero()) {
+            ctx.request_repaint_after(left);
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (paths, root) = (project.asset_paths(), project.root().to_path_buf());
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send((root, paths.assets(), paths.made()));
+            wake.request_repaint();
+        });
+        self.listing = Some(rx);
+    }
+
+    /// Take a new listing, forgetting the picture of anything that is another file now or gone.
+    fn take(&mut self, assets: Vec<AssetInfo>, made: Vec<AssetInfo>) {
+        let was = self.assets.iter().chain(&self.made);
+        let changed: Vec<String> = was
+            .filter(|old| {
+                !assets.iter().chain(&made).any(|new| {
+                    new.reference == old.reference
+                        && (new.size, new.modified) == (old.size, old.modified)
+                })
+            })
+            .map(|old| old.reference.clone())
+            .collect();
+        for reference in changed {
+            self.asset_thumbnails.remove(&reference);
+            self.seconds.remove(&reference);
+        }
+        (self.assets, self.made) = (assets, made);
     }
 
     /// Whether a file dialog is already up.

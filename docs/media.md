@@ -1257,9 +1257,12 @@ it, so a path outside `assets/` — one somebody typed by hand — still means i
 
 ## Posters
 
-Every file in `assets/` gets one: **a single frame, decoded out of the file itself, written
-into `cache/` as a PNG at most `POSTER_WIDTH` across.** The file picker on a node draws it and
-so does the project tab's asset card, which is what makes those two the same object seen twice.
+Every file in `assets/` gets one, and every one the project has made: **a small picture made
+out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
+(`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
+is the shape of its loudness, white on nothing so the page tints it. The file picker on a node
+draws it and so does the project tab's tile, which is what makes those two the same object seen
+twice. The same look finds how long the file plays.
 
 **Out of the source, not out of the transcode.** A poster is wanted for every file in the
 folder including the ones no node has played yet, and those have no cache entry — waiting for
@@ -1277,6 +1280,15 @@ cannot decode. Those keep the icon their extension gives them. The poster is key
 source alone, like the soundtrack, so it lands in `cache/` under the same prefix everything
 derived from that file does — which is what makes removing an asset remove its poster with it,
 without `remove_asset` knowing posters exist.
+
+## The preview
+
+`video/preview.rs` plays the file chosen on [the project tab](ui.md#the-project-tab), picture and
+sound, out of the original rather than a transcode, since nothing has to loop it or read it
+backwards. It is a pipeline of its own on a thread of its own: opening, seeking and closing one
+can each block, and the frame thread only sends it a word and reads the last picture. Its sound
+goes out of the monitor, as every node's does, at four fifths of full, and into no analyzer and no recording. It
+opens paused on its first picture. One that cannot be opened says why in the scrubber's place.
 
 ## What the tests can and cannot do
 

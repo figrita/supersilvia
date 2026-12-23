@@ -7498,8 +7498,7 @@ fn the_plus_tab_makes_a_solids_workspace_born_holding_a_render() {
     h.get_by_label("tab project").click();
     h.run_steps(2);
     assert!(
-        h.query_by_label_contains("🧊 Solids · open · 3 nodes")
-            .is_some(),
+        h.query_by_label_contains(": Solids, 3 nodes").is_some(),
         "the card says its kind"
     );
 
@@ -9363,8 +9362,7 @@ fn duplicate_on_a_workspace_card_is_the_same_gesture() {
     let mut h = harness();
     h.step();
     click_tab(&mut h, "tab project");
-    h.get_by_label("duplicate Workspace 1").click();
-    h.run_steps(2);
+    card_menu(&mut h, "Workspace 1", "Duplicate");
     assert_eq!(workspace_names(&h), ["Workspace 1", "Workspace 1 copy"]);
     assert_eq!(
         h.state().active(),
@@ -9502,9 +9500,7 @@ fn closing_from_the_project_tab_takes_the_tab_and_the_card_says_closed() {
     click_tab(&mut h, "tab project");
     assert!(h.query_by_label("workspace card Workspace 2").is_some());
 
-    // Clicking the card opens it. **Over the picture**, not the middle: the blurb is a text
-    // editor in place and the buttons are buttons, so they take their own clicks, and what
-    // is left over is the card's — which is what `UiBuilder::sense` registers underneath.
+    // Clicking the card opens it.
     let card = h.get_by_label("workspace card Workspace 2").rect();
     click_with(
         &mut h,
@@ -9515,11 +9511,7 @@ fn closing_from_the_project_tab_takes_the_tab_and_the_card_says_closed() {
     assert_eq!(h.state().active(), Active::Workspace(second));
 
     click_tab(&mut h, "tab project");
-    let buttons: Vec<_> = h.get_all_by_label("Close").collect();
-    assert_eq!(buttons.len(), 2, "one per open workspace");
-    drop(buttons);
-    h.get_all_by_label("Close").last().unwrap().click();
-    h.run_steps(2);
+    card_menu(&mut h, "Workspace 2", "Close tab");
 
     assert!(!h.state().open_workspaces().contains(&second));
     assert!(
@@ -9530,10 +9522,20 @@ fn closing_from_the_project_tab_takes_the_tab_and_the_card_says_closed() {
         h.query_by_label("workspace card Workspace 2").is_some(),
         "the card is not: a closed workspace is still in the project"
     );
+    h.get_by_label("more for Workspace 2").click();
+    h.run_steps(2);
     assert!(
-        h.query_by_label("Open").is_some(),
+        h.query_by_label("Open tab").is_some(),
         "and the card offers to open it again"
     );
+}
+
+/// Choose `entry` from the menu on a workspace's card.
+fn card_menu(h: &mut Harness<'_, App>, workspace: &str, entry: &str) {
+    h.get_by_label(&format!("more for {workspace}")).click();
+    h.run_steps(2);
+    h.get_by_label(entry).click();
+    h.run_steps(3);
 }
 
 /// **A workspace's Delete asks where nodes go with it**, saying how many and which channel of
@@ -9541,7 +9543,7 @@ fn closing_from_the_project_tab_takes_the_tab_and_the_card_says_closed() {
 /// nothing on it goes at once, and the last one's Delete is off.
 #[test]
 fn deleting_a_workspace_asks_only_where_nodes_go_with_it() {
-    let mut h = harness();
+    let mut h = wide_harness();
     h.step();
     let dir = std::env::temp_dir().join(format!("ssw-ui-delete-{}", std::process::id()));
     h.state_mut().new_project(dir.join("friday"));
@@ -9561,10 +9563,7 @@ fn deleting_a_workspace_asks_only_where_nodes_go_with_it() {
     h.state_mut()
         .show_on(supersilvia::mixer::Channel::B, output);
     click_tab(&mut h, "tab project");
-    let delete = |h: &mut Harness<'_, App>, name: &str| {
-        h.get_by_label(&format!("delete {name}")).click();
-        h.run_steps(3);
-    };
+    let delete = |h: &mut Harness<'_, App>, name: &str| card_menu(h, name, "Delete…");
 
     delete(&mut h, "Workspace 2");
     assert!(h.query_by_label("Delete Workspace 2?").is_some());
@@ -9585,12 +9584,14 @@ fn deleting_a_workspace_asks_only_where_nodes_go_with_it() {
     h.run_steps(2);
     assert_eq!(count(&h), 1, "Enter deletes it");
     assert_eq!(h.state().toast(), Some("Deleted Workspace 2"));
+    h.get_by_label("more for Workspace 1").click();
+    h.run_steps(2);
     assert!(
-        h.get_by_label("delete Workspace 1")
-            .accesskit_node()
-            .is_disabled(),
+        h.get_by_label("Delete…").accesskit_node().is_disabled(),
         "a project keeps one"
     );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
     h.state_mut().undo();
     h.run_steps(2);
     assert_eq!(count(&h), 2);
@@ -9731,7 +9732,7 @@ fn a_saved_workspace_card_shows_its_picture() {
 #[test]
 fn workspace_export_is_offered_and_writes_the_workspace_out() {
     let dir = project_dir("export");
-    let mut h = harness();
+    let mut h = wide_harness();
     h.step();
     h.state_mut().new_project(dir.join("friday"));
     h.step();
@@ -9747,7 +9748,9 @@ fn workspace_export_is_offered_and_writes_the_workspace_out() {
     // And on the card, because a thing leaves from the thing.
     click_tab(&mut h, "tab project");
     h.run_steps(2);
-    assert!(h.query_by_label("export Workspace 1").is_some());
+    h.get_by_label("more for Workspace 1").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Export…").is_some());
 
     let out = dir.join("out");
     std::fs::create_dir_all(&out).unwrap();
@@ -9796,9 +9799,9 @@ fn asset_and_user(
 }
 
 #[test]
-fn the_assets_section_lists_a_file_its_user_and_refuses_to_remove_it() {
+fn the_media_lists_a_file_its_users_and_keeps_it_while_there_are_any() {
     let dir = project_dir("assets");
-    let mut h = harness();
+    let mut h = wide_harness();
     h.step();
     h.state_mut().new_project(dir.join("friday"));
     h.step();
@@ -9812,6 +9815,8 @@ fn the_assets_section_lists_a_file_its_user_and_refuses_to_remove_it() {
         h.query_by_label("asset card gumbasia.webm").is_some(),
         "the card is in the tree, named by the file"
     );
+    h.get_by_label("asset card gumbasia.webm").click();
+    h.run_steps(2);
     assert!(
         h.query_by_label("video1.file on Workspace 1").is_some(),
         "and so is the node using it, on the workspace it is on"
@@ -9821,14 +9826,34 @@ fn the_assets_section_lists_a_file_its_user_and_refuses_to_remove_it() {
         "an asset enters the project at the list it joins"
     );
 
-    // Removing it is refused while the node points at it, and the reason says by what.
-    h.get_by_label("remove gumbasia.webm").click();
+    let locked = |h: &Harness<'_, App>| {
+        h.get_by_label("remove gumbasia.webm")
+            .accesskit_node()
+            .is_disabled()
+    };
+    assert!(locked(&h), "a node plays it");
+
+    // The Main Input playing it is a use like any other.
+    let video = h.state().graph().iter().map(|(id, _)| id).last().unwrap();
+    h.state_mut()
+        .apply(Command::SetOption {
+            node: video,
+            key: "file",
+            value: String::new(),
+        })
+        .unwrap();
     h.run_steps(2);
-    assert!(
-        h.state().file_status().contains("video1.file"),
-        "refused, and it says by what: {:?}",
-        h.state().file_status()
-    );
+    assert!(!locked(&h), "nothing plays it");
+    h.state_mut()
+        .handle_main_input(supersilvia::ui::maininput::MainInputAction::SetVideo(
+            supersilvia::maininput::VideoSource::File {
+                asset: "assets/gumbasia.webm".to_owned(),
+            },
+        ));
+    h.run_steps(2);
+    assert!(locked(&h) && h.query_by_label("Main Input").is_some());
+    h.state_mut().remove_file("assets/gumbasia.webm");
+    assert!(h.state().file_status().contains("the Main Input"));
     assert!(
         h.state()
             .project()
@@ -9843,7 +9868,7 @@ fn the_assets_section_lists_a_file_its_user_and_refuses_to_remove_it() {
 #[test]
 fn removing_an_unused_asset_takes_the_file_and_the_card() {
     let dir = project_dir("assets-remove");
-    let mut h = harness();
+    let mut h = wide_harness();
     h.step();
     h.state_mut().new_project(dir.join("friday"));
     h.step();
@@ -9856,7 +9881,14 @@ fn removing_an_unused_asset_takes_the_file_and_the_card() {
     h.run_steps(2);
     assert!(h.query_by_label("asset card logo.png").is_some());
 
+    // No undo brings a file back, so it is asked about first.
+    h.get_by_label("asset card logo.png").click();
+    h.run_steps(2);
     h.get_by_label("remove logo.png").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("Remove logo.png?").is_some());
+    assert!(h.state().project().resolve("assets/logo.png").is_file());
+    h.key_press(egui::Key::Enter);
     h.run_steps(2);
 
     assert!(!h.state().project().resolve("assets/logo.png").is_file());
@@ -9864,6 +9896,142 @@ fn removing_an_unused_asset_takes_the_file_and_the_card() {
         h.query_by_label("asset card logo.png").is_none(),
         "and the list is what the folder holds"
     );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// **A file renamed in the details is renamed everywhere**: the folder, the graph, every state
+/// an undo goes back to, and the files already saved. Nothing about it is an edit.
+#[test]
+fn a_file_renamed_on_the_project_tab_keeps_every_node_that_plays_it() {
+    let dir = project_dir("assets-rename");
+    let mut h = wide_harness();
+    h.step();
+    h.state_mut().new_project(dir.join("friday"));
+    h.step();
+    let first = h.state().graph().workspaces()[0].id;
+    asset_and_user(&mut h, &dir.join("elsewhere"), first);
+    h.state_mut().save_project().unwrap();
+    let node = h.state().graph().iter().map(|(id, _)| id).last().unwrap();
+    // One edit after the save, so there is a state to go back to.
+    h.state_mut()
+        .apply(Command::MoveNodes {
+            moves: vec![(node, Pos2::new(300.0, 40.0))],
+        })
+        .unwrap();
+    let edits = h.state().history().len();
+
+    click_tab(&mut h, "tab project");
+    h.get_by_label("asset card gumbasia.webm").click();
+    h.run_steps(2);
+    h.get_by_label("file name").click();
+    h.run_steps(2);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.step();
+    let typed = egui::Event::Text("clay \"take 2\"".to_owned());
+    h.input_mut().events.push(typed);
+    h.step();
+    h.key_press(egui::Key::Enter);
+    h.run_steps(3);
+
+    let named = "assets/clay \"take 2\".webm";
+    let plays = |h: &Harness<'_, App>| h.state().graph().get(node).unwrap().options["file"].clone();
+    if cfg!(windows) {
+        // A quote is no part of a file's name there, and the file keeps the one it has.
+        assert_eq!(plays(&h), "assets/gumbasia.webm");
+        return;
+    }
+    assert!(
+        h.query_by_label("asset card clay \"take 2\".webm")
+            .is_some()
+    );
+    assert_eq!(plays(&h), named);
+    assert!(h.state().project().resolve(named).is_file());
+    assert!(!h.state().project().resolve("assets/gumbasia.webm").exists());
+    assert_eq!(h.state().history().len(), edits, "not an edit");
+    h.state_mut().undo();
+    assert_eq!(
+        plays(&h),
+        named,
+        "and an undo goes back to a graph that says it"
+    );
+    let (_, saved, _) = supersilvia::project::Project::open(dir.join("friday")).unwrap();
+    assert_eq!(saved.get(node).unwrap().options["file"], named, "as saved");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Replace points every node that plays the file at another one, as one undo step.
+#[test]
+fn a_file_is_replaced_everywhere_in_one_step() {
+    let dir = project_dir("assets-replace");
+    let mut h = wide_harness();
+    h.step();
+    h.state_mut().new_project(dir.join("friday"));
+    h.step();
+    let first = h.state().graph().workspaces()[0].id;
+    for _ in 0..2 {
+        asset_and_user(&mut h, &dir.join("elsewhere"), first);
+    }
+    let other = dir.join("elsewhere/better.webm");
+    std::fs::write(&other, b"a better clip").unwrap();
+    h.state_mut().answer_file_dialogs(Some(other));
+
+    click_tab(&mut h, "tab project");
+    h.get_by_label("asset card gumbasia.webm").click();
+    h.run_steps(2);
+    let edits = h.state().history().len();
+    h.get_by_label("replace gumbasia.webm").click();
+    h.run_steps(4);
+    let playing = |h: &Harness<'_, App>, file: &str| {
+        let nodes = h.state().graph().iter();
+        nodes.filter(|(_, n)| n.options["file"] == file).count()
+    };
+    assert_eq!(playing(&h, "assets/better.webm"), 2);
+    assert_eq!(h.state().history().len(), edits + 1);
+    h.state_mut().undo();
+    assert_eq!(playing(&h, "assets/gumbasia.webm"), 2, "the old one stayed");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// What the project made is listed under Renders and nowhere else, until it is brought in.
+#[test]
+fn a_render_is_listed_apart_and_can_be_used_as_media() {
+    let dir = project_dir("assets-renders");
+    let mut h = wide_harness();
+    h.step();
+    h.state_mut().new_project(dir.join("friday"));
+    h.step();
+    let renders = dir.join("friday/renders");
+    std::fs::create_dir_all(renders.join("output2-001")).unwrap();
+    for name in ["output1-001.mp4", "output1-002.unfinished.mp4"] {
+        std::fs::write(renders.join(name), b"a film").unwrap();
+    }
+    std::fs::write(renders.join("output2-001/frame-00001.png"), b"one").unwrap();
+
+    click_tab(&mut h, "tab project");
+    // The folders are read off the frame.
+    let mut shown = false;
+    for _ in 0..200 {
+        h.step();
+        shown = h.query_by_label("show Renders 2").is_some();
+        if shown {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        shown,
+        "the film and the sequence, and not the unfinished one"
+    );
+    assert!(h.query_by_label("asset card output1-001.mp4").is_none());
+    h.get_by_label("show Renders 2").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("asset card output2-001").is_some());
+    h.get_by_label("asset card output1-001.mp4").click();
+    h.run_steps(2);
+    h.get_by_label("use output1-001.mp4").click();
+    h.run_steps(2);
+    let brought = h.state().project().resolve("assets/output1-001.mp4");
+    assert_eq!(std::fs::read(brought).unwrap(), b"a film");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -9983,6 +10151,19 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
 
     click_tab(&mut h, "tab project");
     h.run_steps(4);
+    h.snapshot("project_tab_narrow");
+
+    // A chosen file's details: in the list's place there, and beside it on a wider page.
+    h.get_by_label("asset card gumbasia.webm").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("search media").is_none());
+    h.get_by_label("back to all media").click();
+    h.run_steps(2);
+    h.set_size(egui::vec2(1400.0, 900.0));
+    h.run_steps(2);
+    h.get_by_label("asset card gumbasia.webm").click();
+    h.run_steps(4);
+    assert!(h.query_by_label("search media").is_some());
     h.snapshot("project_tab");
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -10492,7 +10673,7 @@ fn with_no_pointer_a_drop_lands_at_the_views_centre() {
 /// put a node on, and the Assets list is what it joins.
 #[test]
 fn a_file_dropped_on_the_project_tab_is_an_asset_and_makes_no_node() {
-    let mut h = harness();
+    let mut h = wide_harness();
     h.step();
     click_tab(&mut h, "tab project");
     drop_file(&mut h, file_to_drop("drop-asset", "gumbasia.webm"));

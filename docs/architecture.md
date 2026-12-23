@@ -312,7 +312,7 @@ the folder.
 | `folder.rs` | nothing | what a project folder may name and hold: which names are one file in a folder on every machine, and which files are really inside it. |
 | `hold.rs` | `folder.rs`, `project.rs` | whose a project folder is while it is open: the lock on its `.lock`, taken by the app, that says another process has the project open. |
 | `examples.rs` | nothing | the Example Library: every `assets/examples/` workspace file, compiled in by `build.rs`'s list — [the Example Library](#the-example-library). |
-| `project.rs` | `workspace.rs`, `folder.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. |
+| `project.rs` | `workspace.rs`, `folder.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. `project/library.rs` is its files one by one: what it has made, and a rename through everything that names the file. |
 | `synth/` | `clock.rs`, `graph/`, `compile/`, `nodes/`, `audio/`, `video/`, `maininput.rs`, `mixer.rs`, `render/` | the **running state**, the tick over it, and the thread it runs on: the clock, every `CpuNode`, what they published, the Main Input's capture, the offline render — and the `Renderer`, on the `render::Gpu` it was made on, which the renderer holds: a clone of the one device and its one queue. Holds the editor's `Graph` through a shared `Arc`, handed across on an edit, and writes only a copy of its own — a MIDI knob or a node's `write_control`, through `Arc::make_mut`. It names no graphics crate — `tests/rules.rs` keeps `wgpu`, `egui` and `eframe` out — because what a node computes may not depend on what draws it, and because it hands the renderer nothing to draw with: the renderer keeps the handle it was made on. |
 | `app/` | all of them | owns the **document**, applies commands, drives the frame. `App` keeps the view and the frame — the canvas, the tabs, the start menu, the theme, the preferences window, the confirm and the frame meters — and owns the rest as four parts, a struct each whose fields only its own module can reach, so one part reaches another only by being handed it: `document/` is `Document` — the graph, the undo ring, the edit serials and the clipboard, with `apply` its one door; `link/` is `SynthLink` — the synth's host, the snapshot, the plan and its counters, what it keeps per Output and per pass, handed the session by `App::with_link`; `midi` is `MidiDesk` — learning, the monitor, the map as last sent and the barriers; `media` is `Media` — the assets and their pictures, the file dialog, the status line and the offline render's bookkeeping. Where two parts move together it is `App` that says so, at one call site: `edit` is `App::apply`, which hands what an applied command did to whoever owns it. `mod.rs` holds the struct, the workspaces on screen and the frame's housekeeping; `files`, `frame`, `maininput`, `render`, `show` and `undo` each `impl App` over the parts' methods. |
 | `check.rs` | GStreamer, `render/`, `platform/`, `video/`, `preferences.rs`, `project.rs` | `supersilvia --check`, `--version` and `--help`, answered before `main` makes anything else: the report of what the machine gives the app — GStreamer and every element a pipeline makes, grouped by what each serves and named by the plugin set a distribution packages it in, a hardware codec pair, its encoder tried on a few frames, the GPU `render::adapter` picks, `platform::check::machine`'s lines, and the NDI® runtime — each line a PASS, a WARN for a feature it turns off, or a FAIL for what the app cannot run without, which makes the exit code 1. The binary ships without the machine's libraries, and this is how a tester finds out what theirs lacks ([packaging/linux/TESTERS.md](../packaging/linux/TESTERS.md)). |
@@ -1073,14 +1073,27 @@ time for the cost of a re-import.
 **Which nodes use which asset is computed by walking every node's `Asset` options** — the
 [option kind](nodes.md#option-kinds) that names a file, so the walk asks what a node declares
 rather than inferring it from an option that happens to hold a path. That walk is what the
-project tab's asset cards show — which nodes on which workspaces reference each file — and each user
-goes there when it is clicked.
+project tab's details show — which nodes on which workspaces reference the file — and each user
+goes there when it is clicked. The Main Input is a user too, asked separately, since its file is
+not a node's.
+
+**Renaming a file renames every mention of it, and is not an edit** (`Project::rename_asset`,
+`Document::rename_asset`). The reference is its name, so the graph, every state in the undo and
+redo stacks, the clipboard, the Main Input, and the files the last save and the last autosave
+wrote are all rewritten to the new one, and what the cache derived from it is renamed with it
+rather than made again. The saved files are rewritten because the file they name is gone from
+under its old name at once, whether or not the project is saved afterwards; they keep their
+times, so nothing looks newer than it was. An undo goes back past a rename without undoing it.
+
+**Replacing one is an edit**: `Command::ReplaceAsset` points every node that plays a file at
+another, in one step, and leaves both files where they are.
 
 **Removing an asset is a gesture on the project tab, not something a save does: Save deletes
 nothing under `assets/` or `cache/`** but a painting file it wrote and no longer names — see
 below. `Project::remove_asset` is **refused while anything
-references it**, and says by what, because a node pointing at a file the project no longer
-holds is a silent break and the usage list on the card is the answer to what to do about it.
+uses it**, a node or the Main Input, and says what, because a node pointing at a file the
+project no longer holds is a silent break and the list of users is the answer to what to do
+about it.
 An unreferenced one goes, and **what was derived from it goes with it**: a transcode of
 something that is gone is bytes nobody will ever ask for. Everything a source produces is
 named after that source — `clip::cache_path` carries the source key as well as the settings

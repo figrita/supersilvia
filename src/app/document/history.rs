@@ -55,6 +55,11 @@ pub(super) struct Step {
 }
 
 impl Step {
+    /// Change the graph in this step where it lies.
+    pub(super) fn rewrite(&mut self, change: impl FnOnce(&mut Graph)) {
+        change(Arc::make_mut(&mut self.graph));
+    }
+
     /// A step holding `graph`, counted against `beside`: the graph on the other side of
     /// `command`, which is its neighbour in the ring.
     pub(super) fn new(graph: Arc<Graph>, beside: &Graph, command: Command, serial: u64) -> Self {

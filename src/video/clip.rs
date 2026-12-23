@@ -283,6 +283,9 @@ fn fitting(sizes: &[[(i32, i32); 2]], width: u32, height: u32) -> Result<(), Str
 
 // ------------------------------------------------------------------------------ the cache
 
+/// The shorter sides a clip is prepared at: the `video` node's Size, and the Main Input's.
+pub const SHORT_SIDES: [u32; 2] = [720, 1080];
+
 /// The transcode's settings: everything that changes what the cached file contains.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Settings {
@@ -318,7 +321,11 @@ fn fnv1a(bytes: &[u8], mut hash: u64) -> u64 {
 ///
 /// `None` if the source cannot be stat'ed.
 fn source_key(cache: &Path, source: &Path) -> Option<u64> {
-    let meta = std::fs::metadata(source).ok()?;
+    Some(key_of(cache, source, &std::fs::metadata(source).ok()?))
+}
+
+/// The same, of a file whose metadata is `meta`, whether or not `source` names it yet.
+fn key_of(cache: &Path, source: &Path, meta: &std::fs::Metadata) -> u64 {
     // The project root is the folder holding the cache.
     let inside = cache
         .parent()
@@ -334,8 +341,23 @@ fn source_key(cache: &Path, source: &Path) -> Option<u64> {
     let name = inside.unwrap_or(source).to_string_lossy().into_owned();
     let mut h = fnv1a(name.as_bytes(), 0xcbf2_9ce4_8422_2325);
     h = fnv1a(&meta.len().to_le_bytes(), h);
-    h = fnv1a(&mtime.to_le_bytes(), h);
-    Some(h)
+    fnv1a(&mtime.to_le_bytes(), h)
+}
+
+/// What each thing derived from the source known by `key` is called.
+fn transcode(key: u64, settings: Settings) -> String {
+    let mut h = fnv1a(&settings.short_side.to_le_bytes(), key);
+    h = fnv1a(RECIPE.as_bytes(), h);
+    h = fnv1a(settings.codec.name.as_bytes(), h);
+    format!("{key:016x}-{h:016x}.mp4")
+}
+
+fn soundtrack(key: u64) -> String {
+    format!("{key:016x}.pcm")
+}
+
+fn poster(key: u64) -> String {
+    format!("{key:016x}.upright.png")
 }
 
 /// Where the transcode of `source` under `settings` lives in `cache`, whether or not it
@@ -345,11 +367,7 @@ fn source_key(cache: &Path, source: &Path) -> Option<u64> {
 /// entries in one project folder and each re-encodes only what it cannot decode. `None` if
 /// the source cannot be stat'ed.
 pub fn cache_path(cache: &Path, source: &Path, settings: Settings) -> Option<PathBuf> {
-    let key = source_key(cache, source)?;
-    let mut h = fnv1a(&settings.short_side.to_le_bytes(), key);
-    h = fnv1a(RECIPE.as_bytes(), h);
-    h = fnv1a(settings.codec.name.as_bytes(), h);
-    Some(cache.join(format!("{key:016x}-{h:016x}.mp4")))
+    Some(cache.join(transcode(source_key(cache, source)?, settings)))
 }
 
 /// Every file in `cache` derived from this source, whatever settings made it.
@@ -378,14 +396,36 @@ pub fn cache_entries(cache: &Path, source: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Name what was derived from `old` after `new`, which is the same file under another name. One
+/// that will not move is made again.
+pub fn rekey(cache: &Path, old: &Path, new: &Path) {
+    let Some(meta) = std::fs::metadata(new).ok() else {
+        return;
+    };
+    let (from, to) = (key_of(cache, old, &meta), key_of(cache, new, &meta));
+    let every = crate::platform::video::CODECS.iter().flat_map(|codec| {
+        SHORT_SIDES.map(|short_side| Settings {
+            short_side,
+            codec: *codec,
+        })
+    });
+    let names = |key: u64| {
+        let transcodes = every.clone().map(move |settings| transcode(key, settings));
+        transcodes.chain([soundtrack(key), poster(key)])
+    };
+    for (was, is) in names(from).zip(names(to)) {
+        // Most were never made.
+        let _ = std::fs::rename(cache.join(was), cache.join(is));
+    }
+}
+
 /// Where the decoded soundtrack of `source` lives in `cache`, whether or not it exists yet.
 ///
 /// Keyed on the file alone, not on the transcode settings: a resolution change does not
 /// change what the track sounds like, and re-decoding an hour of audio to find that out would
 /// be an hour of audio decoded for nothing.
 pub fn audio_cache_path(cache: &Path, source: &Path) -> Option<PathBuf> {
-    let h = source_key(cache, source)?;
-    Some(cache.join(format!("{h:016x}.pcm")))
+    Some(cache.join(soundtrack(source_key(cache, source)?)))
 }
 
 /// Where the poster frame of `source` lives in `cache`, whether or not it exists yet.
@@ -393,8 +433,7 @@ pub fn audio_cache_path(cache: &Path, source: &Path) -> Option<PathBuf> {
 /// Keyed on the file alone, like the soundtrack and for the same reason: a resolution
 /// change does not change what the first second looks like.
 pub fn poster_path(cache: &Path, source: &Path) -> Option<PathBuf> {
-    let h = source_key(cache, source)?;
-    Some(cache.join(format!("{h:016x}.upright.png")))
+    Some(cache.join(poster(source_key(cache, source)?)))
 }
 
 /// How wide a poster is written. Enough for a card at any zoom the project tab draws one at,

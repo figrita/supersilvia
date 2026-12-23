@@ -490,6 +490,13 @@ impl Document {
                     self.mark(&mut out, node);
                 }
             }
+            // An asset is never in the shader, so nothing is rebuilt.
+            Command::ReplaceAsset { ref from, ref to } => {
+                if from == to || !crate::project::library::repoint(self.graph_mut(), from, to) {
+                    out.nothing = true;
+                    return Ok(out);
+                }
+            }
             Command::SetSettings {
                 node,
                 ref options,

@@ -228,43 +228,72 @@ looked at.
 showing, is reachable by `Ctrl`+1, and is what an empty project shows. Why the other two
 lost is in [decisions.md](decisions.md#the-project-tab-is-a-pinned-first-tab).
 
-A **Workspaces** section: one card per workspace in project order, **open or not**, with its
-picture, its name, kind — `🧊 Solids` on a solids one, as the Solids category wears it, and
-`Video` bare — open-or-closed state and node count, and its blurb. Its **New workspace** menu
-offers each kind, as the tab bar's `+` does. Each card is a
-`Response` with `widget_info` named `workspace card Workspace 1`; `UiBuilder::sense` registers
-the card's own sense *below* the buttons on it, so a button takes its own click and the rest
-of the card takes the rest.
+**The page never scrolls; its parts do.** The workspaces, the files and the chosen file's
+details each scroll on their own, so the search, the filters and Import… stay put however much
+the project holds.
+
+**Workspaces** is at the top, across the whole width: a card to each in project order, **open
+or not**, the row's width shared evenly among as many as fit at 180 points. Its heading folds
+it away. Its **New workspace** menu offers each kind, as the tab bar's `+` does. A card is its
+picture, its name with the mark its kind's tab wears before it, and one line under that: its
+description, or how many nodes it has where it has none, and `closed` where it has no tab. An
+open one's picture has the stronger outline.
 
 | on a card | |
 | --- | --- |
-| click | open it and show it |
-| Open / Close | give it a tab, or take it away |
-| Rename | inline, on the card |
+| click the picture | open it and show it |
+| drag the picture | reorder, which is tab order; a line in `primary` says where it would land |
+| double-click the name | rename it in place |
+| `⋯`, or a right click | the menu below |
+
+| in its menu | |
+| --- | --- |
+| Close tab / Open tab | take its tab away, or give it one |
+| Rename, Edit description | a one-line editor where the line is. Enter and clicking away keep it, Escape drops it |
 | Duplicate | the workspace whole, beside it, opened and shown — the tab's Duplicate |
-| the blurb | a single-line editor in place — the line *is* the editor, and Enter or clicking away commits it as `SetBlurb` |
-| Export | write it out on its own, wherever the folder dialog says |
-| Delete | asks where nodes go with it: *Delete Tunnel?*, how many go, how many stay because they are on another workspace too, which channel of the mix it is on, and that Undo brings it back. A workspace that takes no node with it goes at once. Off on a project's only workspace |
-| drag | reorder, which is tab order |
+| Export… | write it out on its own, wherever the folder dialog says |
+| Delete… | asks where nodes go with it: *Delete Tunnel?*, how many go, how many stay because they are on another workspace too, which channel of the mix it is on, and that Undo brings it back. A workspace that takes no node with it goes at once. Off on a project's only workspace |
 
 **The picture is the last one a save read back**, loaded from `workspaces/<name>.png` and
-re-loaded when a save rewrites it; a workspace with none — never saved, or its Output
-unplugged — draws the placeholder rectangle instead, which is the same size, so the layout
-does not move when the picture arrives. **One picture is read per frame at most**: reading a
-PNG is a GStreamer pipeline, and doing every card's on the frame the page first appears is
-exactly the thing the UI is not allowed to do.
+re-loaded when a save rewrites it. A workspace with none says why, *No Output yet* or *No
+picture until it is saved*, in a rectangle the same size, so nothing moves when the picture
+arrives. **One picture is read per frame at most**: reading a PNG is a GStreamer pipeline, and
+doing every card's on the frame the page first appears is exactly the thing the UI is not
+allowed to do.
 
-An **Assets** section below it: one card per file in `assets/`, used or not, with a picture
-where there is a reader for the format — a `.png` is read through `video/png.rs`, and a clip
-shows its icon, since its first frame would be a decode pipeline of its own — its name, its size,
-and **which nodes on which workspaces reference it**, each one going there when it is clicked,
-the way a cross-workspace tag does. Each card offers Export (copy it out to a folder), Reveal
-(the desktop's file manager on its folder, spawned and never waited on by the frame thread)
-and Remove, which is [refused while anything references
-it](architecture.md#assets) with the reason on the status line.
+**Media** is under it (`ui/project/media.rs`): a tile to each file, with [its
+picture](media.md#posters), how long it plays, its name, its size and `unused` where nothing
+plays it. Only the tiles in sight are drawn. Above them are a search by name, a filter — All,
+Images, Video, Audio, Unused, Renders, each with how many it lists where there is room for the
+number — the order (Name, Newest, Largest), and a slider for the size of the pictures, which is
+[a preference](#preferences).
+
+**Renders is what the project made**: the films, PNG sequences, recordings and Snaps in
+`renders/`, `recordings/` and `snaps/`. They are listed only there, since they are not the
+project's media until **Use as media** copies one into `assets/`. A sequence is one tile. The
+folders are read on a worker once a second while the page is showing.
+
+**A chosen file's details are beside the tiles**, and with none chosen the totals are. The page
+narrower than 640 points has no room for both, so there the details take the tiles' place, with
+a button back to them. They hold:
+
+- **the file, playing** — a clip or a sound has a play button and a scrubber, it is heard on
+  the monitor, and a chosen clip shows its picture where the scrubber is
+  ([media.md](media.md#the-preview)). Nothing plays until play is pressed, and choosing another
+  file or leaving the page stops it.
+- **its name**, typed over, without its ending. A name is [the file's
+  everywhere](architecture.md#assets), so every node goes on playing it. A painting's is not
+  editable, since its node names it.
+- what it is, its format, its size and when it came.
+- **Used by**: every node that plays it and the Main Input where it does, each going there when
+  it is clicked, the way a cross-workspace tag does.
+- **Replace…** points everything in the graph that plays it at another file, as one undo step.
+  **Export…** copies it out to a folder. **Show in folder** is the desktop's file manager,
+  spawned and never waited on by the frame thread. **Remove…** asks first, since no undo brings
+  a file back, and is [refused while anything uses it](architecture.md#assets).
 
 **A thing enters a project at the list and leaves from the thing.** Import… is at the top of
-each section — a `.ssw` for workspaces, any file for assets — and dropping a file on the
+each section — a `.ssw` for workspaces, any file for media — and dropping a file on the
 window is the same import: a `.ssw` is a workspace and anything else is media. Export is on
 the card, and on the Workspace menu, because it acts on one thing and that is where you are.
 
@@ -277,7 +306,7 @@ on a thread, which takes only a `text/uri-list` over the editor's own surface an
 the drag enters. `App::feed_file_drags` puts what it hears into egui's input before each frame,
 as hovered and dropped files and, since a drag holds the pointer, as the pointer's position — so
 a drop from Dolphin lands under the hand as one on X11, Windows or the Mac does. With the project tab showing there is no
-canvas, so media is an asset and nothing else, and the Assets list is what it joins. A `.ssw` is
+canvas, so media is an asset and nothing else, and it joins the Media list, chosen. A `.ssw` is
 imported as a workspace on either. **While a file is held over the window** an outline in `primary`,
 as a tab offered a node is lit, rings where it would land — the canvas, or the page — and one line at its top says what
 the drop will make: `new Video node on Tunnel`, `tunnel.ssw: import as workspace`,
@@ -287,8 +316,8 @@ frame the files leave or land (`App::show_drop_hint`, from egui's `hovered_files
 
 **Every card and button is a `Response` with `widget_info`**, and where the text on one is not
 unique the widget carries a name that is: `asset card gumbasia.webm`, `remove gumbasia.webm`,
-`export Workspace 1`. Four cards each carrying a Remove would otherwise be four widgets called
-Remove, and neither a test nor an agent could reach any of them by name. **The widget carries
+`more for Workspace 1`. Four cards each carrying a `⋯` would otherwise be four widgets of one
+name, and nothing could reach any of them by it. **The widget carries
 the name; the geometry carries the click** — the same split cables and tags are drawn under.
 
 ## The menu bar
@@ -792,6 +821,7 @@ the same thing.
 | `tick_rate` | how often the synth ticks: the editor's display, 60 or 30 — see [below](#the-preferences-window) |
 | `gpu` | the GPU the next start renders on, by its name, PCI ids and backend (`render::adapter::AdapterId`). Absent is Automatic, the strongest. `SUPERSILVIA_ADAPTER` wins over it — see [below](#the-preferences-window) |
 | `allow_software_gpu` | the next start may render on a software GPU. Off. `SUPERSILVIA_SOFTWARE_GPU` wins over it |
+| `media_size` | how wide a file's picture is on [the project tab](#the-project-tab), 150 points, held to 90–320 whatever the file says |
 | `osc_port` | the port [OSC In](media.md#osc) hears on, 1024 to 65535. 9000 |
 | `osc_network` | take OSC from other machines on the network, not from this computer alone. Off |
 | `status_folds` | which of the Status box's sections are folded, and whether it lists every Output — see [the Status box](#the-status-box) |

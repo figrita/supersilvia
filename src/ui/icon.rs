@@ -54,6 +54,10 @@ pub enum Icon {
     Project,
     /// A loopback: an arc that comes round to an arrowhead.
     Loopback,
+    /// More to do with this one: three dots in a row.
+    More,
+    /// Stop where it is: two upright bars.
+    Pause,
     /// A solid: a cube seen corner on, its outline a hexagon and its near corner three edges.
     Cube,
 }
@@ -121,6 +125,22 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Exclaim => exclaim(painter, ppp, rect.center(), s, color),
         Icon::Dot => {
             painter.circle_filled(rect.center(), DOT * s, color);
+        }
+        Icon::More => {
+            for x in [-0.28, 0.0, 0.28] {
+                painter.circle_filled(rect.center() + vec2(x * s, 0.0), 0.08 * s, color);
+            }
+        }
+        Icon::Pause => {
+            let (half, high) = (0.08 * s, 0.3 * s);
+            for x in [-0.17, 0.17] {
+                let at = rect.center() + vec2(x * s, 0.0);
+                block(
+                    painter,
+                    Rect::from_center_size(at, 2.0 * vec2(half, high)),
+                    color,
+                );
+            }
         }
         Icon::Ring => {
             painter.circle_stroke(rect.center(), DOT * s - sw * 0.5, stroke);

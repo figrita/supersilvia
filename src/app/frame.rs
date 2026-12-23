@@ -855,7 +855,9 @@ impl eframe::App for App {
         let central = egui::CentralPanel::default_margins().show(ui, |ui| {
             // The project tab replaces the canvas. The preview panel stays either way, so an
             // Output goes on rendering while the project is being looked at.
-            let Some(workspace) = self.active_workspace() else {
+            let shown = self.active_workspace();
+            self.keep_preview(ui.ctx(), shown.is_none());
+            let Some(workspace) = shown else {
                 self.canvas.measure_strip(ui.available_height());
                 self.show_project_tab(ui);
                 return;
@@ -1012,6 +1014,7 @@ impl eframe::App for App {
         }
 
         self.deleting_window(ui.ctx());
+        self.removing_window(ui.ctx());
         self.leaving_window(ui);
         self.project_name_window(ui.ctx());
         self.stopped_window(ui);

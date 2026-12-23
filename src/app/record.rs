@@ -222,7 +222,10 @@ pub(super) fn encoder_here() -> Result<(), String> {
 
 /// The folder recordings go into: `chosen`, or `recordings/` in the project at `root`.
 fn recordings_dir(chosen: Option<&Path>, root: &Path) -> PathBuf {
-    chosen.map_or_else(|| root.join(RECORDINGS), Path::to_path_buf)
+    chosen.map_or_else(
+        || root.join(crate::project::library::RECORDINGS),
+        Path::to_path_buf,
+    )
 }
 
 /// Where a recording of `output` started at `now` goes, with no recordings folder chosen:
@@ -253,9 +256,6 @@ fn destination(
         .find(|p| !taken(p))
         .unwrap_or(first)
 }
-
-/// The folder in the project a recording goes into, beside `renders/`.
-pub(super) const RECORDINGS: &str = "recordings";
 
 /// How many recordings of one Output one second's stamp may name before the counter stops.
 const RECORDS_PER_SECOND: u32 = 999;

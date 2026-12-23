@@ -177,6 +177,8 @@ pub struct Preferences {
     pub main_input_width: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mixer_width: Option<f32>,
+    /// How wide a file's picture is in the project tab's Media, in points.
+    pub media_size: f32,
     /// How often the synth ticks. The display's own rate by default, which is what the
     /// editor's monitor reports; the two fixed rates are for a box whose display is not the
     /// rate the set wants to run at — a 144 Hz panel with the show going to 60.
@@ -247,6 +249,7 @@ impl Default for Preferences {
             mixer_collapsed: false,
             main_input_width: None,
             mixer_width: None,
+            media_size: crate::ui::project::SIZE,
             window: WindowGeometry::default(),
             interface_size: InterfaceSize::default(),
             windows: Placements::new(),
@@ -277,6 +280,12 @@ impl Preferences {
             self.zoom_min.clamp(ZOOM_LEAST.0, ZOOM_LEAST.1),
             self.zoom_max.clamp(ZOOM_MOST.0, ZOOM_MOST.1),
         )
+    }
+
+    /// How wide a file's picture is on the project tab, held to its bounds the same way.
+    pub fn media_size(&self) -> f32 {
+        let (least, most) = crate::ui::project::SIZES;
+        self.media_size.clamp(least, most)
     }
 
     /// Where OSC In listens.
@@ -673,6 +682,11 @@ impl Store {
     /// The width the Main Mixer panel was dragged to.
     pub fn set_mixer_width(&mut self, width: f32) {
         set(&mut self.prefs.mixer_width, Some(width), &mut self.dirty);
+    }
+
+    /// The size the project tab's file pictures were slid to.
+    pub fn set_media_size(&mut self, size: f32) {
+        set(&mut self.prefs.media_size, size, &mut self.dirty);
     }
 
     pub fn set_show_time(&mut self, on: bool) {

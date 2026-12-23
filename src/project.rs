@@ -70,6 +70,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+pub mod library;
+
 /// The project file, at the root of the folder.
 pub const MANIFEST: &str = "project.ssp";
 /// Its extension, without the dot.
@@ -1290,6 +1292,9 @@ impl Project {
     /// folder that is a link out of the project, or the file could not be deleted. An asset that
     /// is itself a link goes, and what it leads to stays.
     pub fn remove_asset(&self, graph: &Graph, reference: &str) -> Result<(), String> {
+        if self.main_input_uses(reference) {
+            return Err(format!("{reference} is used by the Main Input"));
+        }
         let users = asset_users(graph);
         if let Some(using) = users.get(reference).filter(|u| !u.is_empty()) {
             return Err(format!(
@@ -1375,7 +1380,10 @@ impl Project {
         let part = dir.join(format!(".{}{PART}", landing.name));
         folder::clear_the_way(&part);
         std::fs::copy(source, &part)
-            .and_then(|_| crate::platform::dirs::replace(&part, &dir.join(&landing.name)))
+            // A copy may carry its source's time, and this one says when it came in.
+            .and_then(|_| std::fs::File::options().write(true).open(&part))
+            .and_then(|file| file.set_modified(std::time::SystemTime::now()))
+            .and_then(|()| crate::platform::dirs::replace(&part, &dir.join(&landing.name)))
             .inspect_err(|_| {
                 let _ = std::fs::remove_file(&part);
             })?;
@@ -1455,35 +1463,9 @@ impl Project {
         self.root.join(CACHE)
     }
 
-    /// Every file in `assets/`, used or not, in name order, a link to one among them. An empty
-    /// list where there is no folder yet, which is a project nobody has imported into.
+    /// Every file in `assets/`: see [`AssetPaths::assets`].
     pub fn assets(&self) -> Vec<AssetInfo> {
-        if self.strangers.contains("") {
-            return Vec::new();
-        }
-        let Ok(entries) = std::fs::read_dir(self.root.join(ASSETS)) else {
-            return Vec::new();
-        };
-        let mut out: Vec<AssetInfo> = entries
-            .filter_map(Result::ok)
-            .filter_map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
-                let part = name.starts_with('.') && name.ends_with(PART);
-                if part || self.strangers.contains(&name) {
-                    return None;
-                }
-                let it = std::fs::metadata(e.path())
-                    .ok()
-                    .filter(std::fs::Metadata::is_file)?;
-                Some(AssetInfo {
-                    size: it.len(),
-                    reference: reference(&name),
-                    name,
-                })
-            })
-            .collect();
-        out.sort_by(|a, b| a.name.cmp(&b.name));
-        out
+        self.asset_paths().assets()
     }
 }
 
@@ -1618,13 +1600,18 @@ impl std::fmt::Display for ImportReport {
     }
 }
 
-/// One file in `assets/`.
+/// One of the project's files: in `assets/`, or one it [made](AssetInfo::is_made).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetInfo {
     pub name: String,
     /// Bytes on disk.
     pub size: u64,
-    /// What a node's option holds to name it: `assets/<name>`.
+    /// When it was written: an asset's is when it was brought in.
+    pub modified: Option<std::time::SystemTime>,
+    /// How many pictures a sequence is, one file to a picture. Zero for a file.
+    pub frames: usize,
+    /// What names it in the project: `assets/<name>`, which is what a node's option holds, or
+    /// `renders/<name>`.
     pub reference: String,
 }
 
@@ -1690,6 +1677,40 @@ impl Project {
             root: self.root.clone(),
             strangers: Arc::clone(&self.strangers),
         }
+    }
+}
+
+impl AssetPaths {
+    /// Every file in `assets/`, used or not, in name order, a link to one among them. An empty
+    /// list where there is no folder yet, which is a project nobody has imported into.
+    pub fn assets(&self) -> Vec<AssetInfo> {
+        if self.strangers.contains("") {
+            return Vec::new();
+        }
+        let Ok(entries) = std::fs::read_dir(self.root.join(ASSETS)) else {
+            return Vec::new();
+        };
+        let mut out: Vec<AssetInfo> = entries
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if library::is_part(&name) || self.strangers.contains(&name) {
+                    return None;
+                }
+                let it = std::fs::metadata(e.path())
+                    .ok()
+                    .filter(std::fs::Metadata::is_file)?;
+                Some(AssetInfo {
+                    size: it.len(),
+                    modified: it.modified().ok(),
+                    frames: 0,
+                    reference: reference(&name),
+                    name,
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out
     }
 }
 
@@ -1759,7 +1780,7 @@ fn painting_held(assets: &Path, reference: &str) -> Option<PathBuf> {
 /// Whether a reference has the name a save gives a painting, `assets/painting-<print>.png`:
 /// the only files under `assets/` a save ever deletes, so a hand-edited workspace file naming
 /// somebody's clip as a painting cannot have a save bin the clip.
-fn is_painting_name(reference: &str) -> bool {
+pub(crate) fn is_painting_name(reference: &str) -> bool {
     reference
         .strip_prefix(ASSETS)
         .and_then(|r| r.strip_prefix("/painting-"))

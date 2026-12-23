@@ -9,6 +9,7 @@ use super::{App, DROP_STAGGER, FIRST_DROP};
 use crate::command::{Clip, Command};
 use crate::graph::{Graph, NodeId};
 use crate::platform::files::Pick;
+use crate::project::library::SNAPS;
 use crate::project::{self, Active, Project};
 use crate::ui::project::ProjectState;
 use crate::ui::tabs::TabState;
@@ -40,6 +41,8 @@ pub(super) enum FileAsk {
     ImportWorkspace,
     /// Any file, to copy into `assets/`.
     ImportAsset,
+    /// A file to play wherever this asset is played now.
+    ReplaceAsset(String),
     /// A folder to copy one asset out to.
     ExportAsset(String),
     /// Another projects folder, from the Preferences window.
@@ -75,12 +78,16 @@ impl FileAsk {
             }
             Self::ImportWorkspace => Pick::File("Workspace", &[crate::workspace::EXTENSION]),
             Self::ImportAsset => Pick::File("Any file", &[]),
+            Self::ReplaceAsset(reference) => {
+                let accepts = crate::video::look::Kind::of(reference).accepts();
+                Pick::File(accepts.label, accepts.extensions)
+            }
         }
     }
 }
 
 /// A path's file name, for a status line that has no room for the rest.
-fn name_of(path: &std::path::Path) -> String {
+pub(super) fn name_of(path: &std::path::Path) -> String {
     path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into(),
@@ -305,6 +312,7 @@ pub(super) fn start_dir(
         | FileAsk::RecordingsFolder
         | FileAsk::MainInput { .. }
         | FileAsk::ImportWorkspace
+        | FileAsk::ReplaceAsset(_)
         | FileAsk::ImportAsset => Some(project.to_path_buf()),
     }
 }
@@ -397,10 +405,13 @@ impl App {
 
     /// Do what a dialog was opened for with the file or folder it answered. A big file comes
     /// back here once it is copied, by the path it has in the project.
-    fn take_answer(&mut self, ask: FileAsk, path: std::path::PathBuf) {
+    pub(super) fn take_answer(&mut self, ask: FileAsk, path: std::path::PathBuf) {
         let imports = matches!(
             ask,
-            FileAsk::Option { .. } | FileAsk::ImportAsset | FileAsk::MainInput { .. }
+            FileAsk::Option { .. }
+                | FileAsk::ImportAsset
+                | FileAsk::ReplaceAsset(_)
+                | FileAsk::MainInput { .. }
         );
         if imports && Imports::too_big(&path, &self.project) {
             let root = self.project.root().to_path_buf();
@@ -426,6 +437,12 @@ impl App {
             FileAsk::ImportAsset => {
                 if let Some(reference) = self.import_asset(&path) {
                     self.media.set_status(format!("imported {reference}"));
+                    self.project_tab.select(reference);
+                }
+            }
+            FileAsk::ReplaceAsset(from) => {
+                if let Some(to) = self.import_asset(&path) {
+                    self.replace_asset(&from, &to);
                 }
             }
             FileAsk::ExportAsset(reference) => self.export_asset(&reference, &path),
@@ -438,7 +455,7 @@ impl App {
                 self.media
                     .set_status(format!("recordings folder: {}", path.display()));
                 // The project's own `recordings/` chosen by hand is no folder of its own.
-                let own = self.project.root().join(super::record::RECORDINGS);
+                let own = self.project.root().join(project::library::RECORDINGS);
                 let chosen = (path != own).then_some(path);
                 self.prefs.set_recordings_dir(chosen);
             }
@@ -745,6 +762,7 @@ impl App {
     fn restore_view(&mut self) {
         self.tabs = TabState::default();
         self.project_tab = ProjectState::default();
+        (self.preview, self.removing) = (None, None);
         // A project carries its own pictures and its own media, so nothing from the last one
         // may survive.
         self.media.forget_project(&self.project);
@@ -798,7 +816,7 @@ impl App {
     }
 
     /// True, with a line on the status bar, while a render is reading the document.
-    fn refuse_while_rendering(&mut self) -> bool {
+    pub(super) fn refuse_while_rendering(&mut self) -> bool {
         let rendering = self.rendering();
         if rendering {
             self.fail("a render is running: cancel it first");
@@ -1247,20 +1265,6 @@ impl App {
         }
     }
 
-    /// Copy one asset back out of the project, into a folder somebody picked.
-    fn export_asset(&mut self, reference: &str, dest: &std::path::Path) {
-        let source = self.project.resolve(reference);
-        let target = dest.join(name_of(&source));
-        match std::fs::copy(&source, &target) {
-            Ok(_) => self.media.set_status(format!(
-                "exported {} to {}",
-                name_of(&source),
-                name_of(dest)
-            )),
-            Err(e) => self.fail(format!("export failed: {e}")),
-        }
-    }
-
     /// Show the projects folder in the desktop's file manager, making it first if this is the
     /// first anyone has asked for it.
     pub(super) fn show_projects_folder(&mut self) {
@@ -1283,28 +1287,6 @@ impl App {
     pub(super) fn show_status_file(&self) {
         if let Some(file) = self.media.status_shows() {
             crate::platform::files::reveal_file(file.to_path_buf());
-        }
-    }
-
-    /// Show an asset's folder in the desktop's file manager.
-    ///
-    /// Spawned and never waited on: a file manager takes as long as it takes, and the frame
-    /// thread is not allowed to find out how long that is.
-    pub(super) fn reveal_asset(&mut self, reference: &str) {
-        let path = self.project.resolve(reference);
-        let dir = path.parent().unwrap_or(&path).to_path_buf();
-        self.media.set_status(format!("opened {}", dir.display()));
-        crate::platform::files::reveal(dir);
-    }
-
-    /// Delete an asset, or say what is still using it.
-    pub(super) fn remove_asset(&mut self, reference: &str) {
-        match self.project.remove_asset(self.doc.graph(), reference) {
-            Ok(()) => {
-                self.media.forget_asset(reference, &self.project);
-                self.media.set_status(format!("removed {reference}"));
-            }
-            Err(e) => self.fail(e),
         }
     }
 
@@ -1418,9 +1400,6 @@ struct RecoveredSave {
     workspaces: usize,
     warnings: Vec<LoadWarning>,
 }
-
-/// The folder inside a project that Snaps are written into.
-pub const SNAPS: &str = "snaps";
 
 /// `<stem>.png` in `dir`, with a counter added where that name is taken.
 ///
