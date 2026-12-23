@@ -10,6 +10,7 @@
 
 use crate::app::App;
 use crate::app::files::{FileAsk, name_of};
+use crate::app::timeline::captions::is_captions;
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::timeline::edit::{Edit, placing};
@@ -95,8 +96,10 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     if path.is_dir() {
         return Some(format!("{name} is a folder: drop the files in it instead"));
     }
-    source_of(&name).is_none().then(|| {
-        format!("{name} does not go on a timeline, which takes videos, pictures and sounds")
+    (source_of(&name).is_none() && !is_captions(path)).then(|| {
+        format!(
+            "{name} does not go on a timeline, which takes videos, pictures, sounds and captions"
+        )
     })
 }
 
@@ -168,6 +171,10 @@ impl App {
     fn bring(&mut self, node: NodeId, files: Vec<PathBuf>, place: (Frames, usize)) {
         if files.is_empty() || self.refuse_while_rendering() {
             return;
+        }
+        let (captions, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| is_captions(f));
+        for file in captions {
+            self.read_captions(node, &file);
         }
         let (refused, files): (Vec<_>, Vec<_>) = (files.into_iter())
             .map(|file| (refusal(&file), file))

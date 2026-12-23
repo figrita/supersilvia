@@ -1612,6 +1612,7 @@ impl Whole<'_> {
         let edit = Edit::new("Set up", vec![Change::Put { row, clip }]);
         app.apply(Command::EditTimeline { node, edit }).unwrap();
         app.end_gesture();
+        app.fold_main_input(true);
         h.run_steps(3);
         Self { h, node, root }
     }

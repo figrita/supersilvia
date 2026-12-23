@@ -226,7 +226,7 @@ fn what_no_row_holds_is_refused_in_words() {
     );
     assert_eq!(
         refusal(&notes).unwrap(),
-        "notes.txt does not go on a timeline, which takes videos, pictures and sounds"
+        "notes.txt does not go on a timeline, which takes videos, pictures, sounds and captions"
     );
     assert_eq!(refusal(&logo), None);
 
@@ -408,4 +408,33 @@ fn the_patches_are_every_output_that_is_no_timeline() {
     let timeline = b.app.graph().get(node).unwrap().timeline().unwrap();
     let clips: Vec<_> = timeline.clips().map(|c| (&c.source, c.start)).collect();
     assert_eq!(clips, [(&Source::Output(patch), 0)]);
+}
+
+/// **A file of captions is a row of its own**, in one step, whether it is let go of over the
+/// window or asked for, and what a row says is written as it was read.
+#[test]
+fn a_file_of_captions_is_a_row_and_a_row_is_a_file() {
+    let mut b = Bench::new("captions");
+    let file = b.outside("talk.srt");
+    let said = "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n\
+                2\n00:00:03,000 --> 00:00:04,000\nyou two\nthere\n\n";
+    std::fs::write(&file, said).unwrap();
+    let undo = b.app.undo_len();
+    b.app.hold_for_timeline(b.node, vec![file.clone()]);
+    b.app.land_on_timeline();
+    let row = b.timeline().rows[0].clone();
+    assert!(row.captions.is_some(), "in front of the rest");
+    let at: Vec<_> = row.clips.iter().map(|c| (c.start, c.end())).collect();
+    assert_eq!(at, [(30, 75), (90, 120)]);
+    assert_eq!(b.app.undo_len(), undo + 1);
+
+    let to = b.outside("written");
+    b.app.write_captions(b.node, row.id, to.clone());
+    let written = std::fs::read_to_string(to.with_extension("srt")).unwrap();
+    assert_eq!(written, said);
+
+    // Nothing is put down for a file with nothing in it to say.
+    std::fs::write(&file, "not captions").unwrap();
+    b.app.read_captions(b.node, &file);
+    assert_eq!(b.app.undo_len(), undo + 1);
 }

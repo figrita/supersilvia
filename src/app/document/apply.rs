@@ -8,10 +8,12 @@
 
 use super::Document;
 use super::history::{Origin, Step};
-use crate::command::{Clip, ClipEdge, Command, CommandError};
+use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
 use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::ValueKind;
+use crate::nodes::library::Starter;
 use crate::project::Project;
+use crate::timeline::{ClipId, RowKind};
 use emath::Pos2;
 
 /// What an edit reads that is not the document's.
@@ -684,12 +686,31 @@ impl Document {
                 layout,
                 seed,
             } => {
+                if let Seed::Clip { timeline, clip, .. } = seed {
+                    self.patchable(timeline, clip)?;
+                }
                 let id = self.graph_mut().add_workspace(name.clone(), kind);
                 self.graph_mut().set_layout(id, layout);
                 // A workspace is a view: no node moved, so no shader changed — unless it was
                 // born holding something, and then the Output it was born holding has one.
-                if let crate::command::Seed::Starter { width } = seed {
-                    self.seed_workspace(&mut out, id, width, env);
+                match seed {
+                    Seed::Empty => {}
+                    Seed::Starter { width } => {
+                        let starter = crate::nodes::library::starter(kind);
+                        self.seed_workspace(&mut out, id, starter, width, env);
+                    }
+                    Seed::Clip {
+                        width,
+                        timeline,
+                        clip,
+                        size,
+                    } => {
+                        let starter = crate::nodes::library::PATCHED;
+                        let placed = self.seed_workspace(&mut out, id, starter, width, env);
+                        if let Some(output) = placed.last() {
+                            self.patch_clip(timeline, clip, *output, size);
+                        }
+                    }
                 }
             }
             Command::RemoveWorkspace(id) => {
@@ -1145,19 +1166,16 @@ impl Document {
         &mut self,
         out: &mut Applied,
         workspace: WorkspaceId,
+        starter: Starter,
         width: f32,
         env: &Env<'_>,
-    ) {
+    ) -> Vec<NodeId> {
         use crate::ui::canvas;
         use crate::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
-        let Some(kind) = self.graph.workspace(workspace).map(|w| w.kind) else {
-            return;
-        };
-        let starter = crate::nodes::library::starter(kind);
         let mut placed: Vec<(NodeId, f32)> = Vec::new();
         for slug in starter.nodes {
             let Some(id) = add_node(self.graph_mut(), slug, Pos2::ZERO, workspace, env) else {
-                return;
+                return Vec::new();
             };
             let w = self
                 .graph
@@ -1204,6 +1222,41 @@ impl Document {
         for (id, _) in &placed {
             if self.graph.get(*id).is_some_and(|n| n.def.is_output) {
                 self.mark(out, *id);
+            }
+        }
+        placed.into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// Whether a patch can be made of this clip: it is there, has a picture, and is not a patch
+    /// already.
+    fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
+        let node = self.graph.get(timeline);
+        let held = node.ok_or(CommandError::NoSuchNode(timeline))?.timeline();
+        let clip = held.and_then(|t| t.clip(clip));
+        let of = clip.map(|c| (&c.source, c.source.kind()));
+        match of {
+            Some((source, RowKind::Picture)) if source.output().is_none() => Ok(()),
+            Some(_) => Err(CommandError::Failed("it has no picture of its own".into())),
+            None => Err(CommandError::Failed("that clip is gone".into())),
+        }
+    }
+
+    /// Show a clip through this Output, which is made as large as the clip's picture.
+    fn patch_clip(&mut self, timeline: NodeId, clip: ClipId, output: NodeId, size: (u32, u32)) {
+        if let Some(node) = self.graph_mut().get_mut(output) {
+            crate::nodes::output::resize(node, size);
+        }
+        let Some(node) = self.graph_mut().get_mut(timeline) else {
+            return;
+        };
+        for value in node.values.values_mut() {
+            let Value::Timeline(held) = value else {
+                continue;
+            };
+            let held = std::sync::Arc::make_mut(held);
+            let clips = held.rows.iter_mut().flat_map(|row| &mut row.clips);
+            for clip in clips.filter(|c| c.id == clip) {
+                clip.through = Some(output);
             }
         }
     }

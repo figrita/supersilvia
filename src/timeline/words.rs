@@ -249,6 +249,43 @@ pub struct Caption {
     pub text: String,
 }
 
+/// The files captions are read from.
+pub const FILES: &[&str] = &["srt", "vtt"];
+
+/// The text of a file that may be from anywhere: UTF-8, or UTF-16 that says it is, or what
+/// Windows wrote before either.
+pub fn decoded(bytes: &[u8]) -> String {
+    let wide = |of: fn([u8; 2]) -> u16| {
+        let pairs = bytes[2..].as_chunks::<2>().0.iter();
+        String::from_utf16_lossy(&pairs.map(|pair| of(*pair)).collect::<Vec<u16>>())
+    };
+    match bytes {
+        [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
+        [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
+        _ => std::str::from_utf8(bytes).map_or_else(
+            |_| bytes.iter().copied().map(western).collect(),
+            str::to_owned,
+        ),
+    }
+}
+
+/// A byte of Windows' western letters, which are Latin 1's but for these.
+fn western(byte: u8) -> char {
+    match byte {
+        0x80 => '€',
+        0x85 => '…',
+        0x8c => 'Œ',
+        0x91 => '‘',
+        0x92 => '’',
+        0x93 => '“',
+        0x94 => '”',
+        0x96 => '–',
+        0x97 => '—',
+        0x9c => 'œ',
+        byte => char::from(byte),
+    }
+}
+
 /// The captions in the text of a `.srt` or a `.vtt` file, in order. What is not a caption is
 /// passed over, and so are the marks a player would draw as italics.
 pub fn read(text: &str) -> Vec<Caption> {
@@ -415,6 +452,15 @@ mod tests {
 
     const SRT: &str = "\u{feff}1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Hello</i> there\r\nyou\r\n\r\n\
                        2\r\n00:01:02,040 --> 00:01:04,000\r\n{\\an8}2 < 3 {really}\r\n\r\n";
+
+    #[test]
+    fn the_text_of_a_file_is_read_however_it_was_written() {
+        assert_eq!(decoded("d’été".as_bytes()), "d’été");
+        assert_eq!(decoded(b"d\x92\xe9t\xe9"), "d’été");
+        assert_eq!(decoded(&[0xff, 0xfe, 0xe9, 0x00, 0x74, 0x00]), "ét");
+        assert_eq!(decoded(&[0xfe, 0xff, 0x00, 0xe9, 0x00, 0x74]), "ét");
+        assert_eq!(decoded(b""), "");
+    }
 
     #[test]
     fn a_file_of_captions_is_read_and_written_the_same() {

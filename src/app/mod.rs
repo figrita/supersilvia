@@ -1711,8 +1711,13 @@ impl App {
     }
 
     /// Fold the Main Input to its spine, or bring it back.
+    /// A timeline keeps its own answer.
     pub fn fold_main_input(&mut self, folded: bool) {
-        self.prefs.set_main_input_collapsed(folded);
+        if self.on_timeline() {
+            self.prefs.set_timeline_input_collapsed(folded);
+        } else {
+            self.prefs.set_main_input_collapsed(folded);
+        }
     }
 
     pub fn set_show_status_box(&mut self, on: bool) {
@@ -2312,17 +2317,26 @@ fn session<'a>(
     mix_display: Option<(u32, u32)>,
     seen: Seen,
 ) -> link::Session<'a> {
+    let active = project.session().active_workspace();
+    let kind = active.and_then(|id| Some(doc.graph().workspace(id)?.kind));
+    // The Main Input's picture is drawn while the panel and the section it is in are open.
+    let shown = prefs.get();
+    let preview = if kind == Some(crate::graph::WorkspaceKind::Timeline) {
+        !shown.timeline_input_collapsed && !shown.timeline_input_folds.video
+    } else {
+        !shown.main_input_collapsed && !shown.main_input_folds.video
+    };
     link::Session {
         graph: doc.graph(),
         shape: doc.shape(),
         open: &project.session().open,
-        active: project.session().active_workspace(),
+        active,
         mixer: project.mixer(),
         mix_viewport,
         mix_display,
         report: seen.report,
         status: prefs.get().show_status_box,
-        preview: !prefs.get().main_input_collapsed,
+        preview,
         windows: seen.windows,
         sent: seen.sent,
         capture: seen.capture,

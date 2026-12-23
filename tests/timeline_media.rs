@@ -517,7 +517,6 @@ impl Window<'_> {
         let (node, _) = app.graph().timeline_on(on).unwrap();
         app.end_gesture();
         h.run_steps(2);
-        h.get_by_label("Show Main Input").click();
         h.run_steps(3);
         Self {
             h,
@@ -714,6 +713,68 @@ fn a_patch_is_put_on_a_timeline_from_the_panel() {
     );
 }
 
+/// **What is let go of over the rows is a clip there, once**: a patch and a file out of the panel,
+/// and a file from outside, each at the frame under the pointer and one step.
+#[test]
+fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
+    let mut w = Window::new("rows");
+    // Five frames to a point from the start of the rows, and nothing for an edge to catch on.
+    let look = |w: &mut Window<'_>| {
+        let node = w.timeline.0;
+        let desk = w.h.state_mut().desk_mut(node);
+        (desk.first, desk.scale, desk.catching) = (0.0, Some(0.2), false);
+        w.h.run_steps(2);
+    };
+    look(&mut w);
+    let row = |w: &Window<'_>, name: &str, frame: i64| -> Pos2 {
+        let row = w.h.get_by_label(&format!("Row {name}")).rect();
+        let rows = w.h.get_by_label("Rows").rect();
+        egui::pos2(rows.min.x + frame as f32 * 0.2, row.center().y)
+    };
+
+    w.click("show Patches 1");
+    let undo = w.h.state().undo_len();
+    let to = row(&w, "Picture 1", 1000);
+    w.drag("patch card Workspace 1", to);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    let patch = Source::Output(w.patch.0);
+    let is: Vec<_> = w
+        .clips()
+        .iter()
+        .map(|c| (c.source.clone(), c.start))
+        .collect();
+    assert_eq!(is, [(patch, 1000)]);
+    assert_eq!(w.h.state().undo_len(), undo + 1);
+
+    // The first clip on a timeline has the rows fit it.
+    look(&mut w);
+    w.click("show Files 4");
+    let to = row(&w, "Sound 1", 500);
+    w.drag("asset card loop.wav", to);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    let sound = Source::Sound("assets/loop.wav".to_owned());
+    let clip = w.clips().into_iter().find(|c| c.source == sound).unwrap();
+    // Two seconds, which was measured before it was put down.
+    assert_eq!((clip.start, clip.length), (500, 60));
+    assert_eq!(w.h.state().undo_len(), undo + 2);
+    // No row took it and nothing else did: the Main Input plays nothing.
+    assert!(w.h.state().project().main_input().is_unset());
+
+    let path = w.root.join("rain.wav");
+    wav(&path, 1.0);
+    let to = row(&w, "Sound 1", 1500);
+    w.point(to);
+    let dropped = std::sync::Arc::new(DroppedPath(path));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.until("put down", |w| w.clips().len() == 3);
+    let rain = Source::Sound("assets/rain.wav".to_owned());
+    let clip = w.clips().into_iter().find(|c| c.source == rain).unwrap();
+    assert_eq!((clip.start, clip.length), (1500, 30));
+    assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
 /// **A file dropped with no place said goes to the playhead**, copied into the project, as one
 /// step; while it is held a line says what letting go does.
 #[test]
@@ -770,6 +831,7 @@ fn the_panel_is_folded_to_the_media_on_a_timeline() {
     assert_eq!(prefs.main_input_folds, on_workspaces);
     assert!(!prefs.timeline_input_folds.video);
     w.click("tab Workspace 1");
+    w.click("Show Main Input");
     assert!(w.there("choose Camera"));
     w.click("Video");
     w.click("tab Timeline 1");

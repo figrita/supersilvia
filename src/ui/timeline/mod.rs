@@ -17,7 +17,7 @@ use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::timeline::edit::Edit;
 use crate::timeline::wave::Wave;
-use crate::timeline::{Clip, ClipId, Frames, Head, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::maininput::Carried;
@@ -184,6 +184,19 @@ pub struct Drawn {
     pub said: Option<String>,
     /// A file to show in the file manager.
     pub reveal: Option<std::path::PathBuf>,
+    /// A file of captions to be asked for.
+    pub captions: Option<CaptionFile>,
+    /// A clip to make a patch of.
+    pub patch: Option<ClipId>,
+}
+
+/// What a file of captions is asked for to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptionFile {
+    /// Be read onto a row of its own.
+    Read,
+    /// Hold what this row says.
+    Write(RowId),
 }
 
 impl Drawn {

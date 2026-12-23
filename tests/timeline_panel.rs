@@ -94,6 +94,7 @@ impl Tab<'_> {
         let on = app.active_workspace().expect("a new tab shows");
         let (node, _) = app.graph().timeline_on(on).expect("born holding one");
         app.end_gesture();
+        app.fold_main_input(true);
         let held = egui::Modifiers::NONE;
         let mut tab = Self {
             h,
@@ -975,6 +976,25 @@ fn a_timeline_folds_the_mixer_and_a_patch_keeps_its_own() {
     tab.h.run_steps(2);
     front(&mut tab, on);
     assert!(tab.h.query_by_label("Hide Main Mixer").is_some());
+}
+
+/// The Main Input is open beside a new timeline, for its Media, and folded beside a patch.
+#[test]
+fn the_media_is_open_beside_a_timeline() {
+    let mut h = Harness::builder()
+        .with_size(vec2(1400.0, 900.0))
+        .build_eframe(|cc| App::new(cc, supersilvia::preferences::Store::in_memory()));
+    h.step();
+    assert!(h.query_by_label("Show Main Input").is_some());
+    h.state_mut().add_workspace(WorkspaceKind::Timeline);
+    h.run_steps(2);
+    assert!(h.query_by_label("Hide Main Input").is_some());
+    assert!(h.query_by_label("search media").is_some());
+    let first = h.state().graph().default_workspace();
+    let active = supersilvia::project::Active::Workspace(first);
+    h.state_mut().activate(active);
+    h.run_steps(2);
+    assert!(h.query_by_label("Show Main Input").is_some());
 }
 
 #[test]

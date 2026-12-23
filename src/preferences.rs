@@ -172,8 +172,10 @@ pub struct Preferences {
     /// Its spine says what it is, and one click opens it.
     pub main_input_collapsed: bool,
     pub mixer_collapsed: bool,
-    /// The Main Mixer folded while a timeline is in front, which has more use for the room: its
-    /// own answer, so going back to a patch finds the mixer as it was there.
+    /// The same two while a timeline is in front: its own answers, so going back to a patch
+    /// finds the panels as they were there. The Main Input starts open, since its Media is what
+    /// goes on the rows, and the Main Mixer folded, since the rows have more use for the room.
+    pub timeline_input_collapsed: bool,
     pub timeline_mixer_collapsed: bool,
     /// The width each side panel was last dragged to, in points. `None` is the panel's own,
     /// 300 for the Main Input and 380 for the Mixer: a preference for the reason the folds
@@ -264,6 +266,7 @@ impl Default for Preferences {
                 media: false,
             },
             mixer_collapsed: false,
+            timeline_input_collapsed: false,
             timeline_mixer_collapsed: true,
             main_input_width: None,
             mixer_width: None,
@@ -702,6 +705,12 @@ impl Store {
 
     pub fn set_main_input_collapsed(&mut self, on: bool) {
         set(&mut self.prefs.main_input_collapsed, on, &mut self.dirty);
+    }
+
+    /// The same while a timeline is in front.
+    pub fn set_timeline_input_collapsed(&mut self, on: bool) {
+        let folded = &mut self.prefs.timeline_input_collapsed;
+        set(folded, on, &mut self.dirty);
     }
 
     /// Fold the Main Mixer panel to the right edge, or unfold it.
