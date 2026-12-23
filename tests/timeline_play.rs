@@ -19,6 +19,7 @@ use supersilvia::audio::monitor::Listening;
 use supersilvia::audio::tape::{Stereo, Takes, Tape};
 use supersilvia::graph::{NodeId, PortRef, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
+use supersilvia::mixer::Channel;
 use supersilvia::timeline::edit::{Change, Edit, cutting};
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Layers, Picture, RowId, RowKind, Source, Timeline};
@@ -384,6 +385,55 @@ fn a_poster_stands_in_until_a_clip_is_converted() {
     show.until("the clip", |s| width(s) == Some(320));
 }
 
+/// A still stands, and a GIF plays by its own delays, sped up where its clip is.
+#[test]
+fn a_still_and_a_gif_are_at_their_own_time() {
+    let mut show = Show::new("tl-stills");
+    let mut still = supersilvia::video::png::Image::new(2, 1);
+    still.rgba = [[9, 9, 9, 255]; 2].concat();
+    supersilvia::video::png::write(&show.root.join("assets/still.png"), &still).unwrap();
+    // Four frames of a tenth of a second, each a gray of its own.
+    let file = std::fs::File::create(show.root.join("assets/four.gif")).unwrap();
+    let mut encoder = image::codecs::gif::GifEncoder::new(file);
+    for gray in [0u8, 80, 160, 240] {
+        let picture = image::RgbaImage::from_pixel(2, 2, image::Rgba([gray, gray, gray, 255]));
+        let delay = image::Delay::from_numer_denom_ms(100, 1);
+        encoder
+            .encode_frame(image::Frame::from_parts(picture, 0, 0, delay))
+            .unwrap();
+    }
+    drop(encoder);
+    let picture = |name: &str| Source::Picture(format!("assets/{name}"));
+    show.put(vec![
+        clip(10, &picture("still.png"), 0, 30),
+        clip(11, &picture("four.gif"), 30, 12),
+        piece(clip(12, &picture("four.gif"), 42, 6), 0.0, 2.0),
+    ]);
+    let node = show.node;
+    let gray = move |s: &Show| {
+        let slot = *s.slots().first()?;
+        let frame = s.app.frame(PortRef::new(node, slot))?;
+        frame.bytes()?.first().copied()
+    };
+    // At 30, three frames of the timeline to one of the GIF's, and at twice the speed half that.
+    for (frame, want) in [
+        (0, 9),
+        (29, 9),
+        (30, 0),
+        (32, 0),
+        (33, 80),
+        (41, 240),
+        (42, 0),
+        (44, 80),
+        (47, 240),
+    ] {
+        show.seek(frame);
+        show.until(&format!("the picture at {frame}"), |s| {
+            gray(s).is_some_and(|got| got.abs_diff(want) < 3)
+        });
+    }
+}
+
 /// What is not there shows nothing, is said, and holds up nothing else.
 #[test]
 fn a_missing_file_and_a_patch_that_is_gone_are_said() {
@@ -511,6 +561,37 @@ fn a_timeline_is_heard_where_it_is_seen() {
         show.tick(0.02);
     }
     assert_eq!(loudest(&tape.take(start + 0.3)), 0.0, "paused");
+}
+
+/// On a deck, behind another tab, it has the deck's share of the fade, and none on neither.
+#[test]
+fn on_a_deck_it_is_as_loud_as_the_fade_has_it() {
+    let mut show = Show::new("tl-deck");
+    let sound = show.sound("loud", 3, |_| [16_000, 16_000]);
+    show.put(vec![clip(10, &sound, 0, 90)]);
+    show.until("read", |s| !s.report().contains("Reading"));
+    let patches = show.app.graph().default_workspace();
+    show.app.open_workspace(patches);
+    show.app.show_on(Channel::B, show.node);
+    show.tick(0.0);
+    show.app.timeline_transport(show.node, Transport::Play);
+    let mut loud = |balance: f32| {
+        show.app.set_balance(balance);
+        show.tick(0.02);
+        show.tick(0.02);
+        let start = show.app.clock().elapsed();
+        let tape = Monitor::shared().listen(Tape::new(Takes::Heard, start, 0.0));
+        for _ in 0..10 {
+            show.tick(0.02);
+        }
+        let heard = tape.take(start + 0.2);
+        heard[2000..8000].iter().fold(0.0f32, |m, s| m.max(s[0]))
+    };
+    let whole = 16_000.0 / 32_768.0;
+    assert!((loud(1.0) - whole).abs() < 1e-3);
+    // Half way each deck has the root of a half.
+    assert!((loud(0.0) - whole * std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3);
+    assert!(loud(-1.0) < 1e-3);
 }
 
 /// **A patch hears the soundtrack**: the Main Input reads the mix of the timeline in front.

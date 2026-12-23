@@ -348,8 +348,10 @@ impl Pictures {
                 }
             }
             Source::Picture(file) => {
+                // A hair on, so a frame that begins where one of the timeline's does is on it.
+                let second = slot.second + 1e-4;
                 if let Some(Still { stills, .. }) = self.stills.get(file)
-                    && let Some(frame) = stills.frame(stills.index_at(slot.second))
+                    && let Some(frame) = stills.frame(stills.index_at(second))
                 {
                     slot.frame = Some(Arc::clone(frame));
                     slot.exact = true;
