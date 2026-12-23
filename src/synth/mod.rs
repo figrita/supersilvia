@@ -50,6 +50,7 @@
 
 pub mod events;
 mod formulas;
+mod heads;
 pub mod maininput;
 pub mod meter;
 pub mod offline;
@@ -131,6 +132,8 @@ pub struct Synth {
     /// Every free-running node's own playheads: its Speed integrated against its advance, the
     /// one place a node's time is kept (`nodes::timing::Pace`). Dropped when it loops.
     paces: HashMap<NodeId, crate::nodes::timing::Pace>,
+    /// Where every timeline is, and which has the transport.
+    heads: heads::Heads,
     /// The same, for the Main Input's clip, which ticks every tick.
     main_input_seen: Option<crate::transport::Seen>,
     /// One tick per this many milliseconds, from the editor's display or the preference.
@@ -466,6 +469,7 @@ impl Default for Synth {
             clock: Clock::new(),
             transport: Transport::default(),
             seen: HashMap::new(),
+            heads: heads::Heads::default(),
             paces: HashMap::new(),
             main_input_seen: None,
             interval_ms: thread::DEFAULT_INTERVAL_MS,
@@ -651,7 +655,9 @@ impl Synth {
                 assets,
                 main_input,
                 main_input_preview,
+                timeline,
             } => {
+                self.heads.ask(timeline, &mut self.transport);
                 self.awake = live;
                 self.report = report;
                 self.status = status;
@@ -735,7 +741,12 @@ impl Synth {
                 }
             }
             Msg::ResetCpu => self.reset_cpu(),
-            Msg::Transport(command) => self.transport.apply(command),
+            // A timeline in front has the transport, and stops and starts at its own ends.
+            Msg::Transport(command) => match self.heads.front() {
+                Some(id) => self.head_command(id, command),
+                None => self.transport.apply(command),
+            },
+            Msg::Head(id, command) => self.head_command(id, command),
             Msg::Interval(ms) => self.interval_ms = ms.max(1.0),
             Msg::ReopenVideo => self.main_input.reopen_video(),
             Msg::ForgetDevices => self.main_input.forget_devices(),
@@ -757,6 +768,12 @@ impl Synth {
             Msg::StartRecord(request) => self.start_recording(*request),
             Msg::StopRecord(output) => self.stop_recording(output),
         }
+    }
+
+    fn head_command(&mut self, id: NodeId, command: crate::transport::Command) {
+        let timeline = self.graph.get(id).and_then(|n| n.timeline());
+        self.heads
+            .command(id, command, timeline.map(|t| &**t), &mut self.transport);
     }
 
     /// The interval a tick is paced to, in milliseconds.
@@ -797,6 +814,7 @@ impl Synth {
             self.render_frame();
             return;
         }
+        self.heads.settle(&mut self.transport);
         // The clock moves, and the transport reads it. A live step bounds a stateful node's
         // `dt` at `MAX_DT`; a stepped frame is not a stall, and is not bounded.
         let limit = match beat {
@@ -816,6 +834,17 @@ impl Synth {
                 f32::INFINITY
             }
         };
+        let (plan, decks) = (&self.plan, &self.decks);
+        let on_air = |id: NodeId| {
+            let out = |why| matches!(why, Why::Deck | Why::Window | Why::Sent | Why::Capture);
+            decks.0 == Some(id)
+                || decks.1 == Some(id)
+                || plan
+                    .outputs
+                    .iter()
+                    .any(|o| o.node == id && o.mode.why().is_some_and(out))
+        };
+        self.heads.tick(&self.graph, &mut self.transport, on_air);
         let decks = self.tick(limit);
         self.claim_decks(&decks);
         for claim in decks {
@@ -1049,6 +1078,10 @@ impl Synth {
             ctx.time = own.unwrap_or(now);
             ctx.dt = ctx.time.step(limit);
             let mut ctx = ctx.running_free(id, free);
+            if node.timeline().is_some() {
+                let rendering = self.offline.as_ref().map(offline::Render::output);
+                ctx = ctx.headed(self.heads.head(id, &self.transport, rendering));
+            }
             state.1.tick(id, &mut ctx);
             if let Some(started) = started {
                 let took = meter::thread_cpu().saturating_sub(started);
@@ -1523,6 +1556,9 @@ impl Synth {
     fn replace_project(&mut self, project: u64) {
         self.project = project;
         self.close_recordings("the project closed");
+        // The show's own playhead back, before the timelines it was lent to are gone.
+        self.heads.ask(None, &mut self.transport);
+        self.heads.clear();
         self.cpu.clear();
         self.reset_cpu();
         self.frames.clear();
@@ -1623,6 +1659,11 @@ impl Synth {
                 uniforms: Vec::new(),
                 taps: o.taps,
                 clear,
+                layers: o.composed.then(|| {
+                    let node = self.cpu.get(&o.node);
+                    node.and_then(|(_, state)| state.layers().cloned())
+                        .unwrap_or_default()
+                }),
             });
         }
         let probes = self
@@ -1827,6 +1868,21 @@ impl Synth {
                 drawing.extend(o.needs.iter().filter(|n| !frozen.contains(n)).copied());
             }
         }
+        // What a timeline shows now, and is about to: each with what it needs, as above.
+        let shown: Vec<NodeId> = self
+            .plan
+            .outputs
+            .iter()
+            .filter(|o| o.composed && drawing.contains(&o.node))
+            .filter_map(|o| self.cpu.get(&o.node)?.1.layers())
+            .flat_map(|layers| layers.outputs())
+            .collect();
+        for o in self.plan.outputs.iter().filter(|o| shown.contains(&o.node)) {
+            if render.is_some() || !frozen.contains(&o.node) {
+                drawing.insert(o.node);
+                drawing.extend(o.needs.iter().filter(|n| !frozen.contains(n)).copied());
+            }
+        }
         drawing
     }
 
@@ -2013,6 +2069,12 @@ impl Synth {
         out.scopes.clone_from(&self.scopes);
         out.captions.clone_from(&self.captions);
         out.playheads.clone_from(&self.playheads);
+        let rendering = self.offline.as_ref().map(offline::Render::output);
+        out.heads.clear();
+        for (id, _) in self.graph.iter().filter(|(_, n)| n.timeline().is_some()) {
+            let head = self.heads.head(id, &self.transport, rendering);
+            out.heads.insert(id, head);
+        }
         out.traces.clear();
         out.curves.clear();
         out.pucks.clear();

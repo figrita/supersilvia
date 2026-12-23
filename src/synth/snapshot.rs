@@ -173,6 +173,8 @@ pub struct Snapshot {
     /// The cells under a node's trace: `CpuNode::caption`, gathered while something draws them.
     pub captions: HashMap<NodeId, Vec<(&'static str, String)>>,
     pub playheads: HashMap<NodeId, f32>,
+    /// Where every timeline is.
+    pub heads: HashMap<NodeId, crate::timeline::Head>,
     pub traces: HashMap<NodeId, TraceRing>,
     /// What a node's transport is doing with a curve this tick — `automation`'s recording as
     /// it is performed. Gathered while something draws it, as the traces are.
@@ -257,6 +259,7 @@ impl Snapshot {
         self.scopes.clear();
         self.captions.clear();
         self.playheads.clear();
+        self.heads.clear();
         self.traces.clear();
         self.curves.clear();
         self.pucks.clear();

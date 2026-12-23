@@ -1215,6 +1215,9 @@ impl Project {
         graph: &mut Graph,
     ) -> Result<(WorkspaceId, ImportReport), LoadError> {
         let mut read = workspace::parse(text)?;
+        if !read.kind.is_portable() {
+            return Err(LoadError::NotPortable);
+        }
 
         let mut report = ImportReport {
             name: if read.name.is_empty() {
@@ -1615,7 +1618,8 @@ pub struct AssetInfo {
     pub reference: String,
 }
 
-/// Which nodes reference which asset, by walking every node's `Asset` options.
+/// Which nodes reference which asset, by walking every node's `Asset` options and the clips of
+/// every timeline.
 ///
 /// The node declares which of its options name files, so the walk asks rather than infers.
 /// Reading it off the shape — an option with no choices holds a path — is what this did
@@ -1631,6 +1635,9 @@ pub fn asset_users(graph: &Graph) -> BTreeMap<String, Vec<(NodeId, &'static str)
                 out.entry(painting.file().to_string())
                     .or_default()
                     .push((id, *key));
+            }
+            for file in value.timeline().iter().flat_map(|t| t.assets()) {
+                out.entry(file.to_owned()).or_default().push((id, *key));
             }
         }
         for option in node.def.options {

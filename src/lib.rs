@@ -37,6 +37,7 @@ pub mod preferences;
 pub mod project;
 mod repeats;
 pub mod synth;
+pub mod timeline;
 pub mod transport;
 pub mod ui;
 pub mod video;

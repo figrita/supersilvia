@@ -60,6 +60,9 @@ pub struct Render {
     output: NodeId,
     /// The editor's number for this render, carried out on the outcome.
     seq: u64,
+    /// Where the playhead is on the first frame kept: a timeline's own first exported frame,
+    /// and 0 for any other Output.
+    from: f64,
     stepper: Stepper,
     /// Where the frames are going, so the outcome can say so.
     destination: PathBuf,
@@ -384,8 +387,14 @@ impl Synth {
         // A device says nothing in a render, and a file with nothing to hear has no sound.
         let sound = settings.sound.filter(|takes| {
             settings.format == Format::Video
-                && (*takes == Takes::Heard || self.main_input.plays_a_file())
+                && (*takes != Takes::Main || self.main_input.plays_a_file())
         });
+        // A timeline's film begins where the part of it that is exported does.
+        let from = self
+            .graph
+            .get(output)
+            .and_then(|n| n.timeline())
+            .map_or(0.0, |t| t.fps.seconds(t.span().0));
         let writer = match Writer::spawn(
             settings.destination.clone(),
             size,
@@ -418,7 +427,7 @@ impl Synth {
         // The first frame's time, as a seek: every gear is born again on the tick it lands,
         // where the playhead puts it, so each one is at the start of its cycle on the first
         // kept frame, at playhead zero.
-        let transport = self.transport.start_render(stepper.time_of(0));
+        let transport = self.transport.start_render(from + stepper.time_of(0));
         // On the film's own clock, whose zero is its first frame.
         let monitor = Monitor::shared();
         monitor.set_rendering(true);
@@ -427,6 +436,7 @@ impl Synth {
             tape,
             output,
             seq,
+            from,
             stepper,
             destination: settings.destination.clone(),
             size,
@@ -670,6 +680,7 @@ impl Synth {
         // decoder's, not the writer's.
         let full = r.writer.backlog() >= WRITER_DEPTH;
         let t = r.stepper.time_of(r.stepped);
+        let from = r.from;
         let held = r.waiting;
         if let Some(since) = held {
             // The frame is held for a clip: only what is waiting ticks again, with the
@@ -709,13 +720,14 @@ impl Synth {
             if let Some(r) = &mut self.offline {
                 r.linking = None;
             }
+            let playhead = from + t;
             self.clock.set_elapsed(t);
             // The playhead at the frame's own time and each frame's advance exactly the step
             // between: a constant speed telescopes to `speed × T` at any frame rate.
-            self.transport.drive(t, t);
+            self.transport.drive(playhead, t);
             // The Main Input's clip and sound file sit at the frame's own time, not where live
             // play left them: an audio-reactive patch renders against the file, exactly.
-            self.main_input.drive(Some(t));
+            self.main_input.drive(Some(playhead));
             // A stepped frame is not a stall: no step is clamped.
             self.tick(f32::INFINITY);
             if !self.waiting().is_empty() || self.main_input.waiting() {
@@ -779,7 +791,10 @@ impl Synth {
                 _ => None,
             })
         });
+        // All of a timeline's patches, so none is still linking when its clip comes up.
+        let laid = self.graph.get(r.output).and_then(|n| n.timeline());
         std::iter::once(r.output)
+            .chain(laid.map(|t| t.outputs()).unwrap_or_default())
             .chain(fed)
             .filter_map(|id| self.plan.outputs.iter().find(|o| o.node == id))
             .flat_map(|o| std::iter::once(o.node).chain(o.needs.iter().copied()))

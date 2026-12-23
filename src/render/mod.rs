@@ -200,6 +200,8 @@ pub struct OutputJob {
     pub taps: usize,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
+    /// A timeline's picture this tick, laid together instead of drawn by a program.
+    pub layers: Option<Arc<crate::timeline::Layers>>,
 }
 
 /// An Output's cost probe: its module with every node counting, drawn at [`PROBE`] pixels.
@@ -498,6 +500,7 @@ impl Renderer {
                     renderer.rest(&self.gpu);
                     continue;
                 }
+                OutputMode::Draw if out.layers.is_some() => continue,
                 OutputMode::Draw => {}
             }
             let cost = renderer.gpu_time().map_or(f32::INFINITY, |t| t.latest);
@@ -978,6 +981,7 @@ impl Renderer {
             match out.mode {
                 OutputMode::Suspended => {}
                 OutputMode::Dark => renderer.go_dark(&self.gpu, prelude.encoder()),
+                _ if out.layers.is_some() => renderer.go_dark(&self.gpu, prelude.encoder()),
                 OutputMode::Idle | OutputMode::Draw => {
                     if let Some(shader) = &out.shader {
                         renderer.set_shader(&self.gpu, shader);

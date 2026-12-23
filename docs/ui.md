@@ -115,7 +115,7 @@ ground: the others are their names on the bar, lit under the pointer.
 | click | show that tab |
 | double-click | rename inline |
 | right-click | Rename · Duplicate · Close |
-| `+` (*add workspace*) | one entry per `WorkspaceKind` — Video and Solids — each opened and shown, born holding its kind's starter patch |
+| `+` (*add workspace*) | one entry per `WorkspaceKind` — Video, Solids and Timeline — each opened and shown, born holding its kind's starter patch |
 | the chevron (*all workspaces*), only once some open tab does not fit | exactly the tabs that do not fit, never one already on the bar; a click shows it |
 | `Ctrl`+T | a video workspace, opened and shown |
 | `Ctrl`+1..9 | the tab in that position, the project tab first |

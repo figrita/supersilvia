@@ -144,7 +144,11 @@ impl App {
         {
             return Err("the Output is on no open workspace".to_string());
         }
-        if self
+        if let Some(timeline) = node.timeline() {
+            if timeline.clips().next().is_none() {
+                return Err("there is nothing on the timeline".to_string());
+            }
+        } else if self
             .doc
             .graph()
             .source_of(crate::graph::PortRef::new(output, "input"))
@@ -156,15 +160,22 @@ impl App {
     }
 
     /// What a render of `output` would be, read off the node: its three hidden numbers, its
-    /// warm-up mode and its supersampling, into a folder of its own in the project.
+    /// warm-up mode and its supersampling, into a folder of its own in the project. A
+    /// timeline's rate and length are its own.
     pub fn render_settings_of(&self, output: NodeId) -> Option<RenderSettings> {
         let node = self.doc.graph().get(output)?;
         let number = |key: &str| match node.controls.get(key) {
             Some(crate::graph::ControlValue::Float(v)) => Some(*v),
             _ => None,
         };
-        let fps = f64::from(number("fps")?.max(1.0));
-        let duration = f64::from(number("duration")?.max(0.0));
+        let (fps, frames) = if let Some(timeline) = node.timeline() {
+            let (from, to) = timeline.span();
+            (timeline.fps.rate(), u32::try_from(to - from).unwrap_or(0))
+        } else {
+            let fps = f64::from(number("fps")?.max(1.0));
+            let duration = f64::from(number("duration")?.max(0.0));
+            (fps, (fps * duration).ceil() as u32)
+        };
         let warm = number("warmup")?.max(0.0).round() as u32;
         let warmup = match node.options.get("warmupMode").map(String::as_str) {
             Some("black") => Warmup::Black,
@@ -174,11 +185,11 @@ impl App {
         let format = writer_of(node);
         Some(RenderSettings {
             fps,
-            frames: (fps * duration).ceil() as u32,
+            frames,
             warmup,
             supersample: crate::nodes::output::supersampling_of(node),
             format,
-            sound: crate::nodes::output::sound_of(node, crate::nodes::output::SOUND),
+            sound: crate::nodes::output::sound_of(output, node, crate::nodes::output::SOUND),
             destination: self.destination(output, format),
         })
     }
@@ -286,6 +297,7 @@ impl App {
                     }
                 }
                 stack.extend(self.doc.graph().cables_into(id).iter().map(|c| c.from.node));
+                stack.extend(n.timeline().iter().flat_map(|t| t.outputs()));
             }
             // One line for the panel however many nodes read it.
             let mut seen_panel = false;

@@ -42,6 +42,7 @@ fn plan(node: NodeId, shader: Option<&str>, generation: u64) -> Box<Plan> {
             mode: supersilvia::synth::Mode::Draw {
                 why: supersilvia::synth::Why::Tab,
             },
+            composed: false,
             reads: Vec::new(),
             needs: Vec::new(),
             feeds_back: false,

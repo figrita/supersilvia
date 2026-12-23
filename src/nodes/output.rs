@@ -56,12 +56,13 @@ const SOUNDS: &[(&str, &str)] = &[
     ("none", "None"),
 ];
 
-/// What the option `key` of an Output listens to, [`SOUND`] or [`RECORD_SOUND`]; `None` for a
-/// file with no sound.
-pub fn sound_of(node: &crate::graph::Node, key: &str) -> Option<Takes> {
-    match node.options.get(key).map(String::as_str) {
-        Some("none") => None,
-        Some("heard") => Some(Takes::Heard),
+/// What the option `key` of the Output `id` listens to, [`SOUND`] or [`RECORD_SOUND`]; `None`
+/// for a file with no sound.
+pub fn sound_of(id: crate::graph::NodeId, node: &crate::graph::Node, key: &str) -> Option<Takes> {
+    match node.option(key) {
+        "none" => None,
+        "heard" => Some(Takes::Heard),
+        super::timeline::SOUND => Some(Takes::Timeline(id)),
         _ => Some(Takes::Main),
     }
 }
@@ -74,7 +75,181 @@ pub const RECORD: &str = "recording";
 
 /// The Output's numbers no MIDI or OSC binding reaches: the render's three and the
 /// recording's FPS.
-const UNBINDABLE: [&str; 4] = ["fps", "duration", "warmup", RECORD_FPS];
+pub(super) const UNBINDABLE: [&str; 4] = ["fps", "duration", "warmup", RECORD_FPS];
+
+// Action inputs that are also buttons: a hand claims a deck, and so can a sequencer, which is
+// what lets a patch cut between two Outputs. `App` reads them; no shader ever sees them.
+pub(super) const SHOW_A: InputDef = InputDef {
+    key: "show_a",
+    label: "Show on A",
+    ty: Action,
+    control: Control::Press,
+};
+pub(super) const SHOW_B: InputDef = InputDef {
+    key: "show_b",
+    label: "Show on B",
+    ty: Action,
+    control: Control::Press,
+};
+// silvia's Snap, and an action like the two above it: a picture leaves the running patch at the
+// moment it is asked for, whether a hand or a sequencer asks. The renderer reads it, as it reads
+// the decks; no shader ever sees it.
+pub(super) const SNAP: InputDef = InputDef {
+    key: "snap",
+    label: "Snap",
+    ty: Action,
+    control: Control::Press,
+};
+
+/// Frames run before the first one a render keeps.
+pub(super) const WARM_UP: InputDef = InputDef {
+    key: "warmup",
+    label: "Warm-up",
+    ty: UniformNumber,
+    control: Control::num(0.0, 0.0, 600.0, 1.0, "fr"),
+};
+pub(super) const RECORD_RATE: InputDef = InputDef {
+    key: RECORD_FPS,
+    label: "FPS",
+    ty: UniformNumber,
+    control: Control::num(30.0, 1.0, 120.0, 1.0, ""),
+};
+
+/// The picture, as a texture for any other graph.
+pub(super) const FRAME: OutputDef = OutputDef {
+    key: "frame",
+    label: "Frame Out",
+    ty: VaryingColor,
+    kind: OutputKind::Texture,
+    frame: Some(FrameOf::Texture("frame")),
+    // Remaps worldspace uv into the texture's own [0,1] space using its real aspect, so
+    // an Output of one resolution can sample an Output of another.
+    wgsl: |node, ctx, _func| {
+        let tex = ctx.texture_uniform(node, "frame");
+        let sampler = ctx.sampler(node, "frame");
+        format!(
+            "    let texSize = vec2f(textureDimensions({tex}));
+    let aspect = texSize.x / texSize.y;
+    let t = vec2f((uv.x / aspect + 1.0) * 0.5, (uv.y + 1.0) * 0.5);
+    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
+        )
+    },
+    ..OutputDef::EMPTY
+};
+
+/// The options of a node that is an Output, after what it has of its own: how its picture is
+/// rendered, recorded and sent. `$sounds` is what a file of it may listen to, its own default
+/// first, and `$writer` what a render writes until somebody says otherwise.
+macro_rules! output_options {
+    ($sounds:expr, $writer:expr, [$($own:expr),* $(,)?]) => {
+        &[
+            $($own,)*
+            // How much larger than the Output the render is drawn, before it comes back down
+            // to the Output's own size: silvia's three, in silvia's words. The live picture is
+            // untouched — this is read once, when a render starts, and put back when it ends.
+            $crate::nodes::OptionDef {
+                key: "supersampling",
+                label: "Supersampling",
+                default: "1",
+                choices: &[("1", "1x (off)"), ("2", "2x"), ("4", "4x")],
+                kind: $crate::nodes::OptionKind::Runtime,
+                ..$crate::nodes::OptionDef::EMPTY
+            },
+            // What was on screen before frame zero of a render: silvia's three.
+            // `clock::Warmup` is what each becomes.
+            $crate::nodes::OptionDef {
+                key: "warmupMode",
+                label: "Before start",
+                default: "sequence",
+                choices: &[
+                    ("black", "Black"),
+                    ("hold", "Hold first frame"),
+                    ("sequence", "Run the patch"),
+                ],
+                kind: $crate::nodes::OptionKind::Runtime,
+                ..$crate::nodes::OptionDef::EMPTY
+            },
+            // What a render writes: a PNG sequence is the lossless hand-off to an editor, a
+            // video file is the thing you send someone, an animated GIF the thing you post.
+            $crate::nodes::OptionDef {
+                key: "writer",
+                label: "Save as",
+                default: $writer,
+                choices: &[
+                    ("png", "PNG sequence"),
+                    ($crate::nodes::output::VIDEO, "Video file"),
+                    ("gif", "Animated GIF"),
+                ],
+                kind: $crate::nodes::OptionKind::Runtime,
+                ..$crate::nodes::OptionDef::EMPTY
+            },
+            $crate::nodes::OptionDef {
+                key: $crate::nodes::output::SOUND,
+                label: "Sound",
+                default: $sounds[0].0,
+                choices: $sounds,
+                kind: $crate::nodes::OptionKind::Runtime,
+                ..$crate::nodes::OptionDef::EMPTY
+            },
+            $crate::nodes::OptionDef {
+                key: $crate::nodes::output::RECORD_SOUND,
+                label: "Sound",
+                default: $sounds[0].0,
+                choices: $sounds,
+                kind: $crate::nodes::OptionKind::Runtime,
+                ..$crate::nodes::OptionDef::EMPTY
+            },
+            $crate::nodes::OptionDef::heading($crate::nodes::output::OFFLINE, "Render", false, $crate::nodes::OptionKind::Presentation),
+            $crate::nodes::OptionDef::heading($crate::nodes::output::RECORD, "Record", false, $crate::nodes::OptionKind::Presentation),
+            // Sent over NDI to every machine on the network and, on a Mac or on Windows, published
+            // over Syphon or Spout to every other app there, the other way up from the convention's
+            // row order where Flip says; both ways with its own alpha rather than opaque over black
+            // where Alpha says.
+            // Read by `App`, which hands the publisher what is on; no shader ever sees them. Drawn
+            // under the Send heading as rows of their own (`SendRow`), not as selects.
+            $crate::nodes::OptionDef::heading($crate::nodes::output::SEND, "Send", false, $crate::nodes::OptionKind::Presentation),
+            // The whole name it goes out under, both ways: empty for the default, which is never
+            // written out, so a copy of an Output with no name of its own takes its own number.
+            // Typed rather than chosen, so it has no choices; see [`send_name`].
+            $crate::nodes::OptionDef {
+                key: $crate::nodes::output::SEND_NAME,
+                label: "Name",
+                default: "",
+                kind: $crate::nodes::OptionKind::Runtime,
+                placeholder: Some(""),
+                ..$crate::nodes::OptionDef::EMPTY
+            },
+            $crate::nodes::OptionDef {
+                key: $crate::nodes::output::NDI,
+                label: "NDI®",
+                ..$crate::nodes::output::SWITCH
+            },
+            $crate::nodes::OptionDef {
+                key: $crate::nodes::output::SYPHON,
+                label: crate::platform::syphon::NAME,
+                ..$crate::nodes::output::SWITCH
+            },
+            // Each choice names the row order that results: off is the convention's.
+            $crate::nodes::OptionDef {
+                key: $crate::nodes::output::SYPHON_FLIP,
+                label: "Flip",
+                choices: if crate::platform::syphon::BOTTOM_FIRST {
+                    &[($crate::nodes::OFF, "Bottom first"), ($crate::nodes::ON, "Top first")]
+                } else {
+                    &[($crate::nodes::OFF, "Top first"), ($crate::nodes::ON, "Bottom first")]
+                },
+                ..$crate::nodes::output::SWITCH
+            },
+            $crate::nodes::OptionDef {
+                key: $crate::nodes::output::TRANSPARENT,
+                label: "Alpha",
+                choices: &[($crate::nodes::OFF, "Opaque"), ($crate::nodes::ON, "Transparent")],
+                ..$crate::nodes::output::SWITCH
+            },
+        ]
+    };
+}
+pub(super) use output_options;
 
 pub static DEF: NodeDef = NodeDef {
     slug: "output",
@@ -98,30 +273,9 @@ pub static DEF: NodeDef = NodeDef {
             // Must connect. An Output with nothing plugged in has no shader and renders black.
             control: Control::None,
         },
-        // Action inputs that are also buttons: a hand claims a deck, and so can a sequencer,
-        // which is what lets a patch cut between two Outputs. `App` reads them; no shader
-        // ever sees them.
-        InputDef {
-            key: "show_a",
-            label: "Show on A",
-            ty: Action,
-            control: Control::Press,
-        },
-        InputDef {
-            key: "show_b",
-            label: "Show on B",
-            ty: Action,
-            control: Control::Press,
-        },
-        // silvia's Snap, and an action like the two above it: a picture leaves the running
-        // patch at the moment it is asked for, whether a hand or a sequencer asks. The
-        // renderer reads it, as it reads the decks; no shader ever sees it.
-        InputDef {
-            key: "snap",
-            label: "Snap",
-            ty: Action,
-            control: Control::Press,
-        },
+        SHOW_A,
+        SHOW_B,
+        SNAP,
     ],
     hidden: &[
         InputDef {
@@ -136,41 +290,14 @@ pub static DEF: NodeDef = NodeDef {
             ty: UniformNumber,
             control: Control::num(10.0, 0.1, 3600.0, 0.1, "s"),
         },
-        InputDef {
-            key: "warmup",
-            label: "Warm-up",
-            ty: UniformNumber,
-            control: Control::num(0.0, 0.0, 600.0, 1.0, "fr"),
-        },
-        InputDef {
-            key: RECORD_FPS,
-            label: "FPS",
-            ty: UniformNumber,
-            control: Control::num(30.0, 1.0, 120.0, 1.0, ""),
-        },
+        WARM_UP,
+        RECORD_RATE,
     ],
-    outputs: &[OutputDef {
-        key: "frame",
-        label: "Frame Out",
-        ty: VaryingColor,
-        kind: OutputKind::Texture,
-        frame: Some(FrameOf::Texture("frame")),
-        // Remaps worldspace uv into the texture's own [0,1] space using its real aspect, so
-        // an Output of one resolution can sample an Output of another.
-        wgsl: |node, ctx, _func| {
-            let tex = ctx.texture_uniform(node, "frame");
-            let sampler = ctx.sampler(node, "frame");
-            format!(
-                "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / texSize.y;
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-            )
-        },
-        ..OutputDef::EMPTY
-    }],
-    options: &[
-        OptionDef {
+    outputs: &[FRAME],
+    options: output_options!(
+        SOUNDS,
+        "png",
+        [OptionDef {
             key: "resolution",
             label: "Resolution",
             default: "1280x720",
@@ -183,110 +310,8 @@ pub static DEF: NodeDef = NodeDef {
             kind: OptionKind::Runtime,
             resolution: true,
             ..OptionDef::EMPTY
-        },
-        // How much larger than the Output the render is drawn, before it comes back down
-        // to the Output's own size: silvia's three, in silvia's words. The live picture is
-        // untouched — this is read once, when a render starts, and put back when it ends.
-        OptionDef {
-            key: "supersampling",
-            label: "Supersampling",
-            default: "1",
-            choices: &[("1", "1x (off)"), ("2", "2x"), ("4", "4x")],
-            kind: OptionKind::Runtime,
-            ..OptionDef::EMPTY
-        },
-        // What was on screen before frame zero of a render: silvia's three.
-        // `clock::Warmup` is what each becomes.
-        OptionDef {
-            key: "warmupMode",
-            label: "Before start",
-            default: "sequence",
-            choices: &[
-                ("black", "Black"),
-                ("hold", "Hold first frame"),
-                ("sequence", "Run the patch"),
-            ],
-            kind: OptionKind::Runtime,
-            ..OptionDef::EMPTY
-        },
-        // What a render writes: a PNG sequence is the lossless hand-off to an editor, a
-        // video file is the thing you send someone, an animated GIF the thing you post.
-        OptionDef {
-            key: "writer",
-            label: "Save as",
-            default: "png",
-            choices: &[
-                ("png", "PNG sequence"),
-                (VIDEO, "Video file"),
-                ("gif", "Animated GIF"),
-            ],
-            kind: OptionKind::Runtime,
-            ..OptionDef::EMPTY
-        },
-        OptionDef {
-            key: SOUND,
-            label: "Sound",
-            default: "main",
-            choices: SOUNDS,
-            kind: OptionKind::Runtime,
-            ..OptionDef::EMPTY
-        },
-        OptionDef {
-            key: RECORD_SOUND,
-            label: "Sound",
-            default: "main",
-            choices: SOUNDS,
-            kind: OptionKind::Runtime,
-            ..OptionDef::EMPTY
-        },
-        OptionDef::heading(OFFLINE, "Render", false, OptionKind::Presentation),
-        OptionDef::heading(RECORD, "Record", false, OptionKind::Presentation),
-        // Sent over NDI to every machine on the network and, on a Mac or on Windows, published
-        // over Syphon or Spout to every other app there, the other way up from the convention's
-        // row order where Flip says; both ways with its own alpha rather than opaque over black
-        // where Alpha says.
-        // Read by `App`, which hands the publisher what is on; no shader ever sees them. Drawn
-        // under the Send heading as rows of their own (`SendRow`), not as selects.
-        OptionDef::heading(SEND, "Send", false, OptionKind::Presentation),
-        // The whole name it goes out under, both ways: empty for the default, which is never
-        // written out, so a copy of an Output with no name of its own takes its own number.
-        // Typed rather than chosen, so it has no choices; see [`send_name`].
-        OptionDef {
-            key: SEND_NAME,
-            label: "Name",
-            default: "",
-            kind: OptionKind::Runtime,
-            placeholder: Some(""),
-            ..OptionDef::EMPTY
-        },
-        OptionDef {
-            key: NDI,
-            label: "NDI®",
-            ..SWITCH
-        },
-        OptionDef {
-            key: SYPHON,
-            label: crate::platform::syphon::NAME,
-            ..SWITCH
-        },
-        // Each choice names the row order that results: off is the convention's.
-        OptionDef {
-            key: SYPHON_FLIP,
-            label: "Flip",
-            choices: if crate::platform::syphon::BOTTOM_FIRST {
-                &[(OFF, "Bottom first"), (ON, "Top first")]
-            } else {
-                &[(OFF, "Top first"), (ON, "Bottom first")]
-            },
-            ..SWITCH
-        },
-        OptionDef {
-            key: TRANSPARENT,
-            label: "Alpha",
-            choices: &[(OFF, "Opaque"), (ON, "Transparent")],
-            ..SWITCH
-        },
-    ],
+        }]
+    ),
     is_output: true,
     row_headings: &[OFFLINE, RECORD, SEND],
     // silvia's Frame History is `midi-disabled`, and these are its kin: settings for a
@@ -297,7 +322,7 @@ pub static DEF: NodeDef = NodeDef {
 };
 
 /// A send option's shape: `on` or `off`, read at run time, off on a new Output.
-const SWITCH: OptionDef = OptionDef {
+pub(super) const SWITCH: OptionDef = OptionDef {
     default: OFF,
     choices: crate::nodes::CHECK_CHOICES,
     kind: OptionKind::Runtime,
@@ -769,11 +794,14 @@ pub fn read_resolution(value: &str) -> (u32, u32) {
     })
 }
 
-/// One Output node's render size.
+/// One Output node's render size, or a timeline's frame.
 ///
 /// The `resolution` key and how to read it belong to this module. Everywhere else asks for
 /// the answer rather than for the option.
 pub fn resolution_of(node: &crate::graph::Node) -> (u32, u32) {
+    if let Some(timeline) = node.timeline() {
+        return timeline.frame;
+    }
     node.options
         .get("resolution")
         .map_or(DEFAULT_RESOLUTION, |v| read_resolution(v))

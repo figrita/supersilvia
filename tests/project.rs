@@ -1228,14 +1228,6 @@ fn the_report_lists_exactly_what_stayed_behind() {
     let _ = (second, third);
 }
 
-#[test]
-fn a_timeline_kind_would_be_refused_and_video_and_solids_are_not() {
-    // No kind is refused yet, so this is the assertion that the refusal is keyed on the kind
-    // rather than on nothing: the day a timeline lands it takes the other branch.
-    assert!(WorkspaceKind::Video.is_portable());
-    assert!(WorkspaceKind::Solids.is_portable());
-}
-
 /// A workspace's kind is in its own file and in the manifest, and comes back from both: a
 /// solids workspace opens as one, beside the video one it was saved with.
 #[test]

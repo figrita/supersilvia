@@ -127,6 +127,8 @@ pub enum LoadError {
     UnknownWorkspace(WorkspaceId),
     /// Written by a newer supersilvia than this one.
     UnsupportedVersion(u32),
+    /// A workspace of a kind that means nothing away from its project.
+    NotPortable,
 }
 
 impl std::fmt::Display for LoadError {
@@ -138,6 +140,12 @@ impl std::fmt::Display for LoadError {
             Self::NotAProject(s) => write!(f, "not a supersilvia project (format: {s:?})"),
             Self::UnknownWorkspace(w) => {
                 write!(f, "the project names workspace {w}, which it does not list")
+            }
+            Self::NotPortable => {
+                write!(
+                    f,
+                    "a timeline plays the patches of its own project: open that project instead"
+                )
             }
             Self::UnsupportedVersion(v) => {
                 write!(f, "file version {v}, this build reads {VERSION}")
@@ -471,6 +479,12 @@ impl WorkspaceFile {
                     // later a pad's position or a grid's pattern. It is checked against the
                     // definition's own list rather than against the ports.
                     match def.value(&key) {
+                        Some(v)
+                            if (v.kind == nodes::ValueKind::Timeline)
+                                != value.timeline().is_some() =>
+                        {
+                            warnings.push(LoadWarning::WrongValue { id, key });
+                        }
                         Some(v) => match (v.dialect(), value) {
                             (Some(dialect), crate::graph::Value::Formula(mut formula)) => {
                                 formula.settle(dialect);
@@ -529,6 +543,21 @@ impl WorkspaceFile {
 
         for c in self.connections {
             warnings.extend(connect(graph, &c, &placed));
+        }
+        // A timeline names its patches by id as a cable does, and follows them to the ones they
+        // landed under. One that is in another file, or gone, keeps the id it was saved with.
+        for id in placed.values() {
+            let Some(node) = graph.get_mut(*id) else {
+                continue;
+            };
+            for value in node.values.values_mut() {
+                if let crate::graph::Value::Timeline(timeline) = value {
+                    std::sync::Arc::make_mut(timeline).repoint(|source| {
+                        let to = placed.get(&source.output()?)?;
+                        Some(crate::timeline::Source::Output(*to))
+                    });
+                }
+            }
         }
         // Every cable of this file is in, so the dual outputs can be resolved from the whole
         // of what it says rather than from the order it listed them in.

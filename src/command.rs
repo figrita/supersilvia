@@ -301,6 +301,15 @@ pub enum Command {
         key: &'static str,
         text: String,
     },
+    /// Change a timeline: every clip, row and mark the edit names, all together or not at all.
+    ///
+    /// It names what it changes rather than the gesture that changed it, so a redo and a rippled
+    /// row need nothing worked out again. A drag that sends one a frame is one undo step
+    /// ([`crate::timeline::edit::Edit::live`]).
+    EditTimeline {
+        node: NodeId,
+        edit: crate::timeline::edit::Edit,
+    },
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -462,7 +471,13 @@ impl Command {
     /// position or a name. So a scrub, a reset and a drag answer false and rebuild no plan,
     /// and everything else answers true, including anything added later, for the reason
     /// [`Self::affects_tick`] does.
+    ///
+    /// A drag on a timeline changes numbers on clips that are there already, so it answers false
+    /// too; any other edit of one may put a patch on it or take one off.
     pub fn reshapes(&self) -> bool {
+        if let Self::EditTimeline { edit, .. } = self {
+            return !edit.live;
+        }
         !matches!(
             self,
             Self::SetControl { .. }
@@ -572,6 +587,7 @@ impl Command {
             Self::SetValue { node, key, .. } | Self::SetFormula { node, key, .. } => {
                 format!("Edit {}", row(*node, key))
             }
+            Self::EditTimeline { edit, .. } => edit.name.to_owned(),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -661,6 +677,7 @@ impl Command {
             | Self::SetValue { node, .. }
             | Self::SetFormula { node, .. }
             | Self::SetAxes { node, .. }
+            | Self::EditTimeline { node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
@@ -701,6 +718,10 @@ pub enum CommandError {
     NoSuchChoice(NodeId, &'static str),
     /// The command named a workspace that is not in the graph.
     NoSuchWorkspace(WorkspaceId),
+    /// The command would put a node on a workspace that has no canvas.
+    NoCanvas(WorkspaceId),
+    /// The timeline cannot be what the edit would make it.
+    Timeline(crate::timeline::Fault),
     /// The only workspace cannot be removed: every node has to be on one.
     LastWorkspace,
     /// The command would leave this node on no workspace.
@@ -731,6 +752,8 @@ impl std::fmt::Display for CommandError {
                 write!(f, "node {id:?} does not offer that value for {key:?}")
             }
             Self::NoSuchWorkspace(id) => write!(f, "no such workspace: {id}"),
+            Self::NoCanvas(_) => write!(f, "nodes do not go on a timeline"),
+            Self::Timeline(fault) => write!(f, "{fault}"),
             Self::LastWorkspace => write!(f, "the last workspace cannot be removed"),
             Self::NoWorkspaceLeft(id) => {
                 write!(f, "node {id} would be left on no workspace")

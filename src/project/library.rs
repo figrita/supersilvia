@@ -280,7 +280,8 @@ impl Project {
     }
 }
 
-/// Point every option in the graph that names the asset `from` at `to`. False where none does.
+/// Point every option and every clip in the graph that names the asset `from` at `to`. False
+/// where none does.
 pub fn repoint(graph: &mut Graph, from: &str, to: &str) -> bool {
     let users = asset_users(graph).remove(from).unwrap_or_default();
     let mut any = false;
@@ -301,6 +302,18 @@ pub fn repoint_node(node: &mut crate::graph::Node, from: &str, to: &str) -> bool
         {
             to.clone_into(value);
             any = true;
+        }
+    }
+    for value in node.values.values_mut() {
+        if let crate::graph::Value::Timeline(timeline) = value
+            && timeline.assets().contains(from)
+        {
+            any |= std::sync::Arc::make_mut(timeline).repoint(|source| {
+                let mut source = source.clone();
+                let file = source.asset_mut().filter(|file| *file == from)?;
+                to.clone_into(file);
+                Some(source)
+            });
         }
     }
     any

@@ -5,7 +5,7 @@
 //!
 //! The menu is a pure registry query: each node's [`Category`] and, inside Solids, its
 //! [`Family`] say where it goes, and the menu names no node. **A kind shapes the library and
-//! never the canvas** — every node can be placed and cabled on a workspace of either kind — so
+//! never the canvas** — every node can be placed and cabled on a workspace of either canvas kind — so
 //! this module and [`Category::kind`] are the only places the kind reaches into `nodes/`. See
 //! [docs/ui.md](../../../docs/ui.md#the-nodes-menu-a-start-button-two-timers-and-a-mouse-that-speaks-in-crossings).
 //!
@@ -132,6 +132,8 @@ pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
                 .chain(ends())
                 .collect()
         }
+        // No canvas, so nothing to put on it.
+        WorkspaceKind::Timeline => Vec::new(),
     }
 }
 
@@ -162,6 +164,10 @@ pub fn starter(kind: WorkspaceKind) -> Starter {
         WorkspaceKind::Solids => Starter {
             nodes: &["sphere", "solidrender", "output"],
             cables: &[("solid", "solid"), ("output", "input")],
+        },
+        WorkspaceKind::Timeline => Starter {
+            nodes: &["timeline"],
+            cables: &[],
         },
     }
 }
@@ -207,7 +213,7 @@ mod tests {
     fn each_menu_holds_every_node_once() {
         let mut all: Vec<&str> = offered().map(|d| d.slug).collect();
         all.sort_unstable();
-        for kind in WorkspaceKind::ALL {
+        for kind in WorkspaceKind::CANVASES {
             let mut held = every(&menu(*kind));
             held.sort_unstable();
             assert_eq!(held, all, "{kind:?}");

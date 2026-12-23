@@ -342,6 +342,7 @@ const WORDS: &[(&str, &str)] = &[
     ("threshold", "gate cut step binary trigger"),
     ("tile", "copies repeat wrap pattern grid"),
     ("time", "seconds clock elapsed animate"),
+    ("timeline", "edit cut clips video sequence nle montage"),
     ("torus", "donut doughnut ring 3d shape"),
     ("translate", "move position slide scroll pan shift"),
     ("triggeredcolor", "random beat flash change"),

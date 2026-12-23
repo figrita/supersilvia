@@ -6,6 +6,7 @@ use crate::formula::Formula;
 use crate::graph::WorkspaceId;
 use crate::graph::port::PortDef;
 use crate::nodes::{Frame, NodeDef};
+use crate::timeline::Timeline;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
@@ -81,6 +82,10 @@ pub enum Value {
     Numbers(Vec<f32>),
     /// A formula: its text, and the last of it that worked, which is what runs.
     Formula(Formula),
+    /// Clips on rows, the timeline's. Shared, so the synth holds the one the editor does until
+    /// an edit makes another, and whoever worked something out from it can tell that it is still
+    /// the same.
+    Timeline(Arc<Timeline>),
 }
 
 /// A picture a hand painted, `drawingcanvas`'s: RGBA8, rows top first.
@@ -276,12 +281,7 @@ impl Value {
     pub fn range(&self) -> Option<ControlRange> {
         match self {
             Self::Range(r) => Some(*r),
-            Self::Text(_)
-            | Self::Points(_)
-            | Self::Cells(_)
-            | Self::Painting(_)
-            | Self::Numbers(_)
-            | Self::Formula(_) => None,
+            _ => None,
         }
     }
 
@@ -289,12 +289,7 @@ impl Value {
     pub fn text(&self) -> Option<&str> {
         match self {
             Self::Text(t) => Some(t),
-            Self::Range(_)
-            | Self::Points(_)
-            | Self::Cells(_)
-            | Self::Painting(_)
-            | Self::Numbers(_)
-            | Self::Formula(_) => None,
+            _ => None,
         }
     }
 
@@ -302,12 +297,7 @@ impl Value {
     pub fn points(&self) -> Option<&[Point]> {
         match self {
             Self::Points(p) => Some(p),
-            Self::Text(_)
-            | Self::Range(_)
-            | Self::Cells(_)
-            | Self::Painting(_)
-            | Self::Numbers(_)
-            | Self::Formula(_) => None,
+            _ => None,
         }
     }
 
@@ -315,12 +305,7 @@ impl Value {
     pub fn painting(&self) -> Option<&Painting> {
         match self {
             Self::Painting(p) => Some(p),
-            Self::Text(_)
-            | Self::Range(_)
-            | Self::Points(_)
-            | Self::Cells(_)
-            | Self::Numbers(_)
-            | Self::Formula(_) => None,
+            _ => None,
         }
     }
 
@@ -328,12 +313,7 @@ impl Value {
     pub fn cells(&self) -> Option<&[String]> {
         match self {
             Self::Cells(c) => Some(c),
-            Self::Text(_)
-            | Self::Range(_)
-            | Self::Points(_)
-            | Self::Painting(_)
-            | Self::Numbers(_)
-            | Self::Formula(_) => None,
+            _ => None,
         }
     }
 
@@ -341,12 +321,7 @@ impl Value {
     pub fn numbers(&self) -> Option<&[f32]> {
         match self {
             Self::Numbers(n) => Some(n),
-            Self::Text(_)
-            | Self::Range(_)
-            | Self::Points(_)
-            | Self::Cells(_)
-            | Self::Painting(_)
-            | Self::Formula(_) => None,
+            _ => None,
         }
     }
 
@@ -354,12 +329,15 @@ impl Value {
     pub fn formula(&self) -> Option<&Formula> {
         match self {
             Self::Formula(f) => Some(f),
-            Self::Text(_)
-            | Self::Range(_)
-            | Self::Points(_)
-            | Self::Cells(_)
-            | Self::Painting(_)
-            | Self::Numbers(_) => None,
+            _ => None,
+        }
+    }
+
+    /// The timeline, where this value is one.
+    pub fn timeline(&self) -> Option<&Arc<Timeline>> {
+        match self {
+            Self::Timeline(t) => Some(t),
+            _ => None,
         }
     }
 
@@ -462,6 +440,11 @@ impl Node {
     /// The formula the node holds, where its kind has one. A kind has at most one.
     pub fn formula(&self) -> Option<&Formula> {
         self.values.values().find_map(Value::formula)
+    }
+
+    /// The timeline the node holds, where its kind is one.
+    pub fn timeline(&self) -> Option<&Arc<Timeline>> {
+        self.values.values().find_map(Value::timeline)
     }
 
     /// Whether the node is a field whatever is cabled in: its formula asks where the pixel is.

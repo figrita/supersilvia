@@ -796,6 +796,14 @@ fn every_wgsl_node_compiles_connected_and_unconnected() {
 
     let mut written = 0;
     for def in nodes::REGISTRY {
+        // Laid together from other pictures, by no shader of its own.
+        if def
+            .values
+            .iter()
+            .any(|v| v.kind == nodes::ValueKind::Timeline)
+        {
+            continue;
+        }
         let held = held(def);
         let has_picture = def.outputs.iter().any(|p| {
             matches!(

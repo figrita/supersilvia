@@ -53,6 +53,8 @@ pub(in crate::app) struct Session<'a> {
     pub sent: BTreeSet<NodeId>,
     /// The Output the offline render is capturing, while one runs.
     pub capture: Option<NodeId>,
+    /// The timeline on screen, where it has the show's playhead.
+    pub timeline: Option<NodeId>,
 }
 
 impl Session<'_> {
@@ -123,6 +125,7 @@ pub(super) struct InputsKey {
     preview: bool,
     assets: AssetPaths,
     main_input: MainInput,
+    timeline: Option<NodeId>,
 }
 
 /// Every node shown on a workspace that is open, everything feeding a deck or an Output
@@ -185,7 +188,8 @@ fn measured_on(
 }
 
 /// Every root and every node a root is computed from, over any cable, delayed ones included:
-/// the walk that keeps what is shown, on air or sent awake with what it reads.
+/// and the patches on a timeline: the walk that keeps what is shown, on air or sent awake with
+/// what it reads.
 fn upstream_of_all(graph: &Graph, roots: impl Iterator<Item = NodeId>) -> HashSet<NodeId> {
     let mut seen = HashSet::new();
     let mut stack: Vec<NodeId> = roots.collect();
@@ -194,12 +198,17 @@ fn upstream_of_all(graph: &Graph, roots: impl Iterator<Item = NodeId>) -> HashSe
             continue;
         }
         stack.extend(graph.cables_into(id).iter().map(|c| c.from.node));
+        // A timeline reads its patches by name and not by cable.
+        if let Some(timeline) = graph.get(id).and_then(|n| n.timeline()) {
+            stack.extend(timeline.outputs());
+        }
     }
     seen
 }
 
 /// What one module reads of the rest of the graph, as the draw rule asks it: an Output's
 /// picture, or one node's measurement.
+#[derive(Default)]
 struct Reads {
     /// The Outputs whose frame it samples, itself included where it feeds back.
     frames: Vec<NodeId>,
@@ -469,14 +478,18 @@ fn read_through(
 /// Every Output node, in the order their shaders must run: producers first. `frame`
 /// edges between Outputs are ordinary data edges, so the graph's topological order
 /// already sequences them (§2b). A measurement samples frames too, but in its workspace's
-/// pass, after every Output, so it adds nothing here.
+/// pass, after every Output, so it adds nothing here. The timelines come last, since each is
+/// laid together from Outputs and nothing reads one.
 fn outputs_in_render_order(graph: &Graph) -> Vec<NodeId> {
-    graph
-        .topological_order()
-        .iter()
-        .copied()
-        .filter(|id| graph.get(*id).is_some_and(|n| n.def.is_output))
-        .collect()
+    let outputs = graph.topological_order().iter().copied();
+    let outputs = outputs.filter(|id| graph.get(*id).is_some_and(|n| n.def.is_output));
+    let (timelines, mut order): (Vec<_>, Vec<_>) = outputs.partition(|id| is_timeline(graph, *id));
+    order.extend(timelines);
+    order
+}
+
+fn is_timeline(graph: &Graph, id: NodeId) -> bool {
+    graph.get(id).is_some_and(|n| n.timeline().is_some())
 }
 
 impl SynthLink {
@@ -619,6 +632,7 @@ impl SynthLink {
             preview: from.preview,
             assets,
             main_input,
+            timeline: from.timeline,
         };
         if self.inputs_sent.as_ref() == Some(&key) {
             return;
@@ -630,6 +644,7 @@ impl SynthLink {
             assets: key.assets.clone(),
             main_input: key.main_input.clone(),
             main_input_preview: key.preview,
+            timeline: key.timeline,
         });
         self.inputs_sent = Some(key);
     }
@@ -812,6 +827,32 @@ impl SynthLink {
 
         for id in &order {
             let awake = live.contains(id);
+            if is_timeline(graph, *id) {
+                // Nothing to build and nothing it can fail to: it draws whenever it is shown.
+                self.needs_recompile.remove(id);
+                if awake {
+                    eligible.push(*id);
+                    reads.insert(*id, Reads::default());
+                }
+                outputs.push(crate::synth::OutputPlan {
+                    node: *id,
+                    resolution: graph
+                        .get(*id)
+                        .map_or(crate::nodes::output::DEFAULT_RESOLUTION, |n| {
+                            crate::nodes::output::resolution_of(n)
+                        }),
+                    shader: None,
+                    source: 0,
+                    mode: if awake { Mode::Idle } else { Mode::Suspended },
+                    composed: true,
+                    reads: Vec::new(),
+                    needs: Vec::new(),
+                    feeds_back: false,
+                    uniforms: Vec::new(),
+                    taps: 0,
+                });
+                continue;
+            }
             let seq = self.plan_seq;
             let link = self.outputs.entry(*id).or_default();
             // Left in `needs_recompile` while it sleeps, so an edit made to a closed
@@ -898,6 +939,7 @@ impl SynthLink {
                 } else {
                     Mode::Idle
                 },
+                composed: false,
                 reads: Vec::new(),
                 needs: Vec::new(),
                 feeds_back: false,

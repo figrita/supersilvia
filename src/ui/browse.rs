@@ -366,6 +366,7 @@ fn other(kind: WorkspaceKind) -> &'static str {
     match kind {
         WorkspaceKind::Video => "Solids",
         WorkspaceKind::Solids => "Video",
+        WorkspaceKind::Timeline => "canvas",
     }
 }
 
@@ -374,6 +375,7 @@ pub fn other_words(kind: WorkspaceKind) -> &'static str {
     match kind {
         WorkspaceKind::Video => "These are solids. A Render 3D shows one as a picture.",
         WorkspaceKind::Solids => "These are video nodes.",
+        WorkspaceKind::Timeline => "These go on a canvas.",
     }
 }
 
@@ -811,7 +813,7 @@ mod tests {
         assert!(slugs("sphere", WorkspaceKind::Solids).contains(&"sphere"));
         assert!(!slugs("checker", WorkspaceKind::Solids).contains(&"checkerboard"));
         assert!(slugs("checker", WorkspaceKind::Solids).contains(&"checker3d"));
-        for kind in WorkspaceKind::ALL {
+        for kind in WorkspaceKind::CANVASES {
             assert!(slugs("output", *kind).contains(&"output"));
             assert!(slugs("master", *kind).contains(&"mastergear"));
         }

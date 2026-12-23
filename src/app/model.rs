@@ -141,6 +141,7 @@ impl Importing {
             windows: BTreeSet::from([self.output]),
             sent: BTreeSet::new(),
             capture: None,
+            timeline: None,
         };
         self.link
             .push_inputs(&session, assets, MainInput::default());

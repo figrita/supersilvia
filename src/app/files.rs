@@ -111,7 +111,9 @@ pub fn node_for_drop(path: &std::path::Path, on: WorkspaceKind) -> &'static crat
     match (Kind::of(&name_of(path)), on) {
         (Kind::Picture, _) => &crate::nodes::imagegif::DEF,
         (Kind::Model, WorkspaceKind::Solids) => &crate::nodes::solids::model::MODEL,
-        (Kind::Model, WorkspaceKind::Video) => &crate::nodes::turntable::DEF,
+        (Kind::Model, WorkspaceKind::Video | WorkspaceKind::Timeline) => {
+            &crate::nodes::turntable::DEF
+        }
         _ => &crate::nodes::video::DEF,
     }
 }
@@ -784,6 +786,7 @@ impl App {
     /// views, so nothing from the last one may survive into it.
     fn restore_view(&mut self) {
         self.tabs = TabState::default();
+        self.desks.clear();
         self.project_tab = ProjectState::default();
         (self.preview, self.removing) = (None, None);
         // A project carries its own pictures and its own media, so nothing from the last one

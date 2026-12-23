@@ -1,0 +1,471 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use super::*;
+use crate::timeline::{Blend, Knob, Layer, Picture, Showing};
+
+const A: &str = "assets/a.mp4";
+
+fn video(seconds: f64, sound: bool) -> (Source, Shape) {
+    let shape = Shape {
+        seconds: Some(seconds),
+        size: Some((1920, 1080)),
+        fps: Some(30.0),
+        sound,
+    };
+    (Source::Video(A.into()), shape)
+}
+
+/// Every file ten seconds long.
+fn ten(_: &Source) -> Shape {
+    Shape {
+        seconds: Some(10.0),
+        ..Shape::default()
+    }
+}
+
+fn set(ids: &[u32]) -> BTreeSet<ClipId> {
+    ids.iter().copied().map(ClipId).collect()
+}
+
+/// A timeline with `starts` and lengths of the one video on its picture row.
+fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
+    let mut timeline = Timeline::default();
+    let mut ids = Vec::new();
+    for (start, length) in clips {
+        let id = ClipId(timeline.next());
+        let row = timeline.outward(RowKind::Picture)[0].id;
+        let mut clip = Clip::new(id, Source::Video(A.into()), *start, *length);
+        clip.from = 1.0;
+        let changes = [Change::Put { row, clip }];
+        timeline = timeline.apply(&changes).expect("room for it");
+        ids.push(id);
+    }
+    (timeline, ids)
+}
+
+fn places(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
+    let rows = timeline.outward(RowKind::Picture).into_iter();
+    rows.map(|r| r.clips.iter().map(|c| (c.start, c.end())).collect())
+        .collect()
+}
+
+#[test]
+fn a_video_brings_its_sound_and_the_first_gives_the_timeline_its_shape() {
+    let mut media = video(10.0, true);
+    media.1.size = Some((1081, 1920));
+    media.1.fps = Some(23.976);
+    let (changes, placed) = placing(&Timeline::default(), &[media], 0, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(timeline.frame, (1080, 1920), "even sides");
+    assert_eq!(timeline.fps, Fps::ntsc(24));
+    assert_eq!(placed.len(), 2);
+    let (picture, sound) = (
+        timeline.clip(placed[0]).unwrap(),
+        timeline.clip(placed[1]).unwrap(),
+    );
+    assert_eq!(picture.length, 239, "the whole frames of ten seconds");
+    assert_eq!(sound.source, Source::Sound(A.into()));
+    assert_eq!((sound.start, sound.length), (picture.start, picture.length));
+    assert_eq!(timeline.linked(placed[0]), placed.iter().copied().collect());
+
+    let (changes, _) = placing(&timeline, &[video(1.0, false)], 500, 0);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(after.fps, timeline.fps, "the second changes neither");
+}
+
+#[test]
+fn a_clip_put_over_another_goes_to_a_row_of_its_own() {
+    let (timeline, _) = with(&[(0, 100)]);
+    let (changes, _) = placing(&timeline, &[video(1.0, false)], 20, 0);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&after), [vec![(0, 100)], vec![(20, 50)]]);
+    // And one that only crosses the end of it stays, as a transition.
+    let (changes, _) = placing(&timeline, &[video(1.0, false)], 90, 0);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&after), [vec![(0, 100), (90, 120)]]);
+}
+
+#[test]
+fn moving_takes_what_is_linked_and_stops_at_the_start() {
+    let (changes, placed) = placing(&Timeline::default(), &[video(2.0, true)], 10, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    let grabbed = placed[1];
+    let moved = moving(&timeline, &BTreeSet::from([grabbed]), grabbed, -40, 0);
+    let after = timeline.apply(&moved).unwrap();
+    assert!(after.clips().all(|c| c.start == 0));
+    // Up a row, the sound's own row is made and the picture stays on its.
+    let moved = moving(&timeline, &BTreeSet::from([grabbed]), grabbed, 0, 1);
+    let after = timeline.apply(&moved).unwrap();
+    assert_eq!(after.outward(RowKind::Sound).len(), 2);
+    assert_eq!(after.outward(RowKind::Picture).len(), 1);
+    assert_eq!(
+        after.find(grabbed).unwrap().0.id,
+        after.rows.last().unwrap().id
+    );
+}
+
+#[test]
+fn two_clips_can_trade_places() {
+    let (timeline, ids) = with(&[(0, 50), (50, 50)]);
+    let row = timeline.rows[0].id;
+    let at = |id, start| {
+        let mut clip = timeline.clip(id).unwrap().clone();
+        clip.start = start;
+        Change::Put { row, clip }
+    };
+    let after = timeline.apply(&[at(ids[0], 50), at(ids[1], 0)]).unwrap();
+    assert_eq!(after.rows[0].clips[0].id, ids[1]);
+}
+
+#[test]
+fn a_trim_keeps_what_plays_where_it_was_and_stops_where_the_source_does() {
+    let (timeline, ids) = with(&[(60, 60)]);
+    let trimmed = |end, to| {
+        let changes = trimming(&timeline, ids[0], end, to, ten);
+        timeline
+            .apply(&changes)
+            .unwrap()
+            .clip(ids[0])
+            .unwrap()
+            .clone()
+    };
+    let later = trimmed(End::Start, 75);
+    assert_eq!((later.start, later.end()), (75, 120));
+    assert!((later.from - 1.5).abs() < 1e-9);
+    // One second of it is before its start, and eight after its end.
+    assert_eq!(trimmed(End::Start, 0).start, 30);
+    assert_eq!(trimmed(End::Finish, 9000).end(), 330);
+    assert_eq!(trimmed(End::Finish, 0).length, 1);
+    // A still has no end.
+    let (changes, still) = placing(
+        &timeline,
+        &[(Source::Picture("assets/p.png".into()), Shape::default())],
+        400,
+        0,
+    );
+    let timeline = timeline.apply(&changes).unwrap();
+    let changes = trimming(&timeline, still[0], End::Finish, 9000, ten);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(after.clip(still[0]).unwrap().end(), 9000);
+}
+
+#[test]
+fn a_reversed_clip_trims_from_the_other_end_of_its_source() {
+    let (timeline, ids) = with(&[(300, 60)]);
+    let timeline = timeline
+        .apply(&speeding(&timeline, ids[0], -1.0, ten))
+        .unwrap();
+    let clip = timeline.clip(ids[0]).unwrap();
+    assert_eq!(clip.length, 60);
+    // Its last frame, first; and its first, last.
+    assert!((clip.from - (1.0 + 59.0 / 30.0)).abs() < 1e-9);
+    assert!((clip.second_at(clip.end() - 1, timeline.fps) - 1.0).abs() < 1e-9);
+    let end = trimming(&timeline, ids[0], End::Finish, 9000, ten);
+    let end = timeline.apply(&end).unwrap();
+    assert_eq!(
+        end.clip(ids[0]).unwrap().length,
+        90,
+        "back to the file's start"
+    );
+    let start = trimming(&timeline, ids[0], End::Start, 0, ten);
+    let start = timeline.apply(&start).unwrap();
+    let start = start.clip(ids[0]).unwrap();
+    assert!(start.from < 10.0 && start.from > 9.9, "{}", start.from);
+    // And round again is where it was.
+    let back = timeline
+        .apply(&speeding(&timeline, ids[0], 1.0, ten))
+        .unwrap();
+    assert!((back.clip(ids[0]).unwrap().from - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_trim_over_the_next_clip_is_a_transition_and_never_a_third() {
+    let (timeline, ids) = with(&[(0, 50), (50, 50), (100, 50)]);
+    let changes = trimming(&timeline, ids[0], End::Finish, 60, ten);
+    let after = timeline.apply(&changes).unwrap();
+    let row = &after.rows[0];
+    assert!(matches!(row.showing(49), Some(Showing::One(c)) if c.id == ids[0]));
+    let Some(Showing::Between(a, b, gone)) = row.showing(50) else {
+        panic!("{:?}", row.showing(50));
+    };
+    assert_eq!((a.id, b.id), (ids[0], ids[1]));
+    assert!((gone - 0.05).abs() < 1e-9);
+    assert!(matches!(row.showing(60), Some(Showing::One(c)) if c.id == ids[1]));
+    assert_eq!(row.showing(150), None);
+    let changes = trimming(&timeline, ids[0], End::Finish, 9000, ten);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(after.clip(ids[0]).unwrap().end(), 99);
+}
+
+#[test]
+fn a_cut_leaves_every_frame_as_it_was() {
+    let (changes, placed) = placing(&Timeline::default(), &[video(4.0, true)], 0, 0);
+    let mut timeline = Timeline::default().apply(&changes).unwrap();
+    let faded = fading(&timeline, placed[0], End::Start, 20);
+    timeline = timeline.apply(&faded).unwrap();
+    let second = |t: &Timeline, frame| {
+        let Some(Showing::One(c)) = t.rows[0].showing(frame) else {
+            panic!("one clip at {frame}");
+        };
+        c.second_at(frame, t.fps)
+    };
+    let after = timeline
+        .apply(&cutting(&timeline, &BTreeSet::new(), 45))
+        .unwrap();
+    assert_eq!(after.clips().count(), 4);
+    for frame in 0..120 {
+        assert!((second(&timeline, frame) - second(&after, frame)).abs() < 1e-9);
+    }
+    // Each side keeps its own sound.
+    let right = after.rows[0].clips[1].id;
+    assert_eq!(after.linked(right).len(), 2);
+    assert_eq!(after.linked(placed[0]), placed.iter().copied().collect());
+    assert_eq!(after.rows[0].clips[0].fade, (20, 0));
+    assert_eq!(after.rows[0].clips[1].fade, (0, 0));
+    // Where a clip already begins there is nothing to cut.
+    assert_eq!(cutting(&after, &BTreeSet::new(), 45), []);
+}
+
+#[test]
+fn a_cut_is_of_the_clips_chosen_where_one_is_there() {
+    let (timeline, ids) = with(&[(0, 100)]);
+    let (changes, over) = placing(&timeline, &[video(2.0, false)], 10, 1);
+    let timeline = timeline.apply(&changes).unwrap();
+    let cut = |chosen: &[ClipId]| {
+        let chosen = chosen.iter().copied().collect();
+        let after = timeline.apply(&cutting(&timeline, &chosen, 30)).unwrap();
+        places(&after).iter().map(Vec::len).collect::<Vec<_>>()
+    };
+    assert_eq!(cut(&[over[0]]), [1, 2]);
+    assert_eq!(cut(&[ids[0]]), [2, 1]);
+    assert_eq!(cut(&[]), [2, 2]);
+}
+
+#[test]
+fn a_cut_in_a_transition_makes_a_cut_of_it() {
+    let (timeline, _) = with(&[(0, 100), (80, 100)]);
+    for at in 80..=100 {
+        let after = timeline.apply(&cutting(&timeline, &BTreeSet::new(), at));
+        assert_eq!(places(&after.unwrap()), [vec![(0, at), (at, 180)]], "{at}");
+    }
+}
+
+#[test]
+fn a_stretch_plays_the_same_part_in_another_time() {
+    let (timeline, ids) = with(&[(0, 60)]);
+    let after = timeline
+        .apply(&stretching(&timeline, ids[0], End::Finish, 120))
+        .unwrap();
+    let clip = after.clip(ids[0]).unwrap();
+    assert_eq!(clip.length, 120);
+    assert!((clip.speed - 0.5).abs() < 1e-9);
+    assert!((clip.second_at(clip.end(), after.fps) - 3.0).abs() < 1e-9);
+    // Faster than the fastest is refused rather than played short.
+    assert_eq!(stretching(&timeline, ids[0], End::Finish, 1), []);
+}
+
+#[test]
+fn a_faster_clip_is_shorter_and_a_slower_one_only_as_long_as_there_is_room() {
+    let (timeline, ids) = with(&[(0, 60), (60, 60), (120, 60)]);
+    let fast = timeline
+        .apply(&speeding(&timeline, ids[0], 2.0, ten))
+        .unwrap();
+    assert_eq!(fast.clip(ids[0]).unwrap().length, 30);
+    let slow = timeline
+        .apply(&speeding(&timeline, ids[0], 0.25, ten))
+        .unwrap();
+    assert_eq!(slow.clip(ids[0]).unwrap().end(), 119);
+    let held = timeline
+        .apply(&speeding(&timeline, ids[0], 0.0, ten))
+        .unwrap();
+    let held = held.clip(ids[0]).unwrap();
+    assert_eq!(held.length, 60);
+    assert!((held.second_at(59, timeline.fps) - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn a_slip_moves_what_is_played_and_not_the_clip() {
+    let (timeline, ids) = with(&[(30, 60)]);
+    let slipped = |by| {
+        let changes = slipping(&timeline, ids[0], by, ten);
+        let clip = timeline
+            .apply(&changes)
+            .unwrap()
+            .clip(ids[0])
+            .unwrap()
+            .clone();
+        assert_eq!((clip.start, clip.length), (30, 60));
+        clip.from
+    };
+    assert!((slipped(0.5) - 1.5).abs() < 1e-9);
+    assert!(slipped(-9.0).abs() < 1e-9);
+    assert!((slipped(90.0) - 8.0).abs() < 1e-6);
+}
+
+#[test]
+fn copies_are_new_clips_with_links_of_their_own() {
+    let (changes, placed) = placing(&Timeline::default(), &[video(2.0, true)], 5, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    let lifted = Lifted::of(&timeline, &BTreeSet::from([placed[0]]));
+    assert_eq!(lifted.length(), 60);
+    let (changes, copies) = lifted.pasted(&timeline, 200);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(copies.len(), 2);
+    assert!(copies.iter().all(|c| !placed.contains(c)));
+    assert_eq!(after.linked(copies[0]), copies.iter().copied().collect());
+    assert!(copies.iter().all(|c| after.clip(*c).unwrap().start == 200));
+}
+
+#[test]
+fn another_rate_keeps_every_clip_where_it_was_in_seconds() {
+    let (timeline, ids) = with(&[(0, 30), (30, 31), (61, 1), (62, 1), (63, 1)]);
+    let after = timeline.apply(&[Change::Fps(Fps::whole(60))]).unwrap();
+    assert_eq!(after.clip(ids[1]).unwrap().start, 60);
+    assert_eq!(after.clip(ids[1]).unwrap().end(), 122);
+    // Slower, a clip of one frame is still one, and in its place.
+    let after = timeline.apply(&[Change::Fps(Fps::whole(10))]).unwrap();
+    assert_eq!(after.clips().count(), 5);
+    assert!(after.clips().all(|c| c.length >= 1));
+}
+
+#[test]
+fn an_edge_catches_on_the_nearest_thing_in_reach() {
+    let (timeline, ids) = with(&[(0, 50), (100, 50)]);
+    let on = catches(&timeline, &BTreeSet::from([ids[1]]), 77);
+    assert_eq!(on, [0, 50, 77]);
+    let clip = timeline.clip(ids[1]).unwrap();
+    let edges = [clip.start, clip.end()];
+    assert_eq!(caught(&edges, -47, &on, 5), (-50, Some(50)));
+    assert_eq!(
+        caught(&edges, -72, &on, 5),
+        (-73, Some(77)),
+        "its end on the playhead"
+    );
+    assert_eq!(caught(&edges, -40, &on, 5), (-40, None));
+}
+
+#[test]
+fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
+    let (timeline, ids) = with(&[(0, 100), (80, 100)]);
+    let mut turned = setting(&timeline, &BTreeSet::from([ids[0]]), |clip| {
+        clip.set(Knob::Turn, 0.25);
+        clip.set(Knob::Opacity, 7.0);
+        clip.blend = Blend::Screen;
+        clip.mirror = true;
+    });
+    turned.push(Change::Fps(Fps::ntsc(30)));
+    turned.push(Change::Marks(vec![Mark {
+        at: 30,
+        name: "drop".into(),
+    }]));
+    let timeline = timeline.apply(&turned).unwrap();
+    let text = serde_json::to_string(&timeline).unwrap();
+    assert!(text.contains(r#""fps":"30000/1001""#), "{text}");
+    assert!(!text.contains("opacity"), "one is the default: {text}");
+    let back: Timeline = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, timeline);
+    let bad = text.replace(r#""start":80"#, r#""start":0"#);
+    assert_ne!(bad, text);
+    assert!(serde_json::from_str::<Timeline>(&bad).is_err());
+}
+
+#[test]
+fn layers_are_back_first_and_a_transition_is_one_of_them() {
+    let (timeline, ids) = with(&[(0, 100), (80, 100)]);
+    let (changes, over) = placing(&timeline, &[video(3.0, false)], 60, 1);
+    let timeline = timeline.apply(&changes).unwrap();
+    let port = |c: &Clip| Some(Picture::Output(crate::graph::NodeId(c.id.0)));
+    let layers = timeline.layers(90, port);
+    let ids_of = |l: &[Layer]| l.iter().map(|l| l.clip).collect::<Vec<_>>();
+    assert_eq!(ids_of(&layers), [ids[0], over[0]]);
+    let second = layers[0].over.as_ref().unwrap();
+    assert_eq!(second.clip, ids[1]);
+    assert!((second.amount - 0.525).abs() < 1e-6);
+    // A picture that is not there yet leaves the other shown whole.
+    let layers = timeline.layers(90, |c| (c.id != ids[0]).then(|| port(c)).flatten());
+    assert_eq!(ids_of(&layers), [ids[1], over[0]]);
+    assert_eq!(layers[0].over, None);
+}
+
+/// Numbers that look random and are the same every run.
+struct Dice(u64);
+
+impl Dice {
+    fn roll(&mut self, below: i64) -> i64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 33) as i64) % below.max(1)
+    }
+}
+
+/// Whatever is done to it, in whatever order, every edit lands and leaves a timeline that is one.
+#[test]
+fn any_run_of_edits_leaves_a_timeline_that_is_one() {
+    for seed in 0..60 {
+        let mut dice = Dice(seed * 7919 + 1);
+        let mut timeline = Timeline::default();
+        for step in 0..150 {
+            let ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
+            let id = ids
+                .get(dice.roll(ids.len() as i64) as usize)
+                .copied()
+                .unwrap_or_default();
+            let end = if dice.roll(2) == 0 {
+                End::Start
+            } else {
+                End::Finish
+            };
+            let at = dice.roll(600);
+            let chosen: BTreeSet<ClipId> = ids
+                .iter()
+                .copied()
+                .filter(|_| dice.roll(4) == 0)
+                .chain([id])
+                .collect();
+            let kind = dice.roll(13);
+            let changes = match kind {
+                0 | 1 => {
+                    let media = video(dice.roll(90) as f64 / 10.0, dice.roll(2) == 0);
+                    placing(&timeline, &[media], at, dice.roll(3) as usize).0
+                }
+                2 | 3 => moving(&timeline, &chosen, id, at - 300, dice.roll(5) as i32 - 2),
+                4 | 5 => trimming(&timeline, id, end, at, ten),
+                6 => stretching(&timeline, id, end, at),
+                7 => speeding(&timeline, id, dice.roll(40) as f64 / 10.0 - 2.0, ten),
+                8 | 9 => cutting(
+                    &timeline,
+                    &if step % 2 == 0 { chosen } else { set(&[]) },
+                    at,
+                ),
+                10 => removing(&timeline, &BTreeSet::from([id])),
+                11 => {
+                    Lifted::of(&timeline, &BTreeSet::from([id]))
+                        .pasted(&timeline, at)
+                        .0
+                }
+                _ => slipping(&timeline, id, at as f64 / 100.0 - 3.0, ten),
+            };
+            if ids.is_empty() && kind > 1 {
+                continue;
+            }
+            timeline = match timeline.apply(&changes) {
+                Ok(after) => after,
+                Err(fault) => {
+                    panic!("seed {seed} step {step} kind {kind}: {fault:?}\n{changes:#?}")
+                }
+            };
+            for clip in timeline.clips().filter(|c| c.source.is_timed()) {
+                let last = clip.second_at(clip.end() - 1, timeline.fps);
+                let (low, high) = (clip.from.min(last), clip.from.max(last));
+                assert!(
+                    low > -1e-6 && high < 10.0 + 1e-6,
+                    "seed {seed} step {step} kind {kind}: plays {low} to {high}"
+                );
+            }
+            let whole = timeline.apply(&[Change::Fps(Fps::ALL[dice.roll(8) as usize])]);
+            assert!(whole.is_ok(), "seed {seed} step {step}: another rate");
+        }
+    }
+}

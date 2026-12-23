@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The timeline tab: the picture at the playhead and what is selected above, the rows of clips
+//! below.
+//!
+//! Like the canvas it draws and returns. What a gesture does to the clips is worked out by
+//! [`crate::timeline::edit`] and comes back as one [`Command::EditTimeline`] in the same
+//! [`Effects`] the canvas returns, so an Output's rows, its render and its pop-out are the
+//! canvas's own here. What it remembers between frames and is no part of the document, the
+//! selection and where the rows are scrolled to, is a [`Desk`].
+
+// Until the rows and the panel are in: every part of this is theirs.
+#![allow(dead_code)]
+
+mod rows;
+mod side;
+mod viewer;
+
+use crate::command::Command;
+use crate::graph::{Graph, NodeId};
+use crate::timeline::edit::Edit;
+use crate::timeline::wave::Wave;
+use crate::timeline::{Clip, ClipId, Frames, Head, Shape, Source, Timeline};
+use crate::ui::maininput::Carried;
+use crate::ui::theme::Theme;
+use crate::ui::{Effects, OutputReadout, RenderView};
+use eframe::egui::{self, Rect, TextureId, Ui, Vec2, vec2};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// What the tab is drawn from.
+pub struct View<'a> {
+    pub graph: &'a Graph,
+    /// The timeline's node: what an edit names, and the Output it is.
+    pub node: NodeId,
+    pub timeline: &'a Arc<Timeline>,
+    pub head: Head,
+    pub media: &'a dyn Media,
+    pub theme: &'a Theme,
+    pub lock_cursor: bool,
+    /// What the Output says about itself: its decks, its render, its recording.
+    pub readout: &'a OutputReadout,
+    /// The render running, this one's or another's. The playhead is the render's while it does.
+    pub render: Option<RenderView>,
+    /// The pictures in windows of their own.
+    pub popped: &'a [crate::render::picture::Popped],
+}
+
+/// What the rows know of what is on them and cannot read from the clips.
+pub trait Media {
+    /// What a clip of it is called.
+    fn name(&self, source: &Source) -> String;
+    /// How long, how large and at what rate it is, once it has been looked at.
+    fn shape(&self, source: &Source) -> Option<Shape>;
+    fn state(&self, source: &Source) -> State;
+    /// Its pictures along its length, where it is a video or a picture and they have been made.
+    fn film(&self, source: &Source) -> Option<Film>;
+    /// How loud it is along its length, where it has sound and has been listened to.
+    fn wave(&self, source: &Source) -> Option<Arc<Wave>>;
+}
+
+/// Whether a clip's source can be shown.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum State {
+    Ready,
+    /// Being converted, this far through where that is known. It can be cut meanwhile.
+    Preparing(Option<f32>),
+    /// The file or the patch is not in the project.
+    Missing,
+}
+
+/// A source's pictures, evenly spaced along it, as tiles of one texture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Film {
+    pub texture: TextureId,
+    /// Tiles across and down the texture, filled row by row.
+    pub grid: (u32, u32),
+    /// How many tiles are pictures.
+    pub count: u32,
+    /// Seconds from one tile's picture to the next, the first being the source's first.
+    pub every: f64,
+    /// Width over height of the picture in a tile.
+    pub aspect: f32,
+}
+
+impl Film {
+    /// Where in the texture the picture of this second is.
+    pub fn at(&self, second: f64) -> Rect {
+        let last = f64::from(self.count.saturating_sub(1));
+        let tile = (second / self.every.max(1e-6)).round().clamp(0.0, last) as u32;
+        let size = vec2(1.0 / self.grid.0 as f32, 1.0 / self.grid.1 as f32);
+        let at = vec2((tile % self.grid.0) as f32, (tile / self.grid.0) as f32);
+        Rect::from_min_size((at * size).to_pos2(), size)
+    }
+}
+
+/// How one timeline is being looked at. Session state: no part of a save or an undo.
+#[derive(Debug, Clone)]
+pub struct Desk {
+    pub selected: BTreeSet<ClipId>,
+    /// The frame at the rows' left edge.
+    pub first: f64,
+    /// Points to a frame. `None` until the rows have been drawn once, which fits the whole of
+    /// the timeline in.
+    pub scale: Option<f32>,
+    /// How far down the rows are scrolled.
+    pub down: f32,
+    /// The picture's share of the tab's height.
+    pub split: f32,
+    /// Whether the picture is shown at all, or the rows have the tab.
+    pub picture: bool,
+    /// Whether an edge being dragged catches on others.
+    pub catching: bool,
+    rows: rows::Rows,
+    viewer: viewer::Viewer,
+    side: side::Side,
+}
+
+impl Default for Desk {
+    fn default() -> Self {
+        Self {
+            selected: BTreeSet::new(),
+            first: 0.0,
+            scale: None,
+            down: 0.0,
+            split: 0.55,
+            picture: true,
+            catching: true,
+            rows: rows::Rows::default(),
+            viewer: viewer::Viewer::default(),
+            side: side::Side::default(),
+        }
+    }
+}
+
+impl Desk {
+    /// Drop from the selection what an undo or another edit took away.
+    fn keep(&mut self, timeline: &Timeline) {
+        self.selected.retain(|id| timeline.clip(*id).is_some());
+    }
+
+    /// The clip the panel and the handles are for: the only one selected, or the picture of a
+    /// linked pair.
+    fn subject<'t>(&self, timeline: &'t Timeline) -> Option<&'t Clip> {
+        let mut clips = self.selected.iter().filter_map(|id| timeline.clip(*id));
+        let first = clips.next()?;
+        let Some(second) = clips.next() else {
+            return Some(first);
+        };
+        let pair = clips.next().is_none() && first.link.is_some() && first.link == second.link;
+        let is_picture = |c: &&Clip| c.source.kind() == crate::timeline::RowKind::Picture;
+        pair.then(|| [first, second].into_iter().find(is_picture))?
+    }
+}
+
+/// What the tab asked for.
+#[derive(Default)]
+pub struct Drawn {
+    /// The canvas's own: edits, pictures to fill in, pop-outs, renders, recordings.
+    pub effects: Effects,
+    /// Play, pause and where to, for this timeline's playhead.
+    pub transport: Vec<crate::transport::Command>,
+    /// Files let go of over the rows from outside, and where: a frame, and a row counted from
+    /// the middle ([`crate::timeline::edit::placing`]).
+    pub dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    /// A line for the status bar.
+    pub said: Option<String>,
+}
+
+impl Drawn {
+    /// Edit this timeline. An edit that changes nothing is not sent.
+    fn edit(&mut self, node: NodeId, edit: Edit) {
+        if !edit.changes.is_empty() {
+            let edit = Command::EditTimeline { node, edit };
+            self.effects.commands.push(edit);
+        }
+    }
+
+    /// Put the playhead at the start of a frame.
+    fn seek(&mut self, timeline: &Timeline, frame: Frames) {
+        let at = timeline.fps.seconds(frame.max(0));
+        self.transport.push(crate::transport::Command::Seek(at));
+    }
+}
+
+/// A patch in the hand, by its Output, as [`Carried`] is a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CarriedPatch(pub NodeId);
+
+/// What is in the hand over the rows, as the clip it would be.
+fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<Source> {
+    if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
+        return Some(Source::Output(patch.0));
+    }
+    let file = egui::DragAndDrop::payload::<Carried>(ctx)?;
+    source_of(&file.0).filter(|s| media.state(s) != State::Missing)
+}
+
+/// A file as a clip's source, by what its name says it is. `None` where no row holds one.
+pub fn source_of(reference: &str) -> Option<Source> {
+    use crate::video::look::Kind;
+    let file = reference.to_owned();
+    match Kind::of(reference) {
+        Kind::Clip => Some(Source::Video(file)),
+        Kind::Picture => Some(Source::Picture(file)),
+        Kind::Sound => Some(Source::Sound(file)),
+        Kind::Model | Kind::Other => None,
+    }
+}
+
+/// The least height the picture has while it is shown, and the least the rows keep.
+const LEAST: (f32, f32) = (140.0, 120.0);
+
+/// The width of the panel at the right of the picture.
+const SIDE: f32 = 300.0;
+
+/// Draw the tab in the whole of `ui`.
+pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
+    let mut out = Drawn::default();
+    desk.keep(view.timeline);
+    let whole = ui.available_rect_before_wrap();
+    let room = whole.height();
+    let above = if desk.picture {
+        (room * desk.split).clamp(LEAST.0.min(room), (room - LEAST.1).max(LEAST.0.min(room)))
+    } else {
+        0.0
+    };
+    let (top, bottom) = whole.split_top_bottom_at_y(whole.min.y + above);
+    if desk.picture {
+        let (left, right) = top.split_left_right_at_x((top.max.x - SIDE).max(top.center().x));
+        part(ui, left, |ui| viewer::show(ui, desk, view, &mut out));
+        part(ui, right, |ui| side::show(ui, desk, view, &mut out));
+    }
+    part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
+    ui.advance_cursor_after_rect(whole);
+    out
+}
+
+/// Draw one part of the tab in its own rect, and nothing of it outside.
+fn part(ui: &mut Ui, rect: Rect, draw: impl FnOnce(&mut Ui)) {
+    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    ui.set_clip_rect(rect.intersect(ui.clip_rect()));
+    draw(&mut ui);
+}
+
+/// The largest rect of this shape inside `within`, in its middle.
+fn letterbox(within: Rect, aspect: f32) -> Rect {
+    let size = within.size();
+    let wide = (size.y * aspect).min(size.x);
+    Rect::from_center_size(within.center(), Vec2::new(wide, wide / aspect.max(1e-6)))
+}

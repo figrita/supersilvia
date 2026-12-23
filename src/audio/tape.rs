@@ -32,6 +32,8 @@ pub enum Takes {
     Main,
     /// Everything that is turned up, as loud as it is turned up.
     Heard,
+    /// One timeline's own sound, whatever else is playing and however loud it is turned up.
+    Timeline(crate::graph::NodeId),
 }
 
 /// How far a device may be from the clock before its sound is put back on it, in samples: 60 ms.

@@ -532,6 +532,12 @@ pub trait CpuNode {
     fn puck(&self) -> Option<Puck> {
         None
     }
+
+    /// The pictures this tick lays over one another, for the node whose picture is made of them
+    /// rather than drawn from a cable: a timeline's. `None` for everything else.
+    fn layers(&self) -> Option<&Arc<crate::timeline::Layers>> {
+        None
+    }
 }
 
 /// What a hand did on a node's own surface since the last tick: a seek's sibling, for a
@@ -932,6 +938,8 @@ pub struct TickContext<'a> {
     /// synth's integrator made of its Speed this tick (`nodes::timing::Pace`). `None` for a
     /// node that loops. See [`Self::cycle`].
     free: Option<(NodeId, f64)>,
+    /// Where the ticking node is, where it is a timeline. See [`Self::head`].
+    head: crate::timeline::Head,
     /// The item a dual node's `eval` is reading, while [`Self::publish_per_item`] runs it once
     /// per item of a list. `None` for every other read.
     item: Option<Item>,
@@ -1014,6 +1022,7 @@ impl<'a> TickContext<'a> {
             control_writes,
             value_writes,
             free: None,
+            head: crate::timeline::Head::default(),
             item: None,
             carried: std::cell::RefCell::default(),
         }
@@ -1059,6 +1068,19 @@ impl<'a> TickContext<'a> {
                 }
             }
         }
+    }
+
+    /// This context for a timeline that is at `head`.
+    #[must_use]
+    pub fn headed(mut self, head: crate::timeline::Head) -> Self {
+        self.head = head;
+        self
+    }
+
+    /// Where the timeline that is ticking is, and whether it plays: its own place, which is the
+    /// show's playhead only while it is in front or being rendered.
+    pub fn head(&self) -> crate::timeline::Head {
+        self.head
     }
 
     /// The same, for `id` running free with its own playhead at `at`, in seconds of its pace.

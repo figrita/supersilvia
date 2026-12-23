@@ -56,6 +56,8 @@ pub enum Icon {
     Loopback,
     /// More to do with this one: three dots in a row.
     More,
+    /// Clips on rows: three bars, each along from the last.
+    Rows,
     /// Stop where it is: two upright bars.
     Pause,
     /// A solid: a cube seen corner on, its outline a hexagon and its near corner three edges.
@@ -140,6 +142,15 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                     Rect::from_center_size(at, 2.0 * vec2(half, high)),
                     color,
                 );
+            }
+        }
+        Icon::Rows => {
+            for (row, (from, to)) in [(-0.34, 0.1), (-0.12, 0.34), (-0.34, -0.04)]
+                .into_iter()
+                .enumerate()
+            {
+                let y = grid.whole(0.26 * s) * (row as f32 - 1.0);
+                painter.line_segment([c + vec2(from * s, y), c + vec2(to * s, y)], stroke);
             }
         }
         Icon::Ring => {

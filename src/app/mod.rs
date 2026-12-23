@@ -62,6 +62,7 @@ pub mod restart;
 mod show;
 mod stopped;
 mod tabs;
+mod timeline;
 mod undo;
 
 use document::Document;
@@ -146,6 +147,8 @@ pub struct App {
     canvas: CanvasState,
     /// The rename in progress on the tab bar, if one is.
     tabs: TabState,
+    /// How each timeline is being looked at.
+    desks: timeline::Desks,
     /// The Nodes menu across frames: which submenu is up, and the timers holding it there.
     start: crate::ui::start::StartMenu,
     /// The menu bar the operating system draws, once [`App::use_native_menu`] has asked for
@@ -460,6 +463,7 @@ impl App {
             ground: Ground::Painted,
             canvas: CanvasState::default(),
             tabs: TabState::default(),
+            desks: timeline::Desks::default(),
             start: crate::ui::start::StartMenu::default(),
             native_menu: None,
             native_actions: Vec::new(),
@@ -1046,11 +1050,15 @@ impl App {
                 .iter()
                 .map(|w| w.name.as_str())
                 .collect();
-            let mut n = self.doc.graph().workspaces().len() + 1;
-            while taken.contains(format!("Workspace {n}").as_str()) {
+            // A timeline counts the timelines, since that is what a second one is second to.
+            let timeline = kind == crate::graph::WorkspaceKind::Timeline;
+            let word = if timeline { "Timeline" } else { "Workspace" };
+            let all = self.doc.graph().workspaces().iter();
+            let mut n = all.filter(|w| !timeline || w.kind == kind).count() + 1;
+            while taken.contains(format!("{word} {n}").as_str()) {
                 n += 1;
             }
-            format!("Workspace {n}")
+            format!("{word} {n}")
         };
         let layout = self.prefs.get().default_layout;
         // A tab is born with its kind's shortest patch that shows a picture. The canvas as of
@@ -1802,6 +1810,7 @@ impl App {
                 .as_ref()
                 .map(|r| r.output),
             sent: self.sent_outputs(),
+            timeline: self.timeline_in_front(),
         }
     }
 
@@ -2275,6 +2284,7 @@ struct Seen {
     windows: std::collections::BTreeSet<NodeId>,
     capture: Option<NodeId>,
     sent: std::collections::BTreeSet<NodeId>,
+    timeline: Option<NodeId>,
 }
 
 /// What the plan is built from, as the editor stands: the document's graph, the project's
@@ -2302,6 +2312,7 @@ fn session<'a>(
         windows: seen.windows,
         sent: seen.sent,
         capture: seen.capture,
+        timeline: seen.timeline,
     }
 }
 

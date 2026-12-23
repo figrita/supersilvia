@@ -211,6 +211,7 @@ pub fn job(
         uniforms,
         taps: shader.taps.len(),
         clear: false,
+        layers: None,
     }
 }
 

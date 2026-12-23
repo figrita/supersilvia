@@ -9,7 +9,8 @@
 use super::Document;
 use super::history::{Origin, Step};
 use crate::command::{Clip, ClipEdge, Command, CommandError};
-use crate::graph::{ControlValue, Graph, NodeId, PortRef, WorkspaceId};
+use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
+use crate::nodes::ValueKind;
 use crate::project::Project;
 use emath::Pos2;
 
@@ -136,9 +137,7 @@ impl Document {
                 at,
                 workspace,
             } => {
-                if !self.graph.has_workspace(workspace) {
-                    return Err(CommandError::NoSuchWorkspace(workspace));
-                }
+                self.canvas(workspace)?;
                 let id = add_node(self.graph_mut(), slug, at, workspace, env)
                     .ok_or(CommandError::NoSuchNodeKind(slug))?;
                 self.mark(&mut out, id);
@@ -149,9 +148,7 @@ impl Document {
                 workspace,
                 ref file,
             } => {
-                if !self.graph.has_workspace(workspace) {
-                    return Err(CommandError::NoSuchWorkspace(workspace));
-                }
+                self.canvas(workspace)?;
                 let id = add_node(self.graph_mut(), slug, at, workspace, env)
                     .ok_or(CommandError::NoSuchNodeKind(slug))?;
                 if let Some(node) = self.graph_mut().get_mut(id) {
@@ -183,9 +180,7 @@ impl Document {
                 at,
                 workspace,
             } => {
-                if !self.graph.has_workspace(workspace) {
-                    return Err(CommandError::NoSuchWorkspace(workspace));
-                }
+                self.canvas(workspace)?;
                 // Built on a copy — pointer bumps — and put on screen only once every cable
                 // has landed. The menu offers only what `nodes::can_bridge` allows, and a
                 // refusal there is a refusal of the whole gesture: the copy is dropped with
@@ -220,9 +215,7 @@ impl Document {
                 end,
                 key,
             } => {
-                if !self.graph.has_workspace(workspace) {
-                    return Err(CommandError::NoSuchWorkspace(workspace));
-                }
+                self.canvas(workspace)?;
                 // On a copy, for the reason a bridge is: a refused cable leaves no node behind.
                 let mut graph = Graph::clone(&self.graph);
                 let id = add_node(&mut graph, slug, at, workspace, env)
@@ -265,9 +258,7 @@ impl Document {
                 input,
                 output,
             } => {
-                if !self.graph.has_workspace(workspace) {
-                    return Err(CommandError::NoSuchWorkspace(workspace));
-                }
+                self.canvas(workspace)?;
                 // On a copy, for the reason a bridge is: a refused cable leaves no node behind.
                 let mut graph = Graph::clone(&self.graph);
                 let id = add_node(&mut graph, slug, at, workspace, env)
@@ -472,14 +463,37 @@ impl Document {
                 // the map is `SetRange`'s business and arrives through its own command, so
                 // this refuses one rather than writing a range nothing fitted.
                 // A formula has `SetFormula`, since writing one can change the shader.
+                // A timeline has `EditTimeline`, which holds it to what one may be.
                 if value.range().is_some()
                     || value.formula().is_some()
+                    || value.timeline().is_some()
                     || n.def.value(key).is_none_or(|v| v.dialect().is_some())
                 {
                     return Err(CommandError::NoSuchKey(node, key));
                 }
                 n.values.insert(key, value.clone());
                 // Deliberately no recompile: a value reaches no generator and no uniform.
+            }
+            Command::EditTimeline { node, ref edit } => {
+                let held = self.graph.get(node).ok_or(CommandError::NoSuchNode(node))?;
+                let key = held
+                    .def
+                    .values
+                    .iter()
+                    .find(|v| v.kind == ValueKind::Timeline);
+                let (Some(key), Some(timeline)) = (key, held.timeline()) else {
+                    return Err(CommandError::NoSuchKey(node, crate::nodes::timeline::CLIPS));
+                };
+                let now = timeline
+                    .apply(&edit.changes)
+                    .map_err(CommandError::Timeline)?;
+                if now == **timeline {
+                    out.nothing = true;
+                    return Ok(out);
+                }
+                let now = Value::Timeline(std::sync::Arc::new(now));
+                let n = self.graph_mut().get_mut(node).expect("just read");
+                n.values.insert(key.key, now);
             }
             Command::SetFormula {
                 node,
@@ -630,9 +644,7 @@ impl Document {
                 self.arrange(workspace, height);
             }
             Command::AutoArrange { workspace, height } => {
-                if !self.graph.has_workspace(workspace) {
-                    return Err(CommandError::NoSuchWorkspace(workspace));
-                }
+                self.canvas(workspace)?;
                 self.arrange(workspace, height);
             }
             Command::Duplicate { ref nodes, offset } => {
@@ -648,9 +660,7 @@ impl Document {
                 at,
                 workspace,
             } => {
-                if !self.graph.has_workspace(workspace) {
-                    return Err(CommandError::NoSuchWorkspace(workspace));
-                }
+                self.canvas(workspace)?;
                 let anchor = clip.anchor().ok_or(CommandError::EmptyClip)?;
                 // Its media first: a clip names its files by where they are, and a file from
                 // another project is copied into this one's `assets/` as an import copies it.
@@ -960,15 +970,23 @@ impl Document {
         nodes: &[NodeId],
         workspace: WorkspaceId,
     ) -> Result<(), CommandError> {
-        if !self.graph.has_workspace(workspace) {
-            return Err(CommandError::NoSuchWorkspace(workspace));
-        }
+        self.canvas(workspace)?;
         for node in nodes {
             if self.graph.get(*node).is_none() {
                 return Err(CommandError::NoSuchNode(*node));
             }
         }
         Ok(())
+    }
+
+    /// The workspace exists and is one a node can be put on: a timeline holds the one node it is
+    /// and no other.
+    fn canvas(&self, workspace: WorkspaceId) -> Result<(), CommandError> {
+        match self.graph.workspace(workspace) {
+            None => Err(CommandError::NoSuchWorkspace(workspace)),
+            Some(w) if !w.kind.is_canvas() => Err(CommandError::NoCanvas(workspace)),
+            Some(_) => Ok(()),
+        }
     }
 
     /// Fit a command's payload to the node definition before anything applies or logs it.

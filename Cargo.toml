@@ -41,7 +41,7 @@ wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 # binary beside Vulkan and Metal. The version is the one eframe's own wgpu backend takes.
 egui-wgpu = { version = "0.36.2", default-features = false }
 log = "0.4"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }

@@ -132,6 +132,9 @@ pub(super) fn control_target(cmd: &Command) -> Option<(NodeId, &'static str)> {
 /// Whether a command can be continued at all. Anything else ends the gesture, so the next
 /// drag of the same node opens a fresh step instead of joining an old one.
 pub(super) fn coalescable(cmd: &Command) -> bool {
+    if let Command::EditTimeline { edit, .. } = cmd {
+        return edit.live;
+    }
     matches!(
         cmd,
         Command::MoveNodes { .. } | Command::SetNodeSize { .. } | Command::SetControls { .. }
@@ -169,6 +172,11 @@ pub(super) fn joins(last: &Command, cmd: &Command) -> bool {
             // thing under the pointer, so it opens its own step.
             a == b && va.len() == vb.len() && va.iter().zip(vb).all(|((x, _), (y, _))| x == y)
         }
+        // One thing dragged about on the same clips.
+        (
+            Command::EditTimeline { node: a, edit: x },
+            Command::EditTimeline { node: b, edit: y },
+        ) => a == b && x.live && y.live && x.name == y.name && x.clips() == y.clips(),
         // One control written over and over — and the range cleared beside it, so `R` is one
         // undo rather than two.
         (last, cmd) => match (control_target(last), control_target(cmd)) {

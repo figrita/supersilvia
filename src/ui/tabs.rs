@@ -494,6 +494,7 @@ pub fn label_of(kind: WorkspaceKind) -> &'static str {
     match kind {
         WorkspaceKind::Video => "Video",
         WorkspaceKind::Solids => "Solids",
+        WorkspaceKind::Timeline => "Timeline",
     }
 }
 
@@ -502,6 +503,7 @@ pub fn icon_of(kind: WorkspaceKind) -> Option<Icon> {
     match kind {
         WorkspaceKind::Video => None,
         WorkspaceKind::Solids => Some(Icon::Cube),
+        WorkspaceKind::Timeline => Some(Icon::Rows),
     }
 }
 
@@ -511,6 +513,7 @@ pub fn glyph_of(kind: WorkspaceKind) -> Option<&'static str> {
     match kind {
         WorkspaceKind::Video => None,
         WorkspaceKind::Solids => Some(crate::nodes::Category::Solid.icon()),
+        WorkspaceKind::Timeline => Some(crate::nodes::timeline::DEF.icon),
     }
 }
 

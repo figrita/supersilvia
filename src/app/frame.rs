@@ -885,6 +885,9 @@ impl eframe::App for App {
                 self.set_pointer_held(std::collections::HashSet::new());
                 return;
             }
+            if self.show_timeline(ui, workspace) {
+                return;
+            }
             // Everything the canvas draws that came out of the tick rather than out of the
             // graph: the notes, the scopes, the playheads, the traces and what was published.
             // Read before the snapshot is taken out from under `faults`.
@@ -1334,7 +1337,7 @@ impl App {
     /// the instrument answers, the edits, and then whatever joins an edit to something the
     /// canvas cannot see — a drop on a tab after the drag's own moves, an abandoned scrub after
     /// the step it collapses is on top of the ring.
-    fn apply_canvas(&mut self, ui: &mut egui::Ui, out: crate::ui::Effects) {
+    pub(super) fn apply_canvas(&mut self, ui: &mut egui::Ui, out: crate::ui::Effects) {
         // The mix under everything, covering the canvas: the graph floats on the show.
         if let Some(background) = out.background
             && let Some(callback) = self.mix_cover(background.rect)

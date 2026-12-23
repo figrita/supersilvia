@@ -64,6 +64,9 @@ pub enum Msg {
         main_input: MainInput,
         /// The Main Input panel is unfolded, the only reason its picture is uploaded.
         main_input_preview: bool,
+        /// The timeline that has the show's playhead: the one in front, while nothing of the
+        /// show is out. See [`super::heads`].
+        timeline: Option<NodeId>,
     },
     /// The fade, the crossfade method, Blackout and Freeze, whenever any changes or a hand
     /// moves the fade. `seq` counts them, so the editor knows which one a snapshot has seen:
@@ -107,6 +110,8 @@ pub enum Msg {
     ResetCpu,
     /// Pause, play or seek. See [`crate::transport`].
     Transport(crate::transport::Command),
+    /// The same, of one timeline: the transport's own where it has it.
+    Head(NodeId, crate::transport::Command),
     /// One tick per this many milliseconds.
     Interval(f32),
     /// *Choose again* on the screen capture.
@@ -676,6 +681,7 @@ mod tests {
             assets: AssetPaths::default(),
             main_input: MainInput::default(),
             main_input_preview: false,
+            timeline: None,
         }
     }
 

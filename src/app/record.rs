@@ -73,7 +73,8 @@ impl App {
             Some(crate::graph::ControlValue::Float(v)) => f64::from(v.max(1.0)),
             _ => 30.0,
         };
-        let sound = crate::nodes::output::sound_of(node, crate::nodes::output::RECORD_SOUND);
+        let sound =
+            crate::nodes::output::sound_of(output, node, crate::nodes::output::RECORD_SOUND);
         let destination = self.record_destination(output);
         let records = &mut self.media.records;
         records.seq += 1;

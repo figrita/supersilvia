@@ -602,6 +602,17 @@ impl Graph {
             .map(|(o, _)| o)
     }
 
+    /// The timeline a workspace is, and the node that holds it: none on a canvas.
+    pub fn timeline_on(
+        &self,
+        id: WorkspaceId,
+    ) -> Option<(NodeId, &Arc<crate::timeline::Timeline>)> {
+        self.workspace(id)
+            .filter(|w| w.kind == WorkspaceKind::Timeline)?;
+        self.on_workspace(id)
+            .find_map(|(id, n)| Some((id, n.timeline()?)))
+    }
+
     /// Where a link that shows this node goes: `active` where the node is on it, else the
     /// first workspace in project order that the node is on and `open` has a tab for, else
     /// the first it is on at all. `None` for a node that is not there.
@@ -1564,6 +1575,8 @@ mod footprint {
     /// the floor rather than the figure. A graph whose notes are essays pays more than the
     /// estimate says, and the byte budget is a budget, not an accountant.
     const VALUE: usize = 48;
+    /// One clip on a timeline, with the name of its file.
+    const CLIP: usize = 208;
     /// One workspace id in a node's set, as a `BTreeSet` node holds it.
     const MEMBERSHIP: usize = 32;
     /// One cable, with its two index entries and its share of the two orders.
@@ -1591,11 +1604,21 @@ mod footprint {
             })
             .map(|(_, p)| p.bytes())
             .sum();
+        // A timeline is shared the same way, and holds a clip for every cut in it.
+        let clips = n
+            .timeline()
+            .filter(|t| {
+                other
+                    .and_then(Node::timeline)
+                    .is_none_or(|o| !std::sync::Arc::ptr_eq(o, t))
+            })
+            .map_or(0, |t| t.clips().count() * CLIP);
         NODE + (n.inputs.len() + n.outputs.len()) * PORT
             + n.controls.len() * CONTROL
             + n.options.len() * OPTION
             + n.values.len() * VALUE
             + n.workspaces.len() * MEMBERSHIP
             + pictures
+            + clips
     }
 }

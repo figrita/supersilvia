@@ -116,6 +116,7 @@ pub mod test_support;
 pub mod text;
 pub mod textvalue;
 pub mod time;
+pub mod timeline;
 pub mod timing;
 pub mod transform;
 pub mod triggeredcolor;
@@ -775,6 +776,9 @@ pub enum ValueKind {
         default: &'static str,
         dialect: crate::formula::Dialect,
     },
+    /// Clips on rows, the timeline's: drawn by a tab of its own and never on a node. A new node
+    /// holds an empty one. Written by [`crate::command::Command::EditTimeline`] alone.
+    Timeline,
 }
 
 /// One piece of state a node declares for itself: not a port's value, and not a choice out of
@@ -810,7 +814,8 @@ impl ValueDef {
             ValueKind::Points { .. }
             | ValueKind::Cells { .. }
             | ValueKind::Painting
-            | ValueKind::Numbers => 0,
+            | ValueKind::Numbers
+            | ValueKind::Timeline => 0,
         }
     }
 
@@ -824,7 +829,8 @@ impl ValueDef {
             ValueKind::Points { .. }
             | ValueKind::Cells { .. }
             | ValueKind::Painting
-            | ValueKind::Numbers => "",
+            | ValueKind::Numbers
+            | ValueKind::Timeline => "",
         }
     }
 }
@@ -1541,6 +1547,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &recolor::COLORSHIFT,
     &chromakey::DEF,
     &output::DEF,
+    &timeline::DEF,
     &rgba::DEF,
     &hsla::DEF,
     &edgedetection::DEF,
@@ -1807,6 +1814,10 @@ pub fn apply_defaults(graph: &mut Graph, id: NodeId) {
             let formula = crate::formula::Formula::new(value.default(), dialect);
             node.values
                 .insert(value.key, crate::graph::Value::Formula(formula));
+        } else if value.kind == ValueKind::Timeline {
+            let new = std::sync::Arc::default();
+            node.values
+                .insert(value.key, crate::graph::Value::Timeline(new));
         } else if !value.default().is_empty() {
             node.values.insert(
                 value.key,
@@ -2945,8 +2956,10 @@ mod tests {
                 .any(|p| p.kind == OutputKind::Texture && !def.is_output);
             let reads = def.category == Category::Solid
                 && def.options.iter().any(|o| o.kind == OptionKind::Asset);
+            // A timeline publishes the pictures of its files, under no output either.
+            let plays = def.values.iter().any(|v| v.kind == ValueKind::Timeline);
             assert_eq!(
-                publishes || reads,
+                publishes || reads || plays,
                 def.cpu.is_some(),
                 "{}: a CPU output needs a `cpu` half and vice versa",
                 def.slug,

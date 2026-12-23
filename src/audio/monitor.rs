@@ -53,6 +53,8 @@ pub enum Source {
     Main,
     /// The editor's own, a file heard before it is imported: in no file.
     Aside,
+    /// A timeline's.
+    Timeline(crate::graph::NodeId),
 }
 
 /// One source's channel into the monitor.
@@ -144,9 +146,11 @@ impl Send {
     /// How loud this is on `tape`.
     fn gain(&self, tape: &Tape) -> f32 {
         match (tape.takes(), self.channel.source) {
-            (_, Source::Aside) | (Takes::Main, Source::Node) => 0.0,
-            (Takes::Main, Source::Main) => 1.0,
+            (_, Source::Aside) => 0.0,
             (Takes::Heard, _) => self.volume(),
+            (Takes::Main, Source::Main) => 1.0,
+            (Takes::Timeline(a), Source::Timeline(b)) if a == b => 1.0,
+            (Takes::Main | Takes::Timeline(_), _) => 0.0,
         }
     }
 

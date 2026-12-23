@@ -151,7 +151,7 @@ the table below is that the second list is short, and that you know exactly what
 | An export carries every node on the workspace, every cable with both ends among them, the picture and the assets those nodes reference, with the references rewritten | `Project::export_workspace` | `tests/project.rs` |
 | An export into a project root lands in its `workspaces/` and `assets/`, and that project adopts it on open | the destination test in `export_workspace` | `tests/project.rs` |
 | The report lists exactly the glue that stayed behind: cross-workspace cables, a shared node's other workspaces, missing assets, MIDI | `ExportReport` | `tests/project.rs` |
-| A workspace kind that means nothing alone is refused by name | `WorkspaceKind::is_portable` | `tests/project.rs` |
+| A workspace kind that means nothing alone is refused by name | `WorkspaceKind::is_portable` | `tests/timeline.rs` |
 | An import remaps every id and re-points every cable inside the file, and copies its assets in | `Ids::Fresh` and `Project::import_workspace` | `tests/project.rs` |
 | An asset an import cannot find is reported and the rest still arrives | `ImportReport::missing` | `tests/project.rs` |
 | Importing is one undo step, and the command log says where the nodes came from | `Command::ImportWorkspace` | `tests/project.rs` |

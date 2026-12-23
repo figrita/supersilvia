@@ -86,6 +86,10 @@ pub struct OutputPlan {
     /// (`compile::source_hash`), sent or not; zero with no shader.
     pub source: u64,
     pub mode: Mode,
+    /// A timeline: laid together from what its node hands over each tick
+    /// ([`crate::nodes::CpuNode::layers`]) rather than drawn by a shader. What it shows is not
+    /// among its `reads`, since only the tick knows what is under its playhead.
+    pub composed: bool,
     /// The Outputs whose `frame` its shader samples, itself included where it feeds back.
     pub reads: Vec<NodeId>,
     /// Every other Output that draws on a tick this one draws: the frames and measurements it

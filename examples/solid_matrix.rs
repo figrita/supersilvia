@@ -458,6 +458,7 @@ fn draw(
             uniforms: values.clone(),
             taps: shader.taps.len(),
             clear: false,
+            layers: None,
         }],
         ..FrameJob::default()
     };

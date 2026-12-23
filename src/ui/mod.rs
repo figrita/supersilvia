@@ -51,6 +51,7 @@ pub mod tabs;
 pub mod text;
 pub mod theme;
 pub mod timecode;
+pub mod timeline;
 
 use crate::command::Command;
 use crate::graph::{Graph, LayoutMode, NodeId, PortRef, PortType, WorkspaceId};

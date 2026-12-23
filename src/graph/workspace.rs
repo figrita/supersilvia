@@ -24,8 +24,9 @@ impl std::fmt::Display for WorkspaceId {
 /// What a workspace is for: which library its Nodes menu and browser lead with, and what a new
 /// one is born holding.
 ///
-/// A kind never restricts the canvas. Every node can be placed and cabled on a workspace of
-/// either kind, and a solid graph on a video workspace renders as it would on a solids one.
+/// A kind never restricts a canvas. Every node can be placed and cabled on a workspace of
+/// either canvas kind, and a solid graph on a video workspace renders as it would on a solids
+/// one. A timeline is the kind that has no canvas ([`WorkspaceKind::is_canvas`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
@@ -35,23 +36,34 @@ pub enum WorkspaceKind {
     Video,
     /// Nodes and cables on a canvas, its library the solids and Render 3D.
     Solids,
+    /// Clips on rows, and no canvas: it holds the one node that is the timeline, and nothing
+    /// else goes on it.
+    Timeline,
 }
 
 impl WorkspaceKind {
     /// Every kind, in the order a menu offers them.
-    pub const ALL: &'static [Self] = &[Self::Video, Self::Solids];
+    pub const ALL: &'static [Self] = &[Self::Video, Self::Solids, Self::Timeline];
+
+    /// The kinds that are nodes and cables.
+    pub const CANVASES: &'static [Self] = &[Self::Video, Self::Solids];
+
+    /// Is it nodes and cables on a plane, which a node can be put on?
+    pub fn is_canvas(self) -> bool {
+        match self {
+            Self::Video | Self::Solids => true,
+            Self::Timeline => false,
+        }
+    }
 
     /// Does a workspace of this kind mean anything on its own?
     ///
     /// A `Video` or `Solids` workspace is nodes and cables: it is self-contained, and
-    /// exporting one hands somebody a file that works. A timeline will not be — everything in
-    /// one is a reference into other workspaces — so exporting one alone is refused with the
-    /// reason and it travels with the project instead. This is the branch that kind lands in;
-    /// there is no such kind yet.
+    /// exporting one hands somebody a file that works. A timeline is not: the patches on it
+    /// are references into other workspaces, so exporting one alone is refused with the reason
+    /// and it travels with the project instead.
     pub fn is_portable(self) -> bool {
-        match self {
-            Self::Video | Self::Solids => true,
-        }
+        self.is_canvas()
     }
 }
 
