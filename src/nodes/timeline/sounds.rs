@@ -42,7 +42,7 @@ impl Sounds {
         let send = (self.send).get_or_insert_with(|| Monitor::shared().open(Source::Timeline(id)));
         send.set_volume(volume);
         // A film has every sound from its first frame, so it waits for all of them.
-        if now.rendering && self.tracks.loading() {
+        if now.rendering && self.tracks.waiting() {
             return;
         }
         let now = Now {
@@ -58,6 +58,11 @@ impl Sounds {
 
     pub fn rewind(&mut self) {
         self.player.rewind();
+    }
+
+    /// Whether what a film would hear is still being read or worked out.
+    pub fn waiting(&self) -> bool {
+        self.tracks.waiting()
     }
 
     /// Whether a file is still being read.
