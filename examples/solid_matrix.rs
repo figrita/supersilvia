@@ -452,6 +452,7 @@ fn draw(
         outputs: vec![OutputJob {
             node: output,
             resolution: size,
+            scale: 1,
             shader: send.then(|| Arc::clone(shader)),
             source: compile::source_hash(&shader.body),
             mode,
