@@ -552,10 +552,7 @@ impl WorkspaceFile {
             };
             for value in node.values.values_mut() {
                 if let crate::graph::Value::Timeline(timeline) = value {
-                    std::sync::Arc::make_mut(timeline).repoint(|source| {
-                        let to = placed.get(&source.output()?)?;
-                        Some(crate::timeline::Source::Output(*to))
-                    });
+                    std::sync::Arc::make_mut(timeline).repatch(|id| placed.get(&id).copied());
                 }
             }
         }

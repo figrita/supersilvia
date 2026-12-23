@@ -411,6 +411,11 @@ pub const SPEEDS: (f64, f64) = (1.0 / 16.0, 16.0);
 pub struct Clip {
     pub id: ClipId,
     pub source: Source,
+    /// The Output its picture is shown through: a patch that has the clip in it, given by the
+    /// Clip node, and does something to it. What the clip plays, its trims and its speed stay
+    /// its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<NodeId>,
     /// The first frame it is on.
     pub start: Frames,
     /// How many frames it is on. At least one.
@@ -474,11 +479,17 @@ fn is_default<T: Default + PartialEq>(v: &T) -> bool {
 }
 
 impl Clip {
+    /// The Output that draws its picture, where one does.
+    pub fn patch(&self) -> Option<NodeId> {
+        self.source.output().or(self.through)
+    }
+
     /// `length` frames of `source` from its beginning, at `start`.
     pub fn new(id: ClipId, source: Source, start: Frames, length: Frames) -> Self {
         Self {
             id,
             source,
+            through: None,
             start,
             length: length.max(1),
             from: 0.0,
@@ -837,6 +848,9 @@ impl Clip {
             0.0
         };
         self.speed = fitted_speed(self.speed);
+        if self.source.output().is_some() || self.source.kind() == RowKind::Sound {
+            self.through = None;
+        }
         self.fit_fades(End::Start);
         if let Source::Text(words) = &mut self.source {
             words.style.settle();
@@ -981,12 +995,24 @@ impl Timeline {
 
     /// Every Output on it, once each.
     pub fn outputs(&self) -> BTreeSet<NodeId> {
-        self.clips().filter_map(|c| c.source.output()).collect()
+        self.clips().filter_map(Clip::patch).collect()
     }
 
     /// Every file on it, once each.
     pub fn assets(&self) -> BTreeSet<&str> {
         self.clips().filter_map(|c| c.source.asset()).collect()
+    }
+
+    /// Point every clip at the Output `to` says each it names is now, and say whether any
+    /// changed.
+    pub fn repatch(&mut self, to: impl Fn(NodeId) -> Option<NodeId>) -> bool {
+        let mut changed = self.repoint(|source| Some(Source::Output(to(source.output()?)?)));
+        for clip in self.rows.iter_mut().flat_map(|row| &mut row.clips) {
+            if let Some(now) = clip.through.and_then(&to) {
+                changed |= clip.through.replace(now) != Some(now);
+            }
+        }
+        changed
     }
 
     /// Point every clip at what `to` says its source is now, and say whether any changed.
