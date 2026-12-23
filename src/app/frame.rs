@@ -580,6 +580,7 @@ impl eframe::App for App {
                 enabled: !self.rendering(),
             }),
             show_costs: self.prefs.get().show_costs,
+            show_minimap: self.prefs.get().show_minimap,
             // The two rates as a second's running mean, off the same figures the Status box
             // reads, so the meter and the box never disagree.
             fps: self.prefs.get().show_fps.then(|| {
@@ -858,7 +859,8 @@ impl eframe::App for App {
             let shown = self.active_workspace();
             self.keep_preview(ui.ctx(), shown.is_none());
             let Some(workspace) = shown else {
-                self.canvas.measure_strip(ui.available_height());
+                self.canvas
+                    .measure_strip(ui.available_height(), self.prefs.get().show_minimap);
                 self.show_project_tab(ui);
                 return;
             };
@@ -947,6 +949,7 @@ impl eframe::App for App {
                     cable_droop: prefs.cable_droop,
                     phi_cables: prefs.phi_cables,
                     node_shadow: prefs.node_shadow,
+                    minimap: prefs.show_minimap,
                     zoom: prefs.zoom_range(),
                 },
             };

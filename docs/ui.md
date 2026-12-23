@@ -362,7 +362,7 @@ all of it. As an enum, the set is the type.
 
 Graph edits among those actions go through the command bus like everything else and are
 undoable; the rest — Open, Save, Reset view, **View ▸ Time** (see [the time
-readout](#the-time-readout)), View ▸ Costs — are app state and deliberately are not commands.
+readout](#the-time-readout)), View ▸ Costs, View ▸ Minimap — are app state and deliberately are not commands.
 Undoing a View toggle is not a thing anyone wants.
 
 
@@ -805,6 +805,7 @@ the same thing.
 | `show_status_box` | the Status box, Preferences ▸ Performance, so it survives the evening you turned it on |
 | `show_fps` | the synth's frames a second at the right-hand end of the menu bar, in the accent once it is five per cent short of the tick rate, Preferences ▸ Performance. Off by default |
 | `show_costs` | the cost strip under every node, View ▸ Costs, the same way |
+| `show_minimap` | [the minimap](#the-minimap) under a Linear workspace, View ▸ Minimap. On by default |
 | `show_time` | [the time readout](#the-time-readout) beside the frame-rate meter, View ▸ Time. On by default, since pause lives there |
 | `lock_cursor_while_scrubbing` | grab and hide the pointer while a number control is dragged, so the scrub is relative motion with no screen edge. Off by default — see [below](#the-number-control) |
 | `theme` | the six anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
@@ -1455,6 +1456,9 @@ a feedback loop bows downward on the map because it bows downward on the canvas,
 written to make that happen. Anything the map drew its own way would be a second description of
 the graph that can disagree with the first; the version that did is in
 [decisions.md](decisions.md#a-workspace-chooses-between-a-plane-and-a-strip).
+
+**View ▸ Minimap turns it off**, and the canvas takes its height. It is one preference for every
+workspace, and disabled where the one showing is not Linear, since that has no map.
 
 **Across the strip it frames a whole viewport, always** — not the nodes' own top and bottom.
 That is `strip_bounds` again rather than anything the map does for itself, so the map and the

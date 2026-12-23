@@ -5991,6 +5991,42 @@ fn the_minimap_appears_with_the_strip_and_not_on_the_plane() {
     h.snapshot("linear_rail");
 }
 
+/// **View ▸ Minimap takes the map away and gives its room to the canvas**, a preference rather
+/// than an edit, and it is off where there is no map to hide.
+#[test]
+fn view_minimap_hides_the_map_and_the_canvas_takes_its_room() {
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    let toggle = |h: &mut Harness<'_, App>| {
+        if h.query_by_label("Minimap").is_none() {
+            h.get_by_label("View").click();
+            h.run_steps(2);
+        }
+        h.get_by_label("Minimap").click();
+        h.run_steps(2);
+    };
+    let set = |h: &Harness<'_, App>| h.state().preferences().show_minimap;
+    toggle(&mut h);
+    assert!(set(&h), "a workspace on the plane has none to hide");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+
+    set_layout(&mut h, "Linear");
+    h.step();
+    let undo = h.state().undo_len();
+    let short = h.state().canvas_height();
+    toggle(&mut h);
+    assert!(!set(&h));
+    assert!(h.query_by_label("rail checkerboard1").is_none());
+    assert_eq!(h.state().canvas_height(), short + 120.0);
+
+    toggle(&mut h);
+    assert!(h.query_by_label("rail checkerboard1").is_some());
+    assert_eq!(h.state().canvas_height(), short);
+    assert_eq!(h.state().undo_len(), undo, "a preference, not an edit");
+}
+
 /// Press, move and release the primary button, with modifiers held throughout.
 ///
 /// `drag()` in kittest has no modifier argument, and Shift is what separates a rubber band

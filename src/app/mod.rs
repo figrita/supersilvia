@@ -1561,6 +1561,7 @@ impl App {
                 }
             }
             MenuAction::SetCosts(on) => self.set_show_costs(on),
+            MenuAction::SetMinimap(on) => self.prefs.set_show_minimap(on),
             MenuAction::SetLayout(mode) => {
                 let Some(workspace) = self.active_workspace() else {
                     return;

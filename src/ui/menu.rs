@@ -52,6 +52,8 @@ pub enum MenuAction {
     Problems,
     /// The cost strip under every node. A preference, like the time readout.
     SetCosts(bool),
+    /// The minimap under a Linear workspace. A preference, like the time readout.
+    SetMinimap(bool),
     ResetView,
     /// Canvas or Linear for the active workspace. A graph edit, so `App` sends it to the
     /// bus; which workspace is `App`'s to fill in, as the arrange's height is.
@@ -143,6 +145,7 @@ pub struct MenuState<'a> {
     /// The time readout's reading, or `None` while View ▸ Time is off.
     pub time: Option<Time>,
     pub show_costs: bool,
+    pub show_minimap: bool,
     /// The frame-rate meter's two figures, or `None` while the preference is off.
     pub fps: Option<Fps>,
     /// What the problems badge counts. Drawn whatever the preferences say.
@@ -569,6 +572,8 @@ pub mod why {
     pub const RENDERING: &str = "A render owns the playhead until it is done.";
     pub const LARGEST: &str = "The canvas is zoomed in as far as it goes.";
     pub const SMALLEST: &str = "The canvas is zoomed out as far as it goes.";
+    pub const NO_MINIMAP: &str =
+        "Only a workspace in the Linear layout has one: Workspace ▸ Layout.";
     pub const ACTUAL: &str = "The canvas is at its actual size.";
     /// The node menu's Workspaces ▸ box that would leave a node on none.
     pub const LAST_WORKSPACE: &str = "A node has to stay on at least one workspace.";
@@ -748,6 +753,14 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
                     "A strip under every node: how many times it runs per pixel, and on an \
                      Output the GPU time its frame takes.",
                 )
+                .into(),
+            Entry::new("Minimap", MenuAction::SetMinimap(!state.show_minimap))
+                .mark(Mark::Check(state.show_minimap))
+                .unless(
+                    matches!(state.workspace, Some((_, LayoutMode::Linear))),
+                    why::NO_MINIMAP,
+                )
+                .hint("A map of the whole workspace along the bottom. Click it to go there.")
                 .into(),
             Item::Separator,
             // What the press would do, as the time readout's own button says it.
@@ -991,6 +1004,7 @@ pub(crate) mod tests {
             zoom_range: (crate::ui::canvas::MIN_ZOOM, crate::ui::canvas::MAX_ZOOM),
             time: None,
             show_costs: false,
+            show_minimap: true,
             fps: None,
             problems: crate::ui::problems::Count::default(),
             selection: Vec::new(),

@@ -618,8 +618,8 @@ impl CanvasState {
 
     /// Record the strip's height from the canvas area's: the canvas's every frame, and the
     /// project tab's in its place.
-    pub fn measure_strip(&mut self, available_height: f32) {
-        self.strip_height = (available_height - RAIL_HEIGHT).max(0.0);
+    pub fn measure_strip(&mut self, available_height: f32, minimap: bool) {
+        self.strip_height = (available_height - rail_height(minimap)).max(0.0);
     }
 
     /// Top-left of the canvas area last frame, the origin for `Transform::to_screen`.
@@ -750,6 +750,11 @@ const FLING_MAX: f32 = 3200.0;
 
 /// How tall the minimap is, in screen points. Linear mode only.
 const RAIL_HEIGHT: f32 = 120.0;
+
+/// What the minimap takes from the bottom of a strip's canvas, which is nothing where it is off.
+fn rail_height(minimap: bool) -> f32 {
+    if minimap { RAIL_HEIGHT } else { 0.0 }
+}
 
 /// Space kept clear above and below a node in the strip. The same margin the arrange uses,
 /// so a hand-placed node sits in the band an arranged one would.
@@ -1177,6 +1182,8 @@ pub struct CanvasPrefs {
     pub phi_cables: bool,
     /// Cast a shadow under every node body.
     pub node_shadow: bool,
+    /// Draw the minimap under a Linear workspace.
+    pub minimap: bool,
     /// How far the canvas zooms out and in.
     pub zoom: (f32, f32),
 }
@@ -1294,14 +1301,14 @@ fn view(
         state.transform.zoom = 1.0;
     }
     let available = ui.available_size();
-    let rail_height = if linear { RAIL_HEIGHT } else { 0.0 };
+    let rail_height = rail_height(linear && frame.prefs.minimap);
     let (rect, background) = ui.allocate_exact_size(
         vec2(available.x, (available.y - rail_height).max(0.0)),
         Sense::click_and_drag(),
     );
     state.height = rect.height();
     state.width = rect.width();
-    state.measure_strip(available.y);
+    state.measure_strip(available.y, frame.prefs.minimap);
     let origin = rect.min;
     state.origin = origin;
     let painter = ui.painter_at(rect);
@@ -3481,15 +3488,17 @@ fn rail(ui: &mut Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effects)
     let held = state.bounds;
     // Being sent somewhere by the map outranks being on the way somewhere, as `center_on`'s
     // own send does: a glide left running pulls the view back to where it was going.
-    if rail::show(
-        ui,
-        rail_rect,
-        rect,
-        pass.frame,
-        pass.layouts,
-        &mut state.transform,
-        held,
-    ) {
+    if pass.frame.prefs.minimap
+        && rail::show(
+            ui,
+            rail_rect,
+            rect,
+            pass.frame,
+            pass.layouts,
+            &mut state.transform,
+            held,
+        )
+    {
         state.pan_target = None;
     }
     clamp_pan(&mut state.transform, rect, held);

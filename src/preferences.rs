@@ -91,6 +91,8 @@ pub struct Preferences {
     pub show_time: bool,
     /// The cost strip under every node: evaluations per pixel, and GPU time on an Output.
     pub show_costs: bool,
+    /// The minimap under a Linear workspace.
+    pub show_minimap: bool,
     /// While dragging a number control, lock the cursor to the point the drag started at and
     /// hide it, so the scrub is relative motion with no screen edge — pick the mouse up and
     /// keep moving it past where a monitor would otherwise stop it. Off by default: a locked,
@@ -227,6 +229,7 @@ impl Default for Preferences {
             show_fps: false,
             show_time: true,
             show_costs: false,
+            show_minimap: true,
             lock_cursor_while_scrubbing: false,
             midi_soft_takeover: false,
             osc_port: crate::osc::PORT,
@@ -695,6 +698,10 @@ impl Store {
 
     pub fn set_show_costs(&mut self, on: bool) {
         set(&mut self.prefs.show_costs, on, &mut self.dirty);
+    }
+
+    pub fn set_show_minimap(&mut self, on: bool) {
+        set(&mut self.prefs.show_minimap, on, &mut self.dirty);
     }
 
     /// Write the field a flag names.
