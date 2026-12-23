@@ -66,14 +66,17 @@ impl Media for Known<'_> {
 
     fn state(&self, source: &Source) -> State {
         match source {
-            Source::Output(node) if self.app.doc.graph().get(*node).is_none() => State::Missing,
+            Source::Output(node) => match self.app.doc.graph().get(*node) {
+                Some(n) if n.def.is_output && n.timeline().is_none() => State::Ready,
+                _ => State::Missing,
+            },
             // What is heard of a video is its own sound, which is not converted.
             Source::Sound(file) => match self.app.backstage.shelf.state(file) {
                 State::Preparing(_) => State::Ready,
                 state => state,
             },
             Source::Video(file) | Source::Picture(file) => self.app.backstage.shelf.state(file),
-            Source::Output(_) | Source::Text(_) => State::Ready,
+            Source::Text(_) => State::Ready,
         }
     }
 
