@@ -378,6 +378,22 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
 }
 
 /// A number that moves is where it was on every frame, whatever is done to the clip's ends.
+/// Three clips that fade one into the next, the second fade beginning on the frame the first ends.
+#[test]
+fn a_cut_where_two_fades_meet_cuts_the_other_rows() {
+    let (timeline, ids) = with(&[(0, 60), (30, 60), (60, 60)]);
+    let song = Source::Sound("assets/song.ogg".into());
+    let song = [(song.clone(), ten(&song))];
+    let timeline = timeline.apply(&placing(&timeline, &song, 0, 0).0).unwrap();
+    let cut = timeline.apply(&cutting(&timeline, &BTreeSet::new(), 60));
+    let cut = cut.unwrap();
+    for id in ids {
+        assert_eq!(cut.clip(id), timeline.clip(id));
+    }
+    let sounds = &cut.rows.last().unwrap().clips;
+    assert_eq!((sounds.len(), sounds[1].start), (2, 60));
+}
+
 #[test]
 fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let (timeline, ids) = with(&[(10, 60)]);

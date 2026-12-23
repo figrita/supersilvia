@@ -125,7 +125,9 @@ impl Timeline {
                 let clips = row.clips.iter();
                 let named = clips.map(|c| c.id.0.max(c.link.unwrap_or(0)));
                 self.used = named.chain([self.used, row.id.0]).max().unwrap_or(0);
-                self.rows.insert((*at).min(self.rows.len()), row.clone());
+                let mut row = row.clone();
+                row.settle();
+                self.rows.insert((*at).min(self.rows.len()), row);
             }
             Change::RemoveRow(id) => {
                 self.row_mut(*id)?;
@@ -150,11 +152,12 @@ impl Timeline {
             Change::Fps(fps) => self.retime(*fps),
             Change::Marks(marks) => {
                 self.marks.clone_from(marks);
-                self.marks.sort_by_key(|m| m.at);
+                self.settle();
             }
             Change::Looping(on) => self.looping = *on,
             Change::Range(range) => {
-                self.range = range.filter(|(from, to)| (0..*to).contains(from));
+                self.range = *range;
+                self.settle();
             }
         }
         Ok(())
@@ -593,7 +596,9 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 .get(i + 1)
                 .filter(|next| next.start < clip.end() && (next.start..=clip.end()).contains(&at));
             if let Some(next) = over {
-                if asked(clip) || asked(next) {
+                // Where one fade ends on the frame the next begins, all three meet there already.
+                let met = row.clips.get(i + 2).is_some_and(|third| third.start == at);
+                if !met && (asked(clip) || asked(next)) {
                     if clip.end() > at {
                         changes.push(put(up_to_there(clip)));
                     }

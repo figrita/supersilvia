@@ -31,6 +31,10 @@ use words::{Style, Words};
 /// A count of the timeline's frames.
 pub type Frames = i64;
 
+/// The furthest from the start anything is and the longest a clip is: over a year at 60 frames a
+/// second.
+pub const FURTHEST: Frames = 1 << 31;
+
 /// Frames in a second, exactly: 30, or 30000/1001.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -621,8 +625,9 @@ impl Clip {
             End::Start => (&mut self.fade.0, &mut self.fade.1),
             End::Finish => (&mut self.fade.1, &mut self.fade.0),
         };
-        *first = (*first).clamp(0, self.length);
-        *second = (*second).clamp(0, self.length - *first);
+        let length = self.length.max(0);
+        *first = (*first).clamp(0, length);
+        *second = (*second).clamp(0, length - *first);
     }
 }
 
@@ -669,15 +674,23 @@ impl Row {
         }
     }
 
+    /// What it holds in order, with every number in it one a row can have.
+    fn settle(&mut self) {
+        self.captions.iter_mut().for_each(Style::settle);
+        self.clips.iter_mut().for_each(Clip::settle);
+        self.clips.sort_by_key(|clip| clip.start);
+    }
+
     /// Whether the clips it holds are ones a row may hold: of its kind, at least a frame long,
-    /// none before the timeline's start, in order, none wholly over another, and never three at
-    /// once.
+    /// none before the timeline's start or past [`FURTHEST`], in order, none wholly over another,
+    /// and never three at once.
     pub fn check(&self) -> Result<(), Fault> {
         for clip in &self.clips {
             if clip.source.kind() != self.kind {
                 return Err(Fault::WrongRow(clip.id));
             }
-            if clip.length < 1 || clip.start < 0 {
+            let far = clip.start.max(clip.length) > FURTHEST;
+            if clip.length < 1 || clip.start < 0 || far {
                 return Err(Fault::NoRoom(clip.id));
             }
         }
@@ -738,6 +751,8 @@ pub enum Fault {
     RowOrder,
     /// A frame no picture can have.
     Size,
+    /// No number is left to name another clip by.
+    Full,
 }
 
 impl std::fmt::Display for Fault {
@@ -750,6 +765,7 @@ impl std::fmt::Display for Fault {
             Self::NoSuchRow(_) => "the row is not on the timeline",
             Self::RowOrder => "sound rows go under the pictures",
             Self::Size => "the frame is too small or too large",
+            Self::Full => "the timeline has no number left for another clip",
         })
     }
 }
@@ -831,9 +847,8 @@ impl TryFrom<Saved> for Timeline {
             range: saved.range,
             used,
         };
-        for clip in timeline.rows.iter_mut().flat_map(|row| &mut row.clips) {
-            clip.settle();
-        }
+        timeline.rows.iter_mut().for_each(Row::settle);
+        timeline.settle();
         timeline.check()?;
         Ok(timeline)
     }
@@ -842,8 +857,9 @@ impl TryFrom<Saved> for Timeline {
 impl Clip {
     /// Every number in it one a clip can have.
     fn settle(&mut self) {
+        let furthest = FURTHEST as f64;
         self.from = if self.from.is_finite() {
-            self.from
+            self.from.clamp(-furthest, furthest)
         } else {
             0.0
         };
@@ -877,13 +893,24 @@ pub fn fitted_speed(speed: f64) -> f64 {
 }
 
 impl Timeline {
+    /// The marks in order, and none of them and no range where there are no frames.
+    fn settle(&mut self) {
+        let is = 0..=FURTHEST;
+        self.marks.retain(|mark| is.contains(&mark.at));
+        self.marks.sort_by_key(|mark| mark.at);
+        self.range = (self.range).filter(|(a, b)| a < b && is.contains(a) && is.contains(b));
+    }
+
     /// Whether it is one a timeline may be: every row holds what a row may
-    /// ([`Row::check`]), the pictures are over the sounds, no name is given twice, and the
-    /// frame is one a texture can be.
+    /// ([`Row::check`]), the pictures are over the sounds, no name is given twice, there are
+    /// names left, and the frame is one a texture can be.
     pub fn check(&self) -> Result<(), Fault> {
         let sides = crate::nodes::output::MIN_SIDE..=crate::nodes::output::MAX_SIDE;
         if !sides.contains(&self.frame.0) || !sides.contains(&self.frame.1) {
             return Err(Fault::Size);
+        }
+        if self.used > u32::MAX / 2 {
+            return Err(Fault::Full);
         }
         let mut seen = BTreeSet::new();
         let mut rows = BTreeSet::new();
