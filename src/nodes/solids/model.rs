@@ -89,7 +89,7 @@ pub static MODEL: NodeDef = NodeDef {
     slug: "model",
     category: Category::Solid,
     family: Some(Family::Shapes),
-    icon: "🗿",
+    icon: "🫖",
     label: "Model",
     tooltip: "A 3D model as a solid: an STL or an OBJ file, centered and two units along its \
               longest side. Every solid node works on it. Adjust sets how finely it is \
