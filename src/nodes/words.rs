@@ -185,6 +185,10 @@ const WORDS: &[(&str, &str)] = &[
         "overlay screen multiply composite blend layers merge",
     ),
     ("length", "count size many"),
+    (
+        "lens",
+        "adjustment layer beneath under below backdrop underneath grade timeline",
+    ),
     ("lerp", "interpolate mix between blend"),
     ("levels", "brightness contrast exposure tone curves"),
     ("lightness", "brightness gray grayscale"),

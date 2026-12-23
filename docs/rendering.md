@@ -324,6 +324,23 @@ is shown whole. A frame with no layers is transparent.
 starts where a layer has to read what is beneath it. A run leaves everything in the target, so
 the walk can stop between two.
 
+**An Output with a Lens upstream is drawn inside the walk**, just before the first layer that shows
+it. The frame so far is drawn into a picture of that Output's own, then its passes run, then the
+walk goes on. So it is made of this tick's frame, and one over another sees what the lower did. It
+is drawn once a tick: two clips of it show one picture, from beneath the lower, and a clip faded
+out or off the frame draws it all the same, since it may remember its frames. For a transition,
+what is beneath is the frame under the whole layer. `OutputJob::beneath` names the Lens ports, which
+the plan finds over every cable upstream and not only in the shader, since a simulation or a
+measurement may stand between. A Lens is transparent where nothing is beneath it and wherever no
+timeline draws it. A timeline's GPU time is over its whole walk, so it has these Outputs' in it.
+
+**The picture of what is beneath is the frame through the inverse of the clip's placing**
+(`composite::beneath`). All of it is the whole of the clip's picture before its crop, at the size
+that has in the timeline's frame at a Scale of 1, so a clip that fills the frame has the frame there
+texel for texel, whatever its Output's resolution. A long thin picture is held to twice the frame's
+longest side. Each Output has its own because thumbnails, inlets and workspace passes read it
+[after every Output](#the-workspace-pass).
+
 **Normal, Add, Screen and Exclusion are blended by the GPU.** On premultiplied colors each is
 exact with fixed factors at any alpha. Multiply, Overlay, Soft Light, Hard Light and Difference
 are not. The part of the frame such a layer covers is copied first, and the shader blends with
@@ -337,8 +354,9 @@ way across is between the two results.
 **Edges cover the part of a pixel they cover.** A picture at the size it is drawn is its own
 texels to the bit, as a Video node draws it. One drawn smaller is averaged: up to 16 by 16
 linear samples a pixel, a texel and a third apart. No texture has mips, because a clip's changes
-every frame. `Shot::half` gives a picture's size in the frame, to the compositor and to the
-handles over the viewer.
+every frame. In a supersampled render one at its own size keeps its texels whole, so averaging the
+frame down gives them back. `Shot::half` gives a picture's size in the frame, to the compositor and
+to the handles over the viewer.
 
 **The pipelines link once, on a thread of their own**, when the first job with a timeline
 arrives, whether or not it is drawn. Until then the timeline is an Output whose program is
@@ -393,7 +411,8 @@ only inside a loop, where the delay is the point. Nothing the tick draws is drop
 order decides nothing about what is drawn.
 
 **Timelines come after the plan's other Outputs**, wherever the plan has them, so a clip is
-always this tick's frame ([a timeline's picture](#a-timelines-picture)).
+always this tick's frame, and one with a Lens upstream is drawn inside the timeline that shows it
+([a timeline's picture](#a-timelines-picture)).
 
 **A measurement orders nothing.** A measurement samples whatever its chain reads, another
 Output's frame among it, but it runs in its workspace's pass, and every pass is drawn [in the

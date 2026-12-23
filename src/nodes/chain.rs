@@ -36,9 +36,9 @@
 //! - **A node with no CPU half** — arithmetic, a shader, an Output — is a function of its
 //!   inputs, and comes back when all of them have; so is the Text node, whose CPU half lays
 //!   out its words alone. A loop through a frame, feedback, cannot be told: the walk comes
-//!   back to a node it is still working out. Any other CPU node keeps state the walk
-//!   cannot read: it is still while nothing that moves reaches it, a device's never comes
-//!   back, and otherwise it cannot be told.
+//!   back to a node it is still working out. Nor can a Lens, whose picture is other clips'.
+//!   Any other CPU node keeps state the walk cannot read: it is still while nothing that moves
+//!   reaches it, a device's never comes back, and otherwise it cannot be told.
 //!
 //! The loop is the least common multiple of what every node downstream of the master comes
 //! back in, and of the master's own cycle, so whole master cycles: [`master_loop`]. A gear is
@@ -668,6 +668,10 @@ impl<'g> Walk<'g> {
             .as_ref()
             .filter(|_| node.def.slug != crate::nodes::text::DEF.slug);
         let Some(cpu) = cpu else {
+            // What is beneath a clip is the other clips', which no patch can read.
+            if node.def.outputs.iter().any(|o| o.beneath) {
+                return Motion::Unknown(id);
+            }
             for (from, key) in cables {
                 let m = self.port(from);
                 g.input(m, node, key, id);
@@ -1760,6 +1764,25 @@ mod tests {
             "{}",
             caption(&g, master)
         );
+        assert_eq!(master_length(&g, master), None);
+    }
+
+    /// What is beneath a clip is the other clips', so a patch with a Lens in it cannot be told,
+    /// however plainly the rest of it comes back.
+    #[test]
+    fn a_patch_of_what_is_beneath_it_cannot_be_told() {
+        let mut g = Graph::new();
+        let (master, colors) = driving(&mut g, (1.0, 2.0), "cosinegradient", "cycles");
+        let screen = gear(&mut g, "layerblend", None);
+        let output = gear(&mut g, "output", None);
+        connect(&mut g, (colors, "output"), (screen, "foreground"));
+        connect(&mut g, (screen, "output"), (output, "input"));
+        assert_eq!(master_loop(&g, master).unsure.len(), 0);
+
+        let lens = gear(&mut g, "lens", None);
+        connect(&mut g, (lens, "frame"), (screen, "background"));
+        let l = master_loop(&g, master);
+        assert_eq!((l.unsure.as_slice(), l.open.len()), (&[lens][..], 0));
         assert_eq!(master_length(&g, master), None);
     }
 }

@@ -554,3 +554,50 @@ fn sampled_before_reader(seed: u64) -> Sampled {
         looped,
     }
 }
+
+/// **An Output is of what is beneath its clip wherever a Lens is upstream of it**: in its
+/// picture, in a simulation it shows and in a measurement it reads, though its own shader samples
+/// the Lens in only the first. One that shows such an Output's frame shows a picture already
+/// drawn, and is not.
+#[test]
+fn an_output_with_a_lens_upstream_is_of_what_is_beneath_its_clip() {
+    let mut app = App::headless();
+    let lens = add(&mut app, "lens", 0.0);
+    let out = |app: &mut App, from: (NodeId, &'static str)| {
+        let output = add(app, "output", 0.0);
+        wire(app, from, (output, "input"));
+        output
+    };
+    let invert = add(&mut app, "invert", 0.0);
+    wire(&mut app, (lens, "frame"), (invert, "input"));
+    let inverted = out(&mut app, (invert, "output"));
+    let fluid = add(&mut app, "fluid", 0.0);
+    wire(&mut app, (lens, "frame"), (fluid, "dyeIn"));
+    let flowing = out(&mut app, (fluid, "dye"));
+    let tap = add(&mut app, "tap", 0.0);
+    let checkers = add(&mut app, "checkerboard", 0.0);
+    wire(&mut app, (lens, "frame"), (tap, "input"));
+    wire(&mut app, (tap, "mean"), (checkers, "frequency"));
+    let measured = out(&mut app, (checkers, "output"));
+    let again = out(&mut app, (inverted, "frame"));
+    let plain = add(&mut app, "checkerboard", 0.0);
+    let plain = out(&mut app, (plain, "output"));
+
+    let job = app.build_frame_job();
+    let port = PortRef::new(lens, "frame");
+    assert_eq!(job.beneath, [port]);
+    let of = |id: NodeId| {
+        let output = job.outputs.iter().find(|o| o.node == id);
+        output.expect("in the job").beneath.clone()
+    };
+    for (what, output) in [
+        ("a picture", inverted),
+        ("a simulation", flowing),
+        ("a measurement", measured),
+    ] {
+        assert_eq!(of(output), [port], "through {what}");
+    }
+    for (what, output) in [("an Output's frame", again), ("nothing of it", plain)] {
+        assert_eq!(of(output), [], "through {what}");
+    }
+}

@@ -100,6 +100,9 @@ pub struct OutputPlan {
     pub feeds_back: bool,
     pub uniforms: Vec<(Arc<str>, UniformProvider)>,
     pub taps: usize,
+    /// The ports upstream of it that are what is beneath its clip on a timeline, by any cable:
+    /// in its picture, in a simulation it shows or in a measurement it reads.
+    pub beneath: Vec<PortRef>,
 }
 
 /// One workspace's pass, as the editor describes it: `compile::wgsl::build_pass`.
@@ -209,4 +212,6 @@ pub struct Plan {
     pub display: Display,
     /// How each published texture wants to be sampled.
     pub sampling: HashMap<PortRef, Sampling>,
+    /// Every port that is what is beneath a clip, whatever reads it.
+    pub beneath: Vec<PortRef>,
 }

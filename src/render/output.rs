@@ -235,6 +235,19 @@ impl OutputRenderer {
         self.programs.adopt(source, uniforms, taps)
     }
 
+    /// Take which ports a source reads that are what is beneath its clip; see
+    /// [`Programs::set_beneath`].
+    pub fn set_beneath(&mut self, source: u64, beneath: &[PortRef]) {
+        self.programs.set_beneath(source, beneath);
+    }
+
+    /// The ports the program drawing reads that are what is beneath its clip on a timeline.
+    pub fn beneath(&self) -> &[PortRef] {
+        self.programs
+            .current()
+            .map_or(&[][..], |(_, setup)| &setup.beneath)
+    }
+
     /// Land a program that finished linking. Once a tick, before drawing.
     pub fn poll_shader(&mut self) {
         self.programs.poll();
