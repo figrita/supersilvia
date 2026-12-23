@@ -545,7 +545,9 @@ impl WorkspaceFile {
             warnings.extend(connect(graph, &c, &placed));
         }
         // A timeline names its patches by id as a cable does, and follows them to the ones they
-        // landed under. One that is in another file, or gone, keeps the id it was saved with.
+        // landed under. One that is in another file, or gone, keeps the id it was saved with,
+        // and no node made later is given it.
+        let mut named = 0;
         for id in placed.values() {
             let Some(node) = graph.get_mut(*id) else {
                 continue;
@@ -553,9 +555,14 @@ impl WorkspaceFile {
             for value in node.values.values_mut() {
                 if let crate::graph::Value::Timeline(timeline) = value {
                     std::sync::Arc::make_mut(timeline).repatch(|id| placed.get(&id).copied());
+                    named = timeline
+                        .outputs()
+                        .last()
+                        .map_or(named, |id| id.0.max(named));
                 }
             }
         }
+        graph.set_next_node_id(named);
         // Every cable of this file is in, so the dual outputs can be resolved from the whole
         // of what it says rather than from the order it listed them in.
         if settles {

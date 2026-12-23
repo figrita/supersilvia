@@ -1202,23 +1202,23 @@ impl Project {
         assets: Option<&Path>,
         graph: &mut Graph,
     ) -> Result<(WorkspaceId, ImportReport), LoadError> {
-        self.import_text(text, name, assets.as_slice(), graph)
-    }
-
-    /// [`Self::import_workspace_text`], with each file looked for in every one of these
-    /// folders, the first that has it winning.
-    fn import_text(
-        &self,
-        text: &str,
-        name: &str,
-        assets: &[&Path],
-        graph: &mut Graph,
-    ) -> Result<(WorkspaceId, ImportReport), LoadError> {
-        let mut read = workspace::parse(text)?;
+        let read = workspace::parse(text)?;
         if !read.kind.is_portable() {
             return Err(LoadError::NotPortable);
         }
+        Ok(self.bring_in(read, name, assets.as_slice(), Ids::Fresh, graph))
+    }
 
+    /// Put a workspace file of any kind into `graph`, with each file it names looked for in
+    /// every one of these folders, the first that has it winning, and copied into this project.
+    fn bring_in(
+        &self,
+        mut read: WorkspaceFile,
+        name: &str,
+        assets: &[&Path],
+        ids: Ids,
+        graph: &mut Graph,
+    ) -> (WorkspaceId, ImportReport) {
         let mut report = ImportReport {
             name: if read.name.is_empty() {
                 name.to_owned()
@@ -1229,30 +1229,41 @@ impl Project {
             ..ImportReport::default()
         };
 
-        for node in &mut read.nodes {
-            let Some(def) = nodes::find(&node.slug) else {
-                continue;
-            };
-            for option in def.options {
-                if !option.is_asset() {
-                    continue;
-                }
-                let Some(value) = node.options.get(option.key).filter(|v| !v.is_empty()) else {
-                    continue;
-                };
+        // What each file it names is here, or nothing where none of the folders has it.
+        let mut brought: BTreeMap<String, Option<String>> = BTreeMap::new();
+        let mut bring = |file: &mut String| {
+            let found = brought.entry(file.clone()).or_insert_with(|| {
                 // `assets/<name>` and nothing else: a file from elsewhere would name anything
                 // on this machine and have it copied into a project that is handed on.
-                let source = value
-                    .strip_prefix(ASSETS)
-                    .and_then(|r| r.strip_prefix('/'))
-                    .and_then(|name| assets.iter().find_map(|a| folder::held_in(a, name)));
-                match source.and_then(|source| self.import_asset(&source).ok()) {
-                    Some(reference) => {
-                        report.assets.push(reference.clone());
-                        node.options.insert(option.key.to_string(), reference);
-                    }
-                    None => report.missing.push(value.clone()),
+                let name = file.strip_prefix(ASSETS)?.strip_prefix('/')?;
+                let source = assets.iter().find_map(|a| folder::held_in(a, name))?;
+                self.import_asset(&source).ok()
+            });
+            if let Some(reference) = found {
+                file.clone_from(reference);
+            }
+        };
+        for node in &mut read.nodes {
+            let options = nodes::find(&node.slug).map_or(&[][..], |def| def.options);
+            for option in options.iter().filter(|option| option.is_asset()) {
+                if let Some(file) = node.options.get_mut(option.key).filter(|v| !v.is_empty()) {
+                    bring(file);
                 }
+            }
+            for value in node.values.values_mut() {
+                if let crate::graph::Value::Timeline(timeline) = value {
+                    std::sync::Arc::make_mut(timeline).repoint(|source| {
+                        let mut source = source.clone();
+                        bring(source.asset_mut()?);
+                        Some(source)
+                    });
+                }
+            }
+        }
+        for (file, found) in brought {
+            match found {
+                Some(reference) => report.assets.push(reference),
+                None => report.missing.push(file),
             }
         }
         // Its paintings, read out of the folder it came with. Held in memory from here, they
@@ -1274,13 +1285,13 @@ impl Project {
         let workspace = graph.add_workspace(report.name.clone(), read.kind);
         graph.set_layout(workspace, read.layout);
         graph.set_blurb(workspace, read.blurb.clone());
-        report.warnings = read.insert_into(graph, workspace, Ids::Fresh);
+        report.warnings = read.insert_into(graph, workspace, ids);
         report.warnings.extend(unread);
         // An Output that arrives under a name another already goes out under takes a
         // ` copy`, as a pasted one does.
         let arrived: Vec<NodeId> = graph.on_workspace(workspace).map(|(id, _)| id).collect();
         nodes::output::settle_names(graph, &arrived);
-        Ok((workspace, report))
+        (workspace, report)
     }
 
     /// Delete one asset and everything derived from it.
@@ -1291,9 +1302,10 @@ impl Project {
     /// that is gone is bytes nobody will ever ask for.
     ///
     /// # Errors
-    /// Something references it, the reference is not one of this project's assets, it is in a
-    /// folder that is a link out of the project, or the file could not be deleted. An asset that
-    /// is itself a link goes, and what it leads to stays.
+    /// Something references it or a workspace that could not be read may, the reference is not
+    /// one of this project's assets, it is in a folder that is a link out of the project, or the
+    /// file could not be deleted. An asset that is itself a link goes, and what it leads to
+    /// stays.
     pub fn remove_asset(&self, graph: &Graph, reference: &str) -> Result<(), String> {
         if self.main_input_uses(reference) {
             return Err(format!("{reference} is used by the Main Input"));
@@ -1311,6 +1323,17 @@ impl Project {
                     .collect::<Vec<_>>()
                     .join(", ")
             ));
+        }
+        // A workspace that did not open still has its file, which may name this one.
+        let quoted = serde_json::to_string(reference).map_err(|e| e.to_string())?;
+        for (_, w) in &self.unread {
+            let path = self.root.join(WORKSPACES).join(&w.file);
+            if folder::read_held(&self.root, &path).map_or(true, |text| text.contains(&quoted)) {
+                return Err(format!(
+                    "{} could not be read, and may play {reference}",
+                    w.file
+                ));
+            }
         }
         if reference
             .strip_prefix(ASSETS)
@@ -2548,7 +2571,7 @@ impl UnfinishedSave {
         format!("{hash:016x}")
     }
 
-    /// Bring it into a new project in `into`, through the import a loose file takes, and hand
+    /// Bring it into a new project in `into`, much as a loose file is imported, and hand
     /// back that project's folder with what there is to say about it. It is noted in
     /// [`RECOVERED`], so no launch brings it in again.
     ///
@@ -2603,7 +2626,9 @@ impl UnfinishedSave {
             unread: self.unread.clone(),
         }];
         for (name, text) in &self.workspaces {
-            let (id, report) = project.import_text(text, name, assets, &mut graph)?;
+            // Under the ids they had, since a timeline names the patches of the other files.
+            let read = workspace::parse(text)?;
+            let (id, report) = project.bring_in(read, name, assets, Ids::Keep, &mut graph);
             project.session.open.insert(id);
             warnings.extend(report.warnings);
         }
