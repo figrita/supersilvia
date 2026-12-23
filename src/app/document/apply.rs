@@ -93,7 +93,7 @@ impl Document {
     ///
     /// A refused command leaves the graph, the history and the serial exactly as it found
     /// them. One that succeeds has opened an undo step or joined the gesture in progress —
-    /// which `origin` decides, see `history` — and what it means for the rest of the app is
+    /// which `origin` decides, see `history` — unless it only folds a section, and what it means for the rest of the app is
     /// in the [`Applied`] it returns.
     pub(in crate::app) fn apply(
         &mut self,
@@ -102,11 +102,14 @@ impl Document {
         origin: Origin,
     ) -> Result<Applied, CommandError> {
         let cmd = self.coerce(cmd)?;
-        let continues = self.continues(&cmd, origin);
+        // Opening or closing a section is saved with the node and is no edit to take back, so
+        // it leaves the history, and whatever a redo would put back, as they are.
+        let fold = self.folds(&cmd);
+        let continues = !fold && self.continues(&cmd, origin);
         // Taken before the mutation and kept only if it succeeds, so a refused command
         // leaves no undo step behind. A pointer, not a copy: the edit below writes through
         // `graph_mut`, which copies what it writes and leaves this graph as it was.
-        let before = (!continues).then(|| (std::sync::Arc::clone(&self.graph), self.edit));
+        let before = (!continues && !fold).then(|| (std::sync::Arc::clone(&self.graph), self.edit));
         let mut out = Applied::new(cmd.clone());
 
         match cmd {
@@ -757,14 +760,16 @@ impl Document {
         if let Some((graph, serial)) = before {
             let step = Step::new(graph, &self.graph, cmd.clone(), serial);
             self.push_undo(step);
-        } else {
+        } else if continues {
             self.continue_step(cmd.clone());
         }
         // A serial per state, taken whether or not the command opened a step: a gesture that
         // coalesces still changes the graph, and the title says so.
         self.next_edit += 1;
         self.edit = self.next_edit;
-        self.gesture_after(cmd, origin);
+        if !fold {
+            self.gesture_after(cmd, origin);
+        }
         Ok(out)
     }
 

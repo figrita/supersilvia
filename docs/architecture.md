@@ -829,6 +829,12 @@ of its own `next_id` and `next_workspace_id` and the ones it replaces, so Add, U
 hands out a new `NodeId` rather than one a command in the log already names, and a new
 `WorkspaceId` rather than one another tab's file and picture carry.
 
+**Opening or closing a section of a node is no step.** It is a `SetOption` on the option its
+heading declares, so it is saved with the node and marks the project unsaved, but it says what a
+hand is looking at rather than what the patch does. It opens no step, joins none and leaves what a
+redo would put back; and undo and redo leave every section as it is on screen
+(`Graph::carry_folds`).
+
 **The history is the ring.** `App::history` lists the command each step carries — the one
 that opened it, or the last one its gesture wrote — oldest first, and is trimmed with the
 ring because it is the ring. It labels steps; it is not a log that replays, since a gesture

@@ -354,6 +354,34 @@ impl Graph {
         graph.next_workspace_id = graph.next_workspace_id.max(other.next_workspace_id);
     }
 
+    /// Leave every heading open or closed as it is in `other`, on the nodes both hold. What
+    /// undo and redo do to the graph they restore, since folding a section is no edit.
+    ///
+    /// Writes nothing, and so copies nothing, where the two agree.
+    pub fn carry_folds(this: &mut Arc<Self>, other: &Self) {
+        let mut moved = Vec::new();
+        for (id, node) in this.iter().filter(|(id, _)| !this.shares_node(other, *id)) {
+            let Some(now) = other.get(id) else { continue };
+            for option in node.def.options.iter().filter(|o| o.heading) {
+                match now.options.get(option.key) {
+                    Some(v) if node.options.get(option.key) != Some(v) => {
+                        moved.push((id, option.key, v.clone()));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if moved.is_empty() {
+            return;
+        }
+        let graph = Arc::make_mut(this);
+        for (id, key, value) in moved {
+            if let Some(node) = graph.get_mut(id) {
+                node.options.insert(key, value);
+            }
+        }
+    }
+
     /// Put a node back under an id it already had. Undo of a removal, and loading a file:
     /// `add_node` is how a *new* node arrives.
     ///

@@ -256,8 +256,8 @@ pub struct Settings {
 /// open.
 ///
 /// `key` names an option in `Node::options` — `OptionDef::heading`,
-/// `OptionKind::Presentation` — so the state is document data, undoable, and read off the
-/// `Node` by layout. `open` is the answer for a file written before the option existed.
+/// `OptionKind::Presentation` — so the state is document data, read off the `Node` by
+/// layout, though a fold is no undo step. `open` is the answer for a file written before the option existed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Heading {
     pub key: &'static str,

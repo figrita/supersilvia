@@ -12925,8 +12925,8 @@ fn the_show_hide_ticks_and_the_region_headings_hide_their_own_part_of_the_node()
         tall - supersilvia::ui::canvas::SCOPE_HEIGHT,
         "the band went and the heading over it stayed"
     );
-    // An edit, not a gesture: adding the node and hiding the scope are two steps back.
-    assert_eq!(h.state().history().len(), 2);
+    // Folding is no edit, so adding the node is the one step back.
+    assert_eq!(h.state().history().len(), 1);
 }
 
 /// The node's hit rect is the node's business and not one size.

@@ -994,8 +994,8 @@ pub struct OptionDef {
     /// Drawn as the disclosure triangle on the heading of the region it governs, rather than
     /// as a row of the node.
     ///
-    /// The storage is a checkbox's exactly — [`ON`] or [`OFF`] in `Node::options`, saved,
-    /// undoable and validated the same way — and the region that carries it wears a
+    /// The storage is a checkbox's exactly — [`ON`] or [`OFF`] in `Node::options`, saved and
+    /// validated the same way, though folding is no undo step — and the region that carries it wears a
     /// [`Heading`] built from this option, which a registry test holds the node to declaring.
     /// Only the affordance differs: a tick in a shared row cannot say *this part of the node is
     /// here and closed*, and a heading is sixteen points that do.

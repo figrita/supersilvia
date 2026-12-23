@@ -198,6 +198,16 @@ impl Document {
             }
     }
 
+    /// Does this command only open or close a section of a node?
+    pub(super) fn folds(&self, cmd: &Command) -> bool {
+        let Command::SetOption { node, key, .. } = cmd else {
+            return false;
+        };
+        let node = self.graph.get(*node);
+        node.and_then(|n| n.def.option(key))
+            .is_some_and(|o| o.heading)
+    }
+
     /// What `cmd`, just applied, leaves of the gesture: a command that cannot continue ends
     /// it, and one that can holds it open by its origin.
     pub(super) fn gesture_after(&mut self, cmd: Command, origin: Origin) {
@@ -392,9 +402,12 @@ impl Document {
     /// and the replaced graph's, so Add, Undo, Add hands out two ids rather than one id twice
     /// — a reissued `NodeId` would be named by a command in the log for another node, and a
     /// reissued `WorkspaceId` names another tab's file and picture.
+    ///
+    /// **Nor is a section opened or closed**: it stays as it is on screen.
     fn restore(&mut self, graph: Arc<Graph>) -> Arc<Graph> {
         let replaced = std::mem::replace(&mut self.graph, graph);
         Graph::carry_counters(&mut self.graph, &replaced);
+        Graph::carry_folds(&mut self.graph, &replaced);
         self.shape += 1;
         replaced
     }

@@ -262,6 +262,51 @@ fn undo_and_redo_bottom_out_rather_than_panicking() {
     assert!(!app.undo());
 }
 
+/// **Opening a section is no edit.** It leaves the undo history and what a redo would put back
+/// as they were, marks the project unsaved since it is saved with the node, joins no scrub, and
+/// an undo or a redo of something else leaves the section as it stands.
+#[test]
+fn folding_a_section_is_no_undo_step_and_no_undo_moves_it() {
+    let mut app = App::headless();
+    let node = add(&mut app, "output");
+    let snap = |app: &App| app.graph().get(node).unwrap().pos;
+    let open = |app: &App| app.graph().get(node).unwrap().options["offline"].clone();
+    let turn = |app: &mut App, value: &str| {
+        app.apply(Command::SetOption {
+            node,
+            key: "offline",
+            value: value.to_string(),
+        })
+        .unwrap();
+    };
+    let step = |app: &mut App, x: f32| {
+        app.end_gesture();
+        app.apply(Command::MoveNodes {
+            moves: vec![(node, Pos2::new(x, 0.0))],
+        })
+        .unwrap();
+    };
+    step(&mut app, 10.0);
+    step(&mut app, 20.0);
+    app.undo();
+    let steps = app.undo_len();
+
+    turn(&mut app, supersilvia::nodes::ON);
+    assert_eq!(app.undo_len(), steps);
+    assert!(app.dirty(), "it is saved with the node");
+
+    assert!(app.redo(), "the redo is still in reach");
+    assert_eq!(snap(&app).x, 20.0);
+    assert_eq!(open(&app), supersilvia::nodes::ON, "through a redo");
+    app.undo();
+    app.undo();
+    assert_ne!(snap(&app).x, 10.0);
+    assert_eq!(open(&app), supersilvia::nodes::ON, "through two undos");
+    turn(&mut app, supersilvia::nodes::OFF);
+    app.redo();
+    assert_eq!(open(&app), supersilvia::nodes::OFF, "closed again since");
+}
+
 #[test]
 fn a_refused_command_leaves_no_undo_step() {
     let mut app = App::headless();

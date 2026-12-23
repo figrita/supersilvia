@@ -85,6 +85,7 @@ the table below is that the second list is short, and that you know exactly what
 | Uniform declaration order is deterministic | a `BTreeMap` | `tests/compile.rs` |
 | A healthy graph produces no diagnostics | `Shader::diagnostics` | `tests/compile.rs` |
 | A node's own button is one undo step whatever it writes, rebuilds only for a `Code` option, and writes nothing if any key or value is refused | `Command::SetSettings`, checked whole in `Document::coerce` | `tests/controls.rs`, `tests/ui.rs` |
+| Folding a section is no undo step, leaves a redo in reach, and no undo or redo opens or closes one | `Document::folds`, and `Graph::carry_folds` on every graph undo or redo restores | `tests/undo.rs` |
 | A failed command leaves no undo step | `Document::apply` returns before the history | `tests/undo.rs` |
 | A drag or a scrub is one undo step, not sixty — a group drag included — logged by its last frame, and a redo logs it the same | command coalescing over the moved set, `Document::continue_step` | `tests/undo.rs`, `tests/controls.rs` |
 | A uniform number output's row shows the value it published and nothing where it published none; a connected control shows the value that arrives rather than the one it stores | `ui::show` is handed a read-only view of the frame's uniforms | `tests/ui.rs` |
