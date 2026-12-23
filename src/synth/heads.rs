@@ -430,6 +430,56 @@ mod tests {
         assert!((s.2.playhead() - 0.5).abs() < 1e-6, "{}", s.2.playhead());
     }
 
+    /// Past the range there is still something to play: it goes on to the last frame of all, and
+    /// from there back to the start of the range.
+    #[test]
+    fn past_its_range_it_plays_on_to_the_end_of_everything() {
+        for looping in [false, true] {
+            let mut s = setup(3, looping);
+            let node = s.0.get_mut(T).unwrap();
+            let range = [Change::Range(Some((15, 30)))];
+            let timeline = std::sync::Arc::new(node.timeline().unwrap().apply(&range).unwrap());
+            let value = crate::graph::Value::Timeline(std::sync::Arc::clone(&timeline));
+            node.values.insert(crate::nodes::timeline::CLIPS, value);
+            let play = |s: &mut (Graph, Heads, Transport, f64)| {
+                s.1.command(T, Command::Play, Some(&timeline), &mut s.2);
+            };
+            s.1.ask(Some(T), &mut s.2);
+            // Before the range it plays into it, and stops on its last frame or goes round.
+            play(&mut s);
+            run(&mut s, 1.25, false);
+            let at = if looping { 0.75 } else { 29.0 / 30.0 };
+            assert!((s.2.playhead() - at).abs() < 1e-6, "{}", s.2.playhead());
+            assert_eq!(s.2.playing(), looping);
+            // Put past it, it goes on from there.
+            s.1.command(T, Command::Seek(2.0), Some(&timeline), &mut s.2);
+            play(&mut s);
+            assert_eq!(s.2.playhead(), 2.0);
+            run(&mut s, 0.5, false);
+            assert!((s.2.playhead() - 2.5).abs() < 1e-6 && s.2.playing());
+            run(&mut s, 1.0, false);
+            assert!((s.2.playhead() - 89.0 / 30.0).abs() < 1e-6 && !s.2.playing());
+            play(&mut s);
+            assert_eq!(s.2.playhead(), 0.5, "from the start of the range");
+        }
+    }
+
+    #[test]
+    fn it_keeps_its_place_while_another_output_is_rendered() {
+        let mut s = setup(4, false);
+        s.1.ask(Some(T), &mut s.2);
+        s.1.command(T, Command::Seek(1.5), None, &mut s.2);
+        s.1.command(T, Command::Play, None, &mut s.2);
+        s.1.park(&s.2);
+        let live = s.2.start_render(0.0);
+        s.2.drive(3.0, 3.0);
+        let head = s.1.head(T, &s.2, Some(NodeId(5)));
+        assert_eq!((head.at, head.playing), (1.5, false));
+        s.2.resume(live, s.3);
+        let head = s.1.head(T, &s.2, None);
+        assert_eq!((head.at, head.playing), (1.5, true));
+    }
+
     #[test]
     fn a_render_has_the_playhead_until_it_is_done() {
         let mut s = setup(4, false);

@@ -24,6 +24,7 @@ pub mod cut;
 pub mod device;
 pub mod monitor;
 pub mod stretch;
+mod takes;
 pub mod tape;
 pub mod track;
 

@@ -198,10 +198,14 @@ impl Live {
         }
     }
 
-    /// Whether its sound is a file's, which a render plays, rather than a device's, which it
-    /// cannot.
-    pub fn plays_a_file(&self) -> bool {
-        !matches!(self.sound, Sound::Silent | Sound::Timeline(_))
+    /// Whether a render, of a timeline or not, has a sound to play: a file has and a device has
+    /// not, and a timeline's sound is there in a film of it.
+    pub fn plays_in_a_render(&self, of_a_timeline: bool) -> bool {
+        match self.sound {
+            Sound::Silent => false,
+            Sound::Decoding(_) | Sound::Ready(_) => true,
+            Sound::Timeline(_) => of_a_timeline,
+        }
     }
 
     /// Whether anything is actually being heard, as opposed to chosen.
@@ -348,10 +352,10 @@ impl Live {
         self.timeline = timeline;
     }
 
-    /// Whether a file of its timeline is still being read: what a render waits for with no
+    /// Whether the sound of its timeline is still being read or worked out: what a render waits for with no
     /// limit.
     pub fn preparing(&self) -> bool {
-        matches!(&self.sound, Sound::Timeline(track) if track.tracks.loading())
+        matches!(&self.sound, Sound::Timeline(track) if track.tracks.waiting())
     }
 
     /// Is the file's picture not yet the frame its position names, or its sound not yet read:
@@ -735,7 +739,7 @@ impl Live {
             track.player.rewind();
         }
         track.changed |= track.tracks.follow(timeline, resolve, cache);
-        if track.tracks.loading() && now.rendering {
+        if track.tracks.waiting() && now.rendering {
             return;
         }
         let analyzer = &mut track.ear.listener.analyzer;

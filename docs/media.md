@@ -1155,7 +1155,8 @@ picture of a text clip at this word, then the next word's and the next clip's. A
 picture until the new one is in.
 
 **A render holds each frame until all of it is there**: the exact frame of every clip, every
-conversion, every picture of words and every sound. So it is the same film twice.
+conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
+Outputs start from black. So it is the same film twice.
 
 **The patches on clips that begin within a second run before their cut** (`Layers::warming`), the
 way the playhead goes, so one with memory has some when it is seen. A render runs those of its
@@ -1171,6 +1172,12 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   for sample, the one it was.
 - **Clips that overlap cross-fade at equal power**: a cosine going and a sine coming. A clip's own
   fades are straight lines, over that. A volume with keys is read at every sample.
+- **At another speed it keeps its pitch** (`audio/stretch.rs`): it is laid from short grains of the
+  file as it was recorded, taken from farther apart or nearer. Which grains is worked out once for a
+  whole clip, or for all the pieces it was cut into (`audio/takes.rs`), so a cut in it is not heard and
+  a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
+  a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
+  always does, and every clip does under a scrub.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.

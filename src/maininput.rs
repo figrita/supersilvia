@@ -341,6 +341,17 @@ mod tests {
     /// An NDI source comes back on Open with its Transparent tick, as a Syphon server does, and
     /// a choice with no tick reads it as off.
     #[test]
+    fn a_timelines_sound_is_kept_on_open() {
+        let input = MainInput {
+            audio: AudioSource::Timeline,
+            ..MainInput::default()
+        };
+        let json = serde_json::to_string(&input).expect("serializes");
+        let back: MainInput = serde_json::from_str(&json).expect("reads back");
+        assert_eq!(back.restored().audio, AudioSource::Timeline);
+    }
+
+    #[test]
     fn an_ndi_source_is_kept_on_open() {
         let ndi = VideoSource::Ndi {
             source: "STUDIO (Resolume Arena)".to_string(),
