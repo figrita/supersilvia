@@ -58,6 +58,17 @@ pub(super) struct Rows {
     rename: Option<Rename>,
     /// How many clips the last pass drew.
     drawn: usize,
+    /// A box or a popup had the keyboard when the last pass ended, so the `Escape` that took it
+    /// away is not the rows' as well.
+    keyboard_elsewhere: bool,
+}
+
+impl Rows {
+    /// Note who has the keyboard, once everything on the tab has been drawn.
+    pub(super) fn leave_keys(&mut self, ctx: &eframe::egui::Context) {
+        self.keyboard_elsewhere =
+            ctx.egui_wants_keyboard_input() || eframe::egui::Popup::is_any_open(ctx);
+    }
 }
 
 /// Where the playhead was sent, until it is known to have gone: the next key or the next moment

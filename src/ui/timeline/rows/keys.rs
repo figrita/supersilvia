@@ -97,11 +97,12 @@ struct Clipboard {
 }
 
 /// Whether the rows may answer a key: on the canvas's own terms, not while a field, a popup, a
-/// question, a number under the pointer or another window has the keyboard, and not with
-/// something in the hand.
+/// question, a number under the pointer or another window has the keyboard, or had it when the
+/// last pass ended, and not with something in the hand.
 fn free(ui: &Ui, acts: &Acts<'_, '_>) -> bool {
     let ctx = ui.ctx();
     ui.input(|i| i.viewport().focused.unwrap_or(true))
+        && !acts.desk.rows.keyboard_elsewhere
         && !ctx.egui_wants_keyboard_input()
         && !eframe::egui::Popup::is_any_open(ctx)
         && ctx.memory(|m| m.is_above_modal_layer(ui.layer_id()))

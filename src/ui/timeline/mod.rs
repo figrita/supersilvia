@@ -281,6 +281,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
+    desk.rows.leave_keys(ui.ctx());
     out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
     out

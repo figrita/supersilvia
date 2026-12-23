@@ -777,12 +777,23 @@ fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
         tab.h.run_steps(2);
     }
     assert_eq!(said(&tab), "Hi");
+    // `Escape` leaves the box, and the clip stays chosen until the next.
+    let chosen = |tab: &mut Tab<'_>| {
+        let node = tab.node;
+        tab.h.state_mut().desk_mut(node).selected.len()
+    };
+    tab.key(egui::Key::Escape);
+    tab.h.run_steps(2);
+    assert_eq!(chosen(&mut tab), 1);
 
     let frame = tab.frame();
     let small = lettered(&mut tab);
     at(small.center(), frame.center());
     assert!(small.width() < frame.width() * 0.2, "{small} in {frame}");
     assert!(small.height() < frame.height() * 0.2, "{small} in {frame}");
+    tab.key(egui::Key::Escape);
+    tab.h.run_steps(2);
+    assert_eq!(chosen(&mut tab), 0);
 }
 
 #[test]
