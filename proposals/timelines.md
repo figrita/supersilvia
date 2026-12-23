@@ -7,8 +7,7 @@ finished video. [timelines-mockups.html](timelines-mockups.html) is what it look
 What it stands on is agreed and stays in
 [docs/decisions.md](../docs/decisions.md#a-timeline-and-a-viewport-over-one-parameter-address-space):
 one address space with four writers, keyframes are document and values are derived, connection >
-lane > manual, Read/Off/Write. When this is agreed its decisions join that entry; when it is
-built, the behavior moves to `docs/`.
+lane > manual, Read/Off/Write. What is built is described in `docs/`.
 
 ## What it is for
 
@@ -51,55 +50,57 @@ and up), stock music and effects, frame interpolation, and anything that needs a
 
 ## The tab
 
-`WorkspaceKind::Timeline`, made from the `+` on the tab bar beside a new workspace. It has four
-parts, and the first is the one already there:
+`WorkspaceKind::Timeline`, made from the `+` on the tab bar beside a new workspace. The whole tab is
+the timeline. It has four parts, and the first is the one already there:
 
 - **Media**, at the left, as under the Main Input today, with the project's Outputs in it as well.
 - **The viewer**, in the middle: the picture at the playhead, with handles on the clip selected.
 - **The clip**, at the right: what the selected clip has to set, as rows with the same number
   element every node has. With no clip selected it is **the timeline**: its frame and rate, and
   the Output's own buttons and sections, as [below](#a-timeline-is-an-output).
-- **The rows**, along the bottom, with the ruler and the playhead.
+- **The rows**, along the bottom, with the ruler, the transport and **Export…**. The line above them
+  is dragged, and the picture folds away so the rows have the whole tab.
 
-A timeline owns no nodes. It holds references into the one graph and the project's media, so it
-travels with the project and is not exported alone.
+In the document a timeline is one node, an Output whose one value is its clips, alone on a workspace
+with no canvas. Nobody sees it as a node; it is what makes it an output, saved, undone and duplicated
+with no code of its own. It holds references into the one graph and the project's media, so it travels
+with the project and is not exported alone.
 
 ## Rows and clips
 
 ```rust
 pub struct Timeline {
     pub frame: (u32, u32),      // 1920×1080, 1080×1920, 1080×1080 or typed
-    pub fps: Fps,
+    pub fps: Fps,               // 30, or 30000/1001
     pub rows: Vec<Row>,         // front first; sound under pictures
     pub marks: Vec<Mark>,
     pub looping: bool,
+    pub range: Option<(Frames, Frames)>, // what plays and is exported; all of it where none
 }
 
 pub struct Row {
+    pub id: RowId,
+    pub kind: RowKind,          // Picture or Sound
     pub name: String,
-    pub kind: RowKind,
     pub clips: Vec<Clip>,       // in order, by their start
     pub off: bool,
     pub ripple: bool,           // an edit here moves what comes after it. Off, and no switch yet
 }
-pub enum RowKind { Picture, Sound }
 
 pub struct Clip {
     pub id: ClipId,
-    pub source: Source,
+    pub source: Source,         // Video, Picture, Sound or Output: a file, or a patch, live
     pub start: Frames,          // on the timeline
     pub length: Frames,
     pub from: f64,              // seconds into the source
     pub speed: f64,             // negative plays backwards, 0 holds a frame
     pub fade: (Frames, Frames), // in and out
-    pub linked: Option<ClipId>, // a video and its own sound
-    pub controls: BTreeMap<&'static str, ControlValue>,
-}
-
-pub enum Source {
-    Video(AssetRef), Picture(AssetRef), Sound(AssetRef),
-    Output(NodeId),             // a patch, live
-    Text(TextClip),
+    pub link: Option<u32>,      // a video and its own sound share one
+    pub enter: Method,          // how it comes in over the clip before, where they overlap
+    pub fit: Fit,
+    pub blend: Blend,
+    pub mirror: bool,
+    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, volume
 }
 ```
 
@@ -116,9 +117,9 @@ inputs; for cutting video that is backwards.
 pull everything after it. Three things make that a switch and not a rewrite:
 
 - `ripple` is on the row and saved from the first version, off.
-- **An edit names every clip it changes.** `Command::EditClips` carries each clip's new start,
-  length and place in its source, and applies them as one step or not at all. A plain move carries
-  one clip, a rippled one carries the rest of the row, and nothing else tells them apart.
+- **An edit names every clip it changes.** `Command::EditTimeline` carries each clip as it will be,
+  and applies them as one step or not at all. A plain move carries one clip, a rippled one carries
+  the rest of the row, and nothing else tells them apart.
 - What a gesture changes is worked out by one function from the row, the gesture and `ripple`. The
   picture under the pointer while dragging is drawn from the same answer.
 
@@ -249,6 +250,13 @@ an export is one more file listening.
 
 ## Moving things over time
 
+**A clip's own numbers have keyframes**, and those are first. Beside each number of the clip panel is
+a diamond: it puts a key at the playhead, and from then on turning the number there puts another. The
+curve moves with its clip and is cut with it.
+
+How the timeline moves a knob in a patch is open, and waits for the editor to have been used. What
+follows is the shape agreed before there was one.
+
 Any number on a clip, and any knob in any patch, can have a **lane**: a curve under the row or
 under the node's name, with a point added by turning the knob while the playhead is somewhere.
 Lanes are the agreed address space, so nothing about them is particular to clips.
@@ -318,12 +326,12 @@ on one machine may drop to a smaller copy while live; an export never does.
 
 | where | change |
 | --- | --- |
-| `graph/` | `Timeline`, `Row`, `Clip`, `Lane`; `Address` as the one thing all four writers target |
-| `command.rs` | the edits; the playhead is app state, as a pan is |
+| `timeline/` | new: the document and what each gesture does to it, pure data |
+| `command.rs` | one edit; the playhead is app state, as a pan is |
 | `audio/` | a clip's volume and fades on what it plays |
 | `video/` | a player owned by a clip, the same type; strips of frames for the cache |
 | `render/composite.rs` | new |
-| `nodes/` | Clip and Lens, two Sources; the text rasterizer's outline and ground |
+| `nodes/` | the timeline's own; Clip and Lens, two Sources; the text rasterizer's outline and ground |
 | `synth/`, `app/` | what is shown, rendered, recorded and sent is an Output or a timeline |
 | `ui/timeline/` | new: the rows, the viewer, the clip panel; they return actions and change nothing |
 
@@ -338,7 +346,7 @@ Each step is something to use.
    timeline as an output: A and B, a window, Render, Record and Send. *A finished video.*
 3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. The wipes. Marks and beats
    to catch on. Loop and GIF. *A post, and a loop.*
-4. **Patches.** Make a patch of it, and Lens. Lanes on clips and knobs, and cycles.
+4. **Patches.** Make a patch of it, and Lens. Keyframes on clips, and cycles. Lanes on knobs.
    *What no other editor does.*
 5. **Live.** Jumps and cues.
 

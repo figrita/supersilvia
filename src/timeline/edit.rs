@@ -175,6 +175,7 @@ impl Timeline {
             let (mut start, mut end, mut before) = (-1, 0, 0);
             for clip in &mut row.clips {
                 let last = to(clip.end());
+                clip.retime_keys(to);
                 clip.start = to(clip.start).max(start + 1).max(before);
                 clip.length = last.max(clip.start + 1).max(end + 1) - clip.start;
                 clip.fade = (to(clip.fade.0), to(clip.fade.1));
@@ -396,6 +397,7 @@ pub fn trimming(
                 clip.from = clip.second_at(clip.start + by, timeline.fps);
                 clip.start += by;
                 clip.length -= by;
+                clip.retime_keys(|at| at - by);
             }
             End::Finish => clip.length += by,
         }
@@ -449,6 +451,7 @@ pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<
         let was = std::mem::replace(&mut clip.length, length) as f64;
         let share = |f: Frames| (f as f64 * length as f64 / was).round() as Frames;
         clip.fade = (share(clip.fade.0), share(clip.fade.1));
+        clip.retime_keys(share);
         clip.fit_fades(End::Start);
         stretched.push((kind, level, clip));
     }
@@ -489,6 +492,7 @@ pub fn speeding(
                     (clip.length - 1) as f64 * more + 1.0
                 };
                 clip.length = ((length + 1e-6).floor() as Frames).clamp(1, clip.length + room);
+                clip.retime_keys(|at| (at as f64 * more).round() as Frames);
             }
             clip.speed = speed;
             let longest = longest(&clip, timeline.fps, shape(&clip.source).seconds);
@@ -560,6 +564,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 right.from = clip.second_at(at, timeline.fps);
                 right.length = clip.end() - at;
                 right.start = at;
+                right.retime_keys(|key| key - (at - clip.start));
                 right.fade.0 = 0;
                 right.fit_fades(End::Finish);
                 right
