@@ -1350,8 +1350,9 @@ falls between is dropped. The decoder is held to two threads.
 hands one on that fails to map, and a scaler that is given it shows the last picture again.
 
 **A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
-highest sample of each stretch, out of the soundtrack the player reads, a byte each. Two hours is
-1.4 MB, and drawing all of it across a screen is under a millisecond.
+highest sample of each stretch, out of the soundtrack the player reads, a byte each, with where its
+beats are before them. Two hours is 1.4 MB, and drawing all of it across a screen is under a
+millisecond.
 
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
