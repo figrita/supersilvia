@@ -39,8 +39,8 @@ use eframe::egui::{
 pub const SPINE: f32 = 20.0;
 
 /// How tall an open panel's header bar is, and the width of the arrow's own box at its outer
-/// end.
-const HEADER: f32 = 22.0;
+/// end. The tab row between the two panels is as tall, so the three make one line.
+pub const HEADER: f32 = 22.0;
 
 /// The square the fold arrow is painted in, on the header and on the spine.
 const ARROW: f32 = 14.0;

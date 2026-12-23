@@ -1656,7 +1656,7 @@ frame at a time. [proposals/time.md](../proposals/time.md) is the argument.
 
 **The time readout is all a person sees of it**: the playhead as `mm:ss.ff` at a fixed width,
 a pause button and a reset to zero, at the right end of the menu bar beside the frame-rate
-meter, or at the end of the tab row where the menu bar is the operating system's. `F8`
+meter, or on the Main Mixer's header where the menu bar is the operating system's. `F8`
 pauses — the key a Mac's keyboard prints ⏯ on. **Rejected: `Space`**: a hand
 brushes the space bar, and pause stops the whole synth, which is no thing for a stray key to
 do. View ▸ Time shows and hides it, a preference that is on by default, since pause lives

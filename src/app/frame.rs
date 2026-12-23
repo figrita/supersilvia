@@ -18,6 +18,9 @@ use eframe::egui;
 /// at its right end.
 const TAB_BAR_READOUTS: f32 = 240.0;
 
+/// What the mixer's header takes for its own name and arrow.
+const MIXER_NAME: f32 = 110.0;
+
 /// How long, in seconds, the canvas holds one size before a viewport-matched mix takes it. A
 /// window or panel drag changes the canvas on every frame, and a mix that followed it would
 /// reallocate on every frame.
@@ -90,15 +93,8 @@ impl App {
             active: self.project.session().active,
             dragging: self.canvas.dragging_nodes(),
             unsaved: self.dirty(),
-            // Where the menu bar is the operating system's, the readout and the meter stand at
-            // the bar's right end.
-            reserve: if self.native_menu.is_some()
-                && (self.prefs.get().show_fps || self.prefs.get().show_time)
-            {
-                TAB_BAR_READOUTS
-            } else {
-                0.0
-            },
+            // The frame's to say: only where the readouts stand at the bar's end.
+            reserve: 0.0,
         }
     }
 
@@ -628,67 +624,12 @@ impl eframe::App for App {
             });
         }
         let native_menu = self.native_menu.is_some();
-
-        // A row above the canvas, below the menu. Drawn from the graph's workspace list and
-        // the project's session; it returns actions and mutates neither.
-        let mut tab_actions = Vec::new();
+        let time = menu_state.time;
+        // What was asked of the readouts, wherever they stand.
         let mut asked = None;
         let mut badge = false;
-        let time = menu_state.time;
-        // No margin under the tabs: a tab is joined to the canvas below it, and the panel's
-        // default two points of air under the row read as a gap between them.
-        let tabs_frame = egui::Frame::side_top_panel(ui.style())
-            .fill(self.theme.bg_primary())
-            .inner_margin(egui::Margin {
-                left: 8,
-                right: 8,
-                top: 2,
-                bottom: 0,
-            });
-        let tabs_panel = egui::Panel::top("tabs").show_separator_line(false);
-        tabs_panel.frame(tabs_frame).show(ui, |ui| {
-            // The seam the bar ends in, under the tabs, so the one showing opens through it.
-            let seam = ui.painter().add(egui::Shape::Noop);
-            let (left, right) = (ui.clip_rect().min.x, ui.clip_rect().max.x);
-            // The bar's own state out of `self` while the bar borrows the rest of it.
-            let mut state = std::mem::take(&mut self.tabs);
-            ui.horizontal(|ui| {
-                tab_actions = tabs::show(ui, &mut state, &self.tab_bar(), &self.theme);
-                // The frame-rate meter's and the time readout's place when the bar they stand
-                // at the end of is the operating system's, which draws nothing of ours.
-                if native_menu {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if let Some(fps) = fps {
-                            menu::meter(ui, fps, &self.theme);
-                            ui.add_space(8.0);
-                        }
-                        if let Some(time) = time {
-                            asked = crate::ui::timecode::show(
-                                ui,
-                                time.report,
-                                time.enabled,
-                                &self.theme,
-                            );
-                        }
-                        ui.add_space(8.0);
-                        badge = crate::ui::problems::badge(ui, problems, &self.theme);
-                    });
-                }
-            });
-            self.tabs = state;
-            let y = ui.min_rect().max.y - 0.5;
-            let stroke = egui::Stroke::new(1.0, self.theme.edge());
-            ui.painter()
-                .set(seam, egui::Shape::hline(left..=right, y, stroke));
-        });
-        if let Some(command) = asked {
-            self.transport(command);
-        }
-        if badge {
-            self.toggle_problems();
-        }
 
-        // The render, said loudly: a band under the tabs and over every workspace, since the
+        // The render, said loudly: a band under the menu and over every column, since the
         // document is closed and the frame thread is rendering rather than performing.
         if let Some(view) = self.render_view() {
             let destination = self
@@ -709,11 +650,6 @@ impl eframe::App for App {
 
         for action in menu_actions {
             self.handle_menu(ui, action);
-        }
-        // Answered fresh each frame: the pointer leaving the bar has to stop offering a drop.
-        self.drop_target = None;
-        for action in tab_actions {
-            self.handle_tab(action);
         }
 
         // The canvas as of last frame, in pixels, for a viewport-matched mix. Only a frame
@@ -798,6 +734,9 @@ impl eframe::App for App {
 
         let mut mixer_actions = Vec::new();
         let mut mixer_rect = None;
+        // Where the menu bar is the operating system's, what stands at its end elsewhere is on
+        // the mixer's header, or at the end of the tabs while that is folded or too narrow.
+        let mut in_mixer = false;
         let mixer_collapsed = self.prefs.get().mixer_collapsed;
         let mixer_width = self.prefs.get().mixer_width;
         let mixer_resized = side_panel(
@@ -812,6 +751,9 @@ impl eframe::App for App {
                 // and returns; the pictures are slots it reserved, filled here the way a
                 // node's on-body render is.
                 mixer_rect = (!mixer_collapsed).then(|| ui.clip_rect());
+                let header = ui
+                    .available_rect_before_wrap()
+                    .with_max_y(ui.cursor().min.y + crate::ui::panel::HEADER);
                 let view = self.mixer_view();
                 let panel = crate::ui::mixer::show(
                     ui,
@@ -823,6 +765,13 @@ impl eframe::App for App {
                     self.blit_into(ui, thumb);
                 }
                 mixer_actions = panel.actions;
+                in_mixer = !mixer_collapsed && header.width() >= MIXER_NAME + TAB_BAR_READOUTS;
+                if native_menu && in_mixer {
+                    let room = header.with_max_x(header.max.x - crate::ui::panel::HEADER);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                        (asked, badge) = readouts(ui, fps, time, problems, &self.theme);
+                    });
+                }
                 // No picture of the mix while folded: the frame is already drawn, so a folded
                 // panel is a picture nobody is looking at and nothing else.
                 if let Some((rect, slot)) = panel.mix {
@@ -854,6 +803,56 @@ impl eframe::App for App {
                     self.prefs.set_mixer_collapsed(on);
                 }
             }
+        }
+
+        // The tabs, over the canvas and nothing else, since the canvas is all a tab changes: a
+        // header for the middle column, on one line with the side panels' own. Drawn from the
+        // graph's workspace list and the project's session; it returns actions and mutates
+        // neither.
+        let mut tab_actions = Vec::new();
+        // No margin under the tabs: a tab is joined to the canvas below it, and the panel's
+        // default two points of air under the row read as a gap between them.
+        let tabs_frame = egui::Frame::side_top_panel(ui.style())
+            .fill(self.theme.bg_primary())
+            .inner_margin(egui::Margin {
+                left: 8,
+                right: 8,
+                top: 2,
+                bottom: 0,
+            });
+        let tabs_panel = egui::Panel::top("tabs").show_separator_line(false);
+        tabs_panel.frame(tabs_frame).show(ui, |ui| {
+            // The seam the bar ends in, under the tabs, so the one showing opens through it.
+            let seam = ui.painter().add(egui::Shape::Noop);
+            let (left, right) = (ui.clip_rect().min.x, ui.clip_rect().max.x);
+            // The bar's own state out of `self` while the bar borrows the rest of it.
+            let mut state = std::mem::take(&mut self.tabs);
+            let mut bar = self.tab_bar();
+            if native_menu && !in_mixer && (fps.is_some() || time.is_some()) {
+                bar.reserve = TAB_BAR_READOUTS;
+            }
+            ui.horizontal(|ui| {
+                tab_actions = tabs::show(ui, &mut state, &bar, &self.theme);
+                if native_menu && !in_mixer {
+                    (asked, badge) = readouts(ui, fps, time, problems, &self.theme);
+                }
+            });
+            self.tabs = state;
+            let y = ui.min_rect().max.y - 0.5;
+            let stroke = egui::Stroke::new(1.0, self.theme.edge());
+            ui.painter()
+                .set(seam, egui::Shape::hline(left..=right, y, stroke));
+        });
+        if let Some(command) = asked {
+            self.transport(command);
+        }
+        if badge {
+            self.toggle_problems();
+        }
+        // Answered fresh each frame: the pointer leaving the bar has to stop offering a drop.
+        self.drop_target = None;
+        for action in tab_actions {
+            self.handle_tab(action);
         }
 
         let central = egui::CentralPanel::default_margins().show(ui, |ui| {
@@ -1591,6 +1590,32 @@ fn side_panel(
 /// screen, so it never reaches the foot of the window however many rows it holds.
 fn status_height(ctx: &egui::Context) -> f32 {
     (ctx.content_rect().height() * 2.0 / 3.0).max(200.0)
+}
+
+/// What stands at the right end of the menu bar, where that bar is the operating system's and
+/// draws nothing of ours: the problems badge, the time readout and the frame-rate meter. What was
+/// asked of the transport, and whether the badge was clicked.
+fn readouts(
+    ui: &mut egui::Ui,
+    fps: Option<menu::Fps>,
+    time: Option<menu::Time>,
+    problems: crate::ui::problems::Count,
+    theme: &crate::ui::theme::Theme,
+) -> (Option<crate::transport::Command>, bool) {
+    let mut asked = None;
+    let mut badge = false;
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if let Some(fps) = fps {
+            menu::meter(ui, fps, theme);
+            ui.add_space(8.0);
+        }
+        if let Some(time) = time {
+            asked = crate::ui::timecode::show(ui, time.report, time.enabled, theme);
+        }
+        ui.add_space(8.0);
+        badge = crate::ui::problems::badge(ui, problems, theme);
+    });
+    (asked, badge)
 }
 
 /// The menus as the operating system's bar takes them: plain data, with each entry's action

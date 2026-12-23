@@ -362,7 +362,7 @@ the playhead, the play bit and whether a render owns the playhead.
 **Where a hand moves it** is the time readout, `ui/timecode.rs`: the playhead as `mm:ss.ff`
 at a fixed width, a pause button that wears a play glyph while paused, and a reset that is a
 seek to zero. It sits at the right end of the egui menu bar, immediately left of the
-frame-rate meter, and at the end of the tab row beside the meter where the menu bar is the
+frame-rate meter, and on the Main Mixer's header beside the meter where the menu bar is the
 operating system's. View ▸ Time shows and hides it, as the `show_time` preference, on by
 default, and `F8` pauses and plays whatever is showing; `Space` does not, since a stray one
 would stop the show. It is disabled while a render owns

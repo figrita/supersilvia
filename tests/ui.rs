@@ -9781,6 +9781,8 @@ fn workspace_export_is_offered_and_writes_the_workspace_out() {
         h.query_by_label("Export…").is_some(),
         "Export… is on the Workspace menu"
     );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
     // And on the card, because a thing leaves from the thing.
     click_tab(&mut h, "tab project");
     h.run_steps(2);

@@ -72,13 +72,16 @@ handle after all of them, so a port's larger target cannot swallow the cable bes
 
 ## The tab bar
 
-A row above the canvas, `ui/tabs.rs`, drawn the way `ui/menu.rs` draws the menu: it returns
+A row above the canvas and as wide as it, `ui/tabs.rs`, drawn the way `ui/menu.rs` draws the menu: it returns
 `Vec<TabAction>` and never mutates. Leftmost and **pinned, the project tab**; then one tab per
 **open** workspace in project order. A closed workspace has no tab and is still in the
-project, which is why the project tab exists. Where the menu bar is the operating system's,
-the row's right end holds [the problems badge](#problems), [the time
+project, which is why the project tab exists. The row stands
+between the two side panels, not over them, since the canvas is all a tab changes; it is as tall
+as their headers (`panel::HEADER`), so the three make one line, each at the head of its column.
+Where the menu bar is the operating system's, [the problems badge](#problems), [the time
 readout](#the-time-readout) and the frame-rate meter, which otherwise stand at the end of the
-menu bar.
+menu bar, stand on the Main Mixer's header, and at this row's right end while the mixer is folded
+or too narrow for them.
 
 **Every tab is a `Response` with `widget_info`** — `tab project`, `tab Workspace 1` — so
 `Ctrl+2` and a click on a tab are the same gesture to a test and to the agent-driven layer.
@@ -183,8 +186,8 @@ lost: a closed workspace is still saved, its nodes are still in the graph, and t
 The show's one clock, `ui/timecode.rs`: the playhead every node reads as its ambient time,
 with the only two controls the transport has. It stands at the right end of the menu bar,
 immediately left of the frame-rate meter, whichever tab is showing, the project tab included;
-where the menu bar is the operating system's, it stands at the end of the tab row beside the
-meter, since the bar it would stand in draws nothing of ours. [The problems badge](#problems)
+where the menu bar is the operating system's, it stands on the Main Mixer's header beside the
+meter ([the tab bar](#the-tab-bar)), since the bar it would stand in draws nothing of ours. [The problems badge](#problems)
 stands left of it. **View ▸ Time** shows and hides
 it, beside View ▸ Costs — the preference `show_time`, **on by default**, since pause
 lives here. It draws and returns a `transport::Command` that `App::transport` sends — a hand
@@ -334,7 +337,7 @@ rule Report a problem…, see [What a tester can send](#what-a-tester-can-send).
 AppKit's standard About panel in the application menu answers About and Licences, so its Help
 menu holds the Example Library, Keyboard shortcuts… and Report a problem…. There the
 frame-rate meter, [the time readout](#the-time-readout) and [the problems badge](#problems)
-stand at the end of the tab row instead, since the bar they stand in elsewhere is not the
+stand on the Main Mixer's header instead, since the bar they stand in elsewhere is not the
 window's. The
 library is not among them: it is on a start button in the canvas's own bottom-left corner —
 see [Three ways to the library](#three-ways-to-the-library).
@@ -3233,7 +3236,7 @@ walk is `App::live_sources`, back through the cables from each Output, across wo
 the cables go, on the registry's `CpuDef::live`.
 
 **A render is modal, and the editor says so.** A band in the action color runs under the
-tabs and over every workspace for as long as one runs — *RENDERING Output 3, frame 120 / 300,
+menu and over all three columns for as long as one runs — *RENDERING Output 3, frame 120 / 300,
 renders/output3-001* — with the progress darkening it from the left and the one button that
 cancels at its right. Behind it the document is closed: `App::apply` refuses everything, and
 every Render number goes inert. See [rendering.md](rendering.md#the-render-job) for what the
@@ -3892,7 +3895,7 @@ graph.
 
 ## The two side panels
 
-The editor is three columns: the **Main Input** and the project's media on the left, the canvas in the middle, the
+Under the menu bar the editor is three columns, each with its name or its tabs at its head: the **Main Input** and the project's media on the left, the canvas in the middle, the
 **Main Mixer** on the right. Both side panels **fold to a spine** — a strip
 `ui::panel::SPINE` wide with the panel's name written up it, the whole strip being the button
 that unfolds it, so a folded panel is never a mystery and never needs a menu item to find
