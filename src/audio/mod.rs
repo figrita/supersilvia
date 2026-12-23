@@ -20,6 +20,7 @@
 
 pub mod bands;
 pub mod beats;
+pub mod cut;
 pub mod device;
 pub mod monitor;
 pub mod stretch;

@@ -38,8 +38,8 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use std::io::{Read as _, Seek as _, Write as _};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 /// What the track is resampled to on the way in. One rate everywhere means a microphone and
 /// a file are analyzed by identical code with identical constants.
@@ -80,6 +80,52 @@ const SAMPLE_BYTES: usize = 2;
 
 /// Bytes per stored moment: both sides, left first.
 const STEREO_BYTES: usize = 2 * SAMPLE_BYTES;
+
+/// What came of a decode: the track, or why there is none.
+type Decoded = Result<Arc<Track>, String>;
+
+/// A decode, by its file and the cache it is written into.
+type Named = ((PathBuf, PathBuf), Weak<OnceLock<Decoded>>);
+
+/// The tracks something holds, which the next to ask for one is handed.
+static HELD: Mutex<Vec<Named>> = Mutex::new(Vec::new());
+
+/// A file's track, decoded on a thread of its own. Everyone who asks for one file while
+/// anyone holds it has the one decode and the one track.
+#[derive(Clone, Debug)]
+pub struct Loading(Arc<OnceLock<Decoded>>);
+
+impl Loading {
+    /// Start decoding `source` into `cache`, or join whoever has. One that failed is tried
+    /// again. Never waits.
+    pub fn start(source: PathBuf, cache: PathBuf) -> Self {
+        let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        let failed = |track: &OnceLock<Decoded>| matches!(track.get(), Some(Err(_)));
+        held.retain(|(_, track)| track.upgrade().is_some_and(|t| !failed(&t)));
+        let name = (source, cache);
+        let there = held.iter().find(|(of, _)| *of == name);
+        if let Some(there) = there.and_then(|(_, track)| track.upgrade()) {
+            return Self(there);
+        }
+        let slot = Arc::new(OnceLock::new());
+        held.push((name.clone(), Arc::downgrade(&slot)));
+        let landing = Arc::clone(&slot);
+        std::thread::spawn(move || {
+            let _ = landing.set(Track::decode(&name.0, &name.1).map(Arc::new));
+        });
+        Self(slot)
+    }
+
+    /// A track already here, for tests.
+    pub fn ready(track: Track) -> Self {
+        Self(Arc::new(OnceLock::from(Ok(Arc::new(track)))))
+    }
+
+    /// The track, or why there is none. `None` while it is decoded.
+    pub fn landed(&self) -> Option<&Decoded> {
+        self.0.get()
+    }
+}
 
 /// One moment as it is stored.
 pub fn stereo(bytes: &[u8; STEREO_BYTES]) -> Stereo {
@@ -217,7 +263,7 @@ impl Track {
 
     /// Both sides of the `len` samples from `from`, which may be before the start or past the
     /// end: silence there, or round again where the track comes back every `every` samples.
-    fn stretch(&self, from: i64, len: usize, every: Option<i64>) -> Vec<Stereo> {
+    pub(super) fn stretch(&self, from: i64, len: usize, every: Option<i64>) -> Vec<Stereo> {
         let mut out = Vec::with_capacity(len);
         while out.len() < len {
             let at = from + out.len() as i64;
@@ -259,7 +305,7 @@ impl Track {
 }
 
 /// Both sides as one: what is analyzed.
-fn middle(s: Stereo) -> f32 {
+pub(super) fn middle(s: Stereo) -> f32 {
     f32::midpoint(s[0], s[1])
 }
 
@@ -385,6 +431,64 @@ pub struct Read {
     pub dropped: u64,
 }
 
+/// An analyzer following something that plays, handed each stretch of it in turn.
+pub struct Listener {
+    /// For setting band configuration and thresholds.
+    pub analyzer: Analyzer,
+    /// How many crossings the consumer has taken.
+    seen: u64,
+}
+
+impl Default for Listener {
+    fn default() -> Self {
+        Self {
+            analyzer: Analyzer::new(RATE),
+            seen: 0,
+        }
+    }
+}
+
+impl Listener {
+    /// The one window the sound was put at, with nothing carried over from where it was before.
+    pub fn land(&mut self, window: &[f32]) -> Read {
+        self.analyzer.reset();
+        let analysis = self.analyzer.push(window);
+        // Everything the jump's own window produced is dropped: a seek is not a beat. The
+        // gates go with it, so a level that is already above its threshold at the
+        // destination reports a proper `Down` on the next read rather than leaving an
+        // `Up` to arrive later with nothing to close.
+        self.seen = analysis.crossings.total;
+        self.analyzer.clear_gates();
+        Read {
+            analysis,
+            crossings: Vec::new(),
+            dropped: 0,
+        }
+    }
+
+    /// What played since the last read, every sample of it.
+    pub fn follow(&mut self, sound: &[f32]) -> Read {
+        // Where the analyzer's sample count stood before this read, so a crossing's absolute
+        // position can be turned into an offset inside it.
+        let base = self.analyzer.samples_seen();
+        let analysis = self.analyzer.push(sound);
+        let (edges, dropped) = analysis.crossings.since(self.seen);
+        let crossings = edges
+            .map(|c| Placed {
+                band: c.band,
+                down: c.down,
+                at: c.at.saturating_sub(base) as f32 / RATE as f32,
+            })
+            .collect();
+        self.seen = analysis.crossings.total;
+        Read {
+            analysis,
+            crossings,
+            dropped,
+        }
+    }
+}
+
 /// A playhead over a track, and the analyzer following it.
 ///
 /// Owns its own `Analyzer` because the exciter's running median is a property of *this*
@@ -392,11 +496,9 @@ pub struct Read {
 /// different things.
 pub struct Reader {
     track: Arc<Track>,
-    analyzer: Analyzer,
+    listener: Listener,
     /// Where the analysis has reached, in seconds. `None` before the first read.
     at: Option<f64>,
-    /// How many crossings the consumer has taken.
-    seen: u64,
     /// The samples this read is about, kept between frames so a tick allocates nothing.
     scratch: Vec<f32>,
     /// What the last read produced, so the canvas can draw between ticks.
@@ -428,14 +530,14 @@ struct Head {
 }
 
 /// The fastest a source is taken to be playing. Past it, it was put somewhere else.
-const FASTEST: f64 = 8.0;
+pub(super) const FASTEST: f64 = 8.0;
 
 /// The slowest a source is heard at: under it a stopped one would hold one sample.
-const SLOWEST: f64 = 0.001;
+pub(super) const SLOWEST: f64 = 0.001;
 
 /// The longest between two ticks that is still playing, in seconds. Past it the source was
 /// asleep, on a closed tab or behind a stall.
-const ASLEEP: f64 = 0.5;
+pub(super) const ASLEEP: f64 = 0.5;
 
 /// How many samples a break in the sound is smoothed over, two milliseconds: under it a cut is
 /// a click.
@@ -446,15 +548,14 @@ const SMOOTH: usize = 96;
 /// A quarter of a second is fifteen frames at 60 Hz: long enough that an ordinary stutter
 /// still analyzes every sample it skipped over, short enough that scrubbing across a
 /// three-minute clip does not decide to analyze three minutes of audio inside one frame.
-const CONTINUOUS: f64 = 0.25;
+pub(super) const CONTINUOUS: f64 = 0.25;
 
 impl Reader {
     pub fn new(track: Arc<Track>) -> Self {
         Self {
-            analyzer: Analyzer::new(RATE),
+            listener: Listener::default(),
             track,
             at: None,
-            seen: 0,
             scratch: Vec::with_capacity(FFT_SIZE * 2),
             last: Analysis::default(),
             head: None,
@@ -463,7 +564,7 @@ impl Reader {
 
     /// The analyzer, for setting band configuration and thresholds.
     pub fn analyzer_mut(&mut self) -> &mut Analyzer {
-        &mut self.analyzer
+        &mut self.listener.analyzer
     }
 
     pub fn track(&self) -> &Arc<Track> {
@@ -583,54 +684,23 @@ impl Reader {
         };
 
         if jumped {
-            self.analyzer.reset();
             self.track.window_ending_at(t, &mut self.scratch);
-            let analysis = self.analyzer.push(&self.scratch);
-            // Everything the jump's own window produced is dropped: a seek is not a beat. The
-            // gates go with it, so a level that is already above its threshold at the
-            // destination reports a proper `Down` on the next read rather than leaving an
-            // `Up` to arrive later with nothing to close.
-            self.seen = analysis.crossings.total;
-            self.analyzer.clear_gates();
-            return Read {
-                analysis,
-                crossings: Vec::new(),
-                dropped: 0,
-            };
+            return self.listener.land(&self.scratch);
         }
-
-        let was = previous.expect("only a first read has no previous, and that jumped");
-        // Where the analyzer's sample count stood before this read, so a crossing's absolute
-        // position can be turned into an offset inside it.
-        let base = self.analyzer.samples_seen();
         // Exclusive of where we were, so no sample is analyzed twice.
+        let was = previous.expect("only a first read has no previous, and that jumped");
         self.track.read_between(was, t, &mut self.scratch);
-        let analysis = self.analyzer.push(&self.scratch);
-
-        let (edges, dropped) = analysis.crossings.since(self.seen);
-        let crossings = edges
-            .map(|c| Placed {
-                band: c.band,
-                down: c.down,
-                at: c.at.saturating_sub(base) as f32 / RATE as f32,
-            })
-            .collect();
-        self.seen = analysis.crossings.total;
-        Read {
-            analysis,
-            crossings,
-            dropped,
-        }
+        self.listener.follow(&self.scratch)
     }
 }
 
 /// Whether a source stopped or started between two speeds.
-fn starts(was: f64, is: f64) -> bool {
+pub(super) fn starts(was: f64, is: f64) -> bool {
     (was.abs() < SLOWEST) != (is.abs() < SLOWEST)
 }
 
 /// `sound` after a sample of `last`, eased from it over [`SMOOTH`] samples where it is a break.
-fn joined(mut sound: Vec<Stereo>, last: Stereo, broken: bool) -> Vec<Stereo> {
+pub(super) fn joined(mut sound: Vec<Stereo>, last: Stereo, broken: bool) -> Vec<Stereo> {
     let Some(first) = sound.first().copied().filter(|_| broken) else {
         return sound;
     };
@@ -646,7 +716,7 @@ fn joined(mut sound: Vec<Stereo>, last: Stereo, broken: bool) -> Vec<Stereo> {
 /// The sound `t` of the way from the second of four samples to the third, along the curve
 /// through them. A sample itself where `t` is next to nothing, so a track played as it is comes
 /// out as it is.
-fn between(near: &[Stereo], t: f32) -> Stereo {
+pub(super) fn between(near: &[Stereo], t: f32) -> Stereo {
     std::array::from_fn(|side| {
         let [a, b, c, d] = [0, 1, 2, 3].map(|i| near[i][side]);
         if t < 0.001 {
@@ -739,10 +809,10 @@ mod tests {
     fn reading_forward_analyzes_every_sample_it_passed_over() {
         let mut r = Reader::new(Arc::new(tone(100.0, 2.0)));
         r.advance_to(0.5);
-        let before = r.analyzer.samples_seen();
+        let before = r.listener.analyzer.samples_seen();
         // A sixtieth of a second later.
         r.advance_to(0.5 + 1.0 / 60.0);
-        let moved = r.analyzer.samples_seen() - before;
+        let moved = r.listener.analyzer.samples_seen() - before;
         assert!(
             (moved as i64 - 800).abs() < 8,
             "a frame of audio is 800 samples at 48 kHz: {moved}"
@@ -753,10 +823,10 @@ mod tests {
     fn a_jump_resets_rather_than_analyzing_everything_between() {
         let mut r = Reader::new(Arc::new(tone(100.0, 120.0)));
         r.advance_to(1.0);
-        let before = r.analyzer.samples_seen();
+        let before = r.listener.analyzer.samples_seen();
         // Sixty seconds forward: nearly three million samples, which a frame may not spend.
         r.advance_to(61.0);
-        let moved = r.analyzer.samples_seen() - before;
+        let moved = r.listener.analyzer.samples_seen() - before;
         assert!(
             moved <= FFT_SIZE as u64,
             "a jump analyzes one window, not the minute it skipped: {moved}"
