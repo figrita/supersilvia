@@ -186,6 +186,8 @@ pub struct Drawn {
     pub reveal: Option<std::path::PathBuf>,
     /// A file of captions to be asked for.
     pub captions: Option<CaptionFile>,
+    /// A clip to make a patch of.
+    pub patch: Option<ClipId>,
 }
 
 /// What a file of captions is asked for to do.

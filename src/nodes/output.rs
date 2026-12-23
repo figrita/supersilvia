@@ -829,6 +829,12 @@ pub fn resolution_of(node: &crate::graph::Node) -> (u32, u32) {
         .map_or(DEFAULT_RESOLUTION, |v| read_resolution(v))
 }
 
+/// Make an Output this large, within what one can be.
+pub fn resize(node: &mut crate::graph::Node, (w, h): (u32, u32)) {
+    let (w, h) = (w.clamp(MIN_SIDE, MAX_SIDE), h.clamp(MIN_SIDE, MAX_SIDE));
+    node.options.insert("resolution", format!("{w}x{h}"));
+}
+
 /// How much larger than its own resolution an Output renders a film, and comes back down
 /// from: 1, 2 or 4.
 ///

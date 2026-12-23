@@ -76,6 +76,15 @@ pub enum Seed {
     /// reason `AutoArrange` carries its height: redo has to put the node back where the first
     /// run put it, whatever the window is doing by then.
     Starter { width: f32 },
+    /// A patch of a clip on a timeline: that clip on the left, an Output of `size` on the right
+    /// and a cable between them (`nodes::library::PATCHED`), and the clip shown through that
+    /// Output from then on, which with nothing between the two looks as it did.
+    Clip {
+        width: f32,
+        timeline: NodeId,
+        clip: crate::timeline::ClipId,
+        size: (u32, u32),
+    },
 }
 
 /// A user-visible mutation.
@@ -601,6 +610,11 @@ impl Command {
                 LayoutMode::Canvas => "Lay out as a canvas".to_owned(),
                 LayoutMode::Linear => "Lay out as a strip".to_owned(),
             },
+            Self::AddWorkspace {
+                name,
+                seed: Seed::Clip { .. },
+                ..
+            } => format!("Make a patch of {name}"),
             Self::AddWorkspace { name, .. } => format!("New workspace {name}"),
             Self::RemoveWorkspace(id) => format!("Delete {}", workspace(*id)),
             Self::RenameWorkspace { name, .. } => format!("Rename to {name}"),

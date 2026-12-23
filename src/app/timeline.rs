@@ -4,6 +4,7 @@
 
 mod arrivals;
 mod captions;
+mod patching;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -171,6 +172,9 @@ impl App {
         }
         if let Some(file) = out.captions {
             self.ask_captions(node, file);
+        }
+        if let Some(clip) = out.patch {
+            self.make_patch_of(node, clip);
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {
