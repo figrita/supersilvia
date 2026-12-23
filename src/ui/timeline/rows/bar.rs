@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The bar over the ruler: play, where it is, what a cut and a catch do, how closely the rows
+//! are looked at, and Export.
+//!
+//! **Nothing on it moves.** The time and the length are laid out for the widest they come to, and
+//! a bar too narrow for all of it leaves out the length first, and then the buttons that have a
+//! key of their own.
+
+use super::acts::Acts;
+use super::lay::{BAR, Lay};
+use super::{keys, time};
+use crate::ui::icon::{self, Icon};
+use crate::ui::menu::{self, said};
+use crate::ui::surface::{self, RaisedButton};
+use crate::ui::theme;
+use eframe::egui::{
+    Align, Atom, Button, Id, Layout, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2,
+    WidgetInfo, WidgetType, vec2,
+};
+
+/// The width of the bar under which the length, and the buttons with keys, are left out.
+const NARROW: f32 = 720.0;
+const LEAST: f32 = 520.0;
+
+pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
+    let theme = acts.view.theme;
+    ui.painter().rect_filled(lay.bar, 0.0, theme.bg_primary());
+    ui.painter().hline(
+        lay.bar.x_range(),
+        lay.bar.max.y - 0.5,
+        Stroke::new(1.0, theme.edge()),
+    );
+    let inner = lay
+        .bar
+        .shrink2(vec2(8.0, 0.0))
+        .with_max_y(lay.bar.max.y - 1.0);
+    let wide = lay.bar.width();
+    let mut left = child(ui, inner, Layout::left_to_right(Align::Center));
+    if !acts.open() {
+        left.disable();
+    }
+    transport(&mut left, acts, wide);
+    left.add_space(10.0);
+    editing(&mut left, acts, wide);
+    let mut right = child(ui, inner, Layout::right_to_left(Align::Center));
+    export(&mut right, acts);
+    right.add_space(6.0);
+    let shown = acts.desk.picture;
+    let does = if shown {
+        "Hide the picture"
+    } else {
+        "Show the picture"
+    };
+    if switch(&mut right, Icon::Above, does, shown).clicked() {
+        acts.desk.picture = !shown;
+    }
+    if wide >= LEAST {
+        right.add_space(8.0);
+        zoom(&mut right, acts);
+    }
+}
+
+fn child(ui: &mut Ui, rect: Rect, layout: Layout) -> Ui {
+    let mut child = ui.new_child(UiBuilder::new().max_rect(rect).layout(layout));
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    child.spacing_mut().item_spacing.x = 4.0;
+    child.spacing_mut().interact_size.y = BAR - 10.0;
+    child
+}
+
+fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
+    let ctx = ui.ctx().clone();
+    let start = format!("Go to the start ({})", said(&ctx, &keys::TO_START));
+    if button(ui, Icon::ToStart, "Go to the start", &start).clicked() {
+        acts.seek(0);
+    }
+    let (icon, does) = if acts.view.head.playing {
+        (Icon::Pause, "Pause")
+    } else {
+        (Icon::TriangleRight, "Play")
+    };
+    let tip = format!("{does} ({})", said(&ctx, &keys::PLAY));
+    if button(ui, icon, does, &tip).clicked() {
+        acts.play_pause();
+    }
+    let looping = acts.view.timeline.looping;
+    if switch(ui, Icon::Repeat, "Loop", looping).clicked() {
+        acts.loop_on();
+    }
+    ui.add_space(6.0);
+    readout(ui, acts, wide);
+}
+
+/// Where the playhead is, and how long it all is.
+fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
+    let theme = acts.view.theme;
+    let timeline = acts.view.timeline;
+    let now = time::stamp(acts.head(), timeline.fps);
+    let long = time::stamp(timeline.end(), timeline.fps);
+    let font = theme::ui_font(theme::FONT_BASE + 1.0);
+    let small = theme::ui_font(theme::FONT_BASE - 1.0);
+    // As wide as the longer of the two with any digits, so neither moves the other or what is
+    // after them.
+    let ctx = ui.ctx().clone();
+    let widest = |text: &str, font: &eframe::egui::FontId| {
+        let nought = ctx.fonts_mut(|f| f.glyph_width(font, '0'));
+        nought * text.len() as f32
+    };
+    let room = now.len().max(long.len());
+    let first = widest(&"0".repeat(room), &font);
+    let height = ui.spacing().interact_size.y;
+    let (rect, response) = ui.allocate_exact_size(vec2(first, height), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("Time {now}")));
+    ui.painter().text(
+        rect.left_center(),
+        eframe::egui::Align2::LEFT_CENTER,
+        &now,
+        font,
+        theme.text_primary(),
+    );
+    if wide < NARROW {
+        return;
+    }
+    let of = format!("/ {long}");
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(widest(&of, &small), height), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("Length {long}")));
+    ui.painter().text(
+        rect.left_center(),
+        eframe::egui::Align2::LEFT_CENTER,
+        &of,
+        small,
+        theme.text_muted(),
+    );
+}
+
+fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
+    let ctx = ui.ctx().clone();
+    let catching = acts.desk.catching;
+    let magnet = switch(ui, Icon::Magnet, "Catch on edges", catching);
+    let magnet = magnet.on_hover_text("Hold Shift in a drag to pass them by");
+    if magnet.clicked() {
+        acts.desk.catching = !catching;
+    }
+    let tip = format!("Cut at the playhead ({})", said(&ctx, &keys::CUT));
+    if button(ui, Icon::Cut, "Cut at the playhead", &tip).clicked() {
+        acts.cut();
+    }
+    if wide >= LEAST {
+        let add = |ui: &mut Ui| icon::labeled(ui, Icon::Plus, "Text", None, true);
+        let text = surface::on_raised(ui, add, |r| r);
+        crate::ui::pointing(&text);
+        let tip = format!("Words at the playhead ({})", said(&ctx, &keys::TEXT));
+        if text.on_hover_text(tip).clicked() {
+            acts.add_text();
+        }
+    }
+}
+
+/// From the right: fit, in, out.
+fn zoom(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
+    let ctx = ui.ctx().clone();
+    for (icon, name, key, step) in [
+        (
+            Icon::Fit,
+            "Fit the whole timeline",
+            keys::FIT,
+            menu::Zoom::Actual,
+        ),
+        (Icon::Plus, "Zoom in", keys::CLOSER, menu::Zoom::In),
+        (Icon::Minus, "Zoom out", keys::WIDER, menu::Zoom::Out),
+    ] {
+        let tip = format!("{name} ({})", said(&ctx, &key));
+        if button(ui, icon, name, &tip).clicked() {
+            acts.desk.zoom(step);
+        }
+    }
+}
+
+fn export(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
+    let empty = acts.view.timeline.end() == 0;
+    let export = ui.raised_main(!empty, Button::new("Export…"));
+    crate::ui::pointing(&export);
+    if export.clicked() {
+        acts.desk.exporting = true;
+    }
+}
+
+fn button(ui: &mut Ui, icon: Icon, name: &str, tip: &str) -> Response {
+    let response = icon::button(ui, icon, name);
+    crate::ui::pointing(&response);
+    response.on_hover_text(tip)
+}
+
+/// A button that is on or off, lit while it is on.
+fn switch(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {
+    let high = ui.spacing().interact_size.y;
+    let pad = ui.spacing().button_padding;
+    let atom = vec2((high - 2.0 * pad.x).max(0.0), (high - 2.0 * pad.y).max(0.0));
+    let button = Button::new(Atom::custom(Id::new("icon"), atom)).min_size(vec2(high, high));
+    let response = if on {
+        ui.raised_main(true, button)
+    } else {
+        ui.raised_enabled(true, button)
+    };
+    let theme = theme::of(ui.ctx());
+    let ink = if on || response.hovered() {
+        theme.text_primary()
+    } else {
+        theme.text_muted()
+    };
+    let side = Vec2::splat(response.rect.height() - 2.0 * pad.y);
+    let at = Rect::from_center_size(response.rect.center(), side);
+    icon::paint(ui.painter(), at, icon, ink);
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, on, name));
+    crate::ui::pointing(&response);
+    response.on_hover_text(name)
+}

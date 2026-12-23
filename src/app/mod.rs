@@ -1558,6 +1558,7 @@ impl App {
                 let is = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 ui.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!is));
             }
+            MenuAction::Zoom(step) if self.shows_timeline() => self.zoom_timeline(step),
             MenuAction::Zoom(step) => {
                 // About the middle of the canvas, as last drawn: a key has no pointer to keep
                 // still under, and the middle is what a person is looking at.

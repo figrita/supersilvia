@@ -21,6 +21,8 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2,
 };
 
+mod editing;
+
 /// One painted icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
@@ -62,6 +64,28 @@ pub enum Icon {
     Pause,
     /// A solid: a cube seen corner on, its outline a hexagon and its near corner three edges.
     Cube,
+    /// To the start: a bar, and a triangle that points at it.
+    ToStart,
+    /// Round and round: two arrows, each after the other.
+    Repeat,
+    /// Catch on what is near: a magnet, its two ends up.
+    Magnet,
+    /// Cut in two: a line down between two halves.
+    Cut,
+    /// The whole of it between the edges: an arrow both ways between two bars.
+    Fit,
+    /// A picture over the rows: a frame with its upper half filled.
+    Above,
+    /// Two that go together: two links of a chain.
+    Link,
+    /// Shown, and not: an eye, and one struck through.
+    Eye,
+    EyeOff,
+    /// Heard, and not: a loudspeaker, and one struck through.
+    Sound,
+    SoundOff,
+    /// A patch: two nodes and the cable between them.
+    Patch,
 }
 
 /// The stroke weight, as a fraction of the icon's box, before it is rounded to whole pixels.
@@ -174,6 +198,18 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 painter.line_segment([c, corner(turn)], stroke);
             }
         }
+        Icon::ToStart
+        | Icon::Repeat
+        | Icon::Magnet
+        | Icon::Cut
+        | Icon::Fit
+        | Icon::Above
+        | Icon::Link
+        | Icon::Eye
+        | Icon::EyeOff
+        | Icon::Sound
+        | Icon::SoundOff
+        | Icon::Patch => editing::paint(painter, &grid, s, icon, stroke),
     }
 }
 

@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What is carried over the rows: a file or a patch from the project, and files from outside.
+//!
+//! A thing of the project's is drawn as the clips it would be, where they would go, from the same
+//! [`edit::placing`] that puts them there. Files from outside are not known yet, so theirs is the
+//! place alone: a line on the frame, on the row.
+
+use super::acts::Acts;
+use super::lay::{LEAST, Lay};
+use crate::timeline::edit::{self, Edit};
+use crate::timeline::{ClipId, Frames, RowKind, Timeline};
+use crate::ui::maininput::Carried;
+use crate::ui::timeline::{CarriedPatch, carried, source_of};
+use eframe::egui::{DragAndDrop, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use std::collections::BTreeSet;
+
+/// Clips in the hand over the rows.
+pub(super) struct Over {
+    pub then: Timeline,
+    pub ghosts: BTreeSet<ClipId>,
+    pub caught: Option<Frames>,
+}
+
+/// The pointer, where nothing floats over the rows there.
+fn pointer(ui: &Ui, lay: &Lay) -> Option<Pos2> {
+    let at = ui.input(|i| i.pointer.latest_pos())?;
+    ui.rect_contains_pointer(lay.lanes).then_some(at)
+}
+
+/// What is carried from inside the project: drawn while it is, and put down on the release.
+pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
+    let source = carried(ui.ctx(), acts.view.media)?;
+    let at = pointer(ui, lay).filter(|_| acts.open())?;
+    let timeline = acts.view.timeline;
+    let shape = acts.view.media.shape(&source).unwrap_or_default();
+    let level = lay.level(source.kind(), at.y);
+    let place = |at: Frames| {
+        let media = [(source.clone(), shape)];
+        edit::placing(timeline, &media, at, level)
+    };
+    let frame = lay.nearest(at.x);
+    // How long it comes to is known once it is placed, so it is, and then caught.
+    let (changes, ids) = place(frame);
+    let then = timeline.apply(&changes).ok()?;
+    let clip = then.clip(*ids.first()?)?;
+    let catching = acts.desk.catching && !ui.input(|i| i.modifiers.shift);
+    let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
+    let edges = [clip.start, clip.end()];
+    let (by, caught) = if catching {
+        edit::caught(&edges, 0, &on, lay.reach(LEAST * 0.5))
+    } else {
+        (0, None)
+    };
+    let (changes, ids) = place((frame + by).max(0));
+    let then = timeline.apply(&changes).ok()?;
+    let ghosts: BTreeSet<ClipId> = ids.into_iter().collect();
+    let landed = then.clips().filter(|c| ghosts.contains(&c.id));
+    let real = landed.into_iter().flat_map(|c| [c.start, c.end()]);
+    let real: BTreeSet<Frames> = real.collect();
+    let caught = caught.filter(|at| real.contains(at));
+    if ui.input(|i| i.pointer.any_released()) {
+        // Taken, so nothing else it passed over has it too.
+        DragAndDrop::take_payload::<Carried>(ui.ctx());
+        DragAndDrop::take_payload::<CarriedPatch>(ui.ctx());
+        acts.out
+            .edit(acts.view.node, Edit::new("Add clip", changes));
+        acts.desk.selected.clone_from(&ghosts);
+    }
+    Some(Over {
+        then,
+        ghosts,
+        caught,
+    })
+}
+
+/// Files from outside the window: said where they would land, and handed on when they do.
+pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
+    let Some(at) = pointer(ui, lay).filter(|_| acts.open()) else {
+        return;
+    };
+    let (held, let_go) = ui.input(|i| {
+        let held = i.raw.hovered_files.iter().map(|f| f.path.clone());
+        let let_go = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf());
+        (held.collect::<Vec<_>>(), let_go.collect::<Vec<_>>())
+    });
+    let kind = |path: &std::path::Path| {
+        let source = source_of(&path.to_string_lossy());
+        source.map(|s| s.kind())
+    };
+    let frame = {
+        let on = edit::catches(acts.view.timeline, &BTreeSet::new(), acts.head());
+        let frame = lay.nearest(at.x);
+        let reach = lay.reach(LEAST * 0.5);
+        let by = if acts.desk.catching {
+            edit::caught(&[frame], 0, &on, reach).0
+        } else {
+            0
+        };
+        (frame + by).max(0)
+    };
+    let files: Vec<_> = let_go.into_iter().filter(|p| kind(p).is_some()).collect();
+    if let Some(kind) = files.first().and_then(|p| kind(p)) {
+        let level = lay.level(kind, at.y);
+        acts.out.dropped.push((files, frame, level));
+    } else if !held.is_empty() {
+        // One the window system will not name yet is a picture until it does.
+        let named = held.iter().flatten().find_map(|p| kind(p));
+        let unknown = held.iter().any(Option::is_none);
+        if let Some(kind) = named.or(unknown.then_some(RowKind::Picture)) {
+            place(ui, lay, acts, frame, kind, at.y);
+        }
+    }
+}
+
+/// The place a file would go: its frame, on its row or on the one that would be made.
+fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, kind: RowKind, y: f32) {
+    let level = lay.level(kind, y);
+    let row = lay.rows.iter().find(|l| l.kind == kind && l.level == level);
+    let last = lay.rows.iter().filter(|l| l.kind == kind);
+    let last = last.max_by_key(|l| l.level).map(|l| l.rect);
+    let edge = lay.lanes.with_max_y(lay.middle).with_min_y(lay.middle);
+    let past = last.unwrap_or(edge);
+    let rect = row.map_or_else(
+        || match kind {
+            RowKind::Picture => past.translate(vec2(0.0, -28.0)).with_max_y(past.min.y),
+            RowKind::Sound => Rect::from_min_size(past.left_bottom(), vec2(past.width(), 28.0)),
+        },
+        |lane| lane.rect,
+    );
+    let painter = ui.painter().with_clip_rect(lay.lanes);
+    let ink = acts.view.theme.primary();
+    painter.rect_filled(rect, 0.0, ink.gamma_multiply(0.12));
+    let x = lay.x(frame as f64);
+    painter.line_segment(
+        [pos2(x, rect.min.y), pos2(x, rect.max.y)],
+        Stroke::new(2.0, ink),
+    );
+}

@@ -111,6 +111,8 @@ pub struct Desk {
     pub picture: bool,
     /// Whether an edge being dragged catches on others.
     pub catching: bool,
+    /// **Export…** was pressed, and what it opens is up.
+    pub exporting: bool,
     rows: rows::Rows,
     viewer: viewer::Viewer,
     side: side::Side,
@@ -126,6 +128,7 @@ impl Default for Desk {
             split: 0.55,
             picture: true,
             catching: true,
+            exporting: false,
             rows: rows::Rows::default(),
             viewer: viewer::Viewer::default(),
             side: side::Side::default(),
@@ -207,6 +210,8 @@ pub fn source_of(reference: &str) -> Option<Source> {
         Kind::Model | Kind::Other => None,
     }
 }
+
+pub(in crate::ui) use rows::keys;
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);

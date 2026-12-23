@@ -499,8 +499,9 @@ impl eframe::App for App {
         // them itself and none of them guards itself, so consuming them here would take the
         // clipboard away from every field there is. The editor's own focus is the second
         // condition, for the reason `H` and `F` have it: a popped-out picture holding the
-        // keyboard is not the editor.
-        if editor_focused && !ui.ctx().egui_wants_keyboard_input() {
+        // keyboard is not the editor. And a timeline's rows answer all three for clips.
+        let on_timeline = self.shows_timeline();
+        if editor_focused && !on_timeline && !ui.ctx().egui_wants_keyboard_input() {
             // **Not `consume_shortcut`.** `egui-winit` never delivers these three as key
             // presses: it recognizes the clipboard chords itself, pushes `Event::Copy`,
             // `Event::Cut` or `Event::Paste` and returns *before* pushing the `Event::Key`
@@ -595,7 +596,7 @@ impl eframe::App for App {
             // one selection across the project, so a node selected on another workspace
             // would otherwise be deleted by a menu naming a node nobody can see.
             selection: selection.clone(),
-            clipboard: self.can_paste(),
+            clipboard: self.can_paste() && !on_timeline,
             any_expanded: selection
                 .iter()
                 .any(|id| self.doc.graph().get(*id).is_some_and(|n| !n.collapsed)),
@@ -1423,6 +1424,9 @@ impl App {
         }
         if let Some(nodes) = out.cancel_node_drag {
             self.cancel_node_drag(&nodes);
+        }
+        if let Some(node) = out.cancel_timeline {
+            self.cancel_timeline_drag(node);
         }
         // Letting go ends the gesture, so two scrubs of one control are two undo steps rather
         // than one that walks back both. The **release**, not the button being up: a key

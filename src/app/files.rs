@@ -500,11 +500,16 @@ impl App {
         if dropped.is_empty() {
             return;
         }
-        // Read once, before an imported workspace takes the tab.
+        // Read once, before an imported workspace takes the tab. A timeline has no canvas for a
+        // node: what its rows do not take themselves is an asset, as on the project tab.
+        let taken = self.rows_take(ui.ctx());
         let workspace = self.active_workspace();
-        let kind = self.active_kind();
+        let kind = self.active_kind().filter(|_| !self.shows_timeline());
         let mut at = self.drop_point(ui.ctx());
         for path in dropped {
+            if taken && crate::ui::timeline::source_of(&path.to_string_lossy()).is_some() {
+                continue;
+            }
             match lands(Some(&path), kind) {
                 Lands::Workspace => self.import_workspace_file(&path),
                 Lands::Asset | Lands::Unknown => self.take_answer(FileAsk::ImportAsset, path),
@@ -625,11 +630,12 @@ impl App {
     pub(super) fn show_drop_hint(&self, ctx: &egui::Context, central: egui::Rect) {
         let held: Vec<Option<std::path::PathBuf>> =
             ctx.input(|i| i.raw.hovered_files.iter().map(|f| f.path.clone()).collect());
-        if held.is_empty() {
+        if held.is_empty() || self.rows_take(ctx) {
             return;
         }
-        let workspace = self.active_workspace();
-        let kind = self.active_kind();
+        let on_timeline = self.shows_timeline();
+        let workspace = self.active_workspace().filter(|_| !on_timeline);
+        let kind = self.active_kind().filter(|_| !on_timeline);
         let files: Vec<(Lands, String)> = held
             .iter()
             .map(|p| {

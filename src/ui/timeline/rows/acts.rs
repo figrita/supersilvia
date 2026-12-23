@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
+//! three asked.
+
+use super::super::{Desk, Drawn, View};
+use crate::timeline::curve::Ease;
+use crate::timeline::edit::{self, Change, Edit, Lifted};
+use crate::timeline::words::Words;
+use crate::timeline::{
+    Clip, ClipId, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
+};
+use crate::transport;
+use eframe::egui::{Context, Id};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// The speeds a menu offers.
+pub(super) const OFFERED: [f64; 10] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 16.0];
+
+/// A timeline, how it is looked at, and what has been asked of it this pass.
+pub(super) struct Acts<'a, 'v> {
+    pub desk: &'a mut Desk,
+    pub view: &'a View<'v>,
+    pub out: &'a mut Drawn,
+}
+
+/// Where the clips last copied are, whichever timeline they were on.
+fn shelf() -> Id {
+    Id::new("timeline clipboard")
+}
+
+pub(super) fn copied(ctx: &Context) -> Option<Arc<Lifted>> {
+    ctx.data(|d| d.get_temp(shelf()))
+}
+
+/// Several, or the one, for a step's name.
+fn many(ids: &BTreeSet<ClipId>, timeline: &Timeline) -> bool {
+    // A video and its own sound are one thing to a hand.
+    let first = ids.iter().next().map(|id| timeline.linked(*id));
+    !first.is_some_and(|pair| ids.is_subset(&pair))
+}
+
+impl Acts<'_, '_> {
+    fn timeline(&self) -> &Timeline {
+        self.view.timeline
+    }
+
+    /// Whether anything here may change: not while a render is reading it.
+    pub fn open(&self) -> bool {
+        self.view.render.is_none()
+    }
+
+    pub fn head(&self) -> Frames {
+        self.desk.rows.head(self.view)
+    }
+
+    fn edit(&mut self, edit: Edit) {
+        if self.open() {
+            self.out.edit(self.view.node, edit);
+        }
+    }
+
+    fn shape(&self, source: &Source) -> Shape {
+        self.view.media.shape(source).unwrap_or_default()
+    }
+
+    pub fn play_pause(&mut self) {
+        if self.open() {
+            let playing = self.view.head.playing;
+            self.out.transport.push(if playing {
+                transport::Command::Pause
+            } else {
+                transport::Command::Play
+            });
+        }
+    }
+
+    /// Put the playhead on a frame and bring it in sight.
+    pub fn seek(&mut self, to: Frames) {
+        if self.open() {
+            let to = to.max(0);
+            self.desk.rows.ask(self.view, to);
+            self.desk.rows.reveal = true;
+            self.out.seek(self.view.timeline, to);
+        }
+    }
+
+    pub fn step(&mut self, by: Frames) {
+        self.seek(self.head() + by);
+    }
+
+    /// To the nearest cut before the playhead, or after it.
+    pub fn seek_cut(&mut self, forward: bool) {
+        let head = self.head();
+        let clips = self.timeline().clips();
+        let cuts = clips.flat_map(|c| [c.start, c.end()]).chain([0]);
+        let to = if forward {
+            cuts.filter(|at| *at > head).min()
+        } else {
+            cuts.filter(|at| *at < head).max()
+        };
+        if let Some(to) = to {
+            self.seek(to);
+        }
+    }
+
+    pub fn loop_on(&mut self) {
+        let on = !self.timeline().looping;
+        self.edit(Edit::new("Loop", vec![Change::Looping(on)]));
+    }
+
+    pub fn cut(&mut self) {
+        let changes = edit::cutting(self.timeline(), &self.desk.selected, self.head());
+        self.edit(Edit::new("Cut at playhead", changes));
+    }
+
+    pub fn delete(&mut self) {
+        let name = if many(&self.desk.selected, self.timeline()) {
+            "Delete clips"
+        } else {
+            "Delete clip"
+        };
+        let changes = edit::removing(self.timeline(), &self.desk.selected);
+        self.edit(Edit::new(name, changes));
+    }
+
+    pub fn select_all(&mut self) {
+        self.desk.selected = self.timeline().clips().map(|c| c.id).collect();
+    }
+
+    /// Keep copies of the selection. The words that go on the system's clipboard are what says
+    /// to the window system that there is something to paste.
+    pub fn copy(&mut self, ctx: &Context) -> bool {
+        let lifted = Lifted::of(self.timeline(), &self.desk.selected);
+        if lifted.is_empty() {
+            return false;
+        }
+        let ids = self.timeline().with_links(&self.desk.selected);
+        let named: Vec<String> = (self.timeline().clips())
+            .filter(|c| ids.contains(&c.id))
+            .map(|c| self.view.media.name(&c.source))
+            .collect();
+        ctx.copy_text(named.join("\n"));
+        ctx.data_mut(|d| d.insert_temp(shelf(), Arc::new(lifted)));
+        true
+    }
+
+    pub fn cut_out(&mut self, ctx: &Context) {
+        if self.open() && self.copy(ctx) {
+            let changes = edit::removing(self.timeline(), &self.desk.selected);
+            self.edit(Edit::new("Cut out clips", changes));
+        }
+    }
+
+    /// Put what was copied down at `at`, and the playhead after it, so the next goes there.
+    pub fn paste(&mut self, ctx: &Context, at: Frames) {
+        if let Some(lifted) = copied(ctx).filter(|_| self.open()) {
+            self.put_down(&lifted, "Paste clips", at);
+            self.seek(at + lifted.length());
+        }
+    }
+
+    /// Copies of the selection, right after it.
+    pub fn duplicate(&mut self) {
+        let lifted = Lifted::of(self.timeline(), &self.desk.selected);
+        let ids = self.timeline().with_links(&self.desk.selected);
+        let clips = self.timeline().clips().filter(|c| ids.contains(&c.id));
+        if let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) {
+            self.put_down(&lifted, "Duplicate clips", end);
+        }
+    }
+
+    fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) {
+        let (changes, ids) = lifted.pasted(self.timeline(), at);
+        self.edit(Edit::new(name, changes));
+        self.desk.selected = ids.into_iter().collect();
+    }
+
+    /// The selection a frame or more along. Pressed again and again it is one step to undo, as a
+    /// drag is.
+    pub fn nudge(&mut self, by: Frames) {
+        if let Some(grabbed) = self.desk.selected.first().copied() {
+            let changes = edit::moving(self.timeline(), &self.desk.selected, grabbed, by, 0);
+            self.edit(Edit::live("Nudge clips", changes));
+        }
+    }
+
+    pub fn link(&mut self) {
+        let changes = edit::linking(self.timeline(), &self.desk.selected);
+        self.edit(Edit::new("Link clips", changes));
+    }
+
+    pub fn unlink(&mut self) {
+        let changes = edit::unlinking(self.timeline(), &self.desk.selected);
+        self.edit(Edit::new("Unlink clips", changes));
+    }
+
+    /// Each of the selection at the speed `to` makes of its own.
+    fn at_speeds(&mut self, name: &'static str, to: impl Fn(f64) -> f64) {
+        let now = self.timeline();
+        let ids = now.with_links(&self.desk.selected);
+        let mut then = now.clone();
+        let mut left = ids.clone();
+        while let Some(id) = left.first().copied() {
+            let pair = now.linked(id);
+            left.retain(|id| !pair.contains(id));
+            let clips = now.clips().filter(|c| pair.contains(&c.id));
+            // A pair goes at one speed, the one the picture of it was at.
+            let speed = clips.map(|c| c.speed).find(|s| *s != 0.0).unwrap_or(0.0);
+            let changes = edit::speeding(&then, id, to(speed), |s| self.shape(s));
+            if let Ok(sped) = then.apply(&changes) {
+                then = sped;
+            }
+        }
+        let changes = edit::restating(now, &then, &ids);
+        self.edit(Edit::new(name, changes));
+    }
+
+    /// The selection at `speed`, each the way round it plays.
+    pub fn speed(&mut self, speed: f64) {
+        let speed = speed.clamp(SPEEDS.0, SPEEDS.1);
+        self.at_speeds("Change speed", |was| if was < 0.0 { -speed } else { speed });
+    }
+
+    pub fn reverse(&mut self) {
+        self.at_speeds("Reverse", |was| -was);
+    }
+
+    /// The selection's videos still, on the frame the playhead is at where it is on them.
+    pub fn hold(&mut self) {
+        let (head, fps) = (self.head(), self.timeline().fps);
+        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
+            if matches!(clip.source, Source::Video(_)) && clip.speed != 0.0 {
+                let on = if clip.holds(head) { head } else { clip.start };
+                clip.from = clip.second_at(on, fps).max(0.0);
+                clip.speed = 0.0;
+            }
+        });
+        self.edit(Edit::new("Hold frame", changes));
+    }
+
+    pub fn reset_fades(&mut self) {
+        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
+            clip.fade = (0, 0);
+        });
+        self.edit(Edit::new("Reset fades", changes));
+    }
+
+    /// Take every key on `at` frames into a clip away.
+    pub fn unkey(&mut self, id: ClipId, at: Frames) {
+        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
+            let knobs: Vec<_> = clip.curves.keys().copied().collect();
+            for knob in knobs {
+                clip.unkey(knob, clip.start + at);
+            }
+        });
+        self.edit(Edit::new("Delete key", changes));
+    }
+
+    /// How every key on `at` frames into a clip leaves it.
+    pub fn ease(&mut self, id: ClipId, at: Frames, ease: Ease) {
+        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
+            for curve in clip.curves.values_mut() {
+                curve.ease(at, ease);
+            }
+        });
+        self.edit(Edit::new("Change ease", changes));
+    }
+
+    /// Words at the playhead, in front of what is there.
+    pub fn add_text(&mut self) {
+        let at = self.head();
+        let timeline = self.timeline();
+        let media = [(Source::Text(Words::new("Text")), Shape::default())];
+        let rows = timeline.outward(RowKind::Picture);
+        let (changes, ids) = edit::placing(timeline, &media, at, rows.len());
+        // On the front row where it has the room for all of it, else on one of its own in front
+        // of them all. Never among the captions, whose row has one look for all of them.
+        let end = timeline.apply(&changes).ok();
+        let end = end.and_then(|then| then.clip(*ids.first()?).map(Clip::end));
+        let front = rows.iter().rposition(|row| row.captions.is_none());
+        let front = front.zip(end).filter(|(front, end)| {
+            let mut clips = rows[*front].clips.iter();
+            !clips.any(|c| c.start < *end && at < c.end())
+        });
+        let (changes, ids) = match front {
+            Some((front, _)) => edit::placing(timeline, &media, at, front),
+            None => (changes, ids),
+        };
+        self.edit(Edit::new("Add text", changes));
+        self.desk.selected = ids.into_iter().collect();
+    }
+
+    /// A mark on `at`, or none where there was one.
+    pub fn mark(&mut self, at: Frames) {
+        let mut marks = self.timeline().marks.clone();
+        let was = marks.len();
+        marks.retain(|m| m.at != at);
+        let name = if marks.len() < was {
+            "Delete mark"
+        } else {
+            let name = String::new();
+            marks.push(Mark { at, name });
+            "Add mark"
+        };
+        self.edit(Edit::new(name, vec![Change::Marks(marks)]));
+    }
+
+    pub fn name_mark(&mut self, at: Frames, name: &str) {
+        let mut marks = self.timeline().marks.clone();
+        for mark in marks.iter_mut().filter(|m| m.at == at) {
+            name.trim().clone_into(&mut mark.name);
+        }
+        if marks != self.timeline().marks {
+            self.edit(Edit::new("Rename mark", vec![Change::Marks(marks)]));
+        }
+    }
+
+    /// Play and export from `at` on, or up to and with it.
+    pub fn range_from(&mut self, at: Frames) {
+        let end = self.timeline().end().max(at + 1);
+        let to = self.timeline().range.map_or(end, |r| r.1);
+        let to = if to > at { to } else { end };
+        self.range(Some((at, to)));
+    }
+
+    pub fn range_to(&mut self, at: Frames) {
+        // On the frame after the last there is none to take in.
+        let to = (at + 1).min(self.timeline().end().max(1));
+        let from = self.timeline().range.map_or(0, |r| r.0);
+        let from = if from < to { from } else { 0 };
+        self.range(Some((from, to)));
+    }
+
+    pub fn range(&mut self, range: Option<(Frames, Frames)>) {
+        if range != self.timeline().range {
+            self.edit(Edit::new("Set range", vec![Change::Range(range)]));
+        }
+    }
+
+    /// A row of this one's kind beside it.
+    pub fn add_row(&mut self, beside: RowId, below: bool) {
+        let at = self.timeline().rows.iter().position(|r| r.id == beside);
+        if let Some((at, kind)) = at.map(|at| (at, self.timeline().rows[at].kind)) {
+            let row = Row::new(RowId(self.timeline().next()), kind);
+            let at = at + usize::from(below);
+            self.edit(Edit::new("Add row", vec![Change::AddRow { row, at }]));
+        }
+    }
+
+    /// A row of this kind past the last one out from the middle.
+    pub fn add_row_out(&mut self, kind: RowKind) {
+        let row = Row::new(RowId(self.timeline().next()), kind);
+        let at = match kind {
+            RowKind::Picture => 0,
+            RowKind::Sound => usize::MAX,
+        };
+        self.edit(Edit::new("Add row", vec![Change::AddRow { row, at }]));
+    }
+
+    pub fn remove_row(&mut self, id: RowId) {
+        self.edit(Edit::new("Remove row", vec![Change::RemoveRow(id)]));
+    }
+
+    /// Put a row at this place down the timeline.
+    pub fn move_row(&mut self, id: RowId, to: usize) {
+        let from = self.timeline().rows.iter().position(|r| r.id == id);
+        if from.is_some_and(|from| from != to) {
+            self.edit(Edit::new("Move row", vec![Change::MoveRow { id, to }]));
+        }
+    }
+
+    /// Name a row, or turn it on or off: what is `None` stays.
+    pub fn set_row(&mut self, id: RowId, name: Option<&str>, off: Option<bool>) {
+        let Some(row) = self.timeline().row(id) else {
+            return;
+        };
+        let step = match off {
+            Some(true) => "Turn row off",
+            Some(false) => "Turn row on",
+            None => "Rename row",
+        };
+        let said = name.map_or(row.name.as_str(), str::trim);
+        // The name its place gives it is no name of its own.
+        let said = if said == self.timeline().row_name(id) {
+            row.name.clone()
+        } else {
+            said.to_owned()
+        };
+        let off = off.unwrap_or(row.off);
+        if said != row.name || off != row.off {
+            let name = said;
+            self.edit(Edit::new(step, vec![Change::SetRow { id, name, off }]));
+        }
+    }
+
+    /// Show the patch a clip plays, on its own workspace.
+    pub fn open_patch(&mut self, source: &Source) {
+        let graph = self.view.graph;
+        let node = source.output().and_then(|id| Some((id, graph.get(id)?)));
+        if let Some((id, node)) = node
+            && let Some(on) = node.workspaces.iter().next()
+        {
+            self.out.effects.navigate = Some((*on, id));
+        }
+    }
+}

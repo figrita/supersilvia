@@ -776,6 +776,41 @@ pub fn unlinking(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
     setting(timeline, &ids, |clip| clip.link = None)
 }
 
+/// The changes that leave `now` with the rows of `then` and with `ids` as they are there. A drag
+/// works out each of its moments from the timeline it began on, and this is what the moment
+/// before has left to change. Every one of `ids` is named, so all of a drag is one step to undo.
+pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
+    let has = |timeline: &Timeline, row: &Row| {
+        let there = timeline.row(row.id);
+        there.is_some_and(|r| r.kind == row.kind)
+    };
+    let seat = |timeline: &Timeline, id: ClipId| {
+        let found = timeline.find(id);
+        found.map(|(row, clip)| (row.id, clip.clone()))
+    };
+    let mut changes = Vec::new();
+    let gone = now.rows.iter().filter(|row| !has(then, row));
+    changes.extend(gone.map(|row| Change::RemoveRow(row.id)));
+    for (at, row) in then.rows.iter().enumerate().filter(|(_, r)| !has(now, r)) {
+        let row = Row {
+            clips: Vec::new(),
+            ..row.clone()
+        };
+        changes.push(Change::AddRow { row, at });
+    }
+    if changes.is_empty() && ids.iter().all(|id| seat(now, *id) == seat(then, *id)) {
+        return changes;
+    }
+    for id in ids {
+        match seat(then, *id) {
+            Some((row, clip)) => changes.push(Change::Put { row, clip }),
+            None if now.clip(*id).is_some() => changes.push(Change::Take(*id)),
+            None => {}
+        }
+    }
+    changes
+}
+
 /// Every frame an edge catches on, in order: the timeline's start, `playhead`, the marks, and
 /// both ends of every clip but `except`.
 pub fn catches(timeline: &Timeline, except: &BTreeSet<ClipId>, playhead: Frames) -> Vec<Frames> {

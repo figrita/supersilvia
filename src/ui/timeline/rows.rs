@@ -1,20 +1,421 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The rows of clips, the ruler over them and every gesture on them.
+//!
+//! One pass goes: where everything is ([`lay`]), what the wheel and the keys ask, what a hand is
+//! doing ([`hand`]), then the drawing. The rows are drawn first and their names, the ruler and
+//! the bar over them on grounds of their own, so what is scrolled goes under, the live picture on
+//! a patch's clip with it.
+
+mod acts;
+mod bar;
+mod clips;
+mod drops;
+mod hand;
+mod heads;
+pub(in crate::ui) mod keys;
+mod lay;
+mod menus;
+mod ruler;
+mod time;
 
 use super::{Desk, Drawn, View};
-use eframe::egui::Ui;
+use crate::timeline::{Frames, RowId, RowKind, Timeline};
+use crate::ui::menu;
+use crate::ui::theme;
+use acts::Acts;
+use clips::{Drawing, Spot};
+use eframe::egui::{
+    Align2, Key, PointerButton, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    WidgetType, pos2, vec2,
+};
+use hand::Hand;
+use lay::{Lay, MIDDLE, Seen, Sight};
+use std::collections::BTreeSet;
 
-/// What is held between frames while a gesture runs.
+/// What is held between passes.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Rows {}
+pub(super) struct Rows {
+    hand: Option<Hand>,
+    /// What the pointer is over and could take hold of.
+    hot: Option<Spot>,
+    seen: Option<Seen>,
+    /// Where the clips were last drawn.
+    lanes: Option<Rect>,
+    /// Whether there was a clip.
+    filled: Option<bool>,
+    asked: Option<Asked>,
+    /// Bring the playhead in sight.
+    reveal: bool,
+    zoom: Option<menu::Zoom>,
+    /// It was playing, and the playhead was in sight.
+    playing: bool,
+    in_sight: bool,
+    menu: Option<menus::Target>,
+    rename: Option<Rename>,
+    /// How many clips the last pass drew.
+    drawn: usize,
+}
 
-pub(super) fn show(ui: &mut Ui, _desk: &mut Desk, view: &View<'_>, _out: &mut Drawn) {
-    for row in &view.timeline.rows {
-        ui.label(format!(
-            "{}: {} clips",
-            view.timeline.row_name(row.id),
-            row.clips.len()
-        ));
+/// Where the playhead was sent, until it is known to have gone: the next key or the next moment
+/// of a drag goes on from there.
+#[derive(Debug, Clone, Copy)]
+struct Asked {
+    to: Frames,
+    /// Where it was then.
+    was: f64,
+}
+
+/// What a name being typed is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Row(RowId),
+    /// The mark on this frame.
+    Mark(Frames),
+}
+
+/// A name being typed.
+#[derive(Debug, Clone)]
+struct Rename {
+    of: Named,
+    text: String,
+    focused: bool,
+}
+
+impl Rename {
+    fn new(of: Named, text: String) -> Self {
+        Self {
+            of,
+            text,
+            focused: false,
+        }
     }
+}
+
+impl Rows {
+    /// The frame the playhead is on, or is on its way to.
+    fn head(&self, view: &View<'_>) -> Frames {
+        match self.asked.filter(|a| a.was == view.head.at) {
+            Some(asked) => asked.to,
+            None => view.timeline.fps.frame(view.head.at),
+        }
+    }
+
+    /// The same, with its part of a frame, for drawing one that moves.
+    fn place(&self, view: &View<'_>) -> f64 {
+        match self.asked.filter(|a| a.was == view.head.at) {
+            Some(asked) => asked.to as f64,
+            None => view.timeline.fps.frames(view.head.at),
+        }
+    }
+
+    fn ask(&mut self, view: &View<'_>, to: Frames) {
+        let was = view.head.at;
+        self.asked = Some(Asked { to, was });
+    }
+
+    fn is_renaming(&self, what: Named) -> bool {
+        self.rename.as_ref().is_some_and(|r| r.of == what)
+    }
+}
+
+impl Desk {
+    /// Look closer, less closely, or at all of it: the next pass does, about the playhead where
+    /// it is in sight and about the middle where it is not.
+    pub fn zoom(&mut self, step: menu::Zoom) {
+        self.rows.zoom = Some(step);
+    }
+
+    /// Whether a file let go of here is the rows' to place.
+    pub fn takes(&self, at: eframe::egui::Pos2) -> bool {
+        self.rows.lanes.is_some_and(|lanes| lanes.contains(at))
+    }
+
+    /// How many clips the last pass drew.
+    #[doc(hidden)]
+    pub fn drawn(&self) -> usize {
+        self.rows.drawn
+    }
+
+    fn sight(&self) -> Sight {
+        Sight {
+            first: self.first,
+            scale: self.scale.unwrap_or(1.0),
+            down: self.down,
+        }
+    }
+
+    fn look(&mut self, sight: Sight) {
+        self.first = sight.first;
+        self.scale = Some(sight.scale);
+        self.down = sight.down;
+    }
+
+    /// Scroll under a hand held at an edge: `by` is how far what is there moves, in points.
+    fn creep(&mut self, lay: &Lay, timeline: &Timeline, by: Vec2) {
+        let mut sight = self.sight();
+        let least = -f64::from(lay::LEAD / sight.scale);
+        // Past the last clip as well: there is somewhere to drag it.
+        sight.first = (sight.first - f64::from(by.x / sight.scale)).max(least.min(sight.first));
+        sight.creep(lay.lanes.height(), timeline, -by.y);
+        self.look(sight);
+    }
+}
+
+pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
+    let mut lay = Lay::new(ui.max_rect());
+    let lanes = ui.interact(lay.lanes, ui.id().with("lanes"), Sense::click_and_drag());
+    lanes.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, "Rows"));
+    look(ui, desk, view, &lay, &lanes);
+    let sight = desk.sight();
+    (lay.first, lay.scale) = (sight.first, sight.scale);
+    lay.middle = lay.lanes.min.y + sight.middle(view.timeline);
+    lay.seat(view.timeline);
+    desk.rows.lanes = Some(lay.lanes);
+
+    let mut acts = Acts { desk, view, out };
+    keys::answer(ui, &mut acts);
+    hand::press(ui, &lanes, &lay, &mut acts);
+    clicks(&lanes, &lay, &mut acts);
+    let hand = hand::follow(ui, &lay, &mut acts);
+    let over = drops::inside(ui, &lay, &mut acts);
+    // Drawn as it will be: the document hears of it at the end of this pass.
+    let then = hand.as_ref().and_then(|h| h.then.clone());
+    let shown = over.as_ref().map(|o| &o.then);
+    let shown = shown.or(then.as_deref()).unwrap_or(view.timeline);
+    lay.seat(shown);
+    let none = BTreeSet::new();
+    let hot = match &hand {
+        Some(hand) => hand.spot(),
+        None => acts.desk.rows.hot.filter(|_| lanes.contains_pointer()),
+    };
+    let drawing = Drawing {
+        view,
+        lay: &lay,
+        timeline: shown,
+        selected: &acts.desk.selected,
+        hot,
+        ghosts: over.as_ref().map_or(&none, |o| &o.ghosts),
+    };
+    let drawn = drawing.show(ui, &mut acts.out.effects.thumbnails);
+    acts.desk.rows.drawn = drawn;
+    let caught = hand
+        .as_ref()
+        .map_or_else(|| over.as_ref().and_then(|o| o.caught), |hand| hand.caught);
+    over_clips(ui, &lay, &acts, shown, hand.as_ref(), caught);
+    drops::outside(ui, &lay, &mut acts);
+    heads::show(ui, &lay, &mut acts, shown, hand.as_ref());
+    ruler::show(ui, &lay, &mut acts, shown);
+    bar::show(ui, &lay, &mut acts);
+    menus::rows(&lanes, &mut acts);
+    if let Some(hand) = hand.filter(|h| h.moved) {
+        pill(ui, &lay, view, &hand);
+    }
+}
+
+/// Where the rows are looked at from: all of them the first time, then what the wheel, a pinch,
+/// a middle drag and the playhead do.
+fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) {
+    let timeline = view.timeline;
+    let filled = timeline.clips().next().is_some();
+    let was = desk.rows.filled.replace(filled);
+    let mut sight = desk.sight();
+    if desk.scale.is_none() || (was == Some(false) && filled) {
+        let down = sight.down;
+        sight = Sight::whole(lay.lanes, timeline);
+        sight.down = down;
+    }
+    let held = desk.rows.hand.as_ref().is_some_and(Hand::holds_rows)
+        || eframe::egui::DragAndDrop::has_any_payload(ui.ctx());
+    let room = lay.lanes.height();
+    sight.settle(room, timeline, &mut desk.rows.seen, held);
+
+    let place = desk.rows.place(view);
+    let shows = |sight: &Sight| {
+        let x = (place - sight.first) * f64::from(sight.scale);
+        (0.0..=f64::from(lay.lanes.width())).contains(&x)
+    };
+    match desk.rows.zoom.take() {
+        Some(menu::Zoom::Actual) => {
+            let down = sight.down;
+            sight = Sight::whole(lay.lanes, timeline);
+            sight.down = down;
+        }
+        Some(step) => {
+            let x = if shows(&sight) {
+                lay.lanes.min.x + ((place - sight.first) * f64::from(sight.scale)) as f32
+            } else {
+                lay.lanes.center().x
+            };
+            let by = match step {
+                menu::Zoom::Out => 1.0 / CLOSER,
+                _ => CLOSER,
+            };
+            sight.zoom(lay.lanes, timeline, x, by);
+        }
+        None => {}
+    }
+    if std::mem::take(&mut desk.rows.reveal) {
+        sight.reveal(lay.lanes, place);
+    }
+    // Playing, the view goes with the playhead a page at a time: when it goes out of sight by
+    // itself, and not when the rows were scrolled away from it.
+    let started = view.head.playing && !desk.rows.playing;
+    let left = desk.rows.in_sight && !shows(&sight);
+    if view.head.playing && desk.rows.hand.is_none() && !shows(&sight) && (started || left) {
+        sight.first = place - f64::from(lay::LEAD / sight.scale);
+    }
+    desk.rows.playing = view.head.playing;
+
+    let whole = lay.heads.union(lay.lanes).union(lay.ruler);
+    if ui.rect_contains_pointer(whole) {
+        let (scroll, zoom, at) = ui.input(|i| {
+            let at = i.pointer.latest_pos();
+            (i.smooth_scroll_delta, i.zoom_delta(), at)
+        });
+        if (zoom - 1.0).abs() > 1e-4 {
+            let x = at.map_or(lay.lanes.center().x, |at| at.x);
+            sight.zoom(lay.lanes, timeline, x.max(lay.lanes.min.x), zoom);
+        } else if scroll != Vec2::ZERO {
+            sight.slide(lay.lanes, timeline, -scroll.x);
+            sight.scroll(room, timeline, -scroll.y);
+        }
+    }
+    if lanes.dragged_by(PointerButton::Middle) {
+        let by = lanes.drag_delta();
+        sight.slide(lay.lanes, timeline, -by.x);
+        sight.scroll(room, timeline, -by.y);
+        ui.ctx().set_cursor_icon(eframe::egui::CursorIcon::Grabbing);
+    }
+    desk.rows.in_sight = shows(&sight);
+    desk.look(sight);
+}
+
+/// How much closer a step looks.
+const CLOSER: f32 = 1.5;
+
+/// What a click on the rows does that a press does not: the menu, and a patch opened.
+fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
+    let Some(at) = lanes.interact_pointer_pos() else {
+        return;
+    };
+    let timeline = acts.view.timeline;
+    let spot = clips::spot(lay, timeline, &acts.desk.selected, at);
+    if lanes.secondary_clicked() {
+        acts.desk.rows.menu = Some(match spot {
+            Some(Spot::Key(id, key)) => menus::Target::Key(id, key),
+            Some(spot) => {
+                let id = spot.clip();
+                hand::take(acts, id, false);
+                menus::Target::Clip(id)
+            }
+            None => {
+                let kind = if at.y > lay.middle + MIDDLE * 0.5 {
+                    RowKind::Sound
+                } else {
+                    RowKind::Picture
+                };
+                menus::Target::Empty(lay.nearest(at.x), kind)
+            }
+        });
+    }
+    if lanes.double_clicked()
+        && let Some(Spot::Body(id)) = spot
+        && let Some(clip) = timeline.clip(id)
+    {
+        acts.open_patch(&clip.source);
+    }
+}
+
+/// What lies over the clips: the range, the marks and the playhead, where an edge has caught, the
+/// box round a selection, and one line where there is nothing.
+fn over_clips(
+    ui: &Ui,
+    lay: &Lay,
+    acts: &Acts<'_, '_>,
+    timeline: &Timeline,
+    hand: Option<&Hand>,
+    caught: Option<Frames>,
+) {
+    let theme = acts.view.theme;
+    let painter = ui.painter().with_clip_rect(lay.lanes);
+    if timeline.clips().next().is_none() {
+        let row = lay.rows.iter().find(|l| l.kind == RowKind::Picture);
+        let y = row.map_or(lay.lanes.center().y, |l| l.rect.center().y);
+        painter.text(
+            pos2(lay.lanes.center().x, y),
+            Align2::CENTER_CENTER,
+            "Drag clips here from Media",
+            theme::ui_font(theme::FONT_BASE),
+            theme.text_muted(),
+        );
+    }
+    ruler::over_rows(&painter, lay, acts, timeline);
+    if let Some(at) = caught {
+        let stroke = Stroke::new(1.0, theme.primary());
+        painter.vline(lay.x(at as f64), lay.lanes.y_range(), stroke);
+    }
+    if let Some(band) = hand.and_then(|hand| hand.band(lay)) {
+        let ink = theme.primary();
+        painter.rect(
+            band,
+            0.0,
+            ink.gamma_multiply(0.12),
+            Stroke::new(1.0, ink),
+            StrokeKind::Inside,
+        );
+    }
+}
+
+/// How far a drag has gone, beside the hand and out of its way.
+fn pill(ui: &Ui, lay: &Lay, view: &View<'_>, hand: &Hand) {
+    let Some(said) = &hand.said else {
+        return;
+    };
+    let theme = view.theme;
+    let whole = lay.ruler.union(lay.lanes);
+    let painter = ui.painter().with_clip_rect(whole);
+    let font = theme::ui_font(theme::FONT_BASE - 1.0);
+    let text = painter.layout_no_wrap(said.clone(), font, theme.text_primary());
+    let size = text.size() + vec2(12.0, 6.0);
+    let corner = hand.at + vec2(14.0, -size.y - 10.0);
+    let most = whole.max - size - vec2(2.0, 2.0);
+    let corner = corner.max(whole.min + vec2(2.0, 2.0)).min(most);
+    let rect = Rect::from_min_size(corner, size);
+    painter.rect(
+        rect,
+        theme::RADIUS_SM,
+        theme.bg_header(),
+        Stroke::new(1.0, theme.border_normal()),
+        StrokeKind::Inside,
+    );
+    painter.galley(rect.min + vec2(6.0, 3.0), text, theme.text_primary());
+}
+
+/// The field a name is typed in. The name, once it is said: with Enter, or by going elsewhere.
+/// `Escape` leaves it as it was.
+fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
+    let rename = desk.rows.rename.as_mut()?;
+    let id = ui.id().with("rename");
+    let editor = ui.put(
+        rect,
+        eframe::egui::TextEdit::singleline(&mut rename.text)
+            .font(theme::ui_font(theme::FONT_BASE - 0.5))
+            .margin(vec2(4.0, 2.0))
+            .id(id),
+    );
+    crate::ui::accessible(&editor, WidgetType::TextEdit, "Name");
+    if !rename.focused {
+        editor.request_focus();
+        rename.focused = true;
+        return None;
+    }
+    if ui.input(|i| i.key_pressed(Key::Escape)) {
+        desk.rows.rename = None;
+        return None;
+    }
+    if !editor.lost_focus() {
+        return None;
+    }
+    desk.rows.rename.take().map(|done| done.text)
 }

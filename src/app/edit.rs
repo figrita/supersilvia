@@ -159,6 +159,17 @@ impl App {
         true
     }
 
+    /// Put back the drag in flight on this timeline, on the terms
+    /// [`Self::cancel_node_drag`] puts back a node's.
+    pub fn cancel_timeline_drag(&mut self, node: NodeId) -> bool {
+        if !self.doc.cancel_timeline(node) {
+            return false;
+        }
+        self.after_time_travel();
+        self.end_gesture();
+        true
+    }
+
     /// Has anything changed since the last save?
     pub fn dirty(&self) -> bool {
         self.doc.dirty()

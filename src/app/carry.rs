@@ -62,7 +62,7 @@ impl App {
             };
             self.drop_outline(ctx, rect, within);
             self.drop_words(ctx, canvas, self.landing_line(lands, &file.name));
-        } else if canvas.contains(at) && file.kind() == Kind::Sound {
+        } else if canvas.contains(at) && file.kind() == Kind::Sound && !self.shows_timeline() {
             let line = format!("{}: a sound goes on the Main Input", file.name);
             self.drop_words(ctx, canvas, line);
         }
@@ -102,7 +102,9 @@ impl App {
                 Kind::Model | Kind::Other => None,
             };
         }
-        let workspace = self.active_workspace().filter(|_| !self.show.hidden)?;
+        // A timeline's rows take what is let go of over them themselves.
+        let canvas_shows = !self.show.hidden && !self.shows_timeline();
+        let workspace = self.active_workspace().filter(|_| canvas_shows)?;
         let canvas = self.canvas_rect();
         if !canvas.contains(at) {
             return None;

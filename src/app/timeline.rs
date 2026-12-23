@@ -3,7 +3,7 @@
 //! The timeline tab, answered: what it is drawn from, and what it asked for.
 
 use super::App;
-use crate::graph::{NodeId, WorkspaceId};
+use crate::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Shape, Source};
@@ -73,6 +73,33 @@ impl App {
         let mix = self.sending.mix.ndi || self.sending.mix.syphon;
         let recorded = (self.link.snapshot().recordings.iter()).any(|r| r.output != id);
         (!windows && !sent && !mix && !recorded).then_some(id)
+    }
+
+    /// Whether the tab showing is a timeline's, which has rows where another has a canvas: the
+    /// keys, the menu's zoom and what is dropped are its own there.
+    pub(super) fn shows_timeline(&self) -> bool {
+        self.active_kind() == Some(WorkspaceKind::Timeline)
+    }
+
+    /// The desk of the timeline showing.
+    fn desk_showing(&self) -> Option<(NodeId, &Desk)> {
+        let (id, _) = self.doc.graph().timeline_on(self.active_workspace()?)?;
+        Some((id, self.desks.get(&id)?))
+    }
+
+    /// Whether files let go of here are for the timeline's rows, which place them themselves.
+    pub(super) fn rows_take(&self, ctx: &eframe::egui::Context) -> bool {
+        let at = ctx.input(|i| i.pointer.latest_pos());
+        let desk = self.desk_showing();
+        desk.is_some_and(|(_, desk)| at.is_some_and(|at| desk.takes(at)))
+    }
+
+    /// The View menu's zoom, and its keys, on the timeline showing.
+    pub(super) fn zoom_timeline(&mut self, step: crate::ui::menu::Zoom) {
+        let showing = self.desk_showing().map(|(id, _)| id);
+        if let Some(desk) = showing.and_then(|id| self.desks.get_mut(&id)) {
+            desk.zoom(step);
+        }
     }
 
     /// Draw the timeline of this workspace where it is one, and answer it. False where it is
