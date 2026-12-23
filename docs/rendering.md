@@ -1163,8 +1163,8 @@ each frame's time with the clock, so an audio-reactive patch renders against the
 
 The three warm-ups are `clock::Warmup`: **Black** blanks every Output before frame zero
 (`OutputJob::clear`) and runs nothing before it; **Hold** runs the warm-up frames at `t = 0`
-with zero advance; **Run** runs them at negative time. A film of a timeline starts every Output
-from black whichever it is, so its patches begin where their clips do. **A render's start re-births every
+with zero advance; **Run** runs them at negative time. A film of a timeline is always
+**Black** and has no rows to choose with, so its patches begin where their clips do. **A render's start re-births every
 gear.** Every CPU node starts from scratch — its live instance set aside for a fresh one, or
 a device's reset where it is (`CpuNode::reset`) — and the playhead jumps to the first frame
 (`Transport::start_render`) as a seek, so every gear is born again where the playhead puts it

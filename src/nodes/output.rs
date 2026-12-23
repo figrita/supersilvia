@@ -102,7 +102,7 @@ pub(super) const SNAP: InputDef = InputDef {
 };
 
 /// Frames run before the first one a render keeps.
-pub(super) const WARM_UP: InputDef = InputDef {
+const WARM_UP: InputDef = InputDef {
     key: "warmup",
     label: "Warm-up",
     ty: UniformNumber,
@@ -152,20 +152,6 @@ macro_rules! output_options {
                 label: "Supersampling",
                 default: "1",
                 choices: &[("1", "1x (off)"), ("2", "2x"), ("4", "4x")],
-                kind: $crate::nodes::OptionKind::Runtime,
-                ..$crate::nodes::OptionDef::EMPTY
-            },
-            // What was on screen before frame zero of a render: silvia's three.
-            // `clock::Warmup` is what each becomes.
-            $crate::nodes::OptionDef {
-                key: "warmupMode",
-                label: "Before start",
-                default: "sequence",
-                choices: &[
-                    ("black", "Black"),
-                    ("hold", "Hold first frame"),
-                    ("sequence", "Run the patch"),
-                ],
                 kind: $crate::nodes::OptionKind::Runtime,
                 ..$crate::nodes::OptionDef::EMPTY
             },
@@ -297,20 +283,36 @@ pub static DEF: NodeDef = NodeDef {
     options: output_options!(
         SOUNDS,
         "png",
-        [OptionDef {
-            key: "resolution",
-            label: "Resolution",
-            default: "1280x720",
-            // Any `WIDTHxHEIGHT` the resolution picker writes; the one choice is the
-            // default's home.
-            choices: &[("1280x720", "1280x720")],
-            // `App` reads it into every frame's job and the renderer resizes from that,
-            // keeping the program: the shader is written against `u_resolution` and does
-            // not change.
-            kind: OptionKind::Runtime,
-            resolution: true,
-            ..OptionDef::EMPTY
-        }]
+        [
+            OptionDef {
+                key: "resolution",
+                label: "Resolution",
+                default: "1280x720",
+                // Any `WIDTHxHEIGHT` the resolution picker writes; the one choice is the
+                // default's home.
+                choices: &[("1280x720", "1280x720")],
+                // `App` reads it into every frame's job and the renderer resizes from that,
+                // keeping the program: the shader is written against `u_resolution` and does
+                // not change.
+                kind: OptionKind::Runtime,
+                resolution: true,
+                ..OptionDef::EMPTY
+            },
+            // What was on screen before frame zero of a render: silvia's three.
+            // `clock::Warmup` is what each becomes.
+            OptionDef {
+                key: "warmupMode",
+                label: "Before start",
+                default: "sequence",
+                choices: &[
+                    ("black", "Black"),
+                    ("hold", "Hold first frame"),
+                    ("sequence", "Run the patch"),
+                ],
+                kind: OptionKind::Runtime,
+                ..OptionDef::EMPTY
+            }
+        ]
     ),
     is_output: true,
     row_headings: &[OFFLINE, RECORD, SEND],
