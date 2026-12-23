@@ -699,10 +699,8 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
     edit.extend(
         crate::ui::node_verbs(nodes, state.any_expanded)
             .into_iter()
-            .map(|(label, command)| {
-                // The canvas's `Ctrl+D` sends this same command, so the entry prints it — and
-                // on a Mac, where the bar takes `⌘D` before the window sees it, is that key.
-                let key = matches!(command, Command::Duplicate { .. }).then_some(keys::DUPLICATE);
+            // On a Mac the bar takes `⌘D` before the window sees it, so the entry is that key.
+            .map(|(label, key, command)| {
                 let entry =
                     Entry::new(label, MenuAction::Nodes(command)).unless(any, why::NO_SELECTION);
                 match key {
@@ -864,6 +862,18 @@ fn draw_items(ui: &mut Ui, items: &[Item], actions: &mut Vec<MenuAction>) {
     }
 }
 
+/// A plain row of a menu, the bar's or a right-click's: what it does, and at the right the
+/// keys or the gesture that do the same.
+pub fn row(ui: &mut Ui, label: &str, same: Option<String>, enabled: bool) -> egui::Response {
+    let mut button = egui::Button::new(label);
+    if let Some(same) = same {
+        button = button.shortcut_text(same);
+    }
+    let response = ui.add_enabled(enabled, button);
+    crate::ui::pointing(&response);
+    response
+}
+
 /// One entry with egui. Returns true when it was chosen. A checkbox leaves its menu open, so
 /// a second preference can be flipped beside the first; everything else closes it.
 fn draw_entry(ui: &mut Ui, entry: &Entry) -> bool {
@@ -884,11 +894,8 @@ fn draw_entry(ui: &mut Ui, entry: &Entry) -> bool {
             true,
         ),
         Mark::None => {
-            let mut button = egui::Button::new(entry.label.as_str());
-            if let Some(s) = &entry.shortcut {
-                button = button.shortcut_text(said(ui.ctx(), s));
-            }
-            (ui.add_enabled(entry.enabled, button), true)
+            let keys = entry.shortcut.map(|s| said(ui.ctx(), &s));
+            (row(ui, &entry.label, keys, entry.enabled), true)
         }
     };
     let response = match entry.hover() {

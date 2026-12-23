@@ -10,6 +10,7 @@
 //!
 //! A cable let go over empty canvas with `Ctrl` held opens it a third way: at the pointer,
 //! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
+//! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable.
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
@@ -18,10 +19,11 @@
 //! for the rest of the session: it is the editor's memory, not the document's. Where nothing in
 //! the workspace's own library answers a query and the other does, the list is the other's and
 //! says so, box or no box: an empty list would read as *there is no such node*. A cable's list
-//! is its takers whatever the workspace, since the cable has already said what it wants.
+//! is what fits it whatever the workspace, since the cable has already said what it wants.
 
-use crate::graph::{PortRef, WorkspaceKind};
-use crate::nodes::attach::Taker;
+use crate::command::Command;
+use crate::graph::{Connection, PortRef, WorkspaceId, WorkspaceKind};
+use crate::nodes::attach::{Carrier, Taker};
 use crate::nodes::{NodeDef, REGISTRY};
 use crate::nodes::{library, words};
 use crate::ui::emoji;
@@ -63,27 +65,75 @@ pub struct Browser {
     follow: bool,
     /// It opened, and the Nodes menu has not been told yet.
     just_opened: bool,
-    /// The cable it was opened for, when a cable let go in the open opened it.
+    /// The cable it was opened for, when one was let go in the open or its menu asked.
     cable: Option<Cable>,
 }
 
-/// A cable let go over empty canvas, waiting on a kind to land on.
+/// The cable the browser was opened about, and the kinds that fit it: the list is these and
+/// nothing else.
 #[derive(Debug, Clone)]
-pub struct Cable {
-    /// The port the cable was dragged out of.
-    pub end: PortRef,
-    /// Where it was let go, in **world** units: the loose end is drawn to here while the
-    /// browser is up.
-    pub at: Pos2,
-    /// The kinds that can take it, each with the port it would land on: the list is these and
-    /// nothing else. See [`crate::nodes::attach::takers`].
-    pub takers: Vec<Taker>,
+pub enum Cable {
+    /// Let go over empty canvas, waiting on a kind to land on.
+    Loose {
+        /// The port the cable was dragged out of.
+        end: PortRef,
+        /// Where it was let go, in **world** units: the loose end is drawn to here while the
+        /// browser is up.
+        at: Pos2,
+        /// Each with the port it would land on: [`crate::nodes::attach::takers`].
+        takers: Vec<Taker>,
+    },
+    /// Joined at both ends, waiting on a kind to go into it.
+    Joined {
+        cable: Connection,
+        /// Each with the ports that would carry it: [`crate::nodes::attach::carriers`].
+        carriers: Vec<Carrier>,
+    },
 }
 
 impl Cable {
-    /// The port a node of this kind takes the cable on.
-    pub fn key(&self, slug: &str) -> Option<&'static str> {
-        self.takers.iter().find(|t| t.slug == slug).map(|t| t.key)
+    /// Whether a node of this kind fits the cable.
+    fn fits(&self, slug: &str) -> bool {
+        match self {
+            Self::Loose { takers, .. } => takers.iter().any(|t| t.slug == slug),
+            Self::Joined { carriers, .. } => carriers.iter().any(|c| c.slug == slug),
+        }
+    }
+
+    /// The one step that lands a node of this kind wired to the cable.
+    pub fn place(&self, slug: &str, at: Pos2, workspace: WorkspaceId) -> Option<Command> {
+        Some(match self {
+            Self::Loose { end, takers, .. } => {
+                let taker = takers.iter().find(|t| t.slug == slug)?;
+                Command::AddConnected {
+                    slug: taker.slug,
+                    at,
+                    workspace,
+                    end: *end,
+                    key: taker.key,
+                }
+            }
+            Self::Joined { cable, carriers } => {
+                let carrier = carriers.iter().find(|c| c.slug == slug)?;
+                Command::AddSpliced {
+                    slug: carrier.slug,
+                    at,
+                    workspace,
+                    from: cable.from,
+                    to: cable.to,
+                    input: carrier.input,
+                    output: carrier.output,
+                }
+            }
+        })
+    }
+
+    /// What the empty search field says the list is.
+    fn hint(&self) -> &'static str {
+        match self {
+            Self::Loose { .. } => "Search what takes this cable…",
+            Self::Joined { .. } => "Search what fits on this cable…",
+        }
     }
 }
 
@@ -101,7 +151,7 @@ impl Browser {
         }
     }
 
-    /// The browser for a cable let go at `at`, on screen, holding only what takes it.
+    /// The browser for a cable, at `at` on screen, holding only what fits it.
     pub fn for_cable(at: Pos2, landing: Pos2, cable: Cable) -> Self {
         Self {
             cable: Some(cable),
@@ -256,18 +306,18 @@ pub fn matches(query: &str) -> Vec<&'static NodeDef> {
     find(query, None, None).nodes
 }
 
-/// [`matches`], narrowed to the kinds in `only` where it is given — a cable's takers — and to
+/// [`matches`], narrowed to the kinds that fit `cable` where there is one, and to
 /// the library of a workspace of `kind` where that is.
 ///
 /// A query with no answer in that library is asked of the rest of the registry before its
 /// letters are looked for in any order, so *cube* on a video workspace finds the solids it
 /// means rather than a video node spelled with those letters.
-pub fn find(query: &str, only: Option<&[Taker]>, kind: Option<WorkspaceKind>) -> Found {
+pub fn find(query: &str, cable: Option<&Cable>, kind: Option<WorkspaceKind>) -> Found {
     let mut all: Vec<&'static NodeDef> = REGISTRY
         .iter()
         .copied()
         .filter(|d| (d.offered)())
-        .filter(|d| only.is_none_or(|takers| takers.iter().any(|t| t.slug == d.slug)))
+        .filter(|d| cable.is_none_or(|c| c.fits(d.slug)))
         .collect();
     all.sort_by_key(|d| d.label);
     let (own, rest): (Vec<_>, Vec<_>) = all
@@ -344,10 +394,10 @@ pub fn show(
         .unwrap_or(false);
     let Found { nodes: hits, other } = find(
         &browser.query,
-        browser.cable.as_ref().map(|c| &c.takers[..]),
+        browser.cable.as_ref(),
         (browser.cable.is_none() && !every).then_some(kind),
     );
-    // A loose cable asks for a node to land on, and a paste is not one.
+    // A cable asks for a node that fits it, and a paste is not one.
     let clipboard = clipboard && browser.cable.is_none();
     let mut out = Outcome {
         chosen: None,
@@ -406,23 +456,23 @@ pub fn show(
                 }
                 ui.add_space(4.0);
             }
-            let cable = browser.cable.is_some();
+            let cable = browser.cable.as_ref();
             let (field, widened) = ui
                 .horizontal(|ui| {
                     let field = ui.add(
                         TextEdit::singleline(&mut browser.query)
                             .id(Id::new("node-browser-search"))
-                            .hint_text(if cable {
-                                "Search what takes this cable…"
-                            } else {
-                                "Search nodes…"
-                            })
+                            .hint_text(cable.map_or("Search nodes…", Cable::hint))
                             .font(FontId::proportional(theme::FONT_BASE))
-                            .desired_width(if cable { f32::INFINITY } else { CHECK_ROOM }),
+                            .desired_width(if cable.is_some() {
+                                f32::INFINITY
+                            } else {
+                                CHECK_ROOM
+                            }),
                     );
                     // Beside the field, and only where the list is the library: a cable's
-                    // list is its takers on any workspace.
-                    let widened = !cable && every_kind(ui, &mut every, kind);
+                    // list is what fits it on any workspace.
+                    let widened = cable.is_none() && every_kind(ui, &mut every, kind);
                     (field, widened)
                 })
                 .inner;
@@ -718,19 +768,22 @@ mod tests {
         );
     }
 
+    /// A cable let go in the open that these kinds take.
+    fn loose(kinds: &[&'static str]) -> Cable {
+        Cable::Loose {
+            end: PortRef::new(crate::graph::NodeId(1), "output"),
+            at: Pos2::ZERO,
+            takers: kinds
+                .iter()
+                .map(|slug| Taker { slug, key: "input" })
+                .collect(),
+        }
+    }
+
     /// A cable's browser lists its takers and nothing else, searched as the full list is.
     #[test]
     fn a_cables_list_is_its_takers() {
-        let only = [
-            Taker {
-                slug: "output",
-                key: "input",
-            },
-            Taker {
-                slug: "invert",
-                key: "input",
-            },
-        ];
+        let only = loose(&["output", "invert"]);
         let all: Vec<_> = find("", Some(&only), None)
             .nodes
             .iter()
@@ -780,10 +833,7 @@ mod tests {
         let found = find("kuwahara", None, Some(WorkspaceKind::Solids));
         assert!(found.other && found.nodes.iter().any(|d| d.slug == "kuwahara"));
         // A cable's list is its takers whatever they are, so there is no other library.
-        let only = [Taker {
-            slug: "output",
-            key: "input",
-        }];
+        let only = loose(&["output"]);
         assert!(find("cube", Some(&only), None).nodes.is_empty());
     }
 

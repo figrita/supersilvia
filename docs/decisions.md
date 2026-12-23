@@ -1042,8 +1042,8 @@ silvia's three. The argument for two was that both work, so both are offered —
 rule *an illegal connection is unofferable, not rejected* applied to a wider notion of legal.
 What it misses is the price: at the **diamond** boundary a conversion costs a readback and a
 frame, which is more than a luminosity node, and a cable that quietly inserts a frame of
-latency is not the same offer as one that fits. So a port the cable can take is drawn as it
-always is, one a node could carry it to wears a dotted ring, and one that is neither is
+latency is not the same offer as one that fits. So a port the cable can take is drawn bigger
+and brighter, one a node could carry it to wears a dotted ring, and one that is neither is
 dimmed — which is silvia's `.port.convertible` and its menu on release, and it also means a
 release on a convertible port has somewhere to go instead of dropping the cable. `Action` is
 exempt from all of it, having nothing to convert to or from.

@@ -3,12 +3,14 @@
 //! Where a node can go on a cable: the kinds a loose cable could land on, and the ports a
 //! node dropped on a cable would carry it through.
 //!
-//! Two gestures ask. A cable let go over empty canvas with `Ctrl` held opens the node browser
+//! Three gestures ask. A cable let go over empty canvas with `Ctrl` held opens the node browser
 //! filtered to [`takers`], and the kind chosen lands wired (`Command::AddConnected`). A node dragged
 //! across a cable lights it where [`splice_ports`] answers, and the drop puts the node into
-//! it (`Command::Splice`). See docs/ui.md, "Cables".
+//! it (`Command::Splice`). *Insert a node…* on a cable's menu opens the browser filtered to
+//! [`carriers`], and the kind chosen lands in the cable (`Command::AddSpliced`). See docs/ui.md,
+//! "Cables".
 //!
-//! Both are answered by the graph's own rule rather than a second one: the question is put
+//! All are answered by the graph's own rule rather than a second one: the question is put
 //! to `Graph::can_connect` on a copy that holds the node, so a dual node's effective types,
 //! a pin and a loop are judged exactly as the cable itself would be. The copy shares every
 //! node it does not write, so asking costs a node per kind and nothing per node already
@@ -40,16 +42,8 @@ pub fn takers(graph: &Graph, end: PortRef, workspace: WorkspaceId) -> Vec<Taker>
         return Vec::new();
     };
     let from_output = node.output(end.key).is_some();
-    let mut scratch = graph.clone();
-    let mut out = Vec::new();
-    for def in REGISTRY.iter().filter(|d| (d.offered)()) {
-        let Some(id) = crate::nodes::add_to_graph_on(&mut scratch, def.slug, Pos2::ZERO, workspace)
-        else {
-            continue;
-        };
-        let Some(fresh) = scratch.get(id) else {
-            continue;
-        };
+    of_every_kind(graph, workspace, |scratch, id, def| {
+        let fresh = scratch.get(id)?;
         let ports = if from_output {
             &fresh.inputs
         } else {
@@ -70,15 +64,52 @@ pub fn takers(graph: &Graph, end: PortRef, workspace: WorkspaceId) -> Vec<Taker>
             .map(|p| p.key)
             .filter(|k| !folded(k))
             .chain(ports.iter().map(|p| p.key).filter(|k| folded(k)))
-            .find(|k| takes(k));
-        if let Some(key) = key {
-            out.push(Taker {
-                slug: def.slug,
-                key,
-            });
-        }
-    }
-    out
+            .find(|k| takes(k))?;
+        Some(Taker {
+            slug: def.slug,
+            key,
+        })
+    })
+}
+
+/// One kind that could go into a cable, and the ports on it that would carry the cable on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Carrier {
+    pub slug: &'static str,
+    pub input: &'static str,
+    pub output: &'static str,
+}
+
+/// Every kind this machine offers that could go into the cable `from` → `to`, in registry
+/// order: a fresh node of each is asked [`splice_ports`], so the kinds offered are the ones a
+/// node dropped on the cable would light it for.
+pub fn carriers(graph: &Graph, from: PortRef, to: PortRef, workspace: WorkspaceId) -> Vec<Carrier> {
+    of_every_kind(graph, workspace, |scratch, id, def| {
+        let (input, output) = splice_ports(scratch, id, from, to)?;
+        Some(Carrier {
+            slug: def.slug,
+            input,
+            output,
+        })
+    })
+}
+
+/// What `ask` answers for a fresh node of every kind this machine offers, in registry order,
+/// each put on a copy of `graph`.
+fn of_every_kind<T>(
+    graph: &Graph,
+    workspace: WorkspaceId,
+    ask: impl Fn(&Graph, NodeId, &'static NodeDef) -> Option<T>,
+) -> Vec<T> {
+    let mut scratch = graph.clone();
+    REGISTRY
+        .iter()
+        .filter(|d| (d.offered)())
+        .filter_map(|def| {
+            let id = crate::nodes::add_to_graph_on(&mut scratch, def.slug, Pos2::ZERO, workspace)?;
+            ask(&scratch, id, def)
+        })
+        .collect()
 }
 
 /// The input and the output that would carry the cable `from` → `to` through `node`, or
@@ -199,6 +230,26 @@ mod tests {
         let checker = found.iter().find(|t| t.slug == "checkerboard");
         assert_eq!(checker.map(|t| t.key), Some("output"), "{found:?}");
         assert!(!found.iter().any(|t| t.slug == "mastergear"), "{found:?}");
+    }
+
+    /// A cable is offered the kinds that carry it on, by the ports a node dropped on it would
+    /// use, and neither a kind that only paints with a picture nor one with no picture at all.
+    #[test]
+    fn a_cable_is_offered_what_carries_it() {
+        let (g, cb, out) = wired();
+        let (from, to) = (PortRef::new(cb, "output"), PortRef::new(out, "input"));
+        let found = carriers(&g, from, to, g.default_workspace());
+        assert!(
+            found.contains(&Carrier {
+                slug: "invert",
+                input: "input",
+                output: "output"
+            }),
+            "{found:?}"
+        );
+        for slug in ["mastergear", "circle"] {
+            assert!(!found.iter().any(|c| c.slug == slug), "{slug}: {found:?}");
+        }
     }
 
     /// The asking leaves the graph it was asked of as it was.

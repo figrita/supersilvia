@@ -4580,16 +4580,30 @@ const OUTLINE_WIDTH: f32 = 1.5;
 /// is two points, so the whole mark is 24 vertices on the frames a drag is in flight.
 const CONVERTIBLE_DASHES: usize = 12;
 
+/// What a port says to a cable in flight.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Offer {
+    /// Nothing: no cable is in flight, or it came out of this port.
+    #[default]
+    None,
+    /// It can land here: the dot is bigger and brighter.
+    Takes,
+    /// It cannot, but a node between the two could carry it: a ring of dashes.
+    Converts,
+    /// It cannot, even through a node: dimmed.
+    Refuses,
+}
+
+/// How much bigger a port that takes the cable in flight is drawn: silvia's own.
+const TAKES_SCALE: f32 = 1.35;
+/// How far toward white its color goes.
+const TAKES_LIFT: f32 = 0.35;
+
 /// How one port dot is drawn this frame: what the canvas worked out about it.
-// Four independent questions about the same dot — dimmed, convertible, connected, lit — and
-// no two of them imply each other, so a state enum would need a variant per combination.
-#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PortLook<'a> {
-    /// A cable is in flight that cannot land here, even through a node.
-    pub dimmed: bool,
-    /// A cable is in flight that cannot land here but a node between the two could carry.
-    pub convertible: bool,
+    /// What this port says to the cable in flight.
+    pub offer: Offer,
     /// An input with something plugged into it.
     pub connected: bool,
     /// This port is on a cable that reaches the port under the pointer, or is that port.
@@ -4634,8 +4648,7 @@ pub fn port(
     theme: &crate::ui::theme::Theme,
 ) -> Response {
     let PortLook {
-        dimmed,
-        convertible,
+        offer,
         connected,
         lit,
         outline,
@@ -4680,9 +4693,11 @@ pub fn port(
             text.push(' ');
             text.push_str(&one_line(words));
         }
-        if convertible {
-            text.push_str(" (convertible)");
-        }
+        text.push_str(match offer {
+            Offer::Takes => " (takes the cable)",
+            Offer::Converts => " (convertible)",
+            Offer::None | Offer::Refuses => "",
+        });
         text
     };
     let hover = || {
@@ -4710,10 +4725,19 @@ pub fn port(
         text
     };
 
-    let color = theme.port(slot.ty);
-    let color = if dimmed {
-        color.gamma_multiply(0.25)
-    } else if lit {
+    // Bigger and brighter where the cable in flight can land, so every place it could go is
+    // seen at once. The square that takes it is the same.
+    let (grown, color) = match offer {
+        Offer::Takes => (
+            canvas::PORT_RADIUS * (TAKES_SCALE - 1.0),
+            theme
+                .port(slot.ty)
+                .lerp_to_gamma(Color32::WHITE, TAKES_LIFT),
+        ),
+        Offer::Refuses => (0.0, theme.port(slot.ty).gamma_multiply(0.25)),
+        Offer::None | Offer::Converts => (0.0, theme.port(slot.ty)),
+    };
+    let color = if lit && offer != Offer::Refuses {
         // The same brightening the cable between them takes, so a port and its wire light
         // as one thing rather than two that happen to agree.
         color.gamma_multiply(1.4)
@@ -4734,7 +4758,7 @@ pub fn port(
     // The third state a port has while a cable is in flight: the cable cannot land here, but
     // a node between the two can carry it. A ring of dashes outside the dot, in the port's
     // own hue — egui has no dashed circle, so it is a dozen short segments on one radius.
-    if convertible {
+    if offer == Offer::Converts {
         let ring = r + CONVERTIBLE_GAP * t.zoom;
         let step = std::f32::consts::TAU / CONVERTIBLE_DASHES as f32;
         let half = step * 0.25;
@@ -4753,14 +4777,21 @@ pub fn port(
     // theme. A data input with nothing in it is a hole, not a gap: the whole interior is the
     // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
     // smaller dot floating inside it. An action port is solid either way.
-    let dot = |fill, stroke| port_shape(slot, t.zoom, 0.0, fill, stroke);
+    let dot = |fill, stroke| port_shape(slot, t.zoom, grown, fill, stroke);
     let ring = Stroke::new(1.5 * t.zoom, color);
+    // Lit from inside while the cable in flight can land in it: a thin ring among dimmed ones
+    // is not seen from across the canvas.
+    let inside = if offer == Offer::Takes {
+        theme.port(slot.ty)
+    } else {
+        theme.port_hole(slot.ty)
+    };
     if connected || !slot.is_input || slot.ty == PortType::Action {
         painter.add(dot(color, Stroke::NONE));
     } else if slot.ty.is_uniform() || slot.ty.is_list() || slot.ty.is_text() {
-        painter.add(dot(theme.port_hole(slot.ty), ring));
+        painter.add(dot(inside, ring));
     } else {
-        painter.add(dot(theme.port_hole(slot.ty), Stroke::NONE));
+        painter.add(dot(inside, Stroke::NONE));
         painter.add(dot(Color32::TRANSPARENT, ring));
     }
 
@@ -4777,7 +4808,7 @@ pub fn port(
         painter.add(port_shape(
             slot,
             t.zoom,
-            OUTLINE_GAP,
+            grown + OUTLINE_GAP,
             Color32::TRANSPARENT,
             stroke,
         ));

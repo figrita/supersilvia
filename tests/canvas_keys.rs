@@ -4,7 +4,7 @@
 //!
 //! Delete, Backspace, `Ctrl`+D, `Ctrl`+A, `Escape`, Home and `.` on the canvas; a cable let go
 //! in the open with `Ctrl` held, which opens the browser on what takes it; a node dropped on a cable, which
-//! splices it in; the words a refused port says; and the selection count. See docs/ui.md,
+//! splices it in; a cable's own menu; what a port says to a cable in flight; and the selection count. See docs/ui.md,
 //! "The canvas's keys" and "Cables".
 //!
 //! A file of its own rather than more of `tests/ui.rs`, with the few helpers it needs written
@@ -532,6 +532,164 @@ fn a_node_dropped_on_a_cable_splices_in() {
         }],
         "one undo puts the cable back"
     );
+}
+
+fn right_click(h: &mut Harness<'_, App>, at: Pos2) {
+    move_to(h, at);
+    for pressed in [true, false] {
+        h.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    h.run_steps(2);
+}
+
+/// A checkerboard cabled into an Output well to its right, and the middle of that cable.
+fn cabled(h: &mut Harness<'_, App>) -> (NodeId, NodeId, Pos2) {
+    on_a_plane(h);
+    let cb = add_at(h, "checkerboard", Pos2::new(40.0, 200.0));
+    let out = add_at(h, "output", Pos2::new(700.0, 200.0));
+    connect(h, (cb, "output"), (out, "input"));
+    let name = format!("cable checkerboard{cb}.output to output{out}.input");
+    let middle = h.get_by_label(&name).rect().center();
+    (cb, out, middle)
+}
+
+/// **A right-click on a cable is about that cable**: Delete takes it out, on its middle and
+/// anywhere else along it, with several nodes selected or none.
+#[test]
+fn a_cables_menu_deletes_it() {
+    let mut h = harness();
+    let (cb, out, middle) = cabled(&mut h);
+    h.state_mut().select_only(&[cb, out]);
+    h.run_steps(2);
+    // Just inside a cable's reach, and off the middle's own handle.
+    for at in [middle, middle + egui::vec2(12.0, 0.0)] {
+        right_click(&mut h, at);
+        assert!(
+            h.query_by_label("add checkerboard").is_none(),
+            "the canvas's browser opened over a cable"
+        );
+        assert!(h.query_by_label("2 selected").is_none());
+        h.get_by_label_contains("Delete").click();
+        h.run_steps(2);
+        assert!(h.state().graph().connections().is_empty());
+        assert_eq!(h.state().graph().len(), 2, "the nodes stayed");
+        assert!(h.query_by_label_contains("Insert a node").is_none());
+        h.state_mut().undo();
+        h.run_steps(2);
+        assert_eq!(h.state().graph().connections().len(), 1);
+    }
+}
+
+/// *Insert a node…* lists only what fits on the cable, and the one chosen lands in it where the
+/// click was, in one step.
+#[test]
+fn a_cables_menu_puts_a_node_into_it() {
+    let mut h = harness();
+    let (cb, out, middle) = cabled(&mut h);
+    let steps = h.state().history().len();
+    right_click(&mut h, middle);
+    h.get_by_label_contains("Insert a node").click();
+    h.run_steps(3);
+    assert!(h.query_by_label("add invert").is_some());
+    assert!(
+        h.query_by_label("add circle").is_none(),
+        "a Circle only paints with a picture"
+    );
+    h.input_mut()
+        .events
+        .push(egui::Event::Text("invert".to_owned()));
+    h.step();
+    key(&mut h, egui::Key::Enter);
+    h.run_steps(2);
+
+    let inv = h.state().graph().iter().map(|(id, _)| id).last().unwrap();
+    let mut cables = h.state().graph().connections().to_vec();
+    cables.sort_by_key(|c| c.from.node);
+    let cable = |from, to| supersilvia::graph::Connection {
+        from: PortRef::new(from, "output"),
+        to: PortRef::new(to, "input"),
+    };
+    assert_eq!(cables, [cable(cb, inv), cable(inv, out)]);
+    let across = header(&h, "invert", inv).x - middle.x;
+    assert!(across.abs() < 60.0, "landed {across} away from the click");
+    assert_eq!(h.state().history().len(), steps + 1, "one step");
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(h.state().graph().connections(), [cable(cb, out)]);
+    assert_eq!(h.state().graph().len(), 2);
+}
+
+/// Paste from the menu lands where the right-click was, on a plane as on a strip.
+#[test]
+fn a_menus_paste_lands_at_the_click_on_a_plane() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let ids = [
+        add_at(&mut h, "checkerboard", Pos2::new(40.0, 40.0)),
+        add_at(&mut h, "invert", Pos2::new(300.0, 40.0)),
+    ];
+    h.state_mut().select_only(&ids);
+    h.run_steps(2);
+    let at = Pos2::new(420.0, 500.0);
+    right_click(&mut h, at);
+    h.get_by_label_contains("Copy").click();
+    h.run_steps(2);
+    right_click(&mut h, at);
+    h.get_by_label_contains("Paste").click();
+    h.run_steps(2);
+    let world = h
+        .state()
+        .canvas_transform()
+        .to_world(h.state().canvas_origin(), at);
+    let landed = h.state().graph().iter().nth(2).expect("a copy").1.pos;
+    assert!((landed - world).length() < 1.0, "{landed:?} not {world:?}");
+}
+
+/// A cable that runs under a node is not what a click on that node is about.
+#[test]
+fn a_node_over_a_cables_middle_keeps_its_own_menu() {
+    let mut h = harness();
+    let (_, _, middle) = cabled(&mut h);
+    let world = h
+        .state()
+        .canvas_transform()
+        .to_world(h.state().canvas_origin(), middle);
+    let over = add_at(&mut h, "invert", world - egui::vec2(60.0, 10.0));
+    right_click(&mut h, middle);
+    assert!(h.query_by_label_contains("Insert a node").is_none());
+    assert!(h.query_by_label_contains("Duplicate").is_some());
+    assert_eq!(h.state().canvas_selection(), vec![over]);
+}
+
+/// While a cable is in flight every port it can land on says so, and the rest do not; let go,
+/// and none does.
+#[test]
+fn ports_that_take_the_cable_in_flight_say_so() {
+    let mut h = harness();
+    on_a_plane(&mut h);
+    let cb = add_at(&mut h, "checkerboard", Pos2::new(40.0, 100.0));
+    let inv = add_at(&mut h, "invert", Pos2::new(400.0, 100.0));
+    let out = add_at(&mut h, "output", Pos2::new(700.0, 100.0));
+    let takes = |h: &Harness<'_, App>| h.query_all_by_label_contains("(takes the cable)").count();
+    assert_eq!(takes(&h), 0);
+    let from = port(&h, &format!("checkerboard{cb}.output"));
+    hold_and_move(&mut h, from, from + egui::vec2(60.0, 200.0));
+    for (slug, id) in [("invert", inv), ("output", out)] {
+        let name = format!("{slug}{id}.input (varying color input) (takes the cable)");
+        assert!(h.query_by_label(&name).is_some(), "{name}");
+    }
+    assert!(
+        h.query_by_label(&format!("checkerboard{cb}.output (varying color output)"))
+            .is_some(),
+        "the port it came from is not one it can land on"
+    );
+    release_at(&mut h, from + egui::vec2(60.0, 200.0));
+    assert_eq!(takes(&h), 0);
 }
 
 /// A port's hover says what it is called and what it takes or gives, in a person's words, and

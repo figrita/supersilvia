@@ -47,6 +47,24 @@ fn add_node(
     Some(id)
 }
 
+/// Take the cable between `ends` out and carry it through `node` instead, in by the first of
+/// `ports` and out by the second. On a caller's copy, so a refusal changes nothing.
+fn splice(
+    graph: &mut Graph,
+    node: NodeId,
+    (from, to): (PortRef, PortRef),
+    (input, output): (&'static str, &'static str),
+) -> Result<(), CommandError> {
+    if !graph.disconnect_edge(from, to) {
+        return Err(CommandError::NotConnected(to));
+    }
+    graph
+        .connect(from, PortRef::new(node, input))
+        .and_then(|_| graph.connect(PortRef::new(node, output), to))
+        .map(drop)
+        .map_err(CommandError::Refused)
+}
+
 /// What a command did that some other part answers for.
 #[derive(Debug)]
 pub(in crate::app) struct Applied {
@@ -234,13 +252,27 @@ impl Document {
                 }
                 // On a copy: the old cable goes and the two new ones land, or nothing changes.
                 let mut graph = Graph::clone(&self.graph);
-                if !graph.disconnect_edge(from, to) {
-                    return Err(CommandError::NotConnected(to));
+                splice(&mut graph, node, (from, to), (input, output))?;
+                self.graph = std::sync::Arc::new(graph);
+                self.mark(&mut out, to.node);
+            }
+            Command::AddSpliced {
+                slug,
+                at,
+                workspace,
+                from,
+                to,
+                input,
+                output,
+            } => {
+                if !self.graph.has_workspace(workspace) {
+                    return Err(CommandError::NoSuchWorkspace(workspace));
                 }
-                graph
-                    .connect(from, PortRef::new(node, input))
-                    .and_then(|_| graph.connect(PortRef::new(node, output), to))
-                    .map_err(CommandError::Refused)?;
+                // On a copy, for the reason a bridge is: a refused cable leaves no node behind.
+                let mut graph = Graph::clone(&self.graph);
+                let id = add_node(&mut graph, slug, at, workspace, env)
+                    .ok_or(CommandError::NoSuchNodeKind(slug))?;
+                splice(&mut graph, id, (from, to), (input, output))?;
                 self.graph = std::sync::Arc::new(graph);
                 self.mark(&mut out, to.node);
             }

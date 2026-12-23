@@ -54,7 +54,7 @@ use crate::command::Command;
 use crate::graph::{Graph, LayoutMode, NodeId, PortRef, PortType, WorkspaceId};
 use crate::render::Fit;
 use canvas::Transform;
-use eframe::egui::{Key, Modifiers, Pos2, Rect, Sense, Stroke, Ui, vec2};
+use eframe::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, vec2};
 use node_widget::PortSlot;
 
 pub use context::{CanvasFrame, Effects, NodeCtx};
@@ -471,6 +471,8 @@ pub struct CanvasState {
     /// positions and nothing else, so the cables the answer was worked out over are the ones
     /// under the hand until then. See [`crate::nodes::attach::splice_ports`].
     splice: Option<SpliceAnswer>,
+    /// The cable whose right-click menu is open.
+    cable_menu: Option<crate::graph::Connection>,
 }
 
 /// One answer of [`crate::nodes::attach::splice_ports`], kept with the question it answers.
@@ -1030,7 +1032,8 @@ fn phi_cable(step: u32) -> eframe::egui::Color32 {
 /// that the copy is obviously the same thing.
 pub const DUPLICATE_OFFSET: eframe::egui::Vec2 = eframe::egui::vec2(24.0, 24.0);
 
-/// The four verbs a selection is offered, as each reads and the command it sends: Duplicate,
+/// The four verbs a selection is offered, as each reads, the canvas's key for it where it has
+/// one, and the command it sends: Duplicate,
 /// Collapse or Expand, Reset controls, Disconnect all. The right-click menu and the Edit menu
 /// both draw these, so the two doors to them cannot drift apart.
 ///
@@ -1038,11 +1041,15 @@ pub const DUPLICATE_OFFSET: eframe::egui::Vec2 = eframe::egui::vec2(24.0, 24.0);
 /// toggling each node into the opposite of what it was, which would scramble a mixed
 /// selection. With nothing selected it reads Collapse too, since a greyed *Expand* suggests
 /// something is collapsed when nothing is chosen at all.
-pub fn node_verbs(nodes: &[NodeId], any_expanded: bool) -> [(&'static str, Command); 4] {
+pub fn node_verbs(
+    nodes: &[NodeId],
+    any_expanded: bool,
+) -> [(&'static str, Option<KeyboardShortcut>, Command); 4] {
     let nodes = nodes.to_vec();
     [
         (
             "Duplicate",
+            Some(menu::keys::DUPLICATE),
             Command::Duplicate {
                 nodes: nodes.clone(),
                 offset: DUPLICATE_OFFSET,
@@ -1054,13 +1061,18 @@ pub fn node_verbs(nodes: &[NodeId], any_expanded: bool) -> [(&'static str, Comma
             } else {
                 "Expand"
             },
+            None,
             Command::SetCollapsed {
                 nodes: nodes.clone(),
                 collapsed: any_expanded,
             },
         ),
-        ("Reset controls", Command::ResetControls(nodes.clone())),
-        ("Disconnect all", Command::DisconnectAll(nodes)),
+        (
+            "Reset controls",
+            None,
+            Command::ResetControls(nodes.clone()),
+        ),
+        ("Disconnect all", None, Command::DisconnectAll(nodes)),
     ]
 }
 
@@ -1086,28 +1098,28 @@ fn selection_menu(
         ui.label(format!("{} selected", nodes.len()));
         ui.separator();
     }
+    // Every row prints the key that does the same, as the Edit menu's do.
+    let row = |ui: &mut Ui, label: &str, key: Option<KeyboardShortcut>, enabled: bool| {
+        let key = key.map(|key| menu::said(ui.ctx(), &key));
+        menu::row(ui, label, key, enabled)
+    };
     // The clipboard three first, where every editor keeps them. Copy and Cut act on the
     // selection this menu is already displaying; Paste needs nothing selected at all, so it
     // is offered whenever the clipboard holds something and lands at the click that opened
     // the menu.
     let any = !nodes.is_empty();
-    let entry = ui.add_enabled(any, eframe::egui::Button::new("Copy"));
-    pointing(&entry);
-    if entry.clicked() {
+    if row(ui, "Copy", Some(menu::keys::COPY), any).clicked() {
         *clip = Some(ClipAction::Copy(nodes.to_vec()));
         ui.close();
     }
-    let entry = ui.add_enabled(any, eframe::egui::Button::new("Cut"));
-    pointing(&entry);
-    if entry.clicked() {
+    if row(ui, "Cut", Some(menu::keys::CUT), any).clicked() {
         *clip = Some(ClipAction::Cut(nodes.to_vec()));
         ui.close();
     }
-    let entry = ui
-        .add_enabled(can_paste, eframe::egui::Button::new("Paste"))
-        .on_disabled_hover_text(menu::why::EMPTY_CLIPBOARD);
-    pointing(&entry);
-    if entry.clicked() {
+    if row(ui, "Paste", Some(menu::keys::PASTE), can_paste)
+        .on_disabled_hover_text(menu::why::EMPTY_CLIPBOARD)
+        .clicked()
+    {
         *clip = Some(ClipAction::Paste { at: Some(paste_at) });
         ui.close();
     }
@@ -1115,14 +1127,16 @@ fn selection_menu(
     let any_open = nodes
         .iter()
         .any(|id| graph.get(*id).is_some_and(|n| !n.collapsed));
-    for (label, command) in node_verbs(nodes, any_open) {
-        if ui.button(label).clicked() {
+    for (label, key, command) in node_verbs(nodes, any_open) {
+        if row(ui, label, key, true).clicked() {
             out.push(command);
             ui.close();
         }
     }
     workspaces_menu(ui, graph, nodes, out);
-    if ui.button("Delete").clicked() {
+    // Under a rule of its own, away from the entries a hand reaches for more often.
+    ui.separator();
+    if row(ui, "Delete", Some(menu::keys::DELETE), true).clicked() {
         out.push(Command::RemoveNodes(nodes.to_vec()));
         ui.close();
     }
@@ -1265,9 +1279,12 @@ pub fn show(ui: &mut Ui, state: &mut CanvasState, frame: &CanvasFrame<'_>) -> Ef
     let mut open = state.open;
     nodes(ui, state, &pass, &drawn.outline, &mut fx, &mut open);
     drag_nodes(ui, state, &pass, &mut fx);
-    cable_handles(ui, &pass, drawn.handles, &mut fx);
+    let asked = cable_handles(ui, &pass, drawn.handles, &mut fx);
     marquee(ui, state, &pass);
-    background_menu(state, &pass, &mut fx);
+    if asked.is_none() {
+        background_menu(state, &pass, &mut fx);
+    }
+    cable_menu(ui, state, &pass, asked, &mut fx);
 
     popups(ui, state, &pass, previously, open, &mut fx);
     browser(ui, state, &pass, &mut fx);
@@ -1358,6 +1375,14 @@ fn view(
     }
     creep(ui, state, rect, linear);
     settle(ui, state, layouts, rect, linear);
+    // Where a right-click landed, for whatever menu it opens. Read here, before any menu is
+    // drawn: inside one the pointer is over the menu, and a Paste would land under its own
+    // entry rather than under the click that asked for it.
+    if ui.input(|i| i.pointer.secondary_clicked())
+        && let Some(p) = ui.ctx().pointer_latest_pos()
+    {
+        state.menu_at = state.transform.to_world(rect.min, p);
+    }
     if background.clicked() {
         // Shift-click on nothing is an additive gesture that added nothing, not a clear.
         if !shift {
@@ -1505,14 +1530,6 @@ fn settle(ui: &Ui, state: &mut CanvasState, layouts: &canvas::Layouts, rect: Rec
     // than the viewport, or sits past an end the pan cannot reach.
     if state.pan_target.is_some() && state.transform == before_glide {
         state.pan_target = None;
-    }
-    // Where a right-click landed, for whatever menu it opens. Read here, before any menu is
-    // drawn: inside one the pointer is over the menu, and a Paste would land under its own
-    // entry rather than under the click that asked for it.
-    if ui.input(|i| i.pointer.secondary_clicked())
-        && let Some(p) = ui.ctx().pointer_latest_pos()
-    {
-        state.menu_at = state.transform.to_world(state.origin, p);
     }
 }
 
@@ -1835,7 +1852,11 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
         // The cable a node in hand would go into: lit in the selection's color, since what
         // it says is *this is where the node you are holding goes*.
         let inserting = pass.hover.insert.is_some_and(|(i, ..)| i == ordinal);
-        let emphasized = hovered || touches_hovered_port || inserting;
+        // The cable a menu or the browser is open about stays lit while the pointer is on it.
+        let asked = state.cable_menu == Some(*connection)
+            || matches!(state.browser.as_ref().and_then(browse::Browser::cable),
+                Some(browse::Cable::Joined { cable, .. }) if cable == connection);
+        let emphasized = hovered || touches_hovered_port || inserting || asked;
         // 2.5px for data, 1.5px for action; wider and brightened when emphasized, which is also
         // the click-to-delete affordance for the nearest cable.
         let base = if from.ty == PortType::Action {
@@ -1897,10 +1918,11 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
     }
     // A cable let go in the open stays drawn to where it was let go while the browser asks
     // what it lands on, so the list reads as an answer about that cable.
-    if let Some(loose) = state.browser.as_ref().and_then(browse::Browser::cable)
-        && let Some(anchor) = pass.find(loose.end)
+    if let Some(browse::Cable::Loose { end, at, .. }) =
+        state.browser.as_ref().and_then(browse::Browser::cable)
+        && let Some(anchor) = pass.find(*end)
     {
-        let at = state.transform.to_screen(pass.view.origin, loose.at);
+        let at = state.transform.to_screen(pass.view.origin, *at);
         cable::Curve::new(anchor.center, at, anchor.ty, prefs.cable_droop)
             .paint(&pass.view.painter, Stroke::new(2.0, theme.port(anchor.ty)));
     }
@@ -2069,18 +2091,20 @@ fn ports(
         };
         // The three states a port has while a cable is in flight: one it can take, one a node
         // between the two could carry it to, and one that is neither and is dimmed. An
-        // illegal connection is not rejected, it is unofferable.
-        let (dimmed, convertible) = match state.dragging {
-            Some(src) => {
+        // illegal connection is not rejected, it is unofferable. The port the cable came out
+        // of is none of the three.
+        let offer = match state.dragging {
+            Some(src) if src != slot.port => {
                 let reach = drag_reach(&mut state.reach, graph, src);
                 if legal(graph, reach, src, slot.port) {
-                    (false, false)
+                    node_widget::Offer::Takes
+                } else if bridgeable(graph, reach, src, slot.port) {
+                    node_widget::Offer::Converts
                 } else {
-                    let bridged = bridgeable(graph, reach, src, slot.port);
-                    (!bridged, bridged)
+                    node_widget::Offer::Refuses
                 }
             }
-            None => (false, false),
+            _ => node_widget::Offer::None,
         };
         // An input publishes nothing, so only an output has a value to carry.
         let (published, published_color) = if slot.is_input {
@@ -2092,8 +2116,7 @@ fn ports(
             )
         };
         let look = node_widget::PortLook {
-            dimmed,
-            convertible,
+            offer,
             connected: slot.is_input && pass.fed.contains(&slot.port),
             lit: pass.hover.lit.contains(&slot.port),
             outline: outline.get(&slot.port).copied(),
@@ -2337,7 +2360,8 @@ fn drag_nodes(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
     }
 }
 
-/// Every cable's click handle, interacted with last so a port cannot outrank it.
+/// Every cable's click handle, interacted with last so a port cannot outrank it. Returns the
+/// cable a right-click asked for the menu of.
 ///
 /// Registered now rather than where the curve was painted: a cable's own 12-point click
 /// target can sit close enough to one of its endpoint node's *other* ports — not the one it is
@@ -2351,15 +2375,25 @@ fn cable_handles(
     pass: &Pass<'_>,
     handles: Vec<(crate::graph::Connection, Pos2, bool)>,
     fx: &mut Effects,
-) {
+) -> Option<crate::graph::Connection> {
     let graph = pass.frame.graph;
+    let background = &pass.view.background;
+    let mut asked = None;
     for (connection, mid, hovered) in handles {
+        // A middle under a node is one nobody sees, and a click there is the node's.
+        let sense = if pass.body_at(mid).is_some() {
+            Sense::hover()
+        } else {
+            Sense::click()
+        };
         let handle = ui.interact(
             eframe::egui::Rect::from_center_size(mid, eframe::egui::vec2(12.0, 12.0)),
             ui.id().with(("cable", connection.from, connection.to)),
-            Sense::click(),
+            sense,
         );
-        cursor(&handle, eframe::egui::CursorIcon::PointingHand);
+        if sense.senses_click() {
+            cursor(&handle, eframe::egui::CursorIcon::PointingHand);
+        }
         crate::ui::accessible(
             &handle,
             eframe::egui::WidgetType::Other,
@@ -2380,12 +2414,74 @@ fn cable_handles(
         // the one gesture here with nothing to fall back on but undo, and it is worth the
         // second click. This one edge, not everything feeding that input: action inputs take
         // many.
-        if handle.double_clicked() || (hovered && pass.view.background.double_clicked()) {
+        if handle.double_clicked() || (hovered && background.double_clicked()) {
             fx.commands.push(Command::DisconnectEdge {
                 from: connection.from,
                 to: connection.to,
             });
         }
+        if handle.secondary_clicked() || (hovered && background.secondary_clicked()) {
+            asked = Some(connection);
+        }
+    }
+    asked
+}
+
+/// A cable's right-click menu: a node into it, or the cable gone. `asked` is the cable
+/// right-clicked this frame.
+///
+/// One menu for the canvas rather than one a cable, opened by hand at the pointer, because a
+/// right-click near a cable is the background's and one on its middle is the handle's.
+fn cable_menu(
+    ui: &Ui,
+    state: &mut CanvasState,
+    pass: &Pass<'_>,
+    asked: Option<crate::graph::Connection>,
+    fx: &mut Effects,
+) {
+    use eframe::egui::{Popup, SetOpenCommand};
+    state.cable_menu = asked.or(state.cable_menu);
+    let Some(cable) = state.cable_menu else {
+        return;
+    };
+    let shown = Popup::menu(&pass.view.background)
+        .id(ui.id().with("cable menu"))
+        .open_memory(asked.map(|_| SetOpenCommand::Bool(true)))
+        .at_pointer_fixed()
+        .show(|ui| {
+            let insert = menu::row(ui, "Insert a node…", None, true).clicked();
+            ui.separator();
+            let delete = menu::row(ui, "Delete", Some("Double-click".to_owned()), true).clicked();
+            if insert || delete {
+                ui.close();
+            }
+            (insert, delete)
+        });
+    let Some((insert, delete)) = shown.map(|s| s.inner) else {
+        state.cable_menu = None;
+        return;
+    };
+    if delete {
+        fx.commands.push(Command::DisconnectEdge {
+            from: cable.from,
+            to: cable.to,
+        });
+    }
+    if insert {
+        // Centered on the click, with its first row on the cable: the node goes where the
+        // hand said, however far off the cable's middle is.
+        let landing = state.menu_at
+            - vec2(
+                canvas::NODE_WIDTH * 0.5,
+                canvas::HEADER_HEIGHT + canvas::PORT_PITCH * 0.5,
+            );
+        let (graph, workspace) = (pass.frame.graph, pass.frame.workspace);
+        let carriers = crate::nodes::attach::carriers(graph, cable.from, cable.to, workspace);
+        state.browser = Some(browse::Browser::for_cable(
+            state.transform.to_screen(pass.view.origin, state.menu_at),
+            landing,
+            browse::Cable::Joined { cable, carriers },
+        ));
     }
 }
 
@@ -2810,23 +2906,13 @@ fn browser(ui: &mut Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effec
     );
     if let Some(slug) = outcome.chosen {
         let (at, workspace) = (browser.landing(), pass.frame.workspace);
-        // A loose cable's browser lands the node wired, in the one step a bridge is.
-        fx.commands.push(
-            match browser.cable().and_then(|c| Some((c.end, c.key(slug)?))) {
-                Some((end, key)) => Command::AddConnected {
-                    slug,
-                    at,
-                    workspace,
-                    end,
-                    key,
-                },
-                None => Command::AddNode {
-                    slug,
-                    at,
-                    workspace,
-                },
-            },
-        );
+        // A cable's browser lands the node wired, in the one step a bridge is.
+        let wired = browser.cable().and_then(|c| c.place(slug, at, workspace));
+        fx.commands.push(wired.unwrap_or(Command::AddNode {
+            slug,
+            at,
+            workspace,
+        }));
     }
     // The browser's Paste row lands the clip where a node chosen from the same panel would
     // land: the background right-click means *something here*, and a paste is one of the two
@@ -3258,7 +3344,7 @@ fn loose_cable(state: &mut CanvasState, pass: &Pass<'_>, end: PortRef, p: Pos2) 
     state.browser = Some(browse::Browser::for_cable(
         p,
         landing,
-        browse::Cable {
+        browse::Cable::Loose {
             end,
             at: world,
             takers,

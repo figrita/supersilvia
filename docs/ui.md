@@ -58,7 +58,7 @@ The pass runs in phases, each a function of its own:
   the view. Its body, its controls and its ports each take that one context and the one
   `Effects`, rather than the frame's maps an argument at a time and an out-parameter per
   answer;
-- **drag** — the node drag in flight, then every cable's handle, the rubber band and the
+- **drag** — the node drag in flight, then every cable's handle and menu, the rubber band and the
   background's menu;
 - **popups** — a control's popup, the browser and the conversion menu, above every node;
 - **keys** — [the canvas's own](#the-canvass-keys), and a refused port's words;
@@ -681,7 +681,8 @@ registry — a row that is not a node would be caught by a search for its letter
 background is where the pointer is when the answer is *something new here*, and one node's
 menu is on that node. With more than one selected, the pointer has no single node to be
 over, and a right-click anywhere in the editor opens the selection's menu instead: see
-[Acting on a selection](#acting-on-a-selection).
+[Acting on a selection](#acting-on-a-selection). On a cable, either way, it opens
+[the cable's menu](#cables).
 
 ### The Nodes menu: a start button, two timers, and a mouse that speaks in crossings
 
@@ -1592,7 +1593,8 @@ than as an absent measurement.
 ## Interaction rules
 
 - **An illegal connection is unofferable, not rejected.** While a cable is dragged, every
-  port that cannot legally receive it is dimmed, via `Graph::can_connect`. Nothing is dropped
+  port that can legally receive it is drawn bigger and brighter and every port that cannot is
+  dimmed, via `Graph::can_connect`. Nothing is dropped
   onto it, so there is no error state: a cable let go there lands on nothing. This is
   silvia's trick and it is worth keeping. A port that cannot take the cable but could take
   it *through a node* is neither of those two states: see
@@ -1776,13 +1778,16 @@ right-clicking one of several selected nodes means.
   whole selection: the pointer has no single node to be over then, and a right-click
   anywhere in the editor means *these*.
 - **Right-click the background with one or none selected** and you get the node browser
-  instead: see [Three ways to the library](#three-ways-to-the-library). One node's menu is
+  instead, unless the pointer is on [a cable](#cables), whose own menu it is: see
+  [Three ways to the library](#three-ways-to-the-library). One node's menu is
   on the node, and the browser carries the Paste row, so the clipboard is reachable from an
   empty canvas without taking that gesture away from the library.
 
 The entries are Copy, Cut, Paste, Duplicate, Collapse/Expand, Reset controls, Disconnect
-all, Workspaces ▸, Move to ▸ and Delete; Duplicate and Delete are keys as well, on the
-selection on this workspace ([The canvas's keys](#the-canvass-keys)). An Output renders from
+all, Workspaces ▸, Move to ▸ and, under a rule of its own, Delete. Copy, Cut, Paste, Duplicate
+and Delete are keys as well, on the selection on this workspace
+([The canvas's keys](#the-canvass-keys)), and each prints its key at the right as the Edit menu's
+do (`menu::row`). An Output renders from
 [its own Render section](#the-render-section-and-its-bar), not from this
 menu. **Collapse/Expand reads as one verb
 for the group**: if any node in it is still open the entry closes them all, rather than
@@ -2391,8 +2396,17 @@ way the cable runs. It is on by default, as in silvia. An action cable ignores i
 Click-to-delete samples the same curve the cable is painted along, so hit-testing follows it
 wherever it runs.
 
-**A cable let go over empty canvas asks what it lands on.** Not on a port and not on a
-node's body, it opens [the node browser](#three-ways-to-the-library) at the pointer, holding
+**A right-click on a cable opens its menu**: *Insert a node…*, and *Delete*, which prints the
+double-click that does the same. It is the cable's on its whole length, within the six points a
+double-click reaches, and whatever is selected; the cable stays lit while the menu is up.
+*Insert a node…* opens [the node browser](#three-ways-to-the-library) on the kinds that fit on
+that cable (`nodes::attach::carriers`, each kind put to the rule a node dropped on the cable is),
+and the one chosen lands where the click was with the cable through it, as one
+`Command::AddSpliced` and so one undo step. Where a node covers a cable's middle, a click there
+is the node's.
+
+**A cable let go over empty canvas with `Ctrl` held asks what it lands on.** Not on a port and
+not on a node's body, it opens [the node browser](#three-ways-to-the-library) at the pointer, holding
 only the kinds that can take the cable, with the cable still drawn to where it was let go.
 The kind chosen lands wired, as one `Command::AddConnected` and so one undo step: out of an
 output, the cable lands on the new node's first input that takes it and the node stands to
@@ -2438,15 +2452,20 @@ and the one chosen inserted between the two and wired both sides.
 
 | state | drawn | what a release does |
 | --- | --- | --- |
-| legal | as it always is | the cable lands |
+| legal | a third bigger, brighter, and filled with its own color | the cable lands |
 | **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port, and the ports' hovers stay down under it |
 | illegal | dimmed | nothing lands, and the words why stay a while |
 
 The ring is twelve short segments on one radius — egui has no dashed circle and a dozen
 two-point dashes read as dotted at every zoom a port is legible at — drawn only on the frames
 a drag is in flight, so it costs nothing the rest of the time. A convertible port's
-accessibility name gains `(convertible)`, which is how a test and an agent see the
-state a picture shows.
+accessibility name gains `(convertible)` and a legal one's `(takes the cable)`, which is how a
+test and an agent see the state a picture shows.
+
+**Every legal port on the canvas grows and brightens at once**, 1.35 times across as silvia's
+do, so a hand sees everywhere the cable could go before it starts toward any of it. Only the
+drawing grows: the square that takes the cable is the one it always is. The port the cable came
+out of is none of the three and is drawn as it was.
 
 **A convertible port is one that `nodes::can_bridge` accepts**, and that is one question with
 three clauses: the graph refuses the cable **only** on type — an action, a cycle, a

@@ -7114,9 +7114,12 @@ fn a_header_in_a_selection_opens_the_selections_menu() {
         "the header opened a single-node menu while two were selected"
     );
 
+    // Each entry with its key at the right, and Delete under a rule of its own.
+    h.snapshot("selection_menu");
+
     // And it acts on both, in one undo step.
     let before = h.state().history().len();
-    h.get_by_label("Delete").click();
+    h.get_by_label("Delete Delete").click();
     h.run_steps(2);
     assert!(h.state().graph().is_empty(), "it deleted only one");
     assert_eq!(h.state().history().len(), before + 1, "not one step");
@@ -7733,7 +7736,7 @@ fn the_background_carries_the_selections_menu_while_several_are_selected() {
 
     // And it acts on both, in one undo step, like the same menu from a header.
     let before = h.state().history().len();
-    h.get_by_label("Delete").click();
+    h.get_by_label("Delete Delete").click();
     h.run_steps(2);
     assert!(h.state().graph().is_empty(), "it deleted only one");
     assert_eq!(h.state().history().len(), before + 1, "not one step");
@@ -13558,8 +13561,8 @@ fn a_color_dropped_on_a_number_offers_a_conversion_and_takes_it() {
 /// this cable to.
 ///
 /// Mid-drag, with no release — the cable is still in flight, which is the only time the ring
-/// is drawn. The `zoom`'s three numbers wear one and its color input does not, because that
-/// one can simply take the cable; the checkerboard's own inputs are dimmed rather than ringed,
+/// is drawn. The `zoom`'s three numbers wear one and its color input is bigger and brighter
+/// instead, because that one can simply take the cable; the checkerboard's own inputs are dimmed rather than ringed,
 /// since a node cannot feed itself whatever sits between.
 #[test]
 fn a_port_a_conversion_could_reach_wears_a_dotted_ring() {
@@ -13597,9 +13600,9 @@ fn a_port_a_conversion_could_reach_wears_a_dotted_ring() {
         "the port does not say it is convertible"
     );
     assert!(
-        h.query_by_label("zoom2.input (varying color input)")
+        h.query_by_label("zoom2.input (varying color input) (takes the cable)")
             .is_some(),
-        "a port the cable can simply land on says nothing extra"
+        "the port the cable can land on does not say so"
     );
     h.snapshot("convertible_ring");
 }

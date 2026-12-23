@@ -178,6 +178,19 @@ pub enum Command {
         input: &'static str,
         output: &'static str,
     },
+    /// Add a node into the middle of a cable: what *Insert a node…* on a cable's menu ends in.
+    ///
+    /// [`Command::Splice`] for a node that is not there yet, and one undo step for the node and
+    /// its two cables, as a bridge's are.
+    AddSpliced {
+        slug: &'static str,
+        at: Pos2,
+        workspace: WorkspaceId,
+        from: PortRef,
+        to: PortRef,
+        input: &'static str,
+        output: &'static str,
+    },
     /// Remove everything feeding an input. A data input takes one connection, an action
     /// input may take several, and clicking the port clears all of them.
     Disconnect {
@@ -532,6 +545,7 @@ impl Command {
                 format!("Add {}, connected", crate::nodes::label_of(slug))
             }
             Self::Splice { node: id, .. } => format!("Insert {}", nodes(&[*id])),
+            Self::AddSpliced { slug, .. } => format!("Insert {}", crate::nodes::label_of(slug)),
             Self::Disconnect { .. } | Self::DisconnectEdge { .. } | Self::DisconnectPort(_) => {
                 "Disconnect".to_owned()
             }
@@ -615,6 +629,12 @@ impl Command {
             | Self::SetLayout { workspace, .. }
             | Self::AutoArrange { workspace, .. } => (Vec::new(), Some(*workspace)),
             Self::Bridge {
+                from,
+                to,
+                workspace,
+                ..
+            }
+            | Self::AddSpliced {
                 from,
                 to,
                 workspace,
