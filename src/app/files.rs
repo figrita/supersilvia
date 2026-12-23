@@ -54,6 +54,8 @@ pub(super) enum FileAsk {
     /// go through `SetOption` and does not enter the undo history — which source the rig is
     /// pointed at is the mixer's kind of state, not an edit.
     MainInput { audio: bool },
+    /// A file let go of over a timeline, by the number it is waited for with. No dialog asks it.
+    Timeline(u64),
 }
 
 impl FileAsk {
@@ -78,7 +80,7 @@ impl FileAsk {
                 Pick::File(accepts.label, accepts.extensions)
             }
             Self::ImportWorkspace => Pick::File("Workspace", &[crate::workspace::EXTENSION]),
-            Self::ImportAsset => Pick::File("Any file", &[]),
+            Self::ImportAsset | Self::Timeline(_) => Pick::File("Any file", &[]),
             Self::ReplaceAsset(reference) => {
                 let accepts = crate::video::look::Kind::of(reference).accepts();
                 Pick::File(accepts.label, accepts.extensions)
@@ -125,6 +127,8 @@ enum Lands {
     Workspace,
     /// A node of this kind on the workspace showing, playing the file.
     Node(&'static crate::nodes::NodeDef),
+    /// A clip on the timeline showing.
+    Clip,
     /// A file in `assets/` and nothing else: the project tab is showing.
     Asset,
     /// The window says a file is coming and not which, so what it makes is not known yet.
@@ -141,12 +145,13 @@ fn lands(path: Option<&std::path::Path>, on: Option<WorkspaceKind>) -> Lands {
         {
             Lands::Workspace
         }
+        Some(_) if on == Some(WorkspaceKind::Timeline) => Lands::Clip,
         Some(p) => on.map_or(Lands::Asset, |on| Lands::Node(node_for_drop(p, on))),
     }
 }
 
-/// The one line a held drop says about itself: "new Video node on Tunnel", "tunnel.ssw:
-/// import as workspace", "gumbasia.webm: add to assets".
+/// The one line a held drop says about itself: "new Video node on Tunnel", "clip.mp4: add to
+/// Timeline 1", "tunnel.ssw: import as workspace", "gumbasia.webm: add to assets".
 ///
 /// Several files say each thing they will make, in one line, counted where there are more of
 /// one: "2 new Video nodes, new Image/GIF node on Tunnel · tunnel.ssw: import as workspace".
@@ -197,6 +202,8 @@ fn drop_line(files: &[(Lands, String)], workspace: Option<&str>) -> String {
         "import as workspace",
         "import as workspaces",
     ));
+    let onto = format!("add to {}", workspace.unwrap_or("this timeline"));
+    parts.extend(named(Lands::Clip, &onto, &onto));
     parts.extend(named(Lands::Asset, "add to assets", "add to assets"));
     parts.extend(named(Lands::Unknown, "import", "import"));
     parts.join(" · ")
@@ -314,6 +321,7 @@ pub(super) fn start_dir(
         | FileAsk::MainInput { .. }
         | FileAsk::ImportWorkspace
         | FileAsk::ReplaceAsset(_)
+        | FileAsk::Timeline(_)
         | FileAsk::ImportAsset => Some(project.to_path_buf()),
     }
 }
@@ -413,6 +421,7 @@ impl App {
                 | FileAsk::ImportAsset
                 | FileAsk::ReplaceAsset(_)
                 | FileAsk::MainInput { .. }
+                | FileAsk::Timeline(_)
         );
         if imports && Imports::too_big(&path, &self.project) {
             let root = self.project.root().to_path_buf();
@@ -438,6 +447,11 @@ impl App {
                     self.media.set_status(format!("imported {reference}"));
                     self.project_tab.select(reference);
                 }
+            }
+            FileAsk::Timeline(number) => {
+                let source = (self.import_asset(&path))
+                    .and_then(|reference| crate::ui::timeline::source_of(&reference));
+                self.backstage.arrivals.arrived(number, source.as_ref());
             }
             FileAsk::ReplaceAsset(from) => {
                 if let Some(to) = self.import_asset(&path) {
@@ -486,6 +500,9 @@ impl App {
     /// **On the project tab a file is an asset and nothing else**: there is no canvas there
     /// to put a node on, and the Assets list is what it joins.
     ///
+    /// **On a timeline a file is a clip**, put where its rows say it was let go, once they have
+    /// been drawn: see [`Self::land_on_timeline`].
+    ///
     /// **A `.ssw` is a workspace and is imported instead**, wherever it is dropped, which is
     /// the same gesture the project tab's Import… is: a thing enters a project at the list it
     /// joins, and dropping it on the window is that import by another route.
@@ -503,9 +520,12 @@ impl App {
         // Read once, before an imported workspace takes the tab.
         let workspace = self.active_workspace();
         let kind = self.active_kind();
+        let timeline = self.timeline_here().map(|(node, _)| node);
         let mut at = self.drop_point(ui.ctx());
+        let mut clips = Vec::new();
         for path in dropped {
             match lands(Some(&path), kind) {
+                Lands::Clip => clips.push(path),
                 Lands::Workspace => self.import_workspace_file(&path),
                 Lands::Asset | Lands::Unknown => self.take_answer(FileAsk::ImportAsset, path),
                 Lands::Node(def) => {
@@ -529,6 +549,9 @@ impl App {
                     self.take_answer(ask, path);
                 }
             }
+        }
+        if let Some(timeline) = timeline.filter(|_| !clips.is_empty()) {
+            self.hold_for_timeline(timeline, clips);
         }
     }
 
@@ -620,8 +643,8 @@ impl App {
     /// While files are held over the window: an outline round where they would land, and one
     /// line saying what the drop will make. Gone the frame they leave or land.
     ///
-    /// `central` is the area between the panels, which is the project tab's when it is
-    /// showing; a workspace's is its canvas.
+    /// `central` is the area between the panels, which is the project tab's or the timeline's
+    /// when it is showing; a workspace's is its canvas.
     pub(super) fn show_drop_hint(&self, ctx: &egui::Context, central: egui::Rect) {
         let held: Vec<Option<std::path::PathBuf>> =
             ctx.input(|i| i.raw.hovered_files.iter().map(|f| f.path.clone()).collect());
@@ -643,7 +666,8 @@ impl App {
             .and_then(|id| self.doc.graph().workspace(id))
             .map(|w| w.name.as_str());
         let line = drop_line(&files, name);
-        let rect = if workspace.is_some() && self.canvas.width() > 0.0 {
+        let on_canvas = kind.is_some_and(|kind| kind != WorkspaceKind::Timeline);
+        let rect = if on_canvas && self.canvas.width() > 0.0 {
             self.canvas_rect()
         } else {
             central
@@ -745,7 +769,12 @@ impl App {
                 self.media.set_status(format!("imported {reference}"));
                 self.take_answer(ask, imported);
             }
-            Err(e) => self.fail(format!("could not import {name}: {e}")),
+            Err(e) => {
+                if let FileAsk::Timeline(number) = ask {
+                    self.backstage.arrivals.arrived(number, None);
+                }
+                self.fail(format!("could not import {name}: {e}"));
+            }
         }
         self.start_import();
     }
@@ -787,6 +816,7 @@ impl App {
     fn restore_view(&mut self) {
         self.tabs = TabState::default();
         self.desks.clear();
+        self.backstage = super::timeline::Backstage::default();
         self.project_tab = ProjectState::default();
         (self.preview, self.removing) = (None, None);
         // A project carries its own pictures and its own media, so nothing from the last one
@@ -1617,6 +1647,10 @@ mod drop_tests {
             "tunnel.ssw: import as workspace",
             "a workspace is a workspace on either tab"
         );
+        let clips =
+            |names: &[&str]| drop_line(&held(names, Some(WorkspaceKind::Timeline)), Some("Cut"));
+        assert_eq!(clips(&["clip.mp4"]), "clip.mp4: add to Cut");
+        assert_eq!(clips(&["a.webm", "b.png", "c.wav"]), "3 files: add to Cut");
         assert_eq!(
             drop_line(&[(Lands::Unknown, String::new())], None),
             "a file: import"

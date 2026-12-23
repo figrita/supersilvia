@@ -258,6 +258,8 @@ pub struct Monitor {
     tapes: Mutex<Arc<[Arc<Tape>]>>,
     /// A render owns the clock: see [`Send::play`].
     rendering: AtomicBool,
+    /// The device may be opened: see [`Monitor::enable`].
+    enabled: AtomicBool,
     rate: AtomicU32,
     /// Held for its lifetime only: cpal stops the stream on drop.
     stream: Mutex<Option<cpal::Stream>>,
@@ -291,6 +293,7 @@ impl Monitor {
             channels: Mutex::new(Vec::new()),
             tapes: Mutex::new(Arc::new([])),
             rendering: AtomicBool::new(false),
+            enabled: AtomicBool::new(false),
             rate: AtomicU32::new(48_000),
             stream: Mutex::new(None),
             error: Mutex::new(None),
@@ -305,6 +308,13 @@ impl Monitor {
     /// What went wrong opening the device, for a node's status line.
     pub fn error(&self) -> Option<String> {
         self.error.lock().ok().and_then(|e| e.clone())
+    }
+
+    /// Let the device be opened by whatever is heard first. The program says so as it starts, and
+    /// without that nothing makes a sound: a timeline is heard from the moment it is in front, and
+    /// a test puts one there.
+    pub fn enable(&self) {
+        self.enabled.store(true, Ordering::Relaxed);
     }
 
     /// Whether a render owns the clock, which silences what plays by it.
@@ -363,6 +373,9 @@ impl Monitor {
     /// Open the device if it is not open. Idempotent, and a failure is remembered rather than
     /// retried every frame.
     fn start(&'static self) {
+        if !self.enabled.load(Ordering::Relaxed) {
+            return;
+        }
         let Ok(mut slot) = self.stream.lock() else {
             return;
         };

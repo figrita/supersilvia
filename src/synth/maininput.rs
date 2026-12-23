@@ -20,10 +20,12 @@
 //! microphone held one for 10.4 s, which in the tick was the whole of the first one
 //! (docs/media.md, the Main Input).
 
-use crate::audio::{self, Analysis, Capture, bands};
+use crate::audio::{self, Analysis, Capture, bands, cut};
+use crate::graph::NodeId;
 use crate::maininput::{AudioSource, MainInput, VideoSource};
 use crate::nodes::Frame;
 use crate::platform::screen;
+use crate::timeline::Timeline;
 use crate::video::silence::Silence;
 use crate::video::steady::Steady;
 use crate::video::stills::Stills;
@@ -52,6 +54,20 @@ enum Sound {
     Silent,
     Decoding(mpsc::Receiver<Result<audio::Track, String>>),
     Ready(Box<audio::Reader>),
+    /// The sound of whichever timeline is playing.
+    Timeline(Box<Soundtrack>),
+}
+
+/// A timeline heard: its files, its analysis, and its sound for a file that takes the Main
+/// Input's.
+#[derive(Default)]
+struct Soundtrack {
+    tracks: cut::Tracks,
+    ear: cut::Ear,
+    player: cut::Player,
+    changed: bool,
+    /// Which one it is.
+    of: Option<NodeId>,
 }
 
 /// A screen capture, from the ask to the pipeline.
@@ -105,6 +121,8 @@ pub struct Live {
     /// Virtual time, while a render owns the clock: `position` is set to this each frame
     /// rather than integrated, so a clip and its sound sit exactly at frame `i / fps`.
     driven: Option<f64>,
+    /// The timeline to hear where the audio source is one, and where it is.
+    timeline: Option<(NodeId, Arc<Timeline>, cut::Now)>,
     /// The clip's frame asked for this tick, and the one its decoder last delivered: a
     /// render holds until they agree.
     clip_asked: Option<u64>,
@@ -180,15 +198,24 @@ impl Live {
         }
     }
 
-    /// Whether its sound is a file's, which a render plays, rather than a device's, which it
-    /// cannot.
-    pub fn plays_a_file(&self) -> bool {
-        !matches!(self.sound, Sound::Silent)
+    /// Whether a render, of a timeline or not, has a sound to play: a file has and a device has
+    /// not, and a timeline's sound is there in a film of it.
+    pub fn plays_in_a_render(&self, of_a_timeline: bool) -> bool {
+        match self.sound {
+            Sound::Silent => false,
+            Sound::Decoding(_) | Sound::Ready(_) => true,
+            Sound::Timeline(_) => of_a_timeline,
+        }
     }
 
     /// Whether anything is actually being heard, as opposed to chosen.
     pub fn hears(&self) -> bool {
-        self.capture.is_some() || matches!(self.sound, Sound::Ready(_))
+        self.capture.is_some()
+            || match &self.sound {
+                Sound::Ready(_) => true,
+                Sound::Timeline(track) => track.of.is_some() && !track.tracks.is_empty(),
+                Sound::Silent | Sound::Decoding(_) => false,
+            }
     }
 
     /// What went wrong, if anything did. One line, for the status bar and the panel.
@@ -311,6 +338,7 @@ impl Live {
         }
         self.tick_video();
         self.tick_audio(want, elapsed);
+        self.tick_timeline(want, resolve, cache);
     }
 
     /// Own the file's time: `Some(t)` places the clip and the sound at `t` seconds on the
@@ -319,11 +347,23 @@ impl Live {
         self.driven = t;
     }
 
+    /// The timeline that is playing, for an audio source that is one, and where it is.
+    pub fn follow(&mut self, timeline: Option<(NodeId, Arc<Timeline>, cut::Now)>) {
+        self.timeline = timeline;
+    }
+
+    /// Whether the sound of its timeline is still being read or worked out: what a render waits for with no
+    /// limit.
+    pub fn preparing(&self) -> bool {
+        matches!(&self.sound, Sound::Timeline(track) if track.tracks.waiting())
+    }
+
     /// Is the file's picture not yet the frame its position names, or its sound not yet read:
     /// what a render holds for.
     pub fn waiting(&self) -> bool {
         matches!(&self.picture, Picture::Stills(stills) if stills.decoding())
             || matches!(self.sound, Sound::Decoding(_))
+            || self.preparing()
             || self.clip_asked.is_some() && self.clip_asked != self.clip_delivered
     }
 
@@ -470,6 +510,11 @@ impl Live {
                 }
             }
             AudioSource::File { asset } => self.decode(&resolve(asset), cache),
+            // The timeline is heard by itself, so this is only ever for a file.
+            AudioSource::Timeline => {
+                self.sound = Sound::Timeline(Box::default());
+                self.monitor = Some(audio::Monitor::shared().open(audio::monitor::Source::Main));
+            }
             // The video source's soundtrack: a clip's, or an NDI source's own sound.
             AudioSource::Video => match video {
                 VideoSource::File { asset } if !VideoSource::is_picture(asset) => {
@@ -664,8 +709,54 @@ impl Live {
 
     /// The played file's next read starts afresh, as [`audio::Reader::rewind`] has it.
     pub fn rewind_sound(&mut self) {
-        if let Sound::Ready(reader) = &mut self.sound {
-            reader.rewind();
+        match &mut self.sound {
+            Sound::Ready(reader) => reader.rewind(),
+            Sound::Timeline(track) => {
+                track.ear.rewind();
+                track.player.rewind();
+            }
+            Sound::Silent | Sound::Decoding(_) => {}
+        }
+    }
+
+    /// The timeline's sound, as a played file's is above: its analysis for the nodes, and its
+    /// samples for a file that takes the Main Input.
+    fn tick_timeline(&mut self, want: &MainInput, resolve: &dyn Fn(&str) -> PathBuf, cache: &Path) {
+        let Sound::Timeline(track) = &mut self.sound else {
+            return;
+        };
+        let Some((id, timeline, now)) = &self.timeline else {
+            // Nothing plays, which is silence and not the last thing that did.
+            if track.of.is_some() {
+                **track = Soundtrack::default();
+                self.analysis = Analysis::default();
+                self.delivered = 0;
+            }
+            return;
+        };
+        if track.of.replace(*id) != Some(*id) {
+            track.ear.rewind();
+            track.player.rewind();
+        }
+        track.changed |= track.tracks.follow(timeline, resolve, cache);
+        if track.tracks.waiting() && now.rendering {
+            return;
+        }
+        let analyzer = &mut track.ear.listener.analyzer;
+        analyzer.config = want.bands;
+        analyzer.thresholds[..bands::BANDS].copy_from_slice(&want.levels);
+        let read = track.ear.hear(timeline, now.head, &track.tracks);
+        self.analysis = read.analysis;
+        if let Some(monitor) = &self.monitor {
+            let now = cut::Now {
+                changed: std::mem::take(&mut track.changed),
+                ..*now
+            };
+            if !monitor.wanted() {
+                track.player.pass(now);
+            } else if let Some((at, sound)) = track.player.play(timeline, now, &track.tracks) {
+                monitor.play(at, &sound);
+            }
         }
     }
 
@@ -727,8 +818,11 @@ impl Live {
         }
     }
 
-    /// How loudly a played sound file comes out of the speakers. Zero is off, as everywhere.
+    /// How loudly a played sound file comes out of the speakers. Zero is off, as everywhere. A
+    /// timeline is never heard from here: it is by itself.
     pub fn set_monitor(&self, volume: f32) {
+        let timeline = matches!(self.sound, Sound::Timeline(_));
+        let volume = if timeline { 0.0 } else { volume };
         if let Some(monitor) = &self.monitor {
             monitor.set_volume(volume);
         }
@@ -822,6 +916,12 @@ impl Live {
                 Sound::Ready(reader) => {
                     format!("playing, {:.0} s", reader.track().duration())
                 }
+                Sound::Timeline(track) if track.of.is_none() => "no timeline playing".to_string(),
+                Sound::Timeline(track) if track.tracks.is_empty() => {
+                    "the timeline has no sound".to_string()
+                }
+                Sound::Timeline(track) if track.tracks.loading() => "decoding sound…".to_string(),
+                Sound::Timeline(_) => "the timeline's sound".to_string(),
                 _ => "nothing open".to_string(),
             },
         }
@@ -846,6 +946,18 @@ impl crate::synth::Synth {
         let resolve = |reference: &str| -> PathBuf { assets.resolve(reference) };
         let cache = assets.cache_dir();
         let elapsed = self.clock.elapsed();
+        let soundtrack = self.soundtrack().and_then(|id| {
+            let timeline = Arc::clone(self.graph.get(id)?.timeline()?);
+            let cue = self.cue(id);
+            let now = cut::Now {
+                elapsed,
+                head: cue.head,
+                changed: false,
+                rendering: cue.rendering,
+            };
+            Some((id, timeline, now))
+        });
+        self.main_input.follow(soundtrack);
         self.main_input
             .reconcile(want, &resolve, &cache, (time, elapsed));
         // Asking PulseAudio costs a round trip, so it happens once at the start and again
@@ -856,7 +968,9 @@ impl crate::synth::Synth {
             self.main_input.ask_devices();
         }
         self.main_input.take_devices();
-        self.main_input.set_monitor(want.monitor);
+        let floor = self.has_the_floor();
+        let volume = if floor { 0.0 } else { want.monitor };
+        self.main_input.set_monitor(volume);
         self.main_input.set_levels(want.levels);
 
         // Collected once for every node that reads them. A frame with no reader still takes

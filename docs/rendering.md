@@ -1153,14 +1153,18 @@ not delivered holds the frame: only what waits ticks again, with the transport w
 it sees no advance and asks for the same frame, and nothing else takes a second step. A
 simulation's passes wait with it, handed over in the job that draws the frame, so a world steps
 on that frame's picture and not on the clip's last. The frame is drawn once every clip has the
-frame it asked for, or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. Live play
+frame it asked for, or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. **What takes
+as long as it takes has no such limit** (`CpuNode::preparing`): a timeline that is still converting a
+clip or decoding a sound holds the film until it is done or has failed. The first frame is ticked once
+more, from scratch, after a hold like that. Live play
 never waits; it shows what the decoder has. The Main Input's clip and sound file are driven to
 each frame's time with the clock, so an audio-reactive patch renders against the file —
 [media.md](media.md#the-main-input).
 
 The three warm-ups are `clock::Warmup`: **Black** blanks every Output before frame zero
 (`OutputJob::clear`) and runs nothing before it; **Hold** runs the warm-up frames at `t = 0`
-with zero advance; **Run** runs them at negative time. **A render's start re-births every
+with zero advance; **Run** runs them at negative time. A film of a timeline starts every Output
+from black whichever it is, so its patches begin where their clips do. **A render's start re-births every
 gear.** Every CPU node starts from scratch — its live instance set aside for a fresh one, or
 a device's reset where it is (`CpuNode::reset`) — and the playhead jumps to the first frame
 (`Transport::start_render`) as a seek, so every gear is born again where the playhead puts it

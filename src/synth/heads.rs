@@ -14,11 +14,17 @@
 //!
 //! The editor says which has the playhead ([`Msg::Inputs`](super::Msg::Inputs)), and says none
 //! does while the show is out in a window or on the network, so opening a tab never stops one.
+//!
+//! **A timeline is heard where it is seen.** On its own tab, in its own window or sent out it is
+//! as loud as it is mixed, and on a deck it has the deck's share of the fade.
 
+use super::plan::Why;
+use super::{Synth, offline};
 use crate::graph::{Graph, NodeId};
-use crate::timeline::{Head, Timeline};
+use crate::nodes::cpu::Cue;
+use crate::timeline::{Frames, Head, RowKind, Timeline};
 use crate::transport::{Command, Seen, Transport};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Default)]
 pub(super) struct Heads {
@@ -84,10 +90,10 @@ impl Heads {
             Command::Play => {
                 head.playing = true;
                 // From its end there is nothing to play, so it starts again.
-                if let Some((from, last)) = timeline.map(stretch)
-                    && head.at >= last
+                if let Some(timeline) = timeline
+                    && at_end(timeline, head.at)
                 {
-                    head.at = from;
+                    head.at = timeline.fps.seconds(timeline.span().0);
                 }
             }
         }
@@ -102,6 +108,15 @@ impl Heads {
             });
         } else {
             self.at.insert(id, head);
+        }
+    }
+
+    /// The transport is about to be a render's: the timeline in front is where it is now for as
+    /// long as that takes.
+    pub fn park(&mut self, transport: &Transport) {
+        if let Some(id) = self.front {
+            let at = transport.playhead();
+            self.at.insert(id, Head { at, playing: false });
         }
     }
 
@@ -182,37 +197,128 @@ fn put(transport: &mut Transport, head: Head) {
     });
 }
 
-/// Where a timeline starts playing from, and the start of its last frame, in seconds.
-fn stretch(timeline: &Timeline) -> (f64, f64) {
+/// Whether `at` is on the last frame a timeline plays to, or past everything on it. Past the end
+/// of a range there is still something to play.
+fn at_end(timeline: &Timeline, at: f64) -> bool {
     let (from, to) = timeline.span();
     let fps = timeline.fps;
-    (fps.seconds(from), fps.seconds((to - 1).max(from)))
+    let on = |end: Frames| at >= fps.seconds((end - 1).max(from));
+    on(to) && at < fps.seconds(to) || on(timeline.end())
 }
 
 /// `head`, having just played `by` seconds, where the timeline lets it be: round to the start
-/// if it loops, and stopped on its last frame if not. One already past the end it plays to goes
-/// on to the end of the last clip.
+/// if it loops, and stopped on its last frame if not. One that was past the end it plays to goes
+/// on, and stops on the last frame of all.
 fn played_on(timeline: &Timeline, head: Head, by: f64) -> Head {
-    let (from, last) = stretch(timeline);
-    let end = timeline.fps.seconds(timeline.span().1);
     // Under a frame's rounding.
-    let near = 1e-6;
-    if head.at < end - near {
+    const NEAR: f64 = 1e-6;
+    let fps = timeline.fps;
+    let (first, to) = timeline.span();
+    let (from, end) = (fps.seconds(first), fps.seconds(to));
+    let past = head.at - by >= end - NEAR && to < timeline.end();
+    let to = if past { timeline.end() } else { to };
+    let end = fps.seconds(to);
+    if head.at < end - NEAR {
         return head;
     }
-    if head.at - by >= end - near && head.at < timeline.fps.seconds(timeline.end()) - near {
-        return head;
-    }
-    if timeline.looping && end > from {
+    if timeline.looping && !past && end > from {
         Head {
             at: from + (head.at - end).max(0.0) % (end - from),
             playing: true,
         }
     } else {
         Head {
-            at: last,
+            at: fps.seconds((to - 1).max(first)),
             playing: false,
         }
+    }
+}
+
+impl Synth {
+    /// Every timeline that something shows, which are those that move.
+    pub(super) fn shown_timelines(&self) -> HashSet<NodeId> {
+        let recorded = |id| self.recordings.iter().any(|r| r.output() == id);
+        let timelines = self.plan.outputs.iter().filter(|o| o.composed);
+        timelines
+            .filter(|o| self.why_shown(o.node).is_some() || recorded(o.node))
+            .map(|o| o.node)
+            .collect()
+    }
+
+    /// Why a timeline is on screen, where it is on one.
+    fn why_shown(&self, id: NodeId) -> Option<Why> {
+        let plan = self.plan.outputs.iter().find(|o| o.node == id);
+        let screen = |why: &Why| matches!(why, Why::Tab | Why::Window | Why::Sent | Why::Capture);
+        // The decks are the synth's own: a claim lands before the plan that knows of it.
+        let deck = self.decks.0 == Some(id) || self.decks.1 == Some(id);
+        plan.and_then(|o| o.mode.why())
+            .filter(screen)
+            .or(deck.then_some(Why::Deck))
+    }
+
+    /// How loud a timeline is on the speakers, 0 to 1. The two decks' shares are of one power,
+    /// so a fade between two sounds holds its loudness.
+    fn heard(&self, id: NodeId) -> f32 {
+        match self.why_shown(id) {
+            None => 0.0,
+            Some(Why::Deck) => {
+                let b = crate::mixer::mix_amount(self.balance);
+                let a = if self.decks.0 == Some(id) {
+                    1.0 - b
+                } else {
+                    0.0
+                };
+                let b = if self.decks.1 == Some(id) { b } else { 0.0 };
+                (a + b).sqrt()
+            }
+            Some(_) => 1.0,
+        }
+    }
+
+    /// What a timeline plays by this tick.
+    pub(super) fn cue(&self, id: NodeId) -> Cue {
+        let output = self.offline.as_ref().map(offline::Render::output);
+        let rendering = output == Some(id);
+        Cue {
+            head: self.heads.head(id, &self.transport, output),
+            volume: if rendering { 1.0 } else { self.heard(id) },
+            rendering,
+        }
+    }
+
+    /// The timeline whose sound the Main Input hears where it is told to listen to one: the one
+    /// being rendered, the one in front, or the loudest there is out.
+    pub(super) fn soundtrack(&self) -> Option<NodeId> {
+        if let Some(render) = &self.offline {
+            let output = render.output();
+            let timeline = self.graph.get(output).and_then(|n| n.timeline());
+            return timeline.map(|_| output);
+        }
+        let loudest = || {
+            // What the show has out before what is only looked at, and the first of two alike.
+            let rank = |id: &NodeId| (self.why_shown(*id) != Some(Why::Tab), self.heard(*id));
+            let mut shown: Vec<_> = self.shown_timelines().into_iter().collect();
+            shown.sort_unstable();
+            shown
+                .into_iter()
+                .filter(|id| self.heard(*id) > 0.0)
+                .reduce(|a, b| if rank(&b) > rank(&a) { b } else { a })
+        };
+        self.heads.front().or_else(loudest)
+    }
+
+    /// Whether a timeline has the speakers to itself: one in front, or being rendered, with
+    /// sounds of its own is heard as its file will be, with nothing over it.
+    pub(super) fn has_the_floor(&self) -> bool {
+        let timeline = match &self.offline {
+            Some(render) => Some(render.output()),
+            None => self.heads.front(),
+        };
+        let timeline = timeline.and_then(|id| self.graph.get(id)?.timeline());
+        timeline.is_some_and(|timeline| {
+            let mut rows = timeline.rows.iter();
+            rows.any(|r| r.kind == RowKind::Sound && !r.off && !r.clips.is_empty())
+        })
     }
 }
 
@@ -322,6 +428,56 @@ mod tests {
         run(&mut s, 2.5, false);
         assert!(s.2.playing());
         assert!((s.2.playhead() - 0.5).abs() < 1e-6, "{}", s.2.playhead());
+    }
+
+    /// Past the range there is still something to play: it goes on to the last frame of all, and
+    /// from there back to the start of the range.
+    #[test]
+    fn past_its_range_it_plays_on_to_the_end_of_everything() {
+        for looping in [false, true] {
+            let mut s = setup(3, looping);
+            let node = s.0.get_mut(T).unwrap();
+            let range = [Change::Range(Some((15, 30)))];
+            let timeline = std::sync::Arc::new(node.timeline().unwrap().apply(&range).unwrap());
+            let value = crate::graph::Value::Timeline(std::sync::Arc::clone(&timeline));
+            node.values.insert(crate::nodes::timeline::CLIPS, value);
+            let play = |s: &mut (Graph, Heads, Transport, f64)| {
+                s.1.command(T, Command::Play, Some(&timeline), &mut s.2);
+            };
+            s.1.ask(Some(T), &mut s.2);
+            // Before the range it plays into it, and stops on its last frame or goes round.
+            play(&mut s);
+            run(&mut s, 1.25, false);
+            let at = if looping { 0.75 } else { 29.0 / 30.0 };
+            assert!((s.2.playhead() - at).abs() < 1e-6, "{}", s.2.playhead());
+            assert_eq!(s.2.playing(), looping);
+            // Put past it, it goes on from there.
+            s.1.command(T, Command::Seek(2.0), Some(&timeline), &mut s.2);
+            play(&mut s);
+            assert_eq!(s.2.playhead(), 2.0);
+            run(&mut s, 0.5, false);
+            assert!((s.2.playhead() - 2.5).abs() < 1e-6 && s.2.playing());
+            run(&mut s, 1.0, false);
+            assert!((s.2.playhead() - 89.0 / 30.0).abs() < 1e-6 && !s.2.playing());
+            play(&mut s);
+            assert_eq!(s.2.playhead(), 0.5, "from the start of the range");
+        }
+    }
+
+    #[test]
+    fn it_keeps_its_place_while_another_output_is_rendered() {
+        let mut s = setup(4, false);
+        s.1.ask(Some(T), &mut s.2);
+        s.1.command(T, Command::Seek(1.5), None, &mut s.2);
+        s.1.command(T, Command::Play, None, &mut s.2);
+        s.1.park(&s.2);
+        let live = s.2.start_render(0.0);
+        s.2.drive(3.0, 3.0);
+        let head = s.1.head(T, &s.2, Some(NodeId(5)));
+        assert_eq!((head.at, head.playing), (1.5, false));
+        s.2.resume(live, s.3);
+        let head = s.1.head(T, &s.2, None);
+        assert_eq!((head.at, head.playing), (1.5, true));
     }
 
     #[test]

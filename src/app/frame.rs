@@ -8,11 +8,13 @@
 
 use super::{App, Pending, document::UNDO_DEPTH, files::FileAsk};
 use crate::clock::Figure;
+use crate::graph::NodeId;
 use crate::render::timing::PaintMark;
 use crate::ui::ask::{Answer, Ask};
 use crate::ui::menu::{self, MenuState};
 use crate::ui::tabs::{self, TabBar};
 use eframe::egui;
+use std::collections::HashMap;
 
 /// What the tab bar keeps free for the time readout and the frame-rate meter when they stand
 /// at its right end.
@@ -119,7 +121,7 @@ impl App {
             match self.midi.answer(action, &self.link, &mut self.project) {
                 Some(crate::ui::midi::MidiAction::GoTo(node)) => go_to = Some(node),
                 Some(crate::ui::midi::MidiAction::ShowMixer) => {
-                    self.prefs.set_mixer_collapsed(false);
+                    self.fold_mixer(false);
                 }
                 _ => {}
             }
@@ -499,8 +501,9 @@ impl eframe::App for App {
         // them itself and none of them guards itself, so consuming them here would take the
         // clipboard away from every field there is. The editor's own focus is the second
         // condition, for the reason `H` and `F` have it: a popped-out picture holding the
-        // keyboard is not the editor.
-        if editor_focused && !ui.ctx().egui_wants_keyboard_input() {
+        // keyboard is not the editor. And a timeline's rows answer all three for clips.
+        let on_timeline = self.on_timeline();
+        if editor_focused && !on_timeline && !ui.ctx().egui_wants_keyboard_input() {
             // **Not `consume_shortcut`.** `egui-winit` never delivers these three as key
             // presses: it recognizes the clipboard chords itself, pushes `Event::Copy`,
             // `Event::Cut` or `Event::Paste` and returns *before* pushing the `Event::Key`
@@ -595,7 +598,7 @@ impl eframe::App for App {
             // one selection across the project, so a node selected on another workspace
             // would otherwise be deleted by a menu naming a node nobody can see.
             selection: selection.clone(),
-            clipboard: self.can_paste(),
+            clipboard: self.can_paste() && !on_timeline,
             any_expanded: selection
                 .iter()
                 .any(|id| self.doc.graph().get(*id).is_some_and(|n| !n.collapsed)),
@@ -701,7 +704,7 @@ impl eframe::App for App {
         // rig.
         let mut input_actions = Vec::new();
         let mut sources = None;
-        let mut search = std::mem::take(&mut self.media_search);
+        let mut list = std::mem::take(&mut self.media_list);
         let input_collapsed = self.prefs.get().main_input_collapsed;
         let input_width = self.prefs.get().main_input_width;
         let input = side_panel(
@@ -717,14 +720,19 @@ impl eframe::App for App {
                 let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
                 let theme = self.theme;
                 let view = self.main_input_view();
-                let panel = crate::ui::maininput::show(ui, &view, &mut search, &theme, lock_cursor);
+                let panel = crate::ui::maininput::show(ui, &view, &mut list, &theme, lock_cursor);
                 if let Some(thumb) = &panel.preview {
                     self.blit_into(ui, thumb);
+                }
+                for (thumb, seen) in &panel.patches {
+                    let mut tile = ui.new_child(egui::UiBuilder::new());
+                    tile.set_clip_rect(*seen);
+                    self.blit_into(&mut tile, thumb);
                 }
                 (input_actions, sources) = (panel.actions, panel.sources);
             },
         );
-        self.media_search = search;
+        self.media_list = list;
         if input.folded {
             self.fold_main_input(!input_collapsed);
         }
@@ -747,7 +755,7 @@ impl eframe::App for App {
         // Where the menu bar is the operating system's, what stands at its end elsewhere is on
         // the mixer's header, or at the end of the tabs while that is folded or too narrow.
         let mut in_mixer = false;
-        let mixer_collapsed = self.prefs.get().mixer_collapsed;
+        let mixer_collapsed = self.mixer_folded();
         let mixer_width = self.prefs.get().mixer_width;
         let mixer = side_panel(
             ui,
@@ -786,7 +794,7 @@ impl eframe::App for App {
             },
         );
         if mixer.folded {
-            self.prefs.set_mixer_collapsed(!mixer_collapsed);
+            self.fold_mixer(!mixer_collapsed);
         }
         if let Some(width) = mixer.resized {
             self.prefs.set_mixer_width(width);
@@ -861,6 +869,7 @@ impl eframe::App for App {
             self.handle_tab(action);
         }
 
+        let between = ui.available_rect_before_wrap();
         let central = egui::CentralPanel::default_margins().show(ui, |ui| {
             // The project tab replaces the canvas. The preview panel stays either way, so an
             // Output goes on rendering while the project is being looked at.
@@ -888,85 +897,12 @@ impl eframe::App for App {
             if self.show_timeline(ui, workspace) {
                 return;
             }
-            // Everything the canvas draws that came out of the tick rather than out of the
-            // graph: the notes, the scopes, the playheads, the traces and what was published.
-            // Read before the snapshot is taken out from under `faults`.
-            let faults: std::collections::HashMap<_, _> = self.faults().into_iter().collect();
-            // Everything read off the snapshot through `self` comes before it is taken, below: what
-            // is left behind is an empty one, which says no render is running.
-            let readouts = self.output_readouts();
-            // One reading of the probes' counts, thresholded for the header warning and
-            // formatted for the strip.
-            let taps = self.link.taps_by_node();
-            let costs = if self.prefs.get().show_costs {
-                self.link
-                    .cost_strips(self.doc.graph(), &taps, self.meters.refresh_ms)
-            } else {
-                std::collections::HashMap::new()
-            };
-            let sampling = super::link::SynthLink::sampling_warnings(self.doc.graph(), &taps);
-            let render_view = self.render_view();
-            let live = self.live_sources();
-            let can_paste = self.can_paste();
-            let snapshot = std::mem::take(self.link.snapshot_mut());
-            let prefs = self.prefs.get();
-            // What a loop of each Master Gear on screen needs, read off the chains below it.
-            let gear_captions = crate::nodes::chain::captions(self.doc.graph(), |id| {
-                self.doc
-                    .graph()
-                    .get(id)
-                    .is_some_and(|n| n.workspaces.contains(&workspace))
-            });
-            let frame = crate::ui::CanvasFrame {
-                graph: self.doc.graph(),
-                workspace,
-                notes: &snapshot.notes,
-                scopes: &snapshot.scopes,
-                playheads: &snapshot.playheads,
-                traces: &snapshot.traces,
-                captions: &snapshot.captions,
-                curves: &snapshot.curves,
-                pucks: &snapshot.pucks,
-                gears: &snapshot.gears,
-                gear_captions: &gear_captions,
-                // A borrowed view of what the last tick published, so a uniform number port
-                // and a connected control show the value rather than the last one stored.
-                uniforms: crate::synth::Uniforms::of(&snapshot),
-                thumbs: &snapshot.thumbs,
-                tabs: &self.project.session().open,
-                assets: self.media.assets(),
-                posters: self.media.asset_thumbnails(),
-                theme: &self.theme,
-                project_background: self.project.mixer().background && self.has_gpu,
-                cleared: self.ground == super::Ground::Cleared,
-                costs: &costs,
-                readouts: &readouts,
-                bindings: self.project.midi(),
-                learning: self.midi.learning(),
-                ghosts: &snapshot.midi_ghosts,
-                sampling: &sampling,
-                faults: &faults,
-                live: &live,
-                popped: self.wall.open(),
-                render: render_view,
-                clipboard: can_paste,
-                nodes_menu_open: self.start.is_open(),
-                window_open: self.closable().next().is_some(),
-                mixer: mixer_rect,
-                main_input_unset: self.project.main_input().is_unset(),
-                prefs: crate::ui::CanvasPrefs {
-                    lock_cursor: prefs.lock_cursor_while_scrubbing,
-                    scroll_x_inverted: prefs.scroll_x_inverted,
-                    port_hover_highlight: prefs.port_hover_highlight,
-                    cable_droop: prefs.cable_droop,
-                    phi_cables: prefs.phi_cables,
-                    node_shadow: prefs.node_shadow,
-                    minimap: prefs.show_minimap,
-                    zoom: prefs.zoom_range(),
-                },
-            };
-            let effects = crate::ui::show(ui, &mut self.canvas, &frame);
-            *self.link.snapshot_mut() = snapshot;
+            let reading = self.canvas_reading(workspace);
+            // Out of `self` for the pass, which reads the rest of it.
+            let mut canvas = std::mem::take(&mut self.canvas);
+            let frame = self.canvas_frame(workspace, &reading, mixer_rect);
+            let effects = crate::ui::show(ui, &mut canvas, &frame);
+            self.canvas = canvas;
             // The canvas is the whole of its own rect rather than a picture inside one, so
             // its aspect is the rect's and there are no bars to fall on — which is what
             // silvia's one surface was.
@@ -1002,9 +938,12 @@ impl eframe::App for App {
                 self.canvas.close_browser();
             }
         });
-        // Over the canvas or the project tab, while files are held over the window.
-        self.show_drop_hint(ui.ctx(), central.response.rect);
-        self.carry_file(ui.ctx(), sources);
+        self.land_on_timeline();
+        self.keep_media(ui.ctx());
+        // Over the canvas or the tab, while files are held over the window. A timeline is drawn to
+        // its tab's own edges, which the panel adds its margins to.
+        self.show_drop_hint(ui.ctx(), central.response.rect.intersect(between));
+        self.carry(ui.ctx(), sources);
 
         if self.offer_arrange {
             let answers = vec![
@@ -1108,7 +1047,129 @@ impl eframe::App for App {
     }
 }
 
+/// What the canvas reads that is worked out for one pass rather than held.
+pub(super) struct CanvasReading {
+    faults: HashMap<NodeId, String>,
+    pub(super) readouts: HashMap<NodeId, crate::ui::OutputReadout>,
+    costs: HashMap<NodeId, crate::ui::Cost>,
+    sampling: HashMap<NodeId, f64>,
+    live: HashMap<NodeId, Vec<crate::ui::LiveSource>>,
+    gear_captions: HashMap<NodeId, String>,
+    pub(super) render: Option<crate::ui::RenderView>,
+    clipboard: bool,
+}
+
 impl App {
+    /// Whether a timeline is the tab in front.
+    pub(super) fn on_timeline(&self) -> bool {
+        self.active_kind() == Some(crate::graph::WorkspaceKind::Timeline)
+    }
+
+    /// Whether the Main Mixer is folded away on the tab in front: a timeline keeps its own
+    /// answer.
+    fn mixer_folded(&self) -> bool {
+        let prefs = self.prefs.get();
+        if self.on_timeline() {
+            prefs.timeline_mixer_collapsed
+        } else {
+            prefs.mixer_collapsed
+        }
+    }
+
+    /// Fold the Main Mixer to its spine on the tab in front, or bring it back.
+    fn fold_mixer(&mut self, folded: bool) {
+        if self.on_timeline() {
+            self.prefs.set_timeline_mixer_collapsed(folded);
+        } else {
+            self.prefs.set_mixer_collapsed(folded);
+        }
+    }
+
+    /// Work out what a pass over `workspace` reads: [`Self::canvas_frame`] borrows it.
+    pub(super) fn canvas_reading(&self, workspace: crate::graph::WorkspaceId) -> CanvasReading {
+        // One reading of the probes' counts, thresholded for the header warning and
+        // formatted for the strip.
+        let taps = self.link.taps_by_node();
+        let graph = self.doc.graph();
+        CanvasReading {
+            faults: self.faults().into_iter().collect(),
+            readouts: self.output_readouts(),
+            costs: if self.prefs.get().show_costs {
+                self.link.cost_strips(graph, &taps, self.meters.refresh_ms)
+            } else {
+                HashMap::new()
+            },
+            sampling: super::link::SynthLink::sampling_warnings(graph, &taps),
+            live: self.live_sources(),
+            // What a loop of each Master Gear on screen needs, read off the chains below it.
+            gear_captions: crate::nodes::chain::captions(graph, |id| {
+                (graph.get(id)).is_some_and(|n| n.workspaces.contains(&workspace))
+            }),
+            render: self.render_view(),
+            clipboard: self.can_paste(),
+        }
+    }
+
+    /// Everything a pass over `workspace` reads: the canvas's, and a timeline's for the parts
+    /// it shares with an Output. `mixer` is where the Main Mixer's panel is on screen.
+    pub(super) fn canvas_frame<'a>(
+        &'a self,
+        workspace: crate::graph::WorkspaceId,
+        reading: &'a CanvasReading,
+        mixer: Option<egui::Rect>,
+    ) -> crate::ui::CanvasFrame<'a> {
+        let snapshot = self.link.snapshot();
+        let prefs = self.prefs.get();
+        crate::ui::CanvasFrame {
+            graph: self.doc.graph(),
+            workspace,
+            notes: &snapshot.notes,
+            scopes: &snapshot.scopes,
+            playheads: &snapshot.playheads,
+            traces: &snapshot.traces,
+            captions: &snapshot.captions,
+            curves: &snapshot.curves,
+            pucks: &snapshot.pucks,
+            gears: &snapshot.gears,
+            gear_captions: &reading.gear_captions,
+            // A borrowed view of what the last tick published, so a uniform number port
+            // and a connected control show the value rather than the last one stored.
+            uniforms: crate::synth::Uniforms::of(snapshot),
+            thumbs: &snapshot.thumbs,
+            tabs: &self.project.session().open,
+            assets: self.media.assets(),
+            posters: self.media.asset_thumbnails(),
+            theme: &self.theme,
+            project_background: self.project.mixer().background && self.has_gpu,
+            cleared: self.ground == super::Ground::Cleared,
+            costs: &reading.costs,
+            readouts: &reading.readouts,
+            bindings: self.project.midi(),
+            learning: self.midi.learning(),
+            ghosts: &snapshot.midi_ghosts,
+            sampling: &reading.sampling,
+            faults: &reading.faults,
+            live: &reading.live,
+            popped: self.wall.open(),
+            render: reading.render,
+            clipboard: reading.clipboard,
+            nodes_menu_open: self.start.is_open(),
+            window_open: self.closable().next().is_some(),
+            mixer,
+            main_input_unset: self.project.main_input().is_unset(),
+            prefs: crate::ui::CanvasPrefs {
+                lock_cursor: prefs.lock_cursor_while_scrubbing,
+                scroll_x_inverted: prefs.scroll_x_inverted,
+                port_hover_highlight: prefs.port_hover_highlight,
+                cable_droop: prefs.cable_droop,
+                phi_cables: prefs.phi_cables,
+                node_shadow: prefs.node_shadow,
+                minimap: prefs.show_minimap,
+                zoom: prefs.zoom_range(),
+            },
+        }
+    }
+
     /// Time the editor's own painting on the GPU, while the Status box is open: at
     /// [`PaintMark::Start`], fold in what has landed and have the timer mark the start ahead
     /// of every shape, and at [`PaintMark::End`] have it mark the end above every window.
@@ -1423,6 +1484,9 @@ impl App {
         }
         if let Some(nodes) = out.cancel_node_drag {
             self.cancel_node_drag(&nodes);
+        }
+        if let Some(node) = out.cancel_timeline {
+            self.cancel_timeline_drag(node);
         }
         // Letting go ends the gesture, so two scrubs of one control are two undo steps rather
         // than one that walks back both. The **release**, not the button being up: a key

@@ -13,7 +13,7 @@
 
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-    fitted_speed, words::Style,
+    fitted_speed, ways::Enter, ways::Way, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -574,14 +574,14 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 right.length = clip.end() - at;
                 right.start = at;
                 right.retime_keys(|key| key - (at - clip.start));
-                right.fade.0 = 0;
+                (right.fade.0, right.comes) = (0, Way::default());
                 right.fit_fades(End::Finish);
                 right
             };
             let up_to_there = |clip: &Clip| {
                 let mut left = clip.clone();
                 left.length = at - clip.start;
-                left.fade.1 = 0;
+                (left.fade.1, left.goes) = (0, Way::default());
                 left.fit_fades(End::Start);
                 left
             };
@@ -608,7 +608,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 right.link = clip
                     .link
                     .map(|link| *links.entry(link).or_insert_with(&mut fresh));
-                right.enter = crate::mixer::Method::default();
+                right.enter = Enter::default();
                 changes.push(put(up_to_there(clip)));
                 changes.push(put(right));
             }
@@ -629,7 +629,7 @@ pub const STILL: f64 = 5.0;
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
 /// clips it makes. A video brings its sound, linked. The first video on a timeline nobody has set
-/// gives it its frame and its rate.
+/// gives it its frame and its rate, and is at the moment `at` was before it did.
 pub fn placing(
     timeline: &Timeline,
     media: &[(Source, Shape)],
@@ -637,6 +637,7 @@ pub fn placing(
     level: usize,
 ) -> (Vec<Change>, Vec<ClipId>) {
     let mut changes = Vec::new();
+    let mut at = at.max(0);
     let mut timeline = timeline.clone();
     let new = Timeline::default();
     if timeline.clips().next().is_none() && (timeline.frame, timeline.fps) == (new.frame, new.fps) {
@@ -647,12 +648,14 @@ pub fn placing(
         let fps = video.and_then(|(_, shape)| Fps::near(shape.fps?));
         changes.extend(fps.map(Change::Fps));
         match timeline.apply(&changes) {
-            Ok(set) => timeline = set,
+            Ok(set) => {
+                at = set.fps.nearest(timeline.fps.seconds(at));
+                timeline = set;
+            }
             Err(_) => changes.clear(),
         }
     }
     let mut placed = Vec::new();
-    let mut at = at.max(0);
     for (source, shape) in media {
         let seconds = shape.seconds.filter(|_| source.is_timed());
         let frames = timeline.fps.frames(seconds.unwrap_or(STILL));
@@ -774,6 +777,41 @@ pub fn linking(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
 pub fn unlinking(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
     let ids = timeline.with_links(ids);
     setting(timeline, &ids, |clip| clip.link = None)
+}
+
+/// The changes that leave `now` with the rows of `then` and with `ids` as they are there. A drag
+/// works out each of its moments from the timeline it began on, and this is what the moment
+/// before has left to change. Every one of `ids` is named, so all of a drag is one step to undo.
+pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
+    let has = |timeline: &Timeline, row: &Row| {
+        let there = timeline.row(row.id);
+        there.is_some_and(|r| r.kind == row.kind)
+    };
+    let seat = |timeline: &Timeline, id: ClipId| {
+        let found = timeline.find(id);
+        found.map(|(row, clip)| (row.id, clip.clone()))
+    };
+    let mut changes = Vec::new();
+    let gone = now.rows.iter().filter(|row| !has(then, row));
+    changes.extend(gone.map(|row| Change::RemoveRow(row.id)));
+    for (at, row) in then.rows.iter().enumerate().filter(|(_, r)| !has(now, r)) {
+        let row = Row {
+            clips: Vec::new(),
+            ..row.clone()
+        };
+        changes.push(Change::AddRow { row, at });
+    }
+    if changes.is_empty() && ids.iter().all(|id| seat(now, *id) == seat(then, *id)) {
+        return changes;
+    }
+    for id in ids {
+        match seat(then, *id) {
+            Some((row, clip)) => changes.push(Change::Put { row, clip }),
+            None if now.clip(*id).is_some() => changes.push(Change::Take(*id)),
+            None => {}
+        }
+    }
+    changes
 }
 
 /// Every frame an edge catches on, in order: the timeline's start, `playhead`, the marks, and

@@ -18,6 +18,7 @@
 //! [`cadence`] finds the finest step the frames are really laid on, so that a clip prepared at
 //! that rate has a place for every one of them.
 
+use crate::timeline::Shape;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_pbutils::MissingPluginMessage;
@@ -164,27 +165,36 @@ pub(crate) struct Probed {
     pub duration: Duration,
 }
 
+/// The streams a file has turned out to hold so far.
+#[derive(Default)]
+struct Streams {
+    /// The first picture's pad.
+    picture: Option<gst::Pad>,
+    sound: bool,
+}
+
 /// Every pad of `dec` into a sink of its own that keeps nothing and waits for nobody but, where
-/// `holds`, the first picture's. Returns the first picture's pad once there is one.
+/// `holds`, the first picture's. Returns what streams there are, as they turn up.
 fn drain(
     pipeline: &gst::Pipeline,
     holds: bool,
     picture: impl Fn(&gst::Pad) + Send + Sync + 'static,
-) -> Arc<Mutex<Option<gst::Pad>>> {
-    let first: Arc<Mutex<Option<gst::Pad>>> = Arc::default();
+) -> Arc<Mutex<Streams>> {
+    let streams: Arc<Mutex<Streams>> = Arc::default();
     if let Some(dec) = pipeline.by_name("dec") {
-        let (first, pipeline) = (Arc::clone(&first), pipeline.downgrade());
+        let (streams, pipeline) = (Arc::clone(&streams), pipeline.downgrade());
         dec.connect_pad_added(move |_, pad| {
             let Some(pipeline) = pipeline.upgrade() else {
                 return;
             };
-            let mut first = first.lock().unwrap_or_else(PoisonError::into_inner);
-            let video = pad
-                .current_caps()
-                .or_else(|| Some(pad.query_caps(None)))
-                .and_then(|c| c.structure(0).map(|s| s.name().starts_with("video/")))
-                .unwrap_or(false);
-            let chosen = video && first.is_none();
+            let mut streams = streams.lock().unwrap_or_else(PoisonError::into_inner);
+            let caps = pad.current_caps().unwrap_or_else(|| pad.query_caps(None));
+            let is = |kind| {
+                caps.structure(0)
+                    .is_some_and(|s| s.name().starts_with(kind))
+            };
+            streams.sound |= is("audio/");
+            let chosen = is("video/") && streams.picture.is_none();
             let Ok(sink) = gst::ElementFactory::make("fakesink")
                 .property("async", chosen && holds)
                 .property("sync", false)
@@ -194,9 +204,9 @@ fn drain(
             };
             if chosen {
                 picture(pad);
-                *first = Some(pad.clone());
+                streams.picture = Some(pad.clone());
             }
-            drop(first);
+            drop(streams);
             if pipeline.add(&sink).is_ok()
                 && let Some(into) = sink.static_pad("sink")
                 && pad.link(&into).is_ok()
@@ -205,7 +215,7 @@ fn drain(
             }
         });
     }
-    first
+    streams
 }
 
 /// Read what a file holds. Blocks for up to [`PATIENCE`] on a slow disk.
@@ -214,54 +224,79 @@ fn drain(
 /// It is a playlist, it needs a decoder this machine has not, it holds no picture, or it is no
 /// media at all.
 pub(crate) fn probe(path: &Path) -> Result<Probed, String> {
+    look(path).and_then(|(probed, _, lacks)| {
+        probed.ok_or_else(|| lacks.unwrap_or_else(|| format!("{}: no video stream", name(path))))
+    })
+}
+
+/// How long a clip or a sound plays, how large and at what rate its picture is where it has
+/// one, and whether it has sound. Blocks as [`probe`] does.
+///
+/// # Errors
+/// As [`probe`], but for a file with no picture, which is one where it has sound.
+pub(crate) fn shape(path: &Path) -> Result<Shape, String> {
+    let (probed, (sound, duration), lacks) = look(path)?;
+    if probed.is_none() && !sound {
+        return Err(lacks.unwrap_or_else(|| format!("{}: nothing in it plays", name(path))));
+    }
+    let rate = probed.and_then(|p| p.rate);
+    Ok(Shape {
+        seconds: (!duration.is_zero()).then_some(duration.as_secs_f64()),
+        size: probed.map(|p| (p.width, p.height)),
+        fps: rate.map(|r| f64::from(r.numer()) / f64::from(r.denom())),
+        sound,
+    })
+}
+
+/// What is read of a file: its picture where it has one, whether it has sound and how long it
+/// is, and the decoders it wants that are not here.
+type Looked = (Option<Probed>, (bool, Duration), Option<String>);
+
+fn look(path: &Path) -> Result<Looked, String> {
     let pipeline = launch(path, "decodebin", "")?;
-    let picture = drain(&pipeline, true, |_| {});
+    let streams = drain(&pipeline, true, |_| {});
     let read = settle(&pipeline, path).and_then(|lacks| {
-        let pad = picture
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-            .ok_or_else(|| lacks.unwrap_or_else(|| format!("{}: no video stream", name(path))))?;
-        let caps = pad.current_caps().ok_or("no caps")?;
-        let shape = caps.structure(0).ok_or("no caps")?;
-        let side = |key| {
-            shape
-                .get::<i32>(key)
-                .ok()
-                .and_then(|side| u32::try_from(side).ok())
-                .unwrap_or(0)
-        };
-        let (width, height) = (side("width"), side("height"));
-        let orientation = orientation(&pad).unwrap_or_default();
-        let on_its_side = orientation.ends_with("90") || orientation.ends_with("270");
-        let (width, height) = if on_its_side {
-            (height, width)
-        } else {
-            (width, height)
-        };
-        Ok(Probed {
-            width,
-            height,
-            turned: !orientation.is_empty() && orientation != "rotate-0",
-            rate: shape
-                .get::<gst::Fraction>("framerate")
-                .ok()
-                .filter(|r| r.numer() > 0 && r.denom() > 0),
-            duration: length(&pipeline),
-        })
+        let streams = streams.lock().unwrap_or_else(PoisonError::into_inner);
+        let (pad, sound) = (streams.picture.clone(), streams.sound);
+        // Not held while the length is waited for: a stream may still turn up.
+        drop(streams);
+        let duration = length(&pipeline);
+        let probed = pad.map(|pad| probed(&pad, duration)).transpose()?;
+        Ok((probed, (sound, duration), lacks))
     });
     let _ = pipeline.set_state(gst::State::Null);
     read
 }
 
-/// How long a clip or a sound plays, or `None` where it cannot be read or does not say. Blocks
-/// as [`probe`] does.
-pub(crate) fn seconds(path: &Path) -> Option<f64> {
-    let pipeline = launch(path, "decodebin", "").ok()?;
-    drain(&pipeline, false, |_| {});
-    let read = settle(&pipeline, path).map(|_| length(&pipeline));
-    let _ = pipeline.set_state(gst::State::Null);
-    read.ok().filter(|d| !d.is_zero()).map(|d| d.as_secs_f64())
+/// A settled picture's pad, read.
+fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
+    let caps = pad.current_caps().ok_or("no caps")?;
+    let shape = caps.structure(0).ok_or("no caps")?;
+    let side = |key| {
+        shape
+            .get::<i32>(key)
+            .ok()
+            .and_then(|side| u32::try_from(side).ok())
+            .unwrap_or(0)
+    };
+    let (width, height) = (side("width"), side("height"));
+    let orientation = orientation(pad).unwrap_or_default();
+    let on_its_side = orientation.ends_with("90") || orientation.ends_with("270");
+    let (width, height) = if on_its_side {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    Ok(Probed {
+        width,
+        height,
+        turned: !orientation.is_empty() && orientation != "rotate-0",
+        rate: shape
+            .get::<gst::Fraction>("framerate")
+            .ok()
+            .filter(|r| r.numer() > 0 && r.denom() > 0),
+        duration,
+    })
 }
 
 /// Take a probe's pipeline to its first frame, or say why it has none. What it lacks is handed

@@ -172,6 +172,9 @@ pub struct Preferences {
     /// Its spine says what it is, and one click opens it.
     pub main_input_collapsed: bool,
     pub mixer_collapsed: bool,
+    /// The Main Mixer folded while a timeline is in front, which has more use for the room: its
+    /// own answer, so going back to a patch finds the mixer as it was there.
+    pub timeline_mixer_collapsed: bool,
     /// The width each side panel was last dragged to, in points. `None` is the panel's own,
     /// 300 for the Main Input and 380 for the Mixer: a preference for the reason the folds
     /// are, since how much of the window a panel takes is about this screen.
@@ -203,6 +206,8 @@ pub struct Preferences {
     pub status_folds: StatusFolds,
     /// Which of the Main Input panel's sections are folded.
     pub main_input_folds: MainInputFolds,
+    /// The same while a timeline is in front, where the panel is for its media.
+    pub timeline_input_folds: MainInputFolds,
     pub window: WindowGeometry,
     /// How large the whole editor is drawn. See [`InterfaceSize`].
     pub interface_size: InterfaceSize,
@@ -252,7 +257,14 @@ impl Default for Preferences {
             allow_software_gpu: false,
             status_folds: StatusFolds::default(),
             main_input_folds: MainInputFolds::default(),
+            timeline_input_folds: MainInputFolds {
+                video: true,
+                audio: true,
+                analyzer: true,
+                media: false,
+            },
             mixer_collapsed: false,
+            timeline_mixer_collapsed: true,
             main_input_width: None,
             mixer_width: None,
             media_size: crate::ui::project::SIZE,
@@ -683,6 +695,11 @@ impl Store {
         set(&mut self.prefs.main_input_folds, folds, &mut self.dirty);
     }
 
+    /// The same while a timeline is in front.
+    pub fn set_timeline_input_folds(&mut self, folds: MainInputFolds) {
+        set(&mut self.prefs.timeline_input_folds, folds, &mut self.dirty);
+    }
+
     pub fn set_main_input_collapsed(&mut self, on: bool) {
         set(&mut self.prefs.main_input_collapsed, on, &mut self.dirty);
     }
@@ -690,6 +707,15 @@ impl Store {
     /// Fold the Main Mixer panel to the right edge, or unfold it.
     pub fn set_mixer_collapsed(&mut self, on: bool) {
         set(&mut self.prefs.mixer_collapsed, on, &mut self.dirty);
+    }
+
+    /// The same while a timeline is in front.
+    pub fn set_timeline_mixer_collapsed(&mut self, on: bool) {
+        set(
+            &mut self.prefs.timeline_mixer_collapsed,
+            on,
+            &mut self.dirty,
+        );
     }
 
     /// The width the Main Input panel was dragged to.

@@ -1,0 +1,642 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! A hand on the rows: what it has hold of, and what that comes to wherever it goes.
+//!
+//! **Every moment of a drag is worked out from the timeline it began on**, by the one function in
+//! [`edit`] that says what the gesture does, and what is drawn is its answer. The document is
+//! sent the difference ([`edit::restating`]) as one live edit after another, which are one step
+//! to undo; a drag put back, with `Escape` or by hand, leaves none.
+
+use super::acts::Acts;
+use super::clips::{Spot, spot};
+use super::lay::Lay;
+use super::time;
+use crate::timeline::edit::{self, Change, Edit};
+use crate::timeline::{Clip, ClipId, End, Frames, RowId, RowKind, Shape, Source, Timeline};
+use crate::transport;
+use eframe::egui::{CursorIcon, Key, Modifiers, Pos2, Rect, Response, Ui};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// How far the pointer goes before a press is a drag, and how near an edge catches.
+const SLOP: f32 = 4.0;
+const REACH: f32 = 8.0;
+
+/// What a click with no drag does to the selection, where the press has not done it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Click {
+    Nothing,
+    /// Leaves only this one selected.
+    Only,
+    /// Takes this one out.
+    Drop,
+}
+
+/// What a hand has hold of.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Grab {
+    /// The selection, by this clip, on the row this far out.
+    Clips {
+        grabbed: ClipId,
+        level: usize,
+        click: Click,
+    },
+    /// One end of a clip, to trim or, stretching, to play faster or slower.
+    End {
+        id: ClipId,
+        end: End,
+        stretch: bool,
+    },
+    Fade {
+        id: ClipId,
+        end: End,
+    },
+    /// Every key of a clip on one frame of it, and where that is by now.
+    Key {
+        id: ClipId,
+        at: Frames,
+        to: Frames,
+    },
+    /// Nothing: a box round what is to be selected, beside these.
+    Box {
+        kept: BTreeSet<ClipId>,
+    },
+    /// A row, by its name, and its place down the timeline were it let go of.
+    Row {
+        id: RowId,
+        to: Option<usize>,
+    },
+    /// The mark that was on this frame.
+    Mark {
+        at: Frames,
+    },
+    Range {
+        end: End,
+    },
+    /// The playhead. It plays on from there where it was playing.
+    Scrub {
+        resume: bool,
+    },
+    /// Nothing more until it is let go of: put back with `Escape`.
+    Spent,
+}
+
+/// A hand on the rows, from the press to the release.
+#[derive(Debug, Clone)]
+pub(super) struct Hand {
+    pub grab: Grab,
+    /// The timeline it began on, and what it has made of it.
+    began: Arc<Timeline>,
+    pub then: Option<Arc<Timeline>>,
+    /// Where it was pressed, and what was there: a frame with its part of one, and how far
+    /// down from the middle.
+    press: Pos2,
+    from: f64,
+    down: f32,
+    /// Where it is.
+    pub at: Pos2,
+    /// Gone far enough to be a drag.
+    pub moved: bool,
+    /// An edit has been sent, and is the step on top of the ring.
+    sent: bool,
+    /// The clips every edit it sends names.
+    ids: BTreeSet<ClipId>,
+    /// The frame an edge of what it has caught on.
+    pub caught: Option<Frames>,
+    /// How far it has gone, in words.
+    pub said: Option<String>,
+}
+
+/// The pointer and what is held with it.
+struct Reading {
+    at: Option<Pos2>,
+    down: bool,
+    released: bool,
+    escape: bool,
+    held: Modifiers,
+}
+
+/// The cursor over what could be taken hold of.
+fn over(spot: Spot, stretch: bool) -> CursorIcon {
+    match spot {
+        Spot::Body(_) => CursorIcon::Grab,
+        Spot::End(..) if stretch => CursorIcon::ResizeColumn,
+        Spot::End(_, End::Start) => CursorIcon::ResizeWest,
+        Spot::End(_, End::Finish) => CursorIcon::ResizeEast,
+        Spot::Fade(..) | Spot::Key(..) => CursorIcon::PointingHand,
+    }
+}
+
+impl Hand {
+    /// A hand that has just pressed on `grab` at `press`.
+    pub fn new(grab: Grab, acts: &Acts<'_, '_>, lay: &Lay, press: Pos2) -> Self {
+        let began = Arc::clone(acts.view.timeline);
+        let ids = match &grab {
+            Grab::Clips { .. } => began.with_links(&acts.desk.selected),
+            Grab::End { id, .. } => began.linked(*id),
+            Grab::Fade { id, .. } | Grab::Key { id, .. } => BTreeSet::from([*id]),
+            _ => BTreeSet::new(),
+        };
+        Self {
+            grab,
+            began,
+            then: None,
+            press,
+            from: lay.frame(press.x),
+            down: press.y - lay.middle,
+            at: press,
+            moved: false,
+            sent: false,
+            ids,
+            caught: None,
+            said: None,
+        }
+    }
+
+    /// What of the clips it has hold of.
+    pub fn spot(&self) -> Option<Spot> {
+        match self.grab {
+            Grab::Clips { grabbed, .. } => Some(Spot::Body(grabbed)),
+            Grab::End { id, end, .. } => Some(Spot::End(id, end)),
+            Grab::Fade { id, end } => Some(Spot::Fade(id, end)),
+            Grab::Key { id, to, .. } => Some(Spot::Key(id, to)),
+            _ => None,
+        }
+    }
+
+    /// The box round what is being selected.
+    pub fn band(&self, lay: &Lay) -> Option<Rect> {
+        let corner = Pos2::new(lay.x(self.from), lay.middle + self.down);
+        let band = Rect::from_two_pos(corner, self.at);
+        (self.moved && matches!(self.grab, Grab::Box { .. })).then_some(band)
+    }
+
+    /// Whether the rows may be drawn past their ends while it is there.
+    pub fn holds_rows(&self) -> bool {
+        matches!(self.grab, Grab::Clips { .. } | Grab::Box { .. })
+    }
+
+    fn cursor(&self) -> Option<CursorIcon> {
+        Some(match self.grab {
+            Grab::Clips { .. } | Grab::Row { .. } if !self.moved => CursorIcon::Grab,
+            Grab::Clips { .. } | Grab::Row { .. } => CursorIcon::Grabbing,
+            Grab::End { stretch, .. } => over(self.spot()?, stretch),
+            Grab::Mark { .. } | Grab::Fade { .. } | Grab::Key { .. } => CursorIcon::PointingHand,
+            Grab::Range { .. } | Grab::Scrub { .. } => CursorIcon::ResizeHorizontal,
+            Grab::Box { .. } | Grab::Spent => return None,
+        })
+    }
+}
+
+/// A press on the rows: what it takes hold of, and what it selects.
+pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
+    let (pressed, at, held) = ui.input(|i| {
+        let at = i.pointer.press_origin().or(i.pointer.latest_pos());
+        (i.pointer.primary_pressed(), at, i.modifiers)
+    });
+    let Some(at) = at.filter(|_| lanes.contains_pointer() && acts.desk.rows.hand.is_none()) else {
+        return;
+    };
+    let timeline = acts.view.timeline;
+    let spot = spot(lay, timeline, &acts.desk.selected, at);
+    acts.desk.rows.hot = spot.filter(|_| acts.open());
+    if let Some(spot) = acts.desk.rows.hot {
+        ui.ctx().set_cursor_icon(over(spot, held.alt));
+    }
+    if !pressed || !acts.open() {
+        return;
+    }
+    let more = held.shift || held.command;
+    let grab = match spot {
+        None => Grab::Box {
+            kept: if more {
+                acts.desk.selected.clone()
+            } else {
+                BTreeSet::new()
+            },
+        },
+        Some(spot) => {
+            let id = spot.clip();
+            let click = take(acts, id, more && matches!(spot, Spot::Body(_)));
+            match spot {
+                Spot::Body(_) => Grab::Clips {
+                    grabbed: id,
+                    level: lay.lane_at(at.y).map_or(0, |lane| lane.level),
+                    click,
+                },
+                Spot::End(id, end) => Grab::End {
+                    id,
+                    end,
+                    stretch: held.alt,
+                },
+                Spot::Fade(id, end) => Grab::Fade { id, end },
+                Spot::Key(id, at) => Grab::Key { id, at, to: at },
+            }
+        }
+    };
+    acts.desk.rows.hand = Some(Hand::new(grab, acts, lay, at));
+}
+
+/// Select `id` and what it is linked to, as a press on it does, and say what is left for a click.
+/// One that is selected already stays, and so does the rest, since the press may be a drag of
+/// them all.
+pub(super) fn take(acts: &mut Acts<'_, '_>, id: ClipId, more: bool) -> Click {
+    let pair = acts.view.timeline.linked(id);
+    let selected = &mut acts.desk.selected;
+    match (selected.contains(&id), more) {
+        (true, true) => Click::Drop,
+        (true, false) => Click::Only,
+        (false, true) => {
+            selected.extend(pair);
+            Click::Nothing
+        }
+        (false, false) => {
+            *selected = pair;
+            Click::Nothing
+        }
+    }
+}
+
+/// Follow a hand for this pass, and give it back as it is to be drawn.
+pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand> {
+    let mut hand = acts.desk.rows.hand.take()?;
+    let now = ui.input_mut(|i| Reading {
+        at: i.pointer.latest_pos(),
+        down: i.pointer.primary_down(),
+        released: i.pointer.primary_released(),
+        escape: i.consume_key(Modifiers::NONE, Key::Escape),
+        held: i.modifiers,
+    });
+    if !now.down && !now.released {
+        // Let go of where nobody could see it, as a window losing the pointer does.
+        return None;
+    }
+    if now.escape || !acts.open() {
+        hand.put_back(acts);
+        hand.grab = Grab::Spent;
+        hand.then = None;
+    }
+    if let Some(at) = now.at {
+        hand.at = at;
+    }
+    hand.moved |= hand.at.distance(hand.press) > SLOP;
+    if hand.moved || matches!(hand.grab, Grab::Scrub { .. }) {
+        hand.drag(lay, acts, now.held);
+        hand.creep(ui, lay, acts);
+    }
+    if let Some(cursor) = hand.cursor() {
+        ui.ctx().set_cursor_icon(cursor);
+    }
+    if now.released {
+        hand.let_go(acts, now.held);
+    } else {
+        acts.desk.rows.hand = Some(hand.clone());
+    }
+    Some(hand)
+}
+
+impl Hand {
+    /// Everything where it was before this hand.
+    fn put_back(&mut self, acts: &mut Acts<'_, '_>) {
+        if std::mem::take(&mut self.sent) {
+            acts.out.effects.cancel_timeline = Some(acts.view.node);
+        }
+    }
+
+    fn drag(&mut self, lay: &Lay, acts: &mut Acts<'_, '_>, held: Modifiers) {
+        let by = (lay.frame(self.at.x) - self.from).round() as Frames;
+        let catching = acts.desk.catching && !held.shift;
+        match self.grab.clone() {
+            Grab::Clips { grabbed, level, .. } => {
+                self.move_clips(lay, acts, (grabbed, level), by, catching);
+            }
+            Grab::End { id, end, stretch } => {
+                self.move_end(lay, acts, (id, end, stretch), by, catching);
+            }
+            Grab::Fade { id, end } => self.move_fade(lay, acts, (id, end), by, catching),
+            Grab::Key { id, at, .. } => self.move_key(lay, acts, (id, at), by, catching),
+            Grab::Box { kept } => {
+                if let Some(band) = self.band(lay) {
+                    let mut ids = boxed(lay, acts.view.timeline, band);
+                    ids.extend(kept);
+                    acts.desk.selected = acts.view.timeline.with_links(&ids);
+                }
+            }
+            Grab::Row { id, .. } => {
+                let to = place_of(lay, acts.view.timeline, id, self.at.y);
+                self.grab = Grab::Row { id, to };
+            }
+            Grab::Mark { at } => self.move_mark(lay, acts, at, by, catching),
+            Grab::Range { end } => self.move_range(lay, acts, end, by, catching),
+            Grab::Scrub { .. } => {
+                let to = lay.nearest(self.at.x);
+                // While it plays it is moved on under the hand, so it is held there.
+                if to != acts.head() || acts.view.head.playing {
+                    acts.seek(to);
+                    acts.desk.rows.reveal = false;
+                }
+            }
+            Grab::Spent => {}
+        }
+    }
+
+    /// `by`, put right to the nearest thing an edge of what is held catches on.
+    fn catch(
+        &self,
+        lay: &Lay,
+        acts: &Acts<'_, '_>,
+        edges: &[Frames],
+        by: Frames,
+        catching: bool,
+    ) -> (Frames, Option<Frames>) {
+        if !catching {
+            return (by, None);
+        }
+        let mut on = edit::catches(&self.began, &self.ids, acts.head());
+        if let Grab::Mark { at } = self.grab {
+            // It would catch on where it was.
+            on.retain(|c| *c != at || self.began.clips().any(|k| k.start == at || k.end() == at));
+        }
+        edit::caught(edges, by, &on, lay.reach(REACH))
+    }
+
+    /// Send what is left to change to come to `then`, or put it all back where that is how it
+    /// began.
+    fn send(&mut self, acts: &mut Acts<'_, '_>, name: &'static str, then: Timeline) {
+        let now = acts.view.timeline;
+        let began = &self.began;
+        if then.rows == began.rows && then.marks == began.marks && then.range == began.range {
+            self.put_back(acts);
+        } else {
+            let mut changes = edit::restating(now, &then, &self.ids);
+            if then.marks != now.marks {
+                changes.push(Change::Marks(then.marks.clone()));
+            }
+            if then.range != now.range {
+                changes.push(Change::Range(then.range));
+            }
+            self.sent |= !changes.is_empty();
+            acts.out.edit(acts.view.node, Edit::live(name, changes));
+        }
+        self.then = Some(Arc::new(then));
+    }
+
+    /// What `changes` make of the timeline it began on. One that is refused changes nothing.
+    fn after(&self, changes: &[Change]) -> Timeline {
+        let then = self.began.apply(changes);
+        then.unwrap_or_else(|_| Timeline::clone(&self.began))
+    }
+
+    fn move_clips(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        (grabbed, level): (ClipId, usize),
+        by: Frames,
+        catching: bool,
+    ) {
+        let Some(clip) = self.began.clip(grabbed) else {
+            return;
+        };
+        let kind = clip.source.kind();
+        // The rows as they were, which what is made and taken away under the drag is not.
+        let mut were = lay.clone();
+        were.seat(&self.began);
+        let rows = self.began.outward(kind);
+        let holds = |row: &crate::timeline::Row| row.clips.iter().any(|c| self.ids.contains(&c.id));
+        let furthest = rows.iter().rposition(|row| holds(row)).unwrap_or(level);
+        let most = rows.len() as i32 - furthest as i32;
+        let out = (were.level(kind, self.at.y) as i32 - level as i32).min(most);
+        let held = || (self.began.clips()).filter(|c| self.ids.contains(&c.id));
+        let first = held().map(|c| c.start).min().unwrap_or(clip.start);
+        let last = held().map(Clip::end).max().unwrap_or(clip.end());
+        let edges = [clip.start, clip.end(), first, last];
+        let (by, caught) = self.catch(lay, acts, &edges, by, catching);
+        let changes = edit::moving(&self.began, &self.ids, grabbed, by, out);
+        let was = clip.start;
+        let then = self.after(&changes);
+        self.caught = caught.filter(|at| {
+            let clips = then.clips().filter(|c| self.ids.contains(&c.id));
+            clips.into_iter().any(|c| c.start == *at || c.end() == *at)
+        });
+        let went = then.clip(grabbed).map_or(0, |c| c.start - was);
+        self.said = Some(time::change(went, then.fps));
+        self.send(acts, "Move clip", then);
+    }
+
+    fn move_end(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        (id, end, stretch): (ClipId, End, bool),
+        by: Frames,
+        catching: bool,
+    ) {
+        let place = |timeline: &Timeline| {
+            timeline.clip(id).map(|c| match end {
+                End::Start => c.start,
+                End::Finish => c.end(),
+            })
+        };
+        let Some(was) = place(&self.began) else {
+            return;
+        };
+        let (by, caught) = self.catch(lay, acts, &[was], by, catching);
+        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let changes = if stretch {
+            edit::stretching(&self.began, id, end, was + by)
+        } else {
+            edit::trimming(&self.began, id, end, was + by, shape)
+        };
+        let then = self.after(&changes);
+        let is = place(&then).unwrap_or(was);
+        self.caught = caught.filter(|at| *at == is);
+        let long = then.clip(id).map_or(0, |c| c.length);
+        self.said = Some(format!(
+            "{}  {}",
+            time::change(is - was, then.fps),
+            time::stamp(long, then.fps)
+        ));
+        let name = if stretch { "Stretch clip" } else { "Trim clip" };
+        self.send(acts, name, then);
+    }
+
+    fn move_fade(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        (id, end): (ClipId, End),
+        by: Frames,
+        catching: bool,
+    ) {
+        let Some(clip) = self.began.clip(id) else {
+            return;
+        };
+        // Where the fade ends on the timeline, which is what catches.
+        let edge = match end {
+            End::Start => clip.start + clip.fade.0,
+            End::Finish => clip.end() - clip.fade.1,
+        };
+        let (by, caught) = self.catch(lay, acts, &[edge], by, catching);
+        let frames = match end {
+            End::Start => clip.fade.0 + by,
+            End::Finish => clip.fade.1 - by,
+        };
+        let then = self.after(&edit::fading(&self.began, id, end, frames.max(0)));
+        let is = then.clip(id).map_or(0, |c| match end {
+            End::Start => c.fade.0,
+            End::Finish => c.fade.1,
+        });
+        self.caught = caught.filter(|_| is == frames);
+        self.said = Some(format!("Fade {}", time::stamp(is, then.fps)));
+        self.send(acts, "Fade clip", then);
+    }
+
+    fn move_key(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        (id, at): (ClipId, Frames),
+        by: Frames,
+        catching: bool,
+    ) {
+        let Some(clip) = self.began.clip(id) else {
+            return;
+        };
+        let (start, last) = (clip.start, clip.length - 1);
+        let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
+        let to = (at + by).clamp(0, last);
+        self.caught = caught.filter(|_| to == at + by);
+        self.grab = Grab::Key { id, at, to };
+        let changes = edit::setting(&self.began, &BTreeSet::from([id]), |clip| {
+            for curve in clip.curves.values_mut() {
+                curve.shift_key(at, to);
+            }
+        });
+        let then = self.after(&changes);
+        self.said = Some(time::stamp(start + to, then.fps));
+        self.send(acts, "Move key", then);
+    }
+
+    fn move_mark(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        at: Frames,
+        by: Frames,
+        catching: bool,
+    ) {
+        let (by, caught) = self.catch(lay, acts, &[at], by, catching);
+        let to = (at + by).max(0);
+        self.caught = caught.filter(|c| *c == to);
+        let mut marks = self.began.marks.clone();
+        for mark in marks.iter_mut().filter(|m| m.at == at) {
+            mark.at = to;
+        }
+        let then = self.after(&[Change::Marks(marks)]);
+        self.said = Some(time::stamp(to, then.fps));
+        self.send(acts, "Move mark", then);
+    }
+
+    fn move_range(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        end: End,
+        by: Frames,
+        catching: bool,
+    ) {
+        let Some((from, to)) = self.began.range else {
+            return;
+        };
+        let was = match end {
+            End::Start => from,
+            End::Finish => to,
+        };
+        let (by, caught) = self.catch(lay, acts, &[was], by, catching);
+        let is = match end {
+            End::Start => (from + by).clamp(0, to - 1),
+            End::Finish => (to + by).max(from + 1),
+        };
+        self.caught = caught.filter(|c| *c == is);
+        let range = match end {
+            End::Start => (is, to),
+            End::Finish => (from, is),
+        };
+        let then = self.after(&[Change::Range(Some(range))]);
+        self.said = Some(time::stamp(range.1 - range.0, then.fps));
+        self.send(acts, "Set range", then);
+    }
+
+    /// Scroll toward an edge the hand is held near. Not where the press was as near: a clip taken
+    /// there and moved a little is not on its way out.
+    fn creep(&self, ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
+        if matches!(self.grab, Grab::Row { .. } | Grab::Spent) || !self.moved {
+            return;
+        }
+        let mut by = crate::ui::edge_creep(self.at, lay.lanes, crate::ui::frame_dt(ui));
+        let toward = |by: f32, at: f32, press: f32| if by * (press - at) > 0.0 { by } else { 0.0 };
+        by.x = toward(by.x, self.at.x, self.press.x);
+        by.y = toward(by.y, self.at.y, self.press.y);
+        if !self.holds_rows() {
+            by.y = 0.0;
+        }
+        if by != eframe::egui::Vec2::ZERO {
+            acts.desk.creep(lay, acts.view.timeline, by);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// The release: what a click does where it was one, and what is done once at the end.
+    fn let_go(&mut self, acts: &mut Acts<'_, '_>, held: Modifiers) {
+        match &self.grab {
+            Grab::Clips { grabbed, click, .. } if !self.moved => {
+                let pair = acts.view.timeline.linked(*grabbed);
+                match click {
+                    Click::Nothing => {}
+                    Click::Only => acts.desk.selected = pair,
+                    Click::Drop => acts.desk.selected.retain(|id| !pair.contains(id)),
+                }
+            }
+            Grab::Box { .. } if !self.moved && !held.shift && !held.command => {
+                acts.desk.selected.clear();
+            }
+            Grab::Key { id, at, .. } if !self.moved => {
+                if let Some(clip) = self.began.clip(*id) {
+                    acts.seek(clip.start + at);
+                }
+            }
+            Grab::Mark { at } if !self.moved => acts.seek(*at),
+            Grab::Row { id, to: Some(to) } => acts.move_row(*id, *to),
+            Grab::Scrub { resume: true } => {
+                acts.out.transport.push(transport::Command::Play);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The clips a box touches.
+fn boxed(lay: &Lay, timeline: &Timeline, band: Rect) -> BTreeSet<ClipId> {
+    let mut ids = BTreeSet::new();
+    for lane in &lay.rows {
+        let clips = timeline.row(lane.id).map_or(&[][..], |row| &row.clips);
+        let touched = clips.iter().filter(|c| lay.clip(lane, c).intersects(band));
+        ids.extend(touched.map(|c| c.id));
+    }
+    ids
+}
+
+/// Where down the timeline a row let go of at this height goes, among the rows of its kind.
+fn place_of(lay: &Lay, timeline: &Timeline, id: RowId, y: f32) -> Option<usize> {
+    let kind = timeline.row(id)?.kind;
+    let others = lay.rows.iter().filter(|l| l.kind == kind && l.id != id);
+    let above = others.filter(|l| l.rect.center().y < y).count();
+    let first = match kind {
+        RowKind::Picture => 0,
+        RowKind::Sound => (timeline.rows.iter())
+            .filter(|r| r.kind == RowKind::Picture)
+            .count(),
+    };
+    Some(first + above)
+}

@@ -34,17 +34,19 @@ const GAP: f32 = 4.0;
 pub fn shares(ui: &Ui, captions: &[&str], room: f32, zoom: f32) -> Vec<f32> {
     let n = captions.len().max(1) as f32;
     let equal = room / n;
-    let font = FontId::proportional(theme::font_size(theme::FONT_TINY, zoom));
-    let natural: Vec<f32> = captions
-        .iter()
-        .map(|c| (BOX + GAP) * zoom + fit_text(ui.ctx(), &font, c, f32::INFINITY, Keep::Start).1)
-        .collect();
+    let natural: Vec<f32> = captions.iter().map(|c| width(ui, c, zoom)).collect();
     let total: f32 = natural.iter().sum();
     if natural.iter().all(|w| *w <= equal) || total > room {
         return vec![equal; captions.len()];
     }
     let spare = (room - total) / n;
     natural.iter().map(|w| w + spare).collect()
+}
+
+/// How wide a tick and all of its caption are.
+pub fn width(ui: &Ui, caption: &str, zoom: f32) -> f32 {
+    let font = FontId::proportional(theme::font_size(theme::FONT_TINY, zoom));
+    (BOX + GAP) * zoom + fit_text(ui.ctx(), &font, caption, f32::INFINITY, Keep::Start).1
 }
 
 /// Draw one tick with its caption, centerd in `slot`, and hand back its response: `clicked` is

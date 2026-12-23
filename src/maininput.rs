@@ -117,6 +117,9 @@ pub enum AudioSource {
     },
     /// The video source's own soundtrack, when the video source is a file that has one.
     Video,
+    /// The sound of the timeline that is in front, or of the one being rendered: what a patch on
+    /// it moves to.
+    Timeline,
 }
 
 impl AudioSource {
@@ -207,7 +210,8 @@ impl MainInput {
 
     /// The Main Input as Open brings it back from the file: silvia's `deserialize`.
     ///
-    /// A file, a Syphon server, an NDI source, a sound file, the video source's sound, the gain,
+    /// A file, a Syphon server, an NDI source, a sound file, the video source's sound, a
+    /// timeline's, the gain,
     /// the band tuning and the thresholds are kept. A camera, a capture device and a screen are
     /// **None**, because opening one is a device switched on or a picker put up that nobody
     /// asked for tonight; a Syphon server or an NDI source is another app's picture, which
@@ -256,6 +260,7 @@ impl MainInput {
             AudioSource::Live { device } if device.is_system() => "system audio".to_string(),
             AudioSource::Live { .. } => "input".to_string(),
             AudioSource::Video => "clip audio".to_string(),
+            AudioSource::Timeline => "timeline audio".to_string(),
         };
         format!("{video}, {audio}")
     }
@@ -335,6 +340,17 @@ mod tests {
 
     /// An NDI source comes back on Open with its Transparent tick, as a Syphon server does, and
     /// a choice with no tick reads it as off.
+    #[test]
+    fn a_timelines_sound_is_kept_on_open() {
+        let input = MainInput {
+            audio: AudioSource::Timeline,
+            ..MainInput::default()
+        };
+        let json = serde_json::to_string(&input).expect("serializes");
+        let back: MainInput = serde_json::from_str(&json).expect("reads back");
+        assert_eq!(back.restored().audio, AudioSource::Timeline);
+    }
+
     #[test]
     fn an_ndi_source_is_kept_on_open() {
         let ndi = VideoSource::Ndi {

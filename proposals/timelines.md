@@ -125,7 +125,9 @@ pull everything after it. Three things make that a switch and not a rewrite:
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
 transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
-it one of the mixer's wipes. There is no transition object to add, lose or line up.
+it one of the mixer's wipes, a push, a cover, a dip or a zoom through. There is no transition object
+to add, lose or line up. A clip on its own comes in and goes over its fades the same way: it fades,
+slides, rises, pops, zooms or spins.
 
 ### The gestures
 
@@ -172,10 +174,14 @@ pieces are one patch at different moments and not copies of it.
 
 ### Make a patch of a clip
 
-Right-click a video clip, **Make a patch of it**: a workspace opens with that clip in it, cabled
-into an Output, and the clip on the row becomes that Output. Put anything between the two. The node
-is **Clip**, a Source that gives whatever part of the file the timeline is showing; trims, cuts and
-speed stay the timeline's.
+Right-click a clip, **Make a patch of it**: a workspace opens with that clip in it, cabled
+into an Output, and the clip on the row is shown **through** that Output. Put anything between the
+two. The node is **Clip**, a Source that gives whatever part of the file the timeline is showing. The
+clip stays the clip: its trims, its cuts, its speed and its place are the timeline's, and taking the
+patch off leaves it as it was.
+
+A patch with a Clip in it is an effect. Dropped on a clip it goes on that one too, and a clip that is
+cut or copied keeps its own. Two clips through one patch at one moment show the one that is in front.
 
 This is the effects panel. There is no second list of effects to build and learn, since every node
 in the library is one, and a chain saved as a preset goes on the next clip in one step.
@@ -236,9 +242,8 @@ A video brings its sound with it as a second clip on a Sound row, linked so the 
 together, and unlinked with one click. A sound clip has a volume, two fades and a waveform, and a
 row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
 
-**Played at another speed, sound goes up and down in pitch as tape does**, which is what the
-monitor does today. Keeping the pitch is a switch on the clip, and GStreamer's own `scaletempo`
-does it.
+**Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
+with the speed as tape does, which is what a scrub sounds like either way.
 
 **The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and

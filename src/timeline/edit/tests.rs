@@ -72,6 +72,13 @@ fn a_video_brings_its_sound_and_the_first_gives_the_timeline_its_shape() {
     let (changes, _) = placing(&timeline, &[video(1.0, false)], 500, 0);
     let after = timeline.apply(&changes).unwrap();
     assert_eq!(after.fps, timeline.fps, "the second changes neither");
+
+    // Two seconds in is two seconds in at the rate it gives: 47.95 of its frames.
+    let mut media = video(10.0, false);
+    media.1.fps = Some(23.976);
+    let (changes, _) = placing(&Timeline::default(), &[media], 60, 0);
+    let after = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(places(&after), [vec![(48, 48 + 239)]]);
 }
 
 #[test]
@@ -569,4 +576,26 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
             assert!(whole.is_ok(), "seed {seed} step {step}: another rate");
         }
     }
+}
+
+/// Each moment of a drag, sent after the one before it, leaves what it would have alone.
+#[test]
+fn a_drag_restated_is_the_drag() {
+    let (began, ids) = with(&[(0, 60), (100, 60)]);
+    let held = BTreeSet::from([ids[0]]);
+    let mut now = began.clone();
+    // Along, onto a row of its own, further out than there are rows, and back again.
+    for (by, out) in [(10, 0), (80, 0), (80, 1), (300, 1), (5, 0)] {
+        let then = began
+            .apply(&moving(&began, &held, ids[0], by, out))
+            .unwrap();
+        let sent = restating(&now, &then, &held);
+        let named = Edit::live("Move clip", sent.clone()).clips();
+        assert_eq!(named, held, "{by} {out}");
+        now = now.apply(&sent).unwrap();
+        assert_eq!(now.rows, then.rows, "{by} {out}");
+        assert!(restating(&now, &then, &held).is_empty());
+    }
+    let sent = restating(&now, &began, &held);
+    assert_eq!(now.apply(&sent).unwrap().rows, began.rows);
 }

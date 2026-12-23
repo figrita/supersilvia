@@ -1,0 +1,626 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The rows and what is on them, drawn.
+//!
+//! **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a
+//! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
+//! and a wave another.
+
+use super::super::{Film, State, View};
+use super::lay::{Lane, Lay};
+use super::time;
+use crate::graph::NodeId;
+use crate::render::viewer::{Corners, Fit};
+use crate::timeline::curve::Curve;
+use crate::timeline::wave::Wave;
+use crate::timeline::{Clip, ClipId, End, Fps, Frames, Knob, Row, RowKind, Source, Timeline};
+use crate::ui::Thumbnail;
+use crate::ui::icon::{self, Icon};
+use crate::ui::theme::{self, Hsl, Theme};
+use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::{
+    Color32, CornerRadius, Galley, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui,
+    WidgetInfo, WidgetType, epaint::Vertex, pos2, vec2,
+};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// How tall a clip's name is over its picture or its wave.
+const NAME: f32 = 14.0;
+
+/// The size the names are set in, and the words of a text clip.
+const SMALL: f32 = 10.5;
+
+/// The least width a clip's keys are shown at, and how far they are from its foot.
+const KEYED: f32 = 40.0;
+const KEY_UP: f32 = 7.0;
+
+/// A place on a clip a hand can take, or the clip's middle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Spot {
+    Body(ClipId),
+    End(ClipId, End),
+    Fade(ClipId, End),
+    /// Every number's key on this frame of the clip.
+    Key(ClipId, Frames),
+}
+
+impl Spot {
+    pub fn clip(self) -> ClipId {
+        match self {
+            Self::Body(id) | Self::End(id, _) | Self::Fade(id, _) | Self::Key(id, _) => id,
+        }
+    }
+}
+
+/// The frames of a clip any of its numbers has a key on, counted from its start. The ones
+/// outside it are kept and not shown.
+pub(super) fn keyed(clip: &Clip) -> BTreeSet<Frames> {
+    let keys = clip.curves.values().flat_map(Curve::keys);
+    let inside = 0..clip.length;
+    keys.map(|k| k.at)
+        .filter(|at| inside.contains(at))
+        .collect()
+}
+
+/// Whether a clip this large shows its fades' handles.
+fn has_fades(rect: Rect) -> bool {
+    rect.width() >= 36.0 && rect.height() >= 30.0
+}
+
+/// Where the handle of a fade is: at the end of its slope, or a little in from the corner where
+/// there is none.
+fn fade_handle(lay: &Lay, clip: &Clip, rect: Rect, end: End) -> Pos2 {
+    let x = match end {
+        End::Start => lay
+            .x((clip.start + clip.fade.0) as f64)
+            .max(rect.min.x + 6.0),
+        End::Finish => lay
+            .x((clip.end() - clip.fade.1) as f64)
+            .min(rect.max.x - 6.0),
+    };
+    pos2(x, rect.min.y + 6.0)
+}
+
+fn key_place(lay: &Lay, clip: &Clip, rect: Rect, at: Frames) -> Pos2 {
+    pos2(lay.x((clip.start + at) as f64), rect.max.y - KEY_UP)
+}
+
+/// What is under `at`.
+pub(super) fn spot(
+    lay: &Lay,
+    timeline: &Timeline,
+    selected: &BTreeSet<ClipId>,
+    at: Pos2,
+) -> Option<Spot> {
+    let clip = lay.clip_at(timeline, at)?;
+    let rect = lay.clip(lay.lane_at(at.y)?, clip);
+    let near = |to: Pos2, reach: f32| (at - to).abs().max_elem() <= reach;
+    if selected.contains(&clip.id) && rect.width() >= KEYED {
+        let keys = keyed(clip).into_iter();
+        let key = keys.map(|k| (k, key_place(lay, clip, rect, k)));
+        let key = key.filter(|(_, p)| near(*p, 6.0));
+        let nearest = key.min_by_key(|(_, p)| ((p.x - at.x).abs() * 16.0) as i64);
+        if let Some((key, _)) = nearest {
+            return Some(Spot::Key(clip.id, key));
+        }
+    }
+    if has_fades(rect) {
+        let fades = [End::Start, End::Finish];
+        let fade = fades.map(|end| (end, fade_handle(lay, clip, rect, end)));
+        if let Some((end, _)) = fade.into_iter().find(|(_, p)| near(*p, 6.5)) {
+            return Some(Spot::Fade(clip.id, end));
+        }
+    }
+    // An end is eight points in, and less on a clip whose middle needs them to be moved by.
+    let inside = ((rect.width() - 6.0) * 0.5).clamp(0.0, 8.0);
+    let middle = rect.center().x;
+    let body = (rect.width() - 2.0 * inside).max(6.0) * 0.5;
+    if (at.x - middle).abs() <= body {
+        Some(Spot::Body(clip.id))
+    } else if at.x < middle {
+        Some(Spot::End(clip.id, End::Start))
+    } else {
+        Some(Spot::End(clip.id, End::Finish))
+    }
+}
+
+/// The colors of one kind of clip.
+struct Look {
+    body: Color32,
+    name: Color32,
+    edge: Color32,
+    wave: Color32,
+}
+
+/// Dark enough for a picture to be the brightest thing on a row, and each kind's hue its own:
+/// a file's picture, a patch, words, a sound.
+fn look(theme: &Theme, source: &Source) -> Look {
+    let of = |hue: Hsl, s: f32| {
+        let at = |s: f32, l: f32| hue.with((hue.s * s).min(0.7), l).color();
+        Look {
+            body: at(s * 0.8, 0.2),
+            name: at(s, 0.32),
+            edge: at(s, 0.42),
+            wave: at(s * 1.1, 0.56),
+        }
+    };
+    match source {
+        Source::Video(_) | Source::Picture(_) => of(theme.main, 0.5),
+        Source::Output(_) => of(theme.number, 0.5),
+        Source::Text(_) => of(theme.event, 0.5),
+        Source::Sound(_) => of(theme.solid, 0.42),
+    }
+}
+
+/// What the rows are drawn from.
+pub(super) struct Drawing<'a, 'v> {
+    pub view: &'a View<'v>,
+    pub lay: &'a Lay,
+    /// The timeline as it is, or as a hand on it would leave it.
+    pub timeline: &'a Timeline,
+    pub selected: &'a BTreeSet<ClipId>,
+    /// What a hand is over or has hold of.
+    pub hot: Option<Spot>,
+    /// Clips that are not there until they are let go of.
+    pub ghosts: &'a BTreeSet<ClipId>,
+}
+
+impl Drawing<'_, '_> {
+    /// Draw every row, and say how many clips that took.
+    pub fn show(&self, ui: &mut Ui, thumbnails: &mut Vec<Thumbnail>) -> usize {
+        let painter = ui.painter().with_clip_rect(self.lay.lanes);
+        let theme = self.view.theme;
+        painter.rect_filled(self.lay.lanes, 0.0, theme.canvas());
+        let mut drawn = 0;
+        for lane in &self.lay.rows {
+            if !lane.rect.intersects(self.lay.lanes) {
+                continue;
+            }
+            painter.rect_filled(lane.rect, 0.0, theme.bg_sunken());
+            painter.hline(
+                lane.rect.x_range(),
+                lane.rect.max.y - 0.5,
+                Stroke::new(1.0, theme.edge()),
+            );
+            if let Some(row) = self.timeline.row(lane.id) {
+                drawn += self.row(ui, &painter, lane, row, thumbnails);
+            }
+        }
+        drawn
+    }
+
+    fn row(
+        &self,
+        ui: &mut Ui,
+        painter: &Painter,
+        lane: &Lane,
+        row: &Row,
+        thumbnails: &mut Vec<Thumbnail>,
+    ) -> usize {
+        let lay = self.lay;
+        let from = lay.frame(lay.lanes.min.x).floor() as Frames;
+        let to = lay.frame(lay.lanes.max.x).ceil() as Frames;
+        let first = row.clips.partition_point(|c| c.end() < from);
+        let on = row.clips.iter().enumerate().skip(first);
+        let on: Vec<_> = on.take_while(|(_, c)| c.start <= to).collect();
+        for (i, clip) in &on {
+            let before = i.checked_sub(1).map_or(0, |i| row.clips[i].end());
+            let rect = lay.clip(lane, clip);
+            // Where neither the clip before nor the left edge is over it.
+            let clear = lay.x(before.max(clip.start) as f64);
+            let clear = clear.max(lay.lanes.min.x);
+            thumbnails.extend(self.clip(painter, clip, rect, clear));
+            self.name_it(ui, clip, rect, row);
+        }
+        for (i, clip) in &on {
+            let next = row.clips.get(i + 1).filter(|n| n.start < clip.end());
+            if let Some(next) = next {
+                self.transition(painter, lay.clip(lane, clip), lay.clip(lane, next));
+            }
+        }
+        if row.off {
+            let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
+            painter.rect_filled(lane.rect, 0.0, ground);
+        }
+        for (_, clip) in &on {
+            self.handles(painter, clip, lay.clip(lane, clip));
+        }
+        on.len()
+    }
+
+    /// One clip, and the picture on it that is drawn elsewhere.
+    fn clip(&self, painter: &Painter, clip: &Clip, rect: Rect, clear: f32) -> Option<Thumbnail> {
+        let (theme, media) = (self.view.theme, self.view.media);
+        let state = media.state(&clip.source);
+        let look = look(theme, &clip.source);
+        // A hair of the row between two that meet.
+        let rect = rect.with_max_x((rect.max.x - 1.0).max(rect.min.x + 1.0));
+        let seen = rect.intersect(self.lay.lanes);
+        if !seen.is_positive() {
+            return None;
+        }
+        let missing = state == State::Missing;
+        let radius = CornerRadius::same(if rect.width() > 6.0 {
+            theme::RADIUS_SM
+        } else {
+            0
+        });
+        let words = matches!(clip.source, Source::Text(_));
+        let (body, strip) = match (missing, words) {
+            (true, _) => (theme.danger_ground(), theme.danger_ground()),
+            (false, true) => (look.name, look.name),
+            (false, false) => (look.body, look.name),
+        };
+        painter.rect_filled(rect, radius, body);
+        let (name, below) = rect.split_top_bottom_at_y(rect.min.y + NAME);
+        let mut thumbnail = None;
+        if !words && !missing {
+            let top = CornerRadius {
+                sw: 0,
+                se: 0,
+                ..radius
+            };
+            painter.rect_filled(name, top, strip);
+            let inner = below.with_max_y(rect.max.y - 1.0);
+            if let Some(film) = media.film(&clip.source) {
+                let inner = inner.shrink2(vec2(1.0, 0.0));
+                painter.add(film_strip(self.lay, clip, &film, inner, self.timeline.fps));
+            }
+            if clip.source.kind() == RowKind::Sound
+                && let Some(wave) = media.wave(&clip.source)
+            {
+                let inner = inner.shrink2(vec2(0.0, 2.0));
+                let fps = self.timeline.fps;
+                painter.add(wave_strip(self.lay, clip, &wave, inner, fps, look.wave));
+            }
+            if let Source::Output(node) = clip.source {
+                thumbnail = self.patch(painter, below, node);
+            }
+            self.volume(painter, clip, inner.shrink2(vec2(0.0, 2.0)));
+        }
+        self.fades(painter, clip, rect);
+        painter.rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, if missing { theme.danger() } else { look.edge }),
+            StrokeKind::Inside,
+        );
+        if let State::Preparing(done) = state {
+            preparing(painter, rect, done, theme);
+        }
+        // Off its own box, so a word starts a little in and the last ends before the edge.
+        let room = Rect::from_min_max(
+            pos2(rect.min.x.max(clear) + 5.0, name.min.y),
+            pos2(
+                seen.max.x - 5.0,
+                if words || missing {
+                    rect.max.y
+                } else {
+                    name.max.y
+                },
+            ),
+        );
+        self.says(painter, clip, room, state);
+        thumbnail
+    }
+
+    /// The clip's name, what it is linked to and how fast it goes, in `room` or cut off by it.
+    fn says(&self, painter: &Painter, clip: &Clip, mut room: Rect, state: State) {
+        let theme = self.view.theme;
+        let ink = theme.text_primary();
+        if room.width() < 10.0 {
+            return;
+        }
+        let small = theme::ui_font(SMALL);
+        let mut lead = |icon: Icon, side: f32, color: Color32| {
+            if room.width() > side + 14.0 {
+                let at = pos2(room.min.x + side * 0.5, room.center().y);
+                let at = Rect::from_center_size(at, vec2(side, side));
+                icon::paint(painter, at, icon, color);
+                room.min.x += side + 3.0;
+            }
+        };
+        if state == State::Missing {
+            lead(Icon::Warning, 12.0, theme.danger());
+        } else {
+            if clip.patch().is_some() {
+                lead(Icon::Patch, 10.0, ink);
+            }
+            if clip.link.is_some() {
+                lead(Icon::Link, 11.0, ink.gamma_multiply(0.8));
+            }
+        }
+        if let Some(speed) = speed_said(clip.speed) {
+            let text = painter.layout_no_wrap(speed, small.clone(), ink);
+            if room.width() > text.size().x + 24.0 {
+                let at = pos2(room.max.x - text.size().x, room.center().y);
+                let at = at - vec2(0.0, text.size().y * 0.5);
+                room.max.x = at.x - 6.0;
+                painter.galley(at, text, ink);
+            }
+        }
+        let name = self.view.media.name(&clip.source);
+        let name = match state {
+            State::Missing => format!("{name} is missing"),
+            _ => name,
+        };
+        let size = if matches!(clip.source, Source::Text(_)) {
+            theme::FONT_BASE
+        } else {
+            SMALL
+        };
+        let name = cut_off(painter, name, theme::ui_font(size), ink, room.width());
+        let at = pos2(room.min.x, room.center().y - name.size().y * 0.5);
+        painter.galley(at, name, ink);
+    }
+
+    /// The patch's own picture as it is now, at the start of what is seen of its clip.
+    fn patch(&self, painter: &Painter, below: Rect, node: NodeId) -> Option<Thumbnail> {
+        let (w, h) = self.timeline.frame;
+        let below = below.shrink2(vec2(2.0, 1.5));
+        let wide = below.height() * w as f32 / h.max(1) as f32;
+        if below.height() < 12.0 || below.width() < wide * 0.6 {
+            return None;
+        }
+        let rect = below.with_max_x(below.max.x.min(below.min.x + wide));
+        if !rect.intersects(self.lay.lanes) {
+            return None;
+        }
+        painter.rect_filled(rect, 2.0, self.view.theme.screen_off());
+        let slot = painter.add(Shape::Noop);
+        Some(Thumbnail {
+            node,
+            port: None,
+            rect,
+            slot,
+            fit: Fit::Cover,
+            corners: Corners::all(2.0),
+        })
+    }
+
+    /// A sound's Volume where it moves: a line over the wave, full at the top, or at the most
+    /// it comes to where that is more.
+    fn volume(&self, painter: &Painter, clip: &Clip, rect: Rect) {
+        let Some(curve) = clip.curves.get(&Knob::Volume) else {
+            return;
+        };
+        let most = curve.keys().iter().map(|k| k.value).fold(1.0, f32::max);
+        let seen = rect.intersect(self.lay.lanes).x_range();
+        let start = clip.start as f64;
+        let y = |x: f32| {
+            let value = curve.at(self.lay.frame(x) - start) / most;
+            rect.max.y - value.clamp(0.0, 1.0) * rect.height()
+        };
+        let mut points = Vec::new();
+        let mut x = seen.min;
+        while x < seen.max {
+            points.push(pos2(x, y(x)));
+            x += 3.0;
+        }
+        points.push(pos2(seen.max, y(seen.max)));
+        let ink = self.view.theme.text_primary();
+        painter.add(Shape::line(points, Stroke::new(1.5, ink)));
+    }
+
+    /// A fade as the slope it is: what it takes away is dark.
+    fn fades(&self, painter: &Painter, clip: &Clip, rect: Rect) {
+        let ink = self.view.theme.text_primary().gamma_multiply(0.75);
+        let slope = |from: Pos2, to: Pos2, corner: Pos2| {
+            painter.add(Shape::convex_polygon(
+                vec![from, corner, to],
+                Color32::from_black_alpha(120),
+                Stroke::NONE,
+            ));
+            painter.line_segment([from, to], Stroke::new(1.25, ink));
+        };
+        if clip.fade.0 > 0 {
+            let x = self.lay.x((clip.start + clip.fade.0) as f64);
+            slope(rect.left_bottom(), pos2(x, rect.min.y), rect.left_top());
+        }
+        if clip.fade.1 > 0 {
+            let x = self.lay.x((clip.end() - clip.fade.1) as f64);
+            slope(rect.right_bottom(), pos2(x, rect.min.y), rect.right_top());
+        }
+    }
+
+    /// Where two overlap, one going as the other comes.
+    fn transition(&self, painter: &Painter, first: Rect, second: Rect) {
+        let theme = self.view.theme;
+        let over = first.intersect(second);
+        painter.rect_filled(over, 0.0, theme.bg_header().gamma_multiply(0.72));
+        let ink = theme.text_secondary();
+        if over.width() > 5.0 {
+            let line = Stroke::new(1.0, ink);
+            painter.line_segment([over.left_bottom(), over.right_top()], line);
+        }
+        painter.rect_stroke(over, 0.0, Stroke::new(1.0, ink), StrokeKind::Inside);
+    }
+
+    /// What is over a clip's picture: that it is selected, that it is not there yet, its keys,
+    /// and the end or the corner a hand is on.
+    fn handles(&self, painter: &Painter, clip: &Clip, rect: Rect) {
+        let theme = self.view.theme;
+        let selected = self.selected.contains(&clip.id);
+        let ghost = self.ghosts.contains(&clip.id);
+        let hot = self.hot.filter(|spot| spot.clip() == clip.id);
+        let ink = theme.text_primary();
+        let outline = if ghost {
+            Some(Stroke::new(1.5, theme.primary()))
+        } else if selected {
+            Some(Stroke::new(2.0, ink))
+        } else if hot.is_some() {
+            Some(Stroke::new(1.0, ink.gamma_multiply(0.6)))
+        } else {
+            None
+        };
+        let shown = rect.with_max_x((rect.max.x - 1.0).max(rect.min.x + 2.0));
+        if let Some(stroke) = outline {
+            painter.rect_stroke(shown, theme::RADIUS_SM, stroke, StrokeKind::Inside);
+        }
+        if let Some(Spot::End(_, end)) = hot {
+            let wide = 3.0_f32.min(shown.width());
+            let bar = match end {
+                End::Start => shown.with_max_x(shown.min.x + wide),
+                End::Finish => shown.with_min_x(shown.max.x - wide),
+            };
+            painter.rect_filled(bar, theme::RADIUS_SM, ink);
+        }
+        if hot.is_some() && has_fades(rect) {
+            for end in [End::Start, End::Finish] {
+                let at = fade_handle(self.lay, clip, rect, end);
+                let on = hot == Some(Spot::Fade(clip.id, end));
+                painter.circle(
+                    at,
+                    if on { 4.5 } else { 3.5 },
+                    if on { theme.primary() } else { ink },
+                    Stroke::new(1.0, theme.edge()),
+                );
+            }
+        }
+        if selected && rect.width() >= KEYED {
+            for key in keyed(clip) {
+                let on = hot == Some(Spot::Key(clip.id, key));
+                let at = key_place(self.lay, clip, rect, key);
+                let r = if on { 5.0 } else { 4.0 };
+                painter.add(Shape::convex_polygon(
+                    vec![
+                        at - vec2(0.0, r),
+                        at + vec2(r, 0.0),
+                        at + vec2(0.0, r),
+                        at - vec2(r, 0.0),
+                    ],
+                    if on { theme.primary() } else { ink },
+                    Stroke::new(1.0, theme.edge()),
+                ));
+            }
+        }
+    }
+
+    /// The clip in the accessibility tree: what it is called, the row it is on and where it
+    /// starts, which no other clip there has.
+    fn name_it(&self, ui: &mut Ui, clip: &Clip, rect: Rect, row: &Row) {
+        let seen = rect.intersect(self.lay.lanes);
+        let id = ui.id().with(("clip", clip.id));
+        let named = ui.interact(seen, id, eframe::egui::Sense::hover());
+        named.widget_info(|| {
+            let name = self.view.media.name(&clip.source);
+            let row = self.timeline.row_name(row.id);
+            let at = time::stamp(clip.start, self.timeline.fps);
+            WidgetInfo::selected(
+                WidgetType::SelectableLabel,
+                self.view.render.is_none(),
+                self.selected.contains(&clip.id),
+                format!("{name}, {row}, {at}"),
+            )
+        });
+    }
+}
+
+/// How fast a clip goes, where that is not as it came.
+fn speed_said(speed: f64) -> Option<String> {
+    if speed == 0.0 {
+        return Some("held".to_owned());
+    }
+    ((speed - 1.0).abs() > 0.005).then(|| super::menus::times(speed))
+}
+
+/// `text` on one line, no wider than `room`.
+pub(super) fn cut_off(
+    painter: &Painter,
+    text: String,
+    font: eframe::egui::FontId,
+    ink: Color32,
+    room: f32,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text, font, ink);
+    job.wrap = TextWrapping {
+        break_anywhere: true,
+        ..TextWrapping::truncate_at_width(room)
+    };
+    painter.layout_job(job)
+}
+
+/// Being converted: how far along the foot of the clip it has come.
+fn preparing(painter: &Painter, rect: Rect, done: Option<f32>, theme: &Theme) {
+    let track = Rect::from_min_max(pos2(rect.min.x + 1.0, rect.max.y - 5.0), rect.max);
+    let track = track
+        .with_max_x(rect.max.x - 1.0)
+        .with_max_y(rect.max.y - 1.0);
+    painter.rect_filled(track, 0.0, theme.well());
+    // Not known how far: a dim one the whole way, that says it is going on.
+    let (done, ink) = match done {
+        Some(done) => (done.clamp(0.0, 1.0), theme.primary()),
+        None => (1.0, theme.primary_muted().gamma_multiply(0.5)),
+    };
+    let filled = track.with_max_x(track.min.x + track.width() * done);
+    painter.rect_filled(filled, 0.0, ink);
+}
+
+/// A clip's pictures side by side in `rect`, each the one its left edge shows. They are laid
+/// from the clip's start, so they stay with it as it is scrolled by.
+fn film_strip(lay: &Lay, clip: &Clip, film: &Film, rect: Rect, fps: Fps) -> Shape {
+    let wide = (rect.height() * film.aspect).max(4.0);
+    let seen = rect.intersect(lay.lanes);
+    if !seen.is_positive() {
+        return Shape::Noop;
+    }
+    let mut mesh = Mesh::with_texture(film.texture);
+    let first = ((seen.min.x - rect.min.x) / wide).floor() as i64;
+    let last = ((seen.max.x - rect.min.x) / wide).ceil() as i64;
+    for tile in first..last {
+        let at = tile as f32 * wide;
+        let into = (f64::from(at) / f64::from(lay.scale)).floor() as Frames;
+        let mut uv = film.at(clip.second_at(clip.start + into, fps));
+        let mut to = Rect::from_min_size(rect.min + vec2(at, 0.0), vec2(wide, rect.height()));
+        if to.max.x > rect.max.x {
+            uv.max.x = uv.min.x + uv.width() * (rect.max.x - to.min.x) / wide;
+            to.max.x = rect.max.x;
+        }
+        mesh.add_rect_with_uv(to, uv, Color32::WHITE);
+    }
+    Shape::mesh(mesh)
+}
+
+/// A sound's loudness along its clip, each column as loud as what it stands for and as the
+/// clip's Volume makes it.
+fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Color32) -> Shape {
+    const COLUMN: f64 = 1.0;
+    let seen = rect.intersect(lay.lanes);
+    if !seen.is_positive() || clip.speed == 0.0 {
+        return Shape::Noop;
+    }
+    let frames = COLUMN / f64::from(lay.scale);
+    // Seconds of its source to a frame of the timeline.
+    let rate = clip.speed * fps.seconds(1);
+    let first = (f64::from(seen.min.x - rect.min.x) / COLUMN).floor() as i64;
+    let last = (f64::from(seen.max.x - rect.min.x) / COLUMN).ceil() as i64;
+    let mut mesh = Mesh::default();
+    mesh.vertices
+        .reserve((last - first + 1).max(0) as usize * 2);
+    let (middle, half) = (rect.center().y, rect.height() * 0.5);
+    for column in first..=last {
+        let into = column as f64 * frames;
+        let a = clip.from + into * rate;
+        let b = a + frames * rate;
+        let (low, high) = wave.between(a.min(b), a.max(b));
+        let loud = clip.knob_at(Knob::Volume, into);
+        let reach = |v: f32| (v * loud).clamp(-1.0, 1.0) * half;
+        let x = (rect.min.x + (column as f64 * COLUMN) as f32).min(rect.max.x);
+        // Silence is a line, not nothing.
+        let (top, foot) = (middle - reach(high).max(0.5), middle - reach(low).min(-0.5));
+        let at = mesh.vertices.len() as u32;
+        for y in [top, foot] {
+            mesh.vertices.push(Vertex {
+                pos: pos2(x, y),
+                uv: eframe::egui::epaint::WHITE_UV,
+                color: ink,
+            });
+        }
+        if column > first {
+            mesh.add_triangle(at - 2, at - 1, at);
+            mesh.add_triangle(at - 1, at, at + 1);
+        }
+    }
+    Shape::mesh(mesh)
+}

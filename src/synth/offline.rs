@@ -56,6 +56,7 @@ const WAIT_LIMIT: Duration = Duration::from_secs(5);
 const LINK_LIMIT: Duration = Duration::from_secs(60);
 
 /// The render in progress.
+#[allow(clippy::struct_excessive_bools)] // each is true or not on its own
 pub struct Render {
     output: NodeId,
     /// The editor's number for this render, carried out on the outcome.
@@ -70,6 +71,9 @@ pub struct Render {
     /// not the size it is drawn at: a supersampled render draws larger and the renderer
     /// brings each frame back down to this before it is read back.
     size: (u32, u32),
+    /// Every Output starts from black: a black warm-up, and any film of a timeline, whose patches
+    /// begin where their clips do and not from what the show had on them.
+    blank: bool,
     /// How much larger than `size` every frame is drawn: 1, 2 or 4.
     scale: u32,
     /// How each captured frame is read back for the writer: straight for a PNG and a GIF,
@@ -107,6 +111,9 @@ pub struct Render {
     /// The frame stepped last is held for a clip's decoder, since this moment: it is ticked
     /// again where it is, and drawn once every clip has the frame it asked for.
     waiting: Option<Instant>,
+    /// The first frame was ticked before every file was read and converted, so what the nodes
+    /// made of it is not the film's: it is ticked again as the first once they are.
+    unready: bool,
     /// No frame is stepped while the program it would be drawn with is still on its way, nor
     /// drawn while a simulation's is, since this moment: see `Synth::program_ready` and
     /// `Synth::worlds_ready`.
@@ -120,9 +127,9 @@ pub struct Render {
 }
 
 impl Render {
-    /// Does the next job blank the Output first: a black warm-up, before anything is drawn.
+    /// Does the next job blank every Output first, before anything is drawn.
     pub fn wants_clear(&self) -> bool {
-        self.stepper.warmup() == Warmup::Black && self.issued == 0
+        self.blank && self.issued == 0
     }
 
     /// Is there nothing to draw: the last frame stepped has been drawn, or none has, or the
@@ -384,17 +391,14 @@ impl Synth {
             self.outcome = Some((seq, Outcome::Failed(e)));
             return;
         }
+        let timeline = self.graph.get(output).and_then(|n| n.timeline());
         // A device says nothing in a render, and a file with nothing to hear has no sound.
-        let sound = settings.sound.filter(|takes| {
-            settings.format == Format::Video
-                && (*takes != Takes::Main || self.main_input.plays_a_file())
-        });
+        let of_timeline = timeline.is_some();
+        let main = self.main_input.plays_in_a_render(of_timeline);
+        let sound = (settings.sound)
+            .filter(|takes| settings.format == Format::Video && (*takes != Takes::Main || main));
         // A timeline's film begins where the part of it that is exported does.
-        let from = self
-            .graph
-            .get(output)
-            .and_then(|n| n.timeline())
-            .map_or(0.0, |t| t.fps.seconds(t.span().0));
+        let from = timeline.map_or(0.0, |t| t.fps.seconds(t.span().0));
         let writer = match Writer::spawn(
             settings.destination.clone(),
             size,
@@ -408,6 +412,7 @@ impl Synth {
                 return;
             }
         };
+        self.heads.park(&self.transport);
         let parked = self.set_aside_cpu();
         // And what the live show reads next off the GPU: every world a node steps there, which
         // the render grows afresh from each node's seed as it does the nodes' own state, and
@@ -440,6 +445,7 @@ impl Synth {
             stepper,
             destination: settings.destination.clone(),
             size,
+            blank: settings.warmup == Warmup::Black || of_timeline,
             scale,
             alpha: match settings.format {
                 Format::Video => crate::render::readback::Alpha::Premultiplied,
@@ -460,6 +466,7 @@ impl Synth {
             capturing: false,
             holds: 0,
             waiting: None,
+            unready: false,
             linking: None,
             canceled: false,
             ending: None,
@@ -697,8 +704,20 @@ impl Synth {
             if input || !waiting.is_empty() {
                 self.tick_only(f32::INFINITY, Some(&waiting));
             }
+            // A file being converted takes as long as it takes, and the limit is a frame's.
+            let preparing = self.preparing();
+            let Some(r) = &mut self.offline else {
+                return false;
+            };
+            if preparing {
+                r.waiting = Some(Instant::now());
+            } else if std::mem::take(&mut r.unready) {
+                r.waiting = Some(Instant::now());
+                self.reset_cpu();
+                self.tick(f32::INFINITY);
+            }
             if (!self.waiting().is_empty() || self.main_input.waiting())
-                && since.elapsed() < WAIT_LIMIT
+                && (preparing || since.elapsed() < WAIT_LIMIT)
             {
                 return false;
             }
@@ -733,8 +752,10 @@ impl Synth {
             if !self.waiting().is_empty() || self.main_input.waiting() {
                 // A clip asked for a frame its decoder has not delivered: live play would
                 // show what it has, and a render waits for the frame the position names.
+                let preparing = self.preparing();
                 if let Some(r) = &mut self.offline {
                     r.waiting = Some(Instant::now());
+                    r.unready = preparing && r.stepped == 0;
                 }
                 return false;
             }

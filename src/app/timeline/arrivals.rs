@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Media on its way onto a timeline: files from outside, and files and patches put at the
+//! playhead from the panel.
+//!
+//! **A clip is put down once it is known how long it is**, and all of what was let go of
+//! together at once, so it is one step to undo and the first video on an empty timeline gives
+//! it its frame and its rate. A small file is in the project and measured within a few frames; a
+//! big one is copied first, and what it is for waits here meanwhile.
+
+use crate::app::App;
+use crate::app::files::{FileAsk, name_of};
+use crate::command::Command;
+use crate::graph::NodeId;
+use crate::timeline::edit::{Edit, placing};
+use crate::timeline::{Frames, Shape, Source};
+use crate::ui::maininput::Patch;
+use crate::ui::timeline::source_of;
+use crate::video::look::Shapes;
+use std::path::PathBuf;
+
+/// One thing on its way, by the number its import was asked with.
+struct Arrival {
+    number: u64,
+    /// `None` while it is copied into the project.
+    source: Option<Source>,
+}
+
+/// What was let go of together, and where.
+struct Batch {
+    node: NodeId,
+    at: Frames,
+    level: usize,
+    media: Vec<Arrival>,
+}
+
+/// Everything on its way onto a timeline.
+#[derive(Default)]
+pub(in crate::app) struct Arrivals {
+    batches: Vec<Batch>,
+    /// The number given last.
+    given: u64,
+}
+
+impl Arrivals {
+    fn expect(&mut self, node: NodeId, (at, level): (Frames, usize), media: Vec<Option<Source>>) {
+        let media = media.into_iter().map(|source| {
+            self.given += 1;
+            let number = self.given;
+            Arrival { number, source }
+        });
+        let media = media.collect();
+        self.batches.push(Batch {
+            node,
+            at,
+            level,
+            media,
+        });
+    }
+
+    /// The file asked for with this number is in the project as `source`, or is not coming.
+    pub(in crate::app) fn arrived(&mut self, number: u64, source: Option<&Source>) {
+        for batch in &mut self.batches {
+            match source {
+                None => batch.media.retain(|m| m.number != number),
+                Some(source) => {
+                    if let Some(media) = batch.media.iter_mut().find(|m| m.number == number) {
+                        media.source = Some(source.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// The files in the project that are waiting to be measured.
+    pub(super) fn files(&self) -> impl Iterator<Item = &str> {
+        let media = self.batches.iter().flat_map(|b| &b.media);
+        media.filter_map(|m| m.source.as_ref()?.asset())
+    }
+
+    /// The batches of which everything is here and measured, and those with nothing left.
+    fn whole(&mut self, shapes: &Shapes) -> Vec<Batch> {
+        let known = |m: &Arrival| {
+            let source = m.source.as_ref();
+            source.is_some_and(|s| s.asset().is_none_or(|file| shapes.contains_key(file)))
+        };
+        let whole = |b: &mut Batch| b.media.iter().all(known);
+        self.batches.extract_if(.., whole).collect()
+    }
+}
+
+/// What a timeline says of what it does not take, or `None` where it takes it.
+pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
+    let name = name_of(path);
+    if path.is_dir() {
+        return Some(format!("{name} is a folder: drop the files in it instead"));
+    }
+    source_of(&name).is_none().then(|| {
+        format!("{name} does not go on a timeline, which takes videos, pictures and sounds")
+    })
+}
+
+impl App {
+    /// The timeline in front and its name.
+    pub(in crate::app) fn timeline_here(&self) -> Option<(NodeId, &str)> {
+        let workspace = self.doc.graph().workspace(self.active_workspace()?)?;
+        let (node, _) = self.doc.graph().timeline_on(workspace.id)?;
+        Some((node, &workspace.name))
+    }
+
+    /// Every patch there is to put on a timeline: each Output of every workspace, in the order of
+    /// the tabs' project, under its workspace's name, a second one there counted. A timeline is
+    /// an Output and not a patch.
+    pub(in crate::app) fn patches(&self) -> Vec<Patch<'_>> {
+        let graph = self.doc.graph();
+        let mut patches: Vec<Patch<'_>> = Vec::new();
+        for workspace in graph.workspaces() {
+            let outputs = graph.on_workspace(workspace.id);
+            let outputs = outputs.filter(|(node, n)| {
+                let listed = patches.iter().any(|p| p.node == *node);
+                n.def.is_output && n.timeline().is_none() && !listed
+            });
+            let outputs: Vec<NodeId> = outputs.map(|(node, _)| node).collect();
+            let pictures = self.media.thumbnails();
+            patches.extend((1..).zip(outputs).map(|(n, node)| Patch {
+                node,
+                name: match n {
+                    1 => workspace.name.clone(),
+                    n => format!("{} · {n}", workspace.name),
+                },
+                picture: pictures.get(&workspace.id).and_then(Option::as_ref),
+            }));
+        }
+        patches
+    }
+
+    /// The frame the timeline's playhead is on.
+    fn playhead(&self, node: NodeId) -> Frames {
+        let timeline = self.doc.graph().get(node).and_then(|n| n.timeline());
+        let head = self.link.snapshot().heads.get(&node);
+        timeline
+            .zip(head)
+            .map_or(0, |(timeline, head)| timeline.fps.frame(head.at))
+    }
+
+    /// Keep files let go of over the window for this timeline until its rows have been drawn,
+    /// which say where on it that was.
+    pub(in crate::app) fn hold_for_timeline(&mut self, node: NodeId, files: Vec<PathBuf>) {
+        self.backstage.held = Some((node, files));
+    }
+
+    /// Import what was let go of over the window for a timeline, and put it where the rows say
+    /// it was let go, or at the playhead where they say nothing.
+    pub(in crate::app) fn land_on_timeline(&mut self) {
+        let places = std::mem::take(&mut self.backstage.dropped);
+        let Some((node, mut files)) = self.backstage.held.take() else {
+            return;
+        };
+        for (dropped, at, level) in places {
+            let mut here = files.clone();
+            here.retain(|file| dropped.contains(file));
+            files.retain(|file| !dropped.contains(file));
+            self.bring(node, here, (at, level));
+        }
+        self.bring(node, files, (self.playhead(node), 0));
+    }
+
+    fn bring(&mut self, node: NodeId, files: Vec<PathBuf>, place: (Frames, usize)) {
+        if files.is_empty() || self.refuse_while_rendering() {
+            return;
+        }
+        let (refused, files): (Vec<_>, Vec<_>) = (files.into_iter())
+            .map(|file| (refusal(&file), file))
+            .partition(|(why, _)| why.is_some());
+        let refused: Vec<String> = refused.into_iter().filter_map(|(why, _)| why).collect();
+        self.backstage
+            .arrivals
+            .expect(node, place, vec![None; files.len()]);
+        let first = self.backstage.arrivals.given - files.len() as u64;
+        for (number, (_, file)) in (first + 1..).zip(files) {
+            self.take_answer(FileAsk::Timeline(number), file);
+        }
+        if !refused.is_empty() {
+            self.fail(refused.join("; "));
+        }
+    }
+
+    /// Put a file or a patch of the project on the timeline in front, at its playhead.
+    pub(in crate::app) fn add_to_timeline(&mut self, source: Source) {
+        let Some((node, _)) = self.timeline_here() else {
+            return;
+        };
+        if self.refuse_while_rendering() {
+            return;
+        }
+        let place = (self.playhead(node), 0);
+        self.backstage
+            .arrivals
+            .expect(node, place, vec![Some(source)]);
+    }
+
+    /// Put down everything that has arrived and been measured: one step for what was let go of
+    /// together. Its clips are what is selected.
+    pub(super) fn put_arrivals_down(&mut self) {
+        for batch in self.backstage.arrivals.whole(self.media.shapes()) {
+            let (mut media, mut unread) = (Vec::new(), Vec::new());
+            for source in batch.media.into_iter().filter_map(|m| m.source) {
+                match self.measured(source) {
+                    Ok(measured) => media.push(measured),
+                    Err(why) => unread.push(why),
+                }
+            }
+            if !unread.is_empty() {
+                self.fail(unread.join("; "));
+            }
+            let timeline = self.doc.graph().get(batch.node).and_then(|n| n.timeline());
+            let Some(timeline) = timeline.filter(|_| !media.is_empty()) else {
+                continue;
+            };
+            let (changes, clips) = placing(timeline, &media, batch.at, batch.level);
+            let name = if media.len() == 1 {
+                "Add clip"
+            } else {
+                "Add clips"
+            };
+            let edit = Command::EditTimeline {
+                node: batch.node,
+                edit: Edit::new(name, changes),
+            };
+            match self.apply(edit) {
+                Ok(()) => {
+                    let desk = self.desks.entry(batch.node).or_default();
+                    desk.selected = clips.into_iter().collect();
+                }
+                Err(e) => self.fail(format!("not added: {e}")),
+            }
+        }
+    }
+
+    /// Something that has arrived with what is known of it, or why it cannot be read. A video
+    /// with no picture in it is the sound it has.
+    fn measured(&self, source: Source) -> Result<(Source, Shape), String> {
+        let shape = match source.asset() {
+            None => self.patch_shape(&source).unwrap_or_default(),
+            Some(file) => match self.media.shapes().get(file) {
+                Some(Ok(shape)) => *shape,
+                Some(Err(why)) => return Err(why.clone()),
+                None => return Err(format!("{file} is not in the project")),
+            },
+        };
+        Ok(match source {
+            Source::Video(file) if shape.size.is_none() => (Source::Sound(file), shape),
+            source => (source, shape),
+        })
+    }
+
+    /// A patch is as large as its Output, and has no length and no rate of its own. `None` for
+    /// one that is gone, and for a file.
+    pub(super) fn patch_shape(&self, source: &Source) -> Option<Shape> {
+        let Source::Output(node) = source else {
+            return None;
+        };
+        let output = self.doc.graph().get(*node)?;
+        Some(Shape {
+            size: Some(crate::nodes::output::resolution_of(output)),
+            ..Shape::default()
+        })
+    }
+}

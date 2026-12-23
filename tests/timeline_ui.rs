@@ -1,0 +1,1467 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 2: a hand on a timeline's rows. Every gesture goes in as pointer and key events and is
+//! checked by the frames it leaves, worked out by hand, and by the one step it is to undo.
+//!
+//! Most of it is the tab alone on a [`Stage`]: a document, a desk, media that are made up here,
+//! and a playhead that goes where it is told. Four points are a frame there and the first frame is
+//! forty points in, so ten frames are forty points. The last few drive the whole app, for what is
+//! read before the rows are: the keys, the clipboard, the zoom and what is dropped.
+
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::render::adapter;
+use supersilvia::timeline::curve::Ease;
+use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::wave::Wave;
+use supersilvia::timeline::words::{Style, Words};
+use supersilvia::timeline::{
+    Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
+};
+use supersilvia::transport;
+use supersilvia::ui::maininput::Carried;
+use supersilvia::ui::theme::{self, Theme};
+use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, Media, State, View};
+use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
+use supersilvia::{App, Command};
+
+const A: &str = "assets/a.mp4";
+const B: &str = "assets/b.mp4";
+const SONG: &str = "assets/song.wav";
+
+/// The one device this process draws its snapshots on: `tests/ui.rs` says why there is one, and
+/// why it is the integrated GPU's.
+fn renderer() -> egui_kittest::LazyRenderer {
+    static GPU: OnceLock<egui_wgpu::WgpuSetupExisting> = OnceLock::new();
+    static SETUP: Mutex<()> = Mutex::new(());
+    egui_kittest::LazyRenderer::new(|| {
+        let _held = SETUP.lock().unwrap_or_else(PoisonError::into_inner);
+        let gpu = GPU.get_or_init(|| {
+            let mut setup = egui_kittest::wgpu::default_wgpu_setup();
+            if let egui_wgpu::WgpuSetup::CreateNew(new) = &mut setup {
+                new.instance_descriptor.backends = adapter::BACKENDS;
+                new.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
+                    adapter::pick(adapters, &adapter::Asked::integrated())
+                }));
+            }
+            let options = egui_wgpu::RendererOptions::PREDICTABLE;
+            let state = egui_kittest::wgpu::create_render_state(setup, options);
+            egui_wgpu::WgpuSetupExisting {
+                instance: state.instance.clone(),
+                adapter: state.adapter.clone(),
+                device: state.device.clone(),
+                queue: state.queue.clone(),
+            }
+        });
+        let setup = egui_wgpu::WgpuSetup::Existing(gpu.clone());
+        egui_kittest::wgpu::WgpuTestRenderer::from_setup(setup)
+    })
+}
+
+/// Media that are not files: every video is ten seconds of the one strip of pictures, and every
+/// sound a minute of the one wave.
+#[derive(Default)]
+struct Made {
+    film: Option<egui::TextureHandle>,
+    wave: Arc<Wave>,
+}
+
+/// A strip of eight by four pictures: a sun going down over hills.
+fn sunset() -> egui::ColorImage {
+    const TILE: (usize, usize) = (64, 36);
+    let size = [TILE.0 * 8, TILE.1 * 4];
+    let at = |x: usize, y: usize| {
+        let tile = (y / TILE.1) * 8 + x / TILE.0;
+        let (x, y) = ((x % TILE.0) as f32, (y % TILE.1) as f32);
+        let t = tile as f32 / 31.0;
+        let sun = pos2(14.0 + 36.0 * t, 8.0 + 16.0 * t);
+        let near = 24.0 + 4.0 * (x * 0.11).sin();
+        let far = 19.0 + 5.0 * (x * 0.07 + 2.0).sin();
+        let part = |a: f32, b: f32, t: f32| ((a + (b - a) * t) * 255.0) as u8;
+        if y > near {
+            egui::Color32::from_rgb(part(0.11, 0.05, t), part(0.2, 0.07, t), part(0.17, 0.1, t))
+        } else if y > far {
+            egui::Color32::from_rgb(part(0.25, 0.15, t), part(0.4, 0.14, t), part(0.4, 0.24, t))
+        } else if pos2(x, y).distance(sun) < 5.0 {
+            egui::Color32::from_rgb(255, part(0.95, 0.6, t), part(0.7, 0.3, t))
+        } else {
+            let down = y / 36.0;
+            egui::Color32::from_rgb(
+                part(0.4, 0.8, t * (0.5 + down)),
+                part(0.66, 0.36, t),
+                part(0.85, 0.42, t),
+            )
+        }
+    };
+    let all = (0..size[1]).flat_map(|y| (0..size[0]).map(move |x| (x, y)));
+    egui::ColorImage::new(size, all.map(|(x, y)| at(x, y)).collect())
+}
+
+/// A minute of beats, two a second, over a bed that swells.
+fn beats() -> Wave {
+    let peaks = (0..6000).map(|i| {
+        let t = f64::from(i) / 100.0;
+        let beat = (-(t * 2.0).fract() * 6.0).exp();
+        let bed = 0.24 + 0.16 * (t * 0.35).sin();
+        let grain = 0.55 + 0.45 * (f64::from(i) * 12.9898).sin();
+        let loud = ((beat * 0.75 + bed) * grain).min(1.0) * 127.0;
+        (-(loud * 0.86) as i8, loud as i8)
+    });
+    Wave {
+        rate: 100.0,
+        peaks: peaks.collect(),
+    }
+}
+
+impl Media for Made {
+    fn name(&self, source: &Source) -> String {
+        match source {
+            Source::Text(words) => words.name(),
+            Source::Output(_) => "Tunnel".to_owned(),
+            _ => {
+                let file = source.asset().unwrap_or_default();
+                file.rsplit('/').next().unwrap_or(file).to_owned()
+            }
+        }
+    }
+
+    fn shape(&self, source: &Source) -> Option<Shape> {
+        let seconds = match source {
+            Source::Video(_) => 10.0,
+            Source::Sound(file) if file != SONG => 10.0,
+            Source::Sound(_) => 60.0,
+            _ => return Some(Shape::default()),
+        };
+        Some(Shape {
+            seconds: Some(seconds),
+            size: Some((1920, 1080)),
+            fps: Some(30.0),
+            sound: true,
+        })
+    }
+
+    fn state(&self, source: &Source) -> State {
+        match source.asset() {
+            Some(file) if file.contains("gone") => State::Missing,
+            Some(file) if file.contains("later") => State::Preparing(Some(0.4)),
+            _ => State::Ready,
+        }
+    }
+
+    fn film(&self, source: &Source) -> Option<Film> {
+        let film = self.film.as_ref()?;
+        let state = self.state(source);
+        let shown = matches!(source, Source::Video(_) | Source::Picture(_));
+        (shown && state == State::Ready).then(|| Film {
+            texture: film.id(),
+            grid: (8, 4),
+            count: 32,
+            every: 10.0 / 31.0,
+            aspect: 16.0 / 9.0,
+        })
+    }
+
+    fn wave(&self, source: &Source) -> Option<Arc<Wave>> {
+        matches!(source, Source::Sound(_)).then(|| Arc::clone(&self.wave))
+    }
+}
+
+/// The tab on its own.
+struct Stage {
+    app: App,
+    node: NodeId,
+    /// An Output of a patch on another workspace.
+    patch: NodeId,
+    desk: Desk,
+    media: Made,
+    head: Head,
+    theme: Theme,
+    /// What the tab asked for that is no edit.
+    navigate: Option<(WorkspaceId, NodeId)>,
+    dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    /// A payload to put in the hand on the next pass.
+    carry: Option<Source>,
+    /// The playhead does not answer: what it is asked waits here.
+    slow: bool,
+    waiting: Vec<transport::Command>,
+    /// Steps there were to undo when it was first shown.
+    set_up: usize,
+    dressed: bool,
+}
+
+impl Stage {
+    fn new() -> Self {
+        let mut app = App::headless();
+        let first = app.graph().default_workspace();
+        let add = Command::AddNode {
+            slug: "output",
+            at: Pos2::ZERO,
+            workspace: first,
+        };
+        app.apply(add).unwrap();
+        let patch = app.graph().iter().map(|(id, _)| id).last().unwrap();
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let (node, _) = app.graph().timeline_on(on).unwrap();
+        let mut desk = Desk::default();
+        desk.picture = false;
+        Self {
+            app,
+            node,
+            patch,
+            desk,
+            media: Made::default(),
+            head: Head::default(),
+            theme: Theme::default(),
+            navigate: None,
+            dropped: Vec::new(),
+            carry: None,
+            slow: false,
+            waiting: Vec::new(),
+            set_up: 0,
+            dressed: false,
+        }
+    }
+
+    fn timeline(&self) -> &Arc<Timeline> {
+        let node = self.app.graph().get(self.node).unwrap();
+        node.timeline().unwrap()
+    }
+
+    fn edit(&mut self, changes: Vec<Change>) {
+        let edit = Edit::new("Set up", changes);
+        let node = self.node;
+        let edit = Command::EditTimeline { node, edit };
+        self.app.apply(edit).unwrap();
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui) {
+        if !std::mem::replace(&mut self.dressed, true) {
+            ui.ctx().set_fonts(theme::fonts());
+            theme::apply(ui.ctx(), &self.theme);
+            let film = sunset();
+            let options = egui::TextureOptions::LINEAR;
+            self.media.film = Some(ui.ctx().load_texture("film", film, options));
+            self.media.wave = Arc::new(beats());
+            self.set_up = self.app.undo_len();
+            return;
+        }
+        match self.carry.take() {
+            Some(Source::Output(node)) => {
+                egui::DragAndDrop::set_payload(ui.ctx(), CarriedPatch(node));
+            }
+            Some(source) => {
+                let file = source.asset().unwrap().to_owned();
+                egui::DragAndDrop::set_payload(ui.ctx(), Carried(file));
+            }
+            None => {}
+        }
+        let timeline = Arc::clone(self.timeline());
+        let view = View {
+            graph: self.app.graph(),
+            node: self.node,
+            timeline: &timeline,
+            head: self.head,
+            media: &self.media,
+            theme: &self.theme,
+            lock_cursor: false,
+            readout: &OutputReadout::default(),
+            render: None,
+            popped: &[],
+            frame: &unread(self.app.graph(), &self.theme),
+            ended: None,
+        };
+        let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
+        self.waiting.extend(out.transport);
+        if !self.slow {
+            for command in std::mem::take(&mut self.waiting) {
+                match command {
+                    transport::Command::Play => self.head.playing = true,
+                    transport::Command::Pause => self.head.playing = false,
+                    transport::Command::Seek(at) => self.head.at = at,
+                }
+            }
+        }
+        for command in out.effects.commands {
+            self.app.apply(command).unwrap();
+        }
+        if let Some(node) = out.effects.cancel_timeline {
+            assert!(self.app.cancel_timeline_drag(node), "a drag to put back");
+        }
+        self.navigate = out.effects.navigate.or(self.navigate);
+        self.dropped.extend(out.dropped);
+        if ui.ctx().input(|i| i.pointer.any_released()) {
+            self.app.end_gesture();
+        }
+    }
+}
+
+/// What the panel beside the picture is drawn from, with nothing in it: no picture and no panel
+/// is up here.
+fn unread<'a>(graph: &'a Graph, theme: &'a Theme) -> CanvasFrame<'a> {
+    fn none<T: Default>() -> &'static T {
+        Box::leak(Box::default())
+    }
+    CanvasFrame {
+        graph,
+        workspace: graph.default_workspace(),
+        notes: none(),
+        scopes: none(),
+        playheads: none(),
+        traces: none(),
+        captions: none(),
+        curves: none(),
+        pucks: none(),
+        gears: none(),
+        gear_captions: none(),
+        uniforms: Uniforms::of(none()),
+        thumbs: none(),
+        tabs: none(),
+        assets: &[],
+        posters: none(),
+        theme,
+        project_background: false,
+        cleared: false,
+        costs: none(),
+        readouts: none(),
+        bindings: none(),
+        learning: None,
+        ghosts: &[],
+        sampling: none(),
+        faults: none(),
+        live: none(),
+        popped: &[],
+        render: None,
+        clipboard: false,
+        window_open: false,
+        main_input_unset: false,
+        mixer: None,
+        nodes_menu_open: false,
+        prefs: CanvasPrefs {
+            lock_cursor: false,
+            scroll_x_inverted: false,
+            port_hover_highlight: false,
+            cable_droop: false,
+            phi_cables: false,
+            node_shadow: false,
+            minimap: false,
+            zoom: (1.0, 1.0),
+        },
+    }
+}
+
+type Tab<'a> = Harness<'a, Stage>;
+
+/// The tab with `set` done to its timeline, four points to a frame.
+fn tab<'a>(set: impl FnOnce(&mut Stage)) -> Tab<'a> {
+    let mut stage = Stage::new();
+    set(&mut stage);
+    stage.desk.scale = Some(4.0);
+    stage.desk.first = -10.0;
+    // Catching is asked for by the tests of it, so a frame in the others is where it was put.
+    stage.desk.catching = false;
+    let size = vec2(1016.0, 416.0);
+    let mut h = Harness::builder()
+        .with_size(size)
+        .renderer(renderer())
+        .build_ui_state(|ui, stage: &mut Stage| stage.show(ui), stage);
+    h.run_steps(3);
+    h
+}
+
+fn clip(id: u32, source: Source, start: Frames, length: Frames) -> Clip {
+    Clip::new(ClipId(id), source, start, length)
+}
+
+fn video(file: &str) -> Source {
+    Source::Video(file.into())
+}
+
+/// Clips on the first row of their kind.
+fn put(stage: &mut Stage, clips: Vec<Clip>) {
+    let row = |stage: &Stage, kind| stage.timeline().outward(kind)[0].id;
+    let changes = clips.into_iter().map(|clip| Change::Put {
+        row: row(stage, clip.source.kind()),
+        clip,
+    });
+    let changes = changes.collect();
+    stage.edit(changes);
+}
+
+/// `A` on frames 10 to 70 and `B` on 100 to 160.
+fn two<'a>() -> Tab<'a> {
+    tab(|stage| {
+        put(
+            stage,
+            vec![clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)],
+        );
+    })
+}
+
+/// `A` on 10 to 70 with its own sound under it, linked.
+fn pair(stage: &mut Stage) {
+    let mut picture = clip(10, video(A), 10, 60);
+    let mut sound = clip(11, Source::Sound(A.into()), 10, 60);
+    (picture.link, sound.link) = (Some(12), Some(12));
+    put(stage, vec![picture, sound]);
+}
+
+fn lanes(h: &Tab<'_>) -> Rect {
+    h.get_by_label("Rows").rect()
+}
+
+/// Where a frame is across the rows.
+fn x(h: &Tab<'_>, frame: f32) -> f32 {
+    let desk = &h.state().desk;
+    lanes(h).min.x + (f64::from(frame) - desk.first) as f32 * desk.scale.unwrap()
+}
+
+/// The middle of the row of this name.
+fn y(h: &Tab<'_>, row: &str) -> f32 {
+    h.get_by_label(&format!("Row {row}")).rect().center().y
+}
+
+fn at(h: &Tab<'_>, frame: f32, row: &str) -> Pos2 {
+    pos2(x(h, frame), y(h, row))
+}
+
+/// Every clip's row, first frame and frame after its last.
+fn places(h: &Tab<'_>) -> Vec<(String, Frames, Frames)> {
+    let timeline = h.state().timeline();
+    let rows = timeline.rows.iter();
+    let clips = rows.flat_map(|r| r.clips.iter().map(move |c| (r.id, c)));
+    clips
+        .map(|(row, c)| (timeline.row_name(row), c.start, c.end()))
+        .collect()
+}
+
+fn place(row: &str, from: Frames, to: Frames) -> (String, Frames, Frames) {
+    (row.to_owned(), from, to)
+}
+
+fn button(h: &mut Tab<'_>, at: Pos2, which: PointerButton, pressed: bool, held: Modifiers) {
+    let events = &mut h.input_mut().events;
+    events.push(Event::PointerButton {
+        pos: at,
+        button: which,
+        pressed,
+        modifiers: held,
+    });
+}
+
+/// What is held from now on, as a window tells it.
+fn hold(h: &mut Tab<'_>, held: Modifiers) {
+    h.input_mut().events.push(Event::ModifiersChanged(held));
+}
+
+fn press(h: &mut Tab<'_>, at: Pos2, held: Modifiers) {
+    hold(h, held);
+    h.hover_at(at);
+    h.step();
+    button(h, at, PointerButton::Primary, true, held);
+    h.step();
+}
+
+fn go(h: &mut Tab<'_>, to: Pos2) {
+    h.hover_at(to);
+    h.step();
+}
+
+fn let_go(h: &mut Tab<'_>, at: Pos2) {
+    let held = h.ctx.input(|i| i.modifiers);
+    button(h, at, PointerButton::Primary, false, held);
+    h.step();
+    hold(h, Modifiers::NONE);
+    h.step();
+}
+
+/// Press, go there in three moves, and let go.
+fn drag_with(h: &mut Tab<'_>, from: Pos2, to: Pos2, held: Modifiers) {
+    press(h, from, held);
+    for part in [0.3, 0.7, 1.0] {
+        go(h, from + (to - from) * part);
+    }
+    let_go(h, to);
+}
+
+fn drag(h: &mut Tab<'_>, from: Pos2, to: Pos2) {
+    drag_with(h, from, to, Modifiers::NONE);
+}
+
+fn click_with(h: &mut Tab<'_>, at: Pos2, held: Modifiers) {
+    press(h, at, held);
+    let_go(h, at);
+}
+
+fn click(h: &mut Tab<'_>, at: Pos2) {
+    click_with(h, at, Modifiers::NONE);
+}
+
+fn right_click(h: &mut Tab<'_>, at: Pos2) {
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false] {
+        button(h, at, PointerButton::Secondary, pressed, Modifiers::NONE);
+    }
+    // The menu's first pass measures it.
+    h.run_steps(3);
+}
+
+/// Both clicks in one pass, which is what is quick enough on the harness's clock.
+fn double_click(h: &mut Tab<'_>, at: Pos2) {
+    h.hover_at(at);
+    h.step();
+    for pressed in [true, false, true, false] {
+        button(h, at, PointerButton::Primary, pressed, Modifiers::NONE);
+    }
+    h.run_steps(2);
+}
+
+fn choose(h: &mut Tab<'_>, entry: &str) {
+    h.get_by_label(entry).click();
+    h.run_steps(2);
+}
+
+fn key(h: &mut Tab<'_>, held: Modifiers, key: Key) {
+    h.key_press_modifiers(held, key);
+    h.run_steps(2);
+}
+
+fn bare(h: &mut Tab<'_>, which: Key) {
+    key(h, Modifiers::NONE, which);
+}
+
+fn selected(h: &Tab<'_>) -> Vec<u32> {
+    h.state().desk.selected.iter().map(|id| id.0).collect()
+}
+
+/// How many steps there are to undo, over what setting up took.
+fn steps(h: &Tab<'_>) -> usize {
+    let names = h.state().app.undo_len();
+    names - h.state().set_up
+}
+
+/// Undo the one step and check it was named so.
+fn undo(h: &mut Tab<'_>, name: &str) {
+    assert_eq!(steps(h), 1, "one step");
+    assert_eq!(h.state().app.undo_name().as_deref(), Some(name));
+    h.state_mut().app.undo();
+    h.run_steps(2);
+}
+
+fn head(h: &Tab<'_>) -> Frames {
+    h.state().timeline().fps.frame(h.state().head.at)
+}
+
+#[test]
+fn a_drag_moves_a_clip_and_is_one_step() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + vec2(40.0, 0.0));
+    let moved = [place("Picture 1", 20, 80), place("Picture 1", 100, 160)];
+    assert_eq!(places(&h), moved, "live, as it goes");
+    go(&mut h, from + vec2(61.0, 0.0));
+    let_go(&mut h, from + vec2(61.0, 0.0));
+    let moved = [place("Picture 1", 25, 85), place("Picture 1", 100, 160)];
+    assert_eq!(places(&h), moved, "fifteen frames and a bit");
+    undo(&mut h, "Move clip");
+    let was = [place("Picture 1", 10, 70), place("Picture 1", 100, 160)];
+    assert_eq!(places(&h), was);
+}
+
+#[test]
+fn a_press_that_does_not_go_is_a_click_and_moves_nothing() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    drag(&mut h, from, from + vec2(3.0, 0.0));
+    assert_eq!((steps(&h), selected(&h)), (0, vec![10]));
+}
+
+#[test]
+fn an_edge_catches_and_shift_passes_it_by() {
+    let mut h = two();
+    h.state_mut().desk.catching = true;
+    let from = at(&h, 40.0, "Picture 1");
+    // Its end would be on 99, a frame short of the next clip.
+    let to = from + vec2(29.0 * 4.0, 0.0);
+    drag(&mut h, from, to);
+    assert_eq!(places(&h)[0], place("Picture 1", 40, 100));
+    undo(&mut h, "Move clip");
+    drag_with(&mut h, from, to, Modifiers::SHIFT);
+    // Pressed with Shift it is added to the selection, and dragged all the same.
+    assert_eq!(places(&h)[0], place("Picture 1", 39, 99));
+}
+
+#[test]
+fn a_clip_goes_to_a_row_out_and_makes_one_where_there_is_none() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    drag(&mut h, from, from - vec2(0.0, 56.0));
+    let moved = [place("Picture 2", 10, 70), place("Picture 1", 100, 160)];
+    assert_eq!(places(&h), moved);
+    undo(&mut h, "Move clip");
+    assert_eq!(h.state().timeline().rows.len(), 2, "the row went with it");
+    // Pulled down among the sounds it stays where pictures go.
+    drag(&mut h, from, from + vec2(40.0, 90.0));
+    assert_eq!(places(&h)[0], place("Picture 1", 20, 80));
+}
+
+#[test]
+fn escape_puts_a_drag_back_and_the_rest_of_it_does_nothing() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + vec2(80.0, -60.0));
+    assert_eq!(places(&h)[0], place("Picture 2", 30, 90));
+    bare(&mut h, Key::Escape);
+    let was = [place("Picture 1", 10, 70), place("Picture 1", 100, 160)];
+    assert_eq!((places(&h), steps(&h)), (was.to_vec(), 0));
+    assert_eq!(h.state().timeline().rows.len(), 2);
+    go(&mut h, from + vec2(20.0, 0.0));
+    let_go(&mut h, from + vec2(20.0, 0.0));
+    assert_eq!((places(&h), steps(&h)), (was.to_vec(), 0));
+    assert_eq!(selected(&h), [10], "and it is still selected");
+}
+
+#[test]
+fn a_drag_back_to_where_it_began_leaves_no_step() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + vec2(80.0, 0.0));
+    assert_eq!(steps(&h), 1);
+    go(&mut h, from);
+    let_go(&mut h, from);
+    assert_eq!((steps(&h), places(&h)[0].1), (0, 10));
+}
+
+#[test]
+fn an_end_trims_as_far_as_there_is_something_to_play() {
+    let mut h = two();
+    // Two points in from its end, where a hand has the end and not the clip.
+    let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
+    drag(&mut h, end, end - vec2(80.0, 0.0));
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 50));
+    undo(&mut h, "Trim clip");
+    let start = at(&h, 10.0, "Picture 1") + vec2(2.0, 0.0);
+    drag(&mut h, start, start + vec2(60.0, 0.0));
+    assert_eq!(places(&h)[0], place("Picture 1", 25, 70));
+    let from = h.state().timeline().clip(ClipId(10)).unwrap().from;
+    assert!((from - 0.5).abs() < 1e-9, "fifteen frames in: {from}");
+    undo(&mut h, "Trim clip");
+    // It begins at its file's beginning, so there is nothing before to draw out.
+    drag(&mut h, start, start - vec2(30.0, 0.0));
+    assert_eq!((steps(&h), places(&h)[0].1), (0, 10));
+}
+
+#[test]
+fn an_end_with_alt_plays_the_same_part_over_another_length() {
+    let mut h = two();
+    let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
+    drag_with(&mut h, end, end - vec2(120.0, 0.0), Modifiers::ALT);
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 40));
+    let speed = h.state().timeline().clip(ClipId(10)).unwrap().speed;
+    assert!((speed - 2.0).abs() < 1e-9, "{speed}");
+    undo(&mut h, "Stretch clip");
+}
+
+#[test]
+fn a_corner_fades() {
+    let mut h = two();
+    let row = h.get_by_label("Row Picture 1").rect();
+    let corner = pos2(x(&h, 10.0) + 6.0, row.min.y + 8.0);
+    drag(&mut h, corner, corner + vec2(48.0, 0.0));
+    let fade = |h: &Tab<'_>| h.state().timeline().clip(ClipId(10)).unwrap().fade;
+    assert_eq!(fade(&h), (12, 0));
+    assert_eq!(steps(&h), 1);
+    // And from where it is now, back and beyond.
+    let corner = pos2(x(&h, 22.0), row.min.y + 8.0);
+    drag(&mut h, corner, corner - vec2(200.0, 0.0));
+    assert_eq!((fade(&h), steps(&h)), ((0, 0), 2));
+    let corner = pos2(x(&h, 70.0) - 6.0, row.min.y + 8.0);
+    drag(&mut h, corner, corner - vec2(40.0, 0.0));
+    assert_eq!(fade(&h), (0, 10));
+}
+
+#[test]
+fn a_short_clip_has_both_ends_and_a_middle() {
+    // Two frames are eight points.
+    let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 100, 2)]));
+    let middle = at(&h, 101.0, "Picture 1");
+    drag(&mut h, middle, middle + vec2(40.0, 0.0));
+    assert_eq!(places(&h)[0], place("Picture 1", 110, 112));
+    undo(&mut h, "Move clip");
+    let end = middle + vec2(7.0, 0.0);
+    drag(&mut h, end, end + vec2(40.0, 0.0));
+    assert_eq!(places(&h)[0], place("Picture 1", 100, 112));
+    undo(&mut h, "Trim clip");
+}
+
+#[test]
+fn a_click_selects_a_pair_and_ctrl_and_shift_add() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        put(stage, vec![clip(20, video(B), 100, 60)]);
+    });
+    let (first, other) = (at(&h, 40.0, "Picture 1"), at(&h, 130.0, "Picture 1"));
+    click(&mut h, first);
+    assert_eq!(selected(&h), [10, 11], "a picture and its sound");
+    click_with(&mut h, other, Modifiers::COMMAND);
+    assert_eq!(selected(&h), [10, 11, 20]);
+    click_with(&mut h, first, Modifiers::SHIFT);
+    assert_eq!(selected(&h), [20], "and take out");
+    click_with(&mut h, first, Modifiers::SHIFT);
+    click(&mut h, other);
+    assert_eq!(selected(&h), [20], "alone, of several");
+    let empty = at(&h, 85.0, "Picture 1");
+    click(&mut h, empty);
+    assert!(selected(&h).is_empty());
+    assert_eq!(steps(&h), 0);
+}
+
+#[test]
+fn a_drag_moves_all_that_is_selected_and_a_pair_as_one() {
+    let mut h = tab(pair);
+    let sound = at(&h, 40.0, "Sound 1");
+    drag(&mut h, sound, sound + vec2(40.0, 0.0));
+    let moved = [place("Picture 1", 20, 80), place("Sound 1", 20, 80)];
+    assert_eq!(places(&h), moved);
+    undo(&mut h, "Move clip");
+    let mut h = two();
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    let first = at(&h, 40.0, "Picture 1");
+    drag(&mut h, first, first + vec2(40.0, 0.0));
+    let moved = [place("Picture 1", 20, 80), place("Picture 1", 110, 170)];
+    assert_eq!(places(&h), moved);
+}
+
+#[test]
+fn a_box_selects_what_it_touches() {
+    let mut h = two();
+    let from = at(&h, 80.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    let to = at(&h, 65.0, "Picture 1") + vec2(0.0, 10.0);
+    go(&mut h, to);
+    assert_eq!(selected(&h), [10], "as it goes");
+    let to = at(&h, 110.0, "Picture 1") + vec2(0.0, 10.0);
+    go(&mut h, to);
+    assert_eq!(selected(&h), [11]);
+    let_go(&mut h, to);
+    assert_eq!((selected(&h), steps(&h)), (vec![11], 0));
+    // With Shift, beside what was.
+    let to = at(&h, 60.0, "Picture 1") + vec2(0.0, 10.0);
+    drag_with(&mut h, from, to, Modifiers::SHIFT);
+    assert_eq!(selected(&h), [10, 11]);
+}
+
+#[test]
+fn the_cursor_says_what_would_happen() {
+    use egui::CursorIcon as C;
+    let mut h = two();
+    let on = |h: &mut Tab<'_>, to: Pos2| {
+        go(h, to);
+        h.output().platform_output.cursor_icon
+    };
+    let middle = at(&h, 40.0, "Picture 1");
+    let start = at(&h, 10.0, "Picture 1") + vec2(2.0, 0.0);
+    let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
+    assert_eq!(on(&mut h, middle), C::Grab);
+    assert_eq!(on(&mut h, start), C::ResizeWest);
+    assert_eq!(on(&mut h, end), C::ResizeEast);
+    let empty = at(&h, 85.0, "Picture 1");
+    assert_eq!(on(&mut h, empty), C::Default);
+    press(&mut h, middle, Modifiers::NONE);
+    assert_eq!(on(&mut h, middle + vec2(20.0, 0.0)), C::Grabbing);
+}
+
+#[test]
+fn a_hand_at_the_edge_scrolls() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    let edge = pos2(lanes(&h).max.x - 4.0, from.y);
+    go(&mut h, edge);
+    let first = h.state().desk.first;
+    h.run_steps(20);
+    assert!(h.state().desk.first > first + 20.0, "the rows go by");
+    let moved = places(&h)[1].1;
+    h.run_steps(20);
+    assert!(places(&h)[1].1 > moved, "and the clip stays in the hand");
+    bare(&mut h, Key::Escape);
+    assert_eq!(steps(&h), 0);
+}
+
+#[test]
+fn a_press_on_the_ruler_takes_the_playhead_along() {
+    let mut h = two();
+    let ruler = h.get_by_label("Ruler").rect();
+    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), ruler.min.y + 8.0);
+    let to = on(&h, 50.0);
+    press(&mut h, to, Modifiers::NONE);
+    assert_eq!(head(&h), 50, "at once");
+    let to = on(&h, 73.0);
+    go(&mut h, to);
+    assert_eq!(head(&h), 73, "and live");
+    let_go(&mut h, to);
+    assert_eq!(steps(&h), 0);
+
+    // Playing, it is held under the hand and goes on from there.
+    h.state_mut().head.playing = true;
+    let to = on(&h, 20.0);
+    press(&mut h, to, Modifiers::NONE);
+    assert!(!h.state().head.playing);
+    let_go(&mut h, to);
+    assert_eq!((head(&h), h.state().head.playing), (20, true));
+}
+
+#[test]
+fn the_keys_move_the_playhead() {
+    let mut h = two();
+    for (press, held, want) in [
+        (Key::ArrowRight, Modifiers::NONE, 1),
+        (Key::ArrowRight, Modifiers::SHIFT, 11),
+        (Key::ArrowLeft, Modifiers::NONE, 10),
+        (Key::ArrowDown, Modifiers::NONE, 70),
+        (Key::ArrowDown, Modifiers::NONE, 100),
+        (Key::ArrowUp, Modifiers::NONE, 70),
+        (Key::End, Modifiers::NONE, 160),
+        (Key::Home, Modifiers::NONE, 0),
+        (Key::ArrowLeft, Modifiers::NONE, 0),
+    ] {
+        key(&mut h, held, press);
+        assert_eq!(head(&h), want, "{press:?}");
+    }
+    bare(&mut h, Key::Space);
+    assert!(h.state().head.playing);
+    bare(&mut h, Key::Space);
+    assert!(!h.state().head.playing);
+    assert_eq!(steps(&h), 0);
+}
+
+#[test]
+fn keys_pressed_faster_than_the_playhead_answers_all_count() {
+    let mut h = two();
+    h.state_mut().slow = true;
+    for _ in 0..3 {
+        h.key_press(Key::ArrowRight);
+        h.step();
+    }
+    h.state_mut().slow = false;
+    h.step();
+    assert_eq!(head(&h), 3);
+}
+
+#[test]
+fn the_keys_edit() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::S);
+    let cut = [
+        place("Picture 1", 10, 30),
+        place("Picture 1", 30, 70),
+        place("Picture 1", 100, 160),
+    ];
+    assert_eq!(places(&h), cut);
+    undo(&mut h, "Cut at playhead");
+
+    let first = at(&h, 40.0, "Picture 1");
+    click(&mut h, first);
+    bare(&mut h, Key::Period);
+    key(&mut h, Modifiers::SHIFT, Key::Period);
+    bare(&mut h, Key::Comma);
+    assert_eq!(places(&h)[0], place("Picture 1", 20, 80));
+    undo(&mut h, "Nudge clips");
+
+    key(&mut h, Modifiers::COMMAND, Key::D);
+    // The clip after it is in the way of its end, and the two cross there.
+    let copy = [
+        place("Picture 1", 10, 70),
+        place("Picture 1", 70, 130),
+        place("Picture 1", 100, 160),
+    ];
+    assert_eq!(places(&h), copy);
+    assert_eq!(selected(&h).len(), 1);
+    assert_ne!(selected(&h), [10], "the copy is what is selected");
+    undo(&mut h, "Duplicate clips");
+
+    let first = at(&h, 40.0, "Picture 1");
+    click(&mut h, first);
+    bare(&mut h, Key::Delete);
+    assert_eq!(places(&h), [place("Picture 1", 100, 160)]);
+    undo(&mut h, "Delete clip");
+    bare(&mut h, Key::Escape);
+    assert!(selected(&h).is_empty());
+}
+
+#[test]
+fn copy_cut_and_paste_are_for_clips() {
+    let mut h = two();
+    let first = at(&h, 40.0, "Picture 1");
+    click(&mut h, first);
+    let send = |h: &mut Tab<'_>, event: Event| {
+        h.input_mut().events.push(event);
+        h.run_steps(2);
+    };
+    h.input_mut().events.push(Event::Copy);
+    h.step();
+    let commands = &h.output().platform_output.commands;
+    let text = commands
+        .iter()
+        .any(|c| matches!(c, egui::OutputCommand::CopyText(text) if text == "a.mp4"));
+    assert!(text, "so there is something to paste: {commands:?}");
+    h.state_mut().head.at = 6.0;
+    send(&mut h, Event::Paste("a.mp4".into()));
+    assert_eq!(places(&h)[2], place("Picture 1", 180, 240));
+    assert_eq!(head(&h), 240, "after it, for the next");
+    undo(&mut h, "Paste clips");
+    // The view went along with the playhead, and comes back with it.
+    bare(&mut h, Key::Home);
+    let first = at(&h, 40.0, "Picture 1");
+    click(&mut h, first);
+    send(&mut h, Event::Cut);
+    assert_eq!(places(&h), [place("Picture 1", 100, 160)]);
+    undo(&mut h, "Cut out clips");
+}
+
+#[test]
+fn marks_and_the_range_are_put_moved_and_taken() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::M);
+    let marks = |h: &Tab<'_>| -> Vec<(Frames, String)> {
+        let marks = h.state().timeline().marks.iter();
+        marks.map(|m| (m.at, m.name.clone())).collect()
+    };
+    assert_eq!(marks(&h), [(30, String::new())]);
+    let flag = h.get_by_label("Mark, 00:01:00").rect().center();
+    drag(&mut h, flag, flag + vec2(80.0, 0.0));
+    assert_eq!((marks(&h)[0].0, steps(&h)), (50, 2));
+
+    let flag = h.get_by_label("Mark, 00:01:20").rect().center();
+    double_click(&mut h, flag);
+    h.input_mut().events.push(Event::Text("Drop".into()));
+    h.step();
+    bare(&mut h, Key::Enter);
+    assert_eq!(marks(&h), [(50, "Drop".to_owned())]);
+    assert_eq!(steps(&h), 3);
+    let flag = h.get_by_label("Mark Drop, 00:01:20").rect().center();
+    click(&mut h, flag);
+    assert_eq!(head(&h), 50, "a click goes there");
+    right_click(&mut h, flag);
+    choose(&mut h, "Delete");
+    assert!(marks(&h).is_empty());
+
+    let range = |h: &Tab<'_>| h.state().timeline().range;
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::I);
+    assert_eq!(range(&h), Some((30, 160)));
+    h.state_mut().head.at = 3.0;
+    h.step();
+    bare(&mut h, Key::O);
+    assert_eq!(range(&h), Some((30, 91)), "with the frame it is on");
+    let was = steps(&h);
+    let end = h.get_by_label("Range end, 00:03:01").rect().center();
+    drag(&mut h, end, end + vec2(36.0, 0.0));
+    assert_eq!((range(&h), steps(&h)), (Some((30, 100)), was + 1));
+    let start = h.get_by_label("Range start, 00:01:00").rect().center();
+    drag(&mut h, start, start + vec2(600.0, 0.0));
+    assert_eq!(range(&h), Some((99, 100)), "never past the other");
+}
+
+#[test]
+fn the_wheel_scrolls_and_zooms_about_the_pointer() {
+    let mut h = two();
+    let wheel = |h: &mut Tab<'_>, delta: Vec2, held: Modifiers| {
+        hold(h, held);
+        h.input_mut().events.push(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta,
+            phase: egui::TouchPhase::Move,
+            modifiers: held,
+        });
+        h.run_steps(12);
+        hold(h, Modifiers::NONE);
+        h.step();
+    };
+    let over = at(&h, 40.0, "Picture 1");
+    go(&mut h, over);
+    let before = h.state().desk.first;
+    wheel(&mut h, vec2(0.0, -200.0), Modifiers::SHIFT);
+    let first = h.state().desk.first;
+    // No further than half the room past the last clip's end.
+    assert!(first > before, "{first}");
+    assert!(first <= 160.0);
+    wheel(&mut h, vec2(4000.0, 0.0), Modifiers::NONE);
+    let lead = h.state().desk.first;
+    assert!((-3.0..0.0).contains(&lead), "to the start: {lead}");
+
+    let under = |h: &Tab<'_>| {
+        let desk = &h.state().desk;
+        desk.first + f64::from((over.x - lanes(h).min.x) / desk.scale.unwrap())
+    };
+    let frame = under(&h);
+    wheel(&mut h, vec2(0.0, 120.0), Modifiers::COMMAND);
+    assert!(h.state().desk.scale.unwrap() > 4.2);
+    assert!((under(&h) - frame).abs() < 0.01, "what is under it stays");
+    let down = h.state().desk.down;
+    wheel(&mut h, vec2(0.0, -200.0), Modifiers::NONE);
+    assert_eq!(h.state().desk.down, down, "every row is in sight");
+}
+
+#[test]
+fn rows_that_do_not_fit_scroll() {
+    let mut h = tab(|stage| {
+        let row = |id| Row::new(RowId(id), RowKind::Picture);
+        let rows = (30..38).map(|id| Change::AddRow {
+            row: row(id),
+            at: 0,
+        });
+        stage.edit(rows.collect());
+    });
+    let down = h.state().desk.down;
+    let over = lanes(&h).center();
+    go(&mut h, over);
+    h.input_mut().events.push(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: vec2(0.0, -120.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    });
+    h.run_steps(20);
+    let went = h.state().desk.down - down;
+    assert!((went - 120.0).abs() < 1.0, "{went}");
+}
+
+#[test]
+fn playing_the_view_turns_a_page() {
+    let mut h = two();
+    h.state_mut().head = Head {
+        at: 6.0,
+        playing: true,
+    };
+    h.run_steps(2);
+    let first = h.state().desk.first;
+    h.state_mut().head.at = 6.5;
+    h.step();
+    assert_eq!(h.state().desk.first, first, "still in sight");
+    // 868 points are 217 frames.
+    h.state_mut().head.at = 7.0;
+    h.run_steps(2);
+    let turned = h.state().desk.first;
+    assert!((turned - 207.5).abs() < 0.01, "{turned}");
+}
+
+#[test]
+fn the_first_look_fits_all_of_it() {
+    let mut stage = Stage::new();
+    put(
+        &mut stage,
+        vec![clip(10, video(A), 0, 300), clip(11, video(B), 900, 300)],
+    );
+    let mut h = Harness::builder()
+        .with_size(vec2(1016.0, 416.0))
+        .renderer(renderer())
+        .build_ui_state(|ui, stage: &mut Stage| stage.show(ui), stage);
+    h.run_steps(3);
+    let rows = lanes(&h);
+    let last = h.get_by_label("b.mp4, Picture 1, 00:30:00").rect();
+    assert!(rows.contains_rect(last), "{last} in {rows}");
+    assert!(last.max.x > rows.max.x - 80.0, "and no smaller");
+}
+
+/// Something in the hand is drawn as what it would be, and is only there once it is let go of.
+#[test]
+fn a_file_let_go_of_over_the_rows_is_a_clip_there() {
+    let mut h = two();
+    h.state_mut().desk.catching = true;
+    let to = at(&h, 171.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(video(A));
+    h.run_steps(2);
+    let ghost = h.query_by_label("a.mp4, Picture 1, 00:05:21");
+    assert!(ghost.is_some(), "shown where it would go");
+    assert_eq!((places(&h).len(), steps(&h)), (2, 0));
+    // A frame off the end of the clip before it.
+    let to = at(&h, 161.0, "Picture 1");
+    go(&mut h, to);
+    let_go(&mut h, to);
+    let all = places(&h);
+    assert!(all.contains(&place("Picture 1", 160, 460)), "{all:?}");
+    assert!(all.contains(&place("Sound 1", 160, 460)), "with its sound");
+    assert_eq!(selected(&h).len(), 2);
+    undo(&mut h, "Add clip");
+}
+
+#[test]
+fn a_patch_is_carried_too_and_opens_from_its_clip() {
+    let mut h = two();
+    let patch = h.state().patch;
+    let to = at(&h, 20.0, "Picture 1") - vec2(0.0, 56.0);
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(Source::Output(patch));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert!(places(&h).contains(&place("Picture 2", 20, 170)));
+    let clip = at(&h, 60.0, "Picture 2");
+    double_click(&mut h, clip);
+    let first = h.state().app.graph().default_workspace();
+    assert_eq!(h.state().navigate, Some((first, patch)));
+}
+
+#[test]
+fn files_from_outside_are_told_where_they_fell() {
+    let mut h = two();
+    let to = at(&h, 90.0, "Sound 1");
+    h.hover_at(to);
+    h.step();
+    let file: std::path::PathBuf = "/elsewhere/rain.wav".into();
+    let hovered = egui::HoveredFile {
+        path: Some(file.clone()),
+        ..Default::default()
+    };
+    h.input_mut().hovered_files = vec![hovered];
+    h.step();
+    h.input_mut().hovered_files.clear();
+    h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
+    h.step();
+    h.input_mut().dropped_files.clear();
+    assert_eq!(h.state().dropped, [(vec![file], 90, 0)]);
+    assert_eq!(steps(&h), 0);
+}
+
+#[derive(Debug)]
+struct Fell(std::path::PathBuf);
+
+impl egui::DroppedFile for Fell {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        Err("it is not read here".into())
+    }
+}
+
+#[test]
+fn only_what_is_on_screen_is_drawn() {
+    let mut h = tab(|stage| {
+        let mut changes = Vec::new();
+        for r in 0..10 {
+            let mut row = Row::new(RowId(100 + r), RowKind::Picture);
+            row.clips = (0..100)
+                .map(|i| clip(1000 + r * 100 + i, video(A), i64::from(i) * 50, 40))
+                .collect();
+            changes.push(Change::AddRow { row, at: 0 });
+        }
+        stage.edit(changes);
+    });
+    // Seven rows in sight at the most, and 217 frames of each: five clips.
+    let drawn = h.state().desk.drawn();
+    assert!((20..=35).contains(&drawn), "{drawn}");
+    h.state_mut().desk.zoom(supersilvia::ui::menu::Zoom::Actual);
+    h.run_steps(2);
+    assert!(h.state().desk.drawn() > 500);
+}
+
+#[test]
+fn a_row_is_named_turned_off_and_moved() {
+    let mut h = tab(|stage| {
+        let row = Row::new(RowId(40), RowKind::Picture);
+        stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+    });
+    let name = h.get_by_label("Row Picture 2").rect();
+    double_click(&mut h, name.left_center() + vec2(30.0, 0.0));
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    h.input_mut().events.push(Event::Text("Titles".into()));
+    h.step();
+    bare(&mut h, Key::Enter);
+    undo(&mut h, "Rename row");
+
+    h.get_by_label("Hide Picture 1").click();
+    h.run_steps(2);
+    let off = |h: &Tab<'_>| h.state().timeline().row(RowId(1)).unwrap().off;
+    assert!(off(&h));
+    undo(&mut h, "Turn row off");
+
+    // The back one in front of the other.
+    let back = h.get_by_label("Row Picture 1").rect().left_center() + vec2(30.0, 0.0);
+    drag(&mut h, back, back - vec2(0.0, 60.0));
+    let order =
+        |h: &Tab<'_>| -> Vec<u32> { h.state().timeline().rows.iter().map(|r| r.id.0).collect() };
+    assert_eq!(order(&h), [1, 40, 2]);
+    undo(&mut h, "Move row");
+    // Not among the sounds.
+    drag(&mut h, back, back + vec2(0.0, 120.0));
+    assert_eq!((order(&h), steps(&h)), (vec![40, 1, 2], 0));
+
+    let name = h.get_by_label("Row Sound 1").rect().left_center() + vec2(30.0, 0.0);
+    right_click(&mut h, name);
+    choose(&mut h, "Add row below");
+    assert_eq!(h.state().timeline().rows.len(), 4);
+    assert_eq!(h.state().timeline().rows[3].kind, RowKind::Sound);
+    undo(&mut h, "Add row");
+}
+
+#[test]
+fn a_clips_menu_does_what_it_says() {
+    let mut h = tab(pair);
+    let picture = at(&h, 30.0, "Picture 1");
+    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
+
+    right_click(&mut h, picture);
+    assert_eq!(selected(&h), [10, 11], "it is for what it was opened on");
+    h.get_by_label("Speed").hover();
+    h.run_steps(4);
+    choose(&mut h, "2x");
+    assert_eq!((of(&h, 10).speed, of(&h, 10).length), (2.0, 30));
+    assert_eq!((of(&h, 11).speed, of(&h, 11).length), (2.0, 30));
+    undo(&mut h, "Change speed");
+
+    right_click(&mut h, picture);
+    choose(&mut h, "Reverse");
+    assert_eq!((of(&h, 10).speed, of(&h, 11).speed), (-1.0, -1.0));
+    undo(&mut h, "Reverse");
+
+    h.state_mut().head.at = 1.0;
+    right_click(&mut h, picture);
+    choose(&mut h, "Hold frame");
+    assert_eq!(of(&h, 10).speed, 0.0);
+    assert!(
+        (of(&h, 10).from - 20.0 / 30.0).abs() < 1e-9,
+        "the one there"
+    );
+    assert_eq!(of(&h, 11).speed, 1.0, "its sound goes on");
+    undo(&mut h, "Hold frame");
+
+    right_click(&mut h, picture);
+    choose(&mut h, "Unlink");
+    assert_eq!((of(&h, 10).link, of(&h, 11).link), (None, None));
+    undo(&mut h, "Unlink clips");
+}
+
+#[test]
+fn an_empty_place_has_a_menu_of_its_own() {
+    let mut h = two();
+    let empty = at(&h, 85.0, "Picture 1");
+    right_click(&mut h, empty);
+    choose(&mut h, "Add row");
+    assert_eq!(h.state().timeline().rows.len(), 3);
+    undo(&mut h, "Add row");
+}
+
+#[test]
+fn a_key_is_dragged_clicked_and_deleted() {
+    let mut h = tab(|stage| {
+        let mut clip = clip(10, video(A), 10, 60);
+        for (knob, at, value) in [
+            (Knob::Opacity, 20, 0.0),
+            (Knob::Scale, 20, 1.0),
+            (Knob::Scale, 50, 2.0),
+        ] {
+            clip.key(knob, at);
+            clip.turn(knob, at, value);
+        }
+        put(stage, vec![clip]);
+    });
+    let keys = |h: &Tab<'_>| -> Vec<(Knob, Vec<Frames>)> {
+        let clip = h.state().timeline().clip(ClipId(10)).unwrap();
+        let curves = clip.curves.iter();
+        curves
+            .map(|(k, c)| (*k, c.keys().iter().map(|k| k.at).collect()))
+            .collect()
+    };
+    let row = h.get_by_label("Row Picture 1").rect();
+    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
+    let clip = at(&h, 35.0, "Picture 1");
+    click(&mut h, clip);
+    let from = on(&h, 20.0);
+    drag(&mut h, from, from + vec2(40.0, 0.0));
+    let moved = [(Knob::Scale, vec![20, 40]), (Knob::Opacity, vec![20])];
+    assert_eq!(keys(&h), moved, "every number's on that frame");
+    undo(&mut h, "Move key");
+    click(&mut h, clip);
+    let key = on(&h, 50.0);
+    click(&mut h, key);
+    assert_eq!(head(&h), 50);
+    right_click(&mut h, key);
+    choose(&mut h, "Straight");
+    let ease = |h: &Tab<'_>| {
+        let clip = h.state().timeline().clip(ClipId(10)).unwrap();
+        clip.curves[&Knob::Scale].key(40).map(|k| k.ease)
+    };
+    assert_eq!(ease(&h), Some(Ease::Straight));
+    undo(&mut h, "Change ease");
+    right_click(&mut h, key);
+    choose(&mut h, "Delete key");
+    let left = [(Knob::Scale, vec![10]), (Knob::Opacity, vec![10])];
+    assert_eq!(keys(&h), left);
+}
+
+#[test]
+fn words_go_in_front_and_not_among_the_captions() {
+    let mut h = tab(|stage| {
+        let mut row = Row::new(RowId(40), RowKind::Picture);
+        row.captions = Some(Style::captions());
+        stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+    });
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::T);
+    let all = places(&h);
+    assert_eq!(all[0], place("Picture 3", 30, 180), "{all:?}");
+    undo(&mut h, "Add text");
+    // Where the row has room there is no need of another.
+    h.state_mut().head.at = 5.0;
+    h.get_by_label("Text").click();
+    h.run_steps(2);
+    assert_eq!(places(&h)[1], place("Picture 1", 150, 300));
+}
+
+/// A timeline with one of everything on it.
+fn rich(stage: &mut Stage) {
+    let patch = stage.patch;
+    let id = {
+        let mut next = 100;
+        move || {
+            next += 1;
+            next
+        }
+    };
+    let mut id = id;
+    let row = |id: u32, kind, clips| {
+        let mut row = Row::new(RowId(id), kind);
+        row.clips = clips;
+        row
+    };
+    let words = |text: &str| Source::Text(Words::new(text));
+    let mut captions = row(
+        10,
+        RowKind::Picture,
+        vec![
+            clip(id(), words("The light went first"), 60, 130),
+            clip(id(), words("and then the birds"), 200, 110),
+            clip(id(), words("Nobody said a word"), 420, 160),
+        ],
+    );
+    captions.captions = Some(Style::captions());
+    "Captions".clone_into(&mut captions.name);
+    let mut title = clip(id(), words("Gorse Hill"), 30, 150);
+    title.fade = (20, 20);
+    let mut tunnel = clip(id(), Source::Output(patch), 430, 260);
+    tunnel.fade.0 = 30;
+    let gone = clip(id(), video("assets/gone.mp4"), 740, 130);
+    let front = row(11, RowKind::Picture, vec![title, tunnel, gone]);
+    let mut first = clip(1000, video("assets/dusk-over-the-ridge.mp4"), 0, 240);
+    first.link = Some(2000);
+    let mut second = clip(1001, video("assets/hillside.mp4"), 210, 250);
+    second.from = 2.0;
+    second.key(Knob::Scale, 240);
+    second.turn(Knob::Scale, 330, 1.4);
+    second.turn(Knob::Scale, 420, 1.0);
+    let mut third = clip(1002, video("assets/drive.mp4"), 460, 150);
+    third.speed = 2.0;
+    let later = clip(id(), video("assets/later.mov"), 640, 200);
+    let mut back = row(1, RowKind::Picture, vec![first, second, third, later]);
+    back.name.clear();
+    let mut own = clip(
+        1003,
+        Source::Sound("assets/dusk-over-the-ridge.mp4".into()),
+        0,
+        240,
+    );
+    own.link = Some(2000);
+    own.fade.1 = 40;
+    let mut voice = clip(id(), Source::Sound("assets/voice.wav".into()), 300, 330);
+    voice.set(Knob::Volume, 0.7);
+    let own_row = row(2, RowKind::Sound, vec![own, voice]);
+    let mut song = clip(id(), Source::Sound(SONG.into()), 0, 870);
+    song.key(Knob::Volume, 0);
+    for (at, value) in [(200, 1.0), (300, 0.35), (620, 0.35), (700, 1.0), (869, 0.0)] {
+        song.turn(Knob::Volume, at, value);
+    }
+    let mut music = row(12, RowKind::Sound, vec![song]);
+    "Music".clone_into(&mut music.name);
+    let empty = stage
+        .timeline()
+        .rows
+        .iter()
+        .map(|r| Change::RemoveRow(r.id));
+    let mut changes: Vec<Change> = empty.collect();
+    let rows = [captions, front, back, own_row, music];
+    let rows = rows.into_iter().enumerate();
+    changes.extend(rows.map(|(at, row)| Change::AddRow { row, at }));
+    let mark = |at, name: &str| Mark {
+        at,
+        name: name.to_owned(),
+    };
+    changes.push(Change::Marks(vec![
+        mark(210, "Cut to hill"),
+        mark(460, ""),
+        mark(640, "Drop"),
+    ]));
+    changes.push(Change::Range(Some((30, 840))));
+    changes.push(Change::Looping(true));
+    stage.edit(changes);
+    stage.head.at = 11.4;
+    stage.desk.selected = BTreeSet::from([ClipId(1001)]);
+}
+
+/// The preset of this name.
+fn preset(key: &str) -> Theme {
+    let presets = theme::PRESETS.iter();
+    let preset = presets.into_iter().find(|p| p.key == key);
+    preset.expect("a preset").theme
+}
+
+fn picture<'a>(size: Vec2, theme: Theme, set: impl FnOnce(&mut Stage)) -> Tab<'a> {
+    let mut stage = Stage::new();
+    stage.theme = theme;
+    set(&mut stage);
+    let mut h = Harness::builder()
+        .with_size(size)
+        .renderer(renderer())
+        .build_ui_state(|ui, stage: &mut Stage| stage.show(ui), stage);
+    h.run_steps(4);
+    h
+}
+
+#[test]
+fn a_timeline_looks_like_this() {
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), rich);
+    h.snapshot("timeline_rows");
+}
+
+#[test]
+fn a_timeline_in_a_light_look() {
+    let mut h = picture(vec2(1280.0, 420.0), preset("polar"), rich);
+    h.snapshot("timeline_rows_polar");
+}
+
+#[test]
+fn a_timeline_close_by() {
+    let mut h = picture(vec2(1100.0, 420.0), Theme::default(), |stage| {
+        rich(stage);
+        stage.desk.scale = Some(9.0);
+        stage.desk.first = 196.0;
+    });
+    let to = pos2(h.get_by_label("Rows").rect().min.x + 200.0, 250.0);
+    h.hover_at(to);
+    h.run_steps(2);
+    h.snapshot("timeline_rows_close");
+}
+
+#[test]
+fn a_narrow_timeline() {
+    let mut h = picture(vec2(520.0, 360.0), Theme::default(), rich);
+    h.snapshot("timeline_rows_narrow");
+}

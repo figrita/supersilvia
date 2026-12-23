@@ -199,29 +199,81 @@ fn fits(path: &Path, (width, height): (u32, u32), bytes: usize) -> Result<(), St
 
 /// Read a file into frames. Runs on a worker; `done` is how far it has got.
 fn decode(path: &Path, done: &AtomicU32) -> Result<Vec<Still>, String> {
+    let mut out: Vec<Still> = Vec::new();
+    each(path, |picture, delay| {
+        out.push(Still {
+            frame: Arc::new(rgba(picture)),
+            delay,
+        });
+        done.store(out.len() as u32, Ordering::Relaxed);
+    })?;
+    Ok(out)
+}
+
+/// A picture file's size, and how long it plays where it is one that moves, by the frames
+/// [`Stills`] would hold of it. Blocks for as long as decoding a GIF takes, and holds one frame
+/// of it at a time.
+pub(super) fn measure(path: &Path) -> Result<((u32, u32), Option<f64>), String> {
+    let (size, animated) = head(path)?;
+    if !animated {
+        return Ok((size, None));
+    }
+    let (mut frames, mut seconds) = (0, 0.0);
+    each(path, |_, delay| {
+        frames += 1;
+        seconds += f64::from(delay.max(MIN_DELAY));
+    })?;
+    Ok((size, (frames > 1).then_some(seconds)))
+}
+
+/// Every picture of a file made `width` by `height`, straight, and when each is shown from, in
+/// seconds.
+pub(super) fn small(
+    path: &Path,
+    (width, height): (u32, u32),
+) -> Result<Vec<(f64, image::RgbaImage)>, String> {
+    let (mut out, mut at) = (Vec::new(), 0.0);
+    each(path, |picture, delay| {
+        out.push((at, image::imageops::thumbnail(&picture, width, height)));
+        at += f64::from(delay.max(MIN_DELAY));
+    })?;
+    Ok(out)
+}
+
+/// What a picture file says of itself in its first bytes: its size, held to what is worth
+/// loading, and whether it is a kind that can move.
+fn head(path: &Path) -> Result<((u32, u32), bool), String> {
+    let reader = open(path)?;
+    let animated = reader.format() == Some(image::ImageFormat::Gif);
+    let size = reader
+        .into_dimensions()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    fits(path, size, if animated { MAX_BYTES } else { STILL_BYTES })?;
+    Ok((size, animated))
+}
+
+fn open(path: &Path) -> Result<image::ImageReader<std::io::BufReader<std::fs::File>>, String> {
+    let named = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    crate::folder::check(path).map_err(|e| named(&e))?;
+    image::ImageReader::open(path)
+        .map_err(|e| named(&e))?
+        .with_guessed_format()
+        .map_err(|e| named(&e))
+}
+
+/// Hand over every frame of a file and how long it is held, up to [`MAX_FRAMES`] of them and
+/// [`MAX_BYTES`].
+fn each(path: &Path, mut keep: impl FnMut(image::RgbaImage, f32)) -> Result<(), String> {
     use image::{AnimationDecoder as _, ImageDecoder as _};
 
     let named = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-    crate::folder::check(path).map_err(|e| named(&e))?;
-    let open = || {
-        image::ImageReader::open(path)
-            .map_err(|e| named(&e))?
-            .with_guessed_format()
-            .map_err(|e| named(&e))
-    };
-    let reader = open()?;
-    let animated = reader.format() == Some(image::ImageFormat::Gif);
-    let size = open()?.into_dimensions().map_err(|e| named(&e))?;
-    fits(path, size, if animated { MAX_BYTES } else { STILL_BYTES })?;
+    let (_, animated) = head(path)?;
+    let reader = open(path)?;
 
     // A still is one frame held for as long as anybody looks at it.
     if !animated {
-        let picture = reader.decode().map_err(|e| named(&e))?.to_rgba8();
-        done.store(1, Ordering::Relaxed);
-        return Ok(vec![Still {
-            frame: Arc::new(rgba(picture)),
-            delay: 0.0,
-        }]);
+        keep(reader.decode().map_err(|e| named(&e))?.to_rgba8(), 0.0);
+        return Ok(());
     }
 
     let mut decoder =
@@ -231,8 +283,7 @@ fn decode(path: &Path, done: &AtomicU32) -> Result<Vec<Still>, String> {
     let mut limits = image::Limits::no_limits();
     limits.max_alloc = Some(3 * MAX_BYTES as u64);
     decoder.set_limits(limits).map_err(|e| named(&e))?;
-    let mut out: Vec<Still> = Vec::new();
-    let mut bytes = 0;
+    let (mut frames, mut bytes) = (0, 0);
     for frame in decoder.into_frames() {
         let frame = frame.map_err(|e| match e {
             image::ImageError::Limits(_) => {
@@ -248,19 +299,16 @@ fn decode(path: &Path, done: &AtomicU32) -> Result<Vec<Still>, String> {
         };
         let picture = frame.into_buffer();
         bytes += (picture.width() as usize) * (picture.height() as usize) * 4;
-        out.push(Still {
-            frame: Arc::new(rgba(picture)),
-            delay,
-        });
-        done.store(out.len() as u32, Ordering::Relaxed);
-        if out.len() >= MAX_FRAMES || bytes >= MAX_BYTES {
+        keep(picture, delay);
+        frames += 1;
+        if frames >= MAX_FRAMES || bytes >= MAX_BYTES {
             break;
         }
     }
-    if out.is_empty() {
+    if frames == 0 {
         return Err(format!("{}: no frames in it", path.display()));
     }
-    Ok(out)
+    Ok(())
 }
 
 /// An `image` buffer as a [`Frame`]: its straight bytes premultiplied, rows top first, which

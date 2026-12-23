@@ -2190,7 +2190,7 @@ pub fn new_project_path(dir: &Path, name: &str) -> Result<PathBuf, String> {
 /// Anything that is not a letter, a digit, a space or one of `-_.` becomes `-`, since a
 /// name is typed by a person and a path separator in one would write somewhere else. A name
 /// Windows keeps for a device takes a `_` before it, on every machine, since a project travels.
-fn sanitize(name: &str) -> String {
+pub(crate) fn sanitize(name: &str) -> String {
     let mut out = String::new();
     for c in name.chars() {
         if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') {

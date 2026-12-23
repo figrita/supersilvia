@@ -55,6 +55,13 @@ even though the audio choice reads the same, and `reconcile` reopens the audio w
 The panel's levels reach a clip's or a sound file's analyzer each frame, as they reach a
 capture's audio thread, so its events fire as a microphone's do.
 
+**The *Timeline* audio is a timeline's own sound**, so a patch on a row moves to the soundtrack it
+is cut to. It is the timeline being rendered, or the one in front, or else the loudest one that is
+out, and silence where there is none. The Main Input mixes it again from the timeline's document
+([How a timeline plays](#how-a-timeline-plays)) and analyzes that, at the timeline's own place: what
+a patch reacts to is what the file has. Only the panel's Gain is on it, and it is not monitored
+again, since the timeline is heard already.
+
 **A clip and a sound file are read at one `position`**, integrated live from the transport's
 advance at the file's own speed — a `nodes::phasor::Phasor` at one, so it pauses with the show
 and follows a seek — and looped. The Main Input is a source that is *on*: it has no Time, no
@@ -380,6 +387,10 @@ source is silent. Where the sound does not follow on, two milliseconds ease the 
 other, since a bare edge is a click. At its own speed a track comes out sample for sample. A clip
 is read where its Time is and not where its picture is, which stands still for a frame at a time.
 
+**The speakers open only once `Monitor::enable` has been called**, which `main` does. Without it
+everything is mixed, metered and taped as ever and no device is opened, so a test or an offline
+render never makes a sound.
+
 One device, shared. Each source owns a channel holding samples at the device's rate, resampled
 on the way in by linear interpolation carrying its phase across blocks. The mix sums every
 channel at its volume, left and right by turns over the device's channels, and holds the sum
@@ -394,7 +405,8 @@ moments it played. A device's blocks have only their arrival, on a thread of the
 follow one another and are put back on the clock where the device has drifted 60 ms from it.
 What a tape takes is the Output's **Sound**: the *Main Input* at its own level, wherever its
 Monitor is, since a show played to the room's own sound has it down or it would howl; or *What
-you hear*, every source as loud as it is turned up. The import window's preview is on no tape.
+you hear*, every source as loud as it is turned up; or *The timeline*, that one's own sound. The
+import window's preview is on no tape.
 While a render runs, what plays by the clock goes to its tape alone and not to the speakers.
 
 **A channel lives exactly as long as its owner.** A `video` node opens one when it is made, an
@@ -1105,6 +1117,80 @@ one thing that cannot be got any other way. See
 draws the file; a JPEG and a WebP get a frame decoded out of them into `cache/` like any
 other asset; a GIF gets no poster on a machine whose GStreamer cannot decode one, and keeps
 the icon its extension gives it. See [Posters](#posters).
+
+## How a timeline plays
+
+A timeline is an Output whose CPU half (`nodes/timeline.rs`) plays its clips. Each tick it finds
+the frame under its playhead, brings the picture of every clip there to it, hands the renderer
+the layers ([rendering.md](rendering.md#a-timelines-picture)), and plays the sound between the last
+tick's place and this one's. `synth/heads.rs` says where the playhead is.
+
+**A clip's picture is the frame its document says**: `Clip::second_at` for the frame under the
+playhead, to the nearest frame of the file. It is exact forward, backward, held, and at any speed.
+Past either end of the file the nearest frame there is stays.
+
+**A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
+(`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
+drawn. A slot holds one decoder, one still or GIF, or one picture of words. More than 32 at once and
+the rest are not shown, which the node says.
+
+**What plays next is opened before it is seen** (`nodes/timeline/near.rs`): up to four clips a row
+that begin within a second of the playhead, the way it is going, and the start of the range when a
+loop is about to go round to it. Each is on its first frame when the cut comes. A decoder is of a
+file and not of a clip, so a cut between two clips that go on in the same file keeps the one that is
+playing, and two clips of one file on screen together have two. One that nothing is near is closed
+a second later. Decoders are opened and closed on threads of their own (`video/reel.rs`).
+
+**A video plays from the conversion a Video node makes**, at the same cap, so a file on both is
+converted once. The clips near the playhead are converted first and at once, and the others one at a
+time. A video that is not converted yet shows its poster, where it has one.
+
+**Live, nothing waits and nothing goes black.** Scrubbing, each clip asks for the newest frame
+wanted and shows the last one it was given. Where a clip on screen has no picture at all yet, the
+whole frame stays as it was, for a second at most. A file that is missing, or a patch that is gone,
+shows nothing, and the node says which.
+
+**Words are drawn as they come** (`video/lettering.rs`), on a worker, at most three at once: the
+picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
+picture until the new one is in.
+
+**A render holds each frame until all of it is there**: the exact frame of every clip, every
+conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
+Outputs start from black. So it is the same film twice.
+
+**The patches on clips that begin within a second run before their cut** (`Layers::warming`), the
+way the playhead goes, so one with memory has some when it is seen. A render runs those of its
+first frame through its warm-up.
+
+### A timeline's sound
+
+`audio/cut.rs` mixes it, and `mix` is the whole of it: a stretch of the timeline in, its stereo
+samples out. The speakers, a file and the Main Input's analysis are all that one function.
+
+- **A clip begins and ends on a whole sample**, so clips that meet have no sample between them and
+  none twice. At its own speed a clip's samples come out untouched, and one cut in two is, sample
+  for sample, the one it was.
+- **Clips that overlap cross-fade at equal power**: a cosine going and a sine coming. A clip's own
+  fades are straight lines, over that. A volume with keys is read at every sample.
+- **At another speed it keeps its pitch** (`audio/stretch.rs`): it is laid from short grains of the
+  file as it was recorded, taken from farther apart or nearer. Which grains is worked out once for a
+  whole clip, or for all the pieces it was cut into (`audio/takes.rs`), so a cut in it is not heard and
+  a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
+  a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
+  always does, and every clip does under a scrub.
+- A clip that plays backwards is heard backwards. One that is held is silent.
+- A file is decoded once, on a thread, into the track every reader of it shares
+  ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
+
+Playing, a tick plays every sample since the last, round a loop and into the end included. A scrub
+plays what it is dragged over, and a jump plays on from where it lands, as [a clip
+does](#monitoring).
+
+**A timeline is heard where it is seen**: at full on its own tab, in its own window and sent out;
+on a deck by the deck's share of the fade, the two shares of one power. While the timeline in front,
+or the one being rendered, has sounds of its own, the Main Input is silent on the speakers, so what
+is heard is what the file will have and never the soundtrack twice. The Main Input is analyzed all
+the same.
 
 ## A painting
 
