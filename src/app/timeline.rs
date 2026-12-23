@@ -2,18 +2,38 @@
 
 //! The timeline tab, answered: what it is drawn from, and what it asked for.
 
+mod arrivals;
+mod shelf;
+
 use super::App;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::{Shape, Source};
+use crate::timeline::{Frames, Shape, Source};
 use crate::ui::timeline::{Desk, Ended, Film, Media, State, View};
+use eframe::egui::Rect;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// How each timeline is being looked at, while the project is open.
 pub(super) type Desks = HashMap<NodeId, Desk>;
+
+/// What the timelines have beside their desks: what is known of the files on them, what is on
+/// its way onto one, and what was let go of over the window this frame.
+#[derive(Default)]
+pub(super) struct Backstage {
+    pub(super) shelf: shelf::Shelf,
+    pub(super) arrivals: arrivals::Arrivals,
+    /// Files let go of over the window while this timeline was in front, and where its rows say
+    /// that was, once they have been drawn.
+    held: Option<(NodeId, Vec<PathBuf>)>,
+    dropped: Vec<(Vec<PathBuf>, Frames, usize)>,
+    /// Where the rows are, on a frame that has drawn them: they show what is in the hand
+    /// themselves.
+    pub(super) rows: Option<Rect>,
+}
 
 /// What the project knows of its media, as the rows ask for it.
 struct Known<'a> {
@@ -35,31 +55,62 @@ impl Media for Known<'_> {
     }
 
     fn shape(&self, source: &Source) -> Option<Shape> {
-        let _ = source;
-        None
+        let Some(file) = source.asset() else {
+            return self.app.patch_shape(source);
+        };
+        self.app.media.shapes().get(file)?.as_ref().ok().copied()
     }
 
     fn state(&self, source: &Source) -> State {
-        let there = match source {
-            Source::Output(node) => self.app.doc.graph().get(*node).is_some(),
-            Source::Text(_) => true,
-            Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
-                self.app.project.resolve(file).exists()
-            }
-        };
-        if there { State::Ready } else { State::Missing }
+        match source {
+            Source::Output(node) if self.app.doc.graph().get(*node).is_none() => State::Missing,
+            // What is heard of a video is its own sound, which is not converted.
+            Source::Sound(file) => match self.app.backstage.shelf.state(file) {
+                State::Preparing(_) => State::Ready,
+                state => state,
+            },
+            Source::Video(file) | Source::Picture(file) => self.app.backstage.shelf.state(file),
+            Source::Output(_) | Source::Text(_) => State::Ready,
+        }
     }
 
-    fn film(&self, _source: &Source) -> Option<Film> {
-        None
+    fn film(&self, source: &Source) -> Option<Film> {
+        let seen = matches!(source, Source::Video(_) | Source::Picture(_));
+        self.app
+            .backstage
+            .shelf
+            .film(source.asset().filter(|_| seen)?)
     }
 
-    fn wave(&self, _source: &Source) -> Option<Arc<Wave>> {
-        None
+    fn wave(&self, source: &Source) -> Option<Arc<Wave>> {
+        self.app.backstage.shelf.wave(source.asset()?)
     }
 }
 
 impl App {
+    /// Keep up with the media on the timelines that are open, and measure the project's files,
+    /// those first. Once a frame, whatever it is drawing; it never waits.
+    pub(super) fn keep_media(&mut self, ctx: &eframe::egui::Context) {
+        let front = self.active_workspace();
+        let open = self.project.session().open.iter().copied();
+        let open: Vec<WorkspaceId> = (front.into_iter())
+            .chain(open.filter(|id| Some(*id) != front))
+            .collect();
+        let busy = self.rendering();
+        self.backstage.shelf.keep(
+            ctx,
+            (self.doc.graph(), &open),
+            (&self.project, self.media.shapes()),
+            busy,
+        );
+        let arriving = self.backstage.arrivals.files().map(str::to_owned);
+        let first: Vec<String> = arriving
+            .chain(self.backstage.shelf.present().cloned())
+            .collect();
+        self.media.measure(ctx, &self.project, &first);
+        self.put_arrivals_down();
+    }
+
     /// The timeline on screen, where opening its tab may take the show's playhead: not while
     /// anything but the timeline itself is going out, in a window, over the network or into a
     /// file.
@@ -108,6 +159,7 @@ impl App {
         let shown = ui.scope_builder(whole, |ui| crate::ui::timeline::show(ui, &mut desk, &view));
         let out = shown.inner;
         self.desks.insert(node, desk);
+        (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
         for command in out.transport {
             self.timeline_transport(node, command);
         }

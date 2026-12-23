@@ -174,10 +174,14 @@ pieces are one patch at different moments and not copies of it.
 
 ### Make a patch of a clip
 
-Right-click a video clip, **Make a patch of it**: a workspace opens with that clip in it, cabled
-into an Output, and the clip on the row becomes that Output. Put anything between the two. The node
-is **Clip**, a Source that gives whatever part of the file the timeline is showing; trims, cuts and
-speed stay the timeline's.
+Right-click a clip, **Make a patch of it**: a workspace opens with that clip in it, cabled
+into an Output, and the clip on the row is shown **through** that Output. Put anything between the
+two. The node is **Clip**, a Source that gives whatever part of the file the timeline is showing. The
+clip stays the clip: its trims, its cuts, its speed and its place are the timeline's, and taking the
+patch off leaves it as it was.
+
+A patch with a Clip in it is an effect. Dropped on a clip it goes on that one too, and a clip that is
+cut or copied keeps its own. Two clips through one patch at one moment show the one that is in front.
 
 This is the effects panel. There is no second list of effects to build and learn, since every node
 in the library is one, and a chain saved as a preset goes on the next clip in one step.

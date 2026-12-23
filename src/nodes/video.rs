@@ -123,7 +123,7 @@ pub const TIMING: crate::nodes::Timing = crate::nodes::Timing::repeating(1.0, |n
 ///
 /// Minutes and seconds with no hours, because an import that ran for an hour is a bug rather
 /// than a wait, and `61:20` says that more plainly than `1:01:20` does.
-fn clock(elapsed: std::time::Duration) -> String {
+pub(super) fn clock(elapsed: std::time::Duration) -> String {
     let seconds = elapsed.as_secs();
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }

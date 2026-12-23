@@ -703,7 +703,7 @@ impl eframe::App for App {
         // rig.
         let mut input_actions = Vec::new();
         let mut sources = None;
-        let mut search = std::mem::take(&mut self.media_search);
+        let mut list = std::mem::take(&mut self.media_list);
         let input_collapsed = self.prefs.get().main_input_collapsed;
         let input_width = self.prefs.get().main_input_width;
         let input = side_panel(
@@ -719,14 +719,19 @@ impl eframe::App for App {
                 let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
                 let theme = self.theme;
                 let view = self.main_input_view();
-                let panel = crate::ui::maininput::show(ui, &view, &mut search, &theme, lock_cursor);
+                let panel = crate::ui::maininput::show(ui, &view, &mut list, &theme, lock_cursor);
                 if let Some(thumb) = &panel.preview {
                     self.blit_into(ui, thumb);
+                }
+                for (thumb, seen) in &panel.patches {
+                    let mut tile = ui.new_child(egui::UiBuilder::new());
+                    tile.set_clip_rect(*seen);
+                    self.blit_into(&mut tile, thumb);
                 }
                 (input_actions, sources) = (panel.actions, panel.sources);
             },
         );
-        self.media_search = search;
+        self.media_list = list;
         if input.folded {
             self.fold_main_input(!input_collapsed);
         }
@@ -931,9 +936,11 @@ impl eframe::App for App {
                 self.canvas.close_browser();
             }
         });
+        self.land_on_timeline();
+        self.keep_media(ui.ctx());
         // Over the canvas or the project tab, while files are held over the window.
         self.show_drop_hint(ui.ctx(), central.response.rect);
-        self.carry_file(ui.ctx(), sources);
+        self.carry(ui.ctx(), sources);
 
         if self.offer_arrange {
             let answers = vec![

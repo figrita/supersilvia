@@ -22,7 +22,7 @@ mod media;
 
 pub(crate) use media::face;
 pub use media::{AssetCard, AssetUser, Place, SIZE, SIZES, size_of};
-pub(in crate::ui) use media::{Tile, tiles};
+pub(in crate::ui) use media::{Tile, patch, tiles};
 
 use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::ui::icon::{self, Icon};
@@ -635,6 +635,11 @@ pub fn picture(
         placeholder(ui, theme, rect, icon);
     }
     outline(ui, rect, theme.border_subtle());
+}
+
+/// A picture in `rect`, letterboxed on the black it stands on.
+pub(crate) fn picture_in(ui: &Ui, theme: &Theme, texture: Option<&TextureHandle>, rect: Rect) {
+    paint_picture(ui, theme, texture, rect, Color32::WHITE);
 }
 
 /// The icon in an empty picture.

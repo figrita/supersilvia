@@ -1,0 +1,409 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What is known of the files on the timelines that are open: whether each is there and
+//! converted, its pictures and its loudness.
+//!
+//! **Nothing here is read on the frame.** Whether a file is there is asked on a thread every
+//! [`SURVEY`]; the pictures and the loudness are made by one worker each, a file at a time and
+//! the timeline in front first, and only for a file on a timeline whose tab is open. What they
+//! make is in the project's `cache/` ([`strip`], [`loudness`]), so a second look at a file is a
+//! read of one image.
+
+use crate::audio::loudness;
+use crate::graph::{Graph, WorkspaceId};
+use crate::nodes::Assets as _;
+use crate::project::{AssetPaths, Project};
+use crate::timeline::Source;
+use crate::timeline::wave::Wave;
+use crate::ui::timeline::{Film, State};
+use crate::video::clip::{self, Codec, SHORT_SIDES, Settings};
+use crate::video::look::{Kind, Shapes};
+use crate::video::strip::{self, Plan};
+use eframe::egui;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+/// How often the files on a timeline are looked for.
+const SURVEY: Duration = Duration::from_secs(1);
+
+/// What the disk says of one file.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Found {
+    there: bool,
+    /// Where its converted copy is, or will be. `None` for what is not converted: anything but
+    /// a video, and a video on a machine that converts none.
+    copy: Option<PathBuf>,
+    converted: bool,
+}
+
+/// What is known of the conversion of a file that has no copy yet.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+enum Conversion {
+    /// Nobody has asked for it.
+    #[default]
+    Waiting,
+    /// This far through, 0 to 1.
+    Running(f32),
+    /// It has ended, and the next survey says whether it left a copy.
+    Ended,
+    /// It left none.
+    Failed,
+}
+
+/// One file on an open timeline.
+#[derive(Default)]
+struct File {
+    /// Whether a row draws its pictures, and whether one draws its loudness.
+    seen: bool,
+    heard: bool,
+    /// `None` until it has been looked for.
+    found: Option<Found>,
+    conversion: Conversion,
+    /// Its pictures and its loudness: the outer `None` until they have been asked for and have
+    /// come, the inner where it has none.
+    film: Option<Option<(egui::TextureHandle, Film)>>,
+    wave: Option<Option<Arc<Wave>>>,
+}
+
+/// A worker making one thing of one file. Dropped, it is told to stop.
+struct Job<T> {
+    file: String,
+    stop: Arc<AtomicBool>,
+    done: Receiver<Option<T>>,
+}
+
+impl<T: Send + 'static> Job<T> {
+    /// Have `make` do this file on a thread, which it is to leave as soon as what it is handed
+    /// says to stop.
+    fn start(
+        ctx: &egui::Context,
+        file: &str,
+        make: impl FnOnce(&dyn Fn() -> bool) -> Result<Option<T>, String> + Send + 'static,
+    ) -> Self {
+        let (tx, done) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let (stopped, wake) = (Arc::clone(&stop), ctx.clone());
+        std::thread::spawn(move || {
+            let made = make(&|| stopped.load(Ordering::Relaxed));
+            let _ = tx.send(made.unwrap_or_else(|e| {
+                log::debug!("{e}");
+                None
+            }));
+            wake.request_repaint();
+        });
+        Self {
+            file: file.to_owned(),
+            stop,
+            done,
+        }
+    }
+
+    /// What it made, once it has. A worker that died made nothing.
+    fn collect(job: &mut Option<Self>) -> Option<(String, Option<T>)> {
+        let made = match job.as_ref()?.done.try_recv() {
+            Ok(made) => made,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let file = std::mem::take(&mut job.take()?.file);
+        Some((file, made))
+    }
+}
+
+impl<T> Drop for Job<T> {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+/// The files on the timelines that are open, by reference.
+#[derive(Default)]
+pub(in crate::app) struct Shelf {
+    files: HashMap<String, File>,
+    /// The files again, in the order they are wanted.
+    order: Vec<String>,
+    survey: Option<Receiver<HashMap<String, Found>>>,
+    surveyed: Option<Instant>,
+    film: Option<Job<(Plan, egui::ColorImage)>>,
+    wave: Option<Job<Wave>>,
+}
+
+/// The files on the timelines of these workspaces, the first ones' first, each with whether a
+/// row draws its pictures and whether one draws its loudness.
+fn wanted(graph: &Graph, open: &[WorkspaceId]) -> Vec<(String, bool, bool)> {
+    let mut found: Vec<(String, bool, bool)> = Vec::new();
+    let mut place: HashMap<&str, usize> = HashMap::new();
+    let timelines = open.iter().filter_map(|id| graph.timeline_on(*id));
+    for clip in timelines.flat_map(|(_, timeline)| timeline.clips()) {
+        let (file, seen, heard) = match &clip.source {
+            Source::Video(file) => (file, true, true),
+            Source::Picture(file) => (file, true, false),
+            Source::Sound(file) => (file, false, true),
+            Source::Output(_) | Source::Text(_) => continue,
+        };
+        let at = *place.entry(file.as_str()).or_insert_with(|| {
+            found.push((file.clone(), false, false));
+            found.len() - 1
+        });
+        found[at].1 |= seen;
+        found[at].2 |= heard;
+    }
+    found
+}
+
+impl Shelf {
+    /// The files to measure before any other: the ones that are there.
+    pub(super) fn present(&self) -> impl Iterator<Item = &String> {
+        let there = |f: &&String| {
+            let file = self.files.get(*f).and_then(|f| f.found.as_ref());
+            file.is_some_and(|f| f.there)
+        };
+        self.order.iter().filter(there)
+    }
+
+    /// Keep up with the timelines on the workspaces that are `open`, the one in front first:
+    /// collect what has been made, look for the files, and start what is wanted next, unless
+    /// the machine is `busy`. Never waits.
+    pub(super) fn keep(
+        &mut self,
+        ctx: &egui::Context,
+        (graph, open): (&Graph, &[WorkspaceId]),
+        (project, shapes): (&Project, &Shapes),
+        busy: bool,
+    ) {
+        let wanted = wanted(graph, open);
+        if wanted.is_empty() {
+            *self = Self::default();
+            return;
+        }
+        let names: BTreeSet<&String> = wanted.iter().map(|(file, ..)| file).collect();
+        self.files.retain(|file, _| names.contains(file));
+        for (name, seen, heard) in &wanted {
+            let file = self.files.entry(name.clone()).or_default();
+            (file.seen, file.heard) = (*seen, *heard);
+            // Another file of that name: what was made is of the last one.
+            if !shapes.contains_key(name) {
+                (file.film, file.wave) = (None, None);
+            }
+        }
+        self.film.take_if(|job| !names.contains(&job.file));
+        self.wave.take_if(|job| !names.contains(&job.file));
+        self.order = wanted.into_iter().map(|(file, ..)| file).collect();
+
+        self.look_for(ctx, project);
+        self.collect(ctx, shapes);
+        if !busy {
+            self.start(ctx, &project.asset_paths(), shapes);
+        }
+    }
+
+    /// Take a finished survey, follow the conversions, and look again when it is time.
+    fn look_for(&mut self, ctx: &egui::Context, project: &Project) {
+        let mut due = self.surveyed.is_none_or(|at| at.elapsed() >= SURVEY);
+        if let Some(rx) = &self.survey {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    self.follow();
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => {}
+                Ok(found) => {
+                    for (name, found) in found {
+                        if let Some(file) = self.files.get_mut(&name) {
+                            file.take(found);
+                        }
+                    }
+                }
+            }
+            self.survey = None;
+            self.surveyed = Some(Instant::now());
+            due = false;
+        }
+        // A conversion that has just ended may have left a copy, and a file that has just come
+        // has not been looked for.
+        due |= self.follow();
+        due |= self.files.values().any(|f| f.found.is_none());
+        if !due {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.survey = Some(rx);
+        let (paths, files) = (project.asset_paths(), self.order.clone());
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(survey(&paths, files));
+            wake.request_repaint();
+        });
+    }
+
+    /// Read how far each conversion has got. Whether one ended.
+    fn follow(&mut self) -> bool {
+        let mut ended = false;
+        for file in self.files.values_mut() {
+            let found = file.found.as_ref().filter(|f| !f.converted);
+            let running = found.and_then(|f| clip::progress_of(f.copy.as_ref()?));
+            match (running, file.conversion) {
+                (Some(far), _) => {
+                    file.conversion = Conversion::Running(far);
+                }
+                (None, Conversion::Running(_)) => {
+                    (file.conversion, ended) = (Conversion::Ended, true);
+                }
+                _ => {}
+            }
+        }
+        ended
+    }
+
+    /// Take what the workers have made.
+    fn collect(&mut self, ctx: &egui::Context, shapes: &Shapes) {
+        if let Some((name, made)) = Job::collect(&mut self.film)
+            && let Some(file) = self.files.get_mut(&name)
+        {
+            let shape = shapes.get(&name).and_then(|s| s.as_ref().ok());
+            let size = shape.and_then(|s| s.size);
+            file.film = Some(made.zip(size).map(|((plan, image), (width, height))| {
+                let options = egui::TextureOptions::LINEAR;
+                let texture = ctx.load_texture(format!("film {name}"), image, options);
+                let film = Film {
+                    texture: texture.id(),
+                    grid: plan.grid,
+                    count: plan.count,
+                    every: plan.every,
+                    aspect: width as f32 / height as f32,
+                };
+                (texture, film)
+            }));
+        }
+        if let Some((name, made)) = Job::collect(&mut self.wave)
+            && let Some(file) = self.files.get_mut(&name)
+        {
+            file.wave = Some(made.map(Arc::new));
+        }
+    }
+
+    /// Start on the next file with no pictures yet, and on the next that has not been listened
+    /// to, where nobody is at one already.
+    fn start(&mut self, ctx: &egui::Context, paths: &AssetPaths, shapes: &Shapes) {
+        // A file that is there, and has been measured.
+        let ready = |name: &String| {
+            let file = &self.files[name];
+            let found = file.found.as_ref().filter(|f| f.there)?;
+            let shape = shapes.get(name)?.as_ref().ok()?;
+            Some((name.clone(), file, found, *shape))
+        };
+        let (mut film, mut wave) = (None, None);
+        if self.film.is_none() {
+            film = self.order.iter().filter_map(ready).find_map(|it| {
+                let (name, file, found, shape) = it;
+                let kind = Kind::of(&name);
+                let wanted = file.seen && file.film.is_none();
+                (wanted && Plan::of(kind, &shape).is_some()).then(|| {
+                    let copy = found.copy.clone().filter(|_| found.converted);
+                    (name, kind, shape, copy)
+                })
+            });
+        }
+        if self.wave.is_none() {
+            wave = (self.order.iter().filter_map(ready))
+                .find(|(_, file, _, shape)| file.heard && file.wave.is_none() && shape.sound)
+                .map(|(name, ..)| name);
+        }
+        if let Some((name, kind, shape, copy)) = film {
+            let (path, cache) = (paths.resolve(&name), paths.cache_dir());
+            self.film = Some(Job::start(ctx, &name, move |stopped| {
+                let of = (kind, &shape);
+                let (plan, image) = strip::at(&cache, &path, of, copy.as_deref(), stopped)?;
+                Ok(Some((plan, crate::app::media::colors(&image))))
+            }));
+        }
+        if let Some(name) = wave {
+            let (path, cache) = (paths.resolve(&name), paths.cache_dir());
+            self.wave = Some(Job::start(ctx, &name, move |stopped| {
+                loudness::at(&cache, &path, stopped)
+            }));
+        }
+    }
+
+    /// Whether a file can be shown. One that has not been looked for yet is taken to be there.
+    pub(super) fn state(&self, name: &str) -> State {
+        let Some(file) = self.files.get(name) else {
+            return State::Ready;
+        };
+        let Some(found) = &file.found else {
+            return State::Ready;
+        };
+        if !found.there {
+            return State::Missing;
+        }
+        if found.converted || found.copy.is_none() {
+            return State::Ready;
+        }
+        match file.conversion {
+            Conversion::Waiting => State::Preparing(None),
+            Conversion::Running(far) => State::Preparing(Some(far)),
+            Conversion::Ended => State::Preparing(Some(1.0)),
+            // What went wrong is the player's to say, and nothing is being prepared.
+            Conversion::Failed => State::Ready,
+        }
+    }
+
+    pub(super) fn film(&self, name: &str) -> Option<Film> {
+        let (_, film) = self.files.get(name)?.film.as_ref()?.as_ref()?;
+        Some(*film)
+    }
+
+    pub(super) fn wave(&self, name: &str) -> Option<Arc<Wave>> {
+        self.files.get(name)?.wave.as_ref()?.clone()
+    }
+
+    /// A file has another name, and keeps what was made of it.
+    pub(in crate::app) fn rename(&mut self, from: &str, to: &str) {
+        if let Some(file) = self.files.remove(from) {
+            self.files.insert(
+                to.to_owned(),
+                File {
+                    found: None,
+                    ..file
+                },
+            );
+        }
+    }
+}
+
+impl File {
+    /// Take what a survey says of it.
+    fn take(&mut self, found: Found) {
+        if self.conversion == Conversion::Ended && !found.converted {
+            self.conversion = Conversion::Failed;
+        }
+        self.found = Some(found);
+    }
+}
+
+/// Look for `files`, and for the converted copy of each that is a video.
+fn survey(paths: &AssetPaths, files: Vec<String>) -> HashMap<String, Found> {
+    let cache = paths.cache_dir();
+    let codec = Codec::ready().flatten();
+    let one = |name: String| {
+        let path = paths.resolve(&name);
+        let there = path.is_file();
+        let settings = codec.filter(|_| there && Kind::of(&name) == Kind::Clip);
+        let copy = settings.and_then(|codec| {
+            let short_side = SHORT_SIDES[1];
+            clip::cache_path(&cache, &path, Settings { short_side, codec })
+        });
+        let converted = copy.as_ref().is_some_and(|copy| copy.is_file());
+        let found = Found {
+            there,
+            copy,
+            converted,
+        };
+        (name, found)
+    };
+    files.into_iter().map(one).collect()
+}

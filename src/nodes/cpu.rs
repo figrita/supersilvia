@@ -517,6 +517,12 @@ pub trait CpuNode {
         false
     }
 
+    /// Whether what it is waiting for takes as long as a file is, rather than as long as a frame:
+    /// one being converted, read or opened. A render waits for that with no limit.
+    fn preparing(&self) -> bool {
+        false
+    }
+
     /// What a gear is doing, for the region that draws it: its cycles, its ratio and any
     /// ratio waiting to land. `None` for everything but the two gears.
     fn gear(&self) -> Option<crate::nodes::gear::Reading> {
@@ -938,13 +944,24 @@ pub struct TickContext<'a> {
     /// synth's integrator made of its Speed this tick (`nodes::timing::Pace`). `None` for a
     /// node that loops. See [`Self::cycle`].
     free: Option<(NodeId, f64)>,
-    /// Where the ticking node is, where it is a timeline. See [`Self::head`].
-    head: crate::timeline::Head,
+    /// Where the ticking node is, where it is a timeline. See [`Self::cue`].
+    cue: Cue,
     /// The item a dual node's `eval` is reading, while [`Self::publish_per_item`] runs it once
     /// per item of a list. `None` for every other read.
     item: Option<Item>,
     /// What a formula's `before` carries from one item to the next while a list is worked out.
     carried: std::cell::RefCell<Vec<f64>>,
+}
+
+/// A timeline's tick.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Cue {
+    /// Its own place, which is the show's playhead only while it is in front or being rendered.
+    pub head: crate::timeline::Head,
+    /// How loud it is on the speakers, 0 to 1.
+    pub volume: f32,
+    /// It is the film being made.
+    pub rendering: bool,
 }
 
 /// One item of a dual node's list-mode output: which node, which item, and how many.
@@ -1022,7 +1039,7 @@ impl<'a> TickContext<'a> {
             control_writes,
             value_writes,
             free: None,
-            head: crate::timeline::Head::default(),
+            cue: Cue::default(),
             item: None,
             carried: std::cell::RefCell::default(),
         }
@@ -1070,17 +1087,16 @@ impl<'a> TickContext<'a> {
         }
     }
 
-    /// This context for a timeline that is at `head`.
+    /// This context for a timeline, which plays by `cue`.
     #[must_use]
-    pub fn headed(mut self, head: crate::timeline::Head) -> Self {
-        self.head = head;
+    pub fn cued(mut self, cue: Cue) -> Self {
+        self.cue = cue;
         self
     }
 
-    /// Where the timeline that is ticking is, and whether it plays: its own place, which is the
-    /// show's playhead only while it is in front or being rendered.
-    pub fn head(&self) -> crate::timeline::Head {
-        self.head
+    /// Where the timeline that is ticking is, and who sees and hears it.
+    pub fn cue(&self) -> Cue {
+        self.cue
     }
 
     /// The same, for `id` running free with its own playhead at `at`, in seconds of its pace.
@@ -1398,6 +1414,11 @@ impl<'a> TickContext<'a> {
         Some(self.assets.resolve(reference))
     }
 
+    /// Where `reference`, a file named by one of a node's values, is on this machine.
+    pub fn resolve(&self, reference: &str) -> PathBuf {
+        self.assets.resolve(reference)
+    }
+
     /// Where this project keeps the files derived from its media: a transcode, a decoded
     /// soundtrack. Created by whoever writes into it.
     pub fn cache_dir(&self) -> PathBuf {
@@ -1661,6 +1682,11 @@ impl<'a> TickContext<'a> {
     /// two.
     pub fn publish_frame(&mut self, id: NodeId, port: &'static str, frame: Arc<Frame>) {
         self.frames.insert(PortRef::new(id, port), frame);
+    }
+
+    /// Take back what `id` published under `port`: the renderer lets its texture go.
+    pub fn withdraw_frame(&mut self, id: NodeId, port: &'static str) {
+        self.frames.remove(&PortRef::new(id, port));
     }
 
     /// Publish this tick of `id`'s simulated world under `port`, the first of the texture

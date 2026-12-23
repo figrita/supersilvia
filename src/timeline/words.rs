@@ -9,7 +9,7 @@
 //! changing the look of one line changes them all.
 
 use super::edit::{Change, STILL};
-use super::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
+use super::{Clip, ClipId, Frames, Knob, Row, RowId, RowKind, Source, Timeline};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -354,6 +354,9 @@ impl Timeline {
     }
 }
 
+/// How far under the middle of the frame captions are, the frame being 2 tall.
+const LOW: f32 = -0.76;
+
 /// A new row of captions in front of every other, set as captions are, and what it is called.
 ///
 /// A line that begins before the one before it has ended cuts it short, since one row says one
@@ -376,7 +379,8 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
             None => {}
         }
         let words = Source::Text(Words::new(caption.text.clone()));
-        let clip = Clip::new(ClipId(fresh()), words, start, at(caption.to) - start);
+        let mut clip = Clip::new(ClipId(fresh()), words, start, at(caption.to) - start);
+        clip.set(Knob::Y, LOW);
         row.clips.push(clip);
     }
     let id = row.id;
@@ -384,7 +388,7 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
 }
 
 /// One more line on a row of captions, at `at`, as long as there is room for up to a still's
-/// length. Nothing where there is no room at all.
+/// length, and where the one before it is on the frame. Nothing where there is no room at all.
 pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, ClipId)> {
     let held = timeline.row(row)?;
     let free = held.clips.iter().find(|c| c.end() > at);
@@ -396,7 +400,12 @@ pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option
     let still = timeline.fps.nearest(STILL / 2.0);
     let id = ClipId(timeline.next());
     let words = Source::Text(Words::new(text));
-    let clip = Clip::new(id, words, at, still.min(room));
+    let mut clip = Clip::new(id, words, at, still.min(room));
+    let before = held.clips.iter().rev().find(|c| c.start < at);
+    match before.or(held.clips.first()) {
+        Some(like) => clip.knobs.clone_from(&like.knobs),
+        None => clip.set(Knob::Y, LOW),
+    }
     Some((Change::Put { row, clip }, id))
 }
 

@@ -254,7 +254,10 @@ impl App {
             let audio = match &input.audio {
                 AudioSource::Live { device } if device.is_system() => Some("system audio"),
                 AudioSource::Live { .. } => Some("microphone"),
-                AudioSource::None | AudioSource::File { .. } | AudioSource::Video => None,
+                AudioSource::None
+                | AudioSource::File { .. }
+                | AudioSource::Video
+                | AudioSource::Timeline => None,
             };
             match (video, audio) {
                 (None, None) => None,

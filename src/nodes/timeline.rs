@@ -8,20 +8,36 @@
 //! ([`WorkspaceKind::Timeline`](crate::graph::WorkspaceKind)), which has no canvas, so the
 //! library does not offer it and nothing draws it as a node.
 //!
-//! What it plays is its one value, a [`Timeline`]. Its CPU half finds the frame under the
-//! playhead, publishes the picture of every file on it, and hands the synth the
-//! [`Layers`] the renderer lays together.
+//! What it plays is its one value, a [`Timeline`](crate::timeline::Timeline). Each tick its CPU half finds the frame under
+//! the playhead and what is on it ([`near`]), brings every clip's picture to it and publishes
+//! them ([`pictures`]), hands the synth the [`Layers`] the renderer lays together, and plays the
+//! sound from the last tick's place to this one's ([`sounds`]).
+//!
+//! **Live, a picture that is not ready is never a hole.** A clip shows the last frame its decoder
+//! gave until the next is here, and one whose decoder is still opening leaves the whole picture
+//! as it was, for a second at most. **A render waits** for all of it, so it is the same film
+//! twice.
 
-use crate::graph::NodeId;
+mod near;
+mod pictures;
+mod sounds;
+
+use crate::audio::cut::Now;
+use crate::graph::{NodeId, PortRef};
 use crate::nodes::output::{
     FRAME, OFFLINE, RECORD, RECORD_FPS, RECORD_RATE, SEND, SHOW_A, SHOW_B, SNAP, VIDEO, WARM_UP,
     output_options,
 };
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
-use crate::timeline::Layers;
+use crate::timeline::{Clip, Layers, Picture, Source};
+use near::{Near, Place};
+use pictures::{Folder, Pictures, State};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-/// The key its [`Timeline`] is held under.
+/// The key its [`Timeline`](crate::timeline::Timeline) is held under.
 pub const CLIPS: &str = "clips";
 
 /// The choice of a render's and a recording's Sound that is the timeline's own.
@@ -62,34 +78,189 @@ pub static DEF: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
+/// How long the picture is kept as it was for a clip that is not ready.
+const HOLD: Duration = Duration::from_secs(1);
+
+/// A move farther than this between two ticks went somewhere else, in seconds.
+const JUMP: f64 = 1.0;
+
 /// Plays one timeline.
 #[derive(Default)]
 struct Player {
     layers: Arc<Layers>,
+    pictures: Pictures,
+    sounds: sounds::Sounds,
+    /// Where it was at the last tick, in seconds.
+    was: Option<f64>,
+    /// The way it was last going.
+    backward: bool,
+    /// Since when the picture is kept as it was.
+    kept: Option<Instant>,
+    /// Clips on screen show patches that are gone.
+    gone: bool,
+}
+
+impl Player {
+    /// Which way it is going, from its last place to `at`.
+    fn turn(&mut self, at: f64, playing: bool) {
+        let moved = at - self.was.replace(at).unwrap_or(at);
+        if playing || moved.abs() > JUMP {
+            self.backward = false;
+        } else if moved != 0.0 {
+            self.backward = moved < 0.0;
+        }
+    }
+
+    /// The ports the picture on screen is made of.
+    fn on_screen(&self) -> BTreeSet<&'static str> {
+        let shots = self.layers.layers.iter().flat_map(|layer| {
+            let over = layer.over.as_ref().map(|over| &over.shot);
+            std::iter::once(&layer.shot).chain(over)
+        });
+        let port = |picture| match picture {
+            Picture::Source(port) => Some(port.key),
+            Picture::Output(_) => None,
+        };
+        shots.filter_map(|shot| port(shot.picture)).collect()
+    }
+
+    /// What is wrong, by the file it is wrong with.
+    fn faults(&self) -> Vec<String> {
+        let gone = self.gone.then(|| ("", "a patch on it is gone".to_owned()));
+        let all = self.pictures.faults().chain(self.sounds.faults());
+        let mut named = BTreeSet::new();
+        // A video and its own sound are one file.
+        let all = all.filter(|(file, _)| file.is_empty() || named.insert((*file).to_owned()));
+        all.chain(gone)
+            .map(|(file, why)| {
+                let name = file.rsplit('/').next().unwrap_or(file);
+                if name.is_empty() || why.contains(name) {
+                    why
+                } else {
+                    format!("{name}: {why}")
+                }
+            })
+            .collect()
+    }
 }
 
 impl CpuNode for Player {
     fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
-        let Some(timeline) = ctx.node(id).and_then(|n| n.timeline()) else {
+        let Some(timeline) = ctx.node(id).and_then(|n| n.timeline()).cloned() else {
             return;
         };
-        let frame = timeline.fps.frame(ctx.head().at);
-        let layers = Layers {
-            layers: timeline.layers(frame, |clip| {
-                clip.source.output().map(crate::timeline::Picture::Output)
-            }),
-            warming: Vec::new(),
+        let cue = ctx.cue();
+        self.turn(cue.head.at, cue.head.playing);
+        let place = Place {
+            frame: timeline.fps.frame(cue.head.at),
+            playing: cue.head.playing,
+            backward: self.backward,
         };
-        if *self.layers != layers {
+        let near = Near::of(&timeline, place);
+        let resolve = |file: &str| -> PathBuf { ctx.resolve(file) };
+        let cache = ctx.cache_dir();
+        let folder = Folder {
+            resolve: &resolve,
+            cache: &cache,
+        };
+        self.pictures
+            .follow(&timeline, &near, &folder, &self.on_screen());
+        let now = Now {
+            elapsed: ctx.heard_at(cue.head.at, None).elapsed,
+            head: cue.head,
+            changed: false,
+            rendering: cue.rendering,
+        };
+        self.sounds.play(id, &timeline, &folder, (now, cue.volume));
+
+        let is_gone = |clip: &Clip| clip.source.output().is_some_and(|o| ctx.node(o).is_none());
+        self.gone = near.showing.iter().any(|want| is_gone(want.clip));
+        let picture = |clip: &Clip| match &clip.source {
+            Source::Output(node) => (!is_gone(clip)).then_some(Picture::Output(*node)),
+            _ => match self.pictures.of(clip.id) {
+                State::In(port) => Some(Picture::Source(PortRef::new(id, port))),
+                State::Coming | State::Nowhere => None,
+            },
+        };
+        let layers = Layers {
+            layers: timeline.layers(place.frame, picture),
+            warming: if place.playing {
+                let from = timeline.span().0;
+                let ahead = (cue.rendering && place.frame < from).then_some(from);
+                near.warming(&timeline, ahead)
+            } else {
+                Vec::new()
+            },
+        };
+        let late = !cue.rendering && self.pictures.coming();
+        let since = late.then(|| self.kept.unwrap_or_else(Instant::now));
+        self.kept = since;
+        let keep = since.is_some_and(|since| since.elapsed() < HOLD);
+        if !keep && *self.layers != layers {
             self.layers = Arc::new(layers);
+        }
+        for (port, frame) in self.pictures.frames() {
+            match frame {
+                Some(frame) => ctx.publish_frame(id, port, Arc::clone(frame)),
+                None => ctx.withdraw_frame(id, port),
+            }
         }
     }
 
+    /// Where it is and what it has played. Its decoders, its files and its sounds stay open.
     fn reset(&mut self) {
-        *self = Self::default();
+        self.layers = Arc::default();
+        self.sounds.rewind();
+        (self.was, self.backward, self.kept) = (None, false, None);
+    }
+
+    fn reset_in_place(&self) -> bool {
+        true
+    }
+
+    fn waiting(&self) -> bool {
+        self.pictures.waiting() || self.sounds.loading()
+    }
+
+    fn preparing(&self) -> bool {
+        self.pictures.preparing() || self.sounds.loading()
     }
 
     fn layers(&self) -> Option<&Arc<Layers>> {
         Some(&self.layers)
+    }
+
+    fn error(&self) -> Option<String> {
+        let faults = self.faults();
+        let first = faults.first()?;
+        Some(match faults.len() - 1 {
+            0 => first.clone(),
+            more => format!("{first}, and {more} more"),
+        })
+    }
+
+    fn status(&self) -> Option<String> {
+        if let Some((files, far, took)) = self.pictures.converting() {
+            let what = if files == 1 {
+                "clip".to_owned()
+            } else {
+                format!("{files} clips")
+            };
+            let far = far * 100.0;
+            let took = super::video::clock(took);
+            return Some(format!("Preparing {what}… {far:.0}%  {took}"));
+        }
+        if self.sounds.loading() {
+            return Some("Reading sound…".to_owned());
+        }
+        self.error()
+    }
+
+    fn progress(&self) -> Option<f32> {
+        self.pictures.converting().map(|(_, far, _)| far)
+    }
+
+    fn debug(&self) -> Option<String> {
+        Some(self.pictures.open()).filter(|open| !open.is_empty())
     }
 }

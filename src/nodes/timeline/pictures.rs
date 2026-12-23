@@ -1,0 +1,620 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The pictures of a timeline's clips: what is open, and the frame each is at.
+//!
+//! **Every clip on screen has a slot of its own**, a port the renderer finds its texture under,
+//! and holds it for as long as it plays. A slot holds one decoder, one still or one picture of
+//! words. The clips that come next have theirs before they are seen, so a cut finds its first
+//! frame decoded and uploaded.
+//!
+//! **A decoder belongs to a file and not to a clip.** A clip that wants one takes the nearest one
+//! open on its file: its own while it plays, the one that was waiting for it at a cut, and the
+//! same one across a cut that shows no cut. Two clips of one file on screen at once have two.
+//!
+//! **A video plays from its conversion** (`video/clip.rs`), the one a Video node makes and plays,
+//! so the file is converted once for both. The clips near the playhead are converted first and at
+//! once, and the rest of the timeline one file at a time.
+//!
+//! Nothing here waits. What is not ready is [`State::Coming`], and what a render holds for is
+//! [`Pictures::waiting`].
+
+use super::near::{Near, Want};
+use crate::nodes::Frame;
+use crate::timeline::{ClipId, Frames, RowKind, Source, Timeline};
+use crate::video::clip::{Codec, Settings};
+use crate::video::lettering::Lettering;
+use crate::video::reel::{Film, Openings, Reel};
+use crate::video::stills::Stills;
+use crate::video::text::Words;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The ports a timeline's pictures are published under.
+pub const SLOTS: [&str; 32] = [
+    "clip0", "clip1", "clip2", "clip3", "clip4", "clip5", "clip6", "clip7", "clip8", "clip9",
+    "clip10", "clip11", "clip12", "clip13", "clip14", "clip15", "clip16", "clip17", "clip18",
+    "clip19", "clip20", "clip21", "clip22", "clip23", "clip24", "clip25", "clip26", "clip27",
+    "clip28", "clip29", "clip30", "clip31",
+];
+
+/// The cap on a video's shorter side, as the Video node has it unless it is told another.
+const SHORT_SIDE: u32 = 1080;
+
+/// How long a slot no clip wants is kept, for a hand that goes back and forth over a cut.
+const IDLE: Duration = Duration::from_secs(1);
+
+/// How many slots that no clip wants are kept, which is the clips of a quick run just passed.
+const IDLERS: usize = 4;
+
+/// How many stills are kept once no clip near the playhead wants them.
+const STILLS: usize = 4;
+
+/// How long until a still that would not open is tried again.
+const AGAIN: Duration = Duration::from_secs(2);
+
+/// How many pictures of words are drawn at once.
+const DRAWINGS: usize = 3;
+
+/// The most the drawn words that are not wanted now may take, in bytes.
+const WORDS: usize = 64 << 20;
+
+/// Where a clip's picture is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// In this slot.
+    In(&'static str),
+    /// On its way, in moments.
+    Coming,
+    /// Nowhere: its file is missing, or is being converted with nothing to show for it yet.
+    Nowhere,
+}
+
+struct Slot {
+    clip: ClipId,
+    /// The file it shows, and nothing where it shows words.
+    file: Option<String>,
+    /// The second of the file it was last asked for.
+    second: f64,
+    reel: Option<Reel>,
+    frame: Option<Arc<Frame>>,
+    /// The frame is the one its clip wants.
+    exact: bool,
+    wanted: Instant,
+}
+
+/// One picture of words, drawn.
+struct Drawn {
+    picture: Result<Arc<Frame>, String>,
+    /// The tick that last wanted it.
+    wanted: u64,
+}
+
+/// A still, or a GIF.
+struct Still {
+    stills: Stills,
+    opened: Instant,
+    /// Why it would not open, kept while it is tried again.
+    fault: Option<String>,
+    /// The tick that last wanted it.
+    wanted: u64,
+}
+
+/// Where a project's files are.
+pub struct Folder<'a> {
+    pub resolve: &'a dyn Fn(&str) -> PathBuf,
+    pub cache: &'a Path,
+}
+
+#[derive(Default)]
+pub struct Pictures {
+    /// What this machine converts with: the outer `None` until it is known, and the inner one
+    /// where it cannot.
+    #[allow(clippy::option_option)]
+    codec: Option<Option<Codec>>,
+    cache: PathBuf,
+    films: BTreeMap<String, Film>,
+    stills: BTreeMap<String, Still>,
+    drawn: HashMap<Lettering, Drawn>,
+    drawing: Vec<(ClipId, Lettering, Words)>,
+    slots: [Option<Slot>; SLOTS.len()],
+    openings: Openings,
+    /// Counts the ticks.
+    tick: u64,
+    showing: BTreeMap<ClipId, State>,
+    /// What a render holds its frame for: a decoder's next frame, and anything longer.
+    waiting: bool,
+    preparing: bool,
+    /// More clips are on screen than there are slots.
+    crowded: bool,
+}
+
+impl Pictures {
+    /// Bring everything to what `near` wants. The slots under the ports in `held` are on screen
+    /// and stay.
+    pub fn follow(
+        &mut self,
+        timeline: &Timeline,
+        near: &Near<'_>,
+        folder: &Folder<'_>,
+        held: &BTreeSet<&'static str>,
+    ) {
+        self.tick += 1;
+        if self.cache != folder.cache {
+            *self = Self {
+                codec: self.codec,
+                cache: folder.cache.to_path_buf(),
+                tick: self.tick,
+                ..Self::default()
+            };
+        }
+        self.know(timeline, near, folder);
+        self.look_up(near, folder);
+        let taken = self.assign(timeline, near, held);
+        self.land();
+        self.draw(timeline, near);
+        for (want, slot) in near.showing.iter().chain(&near.next).zip(&taken) {
+            if let Some(slot) = slot {
+                self.fill(*slot, want, timeline);
+            }
+        }
+        self.settle(near, &taken);
+        self.tidy(timeline, &taken, held);
+    }
+
+    /// Find and convert the videos, those near the playhead first.
+    fn know(&mut self, timeline: &Timeline, near: &Near<'_>, folder: &Folder<'_>) {
+        let video = |source: &Source| match source {
+            Source::Video(file) => Some(file.clone()),
+            _ => None,
+        };
+        let rows = timeline.rows.iter().filter(|r| r.kind == RowKind::Picture);
+        let clips = || rows.clone().flat_map(|row| &row.clips);
+        let files: BTreeSet<String> = clips().filter_map(|c| video(&c.source)).collect();
+        self.films.retain(|file, _| files.contains(file));
+        if self.codec.is_none() && !files.is_empty() {
+            self.codec = Codec::ready();
+        }
+        let Some(Some(codec)) = self.codec else {
+            return;
+        };
+        let settings = Settings {
+            short_side: SHORT_SIDE,
+            codec,
+        };
+        let find =
+            |file: &str| Film::find((folder.resolve)(file), folder.cache.to_path_buf(), settings);
+        for film in self.films.values_mut() {
+            film.poll();
+        }
+        for want in near.showing.iter().chain(&near.next) {
+            if let Some(file) = video(&want.clip.source) {
+                let film = self.films.entry(file).or_insert_with_key(|file| find(file));
+                film.convert();
+            }
+        }
+        // The rest one at a time, so what is being played keeps the decoders and the encoder.
+        let busy = |film: &Film| film.is_unknown() || film.converting().is_some();
+        if self.films.values().any(busy) {
+            return;
+        }
+        let frame = near.frame;
+        let away = |clip: &crate::timeline::Clip| (clip.start - frame).max(frame - clip.end());
+        let next = clips()
+            .filter_map(|clip| Some((away(clip), video(&clip.source)?)))
+            .filter(|(_, file)| self.films.get(file).is_none_or(Film::is_raw))
+            .min_by_key(|(away, _)| *away);
+        if let Some((_, file)) = next {
+            let film = self.films.entry(file).or_insert_with_key(|file| find(file));
+            film.convert();
+        }
+    }
+
+    /// Open the stills that are wanted, and take what has been read.
+    fn look_up(&mut self, near: &Near<'_>, folder: &Folder<'_>) {
+        for want in near.showing.iter().chain(&near.next) {
+            let Source::Picture(file) = &want.clip.source else {
+                continue;
+            };
+            let open = || Stills::open((folder.resolve)(file));
+            let still = self.stills.entry(file.clone()).or_insert_with(|| Still {
+                stills: open(),
+                opened: Instant::now(),
+                fault: None,
+                wanted: 0,
+            });
+            still.wanted = self.tick;
+            still.stills.poll();
+            if let Some(e) = still.stills.error() {
+                still.fault = Some(e.to_owned());
+                if still.opened.elapsed() > AGAIN {
+                    (still.stills, still.opened) = (open(), Instant::now());
+                }
+            } else if !still.stills.decoding() {
+                still.fault = None;
+            }
+        }
+    }
+
+    /// Which slot each clip that is wanted has, in the order they are wanted.
+    fn assign(
+        &mut self,
+        timeline: &Timeline,
+        near: &Near<'_>,
+        held: &BTreeSet<&'static str>,
+    ) -> Vec<Option<usize>> {
+        self.crowded = false;
+        let mut taken: Vec<Option<usize>> = Vec::new();
+        for (i, want) in near.showing.iter().chain(&near.next).enumerate() {
+            let file = match &want.clip.source {
+                Source::Output(_) => {
+                    taken.push(None);
+                    continue;
+                }
+                Source::Text(_) => None,
+                source => source.asset().map(str::to_owned),
+            };
+            let second = want.clip.second_at(want.frame, timeline.fps);
+            let free = |i: &usize| !taken.contains(&Some(*i));
+            // Words are the clip's own, and a file's decoder is anyone's.
+            let fits =
+                |slot: &Slot| slot.file == file && (file.is_some() || slot.clip == want.clip.id);
+            let there = (0..SLOTS.len()).filter(free).filter_map(|i| {
+                let slot = self.slots[i].as_ref().filter(|slot| fits(slot))?;
+                Some((slot.clip != want.clip.id, (slot.second - second).abs(), i))
+            });
+            let there = there.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            let slot = there.map(|(_, _, i)| i).or_else(|| {
+                let showing = i < near.showing.len();
+                if !showing && !self.can_wait(want) {
+                    return None;
+                }
+                let empty = (0..SLOTS.len()).find(|i| self.slots[*i].is_none());
+                // Or the one that has gone unwanted the longest.
+                let idle = || {
+                    (0..SLOTS.len())
+                        .filter(free)
+                        .filter(|i| !held.contains(SLOTS[*i]))
+                        .min_by_key(|i| self.slots[*i].as_ref().map(|s| s.wanted))
+                };
+                let slot = empty.or_else(idle);
+                self.crowded |= showing && slot.is_none();
+                let slot = slot?;
+                self.slots[slot] = Some(Slot {
+                    clip: want.clip.id,
+                    file,
+                    second,
+                    reel: None,
+                    frame: None,
+                    exact: false,
+                    wanted: Instant::now(),
+                });
+                Some(slot)
+            });
+            if let Some(slot) = slot.and_then(|i| self.slots[i].as_mut()) {
+                (slot.clip, slot.second) = (want.clip.id, second);
+                slot.wanted = Instant::now();
+            }
+            taken.push(slot);
+        }
+        taken
+    }
+
+    /// Whether a clip that is not on screen yet has anything to open.
+    fn can_wait(&self, want: &Want<'_>) -> bool {
+        match &want.clip.source {
+            Source::Video(file) => {
+                let ready = self.films.get(file).is_some_and(|f| f.ready().is_some());
+                // Leaving room for one a hand jumps to.
+                ready && self.openings.room(1)
+            }
+            _ => true,
+        }
+    }
+
+    /// Bring the picture in `slot` to what `want` wants of it.
+    fn fill(&mut self, slot: usize, want: &Want<'_>, timeline: &Timeline) {
+        let tick = self.tick;
+        let Some(slot) = self.slots[slot].as_mut() else {
+            return;
+        };
+        slot.exact = false;
+        match &want.clip.source {
+            Source::Video(file) => {
+                let Some(film) = self.films.get_mut(file) else {
+                    return;
+                };
+                if let Some(path) = film.ready()
+                    && slot.reel.is_none()
+                    && self.openings.room(0)
+                {
+                    let reel = Reel::open(path.to_path_buf(), slot.second, &self.openings);
+                    slot.reel = Some(reel);
+                }
+                if let Some(reel) = &mut slot.reel {
+                    reel.show(slot.second);
+                    if let Some(why) = reel.failed() {
+                        film.lose(why);
+                        slot.reel = None;
+                        return;
+                    }
+                    slot.exact = !reel.waiting();
+                    if let Some(frame) = reel.frame() {
+                        slot.frame = Some(Arc::clone(frame));
+                    }
+                } else if film.preparing() && slot.frame.is_none() {
+                    slot.frame = film.poster().cloned();
+                }
+            }
+            Source::Picture(file) => {
+                if let Some(Still { stills, .. }) = self.stills.get(file)
+                    && let Some(frame) = stills.frame(stills.index_at(slot.second))
+                {
+                    slot.frame = Some(Arc::clone(frame));
+                    slot.exact = true;
+                }
+            }
+            Source::Text(_) => {
+                let words = lettering(want, timeline.frame).and_then(|w| self.drawn.get_mut(&w));
+                if let Some(drawn) = words {
+                    drawn.wanted = tick;
+                    slot.exact = true;
+                    slot.frame = drawn.picture.as_ref().ok().cloned();
+                }
+            }
+            Source::Output(_) | Source::Sound(_) => {}
+        }
+    }
+
+    /// Take the words that have been drawn.
+    fn land(&mut self) {
+        let mut drawing = Vec::new();
+        for (clip, words, mut on) in std::mem::take(&mut self.drawing) {
+            let Some(picture) = on.poll() else {
+                drawing.push((clip, words, on));
+                continue;
+            };
+            // Shown until the one wanted by now is in, so a style that is dragged is seen to
+            // change.
+            let slots = self.slots.iter_mut().flatten();
+            for slot in slots.filter(|s| s.clip == clip && s.file.is_none()) {
+                if let Ok(frame) = &picture {
+                    slot.frame = Some(Arc::clone(frame));
+                }
+            }
+            let wanted = self.tick;
+            self.drawn.insert(words, Drawn { picture, wanted });
+        }
+        self.drawing = drawing;
+    }
+
+    /// Start on the words wanted now, then on those wanted next: a word that is to be lit, and a
+    /// clip that is to come.
+    fn draw(&mut self, timeline: &Timeline, near: &Near<'_>) {
+        let all = || near.showing.iter().chain(&near.next);
+        let now = all().filter_map(|want| Some((want.clip.id, lettering(want, timeline.frame)?)));
+        let soon = near.showing.iter().flat_map(|want| {
+            let lit = lettering(want, timeline.frame);
+            [1, 2].into_iter().filter_map(move |more| {
+                let mut words = lit.clone()?;
+                let turn = words.lit.as_mut()?;
+                *turn += more;
+                (*turn < words.text.split_whitespace().count()).then_some((want.clip.id, words))
+            })
+        });
+        let showing = near.showing.len();
+        let mut wanted: Vec<_> = now.collect();
+        let next = wanted.split_off(wanted.len().min(showing));
+        wanted.extend(soon.chain(next));
+        for (clip, words) in wanted {
+            if let Some(drawn) = self.drawn.get_mut(&words) {
+                drawn.wanted = self.tick;
+            } else if self.drawing.len() < DRAWINGS
+                && !self.drawing.iter().any(|(_, on, _)| *on == words)
+            {
+                let on = words.render();
+                self.drawing.push((clip, words, on));
+            }
+        }
+    }
+
+    /// What became of the clips on screen, and whether anything of theirs is on its way.
+    fn settle(&mut self, near: &Near<'_>, taken: &[Option<usize>]) {
+        self.showing.clear();
+        (self.waiting, self.preparing) = (false, false);
+        for (want, slot) in near.showing.iter().zip(taken) {
+            let index = *slot;
+            let slot = index.and_then(|i| self.slots[i].as_ref());
+            let shown = slot.is_some_and(|s| s.frame.is_some());
+            let exact = slot.is_some_and(|s| s.exact);
+            // Short waits, and those as long as a file is.
+            let (coming, preparing) = match &want.clip.source {
+                Source::Video(file) => {
+                    let film = self.films.get(file);
+                    let long = film.is_some_and(|f| f.preparing() && !f.is_unknown());
+                    let failed = matches!(self.codec, Some(None))
+                        || film.is_some_and(|f| f.error().is_some());
+                    let open = slot.is_some_and(|s| s.reel.as_ref().is_some_and(|r| !r.opening()));
+                    (!long && !failed, !failed && !open)
+                }
+                Source::Picture(file) => {
+                    let read = |s: &Still| s.fault.is_none() && s.stills.decoding();
+                    let reading = self.stills.get(file).is_some_and(read);
+                    (reading, reading)
+                }
+                Source::Text(words) => {
+                    let blank = words.text.trim().is_empty();
+                    self.waiting |= !blank && !exact;
+                    (false, false)
+                }
+                Source::Output(_) | Source::Sound(_) => (false, false),
+            };
+            // A slot that was never to be had is not waited for.
+            if index.is_some() {
+                self.waiting |= coming && !exact;
+                self.preparing |= preparing;
+            }
+            let state = match index {
+                Some(i) if shown => State::In(SLOTS[i]),
+                Some(_) if coming => State::Coming,
+                _ => State::Nowhere,
+            };
+            self.showing.insert(want.clip.id, state);
+        }
+    }
+
+    /// Close what nothing near the playhead wants, and let go of what the timeline no longer has.
+    fn tidy(
+        &mut self,
+        timeline: &Timeline,
+        taken: &[Option<usize>],
+        held: &BTreeSet<&'static str>,
+    ) {
+        let mut idle: Vec<(Instant, usize)> = Vec::new();
+        for (i, slot) in self.slots.iter().enumerate() {
+            if let Some(slot) = slot
+                && !taken.contains(&Some(i))
+                && !held.contains(SLOTS[i])
+            {
+                idle.push((slot.wanted, i));
+            }
+        }
+        // The one wanted last first.
+        idle.sort_by_key(|(wanted, _)| std::cmp::Reverse(*wanted));
+        for (n, (wanted, i)) in idle.into_iter().enumerate() {
+            if n >= IDLERS || wanted.elapsed() > IDLE {
+                self.slots[i] = None;
+            }
+        }
+        let files = timeline.assets();
+        self.stills.retain(|file, _| files.contains(file.as_str()));
+        let tick = self.tick;
+        let mut unwanted: Vec<_> = (self.stills.iter())
+            .filter(|(_, still)| still.wanted < tick)
+            .map(|(file, still)| (still.wanted, file.clone()))
+            .collect();
+        unwanted.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        for (_, file) in unwanted.into_iter().skip(STILLS) {
+            self.stills.remove(&file);
+        }
+        let bytes = |drawn: &Drawn| {
+            let frame = drawn.picture.as_ref().ok();
+            frame.map_or(0, |f| f.width as usize * f.height as usize * 4)
+        };
+        let mut unwanted: Vec<_> = (self.drawn.iter())
+            .filter(|(_, drawn)| drawn.wanted < tick)
+            .map(|(words, drawn)| (drawn.wanted, bytes(drawn), words.clone()))
+            .collect();
+        unwanted.sort_by_key(|(at, _, _)| std::cmp::Reverse(*at));
+        let mut held = 0;
+        for (_, size, words) in unwanted {
+            held += size;
+            if held > WORDS {
+                self.drawn.remove(&words);
+            }
+        }
+    }
+    /// Where the picture of a clip on screen is.
+    pub fn of(&self, clip: ClipId) -> State {
+        self.showing.get(&clip).copied().unwrap_or(State::Nowhere)
+    }
+
+    /// Whether a picture of a clip on screen is moments away.
+    pub fn coming(&self) -> bool {
+        self.showing.values().any(|s| *s == State::Coming)
+    }
+
+    /// Every port, and the frame that is under it.
+    pub fn frames(&self) -> impl Iterator<Item = (&'static str, Option<&Arc<Frame>>)> {
+        let slots = SLOTS.into_iter().zip(&self.slots);
+        slots.map(|(port, slot)| (port, slot.as_ref().and_then(|s| s.frame.as_ref())))
+    }
+
+    /// Whether a clip on screen is not at the frame it wants.
+    pub fn waiting(&self) -> bool {
+        self.waiting || self.preparing
+    }
+
+    /// Whether that is for longer than a decoder takes to a frame: a file is being looked for,
+    /// converted, read or opened.
+    pub fn preparing(&self) -> bool {
+        self.preparing
+    }
+
+    /// The videos being converted: how many, how far they are together, 0 to 1, and how long the
+    /// longest has taken.
+    pub fn converting(&self) -> Option<(usize, f32, Duration)> {
+        let jobs: Vec<_> = self.films.values().filter_map(Film::converting).collect();
+        let far: f32 = jobs.iter().map(|(far, _)| far).sum();
+        let longest = jobs.iter().map(|(_, took)| *took).max()?;
+        Some((jobs.len(), far / jobs.len() as f32, longest))
+    }
+
+    /// Every file that will not play and why, and what else is wrong under no name.
+    pub fn faults(&self) -> impl Iterator<Item = (&str, String)> {
+        let films = self.films.iter();
+        let films =
+            films.filter_map(|(file, film)| Some((file.as_str(), film.error()?.to_owned())));
+        let stills = self.stills.iter();
+        let stills = stills.filter_map(|(file, s)| Some((file.as_str(), s.fault.clone()?)));
+        let words = self.drawn.values().filter(|d| d.wanted == self.tick);
+        let words = words.filter_map(|d| Some(("", d.picture.as_ref().err()?.clone())));
+        let codec = matches!(self.codec, Some(None)).then(|| {
+            let hint = crate::platform::video::CODEC_HINT;
+            let why = format!("no hardware video encoder: {hint} is needed to play a video");
+            ("", why)
+        });
+        let crowded = self.crowded.then(|| {
+            let most = SLOTS.len();
+            (
+                "",
+                format!("more than {most} pictures at once: the rest are left out"),
+            )
+        });
+        films
+            .chain(stills)
+            .chain(codec)
+            .chain(crowded)
+            .chain(words.take(1))
+    }
+
+    /// What each slot holds: `clip0 a.mp4 12`, the last the frame of a video it is at.
+    pub fn open(&self) -> String {
+        let slots = SLOTS.iter().zip(&self.slots);
+        let open = slots.filter_map(|(port, slot)| {
+            let slot = slot.as_ref()?;
+            let what = slot.file.as_deref().unwrap_or("words");
+            let at = slot.reel.as_ref().map(|reel| match reel.at() {
+                Some(frame) => format!(" {frame}"),
+                None => " opening".to_string(),
+            });
+            Some(format!("{port} {what}{}", at.unwrap_or_default()))
+        });
+        open.collect::<Vec<_>>().join(", ")
+    }
+}
+
+/// The words of a text clip as they are on the frame it is wanted for. `None` for any other clip,
+/// and for one that says nothing.
+fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<Lettering> {
+    let Source::Text(words) = &want.clip.source else {
+        return None;
+    };
+    if words.text.trim().is_empty() {
+        return None;
+    }
+    let style = Timeline::style_of(want.row, words);
+    let through = through(want.clip.start, want.clip.length, want.frame);
+    Some(Lettering {
+        text: words.text.clone(),
+        style: style.clone(),
+        frame,
+        lit: style.lit.and_then(|_| words.turn(through)),
+    })
+}
+
+/// How far through a clip a frame is, 0 to 1.
+fn through(start: Frames, length: Frames, frame: Frames) -> f64 {
+    (frame - start) as f64 / length.max(1) as f64
+}

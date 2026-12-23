@@ -181,6 +181,8 @@ pub struct Drawn {
     /// Files let go of over the rows from outside, and where: a frame, and a row counted from
     /// the middle ([`crate::timeline::edit::placing`]).
     pub dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    /// Where the rows are, which show what is in the hand themselves.
+    pub rows: Option<Rect>,
     /// A line for the status bar.
     pub said: Option<String>,
     /// A file to show in the file manager.
@@ -253,6 +255,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
+    out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
     out
 }
