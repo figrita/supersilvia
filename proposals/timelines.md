@@ -193,30 +193,26 @@ nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untou
 blend mode blends the adjusted picture into what it came from. A clip scaled down and turned
 adjusts the region it covers and leaves the rest alone.
 
-**`Lens` is sampled in its clip's frame.** Its uv runs through the inverse of the clip's
-transform onto the stage, so after the compositor places the Output, every pixel lands on the
-stage pixel it was taken from. A rotated adjustment clip lines up with what it adjusts to the
-pixel. Stage outside every clip under it is transparent black.
+**`Lens` is what its own clip covers.** What is beneath is drawn into the node's picture through
+the clip's placing, so after the compositor places the Output every pixel lands where it was taken
+from. A turned adjustment clip lines up with what it adjusts, and one that fills the frame gets the
+frame texel for texel. Frame outside every clip under it is transparent.
 
-**It is premultiplied**, as every color in the graph is: the composite so far is
-premultiplied already, and `Lens` hands it over unconverted. Stage no clip covers is
-`vec4(0.0)`, not opaque black.
+**It is premultiplied**, as every color in the graph is: the composite so far is premultiplied
+already, and `Lens` hands it over unconverted.
 
 Four rulings settle what `Lens` means everywhere it could be ambiguous:
 
 1. **It is this frame's composite, not the last one.** A `Lens` one frame late would show
    the picture under a clip at partial opacity twice, a frame apart, on anything moving, and
-   the edge of a partly covering clip would tear the same way. So the compositor interleaves
-   for it, as [the compositor](#the-compositor) says.
-2. **An Output that reaches `Lens` is placed once**: one clip, on one timeline. A second
-   placement is refused with the reason, and so is the cable that would bring `Lens` into an
-   Output already placed twice. One placement is one picture under it. A `Lens` fanned out to
-   two Outputs is not a conflict: each Output's program compiles its own, bound to its own
-   clip.
-3. **Off stage, `Lens` is transparent black.** An Output on no timeline, or whose clip is
+   the edge of a partly covering clip would tear the same way. So the compositor stops for it:
+   what is beneath is drawn, the Output is drawn from it, and the walk goes on.
+2. **An Output is drawn once a frame.** Shown by two clips at once, one with `Lens` in it is drawn
+   from what is beneath the lower of them, and both show that picture. Pieces of a cut clip follow
+   each other, so each is its own.
+3. **Off a timeline, `Lens` is transparent.** An Output on none, or whose clip is
    not under the playhead, still previews in the graph, and the chain has nothing to work on.
-4. **Another graph sampling that Output gets the adjusted picture of the last frame**, as
-   sampling any Output does today. Nothing new.
+4. **Another graph sampling that Output gets the adjusted picture of the last frame.**
 
 `Lens` costs no reproducibility. It is made only from other clips, so a render is the same
 twice when they are, and it carries nothing across a loop's wrap that they do not.
