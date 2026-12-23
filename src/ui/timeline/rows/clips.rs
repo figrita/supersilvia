@@ -35,6 +35,9 @@ const SMALL: f32 = 10.5;
 const KEYED: f32 = 40.0;
 const KEY_UP: f32 = 7.0;
 
+/// How far from the middle of a fade's handle a name keeps.
+const GRIP: f32 = 7.0;
+
 /// A place on a clip a hand can take, or the clip's middle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Spot {
@@ -234,6 +237,7 @@ impl Drawing<'_, '_> {
         let (theme, media) = (self.view.theme, self.view.media);
         let state = media.state(&clip.source);
         let look = look(theme, &clip.source);
+        let grips = self.grips(clip, rect);
         // A hair of the row between two that meet.
         let rect = rect.with_max_x((rect.max.x - 1.0).max(rect.min.x + 1.0));
         let seen = rect.intersect(self.lay.lanes);
@@ -302,18 +306,58 @@ impl Drawing<'_, '_> {
                 },
             ),
         );
-        self.says(painter, clip, room, state);
+        self.says(painter, clip, room, state, grips);
         thumbnail
     }
 
-    /// The clip's name, what it is linked to and how fast it goes, in `room` or cut off by it.
-    fn says(&self, painter: &Painter, clip: &Clip, mut room: Rect, state: State) {
+    /// Where the handles of a clip's two fades are, while a hand is on it.
+    fn grips(&self, clip: &Clip, rect: Rect) -> Option<[Pos2; 2]> {
+        let hot = self.hot.is_some_and(|spot| spot.clip() == clip.id);
+        let shown = hot && has_fades(rect);
+        shown.then(|| [End::Start, End::Finish].map(|end| fade_handle(self.lay, clip, rect, end)))
+    }
+
+    /// The clip's name, what it is linked to and how fast it goes, in `room` or cut off by it,
+    /// and none of it under one of `grips`.
+    fn says(
+        &self,
+        painter: &Painter,
+        clip: &Clip,
+        mut room: Rect,
+        state: State,
+        grips: Option<[Pos2; 2]>,
+    ) {
         let theme = self.view.theme;
         let ink = theme.text_primary();
+        let small = theme::ui_font(SMALL);
+        let size = if matches!(clip.source, Source::Text(_)) {
+            theme::FONT_BASE
+        } else {
+            SMALL
+        };
+        let name = match state {
+            State::Missing => format!("{} is missing", self.view.media.name(&clip.source)),
+            _ => self.called(clip),
+        };
+        let speed = speed_said(clip.speed);
+        let speed = speed.map(|speed| painter.layout_no_wrap(speed, small, ink));
+        // The words of a text clip are in its middle, and lower than the handles on a tall row.
+        let over = |grip: &Pos2| (room.center().y - grip.y).abs() < size * 0.5 + GRIP;
+        if let Some([start, finish]) = grips.filter(|[start, _]| over(start)) {
+            let long = painter.layout_no_wrap(name.clone(), theme::ui_font(size), ink);
+            // Two icons before it at the most.
+            let long = room.min.x + long.size().x + 28.0;
+            if start.x - GRIP < long {
+                room.min.x = room.min.x.max(start.x + GRIP);
+            }
+            let short = speed.as_ref().map_or(0.0, |speed| speed.size().x);
+            if finish.x - GRIP < long || (short > 0.0 && finish.x + GRIP > room.max.x - short) {
+                room.max.x = room.max.x.min(finish.x - GRIP);
+            }
+        }
         if room.width() < 10.0 {
             return;
         }
-        let small = theme::ui_font(SMALL);
         let mut lead = |icon: Icon, side: f32, color: Color32| {
             if room.width() > side + 14.0 {
                 let at = pos2(room.min.x + side * 0.5, room.center().y);
@@ -332,8 +376,7 @@ impl Drawing<'_, '_> {
                 lead(Icon::Link, 11.0, ink.gamma_multiply(0.8));
             }
         }
-        if let Some(speed) = speed_said(clip.speed) {
-            let text = painter.layout_no_wrap(speed, small.clone(), ink);
+        if let Some(text) = speed {
             if room.width() > text.size().x + 24.0 {
                 let at = pos2(room.max.x - text.size().x, room.center().y);
                 let at = at - vec2(0.0, text.size().y * 0.5);
@@ -341,15 +384,6 @@ impl Drawing<'_, '_> {
                 painter.galley(at, text, ink);
             }
         }
-        let name = match state {
-            State::Missing => format!("{} is missing", self.view.media.name(&clip.source)),
-            _ => self.called(clip),
-        };
-        let size = if matches!(clip.source, Source::Text(_)) {
-            theme::FONT_BASE
-        } else {
-            SMALL
-        };
         let name = cut_off(painter, name, theme::ui_font(size), ink, room.width());
         let at = pos2(room.min.x, room.center().y - name.size().y * 0.5);
         painter.galley(at, name, ink);
@@ -488,9 +522,8 @@ impl Drawing<'_, '_> {
             };
             painter.rect_filled(bar, theme::RADIUS_SM, ink);
         }
-        if hot.is_some() && has_fades(rect) {
-            for end in [End::Start, End::Finish] {
-                let at = fade_handle(self.lay, clip, rect, end);
+        if let Some(grips) = self.grips(clip, rect) {
+            for (end, at) in [End::Start, End::Finish].into_iter().zip(grips) {
                 let on = hot == Some(Spot::Fade(clip.id, end));
                 painter.circle(
                     at,

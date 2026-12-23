@@ -4279,6 +4279,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   them by, and the magnet in the bar turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
+- **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
+  the clip, so none of it is under one.
 - **A drag near the left or right edge scrolls**, faster the nearer.
 - **While it plays the view turns by pages** to stay with the playhead, and only where the playhead
   was in sight to begin with.

@@ -1336,6 +1336,59 @@ impl egui::DroppedFile for Fell {
     }
 }
 
+/// What was drawn in the last pass: every line of text that begins so and where it is, and every
+/// circle's place among the clips.
+fn seen(h: &Tab<'_>, texts: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
+    let (mut said, mut round) = (Vec::new(), Vec::new());
+    for shape in &h.output().shapes {
+        match &shape.shape {
+            egui::Shape::Text(text) => {
+                let words = text.galley.text();
+                if texts.iter().any(|t| words.starts_with(t)) {
+                    said.push(text.visual_bounding_rect());
+                }
+            }
+            egui::Shape::Circle(circle) if lanes(h).contains(circle.center) => {
+                round.push(circle.visual_bounding_rect());
+            }
+            _ => {}
+        }
+    }
+    (said, round)
+}
+
+#[test]
+fn a_name_keeps_clear_of_the_fades_handles() {
+    // From none to one past the name, at either end of a clip with a speed on it, and on a short
+    // one whose name goes all along it.
+    for fade in [0, 2, 5, 12, 24] {
+        for length in [60, 16] {
+            let mut h = tab(|stage| {
+                let mut one = clip(10, video(A), 10, length);
+                one.speed = 2.0;
+                one.fade = (fade.min(length / 2), fade.min(length / 2));
+                put(stage, vec![one]);
+            });
+            let rest = seen(&h, &["a.mp4", "2x"]);
+            assert_eq!(rest.1, [], "no handles");
+            let on = at(&h, 10.0 + length as f32 * 0.5, "Picture 1");
+            h.hover_at(on + vec2(0.0, 8.0));
+            h.run_steps(2);
+            let (said, handles) = seen(&h, &["a.mp4", "2x", "a"]);
+            assert_eq!(handles.len(), 2, "{fade} of {length}");
+            for name in &said {
+                let under = handles.iter().find(|h| h.intersects(*name));
+                assert_eq!(under, None, "{name} with fades of {fade} in {length}");
+            }
+            assert!(length < 60 || said.len() == 2, "{fade}: {said:?}");
+            // And back where it was, with nothing on it.
+            h.hover_at(pos2(0.0, 0.0));
+            h.run_steps(2);
+            assert_eq!(seen(&h, &["a.mp4", "2x"]), rest);
+        }
+    }
+}
+
 #[test]
 fn only_what_is_on_screen_is_drawn() {
     let mut h = tab(|stage| {
