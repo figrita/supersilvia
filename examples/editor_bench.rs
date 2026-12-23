@@ -52,6 +52,8 @@ enum Drop {
     /// Cubic Béziers: the data cables.
     Cables,
     Text,
+    /// Rects and meshes with a texture of their own: the color node icons.
+    Icons,
     /// Unblurred rects covering a quarter of the screen or more: panel and canvas grounds.
     BigFills,
     /// The Status box, closed for real rather than filtered.
@@ -63,7 +65,7 @@ enum Drop {
     PanelFills,
 }
 
-const VARIANTS: [Drop; 11] = [
+const VARIANTS: [Drop; 12] = [
     Drop::Nothing,
     Drop::Pictures,
     Drop::NodeShadows,
@@ -71,6 +73,7 @@ const VARIANTS: [Drop; 11] = [
     Drop::Grid,
     Drop::Cables,
     Drop::Text,
+    Drop::Icons,
     Drop::BigFills,
     Drop::StatusBox,
     Drop::AllButPictures,
@@ -322,6 +325,8 @@ fn keep(
         (_, Drop::AllButPictures)
         | (Shape::CubicBezier(_), Drop::Cables)
         | (Shape::Text(_), Drop::Text) => true,
+        (Shape::Rect(r), Drop::Icons) => r.brush.is_some(),
+        (Shape::Mesh(m), Drop::Icons) => m.texture_id != egui::TextureId::default(),
         (Shape::Rect(r), Drop::NodeShadows) => r.blur_width > 0.0 && !screen,
         // A node's shadow with its covered core cut out, which is a mesh in the shadow's
         // color fading to nothing.

@@ -8,7 +8,7 @@
 //! first holds the name.
 
 use crate::ui::theme::{self, Theme};
-use eframe::egui::{Align2, Context, FontId, Painter, Pos2, Rect, Vec2, pos2, vec2};
+use eframe::egui::{Align2, Context, Painter, Pos2, Rect, Vec2, pos2, vec2};
 
 /// The name's size on screen in points, and the smaller one tried before a word is broken.
 const NAME: f32 = 10.5;
@@ -216,14 +216,7 @@ pub fn label(ctx: &Context, painter: &Painter, area: Rect, icon: &str, name: &st
     let ink = theme.text_primary();
     let (at, size) = placed.icon;
     if size >= 1.0 {
-        // An icon glyph's box is taller than it: this is the font size it fills `size` at.
-        painter.text(
-            at,
-            Align2::CENTER_CENTER,
-            icon,
-            FontId::proportional((size * 0.86).round().max(1.0)),
-            ink,
-        );
+        crate::ui::emoji::paint(painter, at, size, icon, ink);
     }
     let font = &fonts[usize::from(placed.size < NAME)];
     for (at, line) in placed.name {

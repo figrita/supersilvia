@@ -14,18 +14,15 @@
 
 use crate::graph::{Graph, PortRef, PortType};
 use crate::nodes::{self, Bridge};
+use crate::ui::browse::{ROW_HEIGHT, paint_row};
 use crate::ui::popup;
 use crate::ui::theme::{self, Theme};
-use eframe::egui::{
-    Align, Align2, FontId, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, Ui, vec2,
-};
+use eframe::egui::{Align, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, Ui, vec2};
 
 /// Panel width. Wide enough for a node's label with the port that distinguishes it.
 pub const WIDTH: f32 = 260.0;
 /// How much list is shown before it scrolls.
 const LIST_HEIGHT: f32 = 300.0;
-/// One row, the browser's.
-const ROW_HEIGHT: f32 = 20.0;
 /// Space between the target port and the panel's near edge, in screen points.
 const OFFSET: f32 = 12.0;
 
@@ -190,31 +187,14 @@ fn row(ui: &mut Ui, bridge: &Bridge, selected: bool, follow: bool, theme: &Theme
     if selected && follow {
         ui.scroll_to_rect(rect, Some(Align::Center));
     }
-    if selected || response.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            eframe::egui::CornerRadius::same(theme::RADIUS_SM),
-            if selected {
-                theme.primary().gamma_multiply(0.25)
-            } else {
-                theme.bg_hover()
-            },
-        );
-    }
-    let painter = ui.painter();
-    painter.text(
-        rect.left_center() + vec2(6.0, 0.0),
-        Align2::LEFT_CENTER,
+    paint_row(
+        ui,
+        rect,
+        selected,
+        response.hovered(),
         bridge.icon,
-        theme::icon_font(theme::FONT_BASE, 1.0),
-        theme.text_primary(),
-    );
-    painter.text(
-        rect.left_center() + vec2(28.0, 0.0),
-        Align2::LEFT_CENTER,
         bridge.label,
-        FontId::proportional(theme::FONT_BASE),
-        theme.text_primary(),
+        theme,
     );
     // Named for the ports it would wire, so the tree an agent and a test read says which
     // conversion a row is rather than where it sits — and so an `rgba`'s four rows, which

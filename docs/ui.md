@@ -1186,9 +1186,8 @@ rather than looking unplugged.
   beside the port**: the source node's `NodeDef::icon` and the workspace it is on, in the
   cable's own port color, **dimmed while that workspace is closed**, because closed is still
   in the project. An action input takes many sources, so a source elsewhere gets a pill each,
-  stacked leftwards from the port. The icon is drawn `theme::ICON_BUMP` larger than the name,
-  like every other icon paired with text, and the pill takes its **height from what is in
-  it** — floored at `TAG_HEIGHT`, since a fixed height would clip the larger glyph and a pill
+  stacked leftwards from the port. The icon is `theme::ICON_TINY` square, and the pill takes its
+  **height from its name**, floored at `TAG_HEIGHT`, which the icon stands inside: a pill
   taller than `PORT_PITCH` would run into the row above. `tests/ui.rs` pins that bound.
 - **The output** a cable leaves toward a node that is not here keeps its connected border and
   grows the same pill on its own side, **stacked rightwards** where the cable would have left:

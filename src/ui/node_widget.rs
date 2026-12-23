@@ -788,17 +788,16 @@ fn row_bands(ui: &Ui, cx: &NodeCtx<'_>, rect: Rect) {
 fn title(ui: &Ui, cx: &NodeCtx<'_>, header: Rect, marks: &Marks) {
     let theme = cx.theme();
     let zoom = cx.zoom();
-    // Two draws rather than one string: the icon is `theme::ICON_BUMP` larger than the
-    // title beside it, and the title starts wherever the icon ended.
     let at = header.left_center() + vec2(canvas::ICON_INSET * zoom, 0.0);
-    let drawn = ui.painter().text(
-        at,
-        Align2::LEFT_CENTER,
+    let icon = crate::ui::theme::ICON * crate::ui::theme::font_scale(zoom);
+    crate::ui::emoji::paint(
+        ui.painter(),
+        at + vec2(icon * 0.5, 0.0),
+        icon,
         cx.node.def.icon,
-        crate::ui::theme::icon_font(crate::ui::theme::FONT_BASE, zoom),
         theme.text_primary(),
     );
-    let title_at = Pos2::new(drawn.max.x + 5.0 * zoom, at.y);
+    let title_at = Pos2::new(at.x + icon + 5.0 * zoom, at.y);
     // In the strong face: a node's name is the one line on it that says what the rest is.
     let font = crate::ui::theme::strong_font(crate::ui::theme::font_size(
         crate::ui::theme::FONT_BASE,
@@ -4452,8 +4451,7 @@ fn card(
 /// workspace it is on, in the port's own color, dimmed while that workspace has no tab. It is
 /// a link: clicking it shows that node, the way every other link to a node does.
 pub struct Tag<'a> {
-    /// The far node's `NodeDef::icon`, drawn `theme::ICON_BUMP` larger than the name
-    /// beside it — the pill grows to hold it rather than clipping it.
+    /// The far node's `NodeDef::icon`, at `theme::ICON_TINY`.
     pub icon: &'a str,
     /// The workspace's name.
     pub label: &'a str,
@@ -4487,28 +4485,17 @@ pub fn tag(
 ) -> (Rect, Response) {
     use crate::ui::theme;
 
-    // Two galleys, so the icon can be the larger of the pair. The name is wrapped in what is
-    // left of the pill's width once the icon has had its share. Measured before anything is
-    // painted, because the pill is interacted with before it is painted: its hover is part of
-    // how it looks.
-    let icon = ui.painter().layout_no_wrap(
-        tag.icon.to_string(),
-        theme::icon_font(theme::FONT_TINY, zoom),
-        Color32::PLACEHOLDER,
-    );
-    let gap_world = if tag.icon.is_empty() { 0.0 } else { 3.0 };
+    // The name is wrapped in what is left of the pill's width once the icon has had its share.
+    // Measured before anything is painted, because the pill is interacted with before it is
+    // painted: its hover is part of how it looks. In world units, so a long name breaks into
+    // the same lines at every zoom.
+    let (icon_world, gap_world) = if tag.icon.is_empty() {
+        (0.0, 0.0)
+    } else {
+        (theme::ICON_TINY, 3.0)
+    };
+    let icon = icon_world * zoom;
     let gap = gap_world * zoom;
-    // The name's room in world units, with the icon at its width at zoom 1, so a long name
-    // breaks into the same lines at every zoom.
-    let icon_world = ui
-        .painter()
-        .layout_no_wrap(
-            tag.icon.to_string(),
-            theme::icon_font(theme::FONT_TINY, 1.0),
-            Color32::PLACEHOLDER,
-        )
-        .size()
-        .x;
     let room = (theme::TAG_MAX_WIDTH - theme::TAG_PAD * 2.0 - icon_world - gap_world).max(1.0);
     let galley = crate::ui::text::wrapped(
         ui.ctx(),
@@ -4520,12 +4507,11 @@ pub fn tag(
             eframe::egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, wrap)
         },
     );
-    // The pill takes its height from what is in it, floored at the row-sized minimum: an
-    // icon four points larger than the name is also taller than it, and a fixed height would
-    // clip it.
+    // The pill takes its height from its name, floored at the row-sized minimum, which the
+    // icon stands inside.
     let size = vec2(
-        icon.size().x + gap + galley.size().x + theme::TAG_PAD * 2.0 * zoom,
-        (theme::TAG_HEIGHT * zoom).max(icon.size().y.max(galley.size().y) + 2.0 * zoom),
+        icon + gap + galley.size().x + theme::TAG_PAD * 2.0 * zoom,
+        (theme::TAG_HEIGHT * zoom).max(galley.size().y + 2.0 * zoom),
     );
     let min_x = if tag.leftwards { at.x - size.x } else { at.x };
     let rect = Rect::from_min_size(Pos2::new(min_x, at.y - size.y * 0.5), size);
@@ -4563,17 +4549,18 @@ pub fn tag(
         eframe::egui::StrokeKind::Inside,
     );
     // Icon then name, the pair centerd in the pill.
-    let left = rect.center().x - (icon.size().x + gap + galley.size().x) * 0.5;
+    let left = rect.center().x - (icon + gap + galley.size().x) * 0.5;
+    if !tag.icon.is_empty() {
+        crate::ui::emoji::paint(
+            ui.painter(),
+            Pos2::new(left + icon * 0.5, rect.center().y),
+            icon,
+            tag.icon,
+            ink,
+        );
+    }
     ui.painter().galley(
-        Pos2::new(left, rect.center().y - icon.size().y * 0.5),
-        icon.clone(),
-        ink,
-    );
-    ui.painter().galley(
-        Pos2::new(
-            left + icon.size().x + gap,
-            rect.center().y - galley.size().y * 0.5,
-        ),
+        Pos2::new(left + icon + gap, rect.center().y - galley.size().y * 0.5),
         galley,
         ink,
     );

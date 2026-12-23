@@ -13,6 +13,7 @@ pub mod canvas;
 pub mod check;
 pub mod color;
 pub mod context;
+pub mod emoji;
 pub mod far;
 pub mod history;
 pub mod icon;

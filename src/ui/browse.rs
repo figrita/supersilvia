@@ -24,6 +24,7 @@ use crate::graph::{PortRef, WorkspaceKind};
 use crate::nodes::attach::Taker;
 use crate::nodes::{NodeDef, REGISTRY};
 use crate::nodes::{library, words};
+use crate::ui::emoji;
 use crate::ui::popup;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
@@ -32,11 +33,17 @@ use eframe::egui::{
 };
 
 /// Panel width. Wide enough for the longest label with its ports beside it.
-pub const WIDTH: f32 = 320.0;
+pub const WIDTH: f32 = 328.0;
 /// How much list is shown before it scrolls.
 const LIST_HEIGHT: f32 = 300.0;
-/// One row.
-const ROW_HEIGHT: f32 = 20.0;
+/// One row, here and in the Nodes menu and the conversion menu: an 18-point icon with a little
+/// air over and under it.
+pub const ROW_HEIGHT: f32 = 22.0;
+
+/// Where a row's icon is centered and where its label starts, from the row's left edge. The
+/// symbols are not one width, so they share a center line and the labels share an edge.
+const ICON_CENTER: f32 = 17.0;
+const LABEL_AT: f32 = 34.0;
 /// A port dot in a row.
 const DOT: f32 = 4.0;
 
@@ -589,15 +596,15 @@ pub fn paint_row(
             },
         );
     }
-    painter.text(
-        rect.left_center() + vec2(6.0, 0.0),
-        Align2::LEFT_CENTER,
+    emoji::paint(
+        painter,
+        rect.left_center() + vec2(ICON_CENTER, 0.0),
+        theme::ICON,
         icon,
-        theme::icon_font(theme::FONT_BASE, 1.0),
         theme.text_primary(),
     );
     painter.text(
-        rect.left_center() + vec2(28.0, 0.0),
+        rect.left_center() + vec2(LABEL_AT, 0.0),
         Align2::LEFT_CENTER,
         label,
         FontId::proportional(theme::FONT_BASE),

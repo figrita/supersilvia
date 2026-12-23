@@ -52,7 +52,6 @@ use eframe::egui::{
 const OPEN_DELAY: f64 = 0.2;
 /// How long an open submenu survives the pointer leaving it or its category.
 const CLOSE_DELAY: f64 = 0.3;
-const ROW: f32 = 20.0;
 /// Width of the category column. silvia's 16rem.
 const WIDTH: f32 = 220.0;
 /// The button, and how far it floats off the canvas's bottom-left corner.
@@ -255,7 +254,7 @@ pub fn show(
     // The height is computed rather than measured for the same reason: the menu stands on the
     // button, so it is positioned by its bottom edge, and a height that is last frame's would
     // put this frame's menu in the wrong place.
-    let height = (tree.len() as f32).mul_add(ROW, FRAME_PAD * 2.0 + 2.0);
+    let height = (tree.len() as f32).mul_add(browse::ROW_HEIGHT, FRAME_PAD * 2.0 + 2.0);
     let top = (button_rect.min.y - height).max(within.min.y);
     let mut over = Over::Nothing;
     // An entry with a submenu that was clicked: it opens at once rather than on the timer.
@@ -314,7 +313,7 @@ pub fn show(
                     break;
                 };
                 let tall = (entries.len() as f32)
-                    .mul_add(ROW, FRAME_PAD * 2.0 + 2.0)
+                    .mul_add(browse::ROW_HEIGHT, FRAME_PAD * 2.0 + 2.0)
                     .min(screen.height() - MARGIN * 2.0);
                 let wide = browse::WIDTH + FRAME_PAD * 2.0;
                 // Beside its row, or as far right as the window lets it be: a submenu two deep
@@ -475,7 +474,7 @@ fn category_row(
     follow: bool,
     theme: &Theme,
 ) -> (Rect, bool) {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, ROW), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, browse::ROW_HEIGHT), Sense::click());
     crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
     if selected && follow {
         ui.scroll_to_rect(rect, Some(Align::Center));

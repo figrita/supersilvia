@@ -628,19 +628,15 @@ pub fn strong_font(size: f32) -> eframe::egui::FontId {
     eframe::egui::FontId::new(size, eframe::egui::FontFamily::Name(STRONG.into()))
 }
 
-/// How much larger an icon is drawn than the text beside it, in points before zoom.
+/// The square an icon beside text is drawn in, in points before zoom.
 ///
-/// An emoji at the text's own size reads as small next to it: the glyph sits inside a square
-/// em box with its own padding, where a letter's fills the line it is on. Giving the icon
-/// the difference back is what makes a header or a menu entry look like one object rather
-/// than a small picture next to some words.
-pub const ICON_BUMP: f32 = 2.0;
+/// An emoji carries far more detail than a letter and has to be told from a hundred and fifty
+/// others, so at the text's own size it is a smudge. At 18 points beside 12-point text its
+/// shape reads, and it still stands inside a 22-point row.
+pub const ICON: f32 = 18.0;
 
-/// The font for an icon standing beside text of size `base`. Proportional, because the icon
-/// faces are, and a monospace cell would letterbox it.
-pub fn icon_font(base: f32, zoom: f32) -> eframe::egui::FontId {
-    eframe::egui::FontId::proportional(font_size(base + ICON_BUMP, zoom))
-}
+/// [`ICON`] in a cable's tag, whose text is [`FONT_TINY`] and whose row is 20 points.
+pub const ICON_TINY: f32 = 14.0;
 
 /// Canvas font sizes to a doubling of the zoom: 1.45% apart, too close to see a step, and few
 /// enough that egui's glyph cache holds every size a zoom sweep passes through.

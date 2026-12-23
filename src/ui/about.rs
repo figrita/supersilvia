@@ -53,6 +53,7 @@ pub const ASSETS: &[(&str, &str)] = &[
         "spatial-hash.txt",
         include_str!("../../licenses/spatial-hash.txt"),
     ),
+    ("twemoji.txt", include_str!("../../licenses/twemoji.txt")),
     (
         "webgl-noise.txt",
         include_str!("../../licenses/webgl-noise.txt"),

@@ -10,7 +10,7 @@
 use crate::graph::{NodeId, PortType};
 use crate::ui::CanvasFrame;
 use crate::ui::canvas::{self, Transform};
-use eframe::egui::{Align2, FontId, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, vec2};
+use eframe::egui::{Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, vec2};
 
 /// Icon size on the map: as large as the node's box allows, between these.
 ///
@@ -205,13 +205,7 @@ pub fn show(
             continue;
         }
         let icon = node.def.icon;
-        painter.text(
-            body.center(),
-            Align2::CENTER_CENTER,
-            icon,
-            FontId::proportional(size),
-            theme.text_primary(),
-        );
+        crate::ui::emoji::paint(&painter, body.center(), size, icon, theme.text_primary());
     }
 
     // --- the window over it -------------------------------------------------------------

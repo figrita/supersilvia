@@ -10447,7 +10447,7 @@ fn a_cable_with_one_end_elsewhere_is_a_tag_and_not_a_cable() {
             .is_none(),
         "and the cable is not in the tree, because it is not drawn"
     );
-    // The pill takes its height from the icon in it, which is four points larger than the
+    // The pill takes its height from the icon in it, which is larger than the
     // name — but it still has to sit in a port row, so a bump that grew it past the row
     // pitch would put two tags into each other.
     let pill = h

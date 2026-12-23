@@ -277,16 +277,29 @@ oracle is `glyph_width`, not `has_glyph`: `has_glyph` is `resolve_face(c) != rep
 and the replacement face is just the first one carrying `◻`, which is Hack — so it answers
 "no" for most symbols Hack itself provides.
 
-**An icon is drawn `theme::ICON_BUMP` — two points — larger than the text beside it.**
-An emoji at the text's own size reads as small next to it: the glyph sits inside a square em
-box with its own padding where a letter's fills the line, so the pair looks like a small
-picture standing next to some words rather than one object. `theme::icon_font` is the size,
-and it takes the zoom, so a node header keeps the ratio at every scale. It applies where an
-icon is paired with text — a node's title bar, the Nodes menu's categories, the browser's
-entries — and not where an icon stands alone at a size of its own, like the minimap's marks,
-a node header's `?` or an asset card's placeholder.
+### Icons
 
-**Color emoji are not available and are not worth chasing.** epaint has no COLR, CBDT or
-sbix support; glyphs rasterize into one coverage atlas. Color would mean a second texture
-and image draws, which break egui's batching every time an icon sits between two runs of
-text. Monochrome also suits a UI that is one hue on near-black.
+**A node's icon is in color, from one sheet of [Twemoji](https://github.com/jdecked/twemoji).**
+epaint has no COLR, CBDT or sbix support and its text is one coverage atlas, so no font can
+bring color. `ui::emoji::paint` draws a quad on `assets/emoji/sheet.png` instead, everywhere a
+node's icon stands: its header, the zoomed-out node, the Nodes menu, the browser, the
+conversion menu, a cable's tag and the minimap. `scripts/emoji-sheet.py` writes the sheet and
+its index (`ui/emoji/cells.rs`) from the icons `src/nodes` names; **run it when a node's icon
+changes**.
+
+- **One texture for all of them.** An icon between two runs of text is a draw call of its own
+  and splits theirs in two: with 112 nodes on a 3440 by 1440 canvas that is 370 more draws, and
+  0.08 ms on an Intel integrated GPU (`examples/editor_bench.rs`, its `Icons` row).
+- **Three sizes of each**, 72, 36 and 18, since egui makes no mipmaps. The smallest that covers
+  the icon is the one sampled, and the quad is put on whole pixels, so an icon at zoom 1 is the
+  art itself.
+- **Its darks are lifted.** Twemoji is drawn for a white page, and its near-black is this
+  editor's own gray: unlifted, a television is a screen with no case.
+- **A symbol stays a glyph** in the text's color: `∑` and `▦` are not emoji, and `➕` and `➰` are
+  all one near-black in Twemoji. An icon the sheet does not have falls back to it too, so a new
+  node's is drawn in one color rather than missing.
+
+An icon beside text is `theme::ICON` square, 18 points beside 12-point text: an emoji carries far
+more detail than a letter, and at the text's own size it is a smudge. In a menu row the icons
+share a center line and the labels an edge (`browse::paint_row`). An icon inside a line of text,
+as MIDI's rows name a node, is the font's glyph.
