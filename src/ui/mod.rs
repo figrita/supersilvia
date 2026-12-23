@@ -2707,8 +2707,11 @@ fn range_editor(
     };
     // The same name the control itself carries, so a test or the agent finds the editor by
     // the control it belongs to.
-    let slug = graph.get(node).map_or("", |n| n.def.slug);
+    let (slug, kind) = graph
+        .get(node)
+        .map_or(("", ""), |n| (n.def.slug, n.def.label));
     let name = format!("{slug}{node}.{key}");
+    let title = format!("{kind}: {}", spec.label);
     let bound = pass
         .frame
         .bindings
@@ -2722,7 +2725,7 @@ fn range_editor(
         None if bindable => number::MidiRow::Unbound,
         None => number::MidiRow::Unbindable,
     };
-    let edit = number::range_popup(ui, at, &name, &spec, midi, pass.frame.theme);
+    let edit = number::range_popup(ui, at, &name, &title, &spec, midi, pass.frame.theme);
     let mut keep = true;
     if edit.learn {
         fx.learn_midi = Some(PortRef::new(node, key));

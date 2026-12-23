@@ -2647,9 +2647,9 @@ that one row. **Min and Max are bounded by nothing**; only the value is held ins
 and the step inside what a step can be. Each field is a plain number field, typed rather than
 dragged, committed on Enter or on a click anywhere else, in the control's own `bevel_border`,
 so the popup reads as the same recessed instrument the control itself is.
-The header names the control and states the definition's own declared ends, so
-the answer to "how far can this go" is the first thing read rather than something fished out
-of a field. A `Reset` button under a rule puts every field back to its default in one gesture.
+The header names the control as a person would, *Circle: Radius*, and says its normal range, the
+definition's own ends, so the answer to "how far can this go" is the first thing read rather than something fished out
+of a field. A `Reset all` button under a rule puts every field back to its default in one gesture.
 **It is also where MIDI is bound.** Under its own rule: **Bind MIDI…** on an unbound control,
 and on a bound one the trigger that drives it beside an **Unbind** — and no rule at all on a
 control MIDI does not bind. `Alt` + click is the
@@ -3959,7 +3959,7 @@ or a wider panel scrolls.
 **Mix** is first and largest, the mix's own picture across the panel. **A** and **B** stand side
 by side under it, each a live picture of the Output on it — a slot the panel reserves and `App`
 fills with a paint callback, exactly as a node's on-body render is filled — with the name of the
-workspace it lives on at the far end of the deck's heading, cut to the room, which is a link to
+workspace it lives on beside the deck's letter, cut to the room, which is a link to
 that workspace centered on that Output; or, in the box, *No Output assigned*, which wraps and
 steps down a size as the box shrinks. The tree names them `Channel A` and `Channel A: no Output
 assigned`. Every picture is 16:9 with bars where the source is another shape, and it is rounded

@@ -8210,7 +8210,7 @@ fn open_range_editor(h: &mut Harness<'_, App>, name: &str) {
 fn range_editor_open(h: &Harness<'_, App>) -> bool {
     h.query_all(
         egui_kittest::kittest::By::new()
-            .predicate(|n| n.value().is_some_and(|v| v.starts_with("declared "))),
+            .predicate(|n| n.value().is_some_and(|v| v.starts_with("Normal range "))),
     )
     .next()
     .is_some()
@@ -8238,11 +8238,12 @@ fn clicking_a_default_in_the_range_editor_applies_it_and_keeps_the_editor() {
 
     // `checkerboard.frequency` defaults to 8, and the value row's default is the only 8 in
     // the editor: min, step and max default to 1, 1 and 64.
-    let default = h
-        .get(egui_kittest::kittest::By::new().value("8"))
-        .rect()
-        .center();
-    click_at(&mut h, default);
+    let default = h.get(egui_kittest::kittest::By::new().value("8")).rect();
+    let heading = h
+        .get(egui_kittest::kittest::By::new().value("Default"))
+        .rect();
+    assert_eq!(default.left(), heading.left(), "under its heading");
+    click_at(&mut h, default.center());
 
     assert_eq!(float(&h, id, "frequency"), 8.0, "the default was applied");
     assert!(
@@ -8281,7 +8282,7 @@ fn a_range_editor_field_is_typed_and_a_click_elsewhere_commits_it() {
     let header = h
         .get(
             egui_kittest::kittest::By::new()
-                .predicate(|n| n.value().is_some_and(|v| v.starts_with("declared "))),
+                .predicate(|n| n.value().is_some_and(|v| v.starts_with("Normal range "))),
         )
         .rect()
         .center();

@@ -1288,7 +1288,9 @@ pub struct RangeEdit {
 /// One row's worth of edit, folded into `out` by the caller: the field the user can change,
 /// and its default beside it — a plain label, clicking it copies the default into the field.
 struct Row<'a> {
+    /// What the field is found by, after the control's own name.
     name: &'static str,
+    title: &'static str,
     field: &'a mut f32,
     default: f32,
     bounds: NumberField,
@@ -1307,7 +1309,8 @@ pub enum MidiRow<'a> {
 
 /// The range editor: the numbers that belong to *this* control rather than to its kind, laid
 /// out as a small table — a row per number, a plain number field and its default side by
-/// side. The fields are typed, not dragged: an end is a number somebody means, and a drag
+/// side. `label` is what the control is found by, and `title` what it is called on screen.
+/// The fields are typed, not dragged: an end is a number somebody means, and a drag
 /// on a field this small is a number nobody meant.
 ///
 /// Drawn as a popup through the same path the color picker and the select use, so it lands
@@ -1318,11 +1321,12 @@ pub fn range_popup(
     ui: &mut Ui,
     at: eframe::egui::Pos2,
     label: &str,
+    title: &str,
     spec: &NumberSpec,
     midi: MidiRow<'_>,
     theme: &Theme,
 ) -> RangeEdit {
-    use eframe::egui::{Grid, RichText, Sense};
+    use eframe::egui::{Grid, RichText, Sense, UiBuilder};
 
     let mut out = RangeEdit {
         range: None,
@@ -1345,13 +1349,16 @@ pub fn range_popup(
             let plain = |text: &str, color| RichText::new(text).color(color);
             let tiny = |text: &str, color| plain(text, color).size(theme::FONT_TINY);
             ui.label(
-                RichText::new(label)
+                RichText::new(title)
                     .font(theme::strong_font(theme::FONT_BASE))
                     .color(theme.text_primary()),
             );
             // The definition's own ends, so "how far can this go" is answered from
             // the header alone rather than something to go find in the node source.
-            let declared = format!("declared {} .. {}", spec.declared.min, spec.declared.max);
+            let declared = format!(
+                "Normal range {} to {}",
+                spec.declared.min, spec.declared.max
+            );
             ui.label(tiny(&declared, theme.text_muted()));
 
             // A step is bounded by what a step can be, not by where the range sits:
@@ -1376,24 +1383,28 @@ pub fn range_popup(
             let rows = [
                 Row {
                     name: "min",
+                    title: "Min",
                     field: &mut range.min,
                     default: spec.declared.min,
                     bounds: ends,
                 },
                 Row {
                     name: "step",
+                    title: "Step",
                     field: &mut range.step,
                     default: spec.declared.step,
                     bounds: quanta,
                 },
                 Row {
                     name: "max",
+                    title: "Max",
                     field: &mut range.max,
                     default: spec.declared.max,
                     bounds: ends,
                 },
                 Row {
                     name: "value",
+                    title: "Value",
                     field: &mut value,
                     default: spec.default,
                     bounds: value_bounds,
@@ -1405,21 +1416,24 @@ pub fn range_popup(
                 .spacing([10.0, 4.0])
                 .show(ui, |ui| {
                     ui.label("");
-                    ui.label(tiny("value", theme.text_muted()));
-                    ui.label(tiny("default", theme.text_muted()));
+                    ui.label(tiny("Now", theme.text_muted()));
+                    ui.label(tiny("Default", theme.text_muted()));
                     ui.end_row();
 
                     for row in rows {
-                        ui.label(plain(row.name, theme.text_secondary()));
+                        ui.label(plain(row.title, theme.text_secondary()));
                         // The same recessed field the control itself draws — the
                         // popup is the control's own instrument for these numbers,
                         // and should read as the same family rather than a bare
                         // egui default wearing the theme's flat colors.
                         let (rect, _) = ui.allocate_exact_size(vec2(64.0, 20.0), Sense::hover());
                         let shown = spec.shown(*row.field);
+                        // In a child of its own: put on the grid's, it would take a second
+                        // column and stand the default out from under its heading.
+                        let mut cell = ui.new_child(UiBuilder::new().max_rect(rect));
                         let name = format!("{label}.{}", row.name);
                         if let Some(v) = crate::ui::text::number(
-                            ui,
+                            &mut cell,
                             rect,
                             name,
                             &shown,
@@ -1438,7 +1452,7 @@ pub fn range_popup(
                                 eframe::egui::Label::new(plain(&shown, theme.text_muted()))
                                     .sense(Sense::click()),
                             )
-                            .on_hover_text("click to reset this field")
+                            .on_hover_text("Put this one back")
                             .on_hover_cursor(CursorIcon::PointingHand);
                         if default.clicked() {
                             *row.field = row.default;
@@ -1450,7 +1464,7 @@ pub fn range_popup(
                     // nothing to commit an edit of it to — so it is shown rather
                     // than offered, in the same row shape as the numbers above it.
                     if !spec.unit.is_empty() {
-                        ui.label(plain("unit", theme.text_secondary()));
+                        ui.label(plain("Unit", theme.text_secondary()));
                         ui.label(plain(spec.unit, theme.text_secondary()));
                         ui.label(plain(spec.unit, theme.text_muted()));
                         ui.end_row();
@@ -1478,7 +1492,7 @@ pub fn range_popup(
                 MidiRow::Unbindable => {}
             }
             ui.separator();
-            if ui.raised_button("Reset").clicked() {
+            if ui.raised_button("Reset all").clicked() {
                 out.reset = true;
             }
         });

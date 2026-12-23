@@ -381,8 +381,7 @@ fn decks(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, out: &mut MixerOutput
     ui.advance_cursor_after_rect(room.with_max_y(foot));
 }
 
-/// A deck: its letter with the name of its workspace at the far end of the same line, cut to
-/// the room, and its picture 16:9 under them. A deck with nothing on it is the same black with
+/// A deck: its letter with the name of its workspace beside it, cut to the room, and its picture 16:9 under them. A deck with nothing on it is the same black with
 /// *No Output assigned* in it. `name` is the deck in the tree: `Channel A`, and
 /// `Channel A: no Output assigned`.
 fn channel_preview(
@@ -396,10 +395,7 @@ fn channel_preview(
     ui.horizontal(|ui| {
         let head = heading(ui, letter, theme);
         crate::ui::accessible(&head, eframe::egui::WidgetType::Label, name);
-        ui.with_layout(
-            eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
-            |ui| workspace_link(ui, channel, theme, out),
-        );
+        workspace_link(ui, channel, theme, out);
     });
     // A deck is an Output, so the picture is the node's own render.
     let unassigned = format!("{name}: no Output assigned");
