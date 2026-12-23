@@ -840,7 +840,7 @@ fn every_wgsl_node_compiles_connected_and_unconnected() {
                 .body
                 .strip_prefix(compile::wgsl::PRELUDE)
                 .expect("every module starts with the prelude");
-            let group = def.category.label().to_lowercase();
+            let group = def.category.label().to_lowercase().replace(' ', "_");
             insta::assert_snapshot!(format!("wgsl_{group}_{}_{wiring}", def.slug), wgsl);
         }
     }

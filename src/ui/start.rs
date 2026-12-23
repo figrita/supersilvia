@@ -710,13 +710,16 @@ mod tests {
         assert_eq!(step(Some(0), 0, -1), 0);
     }
 
-    /// The one node among the categories on a video workspace is the Output; on a solids one,
-    /// Render 3D beside it.
+    /// The nodes among the categories are the Main Input and the Output; on a solids workspace,
+    /// Render 3D beside them.
     #[test]
-    fn the_nodes_at_the_top_are_the_output_and_on_solids_the_render() {
+    fn the_nodes_at_the_top_are_a_patchs_two_ends_and_on_solids_the_render() {
         for (kind, want) in [
-            (WorkspaceKind::Video, vec!["output"]),
-            (WorkspaceKind::Solids, vec!["solidrender", "output"]),
+            (WorkspaceKind::Video, vec!["maininput", "output"]),
+            (
+                WorkspaceKind::Solids,
+                vec!["solidrender", "maininput", "output"],
+            ),
         ] {
             let leaves: Vec<_> = library::menu(kind)
                 .iter()

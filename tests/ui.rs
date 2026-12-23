@@ -65,7 +65,7 @@ const ADD_SLIMEMOLD: (&str, &str) = ("Generate", "add slimemold");
 const ADD_REFRAMERANGE: (&str, &str) = ("Convert", "add reframerange");
 const ADD_VIDEO: (&str, &str) = ("Source", "add video");
 const ADD_IMAGEGIF: (&str, &str) = ("Source", "add imagegif");
-const ADD_MAININPUT: (&str, &str) = ("Source", "add maininput");
+const ADD_MAININPUT: (&str, &str) = ("🎛 Main Input", "add maininput");
 const ADD_ZOOM: (&str, &str) = ("Transform", "add zoom");
 
 /// The one wgpu instance, adapter and device this process renders through, over Vulkan or
@@ -7393,8 +7393,10 @@ fn the_keys_go_two_submenus_deep() {
     h.step();
     h.get_by_label("Nodes").click();
     h.run_steps(2);
-    // Up twice: past the Output to Solids. Right: into it, on Render 3D. Down: Shapes.
+    // Up three times: past the Output and the Main Input to Solids. Right: into it, on
+    // Render 3D. Down: Shapes.
     for key in [
+        egui::Key::ArrowUp,
         egui::Key::ArrowUp,
         egui::Key::ArrowUp,
         egui::Key::ArrowRight,
@@ -7445,6 +7447,7 @@ fn on_a_solids_workspace_the_families_render_and_output_are_top_level() {
     h.run_steps(2);
     for top in FAMILIES.iter().chain(&[
         "🎥 Render 3D",
+        "🎛 Main Input",
         "📺 Output",
         "🧮 Math",
         "🎛 Control",

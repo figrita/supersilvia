@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 pub static DEF: NodeDef = NodeDef {
     slug: "maininput",
-    category: Category::Source,
+    category: Category::Input,
     icon: "🎛",
     label: "Main Input",
     tooltip: "The source chosen in the Main Input panel: a camera, a screen, a clip, a \

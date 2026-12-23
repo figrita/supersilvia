@@ -10,9 +10,9 @@
 //! [docs/ui.md](../../../docs/ui.md#the-nodes-menu-a-start-button-two-timers-and-a-mouse-that-speaks-in-crossings).
 //!
 //! On a video workspace the menu is the video categories, then the numbers and events, then
-//! **Solids**, whose submenu holds Render 3D and the families, then the Output. On a solids
+//! **Solids**, whose submenu holds Render 3D and the families, then the Main Input and the Output. On a solids
 //! workspace it is the families, the numbers and events, **Video**, whose submenu holds the
-//! video categories, then Render 3D and the Output. Math, Control and Gears drive either kind,
+//! video categories, then Render 3D, the Main Input and the Output. Math, Control and Gears drive either kind,
 //! so both menus hold them at the top.
 
 use crate::graph::WorkspaceKind;
@@ -77,11 +77,14 @@ fn category(category: Category) -> Option<Entry> {
     Entry::group(category.icon(), category.label(), members)
 }
 
-/// The categories of `kind` in menu order, each a row.
+/// A patch's two ends, which both menus finish with.
+const ENDS: [Category; 2] = [Category::Input, Category::Output];
+
+/// The categories of `kind` in menu order, each a row, short of [`ENDS`].
 fn categories(kind: Option<WorkspaceKind>) -> impl Iterator<Item = Entry> {
     Category::ALL
         .iter()
-        .filter(move |c| c.kind() == kind && **c != Category::Output)
+        .filter(move |c| c.kind() == kind && !ENDS.contains(c))
         .filter_map(|c| category(*c))
 }
 
@@ -106,7 +109,7 @@ fn renders() -> impl Iterator<Item = Entry> {
 /// The Nodes menu on a workspace of `kind`, top level first.
 pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
     let shared = || categories(None);
-    let output = || category(Category::Output);
+    let ends = || ENDS.into_iter().filter_map(category);
     match kind {
         WorkspaceKind::Video => {
             let solids: Vec<Entry> = renders().chain(families()).collect();
@@ -117,7 +120,7 @@ pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
                     Category::Solid.label(),
                     solids,
                 ))
-                .chain(output())
+                .chain(ends())
                 .collect()
         }
         WorkspaceKind::Solids => {
@@ -126,7 +129,7 @@ pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
                 .chain(shared())
                 .chain(Entry::group(VIDEO.0, VIDEO.1, video))
                 .chain(renders())
-                .chain(output())
+                .chain(ends())
                 .collect()
         }
     }
@@ -212,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn a_video_menu_ends_in_solids_and_the_output() {
+    fn a_video_menu_ends_in_solids_the_main_input_and_the_output() {
         let top = menu(WorkspaceKind::Video);
         assert_eq!(
             labels(&top),
@@ -230,6 +233,7 @@ mod tests {
                 "Control",
                 "Gears",
                 "Solids",
+                "Main Input",
                 "Output"
             ]
         );
@@ -252,6 +256,7 @@ mod tests {
             "Gears",
             "Video",
             "Render 3D",
+            "Main Input",
             "Output",
         ]);
         assert_eq!(labels(&top), want);
@@ -277,6 +282,7 @@ mod tests {
             ("checkerboard", true, false),
             ("sphere", false, true),
             ("solidrender", false, true),
+            ("maininput", true, true),
             ("output", true, true),
             ("mastergear", true, true),
             ("add", true, true),

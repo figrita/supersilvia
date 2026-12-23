@@ -845,8 +845,8 @@ mod tests {
                     .all(|d| !library::belongs(d, WorkspaceKind::Video))
             );
         }
-        let found = find("webcam", None, Some(WorkspaceKind::Solids));
-        assert!(found.other && found.nodes.iter().any(|d| d.slug == "camera"));
+        let found = find("kuwahara", None, Some(WorkspaceKind::Solids));
+        assert!(found.other && found.nodes.iter().any(|d| d.slug == "kuwahara"));
         // A cable's list is its takers whatever they are, so there is no other library.
         let only = [Taker {
             slug: "output",

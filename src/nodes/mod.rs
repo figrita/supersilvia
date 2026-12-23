@@ -360,6 +360,8 @@ pub enum Category {
     /// Shapes in three dimensions, what changes them, and the render that turns one into a
     /// picture.
     Solid,
+    /// The project's one shared source, read where a patch starts.
+    Input,
     /// Terminates a shader.
     Output,
 }
@@ -381,6 +383,7 @@ impl Category {
         Self::Control,
         Self::Gear,
         Self::Solid,
+        Self::Input,
         Self::Output,
     ];
 
@@ -399,6 +402,7 @@ impl Category {
             Self::Control => "Control",
             Self::Gear => "Gears",
             Self::Solid => "Solids",
+            Self::Input => "Main Input",
             Self::Output => "Output",
         }
     }
@@ -420,7 +424,7 @@ impl Category {
             Self::Math => "🧮",
             Self::List => "📋",
             Self::Text => "🔤",
-            Self::Control => "🎛",
+            Self::Control | Self::Input => "🎛",
             Self::Gear => "⚙",
             Self::Solid => "🧊",
             Self::Output => "📺",
@@ -428,8 +432,8 @@ impl Category {
     }
 
     /// The kind of workspace whose library this category is, or `None` for one that serves
-    /// either: the numbers and events that drive a picture and a solid alike, and the Output
-    /// both end in. What the Nodes menu leads with and what the browser searches before it is
+    /// either: the numbers and events that drive a picture and a solid alike, and the Main
+    /// Input and the Output, a patch's two ends. What the Nodes menu leads with and what the browser searches before it is
     /// widened ([`library`]); never where a node may be placed.
     pub fn kind(self) -> Option<WorkspaceKind> {
         match self {
@@ -441,9 +445,13 @@ impl Category {
             | Self::Transform
             | Self::Effect => Some(WorkspaceKind::Video),
             Self::Solid => Some(WorkspaceKind::Solids),
-            Self::Math | Self::List | Self::Text | Self::Control | Self::Gear | Self::Output => {
-                None
-            }
+            Self::Math
+            | Self::List
+            | Self::Text
+            | Self::Control
+            | Self::Gear
+            | Self::Input
+            | Self::Output => None,
         }
     }
 }

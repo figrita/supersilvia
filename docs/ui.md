@@ -645,8 +645,8 @@ to place a node.
 
 **All three lead with the workspace's own library.** On a video workspace that is the video
 nodes, on a solids workspace the solids and Render 3D, and on both the nodes that drive
-either kind — Math, Control, Gears, and the Output both end in (`Category::kind`,
-`nodes::library`). The Nodes menu holds the other kind under one category, Solids or Video,
+either kind — Math, Control, Gears, and the Main Input and the Output, a patch's two ends
+(`Category::kind`, `nodes::library`). The Nodes menu holds the other kind under one category, Solids or Video,
 and the browser leaves it out of the search until **the checkbox to the right of the search
 field** is ticked — named for the other kind, `Solids` or `Video`, its accessible name `search
 Solids nodes too` or `search Video nodes too` — which searches every node. The box is the
@@ -690,16 +690,16 @@ is one: on the project tab there is nothing for a node to land on.
 
 **The menu is a tree whose shape is the workspace's kind** (`nodes::library::menu`), in
 roughly signal order. **On a video workspace** it is `Category::ALL`: Source, Generate, Color,
-Transform, Effect, Convert, Tap, Math, Control, **Gears**, **Solids** and the Output. Gears,
+Transform, Effect, Convert, Tap, Math, Control, **Gears**, **Solids**, the Main Input and the Output. Gears,
 under `⚙`, holds the Master Gear, the Ratio Gear and Time — the clocks, the one place a rate
 is set, changed or divided — between the values that change over time and what a picture
 ends in. Solids, under `🧊`, holds Render 3D first, which turns a solid into a picture, and
 then a submenu per solid family — Shapes, Fractals, Profiles, Combine, Space, Surface,
 Color and Heavy ([nodes.md](nodes.md#the-library-1)). **On a solids workspace** the families are
 the top of the menu, then Math, Control and Gears, then **Video**, under `🎬`, whose submenu
-holds the seven video categories, each a submenu of its own, then Render 3D and the Output.
-**A node among the categories is a row of its own**: the Output on both kinds and Render 3D on
-a solids one have no ▶ and no submenu, and a click or `Enter` adds the node, since a submenu
+holds the seven video categories, each a submenu of its own, then Render 3D, the Main Input and the Output.
+**A node among the categories is a row of its own**: the Main Input and the Output on both
+kinds and Render 3D on a solids one have no ▶ and no submenu, and a click or `Enter` adds the node, since a submenu
 holding one entry of the same name chooses nothing. A category, a family and Video are one kind
 of row, wherever they stand, named by icon and label — `🧊 Solids`, `🔺 Shapes`, `🎬 Video` —
 and a node in a submenu is the browser's row, named `add <slug>`.
