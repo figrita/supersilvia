@@ -314,6 +314,7 @@ impl RegionUi<'_> {
             // control is it.
             varying: false,
             list: None,
+            mixed: false,
             picture: None,
             learning: self.learning == Some(key),
             ghost: ghost_of(self.live.ghosts, crate::graph::PortRef::new(self.id, key)),

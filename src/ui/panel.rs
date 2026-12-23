@@ -473,6 +473,7 @@ fn spec(value: f32, default: f32, range: ControlRange, learning: bool) -> Number
         log: false,
         varying: false,
         list: None,
+        mixed: false,
         picture: None,
         learning,
         ghost: None,

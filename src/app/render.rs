@@ -115,7 +115,9 @@ impl App {
         if settings.format == Format::Video {
             super::record::encoder_here()?;
         }
-        let seq = self.media.begin_render(settings.destination.clone());
+        let seq = self
+            .media
+            .begin_render(output, settings.destination.clone());
         self.link.send(crate::synth::Msg::StartRender(Box::new(
             crate::synth::thread::RenderRequest {
                 output,

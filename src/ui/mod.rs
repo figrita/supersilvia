@@ -1289,7 +1289,12 @@ pub fn show(ui: &mut Ui, state: &mut CanvasState, frame: &CanvasFrame<'_>) -> Ef
     }
     cable_menu(ui, state, &pass, asked, &mut fx);
 
-    popups(ui, state, &pass, previously, open, &mut fx);
+    let over = Over {
+        frame,
+        t: state.transform,
+        origin: pass.view.origin,
+    };
+    popups(ui, &mut state.open, over, previously, open, &mut fx);
     browser(ui, state, &pass, &mut fx);
     bridge_menu(ui, state, &pass, &mut fx);
     keys(ui, state, &pass, &mut fx);
@@ -2550,25 +2555,32 @@ fn background_menu(state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effects) {
     }
 }
 
+/// What a control's popup is drawn from: the frame, and the view its place was taken in.
+#[derive(Clone, Copy)]
+pub(in crate::ui) struct Over<'a> {
+    pub frame: &'a CanvasFrame<'a>,
+    pub t: canvas::Transform,
+    pub origin: Pos2,
+}
+
 /// Control popups, above every node: the one `open` names, drawn now so no node painted
-/// later can cover it.
-fn popups(
+/// later can cover it. `up` is the one kept from frame to frame, and `previously` what it was
+/// before this frame's controls were drawn.
+pub(in crate::ui) fn popups(
     ui: &mut Ui,
-    state: &mut CanvasState,
-    pass: &Pass<'_>,
+    up: &mut Option<OpenControl>,
+    over: Over<'_>,
     previously: Option<OpenControl>,
     mut open: Option<OpenControl>,
     fx: &mut Effects,
 ) {
-    let (graph, theme) = (pass.frame.graph, pass.frame.theme);
-    let (t, origin) = (state.transform, pass.view.origin);
+    let Over { frame, t, origin } = over;
+    let (graph, theme) = (frame.graph, frame.theme);
     // A picker with nothing in it is not a choice: an option whose kind of file the project
     // holds none of goes straight to the dialog, so the first import is the gesture it
     // always was rather than that gesture behind an empty menu.
     if let Some(OpenControl::Asset { node, key, .. }) = open
-        && offered(graph, node, key, pass.frame.assets)
-            .next()
-            .is_none()
+        && offered(graph, node, key, frame.assets).next().is_none()
     {
         open = Some(OpenControl::File { node, key });
     }
@@ -2577,11 +2589,11 @@ fn popups(
         fx.file_requests.push((node, key));
         open = None;
     }
-    state.open = open;
-    let allow_dismiss = previously == state.open;
+    *up = open;
+    let allow_dismiss = previously == *up;
     // Each popup answers whether it is done — chosen from, or its control gone — and whether
     // a click landed away from it, which closes it on any frame but the one it opened on.
-    let (done, dismissed) = match state.open {
+    let (done, dismissed) = match *up {
         Some(OpenControl::Color { node, key, at }) => {
             let at = t.to_screen(origin, at);
             let value = graph
@@ -2697,13 +2709,9 @@ fn popups(
                 .cloned()
                 .unwrap_or_default();
             let offered: Vec<node_widget::AssetChoice<'_>> =
-                offered(graph, node, key, pass.frame.assets)
+                offered(graph, node, key, frame.assets)
                     .map(|info| node_widget::AssetChoice {
-                        picture: pass
-                            .frame
-                            .posters
-                            .get(&info.reference)
-                            .and_then(Option::as_ref),
+                        picture: frame.posters.get(&info.reference).and_then(Option::as_ref),
                         info,
                     })
                     .collect();
@@ -2720,7 +2728,7 @@ fn popups(
                 // The dialog, on the frame after this one: the same request the button made
                 // before there was anything to put in front of it.
                 Some(node_widget::Pick::File) => {
-                    state.open = Some(OpenControl::File { node, key });
+                    *up = Some(OpenControl::File { node, key });
                     (false, false)
                 }
                 None => (false, picked.dismissed),
@@ -2728,12 +2736,7 @@ fn popups(
         }
         Some(OpenControl::Live { node, at }) => {
             let at = t.to_screen(origin, at);
-            let sources = pass
-                .frame
-                .live
-                .get(&node)
-                .map(Vec::as_slice)
-                .unwrap_or_default();
+            let sources = frame.live.get(&node).map(Vec::as_slice).unwrap_or_default();
             let picked = node_widget::live_popup(ui, at, sources, theme);
             let chosen = picked.chosen.and_then(|i| sources.get(i));
             if let Some(source) = chosen {
@@ -2749,14 +2752,14 @@ fn popups(
         Some(OpenControl::Range { node, key, at }) => {
             let at = t.to_screen(origin, at);
             (
-                !range_editor(ui, pass, node, key, at, allow_dismiss, fx),
+                !range_editor(ui, frame, node, key, at, allow_dismiss, fx),
                 false,
             )
         }
         Some(OpenControl::File { .. }) | None => (false, false),
     };
     if done || (dismissed && allow_dismiss) {
-        state.open = None;
+        *up = None;
     }
 }
 
@@ -2764,14 +2767,14 @@ fn popups(
 /// reset, learning, or the control is gone.
 fn range_editor(
     ui: &mut Ui,
-    pass: &Pass<'_>,
+    frame: &CanvasFrame<'_>,
     node: NodeId,
     key: &'static str,
     at: Pos2,
     allow_dismiss: bool,
     fx: &mut Effects,
 ) -> bool {
-    let graph = pass.frame.graph;
+    let graph = frame.graph;
     let spec = graph.get(node).and_then(|n| {
         let def = n.def;
         let declared = crate::nodes::default_range(n, key)?;
@@ -2802,6 +2805,7 @@ fn range_editor(
             // never lands here.
             varying: false,
             list: None,
+            mixed: false,
             picture: None,
             learning: false,
             ghost: None,
@@ -2817,8 +2821,7 @@ fn range_editor(
         .map_or(("", ""), |n| (n.def.slug, n.def.label));
     let name = format!("{slug}{node}.{key}");
     let title = format!("{kind}: {}", spec.label);
-    let bound = pass
-        .frame
+    let bound = frame
         .bindings
         .trigger_of(PortRef::new(node, key))
         .map(crate::midi::Trigger::label);
@@ -2830,7 +2833,7 @@ fn range_editor(
         None if bindable => number::MidiRow::Unbound,
         None => number::MidiRow::Unbindable,
     };
-    let edit = number::range_popup(ui, at, &name, &title, &spec, midi, pass.frame.theme);
+    let edit = number::range_popup(ui, at, &name, &title, &spec, midi, frame.theme);
     let mut keep = true;
     if edit.learn {
         fx.learn_midi = Some(PortRef::new(node, key));

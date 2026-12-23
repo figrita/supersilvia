@@ -2232,6 +2232,7 @@ pub(in crate::ui) fn number_spec(
         log,
         varying,
         list: None,
+        mixed: false,
         picture: None,
         learning: false,
         ghost: None,
