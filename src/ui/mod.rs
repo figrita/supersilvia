@@ -3198,7 +3198,7 @@ fn takes_or_gives(ty: PortType, is_input: bool) -> String {
     }
 }
 
-/// A cable let go over empty canvas: the browser at the pointer, holding only the kinds that
+/// A cable let go over empty canvas with `Ctrl` held: the browser at the pointer, holding only the kinds that
 /// can take it, with the cable drawn to where it was let go. Nothing at all where no kind can.
 ///
 /// The node lands with the port that takes the cable near the pointer: to the right of it for
@@ -3278,7 +3278,9 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
             landed = true;
         } else if near(&|_| true, p).is_none() {
             match over {
-                None => loose_cable(state, pass, src, p),
+                // Only with Ctrl held: letting go in the open is how a cable is given up on.
+                None if ui.input(|i| i.modifiers.command) => loose_cable(state, pass, src, p),
+                None => {}
                 Some(node) => missed = node != src.node,
             }
         }

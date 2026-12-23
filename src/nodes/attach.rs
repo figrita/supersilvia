@@ -3,8 +3,8 @@
 //! Where a node can go on a cable: the kinds a loose cable could land on, and the ports a
 //! node dropped on a cable would carry it through.
 //!
-//! Two gestures ask. A cable let go over empty canvas opens the node browser filtered to
-//! [`takers`], and the kind chosen lands wired (`Command::AddConnected`). A node dragged
+//! Two gestures ask. A cable let go over empty canvas with `Ctrl` held opens the node browser
+//! filtered to [`takers`], and the kind chosen lands wired (`Command::AddConnected`). A node dragged
 //! across a cable lights it where [`splice_ports`] answers, and the drop puts the node into
 //! it (`Command::Splice`). See docs/ui.md, "Cables".
 //!

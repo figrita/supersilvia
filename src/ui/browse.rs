@@ -8,8 +8,8 @@
 //! and the node lands in the middle of the view. silvia's quick menu and its quake bar are
 //! the same menu shown in two places, and they are one here too.
 //!
-//! A cable let go over empty canvas opens it a third way: at the pointer, holding only the
-//! kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
+//! A cable let go over empty canvas with `Ctrl` held opens it a third way: at the pointer,
+//! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a

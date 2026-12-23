@@ -613,9 +613,9 @@ other library answers to lists it with the box off**, under a line that says who
 are: *cube* on a video workspace finds the solids under *These are solids. A Render 3D shows
 one as a picture.*
 
-**A cable let go over empty canvas opens the same browser** at the pointer, narrowed to the
+**A cable let go over empty canvas with `Ctrl` held opens the same browser** at the pointer, narrowed to the
 kinds that can take the cable, and the kind chosen lands wired: see
-[Cables](#cables). It is the library asked a narrower question rather than a fourth way to it,
+[Cables](#cables). Without `Ctrl` the cable is let go of and nothing opens. It is the library asked a narrower question rather than a fourth way to it,
 and it holds every taker whatever the workspace's kind, with no checkbox: the cable has
 already said what it wants, and a solid's cable let go on a video workspace still finds the
 solids.

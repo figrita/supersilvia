@@ -140,8 +140,8 @@ pub const TABLE: &[Group] = &[
             ),
             gesture(Modifiers::NONE, "double-click a cable", "Delete it"),
             gesture(
-                Modifiers::NONE,
-                "let a cable go in the open",
+                Modifiers::COMMAND,
+                "drop a cable in the open",
                 "The node browser, on the kinds that take it; the chosen one lands wired",
             ),
             gesture(

@@ -3,7 +3,7 @@
 //! Layer 2: the canvas's keys and the two cable gestures, headless.
 //!
 //! Delete, Backspace, `Ctrl`+D, `Ctrl`+A, `Escape`, Home and `.` on the canvas; a cable let go
-//! in the open, which opens the browser on what takes it; a node dropped on a cable, which
+//! in the open with `Ctrl` held, which opens the browser on what takes it; a node dropped on a cable, which
 //! splices it in; the words a refused port says; and the selection count. See docs/ui.md,
 //! "The canvas's keys" and "Cables".
 //!
@@ -414,7 +414,8 @@ fn an_empty_main_input_node_opens_the_panel_its_source_is_chosen_in() {
     assert!(h.query_by_label("Hide Main Input").is_some());
 }
 
-/// **A cable let go in the open asks what it lands on.** The browser opens at the pointer
+/// **A cable let go in the open with `Ctrl` held asks what it lands on**, and without it is let
+/// go of. The browser opens at the pointer
 /// holding only what can take the cable; the kind chosen lands wired, and one undo takes the
 /// node and its cable both.
 #[test]
@@ -430,6 +431,22 @@ fn a_cable_let_go_in_the_open_lands_on_what_is_chosen() {
     let open = from + egui::vec2(300.0, 40.0);
     hold_and_move(&mut h, from, open);
     release_at(&mut h, open);
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("add output").is_none(),
+        "a plain drop opened the browser"
+    );
+    assert!(h.state().graph().connections().is_empty());
+
+    hold_and_move(&mut h, from, open);
+    let held = |h: &mut Harness<'_, App>, modifiers| {
+        h.input_mut()
+            .events
+            .push(egui::Event::ModifiersChanged(modifiers));
+    };
+    held(&mut h, egui::Modifiers::COMMAND);
+    release_at(&mut h, open);
+    held(&mut h, egui::Modifiers::NONE);
     h.run_steps(2);
 
     assert!(

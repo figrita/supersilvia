@@ -3110,6 +3110,9 @@ not in tension: the conversion menu answers *what should this become?* on a port
 cannot reach, and a handful of castings is the right answer to that; a cable in the open has
 no target, and every kind that fits is.
 
+**It opens only with `Ctrl` held.** Letting go in the open is also how a cable is given up on,
+and a browser that answered every such drop was one more thing to dismiss.
+
 **The list is put to `Graph::can_connect`, not to a second rule.** A fresh node of each kind
 on a copy of the graph is asked, so a dual node's effective types and an action against data
 are judged as the cable will be. A copy shares every node it does not write, so it costs a
