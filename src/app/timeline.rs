@@ -4,6 +4,8 @@
 
 mod arrivals;
 mod shelf;
+#[cfg(test)]
+mod tests;
 
 use super::App;
 use super::render::Outcome;

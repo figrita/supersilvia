@@ -869,6 +869,7 @@ impl eframe::App for App {
             self.handle_tab(action);
         }
 
+        let between = ui.available_rect_before_wrap();
         let central = egui::CentralPanel::default_margins().show(ui, |ui| {
             // The project tab replaces the canvas. The preview panel stays either way, so an
             // Output goes on rendering while the project is being looked at.
@@ -939,8 +940,9 @@ impl eframe::App for App {
         });
         self.land_on_timeline();
         self.keep_media(ui.ctx());
-        // Over the canvas or the project tab, while files are held over the window.
-        self.show_drop_hint(ui.ctx(), central.response.rect);
+        // Over the canvas or the tab, while files are held over the window. A timeline is drawn to
+        // its tab's own edges, which the panel adds its margins to.
+        self.show_drop_hint(ui.ctx(), central.response.rect.intersect(between));
         self.carry(ui.ctx(), sources);
 
         if self.offer_arrange {

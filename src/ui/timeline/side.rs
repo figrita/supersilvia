@@ -8,6 +8,7 @@
 
 mod clip;
 mod output;
+mod words;
 
 use super::{Desk, Drawn, View};
 use crate::timeline::{ClipId, Timeline};

@@ -53,24 +53,24 @@ const COMMON: [(f64, &str); 5] = [
 ];
 
 /// Clips of the timeline, and what names them in an edit.
-struct Set<'a> {
-    clips: Vec<&'a Clip>,
-    ids: BTreeSet<ClipId>,
+pub(super) struct Set<'a> {
+    pub(super) clips: Vec<&'a Clip>,
+    pub(super) ids: BTreeSet<ClipId>,
 }
 
 impl<'a> Set<'a> {
-    fn of(clips: &[&'a Clip], is: impl Fn(&Clip) -> bool) -> Self {
+    pub(super) fn of(clips: &[&'a Clip], is: impl Fn(&Clip) -> bool) -> Self {
         let clips: Vec<_> = clips.iter().copied().filter(|c| is(c)).collect();
         let ids = clips.iter().map(|c| c.id).collect();
         Self { clips, ids }
     }
 
-    fn is_empty(&self) -> bool {
+    pub(super) fn is_empty(&self) -> bool {
         self.clips.is_empty()
     }
 
     /// What all of them have, or `None` where they differ.
-    fn same<T: PartialEq>(&self, of: impl Fn(&Clip) -> T) -> Option<T> {
+    pub(super) fn same<T: PartialEq>(&self, of: impl Fn(&Clip) -> T) -> Option<T> {
         let mut all = self.clips.iter().map(|c| of(c));
         let first = all.next()?;
         all.all(|v| v == first).then_some(first)
@@ -96,6 +96,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let one = subject.is_some_and(|c| c.source.kind() == RowKind::Picture);
     scrolled(ui, "clip panel", |ui| {
         // What one kind of source alone has comes first, over what every picture has.
+        let texts = Set::of(&clips, |c| matches!(c.source, Source::Text(_)));
+        super::words::show(ui, rows, desk, view, &texts, out);
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
@@ -297,7 +299,7 @@ fn knob(
 }
 
 /// A number that is a clip's own.
-fn plain(
+pub(super) fn plain(
     label: &'static str,
     (value, mixed): (f32, bool),
     default: f32,
@@ -322,7 +324,7 @@ fn plain(
 }
 
 /// What a right-click on a number opens: its default.
-fn default_menu(
+pub(super) fn default_menu(
     ui: &Ui,
     side: &mut Side,
     label: &'static str,

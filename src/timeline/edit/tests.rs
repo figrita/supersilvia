@@ -72,6 +72,13 @@ fn a_video_brings_its_sound_and_the_first_gives_the_timeline_its_shape() {
     let (changes, _) = placing(&timeline, &[video(1.0, false)], 500, 0);
     let after = timeline.apply(&changes).unwrap();
     assert_eq!(after.fps, timeline.fps, "the second changes neither");
+
+    // Two seconds in is two seconds in at the rate it gives: 47.95 of its frames.
+    let mut media = video(10.0, false);
+    media.1.fps = Some(23.976);
+    let (changes, _) = placing(&Timeline::default(), &[media], 60, 0);
+    let after = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(places(&after), [vec![(48, 48 + 239)]]);
 }
 
 #[test]

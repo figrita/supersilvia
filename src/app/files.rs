@@ -1647,6 +1647,10 @@ mod drop_tests {
             "tunnel.ssw: import as workspace",
             "a workspace is a workspace on either tab"
         );
+        let clips =
+            |names: &[&str]| drop_line(&held(names, Some(WorkspaceKind::Timeline)), Some("Cut"));
+        assert_eq!(clips(&["clip.mp4"]), "clip.mp4: add to Cut");
+        assert_eq!(clips(&["a.webm", "b.png", "c.wav"]), "3 files: add to Cut");
         assert_eq!(
             drop_line(&[(Lands::Unknown, String::new())], None),
             "a file: import"
