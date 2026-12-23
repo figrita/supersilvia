@@ -10,7 +10,7 @@
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
@@ -184,6 +184,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    make_patch: Option<ClipId>,
     /// A payload to put in the hand on the next pass.
     carry: Option<Source>,
     /// The playhead does not answer: what it is asked waits here.
@@ -220,6 +221,7 @@ impl Stage {
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
+            make_patch: None,
             carry: None,
             slow: false,
             waiting: Vec::new(),
@@ -295,6 +297,7 @@ impl Stage {
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
+        self.make_patch = out.patch.or(self.make_patch);
         if ui.ctx().input(|i| i.pointer.any_released()) {
             self.app.end_gesture();
         }
@@ -610,6 +613,41 @@ fn a_clip_goes_to_a_row_out_and_makes_one_where_there_is_none() {
     // Pulled down among the sounds it stays where pictures go.
     drag(&mut h, from, from + vec2(40.0, 90.0));
     assert_eq!(places(&h)[0], place("Picture 1", 20, 80));
+}
+
+#[test]
+fn only_words_are_dragged_onto_the_captions() {
+    let mut h = tab(|stage| {
+        let mut row = Row::new(RowId(40), RowKind::Picture);
+        row.captions = Some(Style::captions());
+        stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+        let text = clip(11, Source::Text(Words::new("Hello")), 100, 60);
+        put(stage, vec![text]);
+    });
+    // The row in front is the captions, the one over Picture 1.
+    let up = |h: &Tab<'_>| vec2(0.0, y(h, "Picture 2") - y(h, "Picture 1"));
+    let (from, by) = (at(&h, 40.0, "Picture 1"), up(&h));
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + by);
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 70), "it stays behind");
+    let_go(&mut h, from + by);
+    assert_eq!(steps(&h), 0);
+
+    let (from, by) = (at(&h, 130.0, "Picture 1"), up(&h));
+    drag(&mut h, from, from + by);
+    assert_eq!(places(&h)[0], place("Picture 2", 100, 160));
+    undo(&mut h, "Move clip");
+
+    // One carried there is shown and put down behind them as well.
+    let to = at(&h, 200.0, "Picture 2");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(Source::Picture("assets/still.png".into()));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert!(places(&h).contains(&place("Picture 1", 200, 350)));
 }
 
 #[test]
@@ -1132,6 +1170,138 @@ fn a_patch_is_carried_too_and_opens_from_its_clip() {
     assert_eq!(h.state().navigate, Some((first, patch)));
 }
 
+/// Every clip's id and the Output it is shown through.
+fn through(h: &Tab<'_>) -> Vec<(u32, Option<NodeId>)> {
+    let clips = h.state().timeline().clips();
+    let mut all: Vec<_> = clips.map(|c| (c.id.0, c.through)).collect();
+    all.sort_by_key(|(id, _)| *id);
+    all
+}
+
+/// Three clips, on 10 to 70, 100 to 160 and 170 to 230, the first two shown through the patch.
+fn patched<'a>() -> Tab<'a> {
+    tab(|stage| {
+        let mut one = clip(10, video(A), 10, 60);
+        let mut two = clip(11, video(B), 100, 60);
+        (one.through, two.through) = (Some(stage.patch), Some(stage.patch));
+        put(stage, vec![one, two, clip(12, video(A), 170, 60)]);
+    })
+}
+
+#[test]
+fn a_clip_says_the_patch_it_is_shown_through() {
+    let mut h = patched();
+    let patch = h.state().patch;
+    let workspace = h.state().app.graph().default_workspace();
+    for name in ["a.mp4 · Tunnel, Picture 1", "b.mp4 · Tunnel, Picture 1"] {
+        assert!(h.query_by_label_contains(name).is_some(), "{name}");
+    }
+    let clip = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, clip);
+    assert!(h.query_by_label("Make a patch of it").is_none());
+    choose(&mut h, "Open its patch");
+    assert_eq!(h.state_mut().navigate.take(), Some((workspace, patch)));
+    double_click(&mut h, clip);
+    assert_eq!(h.state().navigate, Some((workspace, patch)));
+}
+
+#[test]
+fn a_patch_is_taken_off_a_clip() {
+    let mut h = patched();
+    let patch = Some(h.state().patch);
+    let was = places(&h);
+    let clip = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, clip);
+    choose(&mut h, "Take its patch off");
+    assert_eq!(through(&h), [(10, None), (11, patch), (12, None)]);
+    assert_eq!(places(&h), was);
+    undo(&mut h, "Take patch off");
+    // Every clip that is selected, as the menu's other entries do.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    right_click(&mut h, clip);
+    choose(&mut h, "Take their patches off");
+    assert_eq!(through(&h), [(10, None), (11, None), (12, None)]);
+    undo(&mut h, "Take patch off");
+}
+
+#[test]
+fn a_patch_is_made_of_a_clip_with_a_picture_of_its_own() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        let tunnel = clip(20, Source::Output(stage.patch), 100, 60);
+        put(stage, vec![tunnel]);
+    });
+    let clip = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, clip);
+    choose(&mut h, "Make a patch of it");
+    assert_eq!(h.state().make_patch, Some(ClipId(10)));
+    assert_eq!(steps(&h), 0, "the app makes it");
+    for (frame, row) in [(40.0, "Sound 1"), (130.0, "Picture 1")] {
+        let clip = at(&h, frame, row);
+        right_click(&mut h, clip);
+        assert!(h.query_by_label("Make a patch of it").is_none(), "{row}");
+        bare(&mut h, Key::Escape);
+    }
+}
+
+/// Take a patch in the hand and hold it at `to`.
+fn carry(h: &mut Tab<'_>, patch: NodeId, to: Pos2) {
+    h.hover_at(to);
+    h.step();
+    button(h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(Source::Output(patch));
+    h.run_steps(2);
+}
+
+#[test]
+fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
+    let mut h = two();
+    let patch = h.state().patch;
+    let to = at(&h, 40.0, "Picture 1");
+    carry(&mut h, patch, to);
+    let_go(&mut h, to);
+    assert_eq!(through(&h).len(), 3);
+    assert!(through(&h).iter().all(|(_, through)| through.is_none()));
+    undo(&mut h, "Add clip");
+}
+
+#[test]
+#[ignore = "no node gives a timeline's clip yet"]
+fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
+    let mut h = tab(|stage| {
+        let add = Command::AddNode {
+            slug: "clip",
+            at: Pos2::ZERO,
+            workspace: stage.app.graph().default_workspace(),
+        };
+        stage.app.apply(add).unwrap();
+        let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)];
+        put(stage, clips.to_vec());
+        put(stage, vec![clip(12, Source::Sound(A.into()), 10, 60)]);
+    });
+    let patch = h.state().patch;
+    let was = places(&h);
+    let to = at(&h, 40.0, "Picture 1");
+    carry(&mut h, patch, to);
+    // Shown as it will be, with nothing done yet.
+    assert!(h.query_by_label_contains("a.mp4 · Tunnel").is_some());
+    assert_eq!(steps(&h), 0);
+    let_go(&mut h, to);
+    assert_eq!(through(&h), [(10, Some(patch)), (11, None), (12, None)]);
+    assert_eq!(places(&h), was, "nothing is placed");
+    assert_eq!(selected(&h), [10]);
+    undo(&mut h, "Put patch on clip");
+    // At an end it is a clip beside that one, and over a sound it is one too.
+    let count = was.len();
+    for (frame, row) in [(69.0, "Picture 1"), (40.0, "Sound 1")] {
+        let to = at(&h, frame, row);
+        carry(&mut h, patch, to);
+        let_go(&mut h, to);
+        assert_eq!(places(&h).len(), count + 1, "{row}");
+        undo(&mut h, "Add clip");
+    }
+}
+
 #[test]
 fn files_from_outside_are_told_where_they_fell() {
     let mut h = two();
@@ -1337,9 +1507,70 @@ fn words_go_in_front_and_not_among_the_captions() {
     undo(&mut h, "Add text");
     // Where the row has room there is no need of another.
     h.state_mut().head.at = 5.0;
-    h.get_by_label("Text").click();
+    h.get_by_label("Text at the playhead").click();
     h.run_steps(2);
     assert_eq!(places(&h)[1], place("Picture 1", 150, 300));
+}
+
+#[test]
+fn a_line_of_captions_goes_at_the_playhead() {
+    let mut h = tab(|stage| {
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+    });
+    let said = |h: &Tab<'_>| {
+        let rows = &h.state().timeline().rows;
+        let row = rows.iter().find(|r| r.captions.is_some());
+        let clips = row.map(|r| r.clips.iter());
+        let text = |c: &Clip| match &c.source {
+            Source::Text(words) => (words.text.clone(), c.start),
+            _ => panic!("only words"),
+        };
+        clips.map(|clips| clips.map(text).collect::<Vec<_>>())
+    };
+    let line = |at| ("New line".to_owned(), at);
+    // The row and its first line are one step.
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::C);
+    assert_eq!(said(&h), Some(vec![line(30)]));
+    let first = selected(&h);
+    assert_eq!(first.len(), 1, "the new line is selected");
+    undo(&mut h, "Add caption");
+    assert_eq!(said(&h), None);
+    bare(&mut h, Key::C);
+    // The next is on the same row.
+    h.state_mut().head.at = 10.0;
+    h.get_by_label("A line of captions at the playhead").click();
+    h.run_steps(2);
+    assert_eq!(said(&h), Some(vec![line(30), line(300)]));
+    let second = selected(&h);
+    assert_ne!(first, second);
+    // Where there is one it is selected, and nothing is edited.
+    h.state_mut().head.at = 1.5;
+    let before = steps(&h);
+    bare(&mut h, Key::C);
+    assert_eq!(steps(&h), before);
+    assert_eq!(selected(&h).len(), 1);
+    assert_ne!(selected(&h), second);
+}
+
+#[test]
+fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
+    let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 10, 60)]));
+    for wide in (22..50_u8).map(|n| f32::from(n) * 20.0) {
+        h.set_size(vec2(wide, 416.0));
+        h.run_steps(3);
+        let left = [
+            "Cut at the playhead",
+            "Text at the playhead",
+            "A line of captions at the playhead",
+        ];
+        let edge = left.iter().filter_map(|name| h.query_by_label(name));
+        let edge = edge.map(|n| n.rect().max.x).fold(0.0, f32::max);
+        let right = h.query_by_label("Zoom out");
+        let right = right.or_else(|| h.query_by_label("Show the picture"));
+        let right = right.expect("the buttons on the right").rect().min.x;
+        assert!(edge < right, "{wide}: {edge} over {right}");
+    }
 }
 
 /// A timeline with one of everything on it.
@@ -1599,6 +1830,55 @@ fn a_timeline_in_front_has_the_keys() {
     assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
     w.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+}
+
+/// The Edit menu's own entries, each on the clips.
+#[test]
+fn the_edit_menu_is_the_clips() {
+    let mut w = Whole::new("menu");
+    let nodes = w.h.state().graph().iter().count();
+    // A node is selected on the workspace behind: no entry is about it.
+    let node = w.h.state().graph().iter().map(|(id, _)| id).next().unwrap();
+    w.h.state_mut().select_only(&[node]);
+    let off = |w: &Whole<'_>, label: &str| w.h.get_by_label(label).accesskit_node().is_disabled();
+    let open = |w: &mut Whole<'_>| {
+        w.h.get_by_label("Edit").click();
+        w.h.run_steps(2);
+    };
+    let choose = |w: &mut Whole<'_>, label: &str| {
+        open(w);
+        w.h.get_by_label(label).click();
+        w.h.run_steps(3);
+    };
+    open(&mut w);
+    for label in [
+        "Copy Ctrl+C",
+        "Cut Ctrl+X",
+        "Paste Ctrl+V",
+        "Duplicate Ctrl+D",
+    ] {
+        assert!(off(&w, label), "{label} with no clip selected or copied");
+    }
+    assert!(off(&w, "Delete clip Delete"));
+    assert!(!w.there("Collapse") && !w.there("Disconnect all"));
+    open(&mut w);
+
+    choose(&mut w, "Select all Ctrl+A");
+    assert_eq!(w.desk().selected, BTreeSet::from([ClipId(10)]));
+    choose(&mut w, "Copy Ctrl+C");
+    w.key(Modifiers::NONE, Key::End);
+    choose(&mut w, "Paste Ctrl+V");
+    assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+    choose(&mut w, "Duplicate Ctrl+D");
+    assert_eq!(w.clips(), [(10, 40), (40, 70), (70, 100)]);
+    choose(&mut w, "Cut Ctrl+X");
+    assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+    choose(&mut w, "Select all Ctrl+A");
+    choose(&mut w, "Delete clips Delete");
+    assert!(w.clips().is_empty());
+    assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
+    choose(&mut w, "Undo Delete clips Ctrl+Z");
+    assert_eq!(w.clips().len(), 2);
 }
 
 #[test]

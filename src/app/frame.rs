@@ -11,8 +11,9 @@ use crate::clock::Figure;
 use crate::graph::NodeId;
 use crate::render::timing::PaintMark;
 use crate::ui::ask::{Answer, Ask};
-use crate::ui::menu::{self, MenuState};
+use crate::ui::menu::{self, Edits, MenuState};
 use crate::ui::tabs::{self, TabBar};
+use crate::ui::timeline::Verb;
 use eframe::egui;
 use std::collections::HashMap;
 
@@ -465,14 +466,25 @@ impl eframe::App for App {
             .collect();
         for action in chosen {
             let chord = match action {
-                menu::MenuAction::Clip(crate::ui::ClipAction::Copy(_)) => egui::Event::Copy,
-                menu::MenuAction::Clip(crate::ui::ClipAction::Cut(_)) => egui::Event::Cut,
-                menu::MenuAction::Clip(crate::ui::ClipAction::Paste { .. }) => egui::Event::Paste(
+                menu::MenuAction::Clip(crate::ui::ClipAction::Copy(_))
+                | menu::MenuAction::Rows(Verb::Copy) => egui::Event::Copy,
+                menu::MenuAction::Clip(crate::ui::ClipAction::Cut(_))
+                | menu::MenuAction::Rows(Verb::Cut) => egui::Event::Cut,
+                menu::MenuAction::Clip(crate::ui::ClipAction::Paste { .. })
+                | menu::MenuAction::Rows(Verb::Paste) => egui::Event::Paste(
                     self.native_menu
                         .as_ref()
                         .map(crate::platform::menu::Bar::pasteboard)
                         .unwrap_or_default(),
                 ),
+                // And `⌘A`, which a field selects its text with.
+                menu::MenuAction::Rows(Verb::SelectAll) => egui::Event::Key {
+                    key: menu::keys::SELECT_ALL.logical_key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: menu::keys::SELECT_ALL.modifiers,
+                },
                 action => {
                     self.handle_menu(ui, action);
                     continue;
@@ -501,9 +513,11 @@ impl eframe::App for App {
         // them itself and none of them guards itself, so consuming them here would take the
         // clipboard away from every field there is. The editor's own focus is the second
         // condition, for the reason `H` and `F` have it: a popped-out picture holding the
-        // keyboard is not the editor. And a timeline's rows answer all three for clips.
-        let on_timeline = self.on_timeline();
-        if editor_focused && !on_timeline && !ui.ctx().egui_wants_keyboard_input() {
+        // keyboard is not the editor. Clips are the rows' to copy, which take the same events.
+        if let Edits::Nodes { selection, .. } = self.edits(ui.ctx())
+            && editor_focused
+            && !ui.ctx().egui_wants_keyboard_input()
+        {
             // **Not `consume_shortcut`.** `egui-winit` never delivers these three as key
             // presses: it recognizes the clipboard chords itself, pushes `Event::Copy`,
             // `Event::Cut` or `Event::Paste` and returns *before* pushing the `Event::Key`
@@ -534,7 +548,6 @@ impl eframe::App for App {
                 });
                 (copy, cut, paste)
             });
-            let selection = self.workspace_selection();
             if copy || cut {
                 let action = if cut {
                     crate::ui::ClipAction::Cut(selection)
@@ -562,7 +575,6 @@ impl eframe::App for App {
                 self.handle_menu(ui, action);
             }
         }
-        let selection = self.workspace_selection();
         let menu_state = MenuState {
             undo: self.undo_name(),
             redo: self.redo_name(),
@@ -594,14 +606,7 @@ impl eframe::App for App {
                 }
             }),
             problems: self.problem_count(),
-            // The selection, narrowed to the workspace being looked at. The canvas holds
-            // one selection across the project, so a node selected on another workspace
-            // would otherwise be deleted by a menu naming a node nobody can see.
-            selection: selection.clone(),
-            clipboard: self.can_paste() && !on_timeline,
-            any_expanded: selection
-                .iter()
-                .any(|id| self.doc.graph().get(*id).is_some_and(|n| !n.collapsed)),
+            edits: self.edits(ui.ctx()),
             workspace: self
                 .active_workspace()
                 .and_then(|id| self.doc.graph().workspace(id))
@@ -1060,6 +1065,27 @@ pub(super) struct CanvasReading {
 }
 
 impl App {
+    /// What the Edit menu and the clipboard's keys act on: the clips of the timeline in front, or
+    /// else the nodes of the canvas there. The one place that says which.
+    fn edits(&self, ctx: &egui::Context) -> Edits {
+        let on = self.active_workspace();
+        if let Some((node, timeline)) = on.and_then(|on| self.doc.graph().timeline_on(on)) {
+            let desk = self.desks.get(&node);
+            let clips = desk.map(|desk| desk.clips(ctx, timeline));
+            return Edits::Clips(clips.unwrap_or_default());
+        }
+        // The selection, narrowed to the workspace being looked at. The canvas holds one
+        // selection across the project, so a node selected on another workspace would
+        // otherwise be deleted by a menu naming a node nobody can see.
+        let selection = self.workspace_selection();
+        let mut nodes = selection.iter().filter_map(|id| self.doc.graph().get(*id));
+        Edits::Nodes {
+            any_expanded: nodes.any(|n| !n.collapsed),
+            clipboard: self.can_paste(),
+            selection,
+        }
+    }
+
     /// Whether a timeline is the tab in front.
     pub(super) fn on_timeline(&self) -> bool {
         self.active_kind() == Some(crate::graph::WorkspaceKind::Timeline)

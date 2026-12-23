@@ -19,6 +19,7 @@ mod lay;
 mod menus;
 mod ruler;
 mod time;
+mod verbs;
 
 use super::{Desk, Drawn, View};
 use crate::timeline::{Frames, RowId, RowKind, Timeline};
@@ -33,6 +34,7 @@ use eframe::egui::{
 use hand::Hand;
 use lay::{Lay, MIDDLE, Seen, Sight};
 use std::collections::BTreeSet;
+pub use verbs::{Clips, Verb};
 
 /// What is held between passes.
 #[derive(Debug, Clone, Default)]
@@ -47,6 +49,8 @@ pub(super) struct Rows {
     /// Bring the playhead in sight.
     reveal: bool,
     zoom: Option<menu::Zoom>,
+    /// What the Edit menu has asked for.
+    verbs: Vec<Verb>,
     /// It was playing, and the playhead was in sight.
     playing: bool,
     in_sight: bool,
@@ -167,6 +171,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     lay.seat(view.timeline);
 
     let mut acts = Acts { desk, view, out };
+    verbs::answer(ui.ctx(), &mut acts);
     keys::answer(ui, &mut acts);
     hand::press(ui, &lanes, &lay, &mut acts);
     clicks(&lanes, &lay, &mut acts);

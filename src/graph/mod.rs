@@ -38,7 +38,7 @@ pub use port::{ConnectError, Connection, Kind, PortDef, PortRef, PortType, Rate}
 pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 
 use crate::formula::Formula;
-use crate::nodes::NodeDef;
+use crate::nodes::{NodeDef, OutputDef};
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -278,6 +278,12 @@ pub(crate) fn free_after(last: u32, taken: impl Fn(u32) -> bool) -> u32 {
     last.checked_add(1)
         .or_else(|| (1..=u32::MAX).rev().find(|id| !taken(*id)))
         .expect("a graph holds fewer nodes than there are ids")
+}
+
+/// Whether an output is the picture of the clip its patch is put on. An output says so of itself
+/// in its [`OutputDef`], as one that is what is beneath a clip does, and none does yet.
+fn gives_the_clip(_: &OutputDef) -> bool {
+    false
 }
 
 impl Graph {
@@ -600,6 +606,14 @@ impl Graph {
             .find(|(o, _)| !self.connections().iter().any(|c| c.from.node == *o))
             .or_else(|| outputs().next())
             .map(|(o, _)| o)
+    }
+
+    /// Whether a timeline's clip can be shown through this Output: there is a node on its
+    /// workspace that gives the clip.
+    pub fn takes_a_clip(&self, output: NodeId) -> bool {
+        let on = self.get(output).into_iter().flat_map(|n| &n.workspaces);
+        let mut nodes = on.flat_map(|w| self.on_workspace(*w));
+        nodes.any(|(_, node)| node.def.outputs.iter().any(gives_the_clip))
     }
 
     /// The timeline a workspace is, and the node that holds it: none on a canvas.

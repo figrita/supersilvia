@@ -15,6 +15,7 @@
 use crate::Command;
 use crate::graph::{LayoutMode, NodeId};
 use crate::ui::ClipAction;
+use crate::ui::timeline::{Clips, Verb};
 use eframe::egui::{self, KeyboardShortcut, Ui};
 use std::path::{Path, PathBuf};
 
@@ -43,6 +44,8 @@ pub enum MenuAction {
     /// Copy, cut or paste. Not a `Nodes(Command)`, because two of the three are not commands
     /// at all: the clipboard is session state, and only the paste reaches the bus.
     Clip(ClipAction),
+    /// The same and the rest of the Edit menu's verbs, on the clips of the timeline in front.
+    Rows(Verb),
     /// The time readout beside the frame-rate meter. A preference, like the cost strip.
     SetTime(bool),
     /// A hand on the transport from the time readout: pause, play or back to zero. Never an
@@ -150,16 +153,8 @@ pub struct MenuState<'a> {
     pub fps: Option<Fps>,
     /// What the problems badge counts. Drawn whatever the preferences say.
     pub problems: crate::ui::problems::Count,
-    /// The selection on the active workspace, which is what every verb in the Edit menu
-    /// acts on. Empty disables all of them: a verb with no object is disabled, not one that
-    /// guesses an object.
-    pub selection: Vec<NodeId>,
-    /// Whether the clipboard holds anything. Paste's enable, and the one thing in the Edit
-    /// menu that does not read the selection: a paste wants a workspace, not an object.
-    pub clipboard: bool,
-    /// Whether any of `selection` is expanded, which is the only thing those verbs need to
-    /// know beyond the ids — it decides whether the entry reads Collapse or Expand.
-    pub any_expanded: bool,
+    /// What the verbs in the Edit menu act on.
+    pub edits: Edits,
     /// The active workspace's name and layout mode, or `None` while the project tab is
     /// showing. The Workspace menu exists only when this does: on the project tab there is
     /// nothing for it to act on.
@@ -167,6 +162,24 @@ pub struct MenuState<'a> {
     /// Project folders opened or saved, most recent first. A borrow rather than a clone:
     /// it is read to draw a submenu and nothing here owns it.
     pub recent: &'a [PathBuf],
+}
+
+/// What the Edit menu's verbs act on: what is selected on the tab in front, which is nodes on a
+/// canvas and clips on a timeline. `App::edits` is what says which.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Edits {
+    Nodes {
+        /// The selection on the active workspace. Empty disables every verb but Paste: a verb
+        /// with no object is disabled, not one that guesses an object.
+        selection: Vec<NodeId>,
+        /// Whether the clipboard holds anything. Paste's enable, and the one thing here that
+        /// is not of the selection: a paste wants a workspace, not an object.
+        clipboard: bool,
+        /// Whether any of `selection` is expanded, which decides whether the entry reads
+        /// Collapse or Expand.
+        any_expanded: bool,
+    },
+    Clips(Clips),
 }
 
 /// What the menu bar's frame-rate meter reads, in frames a second.
@@ -567,6 +580,9 @@ pub mod why {
     pub const FILE_DIALOG: &str = "A file dialog is open.";
     pub const NO_SELECTION: &str = "Select a node on this workspace first.";
     pub const EMPTY_CLIPBOARD: &str = "Copy or cut a node first.";
+    pub const NO_CLIP_SELECTED: &str = "Select a clip first.";
+    pub const NO_CLIP_COPIED: &str = "Copy or cut a clip first.";
+    pub const NO_CLIPS: &str = "There is no clip on this timeline.";
     pub const NOTHING_TO_UNDO: &str = "Nothing to undo.";
     pub const NOTHING_TO_REDO: &str = "Nothing to redo.";
     pub const RENDERING: &str = "A render owns the playhead until it is done.";
@@ -579,6 +595,97 @@ pub mod why {
     pub const LAST_WORKSPACE: &str = "A node has to stay on at least one workspace.";
     /// The Delete of a project's one workspace.
     pub const ONLY_WORKSPACE: &str = "A project has to have at least one workspace.";
+}
+
+/// The Edit menu's verbs on nodes: the node context menu's, here as well, for the hand that looks
+/// in a menu bar before it thinks to right-click. Same commands, same undo steps; this is a
+/// second door, not a second implementation.
+fn node_edits(nodes: &[NodeId], clipboard: bool, any_expanded: bool) -> Vec<Item> {
+    let any = !nodes.is_empty();
+    let mut edit: Vec<Item> = vec![
+        // Copy and Cut act on the selection, so they are disabled without one. Paste does
+        // not: it needs something on the clipboard and a workspace to put it on, and a paste
+        // from here lands the clip back where it was in the window.
+        Entry::new("Copy", MenuAction::Clip(ClipAction::Copy(nodes.to_vec())))
+            .unless(any, why::NO_SELECTION)
+            .shortcut(keys::COPY)
+            .into(),
+        Entry::new("Cut", MenuAction::Clip(ClipAction::Cut(nodes.to_vec())))
+            .unless(any, why::NO_SELECTION)
+            .shortcut(keys::CUT)
+            .into(),
+        Entry::new("Paste", MenuAction::Clip(ClipAction::Paste { at: None }))
+            .unless(clipboard, why::EMPTY_CLIPBOARD)
+            .shortcut(keys::PASTE)
+            .into(),
+        Item::Separator,
+    ];
+    edit.extend(
+        crate::ui::node_verbs(nodes, any_expanded)
+            .into_iter()
+            // On a Mac the bar takes `⌘D` before the window sees it, so the entry is that key.
+            .map(|(label, key, command)| {
+                let entry =
+                    Entry::new(label, MenuAction::Nodes(command)).unless(any, why::NO_SELECTION);
+                match key {
+                    Some(key) => entry.shortcut(key),
+                    None => entry,
+                }
+                .into()
+            }),
+    );
+    let delete = if nodes.len() > 1 {
+        "Delete nodes"
+    } else {
+        "Delete node"
+    };
+    let remove = Command::RemoveNodes(nodes.to_vec());
+    edit.extend([
+        Item::Separator,
+        Entry::new(delete, MenuAction::Nodes(remove))
+            .unless(any, why::NO_SELECTION)
+            .shortcut(keys::DELETE)
+            .into(),
+    ]);
+    edit
+}
+
+/// The same on clips, each as the rows' own key does it. A copy and a selection are not edits,
+/// so a render does not grey them.
+fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
+    let entry = |label: &str, verb: Verb, there: bool, why: &'static str| {
+        let changes = !matches!(verb, Verb::Copy | Verb::SelectAll);
+        let entry = Entry::new(label, MenuAction::Rows(verb));
+        let entry = if rendering && changes {
+            entry.unless(false, why::RENDERING)
+        } else {
+            entry.unless(there, why)
+        };
+        Item::from(entry.shortcut(match verb {
+            Verb::Copy => keys::COPY,
+            Verb::Cut => keys::CUT,
+            Verb::Paste => keys::PASTE,
+            Verb::Duplicate => keys::DUPLICATE,
+            Verb::SelectAll => keys::SELECT_ALL,
+            Verb::Delete => keys::DELETE,
+        }))
+    };
+    let delete = if clips.selected > 1 {
+        "Delete clips"
+    } else {
+        "Delete clip"
+    };
+    let (selected, none) = (clips.selected > 0, why::NO_CLIP_SELECTED);
+    vec![
+        entry("Copy", Verb::Copy, selected, none),
+        entry("Cut", Verb::Cut, selected, none),
+        entry("Paste", Verb::Paste, clips.copied, why::NO_CLIP_COPIED),
+        Item::Separator,
+        entry("Duplicate", Verb::Duplicate, selected, none),
+        entry("Select all", Verb::SelectAll, clips.any, why::NO_CLIPS),
+        Item::Separator,
+        entry(delete, Verb::Delete, selected, none),
+    ]
 }
 
 /// The menus, as data. Every bar draws exactly this.
@@ -656,11 +763,6 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
         });
     }
 
-    // The node context menu's verbs, here as well, for the hand that looks in a menu bar
-    // before it thinks to right-click. Same commands, same undo steps; this is a second
-    // door, not a second implementation.
-    let nodes = &state.selection;
-    let any = !nodes.is_empty();
     // Undo and Redo say what they would do, so the step is never a surprise.
     let named = |verb: &str, name: &Option<String>| match name {
         Some(name) => format!("{verb} {name}"),
@@ -679,51 +781,16 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             .hint("Every step undo can go back to, by name. A click goes to that step.")
             .into(),
         Item::Separator,
-        // Copy and Cut act on the selection, so they are disabled without one. Paste does
-        // not: it needs something on the clipboard and a workspace to put it on, and a paste
-        // from here lands the clip back where it was in the window.
-        Entry::new("Copy", MenuAction::Clip(ClipAction::Copy(nodes.clone())))
-            .unless(any, why::NO_SELECTION)
-            .shortcut(keys::COPY)
-            .into(),
-        Entry::new("Cut", MenuAction::Clip(ClipAction::Cut(nodes.clone())))
-            .unless(any, why::NO_SELECTION)
-            .shortcut(keys::CUT)
-            .into(),
-        Entry::new("Paste", MenuAction::Clip(ClipAction::Paste { at: None }))
-            .unless(state.clipboard, why::EMPTY_CLIPBOARD)
-            .shortcut(keys::PASTE)
-            .into(),
-        Item::Separator,
     ];
-    edit.extend(
-        crate::ui::node_verbs(nodes, state.any_expanded)
-            .into_iter()
-            // On a Mac the bar takes `⌘D` before the window sees it, so the entry is that key.
-            .map(|(label, key, command)| {
-                let entry =
-                    Entry::new(label, MenuAction::Nodes(command)).unless(any, why::NO_SELECTION);
-                match key {
-                    Some(key) => entry.shortcut(key),
-                    None => entry,
-                }
-                .into()
-            }),
-    );
-    let delete = if nodes.len() > 1 {
-        "Delete nodes"
-    } else {
-        "Delete node"
-    };
+    edit.extend(match &state.edits {
+        Edits::Nodes {
+            selection,
+            clipboard,
+            any_expanded,
+        } => node_edits(selection, *clipboard, *any_expanded),
+        Edits::Clips(clips) => clip_edits(*clips, state.rendering),
+    });
     edit.extend([
-        Item::Separator,
-        Entry::new(
-            delete,
-            MenuAction::Nodes(Command::RemoveNodes(nodes.clone())),
-        )
-        .unless(any, why::NO_SELECTION)
-        .shortcut(keys::DELETE)
-        .into(),
         Item::Separator,
         // Last, under a rule, where every desktop editor keeps it. The one dialog left in
         // Edit, and the only app-wide thing here: a preference outlives every project, where
@@ -1014,9 +1081,11 @@ pub(crate) mod tests {
             show_minimap: true,
             fps: None,
             problems: crate::ui::problems::Count::default(),
-            selection: Vec::new(),
-            clipboard: false,
-            any_expanded: false,
+            edits: Edits::Nodes {
+                selection: Vec::new(),
+                clipboard: false,
+                any_expanded: false,
+            },
             workspace: None,
             recent: &[],
         }
@@ -1266,6 +1335,53 @@ pub(crate) mod tests {
             .expect("View ▸ Actual size");
         assert!(!actual.enabled);
         assert_eq!(actual.hover(), Some(why::ACTUAL));
+    }
+
+    /// On a timeline every verb is on its clips and none on a node, greyed by what there is of
+    /// them, and all but the two that change nothing while a render reads it.
+    #[test]
+    fn on_a_timeline_the_edit_menu_is_the_clips() {
+        let edit = |clips: Clips, rendering: bool| {
+            let state = MenuState {
+                edits: Edits::Clips(clips),
+                rendering,
+                ..quiet()
+            };
+            let edit = entries(&model(&state), "Edit").into_iter();
+            let edit = edit.filter(|e| matches!(e.action, Some(MenuAction::Rows(_))));
+            let said = edit.map(|e| (e.label.clone(), e.hover().unwrap_or("").to_owned()));
+            let nodes = |e: &Entry| {
+                let action = e.action.as_ref();
+                matches!(action, Some(MenuAction::Nodes(_) | MenuAction::Clip(_)))
+            };
+            assert!(!entries(&model(&state), "Edit").iter().any(nodes));
+            said.collect::<Vec<_>>()
+        };
+        let list = |delete: &str, why: [&str; 6]| {
+            let labels = ["Copy", "Cut", "Paste", "Duplicate", "Select all", delete];
+            let both = labels.into_iter().zip(why);
+            both.map(|(a, b)| (a.to_owned(), b.to_owned()))
+                .collect::<Vec<_>>()
+        };
+        let (none, empty) = (why::NO_CLIP_SELECTED, why::NO_CLIP_COPIED);
+        assert_eq!(
+            edit(Clips::default(), false),
+            list(
+                "Delete clip",
+                [none, none, empty, none, why::NO_CLIPS, none]
+            )
+        );
+        let all = Clips {
+            any: true,
+            selected: 2,
+            copied: true,
+        };
+        assert_eq!(edit(all, false), list("Delete clips", [""; 6]));
+        let busy = why::RENDERING;
+        assert_eq!(
+            edit(all, true),
+            list("Delete clips", ["", busy, busy, busy, "", busy])
+        );
     }
 
     /// The Workspace menu's New is the tab bar's `+`, with `Ctrl+T` beside it.

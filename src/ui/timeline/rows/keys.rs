@@ -18,6 +18,7 @@ const fn bare(key: Key) -> KeyboardShortcut {
 pub const PLAY: KeyboardShortcut = bare(Key::Space);
 pub const CUT: KeyboardShortcut = bare(Key::S);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
+pub const LINE: KeyboardShortcut = bare(Key::C);
 pub const MARK: KeyboardShortcut = bare(Key::M);
 pub const FROM: KeyboardShortcut = bare(Key::I);
 pub const TO: KeyboardShortcut = bare(Key::O);
@@ -44,6 +45,7 @@ enum Ask {
     Play,
     Cut,
     Text,
+    Line,
     Mark,
     From,
     To,
@@ -59,10 +61,11 @@ enum Ask {
     Clear,
 }
 
-const ASKS: [(KeyboardShortcut, Ask); 23] = [
+const ASKS: [(KeyboardShortcut, Ask); 24] = [
     (PLAY, Ask::Play),
     (CUT, Ask::Cut),
     (TEXT, Ask::Text),
+    (LINE, Ask::Line),
     (MARK, Ask::Mark),
     (FROM, Ask::From),
     (TO, Ask::To),
@@ -164,6 +167,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Play => acts.play_pause(),
         Ask::Cut => acts.cut(),
         Ask::Text => acts.add_text(),
+        Ask::Line => acts.add_line(),
         Ask::Mark => acts.mark(acts.head()),
         Ask::From => acts.range_from(acts.head()),
         Ask::To => acts.range_to(acts.head()),

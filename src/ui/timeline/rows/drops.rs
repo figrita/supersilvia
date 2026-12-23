@@ -7,9 +7,10 @@
 //! place alone: a line on the frame, on the row.
 
 use super::acts::Acts;
+use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
-use crate::timeline::{ClipId, Frames, RowKind, Timeline};
+use crate::timeline::{ClipId, Frames, RowKind, Source, Timeline};
 use crate::ui::maininput::Carried;
 use crate::ui::timeline::{CarriedPatch, carried, source_of};
 use eframe::egui::{DragAndDrop, Pos2, Rect, Stroke, Ui, pos2, vec2};
@@ -32,6 +33,9 @@ fn pointer(ui: &Ui, lay: &Lay) -> Option<Pos2> {
 pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
     let source = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
+    if let Some(over) = onto_clip(ui, lay, acts, &source, at) {
+        return Some(over);
+    }
     let timeline = acts.view.timeline;
     let shape = acts.view.media.shape(&source).unwrap_or_default();
     let level = lay.level(source.kind(), at.y);
@@ -75,6 +79,41 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     })
 }
 
+/// A patch with a clip in it, held on one that can be shown through it: it goes on that clip and
+/// is no clip of its own. At a clip's ends it is one, between that clip and the next.
+fn onto_clip(
+    ui: &Ui,
+    lay: &Lay,
+    acts: &mut Acts<'_, '_>,
+    source: &Source,
+    at: Pos2,
+) -> Option<Over> {
+    let timeline = acts.view.timeline;
+    let patch = source.output()?;
+    let spot = clips::spot(lay, timeline, &BTreeSet::new(), at)?;
+    if matches!(spot, Spot::End(..)) || !acts.view.graph.takes_a_clip(patch) {
+        return None;
+    }
+    let clip = timeline.clip(spot.clip())?;
+    if !clip.source.is_patchable() {
+        return None;
+    }
+    let on = BTreeSet::from([clip.id]);
+    let changes = edit::setting(timeline, &on, |clip| clip.through = Some(patch));
+    let then = timeline.apply(&changes).ok()?;
+    if ui.input(|i| i.pointer.any_released()) {
+        DragAndDrop::take_payload::<CarriedPatch>(ui.ctx());
+        let edit = Edit::new("Put patch on clip", changes);
+        acts.out.edit(acts.view.node, edit);
+        acts.desk.selected.clone_from(&on);
+    }
+    Some(Over {
+        then,
+        ghosts: on,
+        caught: None,
+    })
+}
+
 /// Files from outside the window: said where they would land, and handed on when they do.
 pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let Some(at) = pointer(ui, lay).filter(|_| acts.open()) else {
@@ -85,10 +124,7 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         let let_go = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf());
         (held.collect::<Vec<_>>(), let_go.collect::<Vec<_>>())
     });
-    let kind = |path: &std::path::Path| {
-        let source = source_of(&path.to_string_lossy());
-        source.map(|s| s.kind())
-    };
+    let source = |path: &std::path::Path| source_of(&path.to_string_lossy());
     let frame = {
         let on = edit::catches(acts.view.timeline, &BTreeSet::new(), acts.head());
         let frame = lay.nearest(at.x);
@@ -102,23 +138,26 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         };
         (frame + by).max(0)
     };
-    let files: Vec<_> = let_go.into_iter().filter(|p| kind(p).is_some()).collect();
-    if let Some(kind) = files.first().and_then(|p| kind(p)) {
-        let level = lay.level(kind, at.y);
+    let files = let_go.into_iter().filter(|p| source(p).is_some());
+    let files: Vec<_> = files.collect();
+    if let Some(first) = files.first().and_then(|p| source(p)) {
+        let level = lay.level(first.kind(), at.y);
         acts.out.dropped.push((files, frame, level));
     } else if !held.is_empty() {
         // One the window system will not name yet is a picture until it does.
-        let named = held.iter().flatten().find_map(|p| kind(p));
+        let named = held.iter().flatten().find_map(|p| source(p));
         let unknown = held.iter().any(Option::is_none);
-        if let Some(kind) = named.or(unknown.then_some(RowKind::Picture)) {
-            place(ui, lay, acts, frame, kind, at.y);
+        let unknown = unknown.then(|| Source::Picture(String::new()));
+        if let Some(source) = named.or(unknown) {
+            place(ui, lay, acts, frame, &source, at.y);
         }
     }
 }
 
 /// The place a file would go: its frame, on its row or on the one that would be made.
-fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, kind: RowKind, y: f32) {
-    let level = lay.level(kind, y);
+fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, source: &Source, y: f32) {
+    let kind = source.kind();
+    let level = edit::nearest(acts.view.timeline, source, lay.level(kind, y));
     let row = lay.rows.iter().find(|l| l.kind == kind && l.level == level);
     let last = lay.rows.iter().filter(|l| l.kind == kind);
     let last = last.max_by_key(|l| l.level).map(|l| l.rect);

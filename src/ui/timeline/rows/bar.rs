@@ -15,13 +15,14 @@ use crate::ui::menu::{self, said};
 use crate::ui::surface::{self, RaisedButton};
 use crate::ui::theme;
 use eframe::egui::{
-    Align, Atom, Button, Id, Layout, Rect, Response, Sense, Stroke, Ui, UiBuilder, Vec2,
-    WidgetInfo, WidgetType, vec2,
+    Align, Atom, Button, Id, KeyboardShortcut, Layout, Rect, Response, Sense, Stroke, Ui,
+    UiBuilder, Vec2, WidgetInfo, WidgetType, vec2,
 };
 
 /// The width of the bar under which the length, and the buttons with keys, are left out.
 const NARROW: f32 = 720.0;
 const LEAST: f32 = 520.0;
+const CAPTIONED: f32 = 640.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -150,14 +151,22 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if button(ui, Icon::Cut, "Cut at the playhead", &tip).clicked() {
         acts.cut();
     }
-    if wide >= LEAST {
-        let add = |ui: &mut Ui| icon::labeled(ui, Icon::Plus, "Text", None, true);
-        let text = surface::on_raised(ui, add, |r| r);
-        crate::ui::pointing(&text);
-        let tip = format!("Words at the playhead ({})", said(&ctx, &keys::TEXT));
-        if text.on_hover_text(tip).clicked() {
-            acts.add_text();
-        }
+    let add = |ui: &mut Ui, name: &str, does: &str, key: &KeyboardShortcut| {
+        let add = |ui: &mut Ui| icon::labeled(ui, Icon::Plus, name, None, true);
+        let button = surface::on_raised(ui, add, |r| r);
+        crate::ui::pointing(&button);
+        // The panel has a fold of the same word, so it is named by what it does.
+        let enabled = ui.is_enabled();
+        button.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, does));
+        let tip = format!("{does} ({})", said(&ctx, key));
+        button.on_hover_text(tip).clicked()
+    };
+    if wide >= LEAST && add(ui, "Text", "Text at the playhead", &keys::TEXT) {
+        acts.add_text();
+    }
+    let line = "A line of captions at the playhead";
+    if wide >= CAPTIONED && add(ui, "Captions", line, &keys::LINE) {
+        acts.add_line();
     }
 }
 

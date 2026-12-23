@@ -401,12 +401,19 @@ only under the guard the clipboard three have below. On the Mac only a chord wit
 becomes an AppKit key equivalent: AppKit takes a menu's key before the window sees it, so a
 bare `H` there would stop being a letter in every field. So `⌘D` on the Mac is Edit ▸
 Duplicate's before the canvas sees it, and does what the canvas's key does; Select all has no
-entry, so `⌘A` stays the window's, where a field selects its text with it.
+entry on a canvas, so `⌘A` stays the window's there, where a field selects its text with it. On a
+timeline it has one, and is handed on to the window as the key it stands for.
+
+**The Edit menu acts on what is selected on the tab in front**: nodes on a canvas, clips on a
+timeline. `App::edits` says which, for the menu and for the clipboard's keys, and `menu::Edits` is
+its answer. On a timeline the entries are Copy, Cut, Paste, Duplicate, Select all and Delete clip,
+each done by the rows as their own key does it (`ui::timeline::Verb`), and none of a node's are
+there: a node selected on another tab is nothing the menu may touch.
 
 **A greyed-out entry says why on its hover**, in place of its hint while it is greyed: *A file
 dialog is open.* on Project's and Workspace's file entries while a dialog is up, *Select a node
-on this workspace first.* on the node verbs, *Copy or cut a node first.* on Paste, *Nothing to
-undo.*, *A render owns the playhead until it is done.* on Pause, and the zoom at either end.
+on this workspace first.* on the node verbs, *Copy or cut a node first.* on Paste and the same of
+a clip on a timeline, *Nothing to undo.*, *A render owns the playhead until it is done.* on Pause, and the zoom at either end.
 The node menu's Workspaces ▸ box that would leave a node on none says *A node has to stay on at
 least one workspace.* The reasons are `menu::why`, and the Mac's bar shows the same text as
 the entry's tooltip.
@@ -4259,7 +4266,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag an upper corner | fade in or out |
 | drag from an empty place | select what the box touches |
 | drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
-| double-click a patch's clip | open the patch |
+| double-click a patch's clip, or one shown through a patch | open the patch |
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
@@ -4281,8 +4288,16 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **Two clips that overlap on a row cross there.** This is so for a paste, a duplicate and a drop
   as it is for a drag: one that has room for its middle goes on the row, and one that has none on
   the next row out.
+- **Only words go on a row of captions**, and look there as the row says. Anything else let go of
+  over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
+  A line goes on the row of captions in front, which is made with the first one. Where a line is
+  said already, `C` selects it.
+- **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
+  is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
+  (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was.
 
-**What a clip shows** is its name, a file's pictures along it (`Media::film`) or its loudness
+**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures along it (`Media::film`) or its loudness
 (`Media::wave`, as loud as its Volume makes it), its fades as the slopes they are, its speed where
 that is not 1, and a chain where it is linked. Each kind has a color of the theme's: files, patches,
 words and sounds. A patch has its own live picture at its beginning. A Volume that moves is a line
@@ -4295,9 +4310,9 @@ strip is one mesh and a wave another, so a hundred clips a row cost what the one
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `M`, `I`,
-`O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
-menu or a number has the keyboard. The View menu's zoom is the timeline's there too. The show's own
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `C`, `M`,
+`I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
+menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline.
 
 ## Project to background, `H` and `F`
