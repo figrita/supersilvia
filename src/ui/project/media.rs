@@ -490,6 +490,44 @@ impl Tile<'_> {
     }
 }
 
+/// One patch in a grid, drawn as a file's [`Tile`] is: its Output's picture as it was last saved,
+/// a place over that for the picture it has now, and its name. Returns the tile, and where that
+/// place is.
+pub(in crate::ui) fn patch(
+    ui: &Ui,
+    rect: Rect,
+    (node, name): (crate::graph::NodeId, &str),
+    saved: Option<&TextureHandle>,
+    theme: &Theme,
+) -> (Response, crate::ui::Thumbnail) {
+    let w = ui.interact(rect, ui.id().with(("patch", node)), Sense::click_and_drag());
+    crate::ui::accessible(&w, WidgetType::Button, &format!("patch card {name}"));
+    let screen = Rect::from_min_size(rect.min, wide(rect.width()));
+    paint_picture(ui, theme, saved, screen, Color32::WHITE);
+    let slot = ui.painter().add(eframe::egui::Shape::Noop);
+    let line = if w.has_focus() {
+        theme.primary()
+    } else if w.hovered() {
+        theme.border_strong()
+    } else {
+        theme.border_subtle()
+    };
+    outline(ui, screen, line);
+    let text = rect.with_min_y(screen.max.y + 2.0).shrink2(vec2(2.0, 0.0));
+    let title = text.split_top_bottom_at_y(text.min.y + LINE).0;
+    let size = theme::FONT_BASE - 1.0;
+    line_of(ui, title, name, size, theme.text_primary());
+    let live = crate::ui::Thumbnail {
+        node,
+        port: None,
+        rect: screen,
+        slot,
+        fit: crate::render::viewer::Fit::Letterbox,
+        corners: crate::render::viewer::Corners::all(theme::RADIUS_SM.into()),
+    };
+    (w, live)
+}
+
 /// A file's picture in `rect`: a sound's shape in the main color, anything else as it is.
 pub(crate) fn face(
     ui: &Ui,

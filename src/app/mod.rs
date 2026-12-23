@@ -149,6 +149,8 @@ pub struct App {
     tabs: TabState,
     /// How each timeline is being looked at.
     desks: timeline::Desks,
+    /// What is known of the media on the timelines, and what is on its way onto one.
+    backstage: timeline::Backstage,
     /// The Nodes menu across frames: which submenu is up, and the timers holding it there.
     start: crate::ui::start::StartMenu,
     /// The menu bar the operating system draws, once [`App::use_native_menu`] has asked for
@@ -269,7 +271,7 @@ pub struct App {
     /// Session state, like the popup open on the canvas.
     main_input_picker: Option<bool>,
     /// What the media in the Main Input panel is narrowed to.
-    media_search: String,
+    media_list: crate::ui::maininput::Narrowed,
 }
 
 /// Where the project on screen lives.
@@ -464,6 +466,7 @@ impl App {
             canvas: CanvasState::default(),
             tabs: TabState::default(),
             desks: timeline::Desks::default(),
+            backstage: timeline::Backstage::default(),
             start: crate::ui::start::StartMenu::default(),
             native_menu: None,
             native_actions: Vec::new(),
@@ -513,7 +516,7 @@ impl App {
                 mix: MixOut::default(),
             },
             main_input_picker: None,
-            media_search: String::new(),
+            media_list: crate::ui::maininput::Narrowed::default(),
         };
         // A project always shows a tab, and a scratch one has never recorded a session.
         app.project.reconcile(app.doc.graph());

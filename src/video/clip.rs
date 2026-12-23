@@ -360,6 +360,14 @@ fn poster(key: u64) -> String {
     format!("{key:016x}.upright.png")
 }
 
+fn strip(key: u64) -> String {
+    format!("{key:016x}.strip.png")
+}
+
+fn wave(key: u64) -> String {
+    format!("{key:016x}.wave")
+}
+
 /// Where the transcode of `source` under `settings` lives in `cache`, whether or not it
 /// exists yet.
 ///
@@ -411,7 +419,7 @@ pub fn rekey(cache: &Path, old: &Path, new: &Path) {
     });
     let names = |key: u64| {
         let transcodes = every.clone().map(move |settings| transcode(key, settings));
-        transcodes.chain([soundtrack(key), poster(key)])
+        transcodes.chain([soundtrack, poster, strip, wave].map(|name| name(key)))
     };
     for (was, is) in names(from).zip(names(to)) {
         // Most were never made.
@@ -434,6 +442,18 @@ pub fn audio_cache_path(cache: &Path, source: &Path) -> Option<PathBuf> {
 /// change does not change what the first second looks like.
 pub fn poster_path(cache: &Path, source: &Path) -> Option<PathBuf> {
     Some(cache.join(poster(source_key(cache, source)?)))
+}
+
+/// Where the pictures along `source` live in `cache`, whether or not they have been made: one
+/// image of all of them, by [`super::strip`].
+pub fn strip_path(cache: &Path, source: &Path) -> Option<PathBuf> {
+    Some(cache.join(strip(source_key(cache, source)?)))
+}
+
+/// Where the loudness along `source` lives in `cache`, whether or not it has been measured: by
+/// [`crate::audio::loudness`].
+pub fn wave_path(cache: &Path, source: &Path) -> Option<PathBuf> {
+    Some(cache.join(wave(source_key(cache, source)?)))
 }
 
 /// How wide a poster is written. Enough for a card at any zoom the project tab draws one at,
@@ -555,6 +575,16 @@ struct Job {
 /// Encodes in flight, by destination. Two nodes importing the same file share one job
 /// rather than racing to write one cache entry.
 static IN_FLIGHT: Mutex<Vec<(PathBuf, Arc<Job>)>> = Mutex::new(Vec::new());
+
+/// How far the encode writing `dest` has got, 0 to 1, whoever asked for it. `None` where none is
+/// running.
+pub fn progress_of(dest: &Path) -> Option<f32> {
+    let in_flight = IN_FLIGHT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_, job) = in_flight.iter().find(|(d, _)| d == dest)?;
+    job.progress.lock().ok().map(|p| *p)
+}
 
 /// A handle on an all-intra encode running on its own thread.
 pub struct Transcode {
@@ -744,7 +774,7 @@ fn run_transcode(
 /// What stands a file's picture the way it was filmed, at the head of a chain that converts:
 /// the turn a phone writes beside a picture held on its side, and nothing where there is none.
 /// `videoflip` takes the note off with the turn, so nothing after it turns the picture again.
-fn turning(probed: &file::Probed) -> &'static str {
+pub(super) fn turning(probed: &file::Probed) -> &'static str {
     if probed.turned {
         "videoflip video-direction=auto ! "
     } else {
@@ -788,7 +818,7 @@ fn fit(width: u32, height: u32, short_side: u32) -> (u32, u32) {
 /// original once into memory, which is seek-exact, repeatable, and does not re-encode a
 /// soundtrack lossily into a file that exists to be scrubbed. Anything added here would be a
 /// second copy of the same audio that only the analyzer reads.
-fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str) {
+pub(super) fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str) {
     let Some(dec) = pipeline.by_name(decodebin) else {
         return;
     };
@@ -1021,7 +1051,7 @@ fn source_time(sample: &gst::Sample) -> gst::ClockTime {
 /// that the decoder reaches the end of the stream while it prerolls can lose every frame in
 /// `vtdec`'s drain (see [`recover_from_short_end`]), and the decoder's *No valid frames* error
 /// then fails the state change. A file that truly will not play fails every time.
-fn start(pipeline: &gst::Pipeline) -> Result<(), String> {
+pub(super) fn start(pipeline: &gst::Pipeline) -> Result<(), String> {
     let mut tries = 0;
     loop {
         pipeline

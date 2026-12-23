@@ -14,7 +14,8 @@ use super::render::Outcome;
 use crate::graph::{Graph, NodeId, WorkspaceId};
 use crate::project::{AssetInfo, Project};
 use crate::synth::Snapshot;
-use crate::video::look::Look;
+use crate::timeline::Shape;
+use crate::video::look::{self, Kind, Shapes};
 use crate::video::png::Image;
 use eframe::egui;
 use std::collections::{BTreeMap, HashMap};
@@ -60,19 +61,22 @@ pub(super) struct Media {
     /// The folders being read for the project tab, and when they last were.
     listing: Option<Receiver<Listing>>,
     listed: Option<std::time::Instant>,
-    /// The file being looked at, for its picture and its length.
+    /// The file being looked at for its picture, and the one being measured.
     ///
-    /// One at a time. A look is a GStreamer pipeline decoding a real file, and a folder of
-    /// twenty clips is not a reason to open twenty of them at once while the show is running.
-    look: Option<(String, Receiver<Look>)>,
+    /// One at a time. Each is a GStreamer pipeline decoding a real file, and a folder of twenty
+    /// clips is not a reason to open twenty of them at once while the show is running. They are
+    /// apart because a picture of a long sound is the whole of it decoded, and its length is
+    /// known at once.
+    look: Option<(String, Receiver<Option<Image>>)>,
+    measuring: Option<(String, Receiver<Option<Result<Shape, String>>>)>,
     /// Each workspace's picture as a texture, loaded from disk once and forgotten when a
     /// save rewrites it. `None` where there is no file: the card draws its placeholder.
     thumbnails: HashMap<WorkspaceId, Option<egui::TextureHandle>>,
     /// The same for a file, keyed by its reference: `None` for one there is no picture of, a
     /// font, or a clip whose codec this machine cannot decode, so it is looked at once.
     asset_thumbnails: HashMap<String, Option<egui::TextureHandle>>,
-    /// How long each file that plays does, in seconds.
-    seconds: HashMap<String, f64>,
+    /// How long, how large and how fast each file is, once it has been measured.
+    shapes: Shapes,
     /// Workspaces whose picture a save asked for, and the Output that will supply it.
     ///
     /// A save marks them and moves on; the renderer reads each one back a frame or two
@@ -170,9 +174,15 @@ impl Media {
         &self.made
     }
 
-    /// How long a file plays, once it has been looked at.
-    pub(super) fn seconds(&self) -> &HashMap<String, f64> {
-        &self.seconds
+    /// How long, how large and how fast each file is, or why it cannot be read, once it has been
+    /// measured.
+    pub(super) fn shapes(&self) -> &Shapes {
+        &self.shapes
+    }
+
+    /// How long a file plays, once that is known.
+    pub(super) fn seconds(&self, reference: &str) -> Option<f64> {
+        self.shapes.get(reference)?.as_ref().ok()?.seconds
     }
 
     /// Each asset's picture, where one has been made.
@@ -190,8 +200,8 @@ impl Media {
     pub(super) fn forget_project(&mut self, project: &Project) {
         self.thumbnails.clear();
         self.asset_thumbnails.clear();
-        self.seconds.clear();
-        self.look = None;
+        self.shapes.clear();
+        (self.look, self.measuring) = (None, None);
         self.made.clear();
         (self.listing, self.listed) = (None, None);
         self.thumbnails_pending.clear();
@@ -202,9 +212,9 @@ impl Media {
     /// An asset left the project, and its picture with it.
     pub(super) fn forget_asset(&mut self, reference: &str, project: &Project) {
         self.asset_thumbnails.remove(reference);
-        self.seconds.remove(reference);
+        self.shapes.remove(reference);
         // One being looked at or listed now is of the folder as it was.
-        (self.look, self.listing) = (None, None);
+        (self.look, self.measuring, self.listing) = (None, None, None);
         self.made.retain(|f| f.reference != reference);
         self.listed = None;
         self.refresh_assets(project);
@@ -213,7 +223,7 @@ impl Media {
     /// A file has another name, and keeps its picture.
     pub(super) fn rename_asset(&mut self, from: &str, to: &str, project: &Project) {
         let picture = self.asset_thumbnails.remove(from);
-        let seconds = self.seconds.remove(from);
+        let shape = self.shapes.remove(from);
         for file in &mut self.made {
             if file.reference == from {
                 to.clone_into(&mut file.reference);
@@ -227,8 +237,8 @@ impl Media {
         if let Some(picture) = picture {
             self.asset_thumbnails.insert(to.to_owned(), picture);
         }
-        if let Some(seconds) = seconds {
-            self.seconds.insert(to.to_owned(), seconds);
+        if let Some(shape) = shape {
+            self.shapes.insert(to.to_owned(), shape);
         }
     }
 
@@ -272,7 +282,7 @@ impl Media {
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(Look::at(&cache, &paths.face(&file), file.kind()));
+            let _ = tx.send(look::poster(&cache, &paths.face(&file), file.kind()));
             wake.request_repaint();
         });
         self.look = Some((reference, rx));
@@ -284,21 +294,56 @@ impl Media {
         let Some((reference, rx)) = self.look.take() else {
             return;
         };
-        let look = match rx.try_recv() {
+        let image = match rx.try_recv() {
             Err(TryRecvError::Empty) => {
                 self.look = Some((reference, rx));
                 return;
             }
-            Ok(look) => look,
-            Err(TryRecvError::Disconnected) => Look::default(),
+            Ok(image) => image,
+            Err(TryRecvError::Disconnected) => None,
         };
-        let texture = look
-            .image
-            .and_then(|image| texture(ctx, &reference, &image));
-        self.asset_thumbnails.insert(reference.clone(), texture);
-        if let Some(seconds) = look.seconds {
-            self.seconds.insert(reference, seconds);
+        let texture = image.and_then(|image| texture(ctx, &reference, &image));
+        self.asset_thumbnails.insert(reference, texture);
+    }
+
+    /// Find out how long, how large and how fast one file is at a time, off the frame: the ones
+    /// `first` names before the rest. Never waits.
+    pub(super) fn measure(&mut self, ctx: &egui::Context, project: &Project, first: &[String]) {
+        if let Some((reference, rx)) = self.measuring.take() {
+            let shape = match rx.try_recv() {
+                Err(TryRecvError::Empty) => {
+                    self.measuring = Some((reference, rx));
+                    return;
+                }
+                Ok(shape) => shape,
+                Err(TryRecvError::Disconnected) => None,
+            };
+            let unread = || Err(format!("{reference} could not be read"));
+            let shape = shape.unwrap_or_else(unread);
+            self.shapes.insert(reference, shape);
         }
+        let unknown = |reference: &str, kind| {
+            !self.shapes.contains_key(reference)
+                && matches!(kind, Kind::Clip | Kind::Picture | Kind::Sound)
+        };
+        let hurried = first
+            .iter()
+            .map(|file| (file.clone(), project.resolve(file), Kind::of(file)))
+            .find(|(file, _, kind)| unknown(file, *kind));
+        let paths = project.asset_paths();
+        let listed = (self.assets.iter().chain(&self.made))
+            .find(|f| unknown(&f.reference, f.kind()))
+            .map(|f| (f.reference.clone(), paths.face(f), f.kind()));
+        let Some((reference, path, kind)) = hurried.or(listed) else {
+            return;
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.measuring = Some((reference, rx));
+        let wake = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(look::shape(&path, kind));
+            wake.request_repaint();
+        });
     }
 
     /// Keep the listing true while the project tab is on screen, where files come and go
@@ -343,7 +388,7 @@ impl Media {
             .collect();
         for reference in changed {
             self.asset_thumbnails.remove(&reference);
-            self.seconds.remove(&reference);
+            self.shapes.remove(&reference);
         }
         (self.assets, self.made) = (assets, made);
     }

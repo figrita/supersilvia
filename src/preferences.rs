@@ -203,6 +203,8 @@ pub struct Preferences {
     pub status_folds: StatusFolds,
     /// Which of the Main Input panel's sections are folded.
     pub main_input_folds: MainInputFolds,
+    /// The same while a timeline is in front, where the panel is for its media.
+    pub timeline_input_folds: MainInputFolds,
     pub window: WindowGeometry,
     /// How large the whole editor is drawn. See [`InterfaceSize`].
     pub interface_size: InterfaceSize,
@@ -252,6 +254,12 @@ impl Default for Preferences {
             allow_software_gpu: false,
             status_folds: StatusFolds::default(),
             main_input_folds: MainInputFolds::default(),
+            timeline_input_folds: MainInputFolds {
+                video: true,
+                audio: true,
+                analyzer: true,
+                media: false,
+            },
             mixer_collapsed: false,
             main_input_width: None,
             mixer_width: None,
@@ -681,6 +689,11 @@ impl Store {
     /// Fold the Main Input panel to the left edge, or unfold it.
     pub fn set_main_input_folds(&mut self, folds: MainInputFolds) {
         set(&mut self.prefs.main_input_folds, folds, &mut self.dirty);
+    }
+
+    /// The same while a timeline is in front.
+    pub fn set_timeline_input_folds(&mut self, folds: MainInputFolds) {
+        set(&mut self.prefs.timeline_input_folds, folds, &mut self.dirty);
     }
 
     pub fn set_main_input_collapsed(&mut self, on: bool) {

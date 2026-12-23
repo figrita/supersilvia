@@ -38,8 +38,8 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use std::io::{Read as _, Seek as _, Write as _};
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 /// What the track is resampled to on the way in. One rate everywhere means a microphone and
 /// a file are analyzed by identical code with identical constants.
@@ -74,6 +74,22 @@ impl Default for Track {
 /// Decodes started in this process, which names each one's temporary.
 static DECODES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// The tracks being decoded in this process, each with the lock its decode holds.
+static TURNS: Mutex<Vec<(PathBuf, Weak<Mutex<()>>)>> = Mutex::new(Vec::new());
+
+/// The lock for decoding into `cached`.
+fn turn(cached: &Path) -> Arc<Mutex<()>> {
+    let mut turns = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
+    turns.retain(|(_, turn)| turn.strong_count() > 0);
+    let taken = turns.iter().find(|(path, _)| path == cached);
+    if let Some(turn) = taken.and_then(|(_, turn)| turn.upgrade()) {
+        return turn;
+    }
+    let turn = Arc::default();
+    turns.push((cached.to_path_buf(), Arc::downgrade(&turn)));
+    turn
+}
+
 /// Bytes per stored sample of one side. `i16` rather than `f32`: it halves a long file, and sixteen bits
 /// is four more than the dynamic range any of this measures.
 const SAMPLE_BYTES: usize = 2;
@@ -94,11 +110,13 @@ impl Track {
     /// audio track is not an error — it is a silent track, because a video without sound is an
     /// ordinary thing and the node should still work.
     ///
-    /// Two nodes opening the same file at once may both decode it; each writes a temporary
-    /// named for itself and renames it over the same track, so the second wastes work and
-    /// both get the whole track.
+    /// Where two threads want one file, the second waits for the first and opens what it wrote.
+    /// Two processes may both decode it: each writes a temporary named for itself and renames it
+    /// over the same track, so both get the whole of it.
     pub fn decode(path: &Path, cache: &Path) -> Result<Self, String> {
         let cached = crate::video::clip::audio_cache_path(cache, path);
+        let turn = cached.as_deref().map(turn);
+        let _turn = turn.as_ref().map(|t| t.lock());
         if let Some(cached) = &cached
             && cached.is_file()
         {
@@ -217,7 +235,7 @@ impl Track {
 
     /// Both sides of the `len` samples from `from`, which may be before the start or past the
     /// end: silence there, or round again where the track comes back every `every` samples.
-    fn stretch(&self, from: i64, len: usize, every: Option<i64>) -> Vec<Stereo> {
+    pub(super) fn stretch(&self, from: i64, len: usize, every: Option<i64>) -> Vec<Stereo> {
         let mut out = Vec::with_capacity(len);
         while out.len() < len {
             let at = from + out.len() as i64;

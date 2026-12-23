@@ -20,6 +20,7 @@
 
 pub mod bands;
 pub mod device;
+pub mod loudness;
 pub mod monitor;
 pub mod tape;
 pub mod track;
