@@ -47,6 +47,9 @@ const RELIST: std::time::Duration = std::time::Duration::from_secs(1);
 /// The folders read once: whose project, its assets, and what it has made.
 type Listing = (PathBuf, Vec<AssetInfo>, Vec<AssetInfo>);
 
+/// What was found out about one file, where it is one with something to find out.
+type Measured = Option<Result<Shape, String>>;
+
 #[derive(Default)]
 pub(super) struct Media {
     /// Every file in `assets/`, as the canvas's file picker offers them.
@@ -68,7 +71,7 @@ pub(super) struct Media {
     /// apart because a picture of a long sound is the whole of it decoded, and its length is
     /// known at once.
     look: Option<(String, Receiver<Option<Image>>)>,
-    measuring: Option<(String, Receiver<Option<Result<Shape, String>>>)>,
+    measuring: Option<(String, Receiver<Measured>)>,
     /// Each workspace's picture as a texture, loaded from disk once and forgotten when a
     /// save rewrites it. `None` where there is no file: the card draws its placeholder.
     thumbnails: HashMap<WorkspaceId, Option<egui::TextureHandle>>,

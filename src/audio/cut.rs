@@ -704,7 +704,7 @@ mod tests {
         }
         // Half way, each is at the root of a half.
         assert!(
-            (out[12_800][0] - 0.707_107).abs() < 1e-4,
+            (out[12_800][0] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4,
             "{:?}",
             out[12_800]
         );

@@ -59,9 +59,9 @@ impl Arrivals {
     }
 
     /// The file asked for with this number is in the project as `source`, or is not coming.
-    pub(in crate::app) fn arrived(&mut self, number: u64, source: Option<Source>) {
+    pub(in crate::app) fn arrived(&mut self, number: u64, source: Option<&Source>) {
         for batch in &mut self.batches {
-            match &source {
+            match source {
                 None => batch.media.retain(|m| m.number != number),
                 Some(source) => {
                     if let Some(media) = batch.media.iter_mut().find(|m| m.number == number) {
