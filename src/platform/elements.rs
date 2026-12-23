@@ -48,6 +48,14 @@ pub const TEXT: Group = Group {
     elements: &[&[el("textoverlay", BASE)]],
 };
 
+/// The sound of a video file made here. AAC comes with `gst-libav` or a distribution's own plugin
+/// and is taken where it is; this is what is there without either (`video/encode.rs`).
+pub const SOUND: Group = Group {
+    what: "sound in a video",
+    required: false,
+    elements: &[&[el("opusenc", BASE)]],
+};
+
 /// What importing a clip makes.
 pub const IMPORT: &[Element] = &[
     el("mp4mux", GOOD),

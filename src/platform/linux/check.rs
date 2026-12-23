@@ -11,7 +11,9 @@
 //! look: `LD_LIBRARY_PATH`, the loader's cache, and the usual library folders.
 
 use crate::check::{Group, Line, Verdict, el};
-use crate::platform::elements::{BAD, FORMATS, GOOD, IMPORT, LIBAV, PIPELINES, STILLS, TEXT};
+use crate::platform::elements::{
+    BAD, FORMATS, GOOD, IMPORT, LIBAV, PIPELINES, SOUND, STILLS, TEXT,
+};
 use std::path::{Path, PathBuf};
 
 /// The plugin registers nothing without a driver, so a machine that has it may miss either.
@@ -29,6 +31,7 @@ pub const GROUPS: &[Group] = &[
         required: false,
         elements: &[IMPORT, &[el("av1parse", BAD)]],
     },
+    SOUND,
     STILLS,
     TEXT,
     Group {

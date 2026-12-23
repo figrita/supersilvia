@@ -26,9 +26,10 @@
 //! The file is [`super::encode::Encoder::live`]'s: the hardware encoder into an `.mp4`, written
 //! as `.unfinished.mp4` and renamed when it closes. A crash leaves the `.unfinished.mp4`, which
 //! plays to within a second or so of the end, and a writer that fails keeps what it had under the
-//! file's own name. Picture only, and premultiplied over black, as a video render is. See
+//! file's own name. Premultiplied over black, as a video render is. See
 //! [docs/rendering.md](../../docs/rendering.md#live-recording).
 
+use crate::audio::tape::Stereo;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
@@ -54,6 +55,17 @@ pub trait Sink: Send + 'static {
     /// # Errors
     /// The file did not close.
     fn finish(&mut self) -> Result<PathBuf, String>;
+    /// Whether [`Self::hear`] goes anywhere.
+    fn hears(&self) -> bool {
+        false
+    }
+    /// The next of the sound.
+    ///
+    /// # Errors
+    /// The sound was refused.
+    fn hear(&mut self, _sound: &[Stereo]) -> Result<(), String> {
+        Ok(())
+    }
     /// After any of these failed: the file with what was written of it, and how many frames that
     /// is, where there is anything to keep.
     fn keep(&mut self) -> Option<(PathBuf, u64)> {
@@ -72,6 +84,14 @@ impl Sink for super::encode::Encoder {
 
     fn finish(&mut self) -> Result<PathBuf, String> {
         self.end()
+    }
+
+    fn hears(&self) -> bool {
+        super::encode::Encoder::hears(self)
+    }
+
+    fn hear(&mut self, sound: &[Stereo]) -> Result<(), String> {
+        super::encode::Encoder::hear(self, sound)
     }
 
     fn keep(&mut self) -> Option<(PathBuf, u64)> {
@@ -94,6 +114,9 @@ pub enum Picture {
 struct Shared {
     written: AtomicU64,
     dropped: AtomicU64,
+    /// Sound the writer has not taken yet. Never refused, as a picture is: a repeat hides a
+    /// missing picture and nothing hides a missing sound, and a second of it is small.
+    sound: Mutex<Vec<Stereo>>,
     /// How long the file is, once the recording has stopped.
     frames: Mutex<Option<u64>>,
     error: Mutex<Option<String>>,
@@ -110,19 +133,21 @@ pub struct Recorder {
     handle: Option<std::thread::JoinHandle<()>>,
     shared: Arc<Shared>,
     refused: u64,
+    hears: bool,
     /// The latest slot offered, which a recorder dropped unclosed ends after.
     latest: Option<u64>,
 }
 
 impl Recorder {
-    /// Open `dest`, `size` at `fps`, on the machine's hardware encoder. Opened before the first
+    /// Open `dest`, `size` at `fps`, with or without `sound`, on the machine's hardware encoder. Opened before the first
     /// picture, so a machine with no encoder refuses the recording rather than failing it a
     /// frame in.
     ///
     /// # Errors
     /// No hardware encoder, a size of nothing, or a folder that could not be made.
-    pub fn start(dest: &Path, size: (u32, u32), fps: f64) -> Result<Self, String> {
-        let encoder = super::encode::Encoder::live(dest, size.0, size.1, fps)?;
+    pub fn start(dest: &Path, size: (u32, u32), fps: f64, sound: bool) -> Result<Self, String> {
+        let shape = super::encode::Shape { live: true, sound };
+        let encoder = super::encode::Encoder::open(dest, size, fps, shape)?;
         Self::with_sink(Box::new(encoder), size)
     }
 
@@ -134,6 +159,7 @@ impl Recorder {
         let (tx, rx) = sync_channel(QUEUE);
         let shared = Arc::new(Shared::default());
         let theirs = Arc::clone(&shared);
+        let hears = sink.hears();
         let black = vec![0; size.0 as usize * size.1 as usize * 4];
         let handle = std::thread::Builder::new()
             .name("recorder".into())
@@ -144,6 +170,7 @@ impl Recorder {
             handle: Some(handle),
             shared,
             refused: 0,
+            hears,
             latest: None,
         })
     }
@@ -165,6 +192,18 @@ impl Recorder {
                 self.refused += 1;
                 false
             }
+        }
+    }
+
+    /// Whether the file has sound.
+    pub fn hears(&self) -> bool {
+        self.hears
+    }
+
+    /// The next of the sound, from the file's first moment on. Never waits and never refused.
+    pub fn hear(&self, sound: Vec<Stereo>) {
+        if self.hears && self.error().is_none() {
+            locked(&self.shared.sound).extend(sound);
         }
     }
 
@@ -268,7 +307,7 @@ fn write(mut sink: Box<dyn Sink>, rx: &Receiver<(u64, Picture)>, shared: &Shared
         result = file.slot(at, picture);
     }
     if result.is_ok() {
-        result = file.fill(frames);
+        result = file.fill(frames).and_then(|()| file.listen());
     }
     let mut outcome = result.and_then(|()| sink.finish());
     if let Err(e) = &outcome {
@@ -309,13 +348,20 @@ impl File<'_> {
         Ok(())
     }
 
+    /// Hand over the sound that has come. Before each picture, since the file takes the two
+    /// together.
+    fn listen(&mut self) -> Result<(), String> {
+        let sound = std::mem::take(&mut *locked(&self.shared.sound));
+        self.sink.hear(&sound)
+    }
+
     /// One frame: `rgba`, or the one before again — black where there was none.
     fn frame(&mut self, rgba: Option<&[u8]>) -> Result<(), String> {
-        let result = match (rgba, self.pushed) {
+        let result = self.listen().and_then(|()| match (rgba, self.pushed) {
             (Some(rgba), _) => self.sink.push(rgba),
             (None, true) => self.sink.repeat(),
             (None, false) => self.sink.push(self.black),
-        };
+        });
         if let Err(e) = &result {
             locked(&self.shared.error).get_or_insert_with(|| e.clone());
         }

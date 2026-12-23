@@ -136,14 +136,17 @@ pub const RENDER_ROWS: usize = crate::nodes::output::RENDER_SETTINGS.len() + 1;
 pub const RENDER_BUTTON: usize = RENDER_ROWS - 1;
 
 /// The rows of an Output's Record section, under the **Record** heading that folds them: the
-/// recording's FPS, then the Record row.
-pub const RECORD_ROWS: usize = 2;
+/// recording's FPS, what it hears, then the Record row.
+pub const RECORD_ROWS: usize = 3;
 
 /// The Record section's first row: the recording's FPS.
 pub const RECORD_FPS_ROW: usize = 0;
 
+/// The Record section's second row: what is heard in the file.
+pub const RECORD_SOUND_ROW: usize = 1;
+
 /// The Record section's last row: the live recording's status and its Record button.
-pub const RECORD_ROW: usize = 1;
+pub const RECORD_ROW: usize = 2;
 
 /// How tall the status line is. A line of `FONT_TINY` and the air around it, well under
 /// `OPTION_ROW_PITCH`: it is a line of text, not a control, and giving it a control's
@@ -284,14 +287,15 @@ fn input_shown(node: &Node, index: usize) -> bool {
     folded_by(node, port.key).is_none_or(|h| node.collapsed || input_heading_shown(node, h))
 }
 
-/// How many of an Output's selects are drawn in the render section rather than the option
-/// block, whether or not that section is shown.
+/// How many of an Output's selects are drawn in the Render and Record sections rather than the
+/// option block, whether or not those sections are shown.
 pub fn render_selects(node: &Node) -> usize {
     if node.def.is_output {
         crate::nodes::output::RENDER_SETTINGS
             .iter()
             .filter(|key| !crate::nodes::output::is_number(key))
             .count()
+            + 1
     } else {
         0
     }

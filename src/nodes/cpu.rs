@@ -948,6 +948,18 @@ struct Item {
 }
 
 impl<'a> TickContext<'a> {
+    /// This tick for a soundtrack `position` seconds in, that comes back every `every`: what
+    /// [`crate::audio::Reader::play`] dates what it plays by. The clock's, since a sound is
+    /// heard as long as it lasts; nothing it plays comes back to the graph, so a node that
+    /// plays keeps no time of its own.
+    pub fn heard_at(&self, position: f64, every: Option<f64>) -> crate::audio::track::Moment {
+        crate::audio::track::Moment {
+            elapsed: self.elapsed,
+            position,
+            every,
+        }
+    }
+
     // Ten borrows of the frame's state and two numbers, all of them separate fields of
     // `App` that a tick reads or writes. Bundling them into a struct would build that struct
     // at the one call site and pass the same ten things through it.

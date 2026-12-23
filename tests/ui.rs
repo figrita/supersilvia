@@ -13867,6 +13867,23 @@ fn the_render_section_carries_the_supersampling_multiplier() {
             .is_some(),
         "the multiplier is on the render section, off to start with"
     );
+    // Only a video holds sound, and the row says so where something else is saved.
+    let sound = |h: &Harness<'_, App>, says: &str| {
+        h.query_by_label_contains(&format!("output1.sound {says}"))
+            .is_some()
+    };
+    assert!(sound(&h, "video only"));
+    for (writer, says) in [("video", "Main Input"), ("png", "video only")] {
+        h.state_mut()
+            .apply(Command::SetOption {
+                node: out,
+                key: "writer",
+                value: writer.to_string(),
+            })
+            .unwrap();
+        h.run_steps(2);
+        assert!(sound(&h, says), "{writer}");
+    }
     assert_eq!(
         h.state().render_settings_of(out).map(|s| s.supersample),
         Some(1),
@@ -14531,6 +14548,7 @@ fn a_render_puts_a_band_across_the_editor_until_it_is_canceled() {
                 warmup: Warmup::Black,
                 supersample: 1,
                 format: Format::PngSequence,
+                sound: None,
                 destination: destination.clone(),
             },
         )
@@ -14571,6 +14589,7 @@ fn a_render_puts_a_band_across_the_editor_until_it_is_canceled() {
                 warmup: Warmup::Black,
                 supersample: 1,
                 format: Format::PngSequence,
+                sound: None,
                 destination: destination.clone(),
             },
         )
@@ -16908,6 +16927,7 @@ fn quit_during_a_render_cancels_it_and_then_quits() {
                 warmup: Warmup::Black,
                 supersample: 1,
                 format: Format::PngSequence,
+                sound: None,
                 destination: destination.clone(),
             },
         )

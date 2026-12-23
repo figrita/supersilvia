@@ -51,6 +51,8 @@ pub struct RenderSettings {
     /// the Output's own size: 1, 2 or 4. The film is the Output's resolution either way.
     pub supersample: u32,
     pub format: Format,
+    /// What a video file listens to; the other formats hold none.
+    pub sound: Option<crate::audio::tape::Takes>,
     /// The folder a sequence is written into, or the video file's own path.
     pub destination: PathBuf,
 }
@@ -176,6 +178,7 @@ impl App {
             warmup,
             supersample: crate::nodes::output::supersampling_of(node),
             format,
+            sound: crate::nodes::output::sound_of(node, crate::nodes::output::SOUND),
             destination: self.destination(output, format),
         })
     }

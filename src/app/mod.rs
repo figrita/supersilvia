@@ -1895,8 +1895,9 @@ impl App {
     }
 
     /// What the tick is given beside the plan, where it changed. See
-    /// [`SynthLink::push_inputs`].
-    pub(super) fn push_inputs(&mut self) {
+    /// [`SynthLink::push_inputs`]. Public for a test, which has no frame to do it.
+    #[doc(hidden)]
+    pub fn push_inputs(&mut self) {
         self.midi
             .soft_takeover(self.prefs.get().midi_soft_takeover, &self.link);
         crate::osc::configure(self.prefs.get().osc());

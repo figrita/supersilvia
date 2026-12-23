@@ -1412,7 +1412,7 @@ fn the_main_input_plays_a_gif_at_its_position() {
         live.drive(Some(t));
         let resolve = |r: &str| std::path::PathBuf::from(r);
         let time = supersilvia::transport::Time::default();
-        live.reconcile(&want, &resolve, &std::env::temp_dir(), &time);
+        live.reconcile(&want, &resolve, &std::env::temp_dir(), (&time, 0.0));
     };
     at(&mut live, 0.0);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);

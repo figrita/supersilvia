@@ -9,6 +9,9 @@
 //! `moov`, which is an ordinary MP4. A disk that fills during the close leaves neither: the pieces
 //! are hidden and the index is not there. So the [`first`] piece's boxes are read before a close,
 //! and [`cut`] puts them back and ends the file after its last whole piece.
+//!
+//! A file with sound has a second track, whose encoder starts with a lead that is not in the
+//! show. [`skip_lead`] writes into a whole file's index that it is to be passed over.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
@@ -94,48 +97,153 @@ fn four(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 /// Where the last whole piece of a file `len` long ends, after the last box that places
-/// pictures, and how many are placed. A second `moov` is a close's index and no piece.
+/// samples, and how many pictures are placed. A second `moov` is a close's index and no piece.
+///
+/// The pictures are the first track's, the one the muxer was given first; a sound's samples are
+/// placed by boxes of the same names in pieces of its own.
 fn whole(file: &mut File, len: u64) -> io::Result<Option<(u64, u64)>> {
-    let (mut at, mut found) = (0, None);
+    let (mut at, mut found, mut pictures) = (0, None, None);
     while let Some((name, next)) = next_box(file, at, len)? {
-        let way = match (&name, found) {
-            (b"moov", None) => Some((SAMPLES, 0)),
-            (b"moof", Some((_, before))) => Some((RUN, before)),
+        let placed = match (&name, found) {
+            (b"moov", None) => {
+                let moov = bytes_at(file, at + 8, next - at - 8)?;
+                let track = boxes(&moov, *b"trak").next().unwrap_or_default();
+                pictures = track_of(track);
+                let table = within(track, &[b"mdia", b"minf", b"stbl", b"stsz"]);
+                Some(table.and_then(|t| four(t, 8)).map_or(0, u64::from))
+            }
+            (b"moof", Some((_, before))) => {
+                let moof = bytes_at(file, at + 8, next - at - 8)?;
+                let run = boxes(&moof, *b"traf")
+                    .filter(|traf| {
+                        let track = within(traf, &[b"tfhd"]).and_then(|t| four(t, 4));
+                        pictures.is_none() || track.is_none() || track == pictures
+                    })
+                    .filter_map(|traf| four(within(traf, &[b"trun"])?, 4))
+                    .map(u64::from)
+                    .sum::<u64>();
+                Some(before + run)
+            }
             _ => None,
         };
-        if let Some((way, before)) = way {
-            let inside = bytes_at(file, at + 8, next - at - 8)?;
-            found = Some((next, before + count(&inside, way)));
+        if let Some(placed) = placed {
+            found = Some((next, placed));
         }
         at = next;
     }
     Ok(found)
 }
 
-/// The boxes from a `moov` and from a `moof` to the one that counts its pictures, and how far
-/// into that one the count is.
-type Way = (&'static [&'static [u8; 4]], usize);
-const SAMPLES: Way = (&[b"trak", b"mdia", b"minf", b"stbl", b"stsz"], 8);
-const RUN: Way = (&[b"traf", b"trun"], 4);
+/// The insides of every box called `name` directly in `body`.
+fn boxes(body: &[u8], name: [u8; 4]) -> impl Iterator<Item = &[u8]> {
+    spans(body)
+        .filter(move |(tag, _)| *tag == name)
+        .filter_map(|(_, span)| body.get(span))
+}
 
-/// The count at the end of `way` in the box whose inside is `body`: none where it is not there.
-fn count(body: &[u8], way: Way) -> u64 {
-    let (names, offset) = way;
-    let Some((name, rest)) = names.split_first() else {
-        return four(body, offset).map_or(0, u64::from);
-    };
-    let mut left = body;
-    while let Some(size) = four(left, 0) {
-        let size = size as usize;
+/// Every whole box directly in `body`: its name, and where its inside is.
+fn spans(body: &[u8]) -> impl Iterator<Item = ([u8; 4], std::ops::Range<usize>)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let left = body.get(at..)?;
+        let size = four(left, 0)? as usize;
+        let name = <[u8; 4]>::try_from(left.get(4..8)?).ok()?;
         if size < 8 || size > left.len() {
-            break;
+            return None;
         }
-        if &left[4..8] == *name {
-            return count(&left[8..size], (rest, offset));
+        let span = at + 8..at + size;
+        at += size;
+        Some((name, span))
+    })
+}
+
+/// The inside of the first box at the end of `way` in `body`.
+fn within<'a>(body: &'a [u8], way: &[&[u8; 4]]) -> Option<&'a [u8]> {
+    way.iter()
+        .try_fold(body, |body, name| boxes(body, **name).next())
+}
+
+/// The number a `trak` goes by, which its later pieces name it with.
+fn track_of(trak: &[u8]) -> Option<u32> {
+    let head = within(trak, &[b"tkhd"])?;
+    four(head, if head.first() == Some(&1) { 20 } else { 12 })
+}
+
+/// Have the whole file at `path` pass over the first `lead` samples of its sound, and end it
+/// `seconds` in. A sound encoder gives back that much before what it was given, and says
+/// so to nobody; an index's edit list is where a file says it, and every player reads it.
+///
+/// # Errors
+/// The file could not be read or written, or its index has no one edit for its sound.
+pub(super) fn skip_lead(path: &Path, lead: u32, seconds: f64) -> io::Result<()> {
+    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
+    let len = file.metadata()?.len();
+    let (mut at, mut index) = (0, None);
+    while let Some((name, next)) = next_box(&mut file, at, len)? {
+        if &name == b"moov" {
+            index = Some((at + 8, next));
         }
-        left = &left[size..];
+        at = next;
     }
-    0
+    let none = || io::Error::other("the file has no edit list for its sound");
+    let (start, end) = index.ok_or_else(none)?;
+    let moov = bytes_at(&mut file, start, end - start)?;
+    for (at, bytes) in edits(&moov, lead, seconds).ok_or_else(none)? {
+        file.seek(SeekFrom::Start(start + at as u64))?;
+        file.write_all(&bytes)?;
+    }
+    Ok(())
+}
+
+/// What to write over in the index `moov`, and where: the sound's one edit, from its length to
+/// where it starts, and the lengths the sound and the whole file say they have.
+fn edits(moov: &[u8], lead: u32, seconds: f64) -> Option<Vec<(usize, Vec<u8>)>> {
+    let film = inside(moov, &(0..moov.len()), *b"mvhd")?;
+    let head = moov.get(film.clone())?;
+    let scale = four(head, if head.first() == Some(&1) { 20 } else { 12 })?;
+    let length = (seconds * f64::from(scale)).round() as u64;
+    let (_, trak) = spans(moov).find(|(name, span)| {
+        let hears = |trak| within(trak, &[b"mdia", b"hdlr"])?.get(8..12);
+        name == b"trak" && moov.get(span.clone()).and_then(hears) == Some(b"soun")
+    })?;
+    let list = inside(moov, &inside(moov, &trak, *b"edts")?, *b"elst")?;
+    let body = moov.get(list.clone())?;
+    if four(body, 4) != Some(1) {
+        return None;
+    }
+    let edit = if body.first() == Some(&1) {
+        [length.to_be_bytes(), u64::from(lead).to_be_bytes()].concat()
+    } else {
+        let length = u32::try_from(length).ok()?;
+        [length.to_be_bytes(), lead.to_be_bytes()].concat()
+    };
+    let mut all = vec![(list.start + 8, edit)];
+    let track = inside(moov, &trak, *b"tkhd")?;
+    // Each head's length comes after its dates, which are as wide as it is.
+    for (head, short, long) in [(film, 16, 24), (track, 20, 28)] {
+        let body = moov.get(head.clone())?;
+        let (at, bytes) = if body.first() == Some(&1) {
+            (long, length.to_be_bytes().to_vec())
+        } else {
+            (short, u32::try_from(length).ok()?.to_be_bytes().to_vec())
+        };
+        // A file cut off says none, and is as long as its pieces.
+        let says = body.get(at..at + bytes.len())?;
+        if says.iter().any(|b| *b != 0) {
+            all.push((head.start + at, bytes));
+        }
+    }
+    Some(all)
+}
+
+/// Where the inside of the first box called `name` in `moov` between `from` is.
+fn inside(
+    moov: &[u8],
+    from: &std::ops::Range<usize>,
+    name: [u8; 4],
+) -> Option<std::ops::Range<usize>> {
+    let (_, span) = spans(moov.get(from.clone())?).find(|(n, _)| *n == name)?;
+    Some(from.start + span.start..from.start + span.end)
 }
 
 #[cfg(test)]
@@ -163,6 +271,39 @@ mod tests {
             a_box(*b"moof", &a_box(*b"traf", &trun)),
         ]
         .concat()
+    }
+
+    /// A sound's pieces are counted for where the file ends and not as pictures.
+    #[test]
+    fn a_sound_beside_the_pictures_is_not_counted_as_pictures() {
+        let track = |id: u32, count: u32| {
+            let head = a_box(
+                *b"tkhd",
+                &[[0; 4], [0; 4], [0; 4], id.to_be_bytes()].concat(),
+            );
+            let mut table = a_box(*b"stsz", &[[0; 4], [0; 4], count.to_be_bytes()].concat());
+            for name in [*b"stbl", *b"minf", *b"mdia"] {
+                table = a_box(name, &table);
+            }
+            a_box(*b"trak", &[head, table].concat())
+        };
+        let piece = |id: u32, count: u32| {
+            let head = a_box(*b"tfhd", &[[0; 4], id.to_be_bytes()].concat());
+            let run = a_box(*b"trun", &[[0; 4], count.to_be_bytes()].concat());
+            a_box(*b"moof", &a_box(*b"traf", &[head, run].concat()))
+        };
+        let bytes = [
+            a_box(*b"moov", &[track(1, 30), track(2, 47)].concat()),
+            piece(2, 47),
+            piece(1, 12),
+            piece(2, 20),
+        ]
+        .concat();
+        let path = std::env::temp_dir().join(format!("supersilvia-heard-{}", std::process::id()));
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(cut(&path, &Vec::new()).unwrap(), Some(42));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes, "to the sound's last");
+        let _ = std::fs::remove_file(&path);
     }
 
     /// A file cut in the middle of a piece ends after the one before; one whose head a close had

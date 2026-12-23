@@ -235,6 +235,7 @@ fn a_render_writes_every_kept_frame_and_closes_the_document() {
                 warmup,
                 supersample,
                 format,
+                sound: None,
                 destination: destination.clone(),
             },
         )
@@ -435,6 +436,7 @@ fn a_render_is_shown_frame_by_frame_as_it_is_made() {
             warmup: Warmup::Black,
             supersample: 1,
             format: Format::PngSequence,
+            sound: None,
             destination: dir.clone(),
         },
     )
@@ -531,6 +533,7 @@ fn a_render_hands_the_playhead_back() {
             warmup: Warmup::Black,
             supersample: 1,
             format: Format::PngSequence,
+            sound: None,
             destination: root.clone(),
         },
     )
@@ -645,6 +648,7 @@ fn a_clip_renders_the_same_twice_to_the_byte() {
                 warmup: Warmup::Black,
                 supersample: 1,
                 format: Format::PngSequence,
+                sound: None,
                 destination: destination.clone(),
             },
         )
@@ -821,6 +825,7 @@ fn a_time_driven_picture_is_the_same_at_one_moment_whatever_came_before() {
                 warmup,
                 supersample: 1,
                 format: Format::PngSequence,
+                sound: None,
                 destination: destination.clone(),
             },
         )
@@ -899,6 +904,7 @@ fn a_render_waits_for_its_program() {
             warmup: Warmup::Black,
             supersample: 1,
             format: Format::PngSequence,
+            sound: None,
             destination: destination.clone(),
         },
     )
@@ -1060,6 +1066,7 @@ fn a_render_with_no_file_at_the_end_failed() {
                 warmup: supersilvia::clock::Warmup::Black,
                 supersample: 1,
                 format: Format::Video,
+                sound: None,
                 destination: destination.clone(),
             },
         )
@@ -1289,6 +1296,7 @@ fn a_render_too_large_for_the_gpu_is_refused() {
             warmup: supersilvia::clock::Warmup::Black,
             supersample: 4,
             format: Format::PngSequence,
+            sound: None,
             destination: dir.clone(),
         },
     )
@@ -1330,6 +1338,7 @@ fn render_frames(
             warmup: Warmup::Black,
             supersample: 1,
             format: Format::PngSequence,
+            sound: None,
             destination: dir.to_path_buf(),
         },
     )
@@ -1555,6 +1564,7 @@ fn a_loop_as_long_as_its_master_gear_says_closes() {
             warmup: Warmup::Black,
             supersample: 1,
             format: Format::Gif,
+            sound: None,
             destination: gif.clone(),
         },
     )

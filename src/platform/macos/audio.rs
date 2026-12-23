@@ -119,9 +119,9 @@ pub struct Tap {
 // Core Audio objects are IDs any thread may use.
 unsafe impl Send for Tap {}
 
-/// The IO proc's own state: the mono block, grown once, and the analyzer's closure.
+/// The IO proc's own state: the stereo block, grown once, and the analyzer's closure.
 struct Reader {
-    mono: Vec<f32>,
+    stereo: Vec<f32>,
     analyze: Analyze,
 }
 
@@ -140,12 +140,12 @@ impl Tap {
         self.rate
     }
 
-    /// Start the IO proc, which mixes each block to mono and hands it to `analyze` on Core
+    /// Start the IO proc, which mixes each block to stereo and hands it to `analyze` on Core
     /// Audio's real-time thread.
     pub fn start(&mut self, analyze: impl FnMut(&[f32]) + Send + 'static) -> Result<(), String> {
         let reader = NonNull::from(Box::leak(Box::new(Reader {
-            // A second of mono, which no IO cycle reaches.
-            mono: Vec::with_capacity(self.rate as usize),
+            // A second of stereo, which no IO cycle reaches.
+            stereo: Vec::with_capacity(self.rate as usize * 2),
             analyze: Box::new(analyze),
         })));
         self.reader = Some(reader);
@@ -291,7 +291,7 @@ impl Drop for Tap {
     }
 }
 
-/// The IO proc: every input buffer of the cycle, mixed to mono and handed to the analyzer.
+/// The IO proc: every input buffer of the cycle, mixed to stereo and handed to the analyzer.
 unsafe extern "C-unwind" fn io_proc(
     _device: AudioObjectID,
     _now: NonNull<AudioTimeStamp>,
@@ -319,21 +319,22 @@ unsafe extern "C-unwind" fn io_proc(
         let samples = unsafe { std::slice::from_raw_parts(data.as_ptr(), len) };
         Some((samples, b.mNumberChannels as usize))
     });
-    mixdown(blocks, &mut reader.mono);
-    if reader.mono.is_empty() {
+    mixdown(blocks, &mut reader.stereo);
+    if reader.stereo.is_empty() {
         return 0;
     }
     // A panic stops at the edge of Core Audio's thread rather than unwinding into it.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        (reader.analyze)(&reader.mono);
+        (reader.analyze)(&reader.stereo);
     }));
     0
 }
 
-/// Mix one IO cycle's blocks, each interleaved samples and its channel count, to mono in
-/// `mono`: every channel of every block summed and divided by how many there are. `mono` is
+/// Mix one IO cycle's blocks, each interleaved samples and its channel count, to left and right
+/// by turns in `stereo`: the channels of every block, counted in order, go to each side in turn
+/// and are divided by how many that side has, and one channel alone goes to both. `stereo` is
 /// cleared first and holds the shortest block's frames; it allocates only to grow.
-fn mixdown<'a>(blocks: impl Iterator<Item = (&'a [f32], usize)> + Clone, mono: &mut Vec<f32>) {
+fn mixdown<'a>(blocks: impl Iterator<Item = (&'a [f32], usize)> + Clone, stereo: &mut Vec<f32>) {
     let blocks = blocks.filter(|(_, channels)| *channels > 0);
     let frames = blocks
         .clone()
@@ -341,16 +342,30 @@ fn mixdown<'a>(blocks: impl Iterator<Item = (&'a [f32], usize)> + Clone, mono: &
         .min()
         .unwrap_or(0);
     let channels: usize = blocks.clone().map(|(_, channels)| channels).sum();
-    mono.clear();
-    mono.resize(frames, 0.0);
+    stereo.clear();
+    stereo.resize(frames * 2, 0.0);
+    let mut first = 0;
     for (samples, ch) in blocks {
-        for (sum, frame) in mono.iter_mut().zip(samples.chunks_exact(ch)) {
-            *sum += frame.iter().sum::<f32>();
+        for (sum, frame) in stereo
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(samples.chunks_exact(ch))
+        {
+            for (i, sample) in frame.iter().enumerate() {
+                sum[(first + i) % 2] += sample;
+            }
         }
+        first += ch;
     }
-    let scale = 1.0 / channels.max(1) as f32;
-    for sample in mono.iter_mut() {
-        *sample *= scale;
+    let scale = [channels.div_ceil(2), channels / 2].map(|n| 1.0 / n.max(1) as f32);
+    for frame in stereo.as_chunks_mut::<2>().0 {
+        frame[0] *= scale[0];
+        frame[1] = if channels == 1 {
+            frame[0]
+        } else {
+            frame[1] * scale[1]
+        };
     }
 }
 
@@ -506,25 +521,29 @@ mod tests {
         }
     }
 
-    /// Every channel of every block counts once, and the block is as long as its frames.
+    /// Every channel of every block counts once, on its side, and the block is as long as its
+    /// frames.
     #[test]
-    fn a_cycle_mixes_down_to_mono() {
-        let mut mono = Vec::with_capacity(8);
+    fn a_cycle_keeps_its_sides() {
+        let mut out = Vec::with_capacity(8);
         let stereo = [1.0, 0.0, 0.5, 0.5, -1.0, 1.0];
-        mixdown([(&stereo[..], 2)].into_iter(), &mut mono);
-        assert_eq!(mono, [0.5, 0.5, 0.0]);
+        mixdown([(&stereo[..], 2)].into_iter(), &mut out);
+        assert_eq!(out, stereo);
 
         // Two buffers of one channel each, as a non-interleaved stream arrives.
         let (left, right) = ([1.0, 1.0], [0.0, -1.0]);
-        mixdown([(&left[..], 1), (&right[..], 1)].into_iter(), &mut mono);
-        assert_eq!(mono, [0.5, 0.0]);
+        mixdown([(&left[..], 1), (&right[..], 1)].into_iter(), &mut out);
+        assert_eq!(out, [1.0, 0.0, 1.0, -1.0]);
+
+        mixdown([(&left[..], 1)].into_iter(), &mut out);
+        assert_eq!(out, [1.0; 4], "one channel goes to both");
 
         // Nothing enabled is an empty block, not a division by zero.
-        mixdown(std::iter::empty(), &mut mono);
-        assert!(mono.is_empty());
-        mixdown([(&stereo[..], 0)].into_iter(), &mut mono);
-        assert!(mono.is_empty());
-        assert_eq!(mono.capacity(), 8, "grown once, never shrunk");
+        mixdown(std::iter::empty(), &mut out);
+        assert!(out.is_empty());
+        mixdown([(&stereo[..], 0)].into_iter(), &mut out);
+        assert!(out.is_empty());
+        assert_eq!(out.capacity(), 8, "grown once, never shrunk");
     }
 
     /// Only the loopback's word opens a tap; every other name is GStreamer's to open. Nothing

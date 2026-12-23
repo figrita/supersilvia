@@ -4,6 +4,7 @@
 //! its `frame` port hands to any other graph as a texture. That is what makes an Output
 //! simultaneously the screen, an intermediate buffer, and a feedback source (§2b).
 
+use crate::audio::tape::Takes;
 use crate::graph::PortType::{Action, UniformNumber, VaryingColor};
 use crate::nodes::{
     Category, Control, FrameOf, InputDef, NodeDef, OFF, ON, OptionDef, OptionKind, OutputDef,
@@ -14,11 +15,12 @@ use crate::nodes::{
 /// how fast and how long, how finely it is drawn, and what runs before the first frame and for
 /// how many frames.
 ///
-/// Three are numbers — hidden controls, document data with no port ([`is_number`]) — and three
+/// Three are numbers — hidden controls, document data with no port ([`is_number`]) — and four
 /// are options, drawn here rather than in the option block so the whole of the render folds
 /// under the one **Render** heading.
-pub const RENDER_SETTINGS: [&str; 6] = [
+pub const RENDER_SETTINGS: [&str; 7] = [
     "writer",
+    SOUND,
     "fps",
     "duration",
     "supersampling",
@@ -43,7 +45,28 @@ pub const OFFLINE: &str = "offline";
 /// film rendered at one rate and a set recorded at another are both set once.
 pub const RECORD_FPS: &str = "recordFps";
 
-/// The heading the live recording folds under: its FPS and its Record row. Closed on a new
+/// What is heard in a video file: the render's, and the recording's own. See [`sound_of`].
+pub const SOUND: &str = "sound";
+pub const RECORD_SOUND: &str = "recordSound";
+
+/// What a file may listen to.
+const SOUNDS: &[(&str, &str)] = &[
+    ("main", "Main Input"),
+    ("heard", "What you hear"),
+    ("none", "None"),
+];
+
+/// What the option `key` of an Output listens to, [`SOUND`] or [`RECORD_SOUND`]; `None` for a
+/// file with no sound.
+pub fn sound_of(node: &crate::graph::Node, key: &str) -> Option<Takes> {
+    match node.options.get(key).map(String::as_str) {
+        Some("none") => None,
+        Some("heard") => Some(Takes::Heard),
+        _ => Some(Takes::Main),
+    }
+}
+
+/// The heading the live recording folds under: its FPS, its sound and its Record row. Closed on a new
 /// Output, as the Render section is.
 ///
 /// Not `record`, which is the Record row's button's name.
@@ -197,6 +220,22 @@ pub static DEF: NodeDef = NodeDef {
                 (VIDEO, "Video file"),
                 ("gif", "Animated GIF"),
             ],
+            kind: OptionKind::Runtime,
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: SOUND,
+            label: "Sound",
+            default: "main",
+            choices: SOUNDS,
+            kind: OptionKind::Runtime,
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: RECORD_SOUND,
+            label: "Sound",
+            default: "main",
+            choices: SOUNDS,
             kind: OptionKind::Runtime,
             ..OptionDef::EMPTY
         },

@@ -21,6 +21,7 @@
 pub mod bands;
 pub mod device;
 pub mod monitor;
+pub mod tape;
 pub mod track;
 
 pub use bands::{BANDS, BandConfig};
@@ -598,29 +599,42 @@ struct Feed {
 /// The closure runs on somebody else's thread — cpal's callback or GStreamer's streaming
 /// thread — so everything it needs is moved into it, and after the first few blocks it
 /// allocates nothing.
-fn feed(sample_rate: u32, channels: u16) -> (Feed, impl FnMut(&[f32]) + Send + 'static) {
+fn feed(
+    sample_rate: u32,
+    channels: u16,
+    source: monitor::Source,
+) -> (Feed, impl FnMut(&[f32]) + Send + 'static) {
     let (input, output) = triple_buffer::TripleBuffer::new(&Analysis::default()).split();
     let thresholds = Arc::new(Thresholds::default());
     let levels = Arc::clone(&thresholds);
     let config = Arc::new(Tuning::default());
     let tuning = Arc::clone(&config);
-    let monitor = Monitor::shared().open();
+    let monitor = Monitor::shared().open(source);
     let send = monitor.clone_handle();
     let mut analyzer = Analyzer::new(sample_rate);
     // Sized for the largest block a device is likely to hand over, so the callback does
     // not allocate; a bigger one grows it once.
     let mut mono: Vec<f32> = Vec::with_capacity(4096);
+    let mut stereo: Vec<tape::Stereo> = Vec::with_capacity(4096);
     let mut input = input;
     let analyze = move |samples: &[f32]| {
         analyzer.thresholds = levels.read();
         tuning.read(&mut analyzer.config);
         mono.clear();
+        stereo.clear();
         let ch = usize::from(channels).max(1);
         for frame in samples.chunks(ch) {
-            mono.push(frame.iter().sum::<f32>() / ch as f32);
+            let middle = frame.iter().sum::<f32>() / ch as f32;
+            mono.push(middle);
+            // Two channels are a left and a right. More are an interface's inputs, which are
+            // not sides.
+            stereo.push(if let [left, right] = *frame {
+                [left, right]
+            } else {
+                [middle; 2]
+            });
         }
-        // The same mono mix the analyzer sees, so what you hear is what is measured.
-        send.push(&mono, sample_rate);
+        send.push(&stereo, sample_rate);
         input.write(analyzer.push(&mono));
     };
     (
@@ -636,10 +650,10 @@ fn feed(sample_rate: u32, channels: u16) -> (Feed, impl FnMut(&[f32]) + Send + '
 
 impl Capture {
     /// Open whichever device this names and start analyzing.
-    pub fn open_device(device: &device::Device) -> Result<Self, String> {
+    pub fn open_device(device: &device::Device, whose: monitor::Source) -> Result<Self, String> {
         match device {
-            device::Device::Default => Self::open(),
-            device::Device::Pulse { name } => Self::open_pulse(name),
+            device::Device::Default => Self::open(whose),
+            device::Device::Pulse { name } => Self::open_pulse(name, whose),
         }
     }
 
@@ -647,35 +661,39 @@ impl Capture {
     /// names — `pulsesrc` on Linux, `osxaudiosrc` on a Mac — or, for a name the machine reads
     /// without GStreamer, the Mac's loopback, by its tap.
     ///
-    /// The caps are pinned to mono float at [`track::RATE`] so the analyzer sees exactly what
+    /// The caps are pinned to stereo float at [`track::RATE`] so the analyzer sees exactly what
     /// it sees from a file and from a microphone: one rate everywhere is what makes the three
     /// sources interchangeable at the port level, and it means the sample rate is known here
     /// rather than after caps negotiation.
-    fn open_pulse(name: &str) -> Result<Self, String> {
+    fn open_pulse(name: &str, whose: monitor::Source) -> Result<Self, String> {
         if let Some(tap) = crate::platform::audio::Tap::open(name) {
-            return Self::open_tap(name, tap.map_err(|e| format!("{name}: {e}"))?);
+            return Self::open_tap(name, tap.map_err(|e| format!("{name}: {e}"))?, whose);
         }
         let source = crate::platform::audio::element(name).map_err(|e| format!("{name}: {e}"))?;
-        Self::open_gst(name, &source)
+        Self::open_gst(name, &source, whose)
     }
 
     /// Open the sound of the NDI source NDI names `name`, from a receiver of its own that asks
     /// for no picture — what the Main Input's *Video source* sound is when its video is one.
     pub fn open_ndi(name: &str) -> Result<Self, String> {
         let source = crate::video::ndi::audio_head(name)?;
-        Self::open_gst(name, &source)
+        Self::open_gst(name, &source, monitor::Source::Main)
     }
 
     /// Analyze what `source`, the head of a GStreamer pipeline, hands over, as `name`.
-    fn open_gst(name: &str, source: &crate::platform::Head) -> Result<Self, String> {
+    fn open_gst(
+        name: &str,
+        source: &crate::platform::Head,
+        whose: monitor::Source,
+    ) -> Result<Self, String> {
         use gstreamer::prelude::*;
         let rate = track::RATE;
         gstreamer::init().map_err(|e| format!("{name}: {e}"))?;
-        let (feed, mut analyze) = feed(rate, 1);
+        let (feed, mut analyze) = feed(rate, 2, whose);
         let pipeline = gstreamer::parse::launch(&format!(
             "{} \
              ! audioconvert ! audioresample \
-             ! audio/x-raw,format=F32LE,channels=1,rate={rate},layout=interleaved \
+             ! audio/x-raw,format=F32LE,channels=2,rate={rate},layout=interleaved \
              ! appsink name=sink sync=false max-buffers=4 drop=true",
             source.text
         ))
@@ -727,15 +745,19 @@ impl Capture {
             monitor: feed.monitor,
             device: name.to_string(),
             sample_rate: rate,
-            channels: 1,
+            channels: 2,
         })
     }
 
-    /// Start a tap the machine opened by name, which hands the analyzer mono blocks at its own
+    /// Start a tap the machine opened by name, which hands over stereo blocks at its own
     /// rate from its own thread, as cpal's callback does.
-    fn open_tap(name: &str, mut tap: crate::platform::audio::Tap) -> Result<Self, String> {
+    fn open_tap(
+        name: &str,
+        mut tap: crate::platform::audio::Tap,
+        whose: monitor::Source,
+    ) -> Result<Self, String> {
         let rate = tap.rate();
-        let (feed, analyze) = feed(rate, 1);
+        let (feed, analyze) = feed(rate, 2, whose);
         tap.start(analyze).map_err(|e| format!("{name}: {e}"))?;
         Ok(Self {
             _stream: Stream::Tap(tap),
@@ -745,12 +767,12 @@ impl Capture {
             monitor: feed.monitor,
             device: name.to_string(),
             sample_rate: rate,
-            channels: 1,
+            channels: 2,
         })
     }
 
     /// Open the default input device and start analyzing.
-    pub fn open() -> Result<Self, String> {
+    pub fn open(whose: monitor::Source) -> Result<Self, String> {
         let host = cpal::default_host();
         let device = host
             .default_input_device()
@@ -766,7 +788,7 @@ impl Capture {
         let format = config.sample_format();
         let config: cpal::StreamConfig = config.into();
 
-        let (feed, mut analyze) = feed(sample_rate, channels);
+        let (feed, mut analyze) = feed(sample_rate, channels, whose);
         let err = move |e| log::error!("audio input: {e}");
 
         let stream = match format {

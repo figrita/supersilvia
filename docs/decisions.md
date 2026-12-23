@@ -1500,7 +1500,7 @@ returned. The listing runs in the synth's tick.
 
 **Chosen.** *System audio* on a Mac is a global stereo tap over every process, supersilvia
 included as a PulseAudio monitor includes it on Linux, in a private aggregate device whose IO
-proc mixes to mono and feeds the analyzer's closure directly (`platform::macos::audio::Tap`,
+proc hands both sides to the analyzer's closure directly (`platform::macos::audio::Tap`,
 [media.md](media.md#the-loopback)). It needs only the audio-capture permission.
 
 **Rejected: ScreenCaptureKit's system audio.** It needs a stream over a display, so the
@@ -1594,7 +1594,7 @@ Windows machine starts the folder that script made instead.
 
 ### cpal for the microphone, analyzed in the callback
 
-**Chosen.** The device's own callback mixes to mono, runs a 1024-point Hann FFT with a DC
+**Chosen.** The device's own callback mixes to mono for the analysis, runs a 1024-point Hann FFT with a DC
 blocker in front of it, and publishes RMS, peak and three bands through a triple buffer. The
 callback allocates nothing after start-up. Nothing here smooths but the per-bin EMA the FFT
 needs to stop a band flickering at the block rate.
@@ -3130,15 +3130,15 @@ splice the only command that rewrites a step it did not open.
 ### A monitor is one number, and zero is off
 
 **Chosen.** Every audio source has a `monitor` control: zero is off, anything above it is the
-level, and at zero nothing is queued and no output device is opened. The monitor plays the
-samples the analyzer consumed, so speed, direction, scrubbing and jumps all sound like what
-they are without a second playback pipeline. [media.md](media.md#monitoring) has the shape.
+level, and at zero nothing is queued and no output device is opened. The monitor plays
+the track between where the source was and where it is, so speed, direction, scrubbing and jumps
+all sound like what they are without a second playback pipeline. [media.md](media.md#monitoring) has the shape.
 
 **Rejected: an on/off option and a separate level.** A node that is already too tall does not
 get two rows for one idea, and a level on a monitor is not mixing — it is not deafening
 yourself while placing a threshold.
 
-**Rejected: pan.** The monitor sends the same sample to every channel. A monitor that panned
+**Rejected: pan.** The monitor plays a source's own left and right. A monitor that panned
 would be the beginning of a second mixer, which is
 [affordances.md](../proposals/affordances.md)'s F4 and not this.
 
@@ -6793,14 +6793,14 @@ and a lift the size of the one token silvia's own indicator steps.
 the end a person is usually looking at: the sequencer lane is off to the left and the node it
 is driving is what you are watching.
 
-### Recording is the Output's, picture only
+### Recording is the Output's
 
 **Chosen.** A **Record** section on the Output, under a heading of its own between Render and
 Send and closed on a new Output: an **FPS** of its own, then a row with one button that toggles
 **Record** and **Stop** and a line that says how long and how many frames dropped. It writes the
 Output's picture, at its resolution and that FPS, to an `.mp4` in `recordings/` on the hardware
 encoder the render's video writer uses, while the show plays, and stops on Stop, a delete, a
-resize, a closed tab, another project or quitting. No sound. See
+resize, a closed tab, another project or quitting. See
 [rendering.md](rendering.md#live-recording) and [ui.md](ui.md#the-record-section).
 
 **Chosen: slots of the show's clock, a repeat counted as dropped.** The file has one frame per
@@ -6846,9 +6846,19 @@ finished image: the node would have to pick a resolution and draw the field into
 its own, which is an Output in disguise. The Output already is the finished picture, at its
 resolution.
 
-**Rejected: recording with audio.** Keeping sound and picture in sync — two clocks, an
-encoder's latency, a dropped frame against a continuous stream — is the hard part of a
-recorder, and it was left out to keep this simple. The render job's own video is silent too.
+**Chosen: the sound of the show in the file, one mix for the speakers and for it.** Every source
+dates what it plays by the show's clock, which is the clock the file's slots are cut from, so
+sound and picture have one time and there is nothing to keep in sync; a render has it by the same
+code, its clock stepped. A device's sound is dated by its arrival, and its drift is taken up 60 ms
+at a time. See [media.md](media.md#monitoring).
+
+**Chosen: a Sound select, on the Main Input.** *Main Input*, *What you hear* or *None*. The Main
+Input is what the show is played to, and it is most often turned down in the monitor because the
+room is already playing it, so a file that had only what is turned up would come out silent for
+the commonest show there is. **Rejected: both at once**, the Main Input and everything turned up:
+where the Main Input is the system's own sound, whatever is turned up is in it already, and would
+be there twice. **Rejected: a level.** The Main Input's is the room's or the file's, and an editor
+has a fader.
 
 ### The Status box is a terminal pane with a verdict first, and waiting is what the CPU clock did not see
 

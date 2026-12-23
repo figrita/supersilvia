@@ -56,6 +56,9 @@ jpegdec                 jpeg
 # the clip cache and the render writer (video/clip.rs, video/encode.rs)
 mp4mux                  isomp4
 qtdemux                 isomp4
+# its sound: AAC, and Opus where a machine's own GStreamer has no AAC
+avenc_aac               libav
+opusenc                 opus
 h264parse               videoparsersbad
 h265parse               videoparsersbad
 av1parse                videoparsersbad

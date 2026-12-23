@@ -685,7 +685,7 @@ fn the_main_inputs_video_source_sound_follows_the_clip_chosen_after_it() {
         audio: AudioSource::Video,
         ..MainInput::default()
     };
-    live.reconcile(&want, &resolve, &cache, &FRAME_TIME);
+    live.reconcile(&want, &resolve, &cache, (&FRAME_TIME, 0.0));
     assert!(!live.hears(), "no clip, nothing to hear");
 
     want.video = VideoSource::File {
@@ -693,7 +693,7 @@ fn the_main_inputs_video_source_sound_follows_the_clip_chosen_after_it() {
     };
     let deadline = Instant::now() + Duration::from_secs(30);
     while live.analysis().bands[0] <= 0.05 {
-        live.reconcile(&want, &resolve, &cache, &FRAME_TIME);
+        live.reconcile(&want, &resolve, &cache, (&FRAME_TIME, 0.0));
         assert!(
             Instant::now() < deadline,
             "the clip's soundtrack never reached the bass band: {}, {:?}",
@@ -706,7 +706,7 @@ fn the_main_inputs_video_source_sound_follows_the_clip_chosen_after_it() {
     want.levels[0] = 0.05;
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
-        live.reconcile(&want, &resolve, &cache, &FRAME_TIME);
+        live.reconcile(&want, &resolve, &cache, (&FRAME_TIME, 0.0));
         live.set_levels(want.levels);
         let (edges, total) = live.crossings();
         live.delivered(total);

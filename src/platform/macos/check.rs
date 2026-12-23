@@ -6,7 +6,7 @@
 //! there is nothing further to ask.
 
 use crate::check::{Group, Line, el};
-use crate::platform::elements::{BAD, FORMATS, GOOD, IMPORT, PIPELINES, STILLS, TEXT};
+use crate::platform::elements::{BAD, FORMATS, GOOD, IMPORT, PIPELINES, SOUND, STILLS, TEXT};
 
 /// The rows of `packaging/gstreamer-plugins.txt` for macOS, grouped by what each serves; the
 /// hardware codecs are `platform::video::CODECS`, which `--check` asks after separately.
@@ -17,6 +17,7 @@ pub const GROUPS: &[Group] = &[
         required: false,
         elements: &[IMPORT],
     },
+    SOUND,
     STILLS,
     TEXT,
     Group {

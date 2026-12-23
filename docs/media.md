@@ -95,7 +95,7 @@ again are left out.
 
 *System audio (what you hear)* captures the default output's monitor — what OBS calls Desktop
 Audio. cpal cannot: its Linux host is ALSA and ALSA does not expose a PipeWire monitor. So
-`Capture` has a second backend, a `pulsesrc ! audioconvert ! appsink` pipeline pinned to mono
+`Capture` has a second backend, a `pulsesrc ! audioconvert ! appsink` pipeline pinned to stereo
 at `track::RATE`, handing blocks to the same analyzer the cpal callback does. The device name
 `@DEFAULT_MONITOR@` is resolved by the server on connect, so the loopback **follows** the
 default output rather than pinning whichever one was default when the panel was drawn.
@@ -105,7 +105,7 @@ there is no GStreamer in it. `platform::macos::audio::Tap` describes a stereo ta
 process (`CATapDescription`'s global tap excluding none), private and unmuted, makes it
 (`AudioHardwareCreateProcessTap`), and puts it in a private aggregate device of its own whose
 only input is the tap. An IO proc on that device runs on Core Audio's real-time thread, mixes
-each cycle's buffers to mono in a block grown once, and hands it to the same analyzer closure
+each cycle's buffers to a left and a right in a block grown once, and hands it to the same analyzer closure
 cpal's callback feeds, at the device's own rate. Dropping the capture stops and destroys the
 proc, then destroys the aggregate device and the tap. `platform::audio::Tap::open` answers the
 tap for `@DEFAULT_MONITOR@` and nothing for any other name, which GStreamer opens, and on Linux
@@ -185,8 +185,9 @@ for the same bytes chain a camera's frames take. Another monitor or a window is 
 
 ## Audio
 
-`src/audio/` owns the device. cpal calls back with each block, the block is mixed to mono,
-pushed through the analyzer, and the result published. The callback never allocates after
+`src/audio/` owns the device. cpal calls back with each block, both sides of it go to
+[the monitor](#monitoring) and to any file being made, and the block mixed to mono is pushed
+through the analyzer and the result published. The callback never allocates after
 start-up.
 
 The analysis is a 1024-point real FFT, which is 21 ms at 48 kHz and 47 Hz a bin: enough to
@@ -367,27 +368,34 @@ Every audio source has a `monitor` control: **zero is off and anything above it 
 One row rather than a switch and a fader, on nodes that are already tall, and at zero nothing
 is queued and no output device is opened — a graph that is not monitoring costs nothing.
 
-Until this existed a `video` node made **no sound at all**. The cache is a picture format, the
-soundtrack is decoded for analysis and never played, and nothing opened an output. silvia is
-not better designed here — its analyzer explicitly refuses to connect to the destination — it
-simply gets sound free from the `<video>` element it analyzes, and we gave that up when we
-replaced the element with a cache and a sample buffer.
+The transcoded cache is a picture format, so a `video` node's sound is its soundtrack's decode,
+read twice: mixed to mono for the analyzer, and in stereo for the ears (`Reader::play`).
 
-**The monitor plays exactly the samples the analyzer consumed.** `Reader` already reads the
-span of audio each frame covers; handing the same slice to the output is the whole
-implementation, and the behavior falls out of it rather than being written: at 2x a frame
-reads two seconds and plays them in one, so it pitches like tape; a clip played backwards
-reads the span backwards; scrubbing reads scattered windows, which is the sound of scrubbing
-tape because it is the same operation; and a jump reads one window, so a cut sounds like a
-cut. A second playback pipeline chasing the picture would have to be argued into every one of
-those.
+**What is played is the track between where the source was and where it is**, fitted to the time
+that went by, and speed, direction and scrubbing need nothing of their own: at 2x a tick reads
+two ticks' worth and plays them in one, so it pitches up like tape; a clip played backwards is
+heard backwards; scrubbing plays what is dragged over; and a source put somewhere else, or going
+past eight times its speed, plays on from where it landed, so a cut sounds like a cut. A stopped
+source is silent. Where the sound does not follow on, two milliseconds ease the one into the
+other, since a bare edge is a click. At its own speed a track comes out sample for sample. A clip
+is read where its Time is and not where its picture is, which stands still for a frame at a time.
 
 One device, shared. Each source owns a channel holding samples at the device's rate, resampled
 on the way in by linear interpolation carrying its phase across blocks. The mix sums every
-channel at its volume and clamps, because two loud sources sum past full scale and wrapping is
-a bang. The queue is a `Mutex<VecDeque>` rather than a lock-free ring, because a lock-free ring
+channel at its volume, left and right by turns over the device's channels, and holds the sum
+under full: nothing under 0.9 is touched, and what is over it is bent rather than cut. The queue is a `Mutex<VecDeque>` rather than a lock-free ring, because a lock-free ring
 means `unsafe` and `unsafe` lives in `render/`; the output callback uses `try_lock` and plays
 silence rather than waiting, so contention is a click and never a stall.
+
+**A file being made is one more listener on that mix** (`audio/tape.rs`). A `Tape` is a run of
+stereo at 48 kHz that starts on the file's first moment, and every source adds to it what it
+sends the speakers, at its own place on the show's clock. A clip or a sound file knows which
+moments it played. A device's blocks have only their arrival, on a thread of their own, so they
+follow one another and are put back on the clock where the device has drifted 60 ms from it.
+What a tape takes is the Output's **Sound**: the *Main Input* at its own level, wherever its
+Monitor is, since a show played to the room's own sound has it down or it would howl; or *What
+you hear*, every source as loud as it is turned up. The import window's preview is on no tape.
+While a render runs, what plays by the clock goes to its tape alone and not to the speakers.
 
 **A channel lives exactly as long as its owner.** A `video` node opens one when it is made, an
 `audioin` node's capture and the Main Input's own capture each open one with a clone handed to
@@ -964,6 +972,16 @@ for its muxer, which writes pieces that play before the file is closed
 A PNG or a GIF whose writing fails is taken away as a video is, so a full disk leaves the
 sequence's whole pictures and no cut-off one.
 
+**Sound is a second stream beside the picture**: stereo at 48 kHz, one run as long as the
+pictures are, from [the mix](#monitoring). It is AAC at 192 kb/s, by libav's encoder
+(`avenc_aac`), which every package carries, or by the FDK plugin where a distribution has that in
+its place, and Opus where there is neither, which browsers, VLC and most editors play and some
+phones do not. A machine with none of the three writes the picture alone. A sound encoder puts a
+lead of its own before what it was given — 1024 samples for libav's AAC, 2048 for FDK's — and the muxer does not say so,
+so the closed file's edit list is written to pass over it and to end with the last picture
+(`unfinished::skip_lead`). `tests/gpu_sound.rs` renders and records a track of clicks and finds
+each on its own moment, within a millisecond.
+
 **A size the encoder does not take is refused before anything is made**, by the widths and heights
 its element declares, which the plugins read from the GPU: Intel's H.264 takes 32 to 4096 pixels a
 side. The refusal names the limit.
@@ -993,13 +1011,13 @@ rather than a decision: `sink_other_streams` sent every non-video pad to a `fake
 no soundtrack to analyze.
 
 It is picked up now, from the **source** rather than from the cache. `audio::Track` decodes
-the original once into mono `i16` at 48 kHz, written into the project's `cache/` beside the
+the original once into stereo `i16` at 48 kHz, written into the project's `cache/` beside the
 transcode and read a few kilobytes at a time as the playhead needs them. It travels with the
 folder for the same reason the transcode does, and is keyed the same way — on the file
 alone, not on the size cap, since a resolution change does not change what a track sounds
 like. Giving the cache an
-audio track instead would mean re-encoding a soundtrack lossily on top of the source for
-something only the analyzer reads.
+audio track instead would mean re-encoding a soundtrack lossily on top of the source, to be
+decoded again for every reader.
 
 The decode writes into a temporary named for itself and renames it over the track once whole,
 so a `video` node and the Main Input decoding one clip at once both get the whole track. A

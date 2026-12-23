@@ -1055,6 +1055,15 @@ counts in hundredths of a second, so frame `i` is held from `round(100 i ÷ fps)
 `round(100 (i + 1) ÷ fps)` hundredths and a loop lasts its length to the hundredth; a browser
 holds any frame under two hundredths for ten, so a GIF plays as rendered at 50 fps and under.
 
+**A video has the sound that plays while it is on screen**, unless its **Sound** says *None*. A
+tick at `T` plays each source from where the last tick left it, so what is heard under a frame is
+known once the next one is stepped to: the sound of the last frame is had by one tick past it
+that draws nothing. Every source is driven to the frame's own time, so the sound is exact at any
+frame rate, and the first sample is the first kept frame's. A device says nothing in a render,
+and a film of a Main Input with no file has no sound stream. A PNG sequence and a GIF hold none.
+The Main Input and a `video` hold the render while a soundtrack is still being decoded, as they do
+for a frame.
+
 **A render is shown as it is made.** Every rendered frame is drawn into the Output's own
 ring and published like any other, so a picture window on the Output, the node's picture
 and the mix of a deck it is on step through the film one frame at a time, a tick behind as
@@ -1148,7 +1157,7 @@ warm-up and reads the PNGs back.
 **A recording is an Output's picture written to a video while the show plays** — hands, MIDI, a
 live camera — where [the render job](#the-render-job) steps time a frame at a time. It is the
 Output's own, started and stopped by the Record row under its own **Record** heading
-([ui.md](ui.md#the-record-section)), and **picture only**: no sound is in the file.
+([ui.md](ui.md#the-record-section)).
 `synth/record.rs` is the synth's half, `video/record.rs` the file and `app/record.rs` the
 editor's.
 
@@ -1167,6 +1176,13 @@ and its slots repeat the frame before **on purpose**, a marker in the same queue
 counted as nothing. A first slot with nothing before it is black. So the file is as long as the
 show was — sixty seconds of performance is sixty seconds of film, to the nearest frame — and the
 row's **dropped** count is exactly the frames in the file that are a repeat it did not mean.
+
+**It has the show's sound**, unless its Record section's **Sound** says *None*: the Main Input's,
+or everything that is turned up, taken off [the mix](media.md#monitoring) by a tape that starts
+on the first slot. A sound is on the moment it was heard, which is the moment its picture was
+drawn. The tape is read 150 ms behind the clock, the time a device's block has to arrive, and a
+stop waits as long. Sound is handed to the writer beside the pictures and is never refused: a
+repeated frame hides a missing picture, and nothing hides a missing sound.
 
 **Nothing waits.** The read is the never-waiting one: `Readbacks::request_record` before the
 draw, a pass copying the frame whole and premultiplied into a target the Output's size and a

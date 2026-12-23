@@ -205,7 +205,7 @@ impl VideoNode {
             )),
             scope: crate::nodes::audio_ports::Waveform::default(),
             sound: Sound::Silent,
-            monitor: audio::Monitor::shared().open(),
+            monitor: audio::Monitor::shared().open(audio::monitor::Source::Node),
             config: bands::DEFAULT,
             levels: [1.0; bands::BANDS],
         }
@@ -264,12 +264,19 @@ impl VideoNode {
         self.wanted = Some(wanted);
     }
 
-    /// Read the soundtrack at `seconds` and publish what it says.
+    /// Read the soundtrack at `seconds` and publish what it says, and play it where a clip of
+    /// `length` seconds has reached.
     ///
     /// Every value a graph sees comes from here, including the events: a crossing found
     /// inside this read carries the moment it happened, so an envelope downstream gets the
     /// beat where it fell rather than where the frame noticed it.
-    fn tick_audio(&mut self, id: NodeId, ctx: &mut TickContext<'_>, seconds: f64) {
+    fn tick_audio(
+        &mut self,
+        id: NodeId,
+        ctx: &mut TickContext<'_>,
+        seconds: f64,
+        length: Option<f64>,
+    ) {
         if let Sound::Decoding(rx) = &self.sound {
             match rx.try_recv() {
                 Ok(track) => {
@@ -306,11 +313,14 @@ impl VideoNode {
         }
 
         let read = reader.advance_to(seconds);
-        // The monitor plays exactly the samples the analysis just consumed, which is why a
-        // scrub sounds like a scrub and a negative speed plays backwards: it is the same read,
-        // not an imitation of one.
         self.monitor.set_volume(ctx.input(id, "monitor") as f32);
-        self.monitor.push(reader.last_samples(), audio::track::RATE);
+        // Where the clip is and not where its picture is: a picture is held for a frame, and a
+        // sound read at it would stop and start with it.
+        if let Some(length) = length {
+            let every = (ctx.option(id, "loop") != "hold").then_some(length);
+            let now = ctx.heard_at(self.shown * length, every);
+            reader.play(now, &self.monitor);
+        }
         for (b, name) in bands::NAMES.into_iter().enumerate() {
             ctx.publish(id, name, f64::from(read.analysis.bands[b]));
         }
@@ -355,6 +365,7 @@ impl CpuNode for VideoNode {
 
     fn waiting(&self) -> bool {
         self.asked.is_some() && self.asked != self.delivered
+            || matches!(self.sound, Sound::Decoding(_))
     }
 
     fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
@@ -412,7 +423,7 @@ impl CpuNode for VideoNode {
         let offset = ctx.input(id, crate::nodes::timing::OFFSET);
 
         // Where the picture is, in seconds, so the soundtrack can be read at the same place.
-        let mut seconds = None;
+        let (mut seconds, mut long) = (None, None);
         self.asked = None;
         let frame = match &mut self.stage {
             Stage::Playing(player) => {
@@ -442,6 +453,7 @@ impl CpuNode for VideoNode {
                 };
                 let index = clip::frame_at(self.shown, frames, !hold);
                 seconds = Some(index as f64 / info.fps.max(0.001));
+                long = Some(length);
                 player.request(index);
                 self.asked = Some(index);
                 if let Some(e) = player.error() {
@@ -460,7 +472,7 @@ impl CpuNode for VideoNode {
         );
         // After the picture, and at the picture's own time: the soundtrack is read where the
         // frame is, not where the wall clock is, so a scrub scrubs the sound with it.
-        self.tick_audio(id, ctx, seconds.unwrap_or(0.0));
+        self.tick_audio(id, ctx, seconds.unwrap_or(0.0), long);
     }
 
     /// Always a scope, even with no file open.

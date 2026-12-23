@@ -180,6 +180,12 @@ impl Live {
         }
     }
 
+    /// Whether its sound is a file's, which a render plays, rather than a device's, which it
+    /// cannot.
+    pub fn plays_a_file(&self) -> bool {
+        !matches!(self.sound, Sound::Silent)
+    }
+
     /// Whether anything is actually being heard, as opposed to chosen.
     pub fn hears(&self) -> bool {
         self.capture.is_some() || matches!(self.sound, Sound::Ready(_))
@@ -281,7 +287,7 @@ impl Live {
         want: &MainInput,
         resolve: &dyn Fn(&str) -> PathBuf,
         cache: &Path,
-        time: &crate::transport::Time,
+        (time, elapsed): (&crate::transport::Time, f64),
     ) {
         let video_changed = self.video_wanted.as_ref() != Some(&want.video);
         if video_changed {
@@ -304,7 +310,7 @@ impl Live {
             self.position.step(1.0, time);
         }
         self.tick_video();
-        self.tick_audio(want);
+        self.tick_audio(want, elapsed);
     }
 
     /// Own the file's time: `Some(t)` places the clip and the sound at `t` seconds on the
@@ -313,9 +319,11 @@ impl Live {
         self.driven = t;
     }
 
-    /// Is the file's picture not yet the frame its position names: what a render holds for.
+    /// Is the file's picture not yet the frame its position names, or its sound not yet read:
+    /// what a render holds for.
     pub fn waiting(&self) -> bool {
         matches!(&self.picture, Picture::Stills(stills) if stills.decoding())
+            || matches!(self.sound, Sound::Decoding(_))
             || self.clip_asked.is_some() && self.clip_asked != self.clip_delivered
     }
 
@@ -452,13 +460,15 @@ impl Live {
         self.analysis = Analysis::default();
         match want {
             AudioSource::None => {}
-            AudioSource::Live { device } => match Capture::open_device(device) {
-                Ok(capture) => {
-                    capture.set_config(bands::DEFAULT);
-                    self.capture = Some(capture);
+            AudioSource::Live { device } => {
+                match Capture::open_device(device, audio::monitor::Source::Main) {
+                    Ok(capture) => {
+                        capture.set_config(bands::DEFAULT);
+                        self.capture = Some(capture);
+                    }
+                    Err(e) => self.error = Some(e),
                 }
-                Err(e) => self.error = Some(e),
-            },
+            }
             AudioSource::File { asset } => self.decode(&resolve(asset), cache),
             // The video source's soundtrack: a clip's, or an NDI source's own sound.
             AudioSource::Video => match video {
@@ -498,7 +508,7 @@ impl Live {
         });
         self.sound = Sound::Decoding(rx);
         self.monitor
-            .get_or_insert_with(|| audio::Monitor::shared().open());
+            .get_or_insert_with(|| audio::Monitor::shared().open(audio::monitor::Source::Main));
     }
 
     // --- one frame's worth ------------------------------------------------------------
@@ -659,7 +669,7 @@ impl Live {
         }
     }
 
-    fn tick_audio(&mut self, want: &MainInput) {
+    fn tick_audio(&mut self, want: &MainInput, elapsed: f64) {
         if let Sound::Decoding(rx) = &self.sound {
             match rx.try_recv() {
                 Ok(Err(e)) => {
@@ -697,7 +707,12 @@ impl Live {
             let read = reader.advance_to(at);
             self.analysis = read.analysis;
             if let Some(monitor) = &self.monitor {
-                monitor.push(reader.last_samples(), audio::track::RATE);
+                let now = audio::track::Moment {
+                    elapsed,
+                    position: at,
+                    every: Some(length),
+                };
+                reader.play(now, monitor);
             }
         }
     }
@@ -800,7 +815,7 @@ impl Live {
                 } else {
                     capture.device.clone()
                 };
-                format!("{name}, {} Hz mono", capture.sample_rate)
+                format!("{name}, {} Hz", capture.sample_rate)
             }
             (Some(capture), _) => format!("{}, {} Hz", capture.device, capture.sample_rate),
             (None, _) => match &self.sound {
@@ -830,7 +845,9 @@ impl crate::synth::Synth {
         // else is a path of its own. The live half never learns where the project is.
         let resolve = |reference: &str| -> PathBuf { assets.resolve(reference) };
         let cache = assets.cache_dir();
-        self.main_input.reconcile(want, &resolve, &cache, time);
+        let elapsed = self.clock.elapsed();
+        self.main_input
+            .reconcile(want, &resolve, &cache, (time, elapsed));
         // Asking PulseAudio costs a round trip, so it happens once at the start and again
         // only when a hand has thrown the list away: devices do not appear mid-frame. The
         // question is whether it has been *asked*, not whether it answered with anything —

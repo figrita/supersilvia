@@ -14,6 +14,11 @@
 //! loop is not drawn ([`Synth::drawing`]'s freeze), and its slots repeat the frame before on
 //! purpose, counted as nothing. The file is as long as the show was, to the frame.
 //!
+//! **The sound is the show's own**, taken off a [`Tape`] that starts on the first slot: what the
+//! Main Input plays or everything that is turned up, as the Output's Sound says, each at the
+//! moment it was heard. It is handed over a little behind the pictures, which is the time a
+//! device's block takes to arrive.
+//!
 //! **Nothing here waits.** The read is a request and a later collect, the writer a queue that
 //! refuses what it has no room for, and a stop a flag: the reads still on the GPU are taken as
 //! they land, then the queue is closed and the writer finishes the file on its own thread,
@@ -27,6 +32,8 @@
 //! See [docs/rendering.md](../../docs/rendering.md#live-recording).
 
 use super::Synth;
+use crate::audio::monitor::{Listening, Monitor};
+use crate::audio::tape::{LAG, Takes, Tape};
 use crate::graph::NodeId;
 use crate::render::readback::Recorded as Read;
 use crate::video::record::{Picture, Recorder, frames_for, slot_at};
@@ -41,6 +48,8 @@ const DRAIN: f64 = 2.0;
 pub struct RecordRequest {
     pub output: NodeId,
     pub fps: f64,
+    /// What the file listens to; nothing, and it has no sound.
+    pub sound: Option<Takes>,
     pub destination: PathBuf,
     /// Which recording this is, as the editor counts them, carried back on its progress and
     /// its end.
@@ -98,6 +107,9 @@ pub(super) struct Recording {
     /// Whether this tick's job draws the Output.
     drawn: bool,
     stop: Option<Stop>,
+    sound: Option<Takes>,
+    /// The sound since the first slot, where the file has any.
+    tape: Option<Listening>,
     recorder: Recorder,
 }
 
@@ -162,6 +174,9 @@ impl Recording {
             why: None,
             at: 0.0,
         });
+        if let Some(tape) = self.tape.take() {
+            self.recorder.hear(tape.take(stop.at + LAG));
+        }
         self.recorder.close(stop.frames);
         Finishing {
             output: self.output,
@@ -198,7 +213,7 @@ impl Synth {
         };
         let size = crate::nodes::output::resolution_of(node);
         let fps = request.fps.max(1.0);
-        match Recorder::start(&request.destination, size, fps) {
+        match Recorder::start(&request.destination, size, fps, request.sound.is_some()) {
             Ok(recorder) => self.recordings.push(Recording {
                 output: request.output,
                 seq: request.seq,
@@ -210,6 +225,8 @@ impl Synth {
                 asked: None,
                 drawn: false,
                 stop: None,
+                sound: request.sound.filter(|_| recorder.hears()),
+                tape: None,
                 recorder,
             }),
             Err(e) => refuse(self, e),
@@ -255,6 +272,9 @@ impl Synth {
                 continue;
             }
             let start = *r.start.get_or_insert(now);
+            if let Some(takes) = r.sound.take() {
+                r.tape = Some(Monitor::shared().listen(Tape::new(takes, start, LAG)));
+            }
             let slot = slot_at(now - start, r.fps);
             if r.entered.is_none_or(|e| slot > e) {
                 r.entered = Some(slot);
@@ -288,6 +308,11 @@ impl Synth {
                 };
                 r.recorder.offer(slot, picture);
             }
+            // Up to the stop and no further.
+            if let Some(tape) = &r.tape {
+                let end = r.stop.as_ref().map_or(now, |s| now.min(s.at + LAG));
+                r.recorder.hear(tape.take(end));
+            }
             if let Some(e) = r.recorder.error() {
                 r.stop(now, Some(e));
             }
@@ -296,11 +321,12 @@ impl Synth {
         while i < self.recordings.len() {
             let r = &self.recordings[i];
             let drained = r.stop.as_ref().is_some_and(|s| {
-                now - s.at > DRAIN
-                    || !self
-                        .renderer
-                        .as_ref()
-                        .is_some_and(|renderer| renderer.record_pending(r.output))
+                let reading = self
+                    .renderer
+                    .as_ref()
+                    .is_some_and(|renderer| renderer.record_pending(r.output));
+                let listening = r.tape.is_some() && now - s.at < LAG;
+                now - s.at > DRAIN || !(reading || listening)
             });
             if drained {
                 let r = self.recordings.swap_remove(i);

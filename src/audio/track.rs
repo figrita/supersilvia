@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A file's soundtrack, decoded to mono once and held in memory.
+//! A file's soundtrack, decoded to stereo once and kept in the project's cache.
+//!
+//! It is read two ways. The analyzer hears both sides as one ([`Reader::advance_to`]); the
+//! speakers and a file being made get both ([`Reader::play`]).
 //!
 //! **Why decoded once, and why not from the transcoded cache.** The cache is an all-intra
 //! video written so any frame can be drawn in any order; it carries no audio, and giving it
@@ -20,14 +23,15 @@
 //! This is silvia's shadow player — a second, hidden media element analyzed independently of
 //! the visible one — with the playing part taken out, because we do not need it to play.
 //!
-//! **The samples live beside the transcode, not on the heap.** Mono `i16` at 48 kHz is about
-//! six megabytes a minute; an hour-long file is four hundred, and a VHS transfer is an
+//! **The samples live beside the transcode, not on the heap.** Stereo `i16` at 48 kHz is about
+//! twelve megabytes a minute; an hour-long file is seven hundred, and a VHS transfer is an
 //! hour-long file. Holding that in memory per node was the first shape of this and it does
 //! not survive contact with a real library. Written into the cache directory instead, it is
 //! read a few kilobytes at a time as the playhead needs them — the page cache does the rest —
 //! and it is decoded once *ever* rather than once per launch, which is how the video cache
 //! beside it already works.
 
+use super::tape::{Stereo, grid};
 use super::{Analysis, Analyzer, FFT_SIZE};
 use crate::video::file;
 use gstreamer as gst;
@@ -47,14 +51,14 @@ enum Store {
     /// In the cache, as little-endian `i16`. What a real file uses.
     File(std::sync::Mutex<std::fs::File>),
     /// On the heap. For tests, and for a track short enough that a file would be silly.
-    Memory(Vec<f32>),
+    Memory(Vec<Stereo>),
 }
 
-/// A decoded soundtrack: mono at `RATE`.
+/// A decoded soundtrack: stereo at `RATE`.
 #[derive(Debug)]
 pub struct Track {
     store: Store,
-    /// Samples, however they are stored.
+    /// Stereo samples, however they are stored.
     len: usize,
 }
 
@@ -70,9 +74,18 @@ impl Default for Track {
 /// Decodes started in this process, which names each one's temporary.
 static DECODES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Bytes per stored sample. `i16` rather than `f32`: it halves a long file, and sixteen bits
+/// Bytes per stored sample of one side. `i16` rather than `f32`: it halves a long file, and sixteen bits
 /// is four more than the dynamic range any of this measures.
 const SAMPLE_BYTES: usize = 2;
+
+/// Bytes per stored moment: both sides, left first.
+const STEREO_BYTES: usize = 2 * SAMPLE_BYTES;
+
+/// One moment as it is stored.
+pub fn stereo(bytes: &[u8; STEREO_BYTES]) -> Stereo {
+    let [a, b, c, d] = *bytes;
+    [[a, b], [c, d]].map(|side| f32::from(i16::from_le_bytes(side)) / 32768.0)
+}
 
 impl Track {
     /// Decode the audio of `path` into `cache`, or open what is already there.
@@ -110,7 +123,7 @@ impl Track {
         );
 
         // Ends at EOS, or at the first error, which leaves no track behind.
-        if let Err(e) = pull(path, RATE, |bytes| out.write_all(bytes).is_ok()) {
+        if let Err(e) = pull(path, (RATE, 2), |bytes| out.write_all(bytes).is_ok()) {
             drop(out);
             let _ = std::fs::remove_file(&partial);
             return Err(e);
@@ -132,15 +145,20 @@ impl Track {
             .metadata()
             .map_err(|e| format!("{}: {e}", cached.display()))?
             .len() as usize
-            / SAMPLE_BYTES;
+            / STEREO_BYTES;
         Ok(Self {
             store: Store::File(std::sync::Mutex::new(file)),
             len,
         })
     }
 
-    /// A track of known samples, for tests.
+    /// A track of known samples, the same on both sides, for tests.
     pub fn from_samples(samples: Vec<f32>) -> Self {
+        Self::from_stereo(samples.into_iter().map(|s| [s; 2]).collect())
+    }
+
+    /// A track of known samples, for tests.
+    pub fn from_stereo(samples: Vec<Stereo>) -> Self {
         Self {
             len: samples.len(),
             store: Store::Memory(samples),
@@ -168,44 +186,61 @@ impl Track {
         ((t * f64::from(RATE)) as usize).min(self.len)
     }
 
-    /// Read samples `a..b` into `out`, which is cleared first.
+    /// Add samples `a..b` to the end of `out`, each as `each` makes it.
     ///
     /// A read failure is silence rather than an error: the file is in a cache directory
     /// somebody may empty at any moment, and a graph that stops drawing because of that would
     /// be worse than one that goes quiet.
-    fn read(&self, a: usize, b: usize, out: &mut Vec<f32>) {
-        out.clear();
+    fn read<T>(&self, a: usize, b: usize, out: &mut Vec<T>, each: impl Fn(Stereo) -> T) {
+        let b = b.min(self.len);
         if a >= b {
             return;
         }
         match &self.store {
-            Store::Memory(samples) => out.extend_from_slice(&samples[a..b]),
+            Store::Memory(samples) => out.extend(samples[a..b].iter().map(|s| each(*s))),
             Store::File(file) => {
                 let Ok(mut file) = file.lock() else { return };
                 if file
-                    .seek(std::io::SeekFrom::Start((a * SAMPLE_BYTES) as u64))
+                    .seek(std::io::SeekFrom::Start((a * STEREO_BYTES) as u64))
                     .is_err()
                 {
                     return;
                 }
-                let mut bytes = vec![0u8; (b - a) * SAMPLE_BYTES];
+                let mut bytes = vec![0u8; (b - a) * STEREO_BYTES];
                 if file.read_exact(&mut bytes).is_err() {
                     return;
                 }
-                out.extend(
-                    bytes
-                        .as_chunks::<SAMPLE_BYTES>()
-                        .0
-                        .iter()
-                        .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0),
-                );
+                out.extend(bytes.as_chunks().0.iter().map(|s| each(stereo(s))));
             }
         }
     }
 
-    /// Samples from `from` to `to` into `out`, empty when the range is backwards or outside.
+    /// Both sides of the `len` samples from `from`, which may be before the start or past the
+    /// end: silence there, or round again where the track comes back every `every` samples.
+    fn stretch(&self, from: i64, len: usize, every: Option<i64>) -> Vec<Stereo> {
+        let mut out = Vec::with_capacity(len);
+        while out.len() < len {
+            let at = from + out.len() as i64;
+            let at = every.map_or(at, |every| at.rem_euclid(every));
+            let left = len - out.len();
+            // How far this run goes before the track comes round.
+            let run = every.map_or(left, |every| left.min((every - at) as usize));
+            let before = usize::try_from(-at).unwrap_or(0).min(run);
+            let want = out.len() + run;
+            out.resize(out.len() + before, [0.0; 2]);
+            if let Ok(at) = usize::try_from(at + before as i64) {
+                self.read(at, at + run - before, &mut out, |s| s);
+            }
+            out.resize(want, [0.0; 2]);
+        }
+        out
+    }
+
+    /// Both sides as one, from `from` to `to` into `out`, empty when the range is backwards or
+    /// outside.
     pub fn read_between(&self, from: f64, to: f64, out: &mut Vec<f32>) {
-        self.read(self.index(from), self.index(to), out);
+        out.clear();
+        self.read(self.index(from), self.index(to), out, middle);
     }
 
     /// The samples ending at `t`, zero-padded at the start of the track.
@@ -216,22 +251,32 @@ impl Track {
         let end = self.index(t);
         let start = end.saturating_sub(FFT_SIZE);
         let mut have = Vec::new();
-        self.read(start, end, &mut have);
+        self.read(start, end, &mut have, middle);
         out.clear();
         out.resize(FFT_SIZE - have.len(), 0.0);
         out.extend_from_slice(&have);
     }
 }
 
-/// Decode the sound of `path` to mono `i16` at `rate`, handing `take` each piece as it comes
+/// Both sides as one: what is analyzed.
+fn middle(s: Stereo) -> f32 {
+    f32::midpoint(s[0], s[1])
+}
+
+/// Decode the sound of `path` to `i16`, `channels` of it at `rate`, handing `take` each piece as it comes
 /// until it says to stop. A file with no sound hands over nothing.
-fn pull(path: &Path, rate: u32, mut take: impl FnMut(&[u8]) -> bool) -> Result<(), String> {
+fn pull(
+    path: &Path,
+    (rate, channels): (u32, usize),
+    mut take: impl FnMut(&[u8]) -> bool,
+) -> Result<(), String> {
+    let each = channels * SAMPLE_BYTES;
     let pipeline = file::launch(
         path,
         "decodebin",
         &format!(
             "dec. ! queue ! audioconvert ! audioresample \
-             ! audio/x-raw,format=S16LE,channels=1,rate={rate},layout=interleaved \
+             ! audio/x-raw,format=S16LE,channels={channels},rate={rate},layout=interleaved \
              ! appsink name=sink sync=false max-buffers=0"
         ),
     )?;
@@ -282,11 +327,11 @@ fn pull(path: &Path, rate: u32, mut take: impl FnMut(&[u8]) -> bool) -> Result<(
         // S16LE, asked for explicitly in the caps rather than in native order, so this
         // does not quietly depend on the machine.
         let bytes = map.as_slice();
-        let whole = bytes.len() - bytes.len() % SAMPLE_BYTES;
+        let whole = bytes.len() - bytes.len() % each;
         if !take(&bytes[..whole]) {
             break;
         }
-        wrote += whole / SAMPLE_BYTES;
+        wrote += whole / each;
     }
     let _ = pipeline.set_state(gst::State::Null);
     failed.map_or(Ok(()), Err)
@@ -304,7 +349,7 @@ const PEAKS_PER_SECOND: u32 = 50;
 pub fn peaks(path: &Path) -> Result<Vec<f32>, String> {
     let each = (PEAK_RATE / PEAKS_PER_SECOND) as usize;
     let (mut out, mut loudest, mut heard) = (Vec::new(), 0u16, 0);
-    pull(path, PEAK_RATE, |bytes| {
+    pull(path, (PEAK_RATE, 1), |bytes| {
         for sample in bytes.as_chunks::<SAMPLE_BYTES>().0 {
             loudest = loudest.max(i16::from_le_bytes(*sample).unsigned_abs());
             heard += 1;
@@ -356,7 +401,45 @@ pub struct Reader {
     scratch: Vec<f32>,
     /// What the last read produced, so the canvas can draw between ticks.
     last: Analysis,
+    /// Where the playing has reached: apart from the analysis, which reads where a picture is.
+    head: Option<Head>,
 }
+
+/// Where a source is, for [`Reader::play`].
+#[derive(Debug, Clone, Copy)]
+pub struct Moment {
+    /// The show's clock, in seconds.
+    pub elapsed: f64,
+    /// Where in the track, in seconds.
+    pub position: f64,
+    /// How long before it comes back to its start, in seconds, where it does.
+    pub every: Option<f64>,
+}
+
+/// Where the playing of a track has reached, and how it was going.
+#[derive(Debug, Clone, Copy)]
+struct Head {
+    elapsed: f64,
+    position: f64,
+    /// Seconds of the track a second.
+    speed: f64,
+    /// The last sample played.
+    last: Stereo,
+}
+
+/// The fastest a source is taken to be playing. Past it, it was put somewhere else.
+const FASTEST: f64 = 8.0;
+
+/// The slowest a source is heard at: under it a stopped one would hold one sample.
+const SLOWEST: f64 = 0.001;
+
+/// The longest between two ticks that is still playing, in seconds. Past it the source was
+/// asleep, on a closed tab or behind a stall.
+const ASLEEP: f64 = 0.5;
+
+/// How many samples a break in the sound is smoothed over, two milliseconds: under it a cut is
+/// a click.
+const SMOOTH: usize = 96;
 
 /// The longest stretch fed sample by sample before a move counts as a jump.
 ///
@@ -374,6 +457,7 @@ impl Reader {
             seen: 0,
             scratch: Vec::with_capacity(FFT_SIZE * 2),
             last: Analysis::default(),
+            head: None,
         }
     }
 
@@ -391,19 +475,83 @@ impl Reader {
         &self.last
     }
 
-    /// The samples the last read analyzed.
+    /// Play the track from where it was to where it is, over the time that went by, into
+    /// `send`.
     ///
-    /// What the monitor plays, and the reason speed, direction and scrubbing all come out
-    /// right without being implemented: it is not a second reading of the track, it is the
-    /// same one.
-    pub fn last_samples(&self) -> &[f32] {
-        &self.scratch
+    /// The sound of a speed, of a scrub and of playing backwards are this one reading: the
+    /// stretch passed over, fitted to its moments. A source put somewhere else plays on from
+    /// there as it was going, and a stopped one is silent.
+    pub fn play(&mut self, now: Moment, send: &super::monitor::Send) {
+        let was = self.head;
+        let mut head = Head {
+            elapsed: now.elapsed,
+            position: now.position,
+            speed: was.map_or(1.0, |h| h.speed),
+            last: was.map_or([0.0; 2], |h| h.last),
+        };
+        if let Some(was) = was.filter(|_| !self.track.is_empty() && send.wanted()) {
+            let gone = now.elapsed - was.elapsed;
+            if gone <= 0.0 {
+                // The same moment again: a render waiting for a picture.
+                return;
+            }
+            if gone <= ASLEEP {
+                let mut moved = now.position - was.position;
+                if let Some(every) = now.every.filter(|e| *e > 0.0) {
+                    moved -= every * (moved / every).round();
+                }
+                let speed = moved / gone;
+                let put = speed.abs() > FASTEST;
+                if !put {
+                    head.speed = speed;
+                }
+                let from = if put {
+                    now.position - head.speed * gone
+                } else {
+                    was.position
+                };
+                let sound = self.stretched(from, &head, was.elapsed, now.every);
+                // Where the sound does not follow on, what is left of the last one falls away
+                // under the new.
+                let sound = joined(sound, was.last, put || starts(was.speed, head.speed));
+                head.last = sound.last().copied().unwrap_or(was.last);
+                send.play(grid(was.elapsed), &sound);
+            }
+        }
+        self.head = Some(head);
+    }
+
+    /// The track from `from` at `head`'s speed, for every sample of the clock from `since` to
+    /// `head`.
+    fn stretched(&self, from: f64, head: &Head, since: f64, every: Option<f64>) -> Vec<Stereo> {
+        let rate = f64::from(RATE);
+        let (first, end) = (grid(since), grid(head.elapsed));
+        let len = usize::try_from(end - first).unwrap_or(0);
+        if head.speed.abs() < SLOWEST || len == 0 {
+            return vec![[0.0; 2]; len];
+        }
+        let place =
+            |i: usize| (from + ((first + i as i64) as f64 / rate - since) * head.speed) * rate;
+        let (a, b) = (place(0), place(len - 1));
+        let low = (a.min(b) + 1e-4).floor() as i64 - 1;
+        let high = (a.max(b) + 1e-4).floor() as i64 + 3;
+        let every = every.map(|e| ((e * rate).round() as i64).max(1));
+        let near = self.track.stretch(low, (high - low) as usize, every);
+        (0..len)
+            .map(|i| {
+                let at = place(i) + 1e-4;
+                let whole = at.floor();
+                let i = (whole as i64 - low) as usize;
+                between(&near[i - 1..i + 3], (at - whole) as f32)
+            })
+            .collect()
     }
 
     /// Make the next move a jump, however near it lands. For a render's start and a reset,
     /// which must not hear what was playing before them.
     pub fn rewind(&mut self) {
         self.at = None;
+        self.head = None;
     }
 
     /// Move the playhead to `t` and analyze what was passed over.
@@ -474,6 +622,41 @@ impl Reader {
             dropped,
         }
     }
+}
+
+/// Whether a source stopped or started between two speeds.
+fn starts(was: f64, is: f64) -> bool {
+    (was.abs() < SLOWEST) != (is.abs() < SLOWEST)
+}
+
+/// `sound` after a sample of `last`, eased from it over [`SMOOTH`] samples where it is a break.
+fn joined(mut sound: Vec<Stereo>, last: Stereo, broken: bool) -> Vec<Stereo> {
+    let Some(first) = sound.first().copied().filter(|_| broken) else {
+        return sound;
+    };
+    let step = [last[0] - first[0], last[1] - first[1]];
+    for (i, s) in sound.iter_mut().take(SMOOTH).enumerate() {
+        let left = 1.0 - (i + 1) as f32 / SMOOTH as f32;
+        s[0] += step[0] * left;
+        s[1] += step[1] * left;
+    }
+    sound
+}
+
+/// The sound `t` of the way from the second of four samples to the third, along the curve
+/// through them. A sample itself where `t` is next to nothing, so a track played as it is comes
+/// out as it is.
+fn between(near: &[Stereo], t: f32) -> Stereo {
+    std::array::from_fn(|side| {
+        let [a, b, c, d] = [0, 1, 2, 3].map(|i| near[i][side]);
+        if t < 0.001 {
+            return b;
+        }
+        let slope = (c - a) * 0.5;
+        let bend = a - 2.5 * b + 2.0 * c - 0.5 * d;
+        let turn = (d - a) * 0.5 + 1.5 * (b - c);
+        ((turn * t + bend) * t + slope) * t + b
+    })
 }
 
 /// Everything that is not audio goes to a `fakesink`, or `decodebin` errors with *not-linked*.
@@ -646,5 +829,99 @@ mod tests {
         let read = r.advance_to(1.0);
         assert_eq!(read.analysis.bands, [0.0; super::super::BANDS]);
         assert!(read.crossings.is_empty());
+    }
+
+    /// A reader playing onto a tape: what is heard at each place it is put, a tick apart.
+    fn played(track: Track, tick: f64, every: Option<f64>, at: &[f64]) -> Vec<Stereo> {
+        use crate::audio::monitor::{Monitor, Source};
+        use crate::audio::tape::{Takes, Tape};
+        let monitor = Monitor::alone();
+        let tape = monitor.listen(Tape::new(Takes::Main, 0.0, 0.0));
+        let send = monitor.open(Source::Main);
+        let mut reader = Reader::new(Arc::new(track));
+        for (i, position) in at.iter().enumerate() {
+            let now = Moment {
+                elapsed: i as f64 * tick,
+                position: *position,
+                every,
+            };
+            reader.play(now, &send);
+        }
+        tape.take((at.len() - 1) as f64 * tick)
+    }
+
+    /// A track whose every sample says which it is.
+    fn counted(len: usize) -> Track {
+        Track::from_stereo(
+            (0..len)
+                .map(|i| [i as f32 * 1e-5, -(i as f32) * 1e-5])
+                .collect(),
+        )
+    }
+
+    /// Played as it is, a track comes out as it is, each side, whatever the tick: no sample
+    /// twice and none left out where a tick is not a whole number of them.
+    #[test]
+    fn a_track_at_its_own_speed_is_played_sample_for_sample() {
+        for fps in [30.0, 29.97, 60.0, 74.3] {
+            let at: Vec<f64> = (0..40).map(|i| f64::from(i) / fps).collect();
+            let out = played(counted(80_000), 1.0 / fps, None, &at);
+            assert_eq!(out.len() as i64, grid(39.0 / fps));
+            for (i, s) in out.iter().enumerate() {
+                let want = i as f32 * 1e-5;
+                assert!(
+                    (s[0] - want).abs() < 1e-6 && (s[1] + want).abs() < 1e-6,
+                    "{fps}: {i}"
+                );
+            }
+        }
+    }
+
+    /// Twice as fast is every other sample, and backwards is backwards.
+    #[test]
+    fn speed_and_direction_are_heard() {
+        let tick = 1.0 / 50.0;
+        let at: Vec<f64> = (0..10).map(|i| f64::from(i) * tick * 2.0).collect();
+        let out = played(counted(60_000), tick, None, &at);
+        assert!(
+            (out[1000][0] - 2000.0 * 1e-5).abs() < 1e-5,
+            "{:?}",
+            out[1000]
+        );
+        let at: Vec<f64> = (0..10).map(|i| 0.5 - f64::from(i) * tick).collect();
+        let out = played(counted(60_000), tick, None, &at);
+        assert!(
+            (out[1000][0] - 23_000.0 * 1e-5).abs() < 1e-5,
+            "{:?}",
+            out[1000]
+        );
+    }
+
+    /// A loop goes round without a break, a stop is silence, and a jump lands and plays on,
+    /// eased in rather than clicked.
+    #[test]
+    fn a_loop_a_stop_and_a_jump() {
+        let tick = 1.0 / 50.0;
+        // A second long, come round to its start on the sixth tick.
+        let at: Vec<f64> = (0..10)
+            .map(|i| (0.9 + f64::from(i) * tick).rem_euclid(1.0))
+            .collect();
+        let out = played(counted(48_000), tick, Some(1.0), &at);
+        for (i, s) in out.iter().enumerate() {
+            let want = ((43_200 + i) % 48_000) as f32 * 1e-5;
+            assert!((s[0] - want).abs() < 1e-5, "{i}: {s:?} for {want}");
+        }
+
+        let mut at = vec![0.1, 0.1 + tick, 0.1 + tick, 0.1 + tick];
+        let out = played(counted(96_000), tick, None, &at);
+        assert!(out[960][0] > 0.05, "it falls away: {:?}", out[960]);
+        assert_eq!(out[960 + SMOOTH..], vec![[0.0; 2]; 1920 - SMOOTH]);
+
+        at = vec![0.1, 0.1 + tick, 1.5, 1.5 + tick];
+        let out = played(counted(96_000), tick, None, &at);
+        let step = (out[960][0] - out[959][0]).abs();
+        assert!(step < 0.02, "a cut is no click: {step}");
+        let landed = (1.5 * 48_000.0 - 960.0 + 500.0) * 1e-5;
+        assert!((out[1460][0] - landed).abs() < 1e-4, "{:?}", out[1460]);
     }
 }

@@ -13,7 +13,7 @@
 
 use super::png::Image;
 use super::{drain, file};
-use crate::audio::monitor::{Monitor, Send as Out};
+use crate::audio::monitor::{Monitor, Send as Out, Source};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -149,7 +149,7 @@ impl Preview {
 /// The worker: the pipeline, until nobody is asking any more or it fails.
 fn run(path: &Path, screen: &Screen, asked: &Receiver<Ask>) -> Result<(), String> {
     let pipeline = file::launch(path, "decodebin", "")?;
-    let speaker = Monitor::shared().open();
+    let speaker = Monitor::shared().open(Source::Aside);
     speaker.set_volume(0.0);
     let speaker = Arc::new(speaker);
     branches(&pipeline, screen, &speaker);
@@ -368,11 +368,11 @@ fn image_of(sample: &gst::Sample) -> Option<Image> {
     })
 }
 
-/// The sound's branch: mono samples to the monitor by the clock.
+/// The sound's branch: stereo to the monitor by the clock.
 fn hearing(speaker: &Arc<Out>) -> Option<gst::Bin> {
     let (bin, sink) = chain(&format!(
         "queue ! audioconvert ! audioresample \
-         ! audio/x-raw,format=S16LE,channels=1,rate={RATE},layout=interleaved \
+         ! audio/x-raw,format=S16LE,channels=2,rate={RATE},layout=interleaved \
          ! appsink name=sink max-buffers=8"
     ))?;
     let speaker = Arc::clone(speaker);
@@ -381,10 +381,10 @@ fn hearing(speaker: &Arc<Out>) -> Option<gst::Bin> {
             .new_sample(move |sink| {
                 let sample = sink.pull_sample().map_err(|_| gst::FlowError::Eos)?;
                 if let Some(bytes) = sample.buffer().and_then(|b| b.map_readable().ok()) {
-                    let samples: Vec<f32> = (bytes.as_chunks::<2>().0.iter())
-                        .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
+                    let sound: Vec<_> = (bytes.as_chunks().0.iter())
+                        .map(crate::audio::track::stereo)
                         .collect();
-                    speaker.push(&samples, RATE);
+                    speaker.push(&sound, RATE);
                 }
                 Ok(gst::FlowSuccess::Ok)
             })

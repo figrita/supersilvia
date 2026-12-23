@@ -75,6 +75,7 @@ fn render_settings(root: &std::path::Path) -> RenderSettings {
         warmup: Warmup::Black,
         supersample: 1,
         format: Format::PngSequence,
+        sound: None,
         destination: root.join("renders/film"),
     }
 }

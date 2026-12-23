@@ -34,11 +34,10 @@ The program stays about the size it is and starts as fast as it does.
 | words | the Text node's rasterizer | nothing |
 | layering, fades, wipes | the renderer, the mixer's blends | shaders |
 | writing MP4, WebM and GIF | the render job and its encoders | nothing |
-| sound in the file | **nothing: every file saved today is silent** | a sound encoder |
-| hearing several sounds at once | the monitor mixes any number, in mono | stereo |
+| sound in the file | the render and the recording have it, from the one mix | nothing |
+| hearing several sounds at once | the monitor mixes any number, in stereo | nothing |
 
-A sound encoder is part of macOS and Windows. On Linux it is one more plugin in the bundle, well
-under a megabyte. The rest is this repository's own code, so the budget is **one megabyte on each
+The sound encoder is libav's own, in the library every package carries. What is left is this repository's own code, so the budget is **one megabyte on each
 package**, checked by the release build. For scale, the last release's downloads were 11 MB on
 Linux, 32 to 35 MB on macOS and 43 MB on Windows, and the Linux one is 27 MB with its GStreamer
 inside.
@@ -58,7 +57,8 @@ parts, and the first is the one already there:
 - **Media**, at the left, as under the Main Input today, with the project's Outputs in it as well.
 - **The viewer**, in the middle: the picture at the playhead, with handles on the clip selected.
 - **The clip**, at the right: what the selected clip has to set, as rows with the same number
-  element every node has.
+  element every node has. With no clip selected it is **the timeline**: its frame and rate, and
+  the Output's own buttons and sections, as [below](#a-timeline-is-an-output).
 - **The rows**, along the bottom, with the ruler and the playhead.
 
 A timeline owns no nodes. It holds references into the one graph and the project's media, so it
@@ -243,10 +243,9 @@ row has a switch that silences it. Rows add up and the sum is held under full wi
 monitor does today. Keeping the pitch is a switch on the clip, and GStreamer's own `scaletempo`
 does it.
 
-**This is the largest piece of new work here.** Today a soundtrack is decoded to mono, for the
-analyzer, and nothing writes sound to a file. A timeline needs it in stereo, mixed the same way
-live and in an export, and encoded beside the picture. The recording and the ordinary render gain
-sound by the same work.
+**The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
+and a file, every source dating what it plays by the clock. A clip is one more source on it, and
+an export is one more file listening.
 
 ## Moving things over time
 
@@ -280,20 +279,29 @@ so a patch built on one closes with it. As for a render, nothing is measured or 
 seam: see
 [docs/decisions.md](../docs/decisions.md#one-transport-over-the-one-clock-and-every-rate-integrates-it).
 
-## Exporting
+## A timeline is an output
 
-**Export…** saves the timeline with the [render job](../docs/rendering.md#the-render-job): every
-frame in its turn, nothing dropped, the same twice. The window has four choices that fill
-the rest in, all of them editable: **Video** (MP4), **Upright video** (MP4), **GIF**, and
-**Transparent** (WebM or PNGs). It says how large the file will be, roughly, before it is made.
-The result lands in Media, under Renders.
+A timeline needs no Output node. Its picture is offered wherever an Output's is, and what an Output
+can do a timeline can do, with the same rows and the same code behind them:
 
-## Playing it live
+- **Show on A** and **Show on B**, so a finished piece is played in a set beside patches; pop it
+  out; **Snap**.
+- **Render**, which is the export. It is the [render job](../docs/rendering.md#the-render-job):
+  every frame in its turn, nothing dropped, the same twice. Its Duration is the timeline's own
+  length until someone says otherwise, and its FPS is the timeline's.
+- **Record**, a live take of it.
+- **Send**, over NDI, Syphon or Spout.
 
-A timeline's picture is offered wherever an Output is: on A or B in the mixer, in a window, over
-NDI. So a finished piece is played in a set beside patches. A jump while live moves the playhead
-and leaves trails and slews as they are; an export starts from nothing. **Cues**, a mark
-that jumps, stops or fires an action, come with the last step.
+**Export…** at the ruler opens the Render section with four choices that fill the rest in, all
+of them editable: **Video** (MP4), **Upright video** (MP4), **GIF**, and **Transparent** (WebM or
+PNGs). It says how large the file will be, roughly, before it is made. The result lands in Media,
+under Renders.
+
+**An Output node stays what a patch's picture is**, and is what is dragged onto a row. A
+timeline is not offered on its own rows: a picture cannot be made of itself.
+
+A jump while live moves the playhead and leaves trails and slews as they are; an export starts from
+nothing. **Cues**, a mark that jumps, stops or fires an action, come with the last step.
 
 ## How it is drawn
 
@@ -312,28 +320,27 @@ on one machine may drop to a smaller copy while live; an export never does.
 | --- | --- |
 | `graph/` | `Timeline`, `Row`, `Clip`, `Lane`; `Address` as the one thing all four writers target |
 | `command.rs` | the edits; the playhead is app state, as a pan is |
-| `audio/` | a stereo decode beside the analyzer's mono, and one mix for the device and the file |
-| `video/encode.rs` | a sound stream in each kind of file |
+| `audio/` | a clip's volume and fades on what it plays |
 | `video/` | a player owned by a clip, the same type; strips of frames for the cache |
 | `render/composite.rs` | new |
 | `nodes/` | Clip and Lens, two Sources; the text rasterizer's outline and ground |
-| `synth/offline.rs` | a render whose picture is the composite |
+| `synth/`, `app/` | what is shown, rendered, recorded and sent is an Output or a timeline |
 | `ui/timeline/` | new: the rows, the viewer, the clip panel; they return actions and change nothing |
 
 ## Order of work
 
 Each step is something to use.
 
-1. **Sound in a file.** Stereo, mixed and encoded, first in the render and the recording that
-   exist. It is the part with the most to find out and everything else leans on it.
+1. **Sound in a file.** Built: stereo, in the render and the recording
+   ([docs/rendering.md](../docs/rendering.md#live-recording)).
 2. **Cut.** The tab, the rows, drag from Media, move, trim, cut, catch, undo. The
-   viewer with handles. Outputs as clips. Fades and cross-fades. Volumes. The frame shapes. Export.
-   *A finished video.*
+   viewer with handles. Outputs as clips. Fades and cross-fades. Volumes. The frame shapes. The
+   timeline as an output: A and B, a window, Render, Record and Send. *A finished video.*
 3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. The wipes. Marks and beats
    to catch on. Loop and GIF. *A post, and a loop.*
 4. **Patches.** Make a patch of it, and Lens. Lanes on clips and knobs, and cycles.
    *What no other editor does.*
-5. **Live.** On A and B, jumps, cues.
+5. **Live.** Jumps and cues.
 
 ## Tests
 
@@ -352,6 +359,7 @@ Each step is something to use.
 - Nothing closes a gap by itself in the first version. Rippling follows, and the data carries it.
 - `Space` plays and stops while a timeline is in front.
 - A patch's time is the timeline's.
+- A timeline is its own output. Output nodes stay in patches.
 - The node that gives what is beneath a clip is **Lens**.
 - Steps 1 to 4 come out together.
 

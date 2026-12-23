@@ -2708,6 +2708,8 @@ fn render_section(
         };
         if nodes::output::is_number(key) {
             setting_row(ui, cx, fx, open, band, key, enabled);
+        } else if key == nodes::output::SOUND && !nodes::output::writes_video(cx.node) {
+            silent_row(ui, cx, band);
         } else if let Some(value) = cx.node.options.get(key) {
             // Drawn by the row the option block draws its own with.
             option_row(ui, cx, fx, open, band, key, value);
@@ -2716,6 +2718,36 @@ fn render_section(
     if let Some(band) = cx.block(canvas::Row::Render(canvas::RENDER_BUTTON)) {
         render_button(ui, cx, fx, band, live_at);
     }
+}
+
+/// The Render section's Sound where what is saved holds none: a word in the select's place, so
+/// the rows stay where they are.
+fn silent_row(ui: &Ui, cx: &NodeCtx<'_>, band: Rect) {
+    let (theme, zoom) = (cx.theme(), cx.zoom());
+    let row = [
+        (
+            band.min.x + 12.0 * zoom,
+            Align2::LEFT_CENTER,
+            "Sound",
+            theme.text_secondary(),
+        ),
+        (
+            band.max.x - 16.0 * zoom,
+            Align2::RIGHT_CENTER,
+            "video only",
+            theme.text_muted(),
+        ),
+    ];
+    for (x, align, words, ink) in row {
+        let at = Pos2::new(x, band.center().y);
+        ui.painter().text(at, align, words, tiny(zoom), ink);
+    }
+    let whole = ui.interact(band, ui.id().with(("silent", cx.id)), Sense::hover());
+    crate::ui::accessible(
+        &whole,
+        WidgetType::Label,
+        format_args!("{} video only", cx.control(nodes::output::SOUND)),
+    );
 }
 
 /// An Output's Record section, under its heading: the recording's FPS on a row of its own, and
@@ -2743,6 +2775,11 @@ fn record_section(
             crate::nodes::output::RECORD_FPS,
             enabled,
         );
+    }
+    if let Some(band) = cx.block(canvas::Row::Record(canvas::RECORD_SOUND_ROW))
+        && let Some(value) = cx.node.options.get(nodes::output::RECORD_SOUND)
+    {
+        option_row(ui, cx, fx, open, band, nodes::output::RECORD_SOUND, value);
     }
     if let Some(band) = cx.block(canvas::Row::Record(canvas::RECORD_ROW)) {
         record_row(ui, cx, fx, band);
@@ -3254,6 +3291,7 @@ fn option_rows(
         .filter(|o| {
             !(def.is_output
                 && (crate::nodes::output::RENDER_SETTINGS.contains(&o.key)
+                    || o.key == crate::nodes::output::RECORD_SOUND
                     || crate::nodes::output::SEND_OPTIONS.contains(&o.key)))
         })
         .filter_map(|o| node.options.get(o.key).map(|v| (o.key, v)));

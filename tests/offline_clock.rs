@@ -505,7 +505,7 @@ fn a_render_drives_the_main_inputs_file_and_hands_it_back() {
         ..Default::default()
     };
     for _ in 0..3 {
-        live.reconcile(&want, &resolve, &cache, &tick);
+        live.reconcile(&want, &resolve, &cache, (&tick, 0.0));
     }
     assert!(
         (live.position() - 0.3).abs() < 1e-6,
@@ -514,12 +514,12 @@ fn a_render_drives_the_main_inputs_file_and_hands_it_back() {
     );
 
     live.drive(Some(4.5));
-    live.reconcile(&want, &resolve, &cache, &tick);
+    live.reconcile(&want, &resolve, &cache, (&tick, 0.0));
     assert_eq!(live.position(), 4.5, "driven, it is where the frame is");
-    live.reconcile(&want, &resolve, &cache, &tick);
+    live.reconcile(&want, &resolve, &cache, (&tick, 0.0));
     assert_eq!(live.position(), 4.5, "and does not run on between frames");
     live.drive(Some(-0.5));
-    live.reconcile(&want, &resolve, &cache, &tick);
+    live.reconcile(&want, &resolve, &cache, (&tick, 0.0));
     assert_eq!(
         live.position(),
         -0.5,
@@ -528,7 +528,7 @@ fn a_render_drives_the_main_inputs_file_and_hands_it_back() {
 
     live.drive(None);
     live.set_position(0.3);
-    live.reconcile(&want, &resolve, &cache, &tick);
+    live.reconcile(&want, &resolve, &cache, (&tick, 0.0));
     assert!(
         (live.position() - 0.4).abs() < 1e-6,
         "handed back, it runs on from where it was"

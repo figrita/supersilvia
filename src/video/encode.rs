@@ -12,7 +12,7 @@
 //! under the `.part`, and the error says so.
 //!
 //! **A live recording is a performance nobody can give again**, so what is written of it plays
-//! whatever happens next ([`Encoder::live`]). It is written in pieces of [`PIECE_MS`] as
+//! whatever happens next ([`Shape::live`]). It is written in pieces of [`PIECE_MS`] as
 //! `.unfinished.mp4`, each playable once it is on disk, and closing it makes one ordinary MP4 of
 //! them, as a render's is ([`super::unfinished`]). A failure keeps the pieces under the
 //! recording's name ([`Encoder::keep`]). It stamps its frames as a render does, one per slot of
@@ -28,10 +28,20 @@
 //! close have no length limit, since a long film on a slow disk takes what it takes; they give up
 //! when nothing has moved through the pipeline for a while ([`Patience`]).
 //!
+//! **Sound is a second stream beside the picture**, where the file is opened with one
+//! ([`Encoder::hear`]): stereo at [`RATE`], one run from the first frame to the last, and as long
+//! as the pictures are. The muxer waits for whichever is behind, so each side has room to be
+//! ahead of the other ([`AHEAD`]). A sound encoder starts with a lead of its own, a few
+//! hundredths of a second that no muxer here marks, so a closed file's index is told to skip it
+//! ([`super::unfinished::skip_lead`]), and what is heard is where it was put. A machine with no
+//! sound encoder writes the picture alone.
+//!
 //! **Alpha is dropped** by the conversion to the encoder's format, so the render hands a
 //! frame over premultiplied, as the graph holds it (`render::readback::Alpha`): premultiplied
 //! color with its alpha dropped is the picture over black, which is what every viewer shows.
 
+use crate::audio::tape::{Stereo, grid};
+use crate::audio::track::RATE;
 use crate::video::clip::Codec;
 use crate::video::fault;
 use crate::video::hardware::{self, StandIn};
@@ -55,6 +65,58 @@ const RENAME_WAIT: Duration = Duration::from_millis(50);
 /// How long each piece of a live recording is, in milliseconds: the most a crash takes with it,
 /// beside the frames still in the encoder.
 const PIECE_MS: u32 = 1000;
+
+/// The room between an encoder and the muxer, where one stream waits for the other.
+const AHEAD: &str = "queue max-size-buffers=0 max-size-bytes=0 max-size-time=10000000000";
+
+/// A sound encoder: the elements that make a stream the muxer takes.
+#[derive(Debug, Clone, Copy)]
+struct Voice {
+    element: &'static str,
+    chain: &'static str,
+    /// How many samples it puts before the first it was given, as a decoder that keeps all of
+    /// them has it. FDK's own decoder drops 1024 more of any AAC.
+    lead: u32,
+}
+
+/// The sound encoders, the first installed being the one used: AAC, which everything plays, by
+/// what every package carries and by what Fedora has in its place, and Opus where there is
+/// neither, which browsers and VLC play and some phones do not.
+const VOICES: [Voice; 3] = [
+    Voice {
+        element: "avenc_aac",
+        chain: "avenc_aac bitrate=192000 ! aacparse",
+        lead: 1024,
+    },
+    Voice {
+        element: "fdkaacenc",
+        chain: "fdkaacenc bitrate=192000 ! aacparse",
+        lead: 2048,
+    },
+    Voice {
+        element: "opusenc",
+        chain: "opusenc bitrate=160000",
+        lead: 312,
+    },
+];
+
+/// How many samples of silence bring the last of the sound out of an encoder.
+const HELD: i64 = 4096;
+
+/// The first of [`VOICES`] this machine has.
+fn voice() -> Option<Voice> {
+    VOICES
+        .into_iter()
+        .find(|v| gst::ElementFactory::find(v.element).is_some())
+}
+
+/// The sound of a file being written.
+struct Sound {
+    src: gst_app::AppSrc,
+    lead: u32,
+    /// Samples pushed so far.
+    pushed: u64,
+}
 
 /// How many frames may wait for the encoder before a push waits for room.
 const WAITING: u64 = 4;
@@ -149,6 +211,7 @@ impl<'a> Watch<'a> {
 pub struct Encoder {
     pipeline: gst::Pipeline,
     src: gst_app::AppSrc,
+    sound: Option<Sound>,
     dest: PathBuf,
     partial: PathBuf,
     width: u32,
@@ -179,21 +242,17 @@ impl Encoder {
     /// No hardware encoder that works, a size it does not take, or a file that could not be
     /// made.
     pub fn start(dest: &Path, width: u32, height: u32, fps: f64) -> Result<Self, String> {
-        Self::open(dest, width, height, fps, false)
+        Self::open(dest, (width, height), fps, Shape::default())
     }
 
-    /// Open `dest` as [`Encoder::start`] does, for a live recording.
+    /// Open `dest` as [`Encoder::start`] does, in `shape`.
     ///
     /// # Errors
     /// As [`Encoder::start`].
-    pub fn live(dest: &Path, width: u32, height: u32, fps: f64) -> Result<Self, String> {
-        Self::open(dest, width, height, fps, true)
-    }
-
-    fn open(dest: &Path, width: u32, height: u32, fps: f64, live: bool) -> Result<Self, String> {
-        let partial = dest.with_extension(if live { UNFINISHED } else { "part" });
+    pub fn open(dest: &Path, size: (u32, u32), fps: f64, shape: Shape) -> Result<Self, String> {
+        let partial = dest.with_extension(if shape.live { UNFINISHED } else { "part" });
         crate::folder::clear_the_way(&partial);
-        Self::over(partial, dest, (width, height), fps, live)
+        Self::over(partial, dest, size, fps, shape)
     }
 
     /// [`Self::open`], written into `partial` until it is whole.
@@ -202,7 +261,7 @@ impl Encoder {
         dest: &Path,
         (width, height): (u32, u32),
         fps: f64,
-        live: bool,
+        Shape { live, sound }: Shape,
     ) -> Result<Self, String> {
         if width == 0 || height == 0 {
             return Err("a video of no size".to_string());
@@ -211,8 +270,8 @@ impl Encoder {
             return Err(format!("a video at {fps} fps"));
         }
         gst::init().map_err(|e| e.to_string())?;
-        let (name, chain) = if let Some(StandIn::Chain(chain)) = hardware::stand_in() {
-            ("a stand-in", chain.to_string())
+        let (name, chain, voice) = if let Some(StandIn::Chain(chain)) = hardware::stand_in() {
+            ("a stand-in", chain.to_string(), None)
         } else {
             let codec: Codec = hardware::writer()?;
             codec.fits(width, height)?;
@@ -221,10 +280,21 @@ impl Encoder {
             } else {
                 "mp4mux".to_string()
             };
-            (
-                codec.encoder,
-                format!("{} ! {muxer}", codec.delivery_chain()),
-            )
+            let video = codec.delivery_chain();
+            let voice = sound.then(voice).flatten();
+            if sound && voice.is_none() {
+                log::warn!("video: no sound encoder here, so the file has no sound");
+            }
+            let chain = match voice {
+                Some(voice) => format!(
+                    "{video} ! {AHEAD} ! mux. \
+                     appsrc name=sound format=time is-live=false ! audioconvert ! {} ! {AHEAD} \
+                     ! mux. {muxer} name=mux",
+                    voice.chain
+                ),
+                None => format!("{video} ! {muxer}"),
+            };
+            (codec.encoder, chain, voice)
         };
         if let Some(dir) = dest.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -258,6 +328,7 @@ impl Encoder {
             .map_err(|e| e.to_string())?;
         src.set_caps(Some(&info.to_caps().map_err(|e| e.to_string())?));
         src.set_format(gst::Format::Time);
+        let sound = voice.map(|voice| heard(&pipeline, voice)).transpose()?;
         log::info!(
             "video: {name}, {width}x{height} at {fps} fps, to {}",
             dest.display()
@@ -271,6 +342,7 @@ impl Encoder {
         Ok(Self {
             pipeline,
             src,
+            sound,
             dest: dest.to_path_buf(),
             partial,
             width,
@@ -331,6 +403,54 @@ impl Encoder {
             reference.set_duration(gst::ClockTime::from_nseconds(self.frame_ns));
         }
         self.send(buffer)
+    }
+
+    /// Whether the file has a stream for sound.
+    pub fn hears(&self) -> bool {
+        self.sound.is_some()
+    }
+
+    /// The next of the sound, from where the last ended. Never waits, and nothing where the
+    /// file has no sound.
+    ///
+    /// # Errors
+    /// The pipeline has stopped, and why.
+    pub fn hear(&mut self, sound: &[Stereo]) -> Result<(), String> {
+        let Some(to) = self.sound.as_mut().filter(|_| !sound.is_empty()) else {
+            return Ok(());
+        };
+        let bytes: Vec<u8> = (sound.as_flattened().iter())
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
+        let at = |samples: u64| gst::ClockTime::SECOND.mul_div_floor(samples, u64::from(RATE));
+        let (from, end) = (at(to.pushed), at(to.pushed + sound.len() as u64));
+        let mut buffer = gst::Buffer::from_mut_slice(bytes);
+        {
+            let reference = buffer.get_mut().ok_or("buffer is shared")?;
+            reference.set_pts(from);
+            reference.set_duration(end.zip(from).map(|(end, from)| end - from));
+        }
+        to.pushed += sound.len() as u64;
+        if let Err(e) = to.src.push_buffer(buffer) {
+            self.running()?;
+            return Err(format!("the sound encoder stopped taking sound ({e})"));
+        }
+        Ok(())
+    }
+
+    /// How long the pictures written so far last, in seconds.
+    fn seconds(&self, frames: u64) -> f64 {
+        frames as f64 * self.frame_ns as f64 / 1e9
+    }
+
+    /// Have the file at the partial's place skip the sound encoder's lead, and end with its
+    /// last of `frames` pictures.
+    fn line_up(&self, frames: u64) {
+        if let Some(sound) = &self.sound
+            && let Err(e) = unfinished::skip_lead(&self.partial, sound.lead, self.seconds(frames))
+        {
+            log::warn!("video: the sound of {} is late: {e}", self.dest.display());
+        }
     }
 
     fn send(&mut self, buffer: gst::Buffer) -> Result<(), String> {
@@ -395,6 +515,7 @@ impl Encoder {
         let _ = self.pipeline.set_state(gst::State::Null);
         match result {
             Ok(()) => {
+                self.line_up(self.frames);
                 renamed(&self.partial, &self.dest).map_err(|e| {
                     self.keep = true;
                     format!(
@@ -435,6 +556,7 @@ impl Encoder {
                 return None;
             }
         };
+        self.line_up(frames);
         let file = match renamed(&self.partial, &self.dest) {
             Ok(()) => self.dest.clone(),
             Err(e) => {
@@ -446,6 +568,45 @@ impl Encoder {
         log::info!("video: kept {frames} frames in {}", file.display());
         Some((file, frames))
     }
+}
+
+/// Give `pipeline`'s sound source its format.
+fn heard(pipeline: &gst::Pipeline, voice: Voice) -> Result<Sound, String> {
+    let src = pipeline
+        .by_name("sound")
+        .ok_or("no sound source")?
+        .downcast::<gst_app::AppSrc>()
+        .map_err(|_| "the sound source is not an appsrc".to_string())?;
+    let caps = gst::Caps::builder("audio/x-raw")
+        .field("format", "F32LE")
+        .field("layout", "interleaved")
+        .field("rate", RATE as i32)
+        .field("channels", 2)
+        .field("channel-mask", gst::Bitmask::new(3))
+        .build();
+    src.set_caps(Some(&caps));
+    Ok(Sound {
+        src,
+        lead: voice.lead,
+        pushed: 0,
+    })
+}
+
+/// How a file is written.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Shape {
+    /// In pieces that play whatever happens: a live recording.
+    pub live: bool,
+    /// With a stream for sound.
+    pub sound: bool,
+}
+
+impl Shape {
+    /// A live recording's, with no sound.
+    pub const LIVE: Self = Self {
+        live: true,
+        sound: false,
+    };
 }
 
 /// What a live recording is called while it runs, in place of `mp4`: a name a player opens.
@@ -463,6 +624,17 @@ impl Encoder {
         let bus = self.pipeline.bus().ok_or("no bus")?;
         if self.live {
             self.first = unfinished::first(&self.partial);
+        }
+        // As long as the pictures, a source that stopped early being quiet to the end, and then
+        // past them by what an encoder is still holding, which the index leaves out.
+        if let Some(sound) = &self.sound {
+            let end = grid(self.seconds(self.frames)) + HELD;
+            let end = u64::try_from(end).unwrap_or(0);
+            let short = end.saturating_sub(sound.pushed) as usize;
+            self.hear(&vec![[0.0; 2]; short])?;
+        }
+        if let Some(sound) = &self.sound {
+            let _ = sound.src.end_of_stream();
         }
         if let Err(e) = self.src.end_of_stream() {
             self.running()?;
@@ -613,7 +785,7 @@ mod tests {
         let part = dir.join("film.part");
         std::os::unix::fs::symlink("/dev/full", &part).unwrap();
         hardware::pretend(Some(StandIn::Chain("identity")));
-        let encoder = Encoder::over(part, &dir.join("film.mp4"), SIZE, 30.0, false);
+        let encoder = Encoder::over(part, &dir.join("film.mp4"), SIZE, 30.0, Shape::default());
         hardware::pretend(None);
         let mut encoder = encoder.unwrap();
         let mut result = Ok(());
@@ -730,7 +902,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("supersilvia-live-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let picture = vec![90; size.0 as usize * size.1 as usize * 4];
-        let live = |name: &str| Encoder::live(&dir.join(name), size.0, size.1, 30.0).unwrap();
+        let live = |name: &str| Encoder::open(&dir.join(name), size, 30.0, Shape::LIVE).unwrap();
         let pieces = |file: &Path| {
             let bytes = std::fs::read(file).unwrap();
             bytes.windows(4).filter(|w| w == b"moof").count()

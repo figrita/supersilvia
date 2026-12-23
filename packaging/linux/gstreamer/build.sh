@@ -89,11 +89,11 @@ case ${1:?usage: build.sh <step>} in
     meson_install "$prefix" -Denable_tools=false -Denable_tests=false
     ;;
   ffmpeg)
-    # The LGPL half alone, and in it the decoders and what reads a stream for them: no encoder,
-    # no network, no file format, nothing found by looking at the machine.
+    # The LGPL half alone, and in it the decoders, what reads a stream for them and the one encoder a
+    # film's sound is made with: no network, no file format, nothing found by looking at the machine.
     enter ffmpeg
     ./configure --prefix="$prefix" --disable-static --enable-shared --disable-autodetect --disable-programs \
-      --disable-doc --disable-avdevice --disable-network --disable-encoders --disable-muxers --disable-demuxers \
+      --disable-doc --disable-avdevice --disable-network --disable-encoders --enable-encoder=aac --disable-muxers --disable-demuxers \
       --disable-protocols --disable-devices --disable-filters --disable-hwaccels --disable-debug
     make -j"$(nproc)" && make install >/dev/null && cd / && rm -rf "$work"
     ;;

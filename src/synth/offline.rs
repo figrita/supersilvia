@@ -25,6 +25,8 @@
 
 use super::Synth;
 use crate::app::render::{Format, Outcome, RenderSettings};
+use crate::audio::monitor::{Listening, Monitor};
+use crate::audio::tape::{Stereo, Takes, Tape};
 use crate::clock::{Clock, Stepper, Warmup};
 use crate::compile::UniformProvider;
 use crate::graph::NodeId;
@@ -110,6 +112,8 @@ pub struct Render {
     /// How it ends once the writer has closed what was written.
     ending: Option<Outcome>,
     writer: Writer,
+    /// What is heard, where the film has sound.
+    tape: Option<Listening>,
 }
 
 impl Render {
@@ -153,6 +157,8 @@ struct Writer {
     handle: Option<std::thread::JoinHandle<()>>,
     written: Arc<AtomicU32>,
     error: Arc<Mutex<Option<String>>>,
+    /// Sound the writer has not taken yet.
+    sound: Arc<Mutex<Vec<Stereo>>>,
     /// Frames sent and not yet written.
     sent: u32,
 }
@@ -163,6 +169,7 @@ impl Writer {
         size: (u32, u32),
         fps: f64,
         format: Format,
+        sound: bool,
     ) -> Result<Self, String> {
         // Opened before the first frame, so a machine with no encoder refuses the render
         // rather than failing it a frame in.
@@ -171,11 +178,11 @@ impl Writer {
                 std::fs::create_dir_all(&destination).map_err(|e| e.to_string())?;
                 None
             }
-            Format::Video => Some(File::Video(crate::video::encode::Encoder::start(
+            Format::Video => Some(File::Video(crate::video::encode::Encoder::open(
                 &destination,
-                size.0,
-                size.1,
+                size,
                 fps,
+                crate::video::encode::Shape { live: false, sound },
             )?)),
             Format::Gif => Some(File::Gif(crate::video::gif::Writer::start(
                 &destination,
@@ -187,6 +194,8 @@ impl Writer {
         let (tx, rx) = sync_channel::<(u32, Vec<u8>)>(WRITER_DEPTH);
         let written = Arc::new(AtomicU32::new(0));
         let error = Arc::new(Mutex::new(None));
+        let sound = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&sound);
         let (count, failure) = (Arc::clone(&written), Arc::clone(&error));
         let handle = std::thread::Builder::new()
             .name("render-writer".into())
@@ -198,7 +207,9 @@ impl Writer {
                 };
                 for (index, rgba) in rx {
                     let result = if let Some(encoder) = &mut encoder {
-                        encoder.push(&rgba)
+                        encoder
+                            .hear(&taken(&heard))
+                            .and_then(|()| encoder.push(&rgba))
                     } else {
                         let image = png::Image {
                             width: size.0,
@@ -217,7 +228,10 @@ impl Writer {
                 // The channel closed: the render is over, or canceled, and what was pushed
                 // is closed into a file either way.
                 let closed = match encoder.take() {
-                    Some(encoder) => encoder.finish().and_then(|file| whole(&file)),
+                    Some(mut encoder) => encoder
+                        .hear(&taken(&heard))
+                        .and_then(|()| encoder.finish())
+                        .and_then(|file| whole(&file)),
                     None => (0..count.load(Ordering::Acquire))
                         .try_for_each(|i| whole(&destination.join(format!("{i:05}.png")))),
                 };
@@ -231,8 +245,18 @@ impl Writer {
             handle: Some(handle),
             written,
             error,
+            sound,
             sent: 0,
         })
+    }
+
+    /// The next of the sound. Handed over ahead of the pictures it goes with, which are still on
+    /// the GPU.
+    fn hear(&self, sound: Vec<Stereo>) {
+        self.sound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(sound);
     }
 
     fn written(&self) -> u32 {
@@ -286,6 +310,15 @@ impl Writer {
     }
 }
 
+/// The sound handed over since it was last asked for.
+fn taken(sound: &Mutex<Vec<Stereo>>) -> Vec<Stereo> {
+    std::mem::take(
+        &mut *sound
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
 /// A single-file writer: a video or a GIF.
 enum File {
     Video(crate::video::encode::Encoder),
@@ -297,6 +330,13 @@ impl File {
         match self {
             Self::Video(e) => e.push(rgba),
             Self::Gif(g) => g.push(rgba),
+        }
+    }
+
+    fn hear(&mut self, sound: &[Stereo]) -> Result<(), String> {
+        match self {
+            Self::Video(e) => e.hear(sound),
+            Self::Gif(_) => Ok(()),
         }
     }
 
@@ -341,11 +381,17 @@ impl Synth {
             self.outcome = Some((seq, Outcome::Failed(e)));
             return;
         }
+        // A device says nothing in a render, and a file with nothing to hear has no sound.
+        let sound = settings.sound.filter(|takes| {
+            settings.format == Format::Video
+                && (*takes == Takes::Heard || self.main_input.plays_a_file())
+        });
         let writer = match Writer::spawn(
             settings.destination.clone(),
             size,
             settings.fps,
             settings.format,
+            sound.is_some(),
         ) {
             Ok(w) => w,
             Err(e) => {
@@ -373,7 +419,12 @@ impl Synth {
         // where the playhead puts it, so each one is at the start of its cycle on the first
         // kept frame, at playhead zero.
         let transport = self.transport.start_render(stepper.time_of(0));
+        // On the film's own clock, whose zero is its first frame.
+        let monitor = Monitor::shared();
+        monitor.set_rendering(true);
+        let tape = sound.map(|takes| monitor.listen(Tape::new(takes, 0.0, 0.0)));
         self.offline = Some(Render {
+            tape,
             output,
             seq,
             stepper,
@@ -540,6 +591,17 @@ impl Synth {
         }
         let Some(r) = &self.offline else { return };
         if r.captured >= r.stepper.len() {
+            let (last, heard) = (r.stepper.time_of(r.stepper.len()), r.tape.is_some());
+            // What is heard while the last frame is on screen is what plays from it to the frame
+            // that would follow, so that frame is stepped to and never drawn.
+            if heard {
+                self.clock.set_elapsed(last);
+                self.transport.drive(last, last);
+                self.main_input.drive(Some(last));
+                self.tick(f32::INFINITY);
+                self.render_hear(last);
+            }
+            let Some(r) = &self.offline else { return };
             let done = Outcome::Done {
                 frames: r.stepper.frames(),
                 destination: r.destination.clone(),
@@ -679,7 +741,17 @@ impl Synth {
         r.waiting = None;
         r.linking = None;
         r.stepped += 1;
+        self.render_hear(t);
         true
+    }
+
+    /// Hand the writer what was heard up to `t` on the film's clock.
+    fn render_hear(&self, t: f64) {
+        if let Some(r) = &self.offline
+            && let Some(tape) = &r.tape
+        {
+            r.writer.hear(tape.take(t));
+        }
     }
 
     /// Hold a render for a program on its way, and give it up after [`LINK_LIMIT`], saying
@@ -823,6 +895,7 @@ impl Synth {
         self.paces = r.paces;
         self.transport.resume(r.transport, live.elapsed());
         self.clock = live;
+        Monitor::shared().set_rendering(false);
         self.main_input.drive(None);
         self.main_input.set_position(r.live_position);
         // Put back where live play had it, so the return's jump is not added to it as well.

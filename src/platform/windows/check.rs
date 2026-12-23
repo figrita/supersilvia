@@ -12,7 +12,7 @@
 //! whose manifest names nothing later. Windows 11 is a build of 10.0 from 22000 on.
 
 use crate::check::{Group, Line, Verdict, el};
-use crate::platform::elements::{BAD, FORMATS, IMPORT, LIBAV, PIPELINES, STILLS, TEXT};
+use crate::platform::elements::{BAD, FORMATS, IMPORT, LIBAV, PIPELINES, SOUND, STILLS, TEXT};
 use std::path::PathBuf;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
@@ -28,6 +28,7 @@ pub const GROUPS: &[Group] = &[
         required: false,
         elements: &[IMPORT, &[el("av1parse", BAD)]],
     },
+    SOUND,
     STILLS,
     TEXT,
     Group {

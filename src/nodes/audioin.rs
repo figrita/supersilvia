@@ -143,7 +143,7 @@ impl AudioIn {
     }
 
     fn new() -> Self {
-        let (capture, error) = match Capture::open() {
+        let (capture, error) = match Capture::open(audio::monitor::Source::Node) {
             Ok(c) => (Some(c), None),
             Err(e) => (None, Some(e)),
         };

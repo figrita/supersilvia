@@ -3,38 +3,38 @@
 //! Hearing what is being analyzed.
 //!
 //! **A `video` node makes no sound without this.** The transcoded cache is a picture format,
-//! the soundtrack is decoded for analysis and never played, and until now nothing opened an
-//! output device. silvia is not better designed here — its analyzer explicitly refuses to
-//! connect to the destination — it simply gets sound for free from the `<video>` element it
-//! analyzes, and we gave that up when we replaced the element with a cache and a sample
-//! buffer. So this restores something rather than inventing it.
+//! and its soundtrack is decoded for the analyzer. This plays that decode, on the output
+//! device and onto the [`Tape`] of any file being made.
 //!
-//! **The samples the monitor plays are the samples the analyzer consumed.** `Reader` already
-//! reads exactly the span of audio a frame covers; handing the same slice here is the whole
-//! implementation, and everything else falls out of it:
+//! **What is played is the track between where a source was and where it is** ([`Reader::play`]
+//! in [`super::track`]), fitted to the time that went by. So speed, direction and scrubbing need
+//! nothing of their own:
 //!
-//! - at 2x the frame reads two seconds of audio a second and plays them in one, so it pitches
-//!   up like tape;
-//! - a negative speed reads the span backwards and plays it backwards;
-//! - dragging `position` reads scattered windows, which is the sound of scrubbing tape,
-//!   because it is the same operation;
-//! - a jump reads one window, so a cut sounds like a cut.
+//! - at 2x the tick reads two seconds of sound a second and plays them in one, so it pitches up
+//!   like tape;
+//! - a negative speed plays backwards;
+//! - dragging `position` plays what is dragged over, which is the sound of scrubbing tape;
+//! - a jump lands and plays on, so a cut sounds like a cut.
 //!
-//! None of that is an approximation of what a VJ wants. A second playback pipeline chasing the
-//! picture would have to be argued into every one of them.
+//! [`Reader::play`]: super::track::Reader::play
 //!
 //! One device, opened once, shared by every source that asks. A source that is silent never
 //! opens it, so a graph with the monitor off costs nothing.
+//!
+//! **The device and a file are one mix.** A channel hands the same samples to both, and both hold
+//! the sum under full the same way ([`ceiling`]).
 //!
 //! **A channel lives exactly as long as its handles.** [`Monitor::open`] adds one to the mix
 //! and the last [`Send`] onto it to be dropped — the node's, the capture's, or the clone its
 //! audio thread holds, whichever goes last — takes it out again, so a node deleted or a Main
 //! Input switched to another source leaves nothing behind for the output callback to walk.
 
+use super::tape::{Stereo, Takes, Tape, ceiling};
+use super::track::RATE;
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// The most audio a channel will hold before it starts dropping the oldest.
 ///
@@ -43,6 +43,17 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// what happens when a source runs ahead of the device, and the right thing then is to lose
 /// the stale audio rather than the recent audio.
 const CAPACITY: usize = 12_000;
+
+/// Whose a channel is, which is which files it can be in ([`Takes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// A node's.
+    Node,
+    /// The Main Input's.
+    Main,
+    /// The editor's own, a file heard before it is imported: in no file.
+    Aside,
+}
 
 /// One source's channel into the monitor.
 ///
@@ -53,6 +64,9 @@ pub struct Send {
 }
 
 struct Channel {
+    /// Which channel it is, to a [`Tape`].
+    id: u64,
+    source: Source,
     /// Samples waiting to be played, at the device's own rate.
     ///
     /// A mutex rather than a lock-free ring, because a lock-free ring means `unsafe` and
@@ -60,21 +74,27 @@ struct Channel {
     /// plays silence rather than waiting, so a contended lock is a click and never a stall.
     /// The frame thread holds it for the length of a `memcpy` once a frame; if that ever
     /// measures as a problem, the answer is a real-time ring crate, not a longer lock.
-    samples: Mutex<VecDeque<f32>>,
+    samples: Mutex<VecDeque<Stereo>>,
     /// Volume, as bits. Zero means the source is not monitoring and pushes nothing.
     volume: AtomicU32,
     /// Where the resampler has reached between two input samples.
-    phase: Mutex<f32>,
+    phase: Mutex<f64>,
+    /// The same on the way to a tape, whose rate is not the device's.
+    taped: Mutex<f64>,
     /// How many [`Send`]s are onto this channel.
     handles: AtomicUsize,
 }
 
 impl Channel {
-    fn new() -> Self {
+    fn new(source: Source) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         Self {
+            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            source,
             samples: Mutex::new(VecDeque::with_capacity(CAPACITY)),
             volume: AtomicU32::new(0.0f32.to_bits()),
             phase: Mutex::new(0.0),
+            taped: Mutex::new(0.0),
             handles: AtomicUsize::new(1),
         }
     }
@@ -116,35 +136,65 @@ impl Send {
         f32::from_bits(self.channel.volume.load(Ordering::Relaxed))
     }
 
-    /// Queue mono samples recorded at `rate`, resampled to the device's rate.
-    ///
-    /// Does nothing while the volume is zero, so a graph that is not monitoring never touches
-    /// a lock and never opens a device.
-    pub fn push(&self, samples: &[f32], rate: u32) {
-        if self.volume() <= 0.0 || samples.is_empty() {
+    /// Whether anything would hear this now: the speakers or a file.
+    pub fn wanted(&self) -> bool {
+        self.volume() > 0.0 || self.monitor.tapes().iter().any(|t| self.gain(t) > 0.0)
+    }
+
+    /// How loud this is on `tape`.
+    fn gain(&self, tape: &Tape) -> f32 {
+        match (tape.takes(), self.channel.source) {
+            (_, Source::Aside) | (Takes::Main, Source::Node) => 0.0,
+            (Takes::Main, Source::Main) => 1.0,
+            (Takes::Heard, _) => self.volume(),
+        }
+    }
+
+    /// Play a device's next block, recorded at `rate`: now, to the speakers and to any file. Not
+    /// to one being rendered, whose clock is not the one the device plays by.
+    pub fn push(&self, sound: &[Stereo], rate: u32) {
+        let rendering = self.monitor.rendering.load(Ordering::Relaxed);
+        for tape in self.monitor.tapes().iter().filter(|_| !rendering) {
+            let gain = self.gain(tape);
+            if gain > 0.0
+                && let Ok(mut phase) = self.channel.taped.lock()
+            {
+                let mut out = Vec::new();
+                resample(sound, rate, RATE, &mut phase, |s| out.push(s));
+                tape.follow(self.channel.id, &out, gain);
+            }
+        }
+        self.speak(sound, rate);
+    }
+
+    /// Play `sound`, at [`RATE`], from sample `at` of the show's clock. A file being rendered
+    /// takes it and the speakers do not, since it is made faster or slower than it plays.
+    pub fn play(&self, at: i64, sound: &[Stereo]) {
+        for tape in self.monitor.tapes().iter() {
+            let gain = self.gain(tape);
+            if gain > 0.0 {
+                tape.add(at, sound, gain);
+            }
+        }
+        if !self.monitor.rendering.load(Ordering::Relaxed) {
+            self.speak(sound, RATE);
+        }
+    }
+
+    /// Queue `sound` for the device. Nothing at all at a volume of zero, so a graph that is not
+    /// monitoring touches no lock and opens no device.
+    fn speak(&self, sound: &[Stereo], rate: u32) {
+        if self.volume() <= 0.0 || sound.is_empty() {
             return;
         }
-        let out_rate = self.monitor.rate();
-        let step = f64::from(rate) / f64::from(out_rate.max(1));
-
         let (Ok(mut queue), Ok(mut phase)) =
             (self.channel.samples.lock(), self.channel.phase.lock())
         else {
             return;
         };
-        // Linear interpolation. A monitor is for hearing what the analyzer heard, not for
-        // mastering, and the alternative is a resampler nobody asked for.
-        let mut at = f64::from(*phase);
-        while at < samples.len() as f64 {
-            let i = at as usize;
-            let frac = (at - i as f64) as f32;
-            let a = samples[i];
-            let b = *samples.get(i + 1).unwrap_or(&a);
-            queue.push_back(a + (b - a) * frac);
-            at += step;
-        }
-        *phase = (at - samples.len() as f64) as f32;
-
+        resample(sound, rate, self.monitor.rate(), &mut phase, |s| {
+            queue.push_back(s);
+        });
         // Oldest first: a source that ran ahead should be caught up with, not waited for.
         while queue.len() > CAPACITY {
             queue.pop_front();
@@ -152,9 +202,58 @@ impl Send {
     }
 }
 
+/// `sound` at `from` samples a second as `to` of them, one at a time to `each`. `phase` is where
+/// between two samples the last block ended, kept so the next goes on from it. A straight line
+/// between samples: what is for keeps is at [`RATE`] already and passes through untouched.
+fn resample(sound: &[Stereo], from: u32, to: u32, phase: &mut f64, mut each: impl FnMut(Stereo)) {
+    let step = f64::from(from) / f64::from(to.max(1));
+    let mut at = *phase;
+    while at < sound.len() as f64 {
+        let i = at as usize;
+        let frac = (at - i as f64) as f32;
+        let a = sound[i];
+        let b = *sound.get(i + 1).unwrap_or(&a);
+        each([a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]);
+        at += step;
+    }
+    *phase = at - sound.len() as f64;
+}
+
+/// A file listening. Dropping it takes the file out of the mix.
+pub struct Listening {
+    tape: Arc<Tape>,
+    monitor: &'static Monitor,
+}
+
+impl std::ops::Deref for Listening {
+    type Target = Tape;
+    fn deref(&self) -> &Tape {
+        &self.tape
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        let mut tapes = self
+            .monitor
+            .tapes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *tapes = tapes
+            .iter()
+            .filter(|t| !Arc::ptr_eq(t, &self.tape))
+            .cloned()
+            .collect();
+    }
+}
+
 /// The output device, and everything monitoring through it.
 pub struct Monitor {
     channels: Mutex<Vec<Arc<Channel>>>,
+    /// The files being made. Replaced whole, so a source holds no lock while it adds to them.
+    tapes: Mutex<Arc<[Arc<Tape>]>>,
+    /// A render owns the clock: see [`Send::play`].
+    rendering: AtomicBool,
     rate: AtomicU32,
     /// Held for its lifetime only: cpal stops the stream on drop.
     stream: Mutex<Option<cpal::Stream>>,
@@ -176,10 +275,18 @@ impl Monitor {
         MONITOR.get_or_init(Monitor::new)
     }
 
+    /// A monitor of a test's own, so nothing else is in its mix.
+    #[cfg(test)]
+    pub fn alone() -> &'static Monitor {
+        Box::leak(Box::new(Monitor::new()))
+    }
+
     /// A monitor with no channels and no device.
     fn new() -> Self {
         Monitor {
             channels: Mutex::new(Vec::new()),
+            tapes: Mutex::new(Arc::new([])),
+            rendering: AtomicBool::new(false),
             rate: AtomicU32::new(48_000),
             stream: Mutex::new(None),
             error: Mutex::new(None),
@@ -196,9 +303,29 @@ impl Monitor {
         self.error.lock().ok().and_then(|e| e.clone())
     }
 
+    /// Whether a render owns the clock, which silences what plays by it.
+    pub fn set_rendering(&self, on: bool) {
+        self.rendering.store(on, Ordering::Relaxed);
+    }
+
+    /// A file that listens from now on.
+    pub fn listen(&'static self, tape: Tape) -> Listening {
+        let tape = Arc::new(tape);
+        let mut tapes = self.tapes.lock().unwrap_or_else(PoisonError::into_inner);
+        *tapes = tapes.iter().cloned().chain([Arc::clone(&tape)]).collect();
+        Listening {
+            tape,
+            monitor: self,
+        }
+    }
+
+    fn tapes(&self) -> Arc<[Arc<Tape>]> {
+        Arc::clone(&self.tapes.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
     /// A new channel, opening the device on the first one.
-    pub fn open(&'static self) -> Send {
-        let channel = Arc::new(Channel::new());
+    pub fn open(&'static self, source: Source) -> Send {
+        let channel = Arc::new(Channel::new(source));
         if let Ok(mut channels) = self.channels.lock() {
             channels.push(Arc::clone(&channel));
         }
@@ -320,16 +447,18 @@ fn mix_into(out: &mut [f32], channels: usize, sources: &[Arc<Channel>]) {
             let Some(sample) = queue.pop_front() else {
                 break;
             };
-            // The same sample to every channel: this is a monitor, and one that panned would
-            // be the beginning of a second mixer.
-            for slot in frame.iter_mut() {
-                *slot += sample * volume;
+            // Left and right by turns over however many the device has, and both on one.
+            if let [only] = frame {
+                *only += f32::midpoint(sample[0], sample[1]) * volume;
+                continue;
+            }
+            for (slot, side) in frame.iter_mut().zip(sample.into_iter().cycle()) {
+                *slot += side * volume;
             }
         }
     }
-    // Two loud sources sum past full scale. Clipping is ugly; wrapping is a bang.
     for slot in out.iter_mut() {
-        *slot = slot.clamp(-1.0, 1.0);
+        *slot = ceiling(*slot);
     }
 }
 
@@ -346,7 +475,7 @@ mod tests {
 
     /// A channel of a monitor of its own, at full volume.
     fn channel() -> Send {
-        let send = fresh().open();
+        let send = fresh().open(Source::Node);
         send.channel
             .volume
             .store(1.0f32.to_bits(), Ordering::Relaxed);
@@ -354,8 +483,8 @@ mod tests {
     }
 
     fn loaded(volume: f32, samples: &[f32]) -> Arc<Channel> {
-        let channel = Channel::new();
-        *channel.samples.lock().unwrap() = samples.iter().copied().collect();
+        let channel = Channel::new(Source::Node);
+        *channel.samples.lock().unwrap() = samples.iter().map(|s| [*s; 2]).collect();
         channel.volume.store(volume.to_bits(), Ordering::Relaxed);
         Arc::new(channel)
     }
@@ -370,16 +499,16 @@ mod tests {
     #[test]
     fn owners_that_come_and_go_leave_no_channel_behind() {
         let monitor = fresh();
-        let keeper = monitor.open();
+        let keeper = monitor.open(Source::Node);
         let baseline = live(monitor);
         assert_eq!(baseline, 1);
         let mut main_input: Option<Send> = None;
 
         for round in 0..500 {
-            let node = monitor.open();
-            let capture = monitor.open();
+            let node = monitor.open(Source::Node);
+            let capture = monitor.open(Source::Node);
             let audio_thread = capture.clone_handle();
-            main_input = Some(monitor.open());
+            main_input = Some(monitor.open(Source::Node));
             assert_eq!(live(monitor), baseline + 3, "round {round}");
 
             drop(capture);
@@ -396,11 +525,11 @@ mod tests {
             node.channel
                 .volume
                 .store(1.0f32.to_bits(), Ordering::Relaxed);
-            node.push(&[0.5; 64], monitor.rate());
+            node.push(&[[0.5; 2]; 64], monitor.rate());
             drop(node);
             assert_eq!(live(monitor), baseline + 1, "round {round}");
         }
-        main_input = main_input.take().map(|_| monitor.open());
+        main_input = main_input.take().map(|_| monitor.open(Source::Node));
         assert_eq!(live(monitor), baseline + 1);
         drop(main_input);
         assert_eq!(live(monitor), baseline);
@@ -409,7 +538,7 @@ mod tests {
             .channel
             .volume
             .store(1.0f32.to_bits(), Ordering::Relaxed);
-        keeper.push(&[0.25; 4], monitor.rate());
+        keeper.push(&[[0.25; 2]; 4], monitor.rate());
         let mut out = [0.0f32; 8];
         assert_eq!(
             monitor.mix(&mut out, 1),
@@ -434,7 +563,7 @@ mod tests {
         let source = loaded(0.5, &[1.0, 1.0, 1.0, 1.0]);
         let mut out = [9.0f32; 8];
         mix_into(&mut out, 2, &[source]);
-        assert_eq!(out, [0.5; 8], "stereo gets the same sample twice, halved");
+        assert_eq!(out, [0.5; 8], "both sides, halved");
     }
 
     #[test]
@@ -443,7 +572,10 @@ mod tests {
         let b = loaded(1.0, &[0.8; 4]);
         let mut out = [0.0f32; 4];
         mix_into(&mut out, 1, &[a, b]);
-        assert_eq!(out, [1.0; 4], "1.6 clamps rather than wrapping to a bang");
+        assert!(
+            out.iter().all(|s| *s > 0.95 && *s <= 1.0),
+            "1.6 is held under full: {out:?}"
+        );
     }
 
     #[test]
@@ -464,21 +596,22 @@ mod tests {
         let short = loaded(1.0, &[1.0, 1.0]);
         let mut out = [0.0f32; 6];
         mix_into(&mut out, 1, &[short]);
-        assert_eq!(out, [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
+        assert!(out[0] > 0.9 && out[1] > 0.9);
+        assert_eq!(out[2..], [0.0; 4]);
     }
 
     #[test]
     fn a_silent_channel_queues_nothing() {
         let send = channel();
         send.set_volume(0.0);
-        send.push(&[1.0; 100], 48_000);
+        send.push(&[[1.0; 2]; 100], 48_000);
         assert_eq!(send.channel.samples.lock().unwrap().len(), 0);
     }
 
     #[test]
     fn samples_at_the_device_rate_pass_through_one_for_one() {
         let send = channel();
-        send.push(&[0.5; 480], send.monitor.rate());
+        send.push(&[[0.5; 2]; 480], send.monitor.rate());
         let queued = send.channel.samples.lock().unwrap().len();
         assert!(
             (queued as i64 - 480).abs() <= 1,
@@ -490,7 +623,7 @@ mod tests {
     fn a_lower_rate_stretches_and_a_higher_one_compresses() {
         let half = channel();
         let out = half.monitor.rate();
-        half.push(&[0.5; 480], out / 2);
+        half.push(&[[0.5; 2]; 480], out / 2);
         let stretched = half.channel.samples.lock().unwrap().len();
         assert!(
             stretched > 900,
@@ -498,7 +631,7 @@ mod tests {
         );
 
         let double = channel();
-        double.push(&[0.5; 480], out * 2);
+        double.push(&[[0.5; 2]; 480], out * 2);
         let squashed = double.channel.samples.lock().unwrap().len();
         assert!(
             squashed < 260,
@@ -510,14 +643,14 @@ mod tests {
     fn a_source_that_runs_ahead_loses_the_stale_audio_not_the_recent() {
         let send = channel();
         for i in 0..40 {
-            let block: Vec<f32> = vec![i as f32; 1000];
+            let block = vec![[i as f32; 2]; 1000];
             send.push(&block, send.monitor.rate());
         }
         let queue = send.channel.samples.lock().unwrap();
         assert!(queue.len() <= CAPACITY + 1);
         assert_eq!(
             *queue.back().unwrap(),
-            39.0,
+            [39.0; 2],
             "the newest audio is what survives"
         );
     }
@@ -529,13 +662,87 @@ mod tests {
         let send = channel();
         let rate = send.monitor.rate() * 3 / 2;
         for _ in 0..10 {
-            send.push(&[0.25; 300], rate);
+            send.push(&[[0.25; 2]; 300], rate);
         }
         let queued = send.channel.samples.lock().unwrap().len();
         let expected = 10.0 * 300.0 * 2.0 / 3.0;
         assert!(
             (queued as f32 - expected).abs() < 5.0,
             "expected about {expected}, got {queued}"
+        );
+    }
+
+    /// Left stays left, on a device of two channels or of six, and one channel gets both.
+    #[test]
+    fn each_side_stays_on_its_side() {
+        let source = || {
+            let channel = Channel::new(Source::Node);
+            channel.samples.lock().unwrap().push_back([0.2, 0.6]);
+            channel.volume.store(1.0f32.to_bits(), Ordering::Relaxed);
+            [Arc::new(channel)]
+        };
+        let mut two = [0.0f32; 2];
+        mix_into(&mut two, 2, &source());
+        assert_eq!(two, [0.2, 0.6]);
+        let mut six = [0.0f32; 6];
+        mix_into(&mut six, 6, &source());
+        assert_eq!(six, [0.2, 0.6, 0.2, 0.6, 0.2, 0.6]);
+        let mut one = [0.0f32; 1];
+        mix_into(&mut one, 1, &source());
+        assert!((one[0] - 0.4).abs() < 1e-6);
+    }
+
+    /// The speakers and a file get one mix, sample for sample; a file of the Main Input has it
+    /// at full however far down it is, and nothing else; and the editor's own sound is in none.
+    #[test]
+    fn a_file_has_what_the_speakers_have() {
+        let monitor = fresh();
+        let heard = monitor.listen(Tape::new(Takes::Heard, 0.0, 0.0));
+        let main = monitor.listen(Tape::new(Takes::Main, 0.0, 0.0));
+        let turned = |source, volume: f32| {
+            let send = monitor.open(source);
+            send.channel
+                .volume
+                .store(volume.to_bits(), Ordering::Relaxed);
+            send
+        };
+        let sources = [
+            turned(Source::Node, 0.5),
+            turned(Source::Main, 0.25),
+            turned(Source::Aside, 1.0),
+        ];
+        assert!(sources.iter().all(Send::wanted));
+        let sound: Vec<Stereo> = (0..480).map(|i| [i as f32 / 480.0, 0.3]).collect();
+        for source in &sources[..2] {
+            source.play(0, &sound);
+        }
+        sources[2].play(0, &[]);
+        let mut out = [0.0f32; 960];
+        monitor.mix(&mut out, 2);
+        let file = heard.take(0.01);
+        assert_eq!(file.as_flattened(), out);
+        let full: Vec<Stereo> = sound.iter().map(|s| s.map(ceiling)).collect();
+        assert_eq!(main.take(0.01), full, "the Main Input as it is");
+        sources[2].play(480, &sound);
+        assert!(heard.take(0.02).iter().all(|s| *s == [0.0; 2]));
+
+        // A render takes the sound and leaves the speakers alone.
+        monitor.mix(&mut out, 2);
+        monitor.set_rendering(true);
+        sources[0].push(&sound, RATE);
+        monitor.mix(&mut out, 2);
+        sources[0].play(960, &sound);
+        monitor.mix(&mut out, 2);
+        assert_eq!(out, [0.0; 960]);
+        let rendered = heard.take(0.03);
+        assert_eq!(rendered[400], sound[400].map(|s| s * 0.5), "and no device");
+
+        sources[1].channel.volume.store(0, Ordering::Relaxed);
+        assert!(sources[1].wanted(), "a file wants it at no volume");
+        drop((heard, main));
+        assert!(
+            !sources[1].wanted(),
+            "and nobody does once the file is done"
         );
     }
 }
