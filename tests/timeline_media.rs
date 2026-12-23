@@ -4,12 +4,24 @@
 //! file, its loudness, its shape, and files and patches put down by a hand. Every file is made
 //! here, and what is in it is known.
 
+mod common;
+
+use common::picture_on;
+use eframe::egui::{self, DragAndDrop, Pos2, Rect, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use supersilvia::App;
 use supersilvia::audio::loudness;
-use supersilvia::timeline::Shape;
+use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::project::Active;
+use supersilvia::timeline::{Clip, Shape, Source, Timeline};
+use supersilvia::transport::Command as Transport;
+use supersilvia::ui::timeline::CarriedPatch;
 use supersilvia::video::clip::{self, Codec, Settings, Transcode};
 use supersilvia::video::look::{self, Kind};
 use supersilvia::video::png::Image;
@@ -455,4 +467,311 @@ fn a_strip_and_a_wave_follow_their_file() {
         "{entries:?}"
     );
     std::fs::remove_dir_all(&root).ok();
+}
+
+/// A window on a project of a picture, a sound, a clip and a model, with a patch on its first
+/// workspace, a timeline in front and the Main Input's panel open.
+struct Window<'a> {
+    h: Harness<'a, App>,
+    root: PathBuf,
+    /// The patch's Output and its workspace, and the timeline and its own.
+    patch: (NodeId, WorkspaceId),
+    timeline: (NodeId, WorkspaceId),
+}
+
+impl Window<'_> {
+    fn new(name: &str) -> Self {
+        let root = scratch(name);
+        let mut h = Harness::builder()
+            .with_size(vec2(1400.0, 1000.0))
+            .build_eframe(|cc| {
+                supersilvia::video::ndi::pretend_missing(true);
+                supersilvia::platform::syphon::pretend_unavailable(true);
+                App::new(cc, supersilvia::preferences::Store::in_memory())
+            });
+        h.step();
+        let app = h.state_mut();
+        app.new_project(root.join("project"));
+        let first = app.graph().default_workspace();
+        let patch = picture_on(app, first);
+        let [picture, sound, clip, model] =
+            ["logo.png", "loop.wav", "clip.mkv", "cube.obj"].map(|file| root.join(file));
+        image::RgbaImage::from_pixel(80, 40, image::Rgba([200, 30, 30, 255]))
+            .save(&picture)
+            .unwrap();
+        wav(&sound, 2.0);
+        let how = Making {
+            seconds: 2.0,
+            fps: 25,
+            size: (320, 180),
+            sound: true,
+            ..Making::default()
+        };
+        make(&clip, &how);
+        std::fs::write(&model, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
+        for file in [picture, sound, clip, model] {
+            app.import_asset(&file).unwrap();
+        }
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let (node, _) = app.graph().timeline_on(on).unwrap();
+        app.end_gesture();
+        h.run_steps(2);
+        h.get_by_label("Show Main Input").click();
+        h.run_steps(3);
+        Self {
+            h,
+            root,
+            patch: (patch, first),
+            timeline: (node, on),
+        }
+    }
+
+    fn timeline(&self) -> &Timeline {
+        let node = self.h.state().graph().get(self.timeline.0).unwrap();
+        node.timeline().unwrap()
+    }
+
+    fn clips(&self) -> Vec<&Clip> {
+        self.timeline().clips().collect()
+    }
+
+    /// Draw frames until this is so.
+    fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !so(self) {
+            assert!(Instant::now() < deadline, "never {what}");
+            self.h.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn there(&self, label: &str) -> bool {
+        self.h.query_by_label(label).is_some()
+    }
+
+    fn click(&mut self, label: &str) {
+        self.h.get_by_label(label).click();
+        self.h.run_steps(2);
+    }
+
+    fn at(&self, label: &str) -> Pos2 {
+        self.h.get_by_label(label).rect().center()
+    }
+
+    fn button(&mut self, at: Pos2, button: egui::PointerButton, pressed: bool) {
+        self.h.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+
+    fn point(&mut self, at: Pos2) {
+        self.h
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(at));
+        self.h.step();
+    }
+
+    /// Both clicks in one frame, which are then no time apart.
+    fn double_click(&mut self, label: &str) {
+        let at = self.at(label);
+        self.point(at);
+        for pressed in [true, false, true, false] {
+            self.button(at, egui::PointerButton::Primary, pressed);
+        }
+        self.h.run_steps(2);
+    }
+
+    /// What is on the menu of this.
+    fn menu(&mut self, label: &str) {
+        let at = self.at(label);
+        self.point(at);
+        for pressed in [true, false] {
+            self.button(at, egui::PointerButton::Secondary, pressed);
+            self.h.step();
+        }
+        self.h.run_steps(2);
+    }
+
+    /// Take hold of this and draw it `to`.
+    fn drag(&mut self, label: &str, to: Pos2) {
+        let at = self.at(label);
+        self.point(at);
+        self.button(at, egui::PointerButton::Primary, true);
+        self.h.step();
+        self.point(at + vec2(12.0, 0.0));
+        self.point(to);
+        self.h.step();
+    }
+
+    fn seek(&mut self, seconds: f64) {
+        let (node, to) = (self.timeline.0, Transport::Seek(seconds));
+        self.h.state_mut().timeline_transport(node, to);
+        self.h.run_steps(3);
+    }
+}
+
+impl Drop for Window<'_> {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.root).ok();
+    }
+}
+
+/// A file let go of over the window, as the window system hands one over.
+#[derive(Debug)]
+struct DroppedPath(PathBuf);
+
+impl egui::DroppedFile for DroppedPath {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// **A double click puts a file at the playhead, and so does its menu.** One no row holds opens
+/// as it does on a workspace, and has no such menu.
+#[test]
+fn a_file_of_the_project_is_added_at_the_playhead() {
+    let mut w = Window::new("add-file");
+    w.seek(1.0);
+    let undo = w.h.state().undo_len();
+    w.double_click("asset card clip.mkv");
+    w.until("added", |w| !w.clips().is_empty());
+    assert_eq!(w.h.state().undo_len(), undo + 1, "one step");
+    // Its picture and its sound, two seconds at its own rate and in its own frame, from the
+    // first second, where the playhead is still.
+    let timeline = w.timeline();
+    assert_eq!((timeline.frame, timeline.fps.rate()), ((320, 180), 25.0));
+    let clip = "assets/clip.mkv".to_owned();
+    let mut is: Vec<_> = (w.clips().iter())
+        .map(|c| (c.source.clone(), c.start, c.length))
+        .collect();
+    is.sort_by_key(|(source, ..)| matches!(source, Source::Sound(_)));
+    let both = [Source::Video(clip.clone()), Source::Sound(clip)];
+    assert_eq!(is, both.map(|source| (source, 25, 50)));
+
+    w.menu("asset card logo.png");
+    assert!(w.there("Show its details"));
+    w.seek(6.0);
+    w.click("Add to Timeline 1");
+    let logo = Source::Picture("assets/logo.png".to_owned());
+    w.until("added", |w| w.clips().iter().any(|c| c.source == logo));
+    let still = w.clips().into_iter().find(|c| c.source == logo).unwrap();
+    // Five seconds of 25 frames, from the sixth.
+    assert_eq!((still.start, still.length), (150, 125));
+
+    let before = w.clips().len();
+    w.menu("asset card cube.obj");
+    assert!(!w.there("Add to Timeline 1"), "no row holds a model");
+    w.double_click("asset card cube.obj");
+    assert_eq!(w.h.state().active(), Active::Project);
+    assert_eq!(w.clips().len(), before);
+}
+
+/// **The project's patches are beside its files while a timeline is in front**, by workspace, and
+/// a timeline is none of them. On a workspace there are the files alone.
+#[test]
+fn a_patch_is_put_on_a_timeline_from_the_panel() {
+    let mut w = Window::new("add-patch");
+    let (patch, first) = w.patch;
+    assert!(w.there("asset card logo.png") && !w.there("patch card Workspace 1"));
+    w.click("show Patches 1");
+    assert!(w.there("patch card Workspace 1") && !w.there("asset card logo.png"));
+    assert!(!w.there("patch card Timeline 1"), "not on its own rows");
+
+    w.seek(2.0);
+    w.double_click("patch card Workspace 1");
+    w.until("added", |w| !w.clips().is_empty());
+    // Five seconds, as a still has, from two.
+    let clips = w.clips();
+    let is = (&clips[0].source, clips[0].start, clips[0].length);
+    assert_eq!(is, (&Source::Output(patch), 60, 150));
+
+    // In the hand it is the patch, and let go of over nothing it is nothing.
+    let undo = w.h.state().undo_len();
+    let nowhere = w.at("search media");
+    w.drag("patch card Workspace 1", nowhere);
+    let held = DragAndDrop::payload::<CarriedPatch>(&w.h.ctx);
+    assert_eq!(held.as_deref(), Some(&CarriedPatch(patch)));
+    w.button(nowhere, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    assert!(DragAndDrop::payload::<CarriedPatch>(&w.h.ctx).is_none());
+    assert_eq!(w.h.state().undo_len(), undo);
+
+    w.menu("patch card Workspace 1");
+    w.click("Go to its workspace");
+    assert_eq!(w.h.state().active_workspace(), Some(first));
+    assert!(
+        !w.there("show Patches 1"),
+        "a workspace has the files alone"
+    );
+}
+
+/// **A file dropped with no place said goes to the playhead**, copied into the project, as one
+/// step; while it is held a line says what letting go does.
+#[test]
+fn a_file_dropped_from_outside_is_a_clip() {
+    let mut w = Window::new("outside");
+    let path = w.root.join("take two.mkv");
+    let how = Making {
+        seconds: 1.0,
+        size: (640, 360),
+        ..Making::default()
+    };
+    make(&path, &how);
+    let held = egui::HoveredFile {
+        path: Some(path.clone()),
+        ..Default::default()
+    };
+    w.h.input_mut().hovered_files = vec![held];
+    w.h.run_steps(2);
+    assert!(w.there("take two.mkv: add to Timeline 1"));
+
+    let undo = w.h.state().undo_len();
+    let input = w.h.input_mut();
+    input.hovered_files.clear();
+    let dropped = std::sync::Arc::new(DroppedPath(path));
+    input.dropped_files.push(dropped);
+    w.until("put down", |w| !w.clips().is_empty());
+    assert_eq!(w.h.state().undo_len(), undo + 1, "one step");
+    assert_eq!(w.timeline().frame, (640, 360));
+    let clip = w.clips()[0];
+    let source = Source::Video("assets/take two.mkv".to_owned());
+    assert_eq!((&clip.source, clip.start), (&source, 0));
+    assert!(
+        w.h.state()
+            .project()
+            .resolve("assets/take two.mkv")
+            .is_file()
+    );
+    assert_eq!(w.h.state().graph().on_workspace(w.timeline.1).count(), 1);
+}
+
+/// The panel is the media's while a timeline is in front: the Main Input's own controls are
+/// folded there, and unfolding one there leaves the workspaces' as they were.
+#[test]
+fn the_panel_is_folded_to_the_media_on_a_timeline() {
+    let mut w = Window::new("folds");
+    assert!(!w.there("choose Camera") && w.there("search media"));
+    let tall = |w: &Window<'_>| -> Rect { w.h.get_by_label("search media").rect() };
+    let folded = tall(&w).min.y;
+    let on_workspaces = w.h.state().preferences().main_input_folds;
+    assert!(!on_workspaces.video);
+    w.click("Video");
+    assert!(w.there("choose Camera") && tall(&w).min.y > folded + 40.0);
+    let prefs = w.h.state().preferences();
+    assert_eq!(prefs.main_input_folds, on_workspaces);
+    assert!(!prefs.timeline_input_folds.video);
+    w.click("tab Workspace 1");
+    assert!(w.there("choose Camera"));
+    w.click("Video");
+    w.click("tab Timeline 1");
+    assert!(w.there("choose Camera"), "and the other way");
 }

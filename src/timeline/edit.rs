@@ -629,7 +629,7 @@ pub const STILL: f64 = 5.0;
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
 /// clips it makes. A video brings its sound, linked. The first video on a timeline nobody has set
-/// gives it its frame and its rate.
+/// gives it its frame and its rate, and is at the moment `at` was before it did.
 pub fn placing(
     timeline: &Timeline,
     media: &[(Source, Shape)],
@@ -637,6 +637,7 @@ pub fn placing(
     level: usize,
 ) -> (Vec<Change>, Vec<ClipId>) {
     let mut changes = Vec::new();
+    let mut at = at.max(0);
     let mut timeline = timeline.clone();
     let new = Timeline::default();
     if timeline.clips().next().is_none() && (timeline.frame, timeline.fps) == (new.frame, new.fps) {
@@ -647,12 +648,14 @@ pub fn placing(
         let fps = video.and_then(|(_, shape)| Fps::near(shape.fps?));
         changes.extend(fps.map(Change::Fps));
         match timeline.apply(&changes) {
-            Ok(set) => timeline = set,
+            Ok(set) => {
+                at = set.fps.nearest(timeline.fps.seconds(at));
+                timeline = set;
+            }
             Err(_) => changes.clear(),
         }
     }
     let mut placed = Vec::new();
-    let mut at = at.max(0);
     for (source, shape) in media {
         let seconds = shape.seconds.filter(|_| source.is_timed());
         let frames = timeline.fps.frames(seconds.unwrap_or(STILL));

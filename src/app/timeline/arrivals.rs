@@ -90,7 +90,7 @@ impl Arrivals {
 }
 
 /// What a timeline says of what it does not take, or `None` where it takes it.
-fn refusal(path: &std::path::Path) -> Option<String> {
+pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     let name = name_of(path);
     if path.is_dir() {
         return Some(format!("{name} is a folder: drop the files in it instead"));
