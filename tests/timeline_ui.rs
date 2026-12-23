@@ -1372,9 +1372,70 @@ fn words_go_in_front_and_not_among_the_captions() {
     undo(&mut h, "Add text");
     // Where the row has room there is no need of another.
     h.state_mut().head.at = 5.0;
-    h.get_by_label("Text").click();
+    h.get_by_label("Text at the playhead").click();
     h.run_steps(2);
     assert_eq!(places(&h)[1], place("Picture 1", 150, 300));
+}
+
+#[test]
+fn a_line_of_captions_goes_at_the_playhead() {
+    let mut h = tab(|stage| {
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+    });
+    let said = |h: &Tab<'_>| {
+        let rows = &h.state().timeline().rows;
+        let row = rows.iter().find(|r| r.captions.is_some());
+        let clips = row.map(|r| r.clips.iter());
+        let text = |c: &Clip| match &c.source {
+            Source::Text(words) => (words.text.clone(), c.start),
+            _ => panic!("only words"),
+        };
+        clips.map(|clips| clips.map(text).collect::<Vec<_>>())
+    };
+    let line = |at| ("New line".to_owned(), at);
+    // The row and its first line are one step.
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::C);
+    assert_eq!(said(&h), Some(vec![line(30)]));
+    let first = selected(&h);
+    assert_eq!(first.len(), 1, "the new line is selected");
+    undo(&mut h, "Add caption");
+    assert_eq!(said(&h), None);
+    bare(&mut h, Key::C);
+    // The next is on the same row.
+    h.state_mut().head.at = 10.0;
+    h.get_by_label("A line of captions at the playhead").click();
+    h.run_steps(2);
+    assert_eq!(said(&h), Some(vec![line(30), line(300)]));
+    let second = selected(&h);
+    assert_ne!(first, second);
+    // Where there is one it is selected, and nothing is edited.
+    h.state_mut().head.at = 1.5;
+    let before = steps(&h);
+    bare(&mut h, Key::C);
+    assert_eq!(steps(&h), before);
+    assert_eq!(selected(&h).len(), 1);
+    assert_ne!(selected(&h), second);
+}
+
+#[test]
+fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
+    let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 10, 60)]));
+    for wide in (22..50_u8).map(|n| f32::from(n) * 20.0) {
+        h.set_size(vec2(wide, 416.0));
+        h.run_steps(3);
+        let left = [
+            "Cut at the playhead",
+            "Text at the playhead",
+            "A line of captions at the playhead",
+        ];
+        let edge = left.iter().filter_map(|name| h.query_by_label(name));
+        let edge = edge.map(|n| n.rect().max.x).fold(0.0, f32::max);
+        let right = h.query_by_label("Zoom out");
+        let right = right.or_else(|| h.query_by_label("Show the picture"));
+        let right = right.expect("the buttons on the right").rect().min.x;
+        assert!(edge < right, "{wide}: {edge} over {right}");
+    }
 }
 
 /// A timeline with one of everything on it.

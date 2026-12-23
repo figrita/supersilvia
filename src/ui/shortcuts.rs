@@ -211,6 +211,7 @@ pub const TABLE: &[Group] = &[
                 "Put back a drag; otherwise clear the selection",
             ),
             one(edit::TEXT, "Add words at the playhead"),
+            one(edit::LINE, "Add a line of captions at the playhead"),
             one(
                 edit::MARK,
                 "Mark the playhead's frame, or take its mark away",

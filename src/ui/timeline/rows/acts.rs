@@ -6,7 +6,7 @@
 use super::super::{Desk, Drawn, View};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
-use crate::timeline::words::Words;
+use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
@@ -290,6 +290,31 @@ impl Acts<'_, '_> {
         };
         self.edit(Edit::new("Add text", changes));
         self.desk.selected = ids.into_iter().collect();
+    }
+
+    /// A line of captions at the playhead, on the row of them in front or on a new one, or the
+    /// line that is there.
+    pub fn add_line(&mut self) {
+        let at = self.head();
+        let timeline = self.timeline();
+        let rows = timeline.outward(RowKind::Picture).into_iter();
+        let row = rows.rev().find(|row| row.captions.is_some());
+        let there = row.and_then(|row| row.clips.iter().find(|c| c.holds(at)));
+        if let Some(line) = there {
+            self.desk.selected = BTreeSet::from([line.id]);
+            return;
+        }
+        let (mut changes, row) = match row {
+            Some(row) => (Vec::new(), row.id),
+            None => words::captioning(timeline, &[]),
+        };
+        let then = timeline.apply(&changes).ok();
+        let said = then.and_then(|then| words::saying(&then, row, at, "New line"));
+        if let Some((line, id)) = said {
+            changes.push(line);
+            self.edit(Edit::new("Add caption", changes));
+            self.desk.selected = BTreeSet::from([id]);
+        }
     }
 
     /// A mark on `at`, or none where there was one.

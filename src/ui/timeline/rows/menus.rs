@@ -157,6 +157,9 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
     if entry(ui, "Add text", Some(&keys::TEXT), open) {
         acts.add_text();
     }
+    if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
+        acts.add_line();
+    }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);
     }

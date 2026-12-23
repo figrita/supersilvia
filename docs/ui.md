@@ -4275,6 +4275,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   the next row out.
 - **Only words go on a row of captions**, and look there as the row says. Anything else let go of
   over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
+  A line goes on the row of captions in front, which is made with the first one. Where a line is
+  said already, `C` selects it.
 
 **What a clip shows** is its name, a file's pictures along it (`Media::film`) or its loudness
 (`Media::wave`, as loud as its Volume makes it), its fades as the slopes they are, its speed where
@@ -4289,8 +4292,8 @@ strip is one mesh and a wave another, so a hundred clips a row cost what the one
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `M`, `I`,
-`O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `C`, `M`,
+`I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline.
 
