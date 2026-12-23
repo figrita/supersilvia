@@ -613,6 +613,41 @@ fn a_clip_goes_to_a_row_out_and_makes_one_where_there_is_none() {
 }
 
 #[test]
+fn only_words_are_dragged_onto_the_captions() {
+    let mut h = tab(|stage| {
+        let mut row = Row::new(RowId(40), RowKind::Picture);
+        row.captions = Some(Style::captions());
+        stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+        let text = clip(11, Source::Text(Words::new("Hello")), 100, 60);
+        put(stage, vec![text]);
+    });
+    // The row in front is the captions, the one over Picture 1.
+    let up = |h: &Tab<'_>| vec2(0.0, y(h, "Picture 2") - y(h, "Picture 1"));
+    let (from, by) = (at(&h, 40.0, "Picture 1"), up(&h));
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + by);
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 70), "it stays behind");
+    let_go(&mut h, from + by);
+    assert_eq!(steps(&h), 0);
+
+    let (from, by) = (at(&h, 130.0, "Picture 1"), up(&h));
+    drag(&mut h, from, from + by);
+    assert_eq!(places(&h)[0], place("Picture 2", 100, 160));
+    undo(&mut h, "Move clip");
+
+    // One carried there is shown and put down behind them as well.
+    let to = at(&h, 200.0, "Picture 2");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(Source::Picture("assets/still.png".into()));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert!(places(&h).contains(&place("Picture 1", 200, 350)));
+}
+
+#[test]
 fn escape_puts_a_drag_back_and_the_rest_of_it_does_nothing() {
     let mut h = two();
     let from = at(&h, 40.0, "Picture 1");

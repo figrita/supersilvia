@@ -4273,6 +4273,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **Two clips that overlap on a row cross there.** This is so for a paste, a duplicate and a drop
   as it is for a drag: one that has room for its middle goes on the row, and one that has none on
   the next row out.
+- **Only words go on a row of captions**, and look there as the row says. Anything else let go of
+  over one goes to the nearest row that takes it, behind the captions before in front of them.
 
 **What a clip shows** is its name, a file's pictures along it (`Media::film`) or its loudness
 (`Media::wave`, as loud as its Volume makes it), its fades as the slopes they are, its speed where

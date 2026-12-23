@@ -669,12 +669,19 @@ impl Row {
         }
     }
 
-    /// Whether the clips it holds are ones a row may hold: of its kind, at least a frame long,
+    /// Whether a clip of this may be on it: one of its kind, and on a row of captions words and
+    /// nothing else.
+    pub fn takes(&self, source: &Source) -> bool {
+        let words = self.captions.is_none() || matches!(source, Source::Text(_));
+        source.kind() == self.kind && words
+    }
+
+    /// Whether the clips it holds are ones a row may hold: ones it takes, at least a frame long,
     /// none before the timeline's start, in order, none wholly over another, and never three at
     /// once.
     pub fn check(&self) -> Result<(), Fault> {
         for clip in &self.clips {
-            if clip.source.kind() != self.kind {
+            if !self.takes(&clip.source) {
                 return Err(Fault::WrongRow(clip.id));
             }
             if clip.length < 1 || clip.start < 0 {
@@ -728,7 +735,7 @@ pub struct Mark {
 pub enum Fault {
     /// The row has no room for this clip there.
     NoRoom(ClipId),
-    /// A picture on a sound row, or a sound on a picture's.
+    /// A picture on a sound row, a sound on a picture's, or anything but words on captions.
     WrongRow(ClipId),
     /// Two clips with one name.
     Twice(ClipId),

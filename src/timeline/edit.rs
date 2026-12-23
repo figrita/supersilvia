@@ -220,6 +220,10 @@ fn lifted(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Seated> {
 
 /// The changes that put `clips` down, each on its row or, where any of its kind has no room, all
 /// of that kind one further out until they have. Rows that are not there yet are made.
+///
+/// Over a row that does not take one of them, captions under anything but words, they go to the
+/// nearest that do, inward before outward: a hand is on the captions because they are in front of
+/// where it is going.
 fn seat(timeline: &Timeline, clips: Vec<Seated>) -> Vec<Change> {
     let lifted: BTreeSet<ClipId> = clips.iter().map(|(_, _, c)| c.id).collect();
     let named = clips
@@ -246,14 +250,27 @@ fn seat(timeline: &Timeline, clips: Vec<Seated>) -> Vec<Change> {
             let stay = stay.iter().filter(|c| !lifted.contains(&c.id));
             row.clips = stay.chain(clips).cloned().collect();
             row.clips.sort_by_key(|c| c.start);
+            row.captions = rows.get(level).and_then(|r| r.captions.clone());
             row.check().is_ok()
         };
+        let barred = levels.iter().any(|(level, clips)| {
+            let row = rows.get(*level);
+            row.is_some_and(|row| clips.iter().any(|c| !row.takes(&c.source)))
+        });
+        let mut near = (0..=rows.len() as i64).flat_map(|far| {
+            let inward = (barred && far > 0).then_some(-far);
+            inward.into_iter().chain([far])
+        });
+        let at = |level: usize, out: i64| usize::try_from(level as i64 + out).ok();
+        let all_fit = |out: &i64| {
+            let mut levels = levels.iter();
+            levels.all(|(level, clips)| at(*level, *out).is_some_and(|level| fits(level, clips)))
+        };
         // Past the last row there is nothing in the way, so this ends.
-        let out = (0..=rows.len())
-            .find(|out| levels.iter().all(|(level, clips)| fits(level + out, clips)))
-            .unwrap_or(rows.len());
+        let out = near.find(all_fit).unwrap_or(rows.len() as i64);
+        let level = |level: usize| at(level, out).unwrap_or(0);
         let mut made: BTreeMap<usize, RowId> = BTreeMap::new();
-        let last = levels.keys().last().copied().unwrap_or(0) + out;
+        let last = level(levels.keys().last().copied().unwrap_or(0));
         for level in rows.len()..=last {
             let row = Row::new(RowId(next), kind);
             next += 1;
@@ -266,14 +283,22 @@ fn seat(timeline: &Timeline, clips: Vec<Seated>) -> Vec<Change> {
                 },
             });
         }
-        for (level, clips) in levels {
-            let row = rows
-                .get(level + out)
-                .map_or_else(|| made[&(level + out)], |row| row.id);
+        for (from, clips) in levels {
+            let to = level(from);
+            let row = rows.get(to).map_or_else(|| made[&to], |row| row.id);
             changes.extend(clips.into_iter().map(|clip| Change::Put { row, clip }));
         }
     }
     changes
+}
+
+/// The row nearest the one `level` out that takes `source`, inward before outward: where one let
+/// go of there goes, as long as there is room.
+pub fn nearest(timeline: &Timeline, source: &Source, level: usize) -> usize {
+    let rows = timeline.outward(source.kind());
+    let takes = |level: &usize| rows.get(*level).is_none_or(|row| row.takes(source));
+    let mut near = (0..=rows.len()).flat_map(|far| [level.checked_sub(far), Some(level + far)]);
+    near.find_map(|level| level.filter(takes)).unwrap_or(level)
 }
 
 /// `ids` and what is linked to them, `by` frames along, and the ones of `grabbed`'s kind `out`

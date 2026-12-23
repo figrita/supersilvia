@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::graph::NodeId;
+use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
 
 const A: &str = "assets/a.mp4";
@@ -91,6 +92,74 @@ fn a_clip_put_over_another_goes_to_a_row_of_its_own() {
     let (changes, _) = placing(&timeline, &[video(1.0, false)], 90, 0);
     let after = timeline.apply(&changes).unwrap();
     assert_eq!(places(&after), [vec![(0, 100), (90, 120)]]);
+}
+
+/// **Only words go on a row of captions**: anything else let go of over one goes to the nearest
+/// row that takes it, behind the captions before in front of them.
+#[test]
+fn only_words_go_among_the_captions() {
+    let (mut timeline, ids) = with(&[(0, 60)]);
+    let row = |id: u32, captions: bool| {
+        let mut row = Row::new(RowId(id), RowKind::Picture);
+        row.captions = captions.then(Style::captions);
+        Change::AddRow { row, at: 0 }
+    };
+    timeline = timeline.apply(&[row(50, false), row(51, true)]).unwrap();
+    let on = |timeline: &Timeline, id: ClipId| {
+        let rows = timeline.outward(RowKind::Picture).into_iter();
+        let mut rows = rows.map(|r| r.clips.iter().any(|c| c.id == id));
+        rows.position(|holds| holds).unwrap()
+    };
+
+    // Put down at the captions, a video, a picture and a patch each go one row in.
+    for source in [
+        Source::Video(A.into()),
+        Source::Picture("assets/a.png".into()),
+        Source::Output(NodeId(7)),
+    ] {
+        assert_eq!(nearest(&timeline, &source, 2), 1);
+        let (changes, placed) = placing(&timeline, &[(source, Shape::default())], 0, 2);
+        assert_eq!(on(&timeline.apply(&changes).unwrap(), placed[0]), 1);
+    }
+    // And a drag to them, and what is copied from as far out.
+    let held = BTreeSet::from([ids[0]]);
+    let moved = timeline.apply(&moving(&timeline, &held, ids[0], 0, 2));
+    let moved = moved.unwrap();
+    assert_eq!(on(&moved, ids[0]), 1);
+    let front = timeline.apply(&moving(&timeline, &held, ids[0], 0, 3));
+    let front = front.unwrap();
+    assert_eq!(on(&front, ids[0]), 3, "past them is in front of them");
+
+    // With no room behind them, a new row in front is nearer than the one two back.
+    let full = placing(&timeline, &[video(3.0, false)], 0, 1).0;
+    let full = timeline.apply(&full).unwrap();
+    let (changes, placed) = placing(&full, &[video(2.0, false)], 0, 2);
+    let after = full.apply(&changes).unwrap();
+    assert_eq!(on(&after, placed[0]), 3);
+
+    // Words stay where they are put, and look as the row says.
+    let words = Source::Text(Words::new("Hello"));
+    let (changes, placed) = placing(&timeline, &[(words, Shape::default())], 0, 0);
+    let timeline = timeline.apply(&changes).unwrap();
+    let from = on(&timeline, placed[0]) as i32;
+    let held = BTreeSet::from([placed[0]]);
+    let onto = moving(&timeline, &held, placed[0], 0, 2 - from);
+    let onto = timeline.apply(&onto).unwrap();
+    assert_eq!(on(&onto, placed[0]), 2);
+    assert!(matches!(
+        onto.clip(placed[0]).unwrap().source,
+        Source::Text(_)
+    ));
+
+    // Nothing else gets there by another way.
+    let video = timeline.clip(ids[0]).unwrap().clone();
+    let put = Change::Put {
+        row: RowId(51),
+        clip: video,
+    };
+    assert_eq!(timeline.apply(&[put]), Err(Fault::WrongRow(ids[0])));
+    let turned = Change::Captions(timeline.rows[2].id, Some(Style::captions()));
+    assert!(timeline.apply(&[turned]).is_err());
 }
 
 #[test]
@@ -532,7 +601,7 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                 .filter(|_| dice.roll(4) == 0)
                 .chain([id])
                 .collect();
-            let kind = dice.roll(13);
+            let kind = dice.roll(16);
             let changes = match kind {
                 0 | 1 => {
                     let media = video(dice.roll(90) as f64 / 10.0, dice.roll(2) == 0);
@@ -553,6 +622,25 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                         .pasted(&timeline, at)
                         .0
                 }
+                12 | 13 => {
+                    let words = Source::Text(Words::new("Hello"));
+                    let level = dice.roll(4) as usize;
+                    placing(&timeline, &[(words, Shape::default())], at, level).0
+                }
+                // Captions anywhere among the rows, and at most two rows of them.
+                14 if timeline
+                    .rows
+                    .iter()
+                    .filter(|r| r.captions.is_some())
+                    .count()
+                    < 2 =>
+                {
+                    let mut row = Row::new(RowId(timeline.next()), RowKind::Picture);
+                    row.captions = Some(Style::captions());
+                    let pictures = timeline.outward(RowKind::Picture).len();
+                    let at = dice.roll(pictures as i64 + 1) as usize;
+                    vec![Change::AddRow { row, at }]
+                }
                 _ => slipping(&timeline, id, at as f64 / 100.0 - 3.0, ten),
             };
             if ids.is_empty() && kind > 1 {
@@ -564,6 +652,13 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                     panic!("seed {seed} step {step} kind {kind}: {fault:?}\n{changes:#?}")
                 }
             };
+            for row in timeline.rows.iter().filter(|r| r.captions.is_some()) {
+                let words = |c: &Clip| matches!(c.source, Source::Text(_));
+                assert!(
+                    row.clips.iter().all(words),
+                    "seed {seed} step {step} kind {kind}: only words among captions"
+                );
+            }
             for clip in timeline.clips().filter(|c| c.source.is_timed()) {
                 let last = clip.second_at(clip.end() - 1, timeline.fps);
                 let (low, high) = (clip.from.min(last), clip.from.max(last));
