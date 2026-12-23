@@ -16,6 +16,7 @@
 pub mod curve;
 pub mod edit;
 pub mod wave;
+pub mod ways;
 pub mod words;
 
 use crate::graph::NodeId;
@@ -24,6 +25,7 @@ use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use ways::{Crossed, Enter, Way};
 use words::{Style, Words};
 
 /// A count of the timeline's frames.
@@ -431,7 +433,12 @@ pub struct Clip {
     pub link: Option<u32>,
     /// How it comes in over the clip before it, where the two overlap.
     #[serde(default, skip_serializing_if = "is_default")]
-    pub enter: Method,
+    pub enter: Enter,
+    /// How its picture comes in and goes over its fades. A sound only fades.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub comes: Way,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub goes: Way,
     #[serde(default, skip_serializing_if = "is_default")]
     pub fit: Fit,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -479,7 +486,9 @@ impl Clip {
             tape: false,
             fade: (0, 0),
             link: None,
-            enter: Method::default(),
+            enter: Enter::default(),
+            comes: Way::default(),
+            goes: Way::default(),
             fit: Fit::default(),
             blend: Blend::default(),
             mirror: false,
@@ -576,6 +585,12 @@ impl Clip {
     /// `into` counts parts of a frame, so a picture asks at the middle of the frame it draws and
     /// a sound at each of its samples.
     pub fn faded(&self, into: f64) -> f64 {
+        let (come, gone) = self.here(into);
+        come.min(gone)
+    }
+
+    /// The two of those apart.
+    pub fn here(&self, into: f64) -> (f64, f64) {
         let part = |done: f64, of: Frames| {
             if of <= 0 {
                 1.0
@@ -583,7 +598,10 @@ impl Clip {
                 (done / of as f64).clamp(0.0, 1.0)
             }
         };
-        part(into, self.fade.0).min(part(self.length as f64 - into, self.fade.1))
+        (
+            part(into, self.fade.0),
+            part(self.length as f64 - into, self.fade.1),
+        )
     }
 
     /// Two fades that both have room, the one at `keep` first.
@@ -1058,7 +1076,6 @@ pub struct Shot {
     pub crop: [f32; 4],
     /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
-    /// Its own opacity with its fades.
     pub opacity: f32,
 }
 
@@ -1092,10 +1109,10 @@ pub enum Picture {
 }
 
 impl Timeline {
-    /// `clip`'s picture as it is on `frame`, from `picture`.
+    /// `clip`'s picture as it is placed on `frame`, from `picture`: before what the way it comes
+    /// in or goes adds to it.
     pub fn shot(clip: &Clip, frame: Frames, picture: Picture) -> Shot {
         let knob = |k| clip.knob(k, frame);
-        let faded = clip.faded((frame - clip.start) as f64 + 0.5);
         Shot {
             picture,
             fit: match clip.source {
@@ -1112,7 +1129,7 @@ impl Timeline {
                 knob(Knob::Bottom),
             ],
             mirror: clip.mirror,
-            opacity: knob(Knob::Opacity) * faded as f32,
+            opacity: knob(Knob::Opacity),
         }
     }
 
@@ -1125,35 +1142,47 @@ impl Timeline {
         mut picture: impl FnMut(&Clip) -> Option<Picture>,
     ) -> Vec<Layer> {
         let mut layers = Vec::new();
+        let aspect = self.frame.0 as f32 / self.frame.1.max(1) as f32;
         for row in self.outward(RowKind::Picture) {
             if row.off {
                 continue;
             }
             let mut one = |clip: &Clip| {
+                let mut shot = Self::shot(clip, frame, picture(clip)?);
+                let into = (frame - clip.start) as f64 + 0.5;
+                ways::come_and_go(clip, into, &mut shot, aspect);
                 Some(Layer {
                     clip: clip.id,
-                    shot: Self::shot(clip, frame, picture(clip)?),
+                    shot,
                     blend: clip.blend,
                     over: None,
                 })
             };
-            layers.extend(match row.showing(frame) {
-                None => None,
-                Some(Showing::One(clip)) => one(clip),
+            let (first, second) = match row.showing(frame) {
+                None => (None, None),
+                Some(Showing::One(clip)) => (one(clip), None),
                 Some(Showing::Between(first, second, amount)) => match (one(first), one(second)) {
-                    (Some(mut first), Some(over)) => {
-                        first.over = Some(Over {
-                            clip: over.clip,
-                            shot: over.shot,
-                            blend: over.blend,
-                            method: second.enter,
-                            amount: amount as f32,
-                        });
-                        Some(first)
+                    (Some(mut a), Some(mut b)) => {
+                        let crossed =
+                            ways::cross(second.enter, &mut a.shot, &mut b.shot, amount, aspect);
+                        match crossed {
+                            Crossed::Both => (Some(a), Some(b)),
+                            Crossed::Mix(method) => {
+                                a.over = Some(Over {
+                                    clip: b.clip,
+                                    shot: b.shot,
+                                    blend: b.blend,
+                                    method,
+                                    amount: amount as f32,
+                                });
+                                (Some(a), None)
+                            }
+                        }
                     }
-                    (first, over) => first.or(over),
+                    halves => halves,
                 },
-            });
+            };
+            layers.extend(first.into_iter().chain(second));
         }
         layers
     }

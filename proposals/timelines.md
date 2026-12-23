@@ -125,7 +125,9 @@ pull everything after it. Three things make that a switch and not a rewrite:
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
 transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
-it one of the mixer's wipes. There is no transition object to add, lose or line up.
+it one of the mixer's wipes, a push, a cover, a dip or a zoom through. There is no transition object
+to add, lose or line up. A clip on its own comes in and goes over its fades the same way: it fades,
+slides, rises, pops, zooms or spins.
 
 ### The gestures
 
