@@ -748,6 +748,26 @@ fn a_short_clip_has_both_ends_and_a_middle() {
     undo(&mut h, "Trim clip");
 }
 
+/// The transition between two is the second's to set, so a click on it chooses that one, and the
+/// first keeps its end.
+#[test]
+fn a_crossing_is_the_clips_that_comes_in() {
+    let mut h = tab(|stage| {
+        put(
+            stage,
+            vec![clip(10, video(A), 0, 100), clip(11, video(B), 60, 100)],
+        );
+    });
+    for frame in [62.0, 70.0, 90.0] {
+        let there = at(&h, frame, "Picture 1");
+        click(&mut h, there);
+        assert_eq!(selected(&h), [11], "at {frame}");
+    }
+    let end = at(&h, 100.0, "Picture 1") - vec2(4.0, 0.0);
+    click(&mut h, end);
+    assert_eq!(selected(&h), [10]);
+}
+
 #[test]
 fn a_click_selects_a_pair_and_ctrl_and_shift_add() {
     let mut h = tab(|stage| {

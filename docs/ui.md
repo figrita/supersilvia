@@ -4288,7 +4288,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **What is carried from Media is drawn as the clips it would be**, from the same `edit::placing`
   that puts them down. A file from outside is not known before it lands, so its row and its frame
   are marked, and `Drawn::dropped` says them to the app.
-- **Two clips that overlap on a row cross there.** This is so for a paste, a duplicate and a drop
+- **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
+  coming in, whose panel has the Transition. This is so for a paste, a duplicate and a drop
   as it is for a drag: one that has room for its middle goes on the row, and one that has none on
   the next row out.
 - **Only words go on a row of captions**, and look there as the row says. Anything else let go of
