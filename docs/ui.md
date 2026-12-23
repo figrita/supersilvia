@@ -4267,6 +4267,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag from an empty place | select what the box touches |
 | drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
 | double-click a patch's clip, or one shown through a patch | open the patch |
+| double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |

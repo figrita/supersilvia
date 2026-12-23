@@ -203,6 +203,19 @@ pub fn field_id(ui: &Ui, name: &impl crate::ui::Name) -> Id {
     ui.id().with(("text", name))
 }
 
+/// Give the box called `name` the keyboard, with all of its `value` selected, so what is typed
+/// replaces it. Asked for before the box is drawn.
+pub fn take_up(ui: &Ui, name: &impl crate::ui::Name, value: &str) {
+    use eframe::egui::text::{CCursor, CCursorRange};
+    let id = field_id(ui, name);
+    let mut state = eframe::egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+    let all = CCursorRange::two(CCursor::new(0), CCursor::new(value.chars().count()));
+    state.cursor.set_char_range(Some(all));
+    state.store(ui.ctx(), id);
+    ui.data_mut(|d| d.remove::<String>(id));
+    ui.memory_mut(|m| m.request_focus(id));
+}
+
 /// Draw the field and return what it holds on the frame a keystroke changes it.
 ///
 /// `name` is the row's own accessible name, matching every other control's `{slug}{id}.{key}`
@@ -240,6 +253,8 @@ pub fn edit(
         ui.data_mut(|d| d.get_temp::<String>(id))
             .unwrap_or_else(|| value.to_string())
     } else {
+        // The draft of a box that went while it was typed in, of something else since.
+        ui.data_mut(|d| d.remove::<String>(id));
         value.to_string()
     };
 

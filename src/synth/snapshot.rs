@@ -175,6 +175,8 @@ pub struct Snapshot {
     pub playheads: HashMap<NodeId, f32>,
     /// Where every timeline is.
     pub heads: HashMap<NodeId, crate::timeline::Head>,
+    /// What every timeline has on its frame, whose pictures are under their ports in `frames`.
+    pub layers: HashMap<NodeId, Arc<crate::timeline::Layers>>,
     pub traces: HashMap<NodeId, TraceRing>,
     /// What a node's transport is doing with a curve this tick — `automation`'s recording as
     /// it is performed. Gathered while something draws it, as the traces are.
@@ -260,6 +262,7 @@ impl Snapshot {
         self.captions.clear();
         self.playheads.clear();
         self.heads.clear();
+        self.layers.clear();
         self.traces.clear();
         self.curves.clear();
         self.pucks.clear();

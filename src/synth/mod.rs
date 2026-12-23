@@ -2077,6 +2077,12 @@ impl Synth {
             let head = self.heads.head(id, &self.transport, rendering);
             out.heads.insert(id, head);
         }
+        out.layers.clear();
+        let layers = self
+            .cpu
+            .iter()
+            .filter_map(|(id, (_, node))| Some((*id, node.layers()?)));
+        out.layers.extend(layers.map(|(id, l)| (id, Arc::clone(l))));
         out.traces.clear();
         out.curves.clear();
         out.pucks.clear();

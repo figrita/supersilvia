@@ -14,7 +14,7 @@ use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::{Frames, Shape, Source};
+use crate::timeline::{ClipId, Frames, Picture, Shape, Source, Timeline};
 use crate::ui::timeline::{Desk, Ended, Film, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
@@ -149,6 +149,7 @@ impl App {
             timeline: &timeline,
             head: head.unwrap_or_default(),
             media: &Known { app: self },
+            lettered: &self.lettered(node, &timeline),
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
             readout: &readout,
@@ -196,6 +197,30 @@ impl App {
     pub fn timeline_transport(&mut self, timeline: NodeId, command: crate::transport::Command) {
         let command = crate::synth::Msg::Head(timeline, command);
         self.link.send(command);
+    }
+
+    /// How large the words on this timeline's frame are drawn, by their clip.
+    fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, (u32, u32)> {
+        let snapshot = self.link.snapshot();
+        let layers = snapshot.layers.get(&node).into_iter();
+        let shots = layers.flat_map(|l| &l.layers).flat_map(|layer| {
+            let over = layer.over.as_ref().map(|over| (over.clip, &over.shot));
+            std::iter::once((layer.clip, &layer.shot)).chain(over)
+        });
+        let says = |clip| {
+            let source = timeline.clip(clip).map(|c| &c.source);
+            matches!(source, Some(Source::Text(_)))
+        };
+        shots
+            .filter(|(clip, _)| says(*clip))
+            .filter_map(|(clip, shot)| {
+                let Picture::Source(port) = shot.picture else {
+                    return None;
+                };
+                let frame = snapshot.frames.get(&port)?;
+                Some((clip, (frame.width, frame.height)))
+            })
+            .collect()
     }
 
     /// How the last render ended, where it was of this timeline.

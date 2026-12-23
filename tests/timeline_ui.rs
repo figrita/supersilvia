@@ -11,7 +11,7 @@
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
@@ -270,6 +270,7 @@ impl Stage {
             timeline: &timeline,
             head: self.head,
             media: &self.media,
+            lettered: &HashMap::new(),
             theme: &self.theme,
             lock_cursor: false,
             readout: &OutputReadout::default(),

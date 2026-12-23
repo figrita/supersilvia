@@ -289,7 +289,9 @@ impl Acts<'_, '_> {
             None => (changes, ids),
         };
         self.edit(Edit::new("Add text", changes));
-        self.desk.selected = ids.into_iter().collect();
+        if let [text] = ids[..] {
+            self.desk.retype(text);
+        }
     }
 
     /// A line of captions at the playhead, on the row of them in front or on a new one, or the
@@ -301,7 +303,8 @@ impl Acts<'_, '_> {
         let row = rows.rev().find(|row| row.captions.is_some());
         let there = row.and_then(|row| row.clips.iter().find(|c| c.holds(at)));
         if let Some(line) = there {
-            self.desk.selected = BTreeSet::from([line.id]);
+            let line = line.id;
+            self.desk.retype(line);
             return;
         }
         let (mut changes, row) = match row {
@@ -313,7 +316,7 @@ impl Acts<'_, '_> {
         if let Some((line, id)) = said {
             changes.push(line);
             self.edit(Edit::new("Add caption", changes));
-            self.desk.selected = BTreeSet::from([id]);
+            self.desk.retype(id);
         }
     }
 

@@ -22,7 +22,7 @@ mod time;
 mod verbs;
 
 use super::{Desk, Drawn, View};
-use crate::timeline::{Frames, RowId, RowKind, Timeline};
+use crate::timeline::{Frames, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme;
 use acts::Acts;
@@ -322,7 +322,11 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
         && let Some(Spot::Body(id)) = spot
         && let Some(clip) = timeline.clip(id)
     {
-        acts.open_patch(clip);
+        if matches!(clip.source, Source::Text(_)) {
+            acts.desk.retype(id);
+        } else {
+            acts.open_patch(clip);
+        }
     }
 }
 

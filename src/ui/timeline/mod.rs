@@ -35,6 +35,8 @@ pub struct View<'a> {
     pub timeline: &'a Arc<Timeline>,
     pub head: Head,
     pub media: &'a dyn Media,
+    /// How large the words of each clip on the frame are drawn, in its pixels.
+    pub lettered: &'a HashMap<ClipId, (u32, u32)>,
     pub theme: &'a Theme,
     pub lock_cursor: bool,
     /// What the Output says about itself: its decks, its render, its recording.
@@ -125,6 +127,8 @@ pub struct Desk {
     pub catching: bool,
     /// Whether the panel is making a file: Export….
     pub exporting: bool,
+    /// The text clip whose words are to be typed over, once its box is drawn.
+    typing: Option<ClipId>,
     rows: rows::Rows,
     viewer: viewer::Viewer,
     side: side::Side,
@@ -141,6 +145,7 @@ impl Default for Desk {
             picture: true,
             catching: true,
             exporting: false,
+            typing: None,
             rows: rows::Rows::default(),
             viewer: viewer::Viewer::default(),
             side: side::Side::default(),
@@ -149,6 +154,14 @@ impl Default for Desk {
 }
 
 impl Desk {
+    /// Choose a text clip and take up its words, so what is typed replaces them.
+    fn retype(&mut self, clip: ClipId) {
+        self.selected = BTreeSet::from([clip]);
+        self.exporting = false;
+        self.typing = Some(clip);
+        self.side.unfold(side::TEXT);
+    }
+
     /// Drop from the selection what an undo or another edit took away.
     fn keep(&mut self, timeline: &Timeline) {
         self.selected.retain(|id| timeline.clip(*id).is_some());

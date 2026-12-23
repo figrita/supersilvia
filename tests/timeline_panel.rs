@@ -743,6 +743,48 @@ fn a_picture_at_its_own_size_has_its_handles_there() {
 }
 
 /// The picture has the marks every picture has: its window is the timeline's own.
+/// The one text clip there is, once its words have been drawn.
+fn lettered(tab: &mut Tab<'_>) -> Rect {
+    let by = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while tab.h.query_by_label("scale top left").is_none() {
+        assert!(std::time::Instant::now() < by, "the words were never drawn");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tab.h.step();
+    }
+    let corner = |name: &str| tab.rect(name).center();
+    Rect::from_min_max(corner("scale top left"), corner("scale bottom right"))
+}
+
+fn said(tab: &Tab<'_>) -> String {
+    let mut clips = tab.timeline().clips();
+    let clip = clips.find_map(|c| match &c.source {
+        Source::Text(words) => Some(words.text.clone()),
+        _ => None,
+    });
+    clip.expect("a text clip")
+}
+
+#[test]
+fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
+    let mut tab = Tab::new();
+    tab.key(egui::Key::T);
+    tab.h.run_steps(2);
+    assert_eq!(said(&tab), "Text");
+    // All of it is selected, so the first letter takes its place.
+    for letter in ["H", "i"] {
+        let typed = egui::Event::Text(letter.to_owned());
+        tab.h.input_mut().events.push(typed);
+        tab.h.run_steps(2);
+    }
+    assert_eq!(said(&tab), "Hi");
+
+    let frame = tab.frame();
+    let small = lettered(&mut tab);
+    at(small.center(), frame.center());
+    assert!(small.width() < frame.width() * 0.2, "{small} in {frame}");
+    assert!(small.height() < frame.height() * 0.2, "{small} in {frame}");
+}
+
 #[test]
 fn the_picture_pops_out() {
     let mut tab = Tab::new();

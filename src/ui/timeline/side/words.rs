@@ -20,11 +20,14 @@ use crate::ui::{accessible, check, color, cursor, node_widget, press, text};
 use eframe::egui::{Align2, CursorIcon, Rect, Sense, Ui, WidgetType, pos2, vec2};
 use std::collections::BTreeSet;
 
-const TEXT: &str = "Text";
+pub(in crate::ui::timeline) const TEXT: &str = "Text";
 const LINES: &str = "Captions";
 
 /// The faces every machine draws, for one that cannot list its own.
 const PLAIN: [&str; 3] = ["Sans", "Serif", "Monospace"];
+
+/// The box of what one clip says.
+const SAID: &str = "clip text";
 
 /// Tall enough for three lines of what a clip says.
 const SAYS: f32 = 52.0;
@@ -55,7 +58,8 @@ pub(super) fn show(
     }
     if rows.section(ui, TEXT, &mut desk.side) {
         if let [clip] = texts.clips[..] {
-            says(ui, view, clip, out);
+            let taken = desk.typing.take() == Some(clip.id);
+            says(ui, view, (clip, taken), out);
         }
         look(ui, rows, &mut desk.side, view, texts, out);
     }
@@ -70,15 +74,18 @@ pub(super) fn show(
     }
 }
 
-/// The box a clip's words are typed in.
-fn says(ui: &mut Ui, view: &View<'_>, clip: &Clip, out: &mut Drawn) {
+/// The box a clip's words are typed in, `taken` up whole where they are to be typed over.
+fn says(ui: &mut Ui, view: &View<'_>, (clip, taken): (&Clip, bool), out: &mut Drawn) {
     let band = Rows::band(ui, SAYS + 8.0);
     let rect = Rect::from_x_y_ranges(
         band.min.x + LEFT..=band.max.x - RIGHT,
         band.y_range().shrink(4.0 * ZOOM),
     );
     let Some(words) = words(clip) else { return };
-    typed(ui, rect, "clip text", (clip.id, words), 3, view, out);
+    if taken {
+        text::take_up(ui, &SAID, &words.text);
+    }
+    typed(ui, rect, SAID, (clip.id, words), 3, view, out);
 }
 
 /// A clip's words in a box of `lines`, and the edit each letter typed is.
