@@ -3,6 +3,7 @@
 //! The timeline tab, answered: what it is drawn from, and what it asked for.
 
 mod arrivals;
+mod captions;
 mod shelf;
 #[cfg(test)]
 mod tests;
@@ -167,6 +168,9 @@ impl App {
         }
         if let Some(line) = out.said {
             self.say(line);
+        }
+        if let Some(file) = out.captions {
+            self.ask_captions(node, file);
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {

@@ -424,11 +424,14 @@ pub mod files {
     pub use crate::platform::windows::files::{MANAGER, edit_text, pick, reveal, reveal_file};
 
     /// What a dialog is asked for.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum Pick {
         Folder,
         /// A file, with a filter named for what it holds. An empty extension list is any file.
         File(&'static str, &'static [&'static str]),
+        /// A file to write: the name it is offered, the filter's own name and its extension. The
+        /// desktop asks before one that is there is written over.
+        Save(String, &'static str, &'static str),
     }
 
     /// `rfd`'s dialog for `pick`, opened at `start`, and its answer: what each machine's `pick`
@@ -438,10 +441,10 @@ pub mod files {
         start: Option<&std::path::Path>,
     ) -> Option<std::path::PathBuf> {
         let mut dialog = rfd::FileDialog::new();
-        if let Pick::File(label, extensions) = pick
+        if let Pick::File(label, extensions) = &pick
             && !extensions.is_empty()
         {
-            dialog = dialog.add_filter(label, extensions);
+            dialog = dialog.add_filter(*label, extensions);
         }
         if let Some(dir) = start {
             dialog = dialog.set_directory(dir);
@@ -449,6 +452,10 @@ pub mod files {
         match pick {
             Pick::Folder => dialog.pick_folder(),
             Pick::File(..) => dialog.pick_file(),
+            Pick::Save(name, label, extension) => dialog
+                .add_filter(label, &[extension])
+                .set_file_name(name)
+                .save_file(),
         }
     }
 }

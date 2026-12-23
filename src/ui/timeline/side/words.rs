@@ -6,7 +6,7 @@
 //! A row of captions is set as one, so its style is changed on the row whichever of its clips is
 //! chosen.
 
-use super::super::{Desk, Drawn, View};
+use super::super::{CaptionFile, Desk, Drawn, View};
 use super::clip::{Set, default_menu, plain};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
 use crate::graph::ControlRange;
@@ -449,15 +449,25 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
     // One more, where the playhead is and nothing is said.
     let band = Rows::band(ui, OPTION_ROW_PITCH + 4.0);
     let more = saying(view.timeline, row.id, now.max(0), "New line");
-    let word = "Add line";
-    let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
     let tall = SELECT_HEIGHT * ZOOM;
-    let at = pos2(band.min.x + LEFT, band.center().y - tall * 0.5);
-    let button = Rect::from_min_size(at, vec2(wide, tall));
-    if press::click(ui, button, word, "add caption", theme, ZOOM, None)
+    let mut from = band.min.x + LEFT;
+    let mut button = |word: &str, name: &str| {
+        let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
+        let at = pos2(from, band.center().y - tall * 0.5);
+        from += wide + 6.0;
+        let place = Rect::from_min_size(at, vec2(wide, tall));
+        press::click(ui, place, word, name, theme, ZOOM, None)
+    };
+    if button("Add line", "add caption")
         && let Some((change, id)) = more
     {
         out.edit(view.node, Edit::new("Add caption", vec![change]));
         desk.selected = BTreeSet::from([id]);
+    }
+    if button("Open…", "open captions") {
+        out.captions = Some(CaptionFile::Read);
+    }
+    if button("Save…", "save captions") {
+        out.captions = Some(CaptionFile::Write(row.id));
     }
 }

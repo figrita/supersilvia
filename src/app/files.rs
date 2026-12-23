@@ -56,6 +56,14 @@ pub(super) enum FileAsk {
     MainInput { audio: bool },
     /// A file let go of over a timeline, by the number it is waited for with. No dialog asks it.
     Timeline(u64),
+    /// A file of captions to put on this timeline.
+    Captions(NodeId),
+    /// A file to write a row of a timeline's captions to, and the name it is offered.
+    SaveCaptions {
+        timeline: NodeId,
+        row: crate::timeline::RowId,
+        name: String,
+    },
 }
 
 impl FileAsk {
@@ -81,6 +89,8 @@ impl FileAsk {
             }
             Self::ImportWorkspace => Pick::File("Workspace", &[crate::workspace::EXTENSION]),
             Self::ImportAsset | Self::Timeline(_) => Pick::File("Any file", &[]),
+            Self::Captions(_) => Pick::File("Captions", crate::timeline::words::FILES),
+            Self::SaveCaptions { name, .. } => Pick::Save(name.clone(), "Captions", "srt"),
             Self::ReplaceAsset(reference) => {
                 let accepts = crate::video::look::Kind::of(reference).accepts();
                 Pick::File(accepts.label, accepts.extensions)
@@ -313,15 +323,17 @@ pub(super) fn start_dir(
             .and_then(|dir| dir.ancestors().find(|p| p.is_dir()))
             .or(Some(project))
             .map(std::path::Path::to_path_buf),
-        FileAsk::SaveAs | FileAsk::ExportWorkspace(_) | FileAsk::ExportAsset(_) => {
-            project.parent().map(std::path::Path::to_path_buf)
-        }
+        FileAsk::SaveAs
+        | FileAsk::ExportWorkspace(_)
+        | FileAsk::ExportAsset(_)
+        | FileAsk::SaveCaptions { .. } => project.parent().map(std::path::Path::to_path_buf),
         FileAsk::Option { .. }
         | FileAsk::RecordingsFolder
         | FileAsk::MainInput { .. }
         | FileAsk::ImportWorkspace
         | FileAsk::ReplaceAsset(_)
         | FileAsk::Timeline(_)
+        | FileAsk::Captions(_)
         | FileAsk::ImportAsset => Some(project.to_path_buf()),
     }
 }
@@ -452,6 +464,10 @@ impl App {
                 let source = (self.import_asset(&path))
                     .and_then(|reference| crate::ui::timeline::source_of(&reference));
                 self.backstage.arrivals.arrived(number, source.as_ref());
+            }
+            FileAsk::Captions(timeline) => self.read_captions(timeline, &path),
+            FileAsk::SaveCaptions { timeline, row, .. } => {
+                self.write_captions(timeline, row, path);
             }
             FileAsk::ReplaceAsset(from) => {
                 if let Some(to) = self.import_asset(&path) {
