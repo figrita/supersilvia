@@ -30,7 +30,7 @@
 
 use super::App;
 use crate::check::{Line, Verdict};
-use crate::ui::surface::RaisedButton as _;
+use crate::ui::ask::{Answer, Ask};
 use eframe::egui;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -888,69 +888,56 @@ impl App {
         let Some(last) = self.last_run_noticed().cloned() else {
             return;
         };
-        let mut answered = None;
         let reopen = self.crashlog.reopen.as_deref().map(project_name);
         // While the last project waits to be asked about, the one open is another, which says
         // nothing of the edits.
         let kept = reopen.is_none().then(|| self.kept_words());
-        egui::Modal::new(egui::Id::new("closed-unexpectedly")).show(ui.ctx(), |ui| {
-            ui.set_width(420.0);
-            ui.label(egui::RichText::new("supersilvia closed unexpectedly").strong());
-            ui.add_space(4.0);
+        let mut answers = vec![Answer::apart("Show log", LastRun::ShowLog).hint(format!(
+            "{}, in {}",
+            last.log.display(),
+            crate::platform::files::MANAGER
+        ))];
+        match &reopen {
+            None => answers.push(Answer::main("OK", LastRun::Open)),
+            Some(name) => {
+                answers.push(Answer::beside("Start a new project", LastRun::New));
+                answers.push(Answer::main(format!("Open {name}"), LastRun::Open));
+            }
+        }
+        let title = "supersilvia closed unexpectedly";
+        let answered = Ask::new("closed-unexpectedly", title, answers).show(ui.ctx(), |ui| {
             ui.label(match &last.why {
                 Some(why) => format!("The last time it ran, it stopped with: {}", shortened(why)),
                 None => "The last time it ran, it wrote no reason. That happens when the \
                          system stops it, or when a driver fails underneath it."
                     .to_owned(),
             });
-            ui.add_space(4.0);
             if let Some(kept) = &kept {
                 ui.label(kept);
-                ui.add_space(4.0);
             }
             ui.label("Help ▸ Report a problem… puts its log in a bug report.");
             if let Some(name) = &reopen {
-                ui.add_space(4.0);
                 ui.label(format!(
                     "The last project open was {name}. If it is what stopped supersilvia, \
                      opening it may do so again. Opening it asks about any unsaved work that \
                      was kept."
                 ));
             }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui
-                    .raised_button("Show log")
-                    .on_hover_text(format!(
-                        "{}, in {}",
-                        last.log.display(),
-                        crate::platform::files::MANAGER
-                    ))
-                    .clicked()
-                {
-                    crate::platform::files::reveal_file(last.log.clone());
-                }
-                match &reopen {
-                    None => {
-                        if ui.raised_button("OK").clicked() {
-                            answered = Some(true);
-                        }
-                    }
-                    Some(name) => {
-                        if ui.raised_button(format!("Open {name}")).clicked() {
-                            answered = Some(true);
-                        }
-                        if ui.raised_button("Start a new project").clicked() {
-                            answered = Some(false);
-                        }
-                    }
-                }
-            });
         });
-        if let Some(open) = answered {
-            self.answer_last_run(open);
+        match answered {
+            Some(LastRun::ShowLog) => crate::platform::files::reveal_file(last.log),
+            Some(LastRun::Open) => self.answer_last_run(true),
+            Some(LastRun::New) => self.answer_last_run(false),
+            None => {}
         }
     }
+}
+
+/// What *supersilvia closed unexpectedly* is answered with.
+enum LastRun {
+    ShowLog,
+    Open,
+    New,
 }
 
 /// A project's name out of its folder, short enough for a button.

@@ -9,8 +9,8 @@
 use super::{App, Pending, document::UNDO_DEPTH, files::FileAsk};
 use crate::clock::Figure;
 use crate::render::timing::PaintMark;
+use crate::ui::ask::{Answer, Ask};
 use crate::ui::menu::{self, MenuState};
-use crate::ui::surface::RaisedButton as _;
 use crate::ui::tabs::{self, TabBar};
 use eframe::egui;
 
@@ -426,7 +426,7 @@ impl eframe::App for App {
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing && self.must_ask() {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.waiting.is_none() {
-                self.confirm = Some((Pending::Quit, None));
+                self.ask_to_leave(Pending::Quit, None);
             }
         }
         // A Quit, an Open or a New the question let go on, once the render it canceled has
@@ -993,19 +993,15 @@ impl eframe::App for App {
         self.show_drop_hint(ui.ctx(), central.response.rect);
 
         if self.offer_arrange {
-            let mut answered = None;
-            egui::Modal::new(egui::Id::new("offer-arrange")).show(ui.ctx(), |ui| {
-                ui.label("Arrange to fit the strip?");
-                ui.label("Some nodes sit outside a linear workspace's height.");
-                ui.horizontal(|ui| {
-                    if ui.raised_button("Arrange").clicked() {
-                        answered = Some(true);
-                    }
-                    if ui.raised_button("Leave them").clicked() {
-                        answered = Some(false);
-                    }
+            let answers = vec![
+                Answer::beside("Leave them", false),
+                Answer::main("Arrange", true),
+            ];
+            let answered = Ask::new("offer-arrange", "Arrange to fit the strip?", answers)
+                .dismissed(false)
+                .show(ui.ctx(), |ui| {
+                    ui.label("Some nodes sit outside a linear workspace's height.");
                 });
-            });
             match answered {
                 // Workspace ▸ Auto-arrange: its own undo step, so it can be taken back without
                 // undoing the switch, and it takes the offer down.
@@ -1015,7 +1011,7 @@ impl eframe::App for App {
             }
         }
 
-        self.confirm_window(ui);
+        self.leaving_window(ui);
         self.project_name_window(ui.ctx());
         self.stopped_window(ui);
         self.crashlog_frame(ui);

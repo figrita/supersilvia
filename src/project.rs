@@ -374,6 +374,13 @@ impl Project {
         &self.root
     }
 
+    /// When this was last saved, or `None` where it never has been.
+    pub fn saved_at(&self) -> Option<std::time::SystemTime> {
+        std::fs::metadata(self.root.join(MANIFEST))
+            .and_then(|m| m.modified())
+            .ok()
+    }
+
     /// The folder's name, which is the project's name: what the title bar and the status
     /// line show.
     pub fn name(&self) -> String {

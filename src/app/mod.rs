@@ -7,7 +7,7 @@
 //! file's state against a running node's.
 //!
 //! **`App` keeps the view and the frame** — the canvas, the tabs, the start menu, the theme,
-//! the preferences window, the confirm, the frame meters — and owns the rest as four parts,
+//! the preferences window, the question in front of leaving, the frame meters — and owns the rest as four parts,
 //! each a struct whose fields only its own module can reach:
 //!
 //! - [`document::Document`] — the graph, the undo ring, the edit serials and the clipboard.
@@ -44,6 +44,7 @@ mod edit;
 mod files;
 mod frame;
 pub mod gpu;
+mod leaving;
 mod link;
 mod maininput;
 mod media;
@@ -59,10 +60,10 @@ mod stopped;
 mod tabs;
 mod undo;
 
-use crate::ui::surface::RaisedButton as _;
 use document::Document;
 use files::FileAsk;
 use frame::Meters;
+use leaving::Pending;
 use link::SynthLink;
 use media::Media;
 use midi::MidiDesk;
@@ -80,25 +81,13 @@ use crate::project::{self, Active, Project};
 use crate::render::{FrameJob, Viewer};
 use crate::synth::{Host, Msg, Snapshot};
 use crate::ui::CanvasState;
+use crate::ui::ask::{Answer, Ask};
 use crate::ui::menu::MenuAction;
 use crate::ui::project::{ProjectAction, ProjectPage, ProjectState};
 use crate::ui::tabs::{TabAction, TabState};
 use eframe::egui;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-/// What the confirm is standing in front of. It asks before unsaved edits are lost, and
-/// before the show going out is stopped: see [`OnAir`].
-#[derive(Debug, Clone)]
-pub(super) enum Pending {
-    Quit,
-    /// Quit, then start again: Preferences ▸ Performance's Restart to apply.
-    Restart,
-    OpenDialog,
-    NewDialog,
-    /// A project from the Recent list, or the command line.
-    Open(std::path::PathBuf),
-}
 
 /// Where the first node from the toolbar lands, in canvas world units.
 pub(super) const FIRST_DROP: egui::Pos2 = egui::Pos2::new(48.0, 48.0);
@@ -179,7 +168,7 @@ pub struct App {
     offer_arrange: bool,
     /// The unsaved-edits and on-air question, while it is on screen: what it stands in front
     /// of, and why the Save it offered did not save, once one has not.
-    confirm: Option<(Pending, Option<String>)>,
+    leaving: Option<leaving::Leaving>,
     /// A Quit, an Open or a New the question let go on, held while the render it canceled
     /// ends. See [`App::after_render`].
     waiting: Option<Pending>,
@@ -191,8 +180,8 @@ pub struct App {
     home: Home,
     /// The lock on that folder, which says whether another process has the project open.
     hold: crate::hold::Hold,
-    /// The edit serial whose unsaved edits the confirm's Discard gave up, until another project
-    /// replaces them. Cancelling what the confirm stood in front of leaves them on screen and
+    /// The edit serial whose unsaved edits *Don't save* gave up, until another project
+    /// replaces them. Cancelling what the question stood in front of leaves them on screen and
     /// autosaved.
     discarded: Option<u64>,
     /// **Test hook.** Every file dialog answered at once with this, rather than put up.
@@ -203,7 +192,7 @@ pub struct App {
     project_name_ask: Option<crate::ui::project_name::ProjectNameState>,
     /// The unsaved edits written into `.autosave/`, off the frame thread.
     autosave: autosave::Autosave,
-    /// The window is closing and the confirm has been answered, so the close guard lets the
+    /// The window is closing and its question has been answered, so the close guard lets the
     /// next `close_requested` through.
     closing: bool,
     /// The window title as last sent, so it is sent again only when it changes.
@@ -464,7 +453,7 @@ impl App {
             theme: crate::ui::theme::Theme::default(),
             next_drop: FIRST_DROP,
             offer_arrange: false,
-            confirm: None,
+            leaving: None,
             waiting: None,
             recovery: None,
             project_name_ask: None,
@@ -918,7 +907,7 @@ impl App {
 
     /// Take a workspace's tab away. Its nodes stay in the graph and stop running.
     ///
-    /// Nothing is lost by closing, which is why it needs no confirm: a closed workspace is
+    /// Nothing is lost by closing, which is why it needs no question: a closed workspace is
     /// still in the project, and Save writes it whether or not it has a tab.
     pub fn close_workspace(&mut self, id: crate::graph::WorkspaceId) {
         self.stash_view();
@@ -1342,51 +1331,9 @@ impl App {
         self.canvas.open_control()
     }
 
-    /// Do it, or put the confirm up first when there are unsaved edits, or when the show is
-    /// going out — a picture window, the mix over NDI or Syphon, a render.
-    fn guarded(&mut self, ui: &egui::Ui, pending: Pending) {
-        if self.must_ask() {
-            self.confirm = Some((pending, None));
-        } else {
-            self.do_pending(ui, pending);
-        }
-    }
-
-    /// What the confirm was standing in front of, once it is answered or was never needed.
-    /// A render running is canceled first, and this waits for it to end.
-    fn do_pending(&mut self, ui: &egui::Ui, pending: Pending) {
-        if self.rendering() {
-            self.cancel_render();
-            self.waiting = Some(pending);
-            return;
-        }
-        if matches!(pending, Pending::Quit | Pending::Restart)
-            && self.discarded == Some(self.doc.edit())
-        {
-            self.discard_edits();
-        }
-        match pending {
-            Pending::Quit => {
-                self.closing = true;
-                ui.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            Pending::Restart => {
-                let root = self.project.root();
-                let reopen =
-                    (self.home == Home::Folder && Project::is_project(root)).then_some(root);
-                self.restart.ask(restart::arguments(reopen));
-                self.closing = true;
-                ui.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-            Pending::OpenDialog => self.ask_for_file(FileAsk::OpenProject),
-            Pending::NewDialog => self.ask_project_name(crate::ui::project_name::Purpose::New),
-            Pending::Open(root) => self.open_project(root),
-        }
-    }
-
     /// Whether a modal question stands over the canvas.
     fn dialog_up(&self) -> bool {
-        self.confirm.is_some()
+        self.leaving.is_some()
             || self.crashlog.notice_up()
             || self.stopped.notice_up()
             || self.recovery.is_some()
@@ -1470,79 +1417,9 @@ impl App {
         self.project_name_ask.is_some()
     }
 
-    /// The unsaved-edits confirm.
-    ///
-    /// Save writes the folder and carries on; Discard goes on without it; Cancel leaves
-    /// everything as it was. A Save that fails carries on with nothing: the question stays
-    /// up with the reason under it, and the answer is asked again. Drawn inside the frame,
-    /// which is why it never stops the projector, and as an `egui::Modal` — the start menu
-    /// and the browser are `Order::Foreground` areas, so a question at any lesser order can
-    /// be covered by a list of nodes, and a question the canvas underneath still answers is
-    /// not a question.
-    fn confirm_window(&mut self, ui: &egui::Ui) {
-        let Some((pending, failed)) = self.confirm.clone() else {
-            return;
-        };
-        let mut answered = None;
-        let air = self.on_air();
-        let dirty = self.dirty();
-        egui::Modal::new(egui::Id::new("unsaved-changes")).show(ui.ctx(), |ui| {
-            // With no unsaved edits, the show is the whole question.
-            if !dirty {
-                for line in air.lines() {
-                    ui.label(line);
-                }
-                ui.label(air.question(&pending));
-                ui.horizontal(|ui| {
-                    if ui.raised_button(onair::go_on_label(&pending)).clicked() {
-                        answered = Some(false);
-                    }
-                    if ui.raised_button("Cancel").clicked() {
-                        self.confirm = None;
-                    }
-                });
-                return;
-            }
-            ui.label("Unsaved changes");
-            ui.label(format!(
-                "{} has edits that are not saved.",
-                self.project.name()
-            ));
-            for line in air.lines() {
-                ui.label(line);
-            }
-            if let Some(going_on) = air.going_on() {
-                ui.label(going_on);
-            }
-            if let Some(failed) = &failed {
-                crate::ui::icon::failure(ui, failed, egui::TextWrapMode::Wrap, &self.theme);
-            }
-            ui.horizontal(|ui| {
-                if ui.raised_button("Save").clicked() {
-                    answered = Some(true);
-                }
-                if ui.raised_button("Discard").clicked() {
-                    answered = Some(false);
-                }
-                if ui.raised_button("Cancel").clicked() {
-                    self.confirm = None;
-                }
-            });
-        });
-        if let Some(save) = answered {
-            if save && let Err(failed) = self.save_project() {
-                self.confirm = Some((pending, Some(failed)));
-                return;
-            }
-            self.discarded = (!save && dirty).then(|| self.doc.edit());
-            self.confirm = None;
-            self.do_pending(ui, pending);
-        }
-    }
-
     /// The recovery question: an autosave newer than the last save was found when the
     /// project opened. Recover puts it on screen, unsaved; Discard deletes it. Modal, like
-    /// the confirm, and with no Cancel, since there is no third thing to do with it. It waits
+    /// the one in front of leaving, and with no Cancel, since there is no third thing to do with it. It waits
     /// while *supersilvia closed unexpectedly* is up, which says first why there is anything
     /// to recover.
     fn recovery_window(&mut self, ui: &egui::Ui) {
@@ -1552,26 +1429,19 @@ impl App {
         if self.crashlog.notice_up() {
             return;
         }
-        let mut answered = None;
-        egui::Modal::new(egui::Id::new("recover-autosave")).show(ui.ctx(), |ui| {
-            ui.label(format!(
-                "Recover unsaved changes from {}?",
-                ago(std::time::SystemTime::now()
-                    .duration_since(when)
-                    .unwrap_or_default())
-            ));
+        let title = format!(
+            "Recover unsaved changes from {}?",
+            ago(when.elapsed().unwrap_or_default())
+        );
+        let answers = vec![
+            Answer::apart("Discard", false),
+            Answer::main("Recover", true),
+        ];
+        let answered = Ask::new("recover-autosave", title, answers).show(ui.ctx(), |ui| {
             ui.label(format!(
                 "{} was left with edits that were never saved.",
                 self.project.name()
             ));
-            ui.horizontal(|ui| {
-                if ui.raised_button("Recover").clicked() {
-                    answered = Some(true);
-                }
-                if ui.raised_button("Discard").clicked() {
-                    answered = Some(false);
-                }
-            });
         });
         match answered {
             Some(true) => self.recover(),
@@ -1707,10 +1577,11 @@ impl App {
             MenuAction::NewProject => self.guarded(ui, Pending::NewDialog),
             MenuAction::OpenProject => self.guarded(ui, Pending::OpenDialog),
             MenuAction::OpenRecent(root) => self.guarded(ui, Pending::Open(root)),
-            MenuAction::Save => {
+            MenuAction::Save if self.home != Home::Scratch => {
                 let _ = self.save_project();
             }
-            MenuAction::SaveAs => {
+            // The scratch project has no folder of its own, so its Save asks for one.
+            MenuAction::Save | MenuAction::SaveAs => {
                 self.ask_project_name(crate::ui::project_name::Purpose::SaveAs);
             }
             MenuAction::ShowProjectFolder => self.show_project_folder(),

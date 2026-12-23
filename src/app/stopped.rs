@@ -10,6 +10,7 @@
 
 use super::{App, Pending};
 use crate::synth::Host;
+use crate::ui::ask::{Answer, Ask};
 
 /// The status line, the problems list, and why nothing can be rendered or recorded.
 const STOPPED: &str = "the picture has stopped: restart supersilvia";
@@ -19,13 +20,15 @@ const STOPPED: &str = "the picture has stopped: restart supersilvia";
 pub(super) struct Stopped {
     said: bool,
     up: bool,
-    /// Why the save the notice asked for did not work.
-    failed: Option<String>,
 }
 
 impl Stopped {
     pub(super) fn notice_up(&self) -> bool {
         self.up
+    }
+
+    pub(super) fn put_away(&mut self) {
+        self.up = false;
     }
 }
 
@@ -67,41 +70,29 @@ impl App {
 
     /// The notice, while it is up: Save and restart, or carry on with the editor alone.
     pub(super) fn stopped_window(&mut self, ui: &egui::Ui) {
-        if !self.stopped.up || self.confirm.is_some() {
+        if !self.stopped.up || self.leaving.is_some() {
             return;
         }
-        let (mut restart, mut later) = (false, false);
         let dirty = self.dirty();
-        egui::Modal::new(egui::Id::new("synth-stopped")).show(ui.ctx(), |ui| {
-            ui.set_width(420.0);
-            ui.label(egui::RichText::new("The picture has stopped").strong());
-            ui.add_space(4.0);
-            ui.label(
-                "Something in supersilvia failed. Your project is safe, but nothing is drawn \
-                 until supersilvia restarts.",
-            );
-            ui.label("Help ▸ Report a problem… puts its log in a bug report.");
-            if let Some(failed) = &self.stopped.failed {
-                ui.colored_label(ui.visuals().error_fg_color, failed);
-            }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let label = if dirty { "Save and restart" } else { "Restart" };
-                restart = ui.button(label).clicked();
-                later = ui.button("Not yet").clicked();
+        let restart = if dirty { "Save and restart" } else { "Restart" };
+        let answers = vec![
+            Answer::beside("Not yet", false),
+            Answer::main(restart, true),
+        ];
+        let answered = Ask::new("synth-stopped", "The picture has stopped", answers)
+            .dismissed(false)
+            .show(ui.ctx(), |ui| {
+                ui.label(
+                    "Something in supersilvia failed. Your project is safe, but nothing is drawn \
+                     until supersilvia restarts.",
+                );
+                ui.label("Help ▸ Report a problem… puts its log in a bug report.");
             });
-        });
-        if later {
-            self.stopped.up = false;
-        }
-        if restart {
-            match if dirty { self.save_project() } else { Ok(()) } {
-                Ok(()) => {
-                    self.stopped.up = false;
-                    self.do_pending(ui, Pending::Restart);
-                }
-                Err(e) => self.stopped.failed = Some(e),
-            }
+        match answered {
+            Some(true) if dirty => self.save_then(ui, Pending::Restart),
+            Some(true) => self.do_pending(ui, Pending::Restart),
+            Some(false) => self.stopped.put_away(),
+            None => {}
         }
     }
 

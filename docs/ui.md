@@ -420,8 +420,8 @@ hidden — the shape of the menu is part of what it communicates.
 
 **New project… and Save as… ask for a name**, in one small modal (`ui/project_name.rs`): a
 *Project name* field, selected, so Enter takes it and typing replaces it; the projects folder
-it goes in, in monospace and cut in the middle; and the button that takes the name, **Choose
-location…** and **Cancel**. Under *New project* the field holds the next free *Untitled N* in
+it goes in, in monospace and cut in the middle; and **Choose location…**, **Cancel** and the
+button that takes the name. Under *New project* the field holds the next free *Untitled N* in
 the projects folder — `Untitled`, then `Untitled 2`, `Untitled 3` — and **Create** makes
 `<projects folder>/<name>` itself, one empty video workspace in it. Under *Save project as* it
 holds the project's own name where the projects folder has no folder of that name, and
@@ -438,23 +438,36 @@ or not it says anything, so typing never moves the buttons. Spaces at either end
 part of the name; Escape cancels. A projects folder that cannot be made or read is that line
 instead, and Choose location… is the way on.
 
-**Two questions and one notice, and they are the only other dialogs.** Quit, Preferences ▸
-Performance's Restart to apply, Open project… and New project… with
-unsaved edits put up a small window — Save, Discard, Cancel — and the window's own close
-button does the same, held with `ViewportCommand::CancelClose` until it is answered.
+**Every modal is one box** (`ui/ask.rs`), and answers the same way. The title is the question.
+The answer usually meant is at the right in the main color and holds the keyboard, so `Enter`
+takes it; the others stand beside it; and one that loses something or leads elsewhere — *Don't
+save*, *Quit anyway*, *Discard*, *Show log*, *Choose location…* — is apart at the left. `Escape` and a click
+outside are the answer that changes nothing, where there is one: the recovery question and the
+notice below have none, and wait for a button.
+
+**The question in front of leaving.** Quit, Preferences ▸ Performance's Restart to apply, Open
+project… and New project… with unsaved edits ask *Save changes to Friday before quitting?* —
+*restarting*, *opening another project*, *starting a new project* — over how long ago it was
+last saved, with **Don't save**, **Cancel**, **Save as…** and **Save** (`app/leaving.rs`). The window's
+own close button does the same, held with `ViewportCommand::CancelClose` until it is answered.
+Save as… puts its window up in the question's place: a copy saved goes on with what was asked,
+and Cancel there is back at the question. A copy saved without a file that was only a link
+takes the question down instead, so that is read before anything closes. The scratch project a
+launch can be left on has no folder to save into, so there Save as… is the main answer and
+there is no Save.
 
 **The same question stands in front of a show going out**, edits or none: a picture window
 open, the mix sent over NDI or published over Syphon or Spout, or a render running. With no unsaved
 edits it says only what is going out and asks — *The mix is on a screen. Stop the show?*, *A
-render is running (frame 120 / 300). Quit and cancel it?* — over **Quit anyway**,
-**Restart anyway**, **Open anyway** or **New anyway**, named for what it goes on to, and **Cancel**. With unsaved edits
-the same lines stand under them, with *Save or Discard stops the show*. Going on with a render
+render is running (frame 120 / 300). Quit and cancel the render?* — over **Quit anyway**,
+**Restart anyway**, **Open anyway** or **New anyway**, named for what it goes on to, and **Cancel**, which is what `Enter` takes there. With unsaved edits
+the same lines stand under them, with *Quitting stops the show*. Going on with a render
 running cancels it and waits for it to end before quitting, opening or starting, so what was
 written stays whole (`app/onair.rs`). `Escape` on a picture window asks nothing: one `Escape`
 closes one, which is [the key for it](#pictures-in-windows-of-their-own). A Save
 there that fails does none of what the question stood in front of: nothing quits, opens or
 starts, the edits stay on screen, and the question stays up with the reason under it to be
-answered again. Discard throws the [autosave](architecture.md#saving-and-opening) away with
+answered again. Don't save throws the [autosave](architecture.md#saving-and-opening) away with
 the edits once the app quits or the other project is on screen — Cancel in the dialog between
 leaves both — so the next launch asks nothing: a recovery is only
 ever offered for edits a crash, a kill or a lost GPU took. The window title is the project's folder name with a marker while there are

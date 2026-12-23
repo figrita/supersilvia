@@ -65,41 +65,24 @@ impl OnAir {
     }
 
     /// The question, where there are no unsaved edits: `Stop the show?`, `Quit and cancel
-    /// it?`.
+    /// the render?`.
     pub(super) fn question(&self, pending: &Pending) -> String {
         match (self.showing(), self.render.is_some()) {
             (true, true) => "Stop the show and cancel the render?".to_string(),
             (true, false) => "Stop the show?".to_string(),
-            (false, _) => match pending {
-                Pending::Quit => "Quit and cancel it?".to_string(),
-                Pending::Restart => "Restart and cancel it?".to_string(),
-                Pending::OpenDialog | Pending::Open(_) => {
-                    "Cancel it and open another project?".to_string()
-                }
-                Pending::NewDialog => "Cancel it and start a new project?".to_string(),
-            },
+            (false, _) => format!("{} and cancel the render?", pending.verb()),
         }
     }
 
-    /// What Save and Discard also do, where there are unsaved edits too.
-    pub fn going_on(&self) -> Option<&'static str> {
-        match (self.showing(), self.render.is_some()) {
-            (true, true) => Some("Save or Discard stops the show and cancels the render."),
-            (true, false) => Some("Save or Discard stops the show."),
-            (false, true) => Some("Save or Discard cancels the render."),
-            (false, false) => None,
-        }
-    }
-}
-
-/// The button that goes on, named for what it goes on to, so it is never mistaken for the
-/// menu entry that asked.
-pub(super) fn go_on_label(pending: &Pending) -> &'static str {
-    match pending {
-        Pending::Quit => "Quit anyway",
-        Pending::Restart => "Restart anyway",
-        Pending::OpenDialog | Pending::Open(_) => "Open anyway",
-        Pending::NewDialog => "New anyway",
+    /// What going on also does, where there are unsaved edits too: `Quitting stops the show.`
+    pub(super) fn going_on(&self, pending: &Pending) -> Option<String> {
+        let ends = match (self.showing(), self.render.is_some()) {
+            (true, true) => "stops the show and cancels the render",
+            (true, false) => "stops the show",
+            (false, true) => "cancels the render",
+            (false, false) => return None,
+        };
+        Some(format!("{} {ends}.", super::capitalized(pending.doing())))
     }
 }
 
@@ -125,22 +108,6 @@ impl App {
     pub(super) fn must_ask(&self) -> bool {
         self.dirty() || !self.on_air().is_quiet()
     }
-
-    /// **Test accessor.** Whether the question in front of a Quit, an Open or a New is up.
-    #[doc(hidden)]
-    pub fn asking_to_go_on(&self) -> bool {
-        self.confirm.is_some()
-    }
-
-    /// A Quit, an Open or a New held for a render to finish canceling, done once it has.
-    pub(super) fn after_render(&mut self, ui: &eframe::egui::Ui) {
-        if self.waiting.is_some()
-            && !self.rendering()
-            && let Some(pending) = self.waiting.take()
-        {
-            self.do_pending(ui, pending);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -151,7 +118,7 @@ mod tests {
     fn nothing_going_out_asks_nothing() {
         assert!(OnAir::default().is_quiet());
         assert!(OnAir::default().lines().is_empty());
-        assert_eq!(OnAir::default().going_on(), None);
+        assert_eq!(OnAir::default().going_on(&Pending::Quit), None);
     }
 
     #[test]
@@ -185,11 +152,14 @@ mod tests {
             render: Some((120, 300)),
             ..OnAir::default()
         };
-        assert_eq!(air.question(&Pending::Quit), "Quit and cancel it?");
+        assert_eq!(air.question(&Pending::Quit), "Quit and cancel the render?");
         assert_eq!(
             air.question(&Pending::NewDialog),
-            "Cancel it and start a new project?"
+            "Start a new project and cancel the render?"
         );
-        assert_eq!(air.going_on(), Some("Save or Discard cancels the render."));
+        assert_eq!(
+            air.going_on(&Pending::Quit).as_deref(),
+            Some("Quitting cancels the render.")
+        );
     }
 }

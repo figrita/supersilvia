@@ -1308,10 +1308,10 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   records the newest document, an `Arc` of the graph and a copy of the project's few
   fields; a thread named `autosave` serializes, writes, syncs and renames, one write at a
   time. A document undone back to the save has its autosave deleted, and so does every
-  successful Save — Save as deletes the old folder's too and copies none — and a Discard in
-  the confirm. The autosave's own file names are its own, since only its graph, session,
+  successful Save — Save as deletes the old folder's too and copies none — and a *Don't save* in
+  the question. The autosave's own file names are its own, since only its graph, session,
   MIDI map and Main Input are ever read back, and it copies no media: it refers to
-  `assets/` as the project does. Discard on the way to Open or New deletes it only once the
+  `assets/` as the project does. *Don't save* on the way to Open or New deletes it only once the
   other project is on screen, so cancelling the dialog in between leaves the edits backed up.
   A write that fails is said once, as every failure is, and tried again every thirty seconds
   until one lands.
@@ -1369,7 +1369,7 @@ cannot be read, a later save that never finished, a stray adopted, a cable refus
 than swallowed.
 
 **Unsaved edits get one confirm**: Quit, Open and New
-ask Save / Discard / Cancel, and a Save that fails leaves the question up, saying why, with
+ask Save / Save as… / Don't save / Cancel, and a Save that fails leaves the question up, saying why, with
 nothing quit, opened or replaced. Whether there is anything to confirm is two integers — every
 edit takes a serial, undo and redo restore the one their step carried, and the last save
 records the one it wrote, so undoing back to what is on disk answers *no* without anything

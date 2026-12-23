@@ -815,12 +815,11 @@ impl App {
     /// the error, because only the confirm has something waiting on the save; for a Save of
     /// its own the status line is the whole answer.
     pub fn save_project(&mut self) -> Result<(), String> {
-        // The scratch project has no folder of its own: a Save is Save as…, and the
-        // temp folder is written nothing.
+        // The scratch project has no folder of its own: the menu's Save there is Save as…, and
+        // the temp folder is written nothing.
         if self.home == super::Home::Scratch {
             let why = "this project has no folder yet: choose one".to_string();
             self.media.set_status(why.clone());
-            self.ask_for_file(FileAsk::SaveAs);
             return Err(why);
         }
         // The live transform is the active tab's view, and the file is what keeps it.
@@ -1109,26 +1108,37 @@ impl App {
 
     /// Copy the folder somewhere else and carry on working there.
     pub fn save_project_as(&mut self, root: std::path::PathBuf) {
-        if root.read_dir().is_ok_and(|mut d| d.next().is_some()) {
-            self.fail(format!("{} is not empty", name_of(&root)));
-            return;
-        }
-        let linked = self.project.linked_out(self.doc.graph());
-        match self.project.fork_to(root) {
-            Ok(project) => {
-                self.project = project;
-                self.home = super::Home::Folder;
-                self.hold_project();
-                self.media.refresh_assets(&self.project);
-                if self.save_project().is_ok() && !linked.is_empty() {
-                    self.fail(format!(
+        let how = self.copy_project_to(root);
+        self.copied(how);
+    }
+
+    /// # Errors
+    /// The copy could not be made or saved, or is missing something, as the status line says it.
+    fn copy_project_to(&mut self, root: std::path::PathBuf) -> Result<(), String> {
+        let why = if root.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+            format!("{} is not empty", name_of(&root))
+        } else {
+            let linked = self.project.linked_out(self.doc.graph());
+            match self.project.fork_to(root) {
+                Ok(project) => {
+                    self.project = project;
+                    self.home = super::Home::Folder;
+                    self.hold_project();
+                    self.media.refresh_assets(&self.project);
+                    self.save_project()?;
+                    if linked.is_empty() {
+                        return Ok(());
+                    }
+                    format!(
                         "saved without {}: only a link to it was in the project",
                         linked.join(", ")
-                    ));
+                    )
                 }
+                Err(e) => format!("save as failed: {e}"),
             }
-            Err(e) => self.fail(format!("save as failed: {e}")),
-        }
+        };
+        self.fail(why.clone());
+        Err(why)
     }
 
     /// A loose `.ssw` outside any project becomes a project of its own, in the projects

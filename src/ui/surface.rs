@@ -217,6 +217,16 @@ pub fn on_raised<R>(
     add: impl FnOnce(&mut Ui) -> R,
     response: impl FnOnce(&R) -> &Response,
 ) -> R {
+    on_tinted(ui, 0.0, add, response)
+}
+
+/// [`on_raised`], with the surface this much of the way to the main color.
+fn on_tinted<R>(
+    ui: &mut Ui,
+    tint: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+    response: impl FnOnce(&R) -> &Response,
+) -> R {
     let theme = theme::of(ui.ctx());
     let slot = ui.painter().add(Shape::Noop);
     let before = ui.style().clone();
@@ -244,6 +254,11 @@ pub fn on_raised<R>(
     } else {
         theme.bg_interactive()
     };
+    let fill = if response.enabled() {
+        fill.lerp_to_gamma(theme.primary(), tint)
+    } else {
+        fill
+    };
     let edge = if response.has_focus() {
         theme.primary_muted()
     } else {
@@ -260,6 +275,9 @@ pub fn on_raised<R>(
 pub trait RaisedButton {
     fn raised_button<'a>(&mut self, atoms: impl IntoAtoms<'a>) -> Response;
     fn raised_enabled(&mut self, enabled: bool, button: Button<'_>) -> Response;
+    /// The one of several that is usually meant, tinted as far toward the main color as a
+    /// number's fill is.
+    fn raised_main(&mut self, enabled: bool, button: Button<'_>) -> Response;
 }
 
 impl RaisedButton for Ui {
@@ -269,6 +287,10 @@ impl RaisedButton for Ui {
 
     fn raised_enabled(&mut self, enabled: bool, button: Button<'_>) -> Response {
         on_raised(self, |ui| ui.add_enabled(enabled, button), |r| r)
+    }
+
+    fn raised_main(&mut self, enabled: bool, button: Button<'_>) -> Response {
+        on_tinted(self, 0.38, |ui| ui.add_enabled(enabled, button), |r| r)
     }
 }
 

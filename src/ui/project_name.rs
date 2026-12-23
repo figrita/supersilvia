@@ -16,8 +16,8 @@
 //! makes the project, or the copy.
 
 use super::theme::Theme;
-use crate::ui::surface::RaisedButton as _;
-use eframe::egui::{self, Button, Context, Key, Modal, RichText, TextEdit};
+use crate::ui::ask::{Answer, Ask, WIDTH};
+use eframe::egui::{self, Context, Key, RichText, TextEdit};
 use std::path::{Path, PathBuf};
 
 /// What the name is for.
@@ -94,12 +94,17 @@ pub fn show(
     view: &ProjectNameView<'_>,
     theme: &Theme,
 ) -> Option<ProjectNameAction> {
-    let mut asked = None;
     let purpose = state.purpose;
-    let modal = Modal::new(egui::Id::new("project-name")).show(ctx, |ui| {
-        ui.set_width(WIDTH);
-        ui.heading(purpose.heading());
-        ui.add_space(8.0);
+    let answers = vec![
+        Answer::apart("Choose location…", Asked::Elsewhere),
+        Answer::beside("Cancel", Asked::Cancel),
+        Answer::main(purpose.button(), Asked::Take).enabled(view.verdict.is_ok()),
+    ];
+    let ask = Ask::new("project-name", purpose.heading(), answers)
+        .dismissed(Asked::Cancel)
+        .with_a_field();
+    let mut entered = false;
+    let answered = ask.show(ctx, |ui| {
         ui.horizontal(|ui| {
             let label = ui.label(NAME);
             let field = ui
@@ -114,12 +119,7 @@ pub fn show(
                 field.request_focus();
                 select_all(ui, &field, &state.name);
             }
-            if field.lost_focus()
-                && ui.input(|i| i.key_pressed(Key::Enter))
-                && let Ok(root) = view.verdict
-            {
-                asked = Some(ProjectNameAction::Chosen(root.clone()));
-            }
+            entered = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         });
         ui.horizontal(|ui| {
             ui.label("In the folder");
@@ -148,31 +148,20 @@ pub fn show(
             [WIDTH, ui.text_style_height(&egui::TextStyle::Body)],
             egui::Label::new(RichText::new(reason).color(theme.accent())).truncate(),
         );
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let entry = ui.raised_enabled(view.verdict.is_ok(), Button::new(purpose.button()));
-            crate::ui::pointing(&entry);
-            if entry.clicked()
-                && let Ok(root) = view.verdict
-            {
-                asked = Some(ProjectNameAction::Chosen(root.clone()));
-            }
-            if ui.raised_button("Choose location…").clicked() {
-                asked = Some(ProjectNameAction::ChooseLocation);
-            }
-            if ui.raised_button("Cancel").clicked() {
-                asked = Some(ProjectNameAction::Cancel);
-            }
-        });
     });
-    if modal.should_close() && asked.is_none() {
-        asked = Some(ProjectNameAction::Cancel);
+    match answered.or(entered.then_some(Asked::Take))? {
+        Asked::Take => (view.verdict.as_ref().ok()).map(|r| ProjectNameAction::Chosen(r.clone())),
+        Asked::Elsewhere => Some(ProjectNameAction::ChooseLocation),
+        Asked::Cancel => Some(ProjectNameAction::Cancel),
     }
-    asked
 }
 
-/// The window's inner width.
-const WIDTH: f32 = 440.0;
+/// Which of the window's buttons was pressed.
+enum Asked {
+    Take,
+    Elsewhere,
+    Cancel,
+}
 
 /// Select the whole of a field's text, so typing replaces it.
 fn select_all(ui: &egui::Ui, field: &egui::Response, text: &str) {

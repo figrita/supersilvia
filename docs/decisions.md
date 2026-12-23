@@ -5452,9 +5452,9 @@ Open and New.
 project, New project… and the window's own close while the show is going out: a picture
 window open, the mix sent over NDI or published over Syphon, or a render running. With no
 unsaved edits it asks only that — `The mix is on a screen. Stop the show?`, `A render is
-running (frame 120 / 300). Quit and cancel it?` — with a button named for what it goes on to,
+running (frame 120 / 300). Quit and cancel the render?` — with a button named for what it goes on to,
 *Quit anyway*, *Open anyway*, *New anyway*. With unsaved edits it says the same lines under
-them and that Save or Discard stops the show. A render is canceled, not abandoned: going on
+them and that going on stops the show. A render is canceled, not abandoned: going on
 asks the synth to stop it and does what was asked once the render has ended, so what was
 written stays whole. See `app/onair.rs`.
 

@@ -839,7 +839,7 @@ fn choosing_a_gpu_offers_a_restart_that_closes_as_quit_does() {
     h.get_by_label("Restart to apply").click();
     h.run_steps(2);
     assert!(
-        h.query_by_label("Discard").is_some(),
+        h.query_by_label("Don't save").is_some(),
         "the edit is asked about"
     );
     h.get_by_label("Cancel").click();
@@ -851,9 +851,9 @@ fn choosing_a_gpu_offers_a_restart_that_closes_as_quit_does() {
 
     h.get_by_label("Restart to apply").click();
     h.run_steps(2);
-    h.get_by_label("Discard").click();
+    h.get_by_label("Don't save").click();
     h.step();
-    assert!(closed(&h), "Discard closes the window");
+    assert!(closed(&h), "Don't save closes the window");
     assert!(h.state().restart_asked(), "with the restart recorded");
 }
 
@@ -935,8 +935,8 @@ fn a_projects_folder_that_cannot_be_read_says_so_in_both_windows() {
 }
 
 /// **A Save of the launch's scratch project is Save as…**: with nowhere to make `Untitled`,
-/// the editor came up on an empty project in the temp folder, and `Ctrl+S` there puts the
-/// folder dialog up rather than writing into the temp folder. The project saved is the
+/// the editor came up on an empty project in the temp folder, and `Ctrl+S` there asks for a name
+/// and a place rather than writing into the temp folder. The project saved is the
 /// folder chosen, and the next `Ctrl+S` is an ordinary Save.
 #[cfg(unix)]
 #[test]
@@ -968,6 +968,8 @@ fn saving_the_launchs_scratch_project_asks_for_a_folder() {
     add_node(&mut h, ADD_CHECKERBOARD);
 
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    h.run_steps(3);
+    h.get_by_label("Choose location…").click();
     h.run_steps(3);
     assert_eq!(
         h.state().project().root(),
@@ -3870,10 +3872,13 @@ fn ctrl_o_opens_behind_the_unsaved_question() {
     assert!(h.state().dirty());
     h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::O);
     h.run_steps(2);
-    assert!(h.query_by_label("Discard").is_some(), "Ctrl+O asked first");
+    assert!(
+        h.query_by_label("Don't save").is_some(),
+        "Ctrl+O asked first"
+    );
     h.get_by_label("Cancel").click();
     h.run_steps(2);
-    assert!(h.query_by_label("Discard").is_none());
+    assert!(h.query_by_label("Don't save").is_none());
     assert_eq!(h.state().graph().len(), 1, "and Cancel changed nothing");
 }
 
@@ -8716,7 +8721,10 @@ fn the_confirm_closes_the_library_and_the_canvas_under_it_is_deaf() {
     h.get_by_label_contains("New project").click();
     h.run_steps(2);
 
-    assert!(h.query_by_label("Discard").is_some(), "the confirm is up");
+    assert!(
+        h.query_by_label("Don't save").is_some(),
+        "the confirm is up"
+    );
     assert!(
         h.query_by_label_contains("Generate").is_none(),
         "and it took the Nodes menu with it"
@@ -8737,12 +8745,9 @@ fn the_confirm_closes_the_library_and_the_canvas_under_it_is_deaf() {
         1,
         "a click under the modal reached the canvas"
     );
-
-    h.get_by_label("Cancel").click();
-    h.run_steps(2);
     assert!(
-        h.query_by_label("Discard").is_none(),
-        "Cancel took the question away"
+        h.query_by_label("Don't save").is_none(),
+        "a click outside is a Cancel"
     );
     assert_eq!(h.state().graph().len(), 1, "and changed nothing");
 }
@@ -8810,14 +8815,17 @@ fn a_save_that_fails_under_the_confirm_keeps_the_question_and_the_edits() {
             h.get_by_label_contains(label).click();
             h.run_steps(2);
         }
-        assert!(h.query_by_label("Discard").is_some(), "{path:?} asks first");
+        assert!(
+            h.query_by_label("Don't save").is_some(),
+            "{path:?} asks first"
+        );
 
         h.get_by_label("Save").click();
         h.step();
         assert!(!closed(&h), "{path:?}: a failed save does not quit");
         h.run_steps(2);
         assert!(
-            h.query_by_label("Discard").is_some(),
+            h.query_by_label("Don't save").is_some(),
             "{path:?}: the question is still up"
         );
         // Twice: under the question, and in the toast every failure says itself in.
@@ -8838,7 +8846,7 @@ fn a_save_that_fails_under_the_confirm_keeps_the_question_and_the_edits() {
 
         h.get_by_label("Cancel").click();
         h.run_steps(2);
-        assert!(h.query_by_label("Discard").is_none(), "{path:?}: Cancel");
+        assert!(h.query_by_label("Don't save").is_none(), "{path:?}: Cancel");
     }
 
     // Asked again with the folder writable, Save saves and the Recent project opens.
@@ -8852,12 +8860,99 @@ fn a_save_that_fails_under_the_confirm_keeps_the_question_and_the_edits() {
     h.get_by_label("Save").click();
     h.run_steps(2);
     assert!(
-        h.query_by_label("Discard").is_none(),
+        h.query_by_label("Don't save").is_none(),
         "the question is answered"
     );
     assert_eq!(h.state().project().root(), other, "and saturday is open");
     let (_, graph, _) = supersilvia::project::Project::open(root).unwrap();
     assert_eq!(graph.len(), 1, "with friday's edit on disk");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// **Save as… answers the question too.** Its window stands in front of the question: canceled,
+/// the question is back with the edits as they were; given a name, the edits are in the copy,
+/// the project left is as it was last saved, and the Quit it stood in front of goes on.
+#[test]
+fn save_as_under_the_question_copies_and_then_quits() {
+    let projects = std::path::PathBuf::from("/tmp/supersilvia-ui-leave/supersilvia");
+    std::fs::remove_dir_all("/tmp/supersilvia-ui-leave").ok();
+    std::fs::create_dir_all(&projects).unwrap();
+    let mut h = harness_with(supersilvia::preferences::Preferences {
+        projects_dir: Some(projects.clone()),
+        ..Default::default()
+    });
+    h.step();
+    h.state_mut().new_project(projects.join("Friday"));
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    from_project_menu(&mut h, "Quit");
+    assert!(
+        h.query_by_label("Save changes to Friday before quitting?")
+            .is_some()
+    );
+    h.run_steps(2);
+    h.snapshot("leaving_unsaved");
+
+    h.get_by_label("Save as…").click();
+    h.run_steps(3);
+    assert!(h.state().asking_project_name());
+    assert!(
+        h.query_by_label("Don't save").is_none(),
+        "one question at a time"
+    );
+    h.key_press(egui::Key::Escape);
+    h.run_steps(3);
+    assert!(!h.state().asking_project_name());
+    assert!(
+        h.query_by_label("Don't save").is_some(),
+        "back at the question"
+    );
+    assert!(h.state().dirty() && !closed(&h));
+
+    h.get_by_label("Save as…").click();
+    h.run_steps(3);
+    h.get_by_label("Save").click();
+    let quit = (0..4).any(|_| {
+        h.step();
+        closed(&h)
+    });
+    assert!(quit, "the copy is saved, so it quits");
+    let nodes = |name: &str| {
+        let opened = supersilvia::project::Project::open(projects.join(name));
+        opened.unwrap().1.len()
+    };
+    assert_eq!(nodes("Friday 2"), 1, "the edit is in the copy");
+    assert_eq!(nodes("Friday"), 0, "and not in Friday");
+    std::fs::remove_dir_all("/tmp/supersilvia-ui-leave").ok();
+}
+
+/// **Enter saves and Escape stays**: the question's main answer holds the keyboard from the
+/// moment it is up.
+#[test]
+fn enter_saves_and_escape_stays() {
+    let dir = std::env::temp_dir().join(format!("ssw-ui-leave-keys-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let mut h = harness();
+    h.step();
+    h.state_mut().new_project(dir.join("friday"));
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    from_project_menu(&mut h, "Quit");
+    h.run_steps(2);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().asking_to_go_on(), "Escape takes it down");
+    assert!(h.state().dirty() && !closed(&h), "and changes nothing");
+
+    from_project_menu(&mut h, "Quit");
+    h.run_steps(2);
+    assert!(h.get_by_label("Save").is_focused());
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(
+        !h.state().asking_to_go_on() && !h.state().dirty(),
+        "Enter saves it and goes on"
+    );
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -8890,7 +8985,7 @@ fn discard_then_cancel_leaves_the_edits_autosaved() {
             h.get_by_label_contains(label).click();
             h.run_steps(2);
         }
-        h.get_by_label("Discard").click();
+        h.get_by_label("Don't save").click();
         h.run_steps(3);
     };
     ask(&mut h, &["New project…"]);
@@ -15999,7 +16094,7 @@ fn quit_and_new_ask_before_stopping_the_show() {
     assert!(h.query_by_label("The mix is on a screen.").is_some());
     assert!(h.query_by_label("Stop the show?").is_some());
     assert!(
-        h.query_by_label("Discard").is_none(),
+        h.query_by_label("Don't save").is_none(),
         "nothing unsaved: the show is the whole question"
     );
     h.get_by_label("Cancel").click();
@@ -16102,11 +16197,8 @@ fn quit_during_a_render_cancels_it_and_then_quits() {
         said.as_deref().is_some_and(|s| s.ends_with("/ 300).")),
         "the render is said with its frame: {said:?}"
     );
-    assert!(
-        h.query_by_label("Save or Discard cancels the render.")
-            .is_some()
-    );
-    h.get_by_label("Discard").click();
+    assert!(h.query_by_label("Quitting cancels the render.").is_some());
+    h.get_by_label("Don't save").click();
     h.step();
     assert!(!closed(&h), "not while the render is still running");
     let mut quit = false;

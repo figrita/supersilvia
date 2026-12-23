@@ -3,6 +3,7 @@
 //! The canvas. Emits `Command`s and never mutates the graph itself.
 
 pub mod about;
+pub mod ask;
 pub mod axes;
 pub mod banner;
 pub mod bridge;
