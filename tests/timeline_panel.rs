@@ -1,0 +1,994 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 2: the timeline tab's picture with its handles, the panel beside it, Export, the line
+//! between the picture and the rows, and the Main Mixer's own fold there.
+//!
+//! The places expected are worked out from the frame's rect on screen and the project's own
+//! coordinates, the frame being 2 tall, and never from what the handles say of themselves.
+
+mod common;
+
+use common::picture_on;
+use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use supersilvia::graph::{NodeId, WorkspaceKind};
+use supersilvia::mixer::Method;
+use supersilvia::render::adapter;
+use supersilvia::timeline::curve::Ease;
+use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
+use supersilvia::transport::Command as Transport;
+use supersilvia::ui::theme::Theme;
+use supersilvia::{App, Command};
+
+/// The one device every snapshot here is drawn by: see `tests/ui.rs`.
+fn shared_gpu() -> egui_wgpu::WgpuSetup {
+    static GPU: OnceLock<egui_wgpu::WgpuSetupExisting> = OnceLock::new();
+    let made = GPU.get_or_init(|| {
+        let mut setup = egui_kittest::wgpu::default_wgpu_setup();
+        if let egui_wgpu::WgpuSetup::CreateNew(new) = &mut setup {
+            new.instance_descriptor.backends = adapter::BACKENDS;
+            new.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
+                adapter::pick(adapters, &adapter::Asked::integrated())
+            }));
+        }
+        let options = egui_wgpu::RendererOptions::PREDICTABLE;
+        let state = egui_kittest::wgpu::create_render_state(setup, options);
+        egui_wgpu::WgpuSetupExisting {
+            instance: state.instance.clone(),
+            adapter: state.adapter.clone(),
+            device: state.device.clone(),
+            queue: state.queue.clone(),
+        }
+    });
+    egui_wgpu::WgpuSetup::Existing(made.clone())
+}
+
+fn renderer() -> egui_kittest::LazyRenderer {
+    static SETUP: Mutex<()> = Mutex::new(());
+    egui_kittest::LazyRenderer::new(|| {
+        let _held = SETUP.lock().unwrap_or_else(PoisonError::into_inner);
+        egui_kittest::wgpu::WgpuTestRenderer::from_setup(shared_gpu())
+    })
+}
+
+/// A timeline tab in front, over a patch whose Output is a clip's source.
+struct Tab<'a> {
+    h: Harness<'a, App>,
+    node: NodeId,
+    patch: NodeId,
+    held: egui::Modifiers,
+}
+
+const ROW: RowId = RowId(1);
+const SOUNDS: RowId = RowId(2);
+
+impl Tab<'_> {
+    fn new() -> Self {
+        Self::in_theme(None)
+    }
+
+    fn in_theme(theme: Option<Theme>) -> Self {
+        let mut h = Harness::builder()
+            .renderer(renderer())
+            .with_size(vec2(1400.0, 1000.0))
+            .build_eframe(move |cc| {
+                supersilvia::video::ndi::pretend_missing(true);
+                supersilvia::platform::syphon::pretend_unavailable(true);
+                let works = supersilvia::video::hardware::StandIn::Works;
+                supersilvia::video::hardware::pretend(Some(works));
+                let mut store = supersilvia::preferences::Store::in_memory();
+                if let Some(theme) = theme {
+                    store.set_theme(theme);
+                }
+                App::new(cc, store)
+            });
+        h.step();
+        let app = h.state_mut();
+        let first = app.graph().default_workspace();
+        let patch = picture_on(app, first);
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().expect("a new tab shows");
+        let (node, _) = app.graph().timeline_on(on).expect("born holding one");
+        app.end_gesture();
+        let held = egui::Modifiers::NONE;
+        let mut tab = Self {
+            h,
+            node,
+            patch,
+            held,
+        };
+        tab.size_patch(1280, 720);
+        tab.h.run_steps(2);
+        tab
+    }
+
+    /// The patch's own picture, which is its clip's.
+    fn size_patch(&mut self, w: u32, h: u32) {
+        let set = Command::SetOption {
+            node: self.patch,
+            key: "resolution",
+            value: format!("{w}x{h}"),
+        };
+        self.h.state_mut().apply(set).unwrap();
+    }
+
+    fn timeline(&self) -> &Arc<Timeline> {
+        let node = self.h.state().graph().get(self.node).unwrap();
+        node.timeline().expect("a timeline")
+    }
+
+    fn clip(&self, id: u32) -> &Clip {
+        self.timeline().clip(ClipId(id)).expect("the clip")
+    }
+
+    fn knob(&self, id: u32, knob: Knob) -> f32 {
+        let clip = self.clip(id);
+        clip.knob(knob, clip.start)
+    }
+
+    fn edit(&mut self, changes: Vec<Change>) {
+        let edit = Edit::new("Add clips", changes);
+        let node = self.node;
+        let app = self.h.state_mut();
+        app.apply(Command::EditTimeline { node, edit }).unwrap();
+        app.end_gesture();
+        self.h.run_steps(2);
+    }
+
+    /// The patch as clip `id`, over the first `length` frames from `start`.
+    fn patch_clip(&self, id: u32, start: i64, length: i64) -> Clip {
+        Clip::new(ClipId(id), Source::Output(self.patch), start, length)
+    }
+
+    fn put(&mut self, clip: Clip) {
+        self.edit(vec![Change::Put { row: ROW, clip }]);
+    }
+
+    /// The playhead, a stopped one, at this many seconds.
+    fn seek(&mut self, seconds: f64) {
+        let node = self.node;
+        let to = Transport::Seek(seconds);
+        self.h.state_mut().timeline_transport(node, to);
+        self.h.run_steps(3);
+    }
+
+    /// Export…, as the rows' bar asks for it.
+    fn export(&mut self) {
+        let node = self.node;
+        self.h.state_mut().desk_mut(node).exporting = true;
+        self.h.run_steps(2);
+    }
+
+    fn select(&mut self, clips: &[u32]) {
+        let node = self.node;
+        let clips = clips.iter().map(|id| ClipId(*id));
+        self.h.state_mut().desk_mut(node).selected = clips.collect();
+        self.h.run_steps(2);
+    }
+
+    fn rect(&self, name: &str) -> Rect {
+        self.h.get_by_label(name).rect()
+    }
+
+    /// Where the frame is on screen: 16:9, in the middle of the picture's part of the tab, 12
+    /// points from its sides and 20 from its foot.
+    fn frame(&self) -> Rect {
+        let area = self.rect("timeline picture");
+        let room = Rect::from_min_max(
+            area.min + vec2(12.0, 12.0),
+            pos2(area.max.x - 12.0, area.max.y - 20.0),
+        );
+        let (w, h) = self.timeline().frame;
+        let aspect = w as f32 / h as f32;
+        let wide = room.width().min(room.height() * aspect);
+        Rect::from_center_size(room.center(), vec2(wide, wide / aspect))
+    }
+
+    fn button(&mut self, at: Pos2, pressed: bool) {
+        let modifiers = self.held;
+        self.h.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        });
+    }
+
+    fn secondary(&mut self, at: Pos2) {
+        self.move_to(at);
+        for pressed in [true, false] {
+            let press = egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: self.held,
+            };
+            self.h.input_mut().events.push(press);
+        }
+        self.h.run_steps(3);
+    }
+
+    fn move_to(&mut self, at: Pos2) {
+        let moved = egui::Event::PointerMoved(at);
+        self.h.input_mut().events.push(moved);
+    }
+
+    fn click(&mut self, at: Pos2) {
+        self.move_to(at);
+        self.button(at, true);
+        self.h.step();
+        self.button(at, false);
+        self.h.run_steps(2);
+    }
+
+    /// Take hold at `from`, go by way of each of `to`, and let go there.
+    fn drag(&mut self, from: Pos2, to: &[Pos2]) {
+        self.hold(from, to);
+        self.button(*to.last().unwrap(), false);
+        self.h.run_steps(2);
+    }
+
+    fn hold(&mut self, from: Pos2, to: &[Pos2]) {
+        self.move_to(from);
+        self.h.step();
+        self.button(from, true);
+        self.h.step();
+        for at in to {
+            self.move_to(*at);
+            self.h.step();
+        }
+    }
+
+    fn shift(&mut self, on: bool) {
+        self.held = if on {
+            egui::Modifiers::SHIFT
+        } else {
+            egui::Modifiers::NONE
+        };
+        let event = egui::Event::ModifiersChanged(self.held);
+        self.h.input_mut().events.push(event);
+        self.h.step();
+    }
+
+    /// The picture and the panel beside it, without the rows and the window around them.
+    fn snapshot(&mut self, name: &str) {
+        let whole = self.h.render().expect("a renderer");
+        let area = self.rect("timeline picture");
+        let (x, y) = (area.min.x as u32, area.min.y as u32);
+        let wide = self.rect("picture height").width() as u32;
+        let part = image::imageops::crop_imm(&whole, x, y, wide, area.height() as u32);
+        egui_kittest::image_snapshot(&part.to_image(), name);
+    }
+
+    fn key(&mut self, key: egui::Key) {
+        self.h.key_press(key);
+        self.h.run_steps(2);
+    }
+}
+
+fn near(a: f32, b: f32) {
+    assert!((a - b).abs() < 0.004, "{a} is not {b}");
+}
+
+fn at(a: Pos2, b: Pos2) {
+    assert!((a - b).length() < 1.0, "{a:?} is not at {b:?}");
+}
+
+/// A tab with one clip on it, the frame's own shape, chosen.
+fn chosen<'a>() -> Tab<'a> {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 90);
+    tab.put(clip);
+    tab.select(&[10]);
+    tab
+}
+
+#[test]
+fn the_handles_stand_on_the_corners_of_the_picture() {
+    let mut tab = chosen();
+    let frame = tab.frame();
+    at(tab.rect("scale top left").center(), frame.left_top());
+    at(
+        tab.rect("scale bottom right").center(),
+        frame.right_bottom(),
+    );
+
+    // A square in a wide frame, fitted inside, is as tall as the frame.
+    tab.size_patch(512, 512);
+    tab.h.run_steps(2);
+    let half = frame.height() / 2.0;
+    let square = Rect::from_center_size(frame.center(), Vec2::splat(half * 2.0));
+    at(tab.rect("scale top left").center(), square.left_top());
+    at(
+        tab.rect("scale bottom right").center(),
+        square.right_bottom(),
+    );
+
+    // Moved half of its height right and a quarter up, at half size, a quarter turn round: the
+    // top left corner has gone to the bottom left.
+    let mut clip = tab.clip(10).clone();
+    clip.set(Knob::X, 0.5);
+    clip.set(Knob::Y, 0.25);
+    clip.set(Knob::Scale, 0.5);
+    clip.set(Knob::Turn, 0.25);
+    tab.put(clip);
+    let middle = frame.center() + vec2(half * 0.5, -half * 0.25);
+    let corner = middle + vec2(-half, half) * 0.5;
+    at(tab.rect("scale top left").center(), corner);
+    // The turning handle is out from its top edge, which is its left now.
+    at(
+        tab.rect("turn").center(),
+        middle - vec2(half * 0.5 + 22.0, 0.0),
+    );
+}
+
+#[test]
+fn a_picture_that_fills_the_frame_reaches_past_it() {
+    let mut tab = chosen();
+    tab.size_patch(512, 512);
+    let mut clip = tab.clip(10).clone();
+    clip.fit = Fit::Fill;
+    clip.set(Knob::Scale, 0.5);
+    tab.put(clip);
+    // As wide as the frame, and as tall as that, at half size.
+    let frame = tab.frame();
+    let side = Vec2::splat(frame.width() * 0.25);
+    at(tab.rect("scale top left").center(), frame.center() - side);
+}
+
+#[test]
+fn dragging_the_picture_moves_it_in_one_step() {
+    let mut tab = chosen();
+    let steps = tab.h.state().undo_len();
+    let frame = tab.frame();
+    let unit = frame.height() / 2.0;
+    let by = vec2(unit * 0.5, -unit * 0.25);
+    tab.shift(true);
+    let from = frame.center() + vec2(30.0, 20.0);
+    tab.drag(from, &[from + by * 0.3, from + by * 0.8, from + by]);
+    tab.shift(false);
+    near(tab.knob(10, Knob::X), 0.5);
+    near(tab.knob(10, Knob::Y), 0.25);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    let name = tab.h.state().undo_name();
+    assert_eq!(name.as_deref(), Some("Move picture"));
+    assert!(tab.h.state_mut().undo());
+    assert_eq!(tab.clip(10).knobs.len(), 0);
+}
+
+/// The middle catches on the frame's middle and the sides on its sides, and Shift lets go.
+#[test]
+fn a_picture_catches_on_the_frame() {
+    let mut tab = chosen();
+    let mut clip = tab.clip(10).clone();
+    clip.set(Knob::Scale, 0.5);
+    clip.set(Knob::X, 0.3);
+    tab.put(clip);
+    let frame = tab.frame();
+    let unit = frame.height() / 2.0;
+    let from = frame.center() + vec2(unit * 0.3, 0.0);
+    // Four points short of where its right side meets the frame's: half the frame's width is
+    // 16/9, and half the picture's is half of that.
+    let meets = 16.0 / 9.0 / 2.0;
+    let to = frame.center() + vec2(unit * meets - 4.0, 3.0);
+    tab.drag(from, &[from + vec2(10.0, 0.0), to]);
+    near(tab.knob(10, Knob::X), meets);
+    assert_eq!(tab.knob(10, Knob::Y).to_bits(), 0.0_f32.to_bits());
+
+    tab.shift(true);
+    let from = frame.center() + vec2(unit * meets, 0.0);
+    tab.drag(from, &[from + vec2(0.0, 10.0), from + vec2(0.0, 5.0)]);
+    tab.shift(false);
+    near(tab.knob(10, Knob::Y), -5.0 / unit);
+}
+
+#[test]
+fn a_corner_scales_about_the_middle_and_catches_on_the_whole_of_it() {
+    let mut tab = chosen();
+    let steps = tab.h.state().undo_len();
+    let frame = tab.frame();
+    let arm = frame.size() / 2.0;
+    let corner = frame.right_bottom();
+    tab.drag(corner, &[corner - arm * 0.2, corner - arm * 0.5]);
+    near(tab.knob(10, Knob::Scale), 0.5);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+
+    let corner = frame.center() + arm * 0.5;
+    at(tab.rect("scale bottom right").center(), corner);
+    // Three points short of the frame's own corner.
+    let short = arm * (1.0 - 3.0 / arm.length());
+    tab.drag(corner, &[corner + arm * 0.1, frame.center() + short]);
+    near(tab.knob(10, Knob::Scale), 1.0);
+}
+
+#[test]
+fn the_stalk_turns_against_the_clock() {
+    let mut tab = chosen();
+    let mut clip = tab.clip(10).clone();
+    clip.set(Knob::Scale, 0.5);
+    tab.put(clip);
+    let steps = tab.h.state().undo_len();
+    let middle = tab.frame().center();
+    let from = tab.rect("turn").center();
+    let long = middle.y - from.y;
+    at(from, middle - vec2(0.0, tab.frame().height() / 4.0 + 22.0));
+    // Over the top to the left, a little short of level: it catches on the quarter.
+    let around = |turns: f32| {
+        let angle = turns * std::f32::consts::TAU;
+        middle - vec2(angle.sin(), angle.cos()) * long
+    };
+    tab.drag(from, &[around(0.1), around(0.2), around(0.246)]);
+    near(tab.knob(10, Knob::Turn), 0.25);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    // And on round past the bottom, which is more of the same turn.
+    let from = tab.rect("turn").center();
+    tab.drag(from, &[around(0.4), around(0.55), around(0.7)]);
+    near(tab.knob(10, Knob::Turn), 0.7);
+}
+
+#[test]
+fn the_handles_cut_the_side_they_are_on() {
+    let mut tab = chosen();
+    let frame = tab.frame();
+    tab.h.get_by_label("handles Crop").click();
+    tab.h.run_steps(2);
+    let side = tab.rect("crop left").center();
+    at(side, frame.left_center());
+    tab.shift(true);
+    let by = vec2(frame.width() * 0.2, 0.0);
+    tab.drag(side, &[side + by * 0.5, side + by]);
+    near(tab.knob(10, Knob::Left), 0.2);
+    // A corner cuts two: a tenth of the width off the right, and a quarter of the height.
+    let corner = frame.right_bottom();
+    let by = vec2(-frame.width() * 0.1, -frame.height() * 0.25);
+    tab.drag(corner, &[corner + by * 0.5, corner + by]);
+    near(tab.knob(10, Knob::Right), 0.1);
+    near(tab.knob(10, Knob::Bottom), 0.25);
+    tab.shift(false);
+
+    // Mirrored, what is seen on the left is the picture's right.
+    let mut clip = tab.clip(10).clone();
+    clip.mirror = true;
+    tab.put(clip);
+    let side = tab.rect("crop left").center();
+    near(side.x, frame.min.x + frame.width() * 0.1);
+    tab.shift(true);
+    let by = vec2(frame.width() * 0.1, 0.0);
+    tab.drag(side, &[side + by * 0.5, side + by]);
+    tab.shift(false);
+    near(tab.knob(10, Knob::Right), 0.2);
+    near(tab.knob(10, Knob::Left), 0.2);
+}
+
+/// `Escape` before letting go: the clip is where it was, and nothing is left to undo.
+#[test]
+fn escape_puts_a_drag_back() {
+    let mut tab = chosen();
+    let steps = tab.h.state().undo_len();
+    let from = tab.frame().center();
+    tab.hold(from, &[from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)]);
+    assert!(tab.knob(10, Knob::X) > 0.1);
+    tab.key(egui::Key::Escape);
+    near(tab.knob(10, Knob::X), 0.0);
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.move_to(from + vec2(90.0, 0.0));
+    tab.h.run_steps(2);
+    near(tab.knob(10, Knob::X), 0.0);
+    tab.button(from, false);
+    tab.h.step();
+}
+
+/// A click takes the frontmost picture under it, and one on nothing takes none.
+#[test]
+fn a_click_chooses_the_clip_in_front() {
+    let mut tab = Tab::new();
+    let mut small = tab.patch_clip(11, 0, 90);
+    small.set(Knob::Scale, 0.25);
+    let mut back = tab.patch_clip(10, 0, 90);
+    back.set(Knob::Scale, 0.75);
+    let mut front = supersilvia::timeline::Row::new(RowId(5), small.source.kind());
+    front.clips.push(small);
+    tab.edit(vec![
+        Change::Put {
+            row: ROW,
+            clip: back,
+        },
+        Change::AddRow { row: front, at: 0 },
+    ]);
+    let frame = tab.frame();
+    let half = |tab: &Tab<'_>| {
+        let corner = tab.rect("scale bottom right").center();
+        (corner.y - frame.center().y) / (frame.height() / 2.0)
+    };
+    tab.click(frame.center());
+    near(half(&tab), 0.25);
+    // Beside the small one is the large one.
+    tab.click(frame.center() + vec2(0.0, frame.height() * 0.25));
+    near(half(&tab), 0.75);
+    tab.click(frame.left_top() + vec2(3.0, 3.0));
+    assert!(tab.h.query_by_label("scale bottom right").is_none());
+    assert!(tab.h.query_by_label_contains("Length").is_some());
+}
+
+/// Type a value into a number, as a click and the keys do.
+fn type_into(tab: &mut Tab<'_>, name: &str, text: &str) {
+    let number = tab.h.get_by_label_contains(name).rect().center();
+    tab.click(number);
+    let typed = egui::Event::Text(text.to_owned());
+    tab.h.input_mut().events.push(typed);
+    tab.h.step();
+    tab.key(egui::Key::Enter);
+}
+
+#[test]
+fn a_row_sets_its_own_number() {
+    let mut tab = chosen();
+    for (name, text, knob, value) in [
+        ("clip x ", "0.5", Knob::X, 0.5),
+        ("clip y ", "-0.25", Knob::Y, -0.25),
+        ("clip scale ", "2", Knob::Scale, 2.0),
+        ("clip turn ", "0.125", Knob::Turn, 0.125),
+        ("clip opacity ", "0.4", Knob::Opacity, 0.4),
+    ] {
+        let steps = tab.h.state().undo_len();
+        type_into(&mut tab, name, text);
+        near(tab.knob(10, knob), value);
+        assert_eq!(tab.h.state().undo_len(), steps + 1, "{name}");
+    }
+    assert_eq!(tab.clip(10).knobs.len(), 5);
+    // Fades are typed in seconds and kept in frames: 30 to a second.
+    type_into(&mut tab, "clip fade in ", "0.5");
+    type_into(&mut tab, "clip fade out ", "1");
+    assert_eq!(tab.clip(10).fade, (15, 30));
+}
+
+/// Two that differ show a dash, and one change makes them the same.
+#[test]
+fn several_clips_show_a_dash_where_they_differ() {
+    let mut tab = Tab::new();
+    let mut first = tab.patch_clip(10, 0, 60);
+    first.set(Knob::Opacity, 0.5);
+    let second = tab.patch_clip(11, 0, 60);
+    let mut row = supersilvia::timeline::Row::new(RowId(5), second.source.kind());
+    row.clips.push(second);
+    let first = Change::Put {
+        row: ROW,
+        clip: first,
+    };
+    tab.edit(vec![first, Change::AddRow { row, at: 0 }]);
+    let mut front = tab.clip(11).clone();
+    front.set(Knob::Scale, 0.5);
+    let row = RowId(5);
+    tab.edit(vec![Change::Put { row, clip: front }]);
+    // The small one in front, and with Shift the one behind it, where it reaches past.
+    let frame = tab.frame();
+    tab.click(frame.center());
+    tab.shift(true);
+    tab.click(frame.left_top() + vec2(30.0, 30.0));
+    tab.shift(false);
+    assert!(tab.h.query_by_label_contains("2 clips").is_some());
+    assert!(tab.h.query_by_label("clip opacity —").is_some());
+    assert!(tab.h.query_by_label("clip scale —").is_some());
+    assert!(tab.h.query_by_label_contains("clip x 0.00").is_some());
+    // No handles: they are one picture's.
+    assert!(tab.h.query_by_label("turn").is_none());
+    let steps = tab.h.state().undo_len();
+    type_into(&mut tab, "clip opacity ", "0.8");
+    near(tab.knob(10, Knob::Opacity), 0.8);
+    near(tab.knob(11, Knob::Opacity), 0.8);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert!(tab.h.query_by_label_contains("clip opacity 0.80").is_some());
+}
+
+/// A video and its own sound: the picture's rows and the sound's volume in one panel.
+#[test]
+fn a_video_and_its_sound_are_set_together() {
+    let mut tab = Tab::new();
+    let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 60);
+    let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 60);
+    (picture.link, sound.link) = (Some(3), Some(3));
+    tab.edit(vec![
+        Change::Put {
+            row: ROW,
+            clip: picture,
+        },
+        Change::Put {
+            row: SOUNDS,
+            clip: sound,
+        },
+    ]);
+    let middle = tab.frame().center();
+    tab.click(middle);
+    assert!(tab.h.query_by_label("a.mp4 Video and sound").is_some());
+    type_into(&mut tab, "clip volume ", "0.5");
+    near(tab.knob(11, Knob::Volume), 0.5);
+    type_into(&mut tab, "clip scale ", "0.5");
+    near(tab.knob(10, Knob::Scale), 0.5);
+    // Twice as fast is half as long, both of them.
+    tab.h.get_by_label("speed 2x").click();
+    tab.h.run_steps(2);
+    assert_eq!((tab.clip(10).length, tab.clip(11).length), (30, 30));
+    assert_eq!((tab.clip(10).speed, tab.clip(11).speed), (2.0, 2.0));
+    tab.h.get_by_label("plays Reverse").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.clip(10).speed, -2.0);
+    tab.h.get_by_label("plays Hold").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.clip(10).speed, 0.0);
+}
+
+/// The diamond puts a key at the playhead, a number turned elsewhere puts another, the arrows go
+/// between them, and the last one taken away leaves the number still.
+#[test]
+fn a_number_is_given_keys() {
+    let mut tab = chosen();
+    let size = |tab: &Tab<'_>| tab.h.get_by_label_contains("clip opacity ").rect();
+    let was = size(&tab);
+    assert!(tab.h.query_by_label("opacity key before").is_none());
+    let diamond = tab.rect("opacity key").center();
+    tab.click(diamond);
+    let keys = |tab: &Tab<'_>| -> Vec<(i64, f32)> {
+        let curve = tab.clip(10).curves.get(&Knob::Opacity);
+        curve.map_or(Vec::new(), |c| {
+            let hundredth = |v: f32| (v * 100.0).round() / 100.0;
+            let keys = c.keys().iter();
+            keys.map(|k| (k.at, hundredth(k.value))).collect()
+        })
+    };
+    assert_eq!(keys(&tab), [(0, 1.0)]);
+
+    // A second on, frame 30.
+    tab.seek(1.0);
+    type_into(&mut tab, "clip opacity ", "0.2");
+    assert_eq!(keys(&tab), [(0, 1.0), (30, 0.2)]);
+    assert_eq!(size(&tab), was, "the row is where it was");
+
+    let before = tab.rect("opacity key before").center();
+    tab.click(before);
+    tab.h.run_steps(2);
+    assert!(tab.h.query_by_label_contains("clip opacity 1.00").is_some());
+    assert!(tab.h.query_by_label("opacity key before").is_none());
+
+    // How it leaves this one.
+    let diamond = tab.h.get_by_label("opacity key");
+    diamond.click_secondary();
+    tab.h.run_steps(3);
+    tab.h.get_by_label("Straight").click();
+    tab.h.run_steps(2);
+    let eases = tab.clip(10).curves[&Knob::Opacity].keys();
+    assert_eq!(eases[0].ease, Ease::Straight);
+
+    let diamond = tab.rect("opacity key").center();
+    tab.click(diamond);
+    assert_eq!(keys(&tab), [(30, 0.2)]);
+    let after = tab.rect("opacity key after").center();
+    tab.click(after);
+    tab.h.run_steps(2);
+    let diamond = tab.rect("opacity key").center();
+    tab.click(diamond);
+    assert_eq!(keys(&tab), []);
+    near(tab.knob(10, Knob::Opacity), 0.2);
+}
+
+/// A handle dragged with the playhead on a number that moves puts a key there, and leaves the
+/// ones that do not move as they were.
+#[test]
+fn a_drag_puts_a_key_at_the_playhead() {
+    let mut tab = chosen();
+    let mut clip = tab.clip(10).clone();
+    clip.key(Knob::X, 0);
+    tab.put(clip);
+    tab.seek(2.0);
+    let unit = tab.frame().height() / 2.0;
+    let from = tab.frame().center() + vec2(30.0, 20.0);
+    tab.shift(true);
+    let to = from + vec2(unit * 0.5, unit * 0.5);
+    tab.drag(from, &[from + vec2(20.0, 20.0), to]);
+    tab.shift(false);
+    let clip = tab.clip(10);
+    near(clip.knob(Knob::X, 0), 0.0);
+    near(clip.knob(Knob::X, 60), 0.5);
+    assert_eq!(clip.curves[&Knob::X].keys().len(), 2);
+    assert!(!clip.curves.contains_key(&Knob::Y));
+    near(clip.knob(Knob::Y, 0), -0.5);
+}
+
+/// A right-click on a number offers its default, which takes its keys with it.
+#[test]
+fn a_number_goes_back_to_its_default() {
+    let mut tab = chosen();
+    let mut clip = tab.clip(10).clone();
+    clip.set(Knob::Scale, 0.5);
+    clip.key(Knob::Scale, 0);
+    tab.put(clip);
+    let number = tab.h.get_by_label_contains("clip scale ").rect().center();
+    tab.secondary(number);
+    tab.h.get_by_label("Default").click();
+    tab.h.run_steps(2);
+    near(tab.knob(10, Knob::Scale), 1.0);
+    assert!(tab.clip(10).curves.is_empty());
+    assert!(tab.h.query_by_label("Default").is_none());
+}
+
+/// A picture as it is, a dot of it to a dot of the frame: 640×360 in 1920×1080 is a third of it.
+#[test]
+fn a_picture_at_its_own_size_has_its_handles_there() {
+    let mut tab = chosen();
+    tab.size_patch(640, 360);
+    tab.h.get_by_label_contains("choose fit").click();
+    tab.h.run_steps(3);
+    tab.h.get_by_label(Fit::Own.label()).click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.clip(10).fit, Fit::Own);
+    let frame = tab.frame();
+    let corner = frame.center() + frame.size() / 6.0;
+    at(tab.rect("scale bottom right").center(), corner);
+}
+
+/// The picture has the marks every picture has: its window is the timeline's own.
+#[test]
+fn the_picture_pops_out() {
+    let mut tab = Tab::new();
+    let middle = tab.frame().center();
+    tab.move_to(middle);
+    tab.h.run_steps(2);
+    let name = format!("pop out timeline{}", tab.node);
+    let mark = tab.rect(&name).center();
+    assert!(tab.frame().contains(mark));
+    tab.click(mark);
+    let popped = tab.h.state().popped_out();
+    assert_eq!(popped.len(), 1);
+    assert!(popped[0].picture.is(tab.node, None));
+}
+
+/// A patch that reads the mouse can only answer now: the mark beside Export says so, as an
+/// Output's does, and its popup names what it is.
+#[test]
+fn export_warns_of_what_a_render_cannot_step() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 60);
+    tab.put(clip);
+    tab.export();
+    let mark = format!("timeline{}.live", tab.node);
+    assert!(tab.h.query_by_label(&mark).is_none());
+    let first = tab.h.state().graph().default_workspace();
+    let app = tab.h.state_mut();
+    let mouse = common::add_on(app, "mouseinput", first);
+    let board = app
+        .graph()
+        .iter()
+        .find(|(_, n)| n.def.slug == "checkerboard");
+    let board = board.expect("the patch's own").0;
+    common::connect(app, (mouse, "x"), (board, "frequency"));
+    tab.h.run_steps(2);
+    let at = tab.rect(&mark).center();
+    tab.click(at);
+    assert!(tab.h.query_by_label_contains("Mouse").is_some());
+}
+
+#[test]
+fn a_transition_is_chosen_where_two_clips_overlap() {
+    let mut tab = Tab::new();
+    let (first, second) = (tab.patch_clip(10, 0, 60), tab.patch_clip(11, 45, 60));
+    tab.edit(vec![
+        Change::Put {
+            row: ROW,
+            clip: first,
+        },
+        Change::Put {
+            row: ROW,
+            clip: second,
+        },
+    ]);
+    let middle = tab.frame().center();
+    tab.click(middle);
+    assert!(tab.h.query_by_label("section Transition").is_none());
+    tab.seek(2.0);
+    tab.click(middle);
+    assert!(tab.h.query_by_label("Lasts 0.50 s").is_some());
+    tab.h.get_by_label_contains("choose method").click();
+    tab.h.run_steps(3);
+    tab.h.get_by_label("Radial wipe").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.clip(11).enter, Method::RadialWipe);
+}
+
+#[test]
+fn the_timeline_is_set_with_nothing_selected() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 60);
+    tab.put(clip);
+    assert!(tab.h.query_by_label("Length 0:02 (60 frames)").is_some());
+    tab.h.get_by_label("loop On").click();
+    tab.h.run_steps(2);
+    assert!(tab.timeline().looping);
+    tab.h
+        .get_by_label_contains("choose frames a second")
+        .click();
+    tab.h.run_steps(3);
+    tab.h.get_by_label("25").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().fps, Fps::whole(25));
+    assert_eq!(tab.clip(10).length, 50, "two seconds still");
+    let size = tab.h.get_by_label_contains("timeline size").rect();
+    tab.click(size.center());
+    tab.h.run_steps(2);
+    tab.h.get_by_label("timeline size Square").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (1080, 1080));
+    // The Output's own rows are the ones a node has.
+    let own = |key: &str| format!("timeline{}.{key}", tab.node);
+    for key in ["show_a", "show_b", "snap", "offline", "recording", "send"] {
+        assert!(tab.h.query_by_label(&own(key)).is_some(), "{key}");
+    }
+}
+
+#[test]
+fn a_preset_fills_in_the_rest_and_can_be_put_back() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 60);
+    tab.put(clip);
+    tab.export();
+    let writer = |tab: &Tab<'_>| {
+        let node = tab.h.state().graph().get(tab.node).unwrap();
+        node.option("writer").to_owned()
+    };
+    let steps = tab.h.state().undo_len();
+    tab.h.get_by_label("export upright video").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (1080, 1920));
+    assert_eq!(writer(&tab), "video");
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert!(tab.h.query_by_label("The timeline was 1920×1080").is_some());
+
+    // From the timeline's own frame, not from the last preset's: 640 along its longest side.
+    tab.h.get_by_label("export gif").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (640, 360));
+    assert_eq!(writer(&tab), "gif");
+    // All of it still to be changed by hand below: here, what it is saved as.
+    let select = format!("timeline{}.writer", tab.node);
+    tab.h.get_by_label_contains(&select).click();
+    tab.h.run_steps(2);
+    tab.h.get_by_label("PNG sequence").click();
+    tab.h.run_steps(2);
+    assert_eq!(writer(&tab), "png");
+    tab.h.get_by_label("export transparent").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (1920, 1080));
+    assert_eq!(writer(&tab), "png");
+    tab.h.get_by_label("export upright video").click();
+    tab.h.run_steps(2);
+    tab.h.get_by_label("put the frame back").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (1920, 1080));
+
+    // A clip chosen is what the panel is for.
+    let middle = tab.frame().center();
+    tab.click(middle);
+    assert!(tab.h.query_by_label("export gif").is_none());
+}
+
+/// The button starts a render of the timeline and then stops it, and the row under it says how it
+/// ended. No GPU draws here, so it is stopped at its first frame.
+#[test]
+fn export_starts_a_render_and_says_how_it_ended() {
+    let mut tab = Tab::new();
+    tab.export();
+    let said = |tab: &Tab<'_>, words: &str| tab.h.query_by_label(words).is_some();
+    assert!(said(&tab, "exported Nothing is on the timeline yet"));
+    let clip = tab.patch_clip(10, 0, 60);
+    tab.put(clip);
+    assert!(tab.h.query_by_label_contains("exported").is_none());
+    // Named by the tab it is on.
+    let file = tab.h.state().render_settings_of(tab.node).unwrap();
+    let file = file.destination.file_name().unwrap().to_owned();
+    assert_eq!(file.to_string_lossy(), "Timeline 1-001.mp4");
+    let button = tab.rect(&format!("timeline{}.render", tab.node)).center();
+    tab.click(button);
+    assert!(tab.h.state().rendering());
+    // Nothing on the picture is taken hold of while it is being drawn into a file.
+    tab.select(&[10]);
+    assert!(tab.h.query_by_label("turn").is_none());
+    tab.select(&[]);
+    tab.export();
+    tab.click(button);
+    for _ in 0..200 {
+        tab.h.step();
+        if !tab.h.state().rendering() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    tab.h.step();
+    assert!(said(&tab, "exported Canceled"));
+}
+
+#[test]
+fn a_timeline_folds_the_mixer_and_a_patch_keeps_its_own() {
+    let mut tab = Tab::new();
+    assert!(tab.h.query_by_label("Show Main Mixer").is_some());
+    let first = tab.h.state().graph().default_workspace();
+    let on = tab.h.state().active_workspace().unwrap();
+    let front = |tab: &mut Tab<'_>, on| {
+        let active = supersilvia::project::Active::Workspace(on);
+        tab.h.state_mut().activate(active);
+        tab.h.run_steps(2);
+    };
+    front(&mut tab, first);
+    assert!(tab.h.query_by_label("Hide Main Mixer").is_some());
+    front(&mut tab, on);
+    tab.h.get_by_label("Show Main Mixer").click();
+    tab.h.run_steps(2);
+    assert!(tab.h.query_by_label("Hide Main Mixer").is_some());
+    front(&mut tab, first);
+    tab.h.get_by_label("Hide Main Mixer").click();
+    tab.h.run_steps(2);
+    front(&mut tab, on);
+    assert!(tab.h.query_by_label("Hide Main Mixer").is_some());
+}
+
+#[test]
+fn the_line_under_the_picture_is_dragged_and_put_back() {
+    let mut tab = Tab::new();
+    let picture = |tab: &Tab<'_>| tab.rect("timeline picture");
+    let was = picture(&tab);
+    let line = tab.rect("picture height").center();
+    near(line.y, was.max.y);
+    tab.drag(line, &[line - vec2(0.0, 40.0), line - vec2(0.0, 100.0)]);
+    assert!((picture(&tab).height() - (was.height() - 100.0)).abs() < 1.0);
+    // To the top puts the picture away, and what is left of the line brings it out.
+    let line = tab.rect("picture height").center();
+    let top = pos2(line.x, was.min.y + 5.0);
+    tab.drag(line, &[line - vec2(0.0, 40.0), top]);
+    assert!(tab.h.query_by_label("timeline picture").is_none());
+    let line = tab.rect("picture height").center();
+    tab.move_to(line);
+    for pressed in [true, false, true, false] {
+        tab.button(line, pressed);
+    }
+    tab.h.run_steps(2);
+    assert_eq!(picture(&tab), was);
+}
+
+/// The tab in both looks: a clip chosen, one of two that overlap, with a number that moves;
+/// nothing chosen; and Export.
+fn looks(name: &str, theme: Option<Theme>) {
+    let mut tab = Tab::in_theme(theme);
+    let first = tab.patch_clip(9, 0, 60);
+    let mut clip = tab.patch_clip(10, 45, 90);
+    clip.set(Knob::Scale, 0.62);
+    clip.set(Knob::X, 0.18);
+    clip.set(Knob::Turn, 0.03);
+    clip.key(Knob::Opacity, 60);
+    clip.fade = (0, 15);
+    tab.edit(vec![
+        Change::Put {
+            row: ROW,
+            clip: first,
+        },
+        Change::Put { row: ROW, clip },
+    ]);
+    tab.seek(2.0);
+    tab.select(&[10]);
+    tab.snapshot(&format!("timeline_clip{name}"));
+    tab.select(&[]);
+    tab.snapshot(&format!("timeline_panel{name}"));
+    tab.export();
+    tab.snapshot(&format!("timeline_export{name}"));
+}
+
+#[test]
+fn the_tab_looks_right() {
+    looks("", None);
+}
+
+#[test]
+fn the_tab_looks_right_in_a_light_look() {
+    let polar = supersilvia::ui::theme::PRESETS;
+    let polar = polar.iter().find(|p| p.key == "polar").expect("a preset");
+    looks("_polar", Some(polar.theme));
+}

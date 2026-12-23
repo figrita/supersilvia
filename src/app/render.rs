@@ -115,7 +115,9 @@ impl App {
         if settings.format == Format::Video {
             super::record::encoder_here()?;
         }
-        let seq = self.media.begin_render(settings.destination.clone());
+        let seq = self
+            .media
+            .begin_render(output, settings.destination.clone());
         self.link.send(crate::synth::Msg::StartRender(Box::new(
             crate::synth::thread::RenderRequest {
                 output,
@@ -346,10 +348,18 @@ impl App {
 
     /// Where a render of `output` goes: a numbered name under `renders/` in the project,
     /// beside `assets/`, so it travels with the set and never overwrites the last one — a
-    /// folder for a sequence, and the same name with `.mp4` on it for a video.
+    /// folder for a sequence, and the same name with `.mp4` on it for a video. A timeline's is
+    /// its tab's name.
     pub fn render_folder(&self, output: NodeId) -> PathBuf {
         let renders = self.project.root().join(crate::project::library::RENDERS);
-        let stem = format!("output{}", output.0);
+        let graph = self.doc.graph();
+        let timeline = graph.get(output).filter(|n| n.timeline().is_some());
+        let tab = timeline.and_then(|_| graph.workspace(self.home_of(output)?));
+        let stem = tab.map_or_else(
+            || format!("output{}", output.0),
+            // A dot in it would be read as where the ending starts.
+            |tab| crate::project::sanitize(&tab.name).replace('.', "_"),
+        );
         let mut n = 1;
         loop {
             let candidate = renders.join(format!("{stem}-{n:03}"));

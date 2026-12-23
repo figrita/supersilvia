@@ -176,9 +176,9 @@ macro_rules! output_options {
                 label: "Save as",
                 default: $writer,
                 choices: &[
-                    ("png", "PNG sequence"),
+                    ($crate::nodes::output::PNG, "PNG sequence"),
                     ($crate::nodes::output::VIDEO, "Video file"),
-                    ("gif", "Animated GIF"),
+                    ($crate::nodes::output::GIF, "Animated GIF"),
                 ],
                 kind: $crate::nodes::OptionKind::Runtime,
                 ..$crate::nodes::OptionDef::EMPTY
@@ -696,6 +696,28 @@ pub fn writes_video(node: &crate::graph::Node) -> bool {
     node.options.get("writer").is_some_and(|w| w == VIDEO)
 }
 
+/// The Writer that writes a PNG for every frame: the one that keeps what is see-through.
+pub const PNG: &str = "png";
+/// The Writer that writes an animated GIF.
+pub const GIF: &str = "gif";
+
+/// Roughly how large a film of `frames` pictures would be, in bytes: every pixel of it at what a
+/// middling picture takes in the format this Output saves as. A guess, since a video is encoded
+/// at one quality rather than to a size, and grain takes many times what a flat color does.
+/// `sound` is how many seconds of it there are, at the rate the encoder is asked for.
+pub fn rough_bytes(node: &crate::graph::Node, size: (u32, u32), frames: u64, sound: f64) -> u64 {
+    /// Bits to a pixel: H.264 at the encoder's own quality, 256 colors packed, and eight bits a
+    /// channel packed.
+    const BITS: [(&str, f64); 3] = [(VIDEO, 0.15), (GIF, 4.0), (PNG, 14.0)];
+    /// `video::encode`'s AAC.
+    const SOUND: f64 = 192_000.0;
+    let writer = node.option("writer");
+    let bits = BITS.iter().find(|(key, _)| *key == writer);
+    let pixels = f64::from(size.0) * f64::from(size.1) * frames as f64;
+    let heard = if writer == VIDEO { sound * SOUND } else { 0.0 };
+    ((pixels * bits.map_or(0.0, |(_, bits)| *bits) + heard) / 8.0) as u64
+}
+
 /// What the Record row and the Render button say where no hardware encoder works here; the
 /// reason is under the pointer.
 pub const NO_ENCODER: &str = "no video encoder";
@@ -894,6 +916,26 @@ mod tests {
             assert_eq!(scale.to_string(), *value, "{value:?} is not a multiplier");
             assert!(matches!(scale, 1 | 2 | 4));
         }
+    }
+
+    /// A hundred frames of 1000×1000 are a hundred million pixels: at 0.15 bits each a video of
+    /// 1.875 million bytes, with ten seconds of sound at 192 kb/s 240 000 more, and as PNGs at 14
+    /// bits each 175 million, with no sound in them.
+    #[test]
+    fn a_rough_size_is_its_pixels_and_its_sound() {
+        let mut g = crate::graph::Graph::new();
+        let id = crate::nodes::add_to_graph(&mut g, "output", emath::Pos2::ZERO)
+            .expect("in the registry");
+        let mut bytes = |writer: &str, sound: f64| {
+            let node = g.get_mut(id).expect("just added");
+            node.options.insert("writer", writer.to_string());
+            rough_bytes(node, (1000, 1000), 100, sound)
+        };
+        assert_eq!(bytes(VIDEO, 0.0), 1_875_000);
+        assert_eq!(bytes(VIDEO, 10.0), 2_115_000);
+        assert_eq!(bytes(GIF, 10.0), 50_000_000);
+        assert_eq!(bytes(PNG, 10.0), 175_000_000);
+        assert_eq!(rough_bytes(g.get(id).unwrap(), (1000, 1000), 0, 0.0), 0);
     }
 
     #[test]
