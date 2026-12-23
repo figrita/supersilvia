@@ -705,7 +705,7 @@ impl eframe::App for App {
         let mut input_actions = Vec::new();
         let mut sources = None;
         let mut list = std::mem::take(&mut self.media_list);
-        let input_collapsed = self.prefs.get().main_input_collapsed;
+        let input_collapsed = self.main_input_folded();
         let input_width = self.prefs.get().main_input_width;
         let input = side_panel(
             ui,
@@ -1065,8 +1065,18 @@ impl App {
         self.active_kind() == Some(crate::graph::WorkspaceKind::Timeline)
     }
 
-    /// Whether the Main Mixer is folded away on the tab in front: a timeline keeps its own
+    /// Whether the Main Input is folded away on the tab in front: a timeline keeps its own
     /// answer.
+    fn main_input_folded(&self) -> bool {
+        let prefs = self.prefs.get();
+        if self.on_timeline() {
+            prefs.timeline_input_collapsed
+        } else {
+            prefs.main_input_collapsed
+        }
+    }
+
+    /// The same of the Main Mixer.
     fn mixer_folded(&self) -> bool {
         let prefs = self.prefs.get();
         if self.on_timeline() {

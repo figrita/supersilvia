@@ -845,7 +845,7 @@ the same thing.
 | `output_resolution` | the width and height a new Output is made at, `[1920, 1080]`. Absent is the Output's own, 1280x720. An Output's own size is saved with it |
 | `zoom_min`, `zoom_max` | how far the canvas zooms out and in, as a scale: 0.25 and 3.0 by default, the first held to 0.05–1 and the second to 1–8 whatever the file says |
 | `main_input_collapsed`, `mixer_collapsed` | the Main Input panel folded to the left edge and the Main Mixer to the right, each to its spine. The Main Input starts folded and the Mixer open |
-| `timeline_mixer_collapsed` | the same for the Main Mixer while a timeline is in front, which keeps its own answer. On |
+| `timeline_input_collapsed`, `timeline_mixer_collapsed` | the same two while a timeline is in front, which keeps its own answers. The Main Input starts open and the Mixer folded |
 | `main_input_folds` | which of [the Main Input panel](#the-main-input-panel)'s sections are folded. None |
 | `timeline_input_folds` | the same while a timeline is in front, which keeps its own answer. All but Media |
 | `main_input_width`, `mixer_width` | the width each panel's edge was last dragged to. Absent is the panel's own, 300 and 380 — see [the two side panels](#the-two-side-panels) |
@@ -3995,9 +3995,10 @@ source comes or goes.
 Each fold is a preference, not project data: whether you can see a panel is about the editor
 in front of you, and a project carried to a smaller screen should not unfold two panels on it.
 The Main Input starts **folded** where the Mixer starts open, because a new project has no
-source chosen and an empty panel is not worth three hundred points of canvas. **The Main Mixer has
-two answers**: a timeline in front folds it, since the editor wants the width, and unfolding it
-there is kept for timelines alone. A patch finds it as it was.
+source chosen and an empty panel is not worth three hundred points of canvas. **A timeline in front
+has its own two answers**: the Main Input open, for the Media that goes on the rows, and the Main
+Mixer folded, since the rows want the width. Folding either there is kept for timelines alone, and
+a patch finds both as they were.
 
 **A folded panel is not resizable.** `exact_size` pins the width a panel may take but leaves
 it resizable, which is egui's default — so a spine's edge lights under the pointer and offers
