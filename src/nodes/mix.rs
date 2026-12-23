@@ -44,6 +44,7 @@ use crate::nodes::macros::{node, varying};
 use crate::nodes::{
     Category, Control, InputDef, NodeDef, OptionDef, OptionKind, OutputDef, OutputKind,
 };
+use std::fmt::Write as _;
 
 pub static DEF: NodeDef = NodeDef {
     slug: "mix",
@@ -155,6 +156,37 @@ fn blend_mode_wgsl(mode: &str) -> String {
     return vec4f(
         fg.rgb * (1.0 - bg.a) + bg.rgb * (1.0 - fg.a) + fg.a * bg.a * blended,
         fg.a + bg.a * (1.0 - fg.a));"
+    )
+}
+
+/// Every one of Layer Blend's modes in one WGSL function, for the stage that lays a timeline's
+/// clips together: `layer_blend(mode, bg, fg)`, both premultiplied, `mode` its place in the
+/// node's own menu. It calls the prelude's `unpremultiply`.
+pub fn layer_blend_wgsl() -> String {
+    let modes = LAYERBLEND
+        .option("blend_mode")
+        .map_or(&[][..], |o| o.choices);
+    let mut each = String::new();
+    let mut cases = String::new();
+    for (at, (mode, _)) in modes.iter().enumerate() {
+        let body = blend_mode_wgsl(mode);
+        // Writing to a `String` cannot fail.
+        let _ = writeln!(
+            each,
+            "fn layer_blend_{at}(bg: vec4f, fg: vec4f) -> vec4f {{\n{body}\n}}"
+        );
+        let _ = writeln!(
+            cases,
+            "        case {at}u: {{ return layer_blend_{at}(bg, fg); }}"
+        );
+    }
+    format!(
+        "{each}fn layer_blend(mode: u32, bg: vec4f, fg: vec4f) -> vec4f {{
+    switch mode {{
+{cases}        default: {{ return bg; }}
+    }}
+}}
+"
     )
 }
 

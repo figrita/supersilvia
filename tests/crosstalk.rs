@@ -184,6 +184,7 @@ fn output(
     OutputJob {
         node: NodeId(node),
         resolution: (1280, 720),
+        scale: 1,
         shader: first.then(|| Arc::clone(shader)),
         source: supersilvia::compile::source_hash(&shader.body),
         mode: OutputMode::Draw,

@@ -16,7 +16,8 @@
 //! 1. the **prelude** — the Outputs made, resized, blanked and linked, the **sources**
 //!    uploaded ([`sources`]), the **sims** stepped ([`sims`]);
 //! 2. every **Output** that draws, each sampling every Output drawn before it as it was just
-//!    drawn and every other as it was last tick;
+//!    drawn and every other as it was last tick; then every **timeline**, laid together from
+//!    the frames those left ([`composite`]);
 //! 3. the **coda** — the **workspace passes**, the **probes**, then the **mix** ([`mixer`]).
 //!
 //! **They go in as submissions of about [`SUBMISSION_MS`] of GPU time.** An Output whose last
@@ -28,12 +29,13 @@
 //! the headless figures).
 //!
 //! The GPU timer's **marks** ([`timing`]) bound each phase. Each phase is a file of its own —
-//! [`sources`], [`readback`], [`timing`], [`sims`], [`mixer`], [`viewer`], [`dmabuf`] and
-//! [`link`] — and this file calls every one of them. [`publish`] is a viewer of its own, as a
-//! picture window is, handing pictures to other apps over [`syphon`] and [`ndi`], and the draw
-//! never calls it.
+//! [`sources`], [`readback`], [`timing`], [`sims`], [`composite`], [`mixer`], [`viewer`],
+//! [`dmabuf`] and [`link`] — and this file calls every one of them. [`publish`] is a viewer of
+//! its own, as a picture window is, handing pictures to other apps over [`syphon`] and [`ndi`],
+//! and the draw never calls it.
 
 pub mod adapter;
+pub mod composite;
 #[allow(unsafe_code)]
 pub mod dmabuf;
 pub mod gpu;
@@ -189,6 +191,8 @@ pub const PROBE: (u32, u32) = (16, 9);
 pub struct OutputJob {
     pub node: NodeId,
     pub resolution: (u32, u32),
+    /// How many times its own size `resolution` is: more than one in a supersampled render.
+    pub scale: u32,
     /// `Some` when the shader changed and the program must be rebuilt: a WGSL module from
     /// `compile::wgsl::build`. `None` leaves the program alone.
     pub shader: Option<Arc<Shader>>,
@@ -200,7 +204,8 @@ pub struct OutputJob {
     pub taps: usize,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
-    /// A timeline's picture this tick, laid together instead of drawn by a program.
+    /// A timeline's picture this tick, laid together after every other Output has drawn rather
+    /// than drawn by a program ([`composite`]).
     pub layers: Option<Arc<crate::timeline::Layers>>,
 }
 
@@ -357,6 +362,7 @@ pub struct Renderer {
     /// The next draw puts each kept frame back, and the ones after it until all are:
     /// [`Self::restore_live`].
     putting_back: bool,
+    composer: composite::Composer,
     mixer: mixer::Mixer,
     pub mixer_error: Option<String>,
     stamps: timing::Stamps,
@@ -394,6 +400,7 @@ impl Renderer {
             inlets: HashMap::new(),
             keeping: false,
             putting_back: false,
+            composer: composite::Composer::new(&gpu),
             mixer: mixer::Mixer::new(&gpu),
             mixer_error: None,
             stamps: timing::Stamps::new(&gpu),
@@ -485,10 +492,14 @@ impl Renderer {
             .map(|(id, o)| (*id, o.latest().view.clone()))
             .collect();
 
-        // The Outputs in plan order: one costing more than `SUBMISSION_MS`, or never timed, in
-        // a submission of its own, and a run of cheaper ones in one between them.
+        self.plan_timelines(job, &textures);
+
+        // The Outputs in plan order, then the timelines, which are of the frames those have just
+        // drawn: one costing more than `SUBMISSION_MS`, or never timed, in a submission of its
+        // own, and a run of cheaper ones in one between them.
         let completed = self.gpu.completed();
-        for out in &job.outputs {
+        let (laid, drawn): (Vec<_>, Vec<_>) = job.outputs.iter().partition(|o| o.layers.is_some());
+        for out in drawn.into_iter().chain(laid) {
             let Some(renderer) = self.outputs.get_mut(&out.node) else {
                 continue;
             };
@@ -500,33 +511,52 @@ impl Renderer {
                     renderer.rest(&self.gpu);
                     continue;
                 }
-                OutputMode::Draw if out.layers.is_some() => continue,
+                OutputMode::Draw if !renderer.has_program() => continue,
                 OutputMode::Draw => {}
             }
             let cost = renderer.gpu_time().map_or(f32::INFINITY, |t| t.latest);
             if next.recording.used() && next.cost + cost > SUBMISSION_MS {
                 self.submit(&mut next, &mut last);
             }
-            let (Some(renderer), Some(block)) = (
-                self.outputs.get_mut(&out.node),
-                offsets
-                    .get(&out.node)
-                    .and_then(|placed| self.uniforms.block(*placed)),
-            ) else {
+            let Some(renderer) = self.outputs.get_mut(&out.node) else {
                 continue;
             };
-            let timestamps = self.stamps.span(out.node, renderer.timer().id());
-            let drew = renderer.encode(
-                &self.gpu,
-                &self.shared,
-                next.recording.encoder(),
-                &block,
-                &Sampled {
-                    textures: &textures,
-                    latest: &latest,
-                },
-                timestamps,
-            );
+            let sampled = Sampled {
+                textures: &textures,
+                latest: &latest,
+            };
+            let drew = if out.layers.is_some() {
+                let slot = renderer.open(&self.gpu);
+                if let Some(slot) = slot {
+                    let timestamps = self.stamps.span(out.node, renderer.timer().id());
+                    let target = composite::Target {
+                        node: out.node,
+                        slot: renderer.target(slot),
+                        timestamps,
+                    };
+                    let encoder = next.recording.encoder();
+                    self.composer
+                        .draw(&self.gpu, &self.shared, encoder, &target, &sampled);
+                    renderer.close(&self.gpu, &self.shared, encoder, slot);
+                }
+                slot.is_some()
+            } else {
+                let Some(block) = offsets
+                    .get(&out.node)
+                    .and_then(|placed| self.uniforms.block(*placed))
+                else {
+                    continue;
+                };
+                let timestamps = self.stamps.span(out.node, renderer.timer().id());
+                renderer.encode(
+                    &self.gpu,
+                    &self.shared,
+                    next.recording.encoder(),
+                    &block,
+                    &sampled,
+                    timestamps,
+                )
+            };
             if !drew {
                 self.stamps.withdraw(out.node);
                 continue;
@@ -689,6 +719,38 @@ impl Renderer {
             }
             self.ticks.push_back(ticket);
         }
+    }
+
+    /// Work out every drawing timeline's frame, its layers' textures among this tick's
+    /// `textures` and the frames of the Outputs with a program, and put its numbers up. One whose
+    /// layer names another timeline has nothing there.
+    fn plan_timelines(&mut self, job: &FrameJob, textures: &HashMap<PortRef, wgpu::TextureView>) {
+        self.composer.begin();
+        for out in &job.outputs {
+            let (true, Some(layers), Some(renderer)) = (
+                out.mode.draws(),
+                &out.layers,
+                self.outputs.get(&out.node).filter(|o| o.has_program()),
+            ) else {
+                continue;
+            };
+            let frame = composite::Frame {
+                size: renderer.size(),
+                scale: out.scale,
+            };
+            self.composer
+                .plan(out.node, frame, layers, |picture| match picture {
+                    crate::timeline::Picture::Source(port) => {
+                        let texture = textures.get(&port)?.texture();
+                        Some(((texture.width(), texture.height()), true))
+                    }
+                    crate::timeline::Picture::Output(node) => {
+                        let shown = self.outputs.get(&node)?;
+                        (shown.has_program() && !shown.is_laid()).then(|| (shown.size(), false))
+                    }
+                });
+        }
+        self.composer.upload(&self.gpu);
     }
 
     /// Submit what `next` holds once [`Throttle`] has room, tell everything recorded into it
@@ -944,6 +1006,11 @@ impl Renderer {
             }
         }
 
+        let laid = job
+            .outputs
+            .iter()
+            .any(|o| o.layers.is_some())
+            .then(|| self.composer.readiness(&self.gpu));
         let mut put_back = true;
         for out in &job.outputs {
             let renderer = self.outputs.entry(out.node).or_insert_with(|| {
@@ -963,6 +1030,7 @@ impl Renderer {
                 put_back &= renderer.put_back(&self.gpu, prelude.encoder());
             }
             renderer.set_tick(self.tick);
+            renderer.set_laid(laid.clone().filter(|_| out.layers.is_some()));
             // Before anything else: land a program that finished linking since the last tick,
             // so the tick a link completes on is the tick that uses it.
             renderer.poll_shader();
@@ -981,7 +1049,6 @@ impl Renderer {
             match out.mode {
                 OutputMode::Suspended => {}
                 OutputMode::Dark => renderer.go_dark(&self.gpu, prelude.encoder()),
-                _ if out.layers.is_some() => renderer.go_dark(&self.gpu, prelude.encoder()),
                 OutputMode::Idle | OutputMode::Draw => {
                     if let Some(shader) = &out.shader {
                         renderer.set_shader(&self.gpu, shader);
@@ -1050,6 +1117,7 @@ impl Renderer {
         self.sources.forget(self.gpu.completed());
         self.sims.forget();
         self.inlets.clear();
+        self.composer.forget();
         self.errors.clear();
     }
 

@@ -38,6 +38,7 @@ use crate::nodes::{Frame, Pixels};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use std::fmt::Write as _;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -61,6 +62,16 @@ pub struct Spec {
     pub height: u32,
     /// Draw smaller than `size` where the words would not all be in the frame at it.
     pub fit: bool,
+    /// The words in colors of their own, on nothing. White on black where there is none.
+    pub ink: Option<Inks>,
+}
+
+/// What words are drawn in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Inks {
+    pub words: [u8; 3],
+    /// One of them in another color, counted between spaces.
+    pub lit: Option<(usize, [u8; 3])>,
 }
 
 impl Spec {
@@ -72,6 +83,32 @@ impl Spec {
     fn font_desc(&self) -> String {
         format!("{}, {} {}px", self.family, self.weight, self.size)
     }
+}
+
+/// The words with one of them in this color.
+fn lit_markup(text: &str, lit: usize, [r, g, b]: [u8; 3]) -> String {
+    let mut out = String::new();
+    let mut word = 0;
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let said = piece.trim_end();
+        if said.is_empty() {
+            out.push_str(&literal(piece));
+            continue;
+        }
+        let gap = &piece[said.len()..];
+        if word == lit {
+            let _ = write!(
+                out,
+                "<span foreground=\"#{r:02x}{g:02x}{b:02x}\">{}</span>",
+                literal(said)
+            );
+        } else {
+            out.push_str(&literal(said));
+        }
+        out.push_str(&literal(gap));
+        word += 1;
+    }
+    out
 }
 
 /// A person's words as pango markup that draws exactly them. A nul, which would end the string
@@ -92,19 +129,27 @@ pub struct Words {
 impl Words {
     /// Start drawing a string. Returns at once; [`Words::poll`] says when it has been.
     pub fn render(spec: &Spec) -> Self {
-        let (tx, drawn) = mpsc::channel();
         let spec = spec.clone();
+        Self::drawing(move || {
+            if spec.fit {
+                fitted(&spec)
+            } else {
+                as_set(&spec)
+            }
+        })
+    }
+
+    /// Draw on a thread of its own.
+    pub(super) fn drawing(
+        draw: impl FnOnce() -> Result<Frame, String> + std::marker::Send + 'static,
+    ) -> Self {
+        let (tx, drawn) = mpsc::channel();
         // A thread that cannot be made drops the sender, which `poll` reads as a failure.
         let _ = std::thread::Builder::new()
             .name("text".to_string())
             .spawn(move || {
-                let drawn = if spec.fit {
-                    fitted(&spec)
-                } else {
-                    as_set(&spec)
-                };
                 // The node may be gone by then, and a send to nobody is not an error.
-                let _ = tx.send(drawn.map(Arc::new));
+                let _ = tx.send(draw().map(Arc::new));
             });
         Self { drawn }
     }
@@ -141,13 +186,13 @@ fn as_set(spec: &Spec) -> Result<Frame, String> {
                 baseline: "top",
                 ..spec.clone()
             },
-            PADDING,
+            (PADDING, PADDING),
         )?),
         _ => None,
     };
     let mut sheet = spec.clone();
     let frame = loop {
-        let pipeline = Pipeline::play(&sheet, PADDING)?;
+        let pipeline = Pipeline::play(&sheet, (PADDING, PADDING))?;
         let frame = pipeline.frame()?;
         let over = pipeline.extent().1 + PADDING >= sheet.height;
         if !over || spec.baseline == "top" || sheet.height * 3 > TALLEST {
@@ -218,7 +263,7 @@ fn fitted(spec: &Spec) -> Result<Frame, String> {
                 baseline: "top",
                 ..spec.clone()
             },
-            0,
+            (0, 0),
         )?;
         let frame = pipeline.frame()?;
         Ok((frame, pipeline.extent()))
@@ -312,6 +357,41 @@ fn largest<T>(
     }
 }
 
+/// The words of `spec` on a sheet tall enough for all of them, `down` from its top, and how far
+/// down their lines are set: a font's own height to each, whichever letters are in it.
+pub(super) fn sheet(spec: &Spec, down: u32) -> Result<(Frame, u32), String> {
+    let mut sheet = Spec {
+        baseline: "top",
+        ..spec.clone()
+    };
+    // `textoverlay` says where the lowest letter ends. What a line takes is what one more adds.
+    let ruled = |text: &str| {
+        Pipeline::play(
+            &Spec {
+                text: text.into(),
+                width: spec.size * 2,
+                height: spec.size * 4,
+                ..sheet.clone()
+            },
+            (0, 0),
+        )
+    };
+    let (one, two) = (ruled("x")?, ruled("x\nx")?);
+    let (frame, tall) = loop {
+        let pipeline = Pipeline::play(&sheet, (0, down))?;
+        let frame = pipeline.frame()?;
+        let tall = pipeline.extent().1;
+        if tall + 2 * down < sheet.height || sheet.height * 3 > TALLEST {
+            break (frame, tall);
+        }
+        sheet.height *= 3;
+    };
+    one.frame()?;
+    two.frame()?;
+    let line = two.extent().1.saturating_sub(one.extent().1).max(1);
+    Ok((frame, tall.div_ceil(line) * line))
+}
+
 /// The pipeline that draws one string, stopped when dropped.
 struct Pipeline {
     running: gst::Pipeline,
@@ -320,8 +400,9 @@ struct Pipeline {
 }
 
 impl Pipeline {
-    /// Start drawing `spec`, its words `padding` in from the edge they are against.
-    fn play(spec: &Spec, padding: u32) -> Result<Self, String> {
+    /// Start drawing `spec`, its words `padding` in from the edges they are against, across and
+    /// down.
+    fn play(spec: &Spec, padding: (u32, u32)) -> Result<Self, String> {
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
 
         // A black frame of the asked-for size, the string composited onto it, and the sink
@@ -329,9 +410,14 @@ impl Pipeline {
         // rather than spliced into this, because a newline and a quotation mark are both
         // things a person types and neither survives `parse::launch`.
         let description = format!(
-            "videotestsrc pattern=black num-buffers=1 \
+            "videotestsrc {} num-buffers=1 \
              ! video/x-raw,format=RGBA,width={},height={},framerate=1/1 \
              ! textoverlay name=words ! {}",
+            if spec.ink.is_some() {
+                "pattern=solid-color foreground-color=0"
+            } else {
+                "pattern=black"
+            },
             spec.width,
             spec.height,
             sink_chain(Delivery::Rgba).ok_or("no sink chain")?,
@@ -342,7 +428,10 @@ impl Pipeline {
             .map_err(|_| "not a pipeline".to_string())?;
 
         let words = pipeline.by_name("words").ok_or("no textoverlay")?;
-        words.set_property("text", literal(&spec.text));
+        match spec.ink.and_then(|ink| ink.lit) {
+            Some((word, ink)) => words.set_property("text", lit_markup(&spec.text, word, ink)),
+            None => words.set_property("text", literal(&spec.text)),
+        }
         words.set_property("font-desc", spec.font_desc());
         // The size is in the font description and must stay there: `auto-resize` would scale
         // it by the frame's own height against a 640x480 reference, so the same Size would
@@ -353,15 +442,16 @@ impl Pipeline {
         words.set_property("draw-outline", false);
         words.set_property("draw-shadow", false);
         words.set_property("shaded-background", false);
-        // White: only the coverage is read, and the colors are the patch's.
-        words.set_property("color", 0xffff_ffffu32);
+        // White where only the coverage is read, and the colors are the patch's.
+        let [r, g, b] = spec.ink.map_or([255; 3], |ink| ink.words);
+        words.set_property("color", u32::from_be_bytes([255, r, g, b]));
         words.set_property_from_str("halignment", spec.align);
         // silvia's one Align governs both where the block sits and how its lines sit against
         // each other, because a canvas `textAlign` does both.
         words.set_property_from_str("line-alignment", spec.align);
         words.set_property_from_str("valignment", spec.baseline);
-        words.set_property("xpad", padding as i32);
-        words.set_property("ypad", padding as i32);
+        words.set_property("xpad", padding.0 as i32);
+        words.set_property("ypad", padding.1 as i32);
         if spec.fit {
             // A word too long for a line is a size too large, rather than one to break.
             words.set_property_from_str("wrap-mode", "word");
@@ -495,6 +585,7 @@ mod tests {
             width: 320,
             height: 180,
             fit: false,
+            ink: None,
         }
     }
 

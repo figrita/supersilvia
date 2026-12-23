@@ -402,6 +402,7 @@ impl TextNode {
             width,
             height,
             fit: ctx.option(id, "fit") == crate::nodes::ON,
+            ink: None,
         }
     }
 }
@@ -524,6 +525,7 @@ mod tests {
                 width: 320,
                 height: 180,
                 fit: false,
+                ink: None,
             };
             let started = &mut self.started;
             self.letters.step(spec, self.now, |spec| {

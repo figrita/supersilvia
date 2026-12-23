@@ -1638,14 +1638,14 @@ impl Synth {
                 Mode::Idle | Mode::Draw { .. } if !drawing.contains(&o.node) => OutputMode::Idle,
                 Mode::Idle | Mode::Draw { .. } => OutputMode::Draw,
             };
+            let scale = match supersampled {
+                Some((node, scale)) if node == o.node => scale,
+                _ => 1,
+            };
             outputs.push(OutputJob {
                 node: o.node,
-                resolution: match supersampled {
-                    Some((node, scale)) if node == o.node => {
-                        (o.resolution.0 * scale, o.resolution.1 * scale)
-                    }
-                    _ => o.resolution,
-                },
+                resolution: (o.resolution.0 * scale, o.resolution.1 * scale),
+                scale,
                 // One-shot: taken out of the plan on the tick it is sent. Not to a suspended
                 // Output, a render's hold included, whose source the renderer ignores: it
                 // waits in the plan for the first job that is not.
