@@ -65,6 +65,36 @@ pub fn sampler(device: &wgpu::Device, kind: Sampler) -> wgpu::Sampler {
     })
 }
 
+/// A picture of one texel.
+fn texel(gpu: &Gpu, label: &str, rgba: [u8; 4]) -> wgpu::TextureView {
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue().write_texture(
+        texture.as_image_copy(),
+        &rgba,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(4),
+            rows_per_image: None,
+        },
+        size,
+    );
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 /// A fullscreen pass's pipeline and the layout of its one group.
 struct Stage {
     pipeline: wgpu::RenderPipeline,
@@ -76,6 +106,8 @@ pub struct Shared {
     samplers: [wgpu::Sampler; 4],
     /// One opaque black texel: what a sampler reads where its texture is not there.
     black: wgpu::TextureView,
+    /// One transparent texel: what is beneath a clip where nothing is.
+    clear: wgpu::TextureView,
     carry_half: Stage,
     carry_byte: Stage,
     /// What a thumbnail, a Snap and a capture are drawn with.
@@ -86,38 +118,10 @@ impl Shared {
     pub fn new(gpu: &Gpu) -> Self {
         let device = gpu.device();
         let samplers = Sampler::ALL.map(|kind| sampler(device, kind));
-        let black = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("black"),
-            size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        gpu.queue().write_texture(
-            black.as_image_copy(),
-            &[0, 0, 0, 255],
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-        );
-        let black = black.create_view(&wgpu::TextureViewDescriptor::default());
         Self {
             samplers,
-            black,
+            black: texel(gpu, "black", [0, 0, 0, 255]),
+            clear: texel(gpu, "clear", [0; 4]),
             carry_half: carry(device, Format::Half.texture_format()),
             carry_byte: carry(device, Format::Byte.texture_format()),
             picture: super::readback::Blit::new(device),
@@ -141,6 +145,11 @@ impl Shared {
     /// One opaque black texel.
     pub fn black(&self) -> &wgpu::TextureView {
         &self.black
+    }
+
+    /// One transparent texel.
+    pub fn clear(&self) -> &wgpu::TextureView {
+        &self.clear
     }
 
     /// Record a pass carrying `from`, of `old_size`, into `to`, which is `size` and of

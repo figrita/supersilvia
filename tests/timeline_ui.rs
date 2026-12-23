@@ -114,6 +114,7 @@ fn beats() -> Wave {
     Wave {
         rate: 100.0,
         peaks: peaks.collect(),
+        ..Wave::default()
     }
 }
 
@@ -899,6 +900,20 @@ fn the_keys_edit() {
 }
 
 #[test]
+fn a_button_pressed_in_the_bar_leaves_the_keys_to_the_rows() {
+    let mut h = two();
+    let magnet = h.get_by_label("Catch on edges").rect().center();
+    click(&mut h, magnet);
+    assert!(h.state().desk.catching);
+    bare(&mut h, Key::Space);
+    assert!(h.state().head.playing);
+    assert!(
+        h.state().desk.catching,
+        "and the button is not pressed again"
+    );
+}
+
+#[test]
 fn copy_cut_and_paste_are_for_clips() {
     let mut h = two();
     let first = at(&h, 40.0, "Picture 1");
@@ -1464,4 +1479,198 @@ fn a_timeline_close_by() {
 fn a_narrow_timeline() {
     let mut h = picture(vec2(520.0, 360.0), Theme::default(), rich);
     h.snapshot("timeline_rows_narrow");
+}
+
+/// The whole app with a timeline in front: what is read before the rows are, and answered by
+/// them all the same.
+struct Whole<'a> {
+    h: Harness<'a, App>,
+    node: NodeId,
+    root: std::path::PathBuf,
+}
+
+impl Whole<'_> {
+    /// Words over frames 10 to 40, and a project of its own in a folder of this name.
+    fn new(name: &str) -> Self {
+        let name = format!("supersilvia-timeline-ui-{}-{name}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut h = Harness::builder()
+            .with_size(vec2(1400.0, 900.0))
+            .renderer(renderer())
+            .build_eframe(|cc| {
+                supersilvia::video::ndi::pretend_missing(true);
+                supersilvia::platform::syphon::pretend_unavailable(true);
+                App::new(cc, supersilvia::preferences::Store::in_memory())
+            });
+        h.step();
+        let app = h.state_mut();
+        app.new_project(root.join("project"));
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let (node, _) = app.graph().timeline_on(on).unwrap();
+        let words = Source::Text(Words::new("Gorse Hill"));
+        let row = RowId(1);
+        let clip = clip(10, words, 10, 30);
+        let edit = Edit::new("Set up", vec![Change::Put { row, clip }]);
+        app.apply(Command::EditTimeline { node, edit }).unwrap();
+        app.end_gesture();
+        h.run_steps(3);
+        Self { h, node, root }
+    }
+
+    fn clips(&self) -> Vec<(Frames, Frames)> {
+        let node = self.h.state().graph().get(self.node).unwrap();
+        let clips = node.timeline().unwrap().clips();
+        clips.map(|c| (c.start, c.end())).collect()
+    }
+
+    fn desk(&mut self) -> &mut Desk {
+        let node = self.node;
+        self.h.state_mut().desk_mut(node)
+    }
+
+    fn event(&mut self, event: Event) {
+        self.h.input_mut().events.push(event);
+        self.h.run_steps(3);
+    }
+
+    fn key(&mut self, held: Modifiers, key: Key) {
+        self.h.key_press_modifiers(held, key);
+        self.h.run_steps(3);
+    }
+
+    fn there(&self, label: &str) -> bool {
+        self.h.query_by_label(label).is_some()
+    }
+
+    /// Draw until this is there: the playhead is moved by the synth's own thread, in its time.
+    fn until(&mut self, label: &str) {
+        for _ in 0..2000 {
+            if self.there(label) {
+                return;
+            }
+            self.h.step();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        panic!("never {label}");
+    }
+
+    /// Where a frame of this row is.
+    fn at(&mut self, frame: f64, row: &str) -> Pos2 {
+        let lanes = self.h.get_by_label("Rows").rect();
+        let y = self.h.get_by_label(&format!("Row {row}")).rect().center().y;
+        let (first, scale) = (self.desk().first, self.desk().scale.unwrap());
+        pos2(lanes.min.x + (frame - first) as f32 * scale, y)
+    }
+}
+
+impl Drop for Whole<'_> {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.root).ok();
+    }
+}
+
+#[test]
+fn a_timeline_in_front_has_the_keys() {
+    let mut w = Whole::new("keys");
+    let nodes = w.h.state().graph().iter().count();
+    w.key(Modifiers::NONE, Key::Space);
+    w.until("Pause");
+    w.key(Modifiers::NONE, Key::Space);
+    w.until("Play");
+    w.key(Modifiers::NONE, Key::Home);
+
+    w.key(Modifiers::COMMAND, Key::A);
+    assert_eq!(w.desk().selected, BTreeSet::from([ClipId(10)]));
+    assert!(w.h.state().canvas_selection().is_empty());
+    w.event(Event::Copy);
+    w.key(Modifiers::NONE, Key::End);
+    w.event(Event::Paste("Gorse Hill".into()));
+    assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+    w.key(Modifiers::COMMAND, Key::D);
+    assert_eq!(w.clips(), [(10, 40), (40, 70), (70, 100)]);
+    w.event(Event::Cut);
+    w.key(Modifiers::COMMAND, Key::A);
+    w.key(Modifiers::NONE, Key::Delete);
+    assert!(w.clips().is_empty());
+    assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
+    w.key(Modifiers::COMMAND, Key::Z);
+    assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+}
+
+#[test]
+fn the_views_zoom_is_the_timelines() {
+    let mut w = Whole::new("zoom");
+    let (was, canvas) = (w.desk().scale.unwrap(), w.h.state().canvas_transform().zoom);
+    w.key(Modifiers::COMMAND, Key::Minus);
+    let wide = w.desk().scale.unwrap();
+    assert!(wide < was, "{wide} {was}");
+    w.key(Modifiers::COMMAND, Key::Num0);
+    assert!((w.desk().scale.unwrap() - was).abs() < 0.01, "all of it");
+    let now = w.h.state().canvas_transform().zoom;
+    assert!((now - canvas).abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_drag_is_put_back_in_the_app() {
+    let mut w = Whole::new("back");
+    let steps = w.h.state().undo_len();
+    let from = w.at(25.0, "Picture 1");
+    let press = |at: Pos2, pressed: bool| Event::PointerButton {
+        pos: at,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    w.event(Event::PointerMoved(from));
+    w.event(press(from, true));
+    let scale = w.desk().scale.unwrap();
+    let to = from + vec2(20.0 * scale, 0.0);
+    w.key(Modifiers::SHIFT, Key::F20);
+    w.event(Event::PointerMoved(to));
+    assert_ne!(w.clips(), [(10, 40)]);
+    w.key(Modifiers::NONE, Key::Escape);
+    assert_eq!(w.clips(), [(10, 40)]);
+    w.event(press(to, false));
+    assert_eq!((w.clips()[0], w.h.state().undo_len()), ((10, 40), steps));
+}
+
+#[test]
+fn a_file_dropped_on_the_rows_goes_where_it_fell() {
+    let mut w = Whole::new("drop");
+    let file = w.root.join("still.png");
+    image::RgbaImage::from_pixel(80, 40, image::Rgba([200, 30, 30, 255]))
+        .save(&file)
+        .unwrap();
+    // Far enough from every edge that it catches on none.
+    let at = w.at(24.0, "Picture 1");
+    w.event(Event::PointerMoved(at));
+    w.desk().catching = false;
+    w.h.input_mut().dropped_files = vec![Arc::new(Fell(file))];
+    w.h.step();
+    w.h.input_mut().dropped_files.clear();
+    for _ in 0..2000 {
+        if w.clips().len() > 1 {
+            break;
+        }
+        w.h.step();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    // Five seconds of a still. The words' end is under its beginning, and the two cross there.
+    assert_eq!(w.clips(), [(10, 40), (24, 174)]);
+}
+
+#[test]
+fn export_is_asked_for_in_the_bar() {
+    let mut w = Whole::new("export");
+    assert!(!w.desk().exporting);
+    w.h.get_by_label("Hide the picture").click();
+    w.h.run_steps(2);
+    assert!(!w.there("timeline picture"));
+    w.h.get_by_label("Export…").click();
+    w.h.run_steps(2);
+    assert!(w.desk().exporting);
+    assert!(w.there("timeline picture"), "the panel is beside it");
 }

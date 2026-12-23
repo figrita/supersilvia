@@ -126,6 +126,17 @@ impl Submission {
     }
 }
 
+/// A draw as its Outputs go by: what is recorded, and what the next of them samples.
+struct Flow {
+    next: Submission,
+    last: Option<Ticket>,
+    /// Where each drawing Output's values are.
+    offsets: HashMap<NodeId, uniforms::Placed>,
+    textures: HashMap<PortRef, wgpu::TextureView>,
+    /// Every Output's newest frame, this tick's once it is drawn.
+    latest: HashMap<NodeId, wgpu::TextureView>,
+}
+
 /// A concrete uniform value, resolved on the CPU before the tick is handed to the GPU.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UniformValue {
@@ -202,6 +213,9 @@ pub struct OutputJob {
     pub uniforms: Vec<(Arc<str>, UniformValue)>,
     /// How many tap slots the module writes.
     pub taps: usize,
+    /// The ports it is computed from that are what is beneath its clip. Where a timeline drawing
+    /// this tick shows it, it is drawn in its place among that timeline's layers.
+    pub beneath: Vec<PortRef>,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
     /// A timeline's picture this tick, laid together after every other Output has drawn rather
@@ -264,6 +278,9 @@ pub struct FrameJob {
     pub mixer: MixerJob,
     pub sources: Vec<SourceJob>,
     pub sims: Vec<SimJob>,
+    /// Every port that is what is beneath a clip, whether or not an Output reads it: transparent
+    /// until a timeline fills it.
+    pub beneath: Vec<PortRef>,
 }
 
 /// A texture a published picture names, and the view a viewer samples it through.
@@ -444,7 +461,7 @@ impl Renderer {
             }
         }
         let measuring = self.measuring;
-        let mut last = None;
+        let last = None;
 
         // The prelude: what the Outputs are, then the sources and the simulations, which every
         // Output after it samples as this tick left them.
@@ -486,85 +503,72 @@ impl Renderer {
 
         let mut textures: HashMap<PortRef, wgpu::TextureView> =
             self.sources.views().chain(self.sims.views()).collect();
-        let mut latest: HashMap<NodeId, wgpu::TextureView> = self
+        // What is beneath a clip is nothing until a timeline draws it.
+        for port in job
+            .beneath
+            .iter()
+            .chain(self.outputs.values().flat_map(OutputRenderer::beneath))
+        {
+            textures.insert(*port, self.shared.clear().clone());
+        }
+        let latest: HashMap<NodeId, wgpu::TextureView> = self
             .outputs
             .iter()
             .map(|(id, o)| (*id, o.latest().view.clone()))
             .collect();
 
-        self.plan_timelines(job, &textures);
+        self.plan_timelines(job, &textures, &offsets);
 
         // The Outputs in plan order, then the timelines, which are of the frames those have just
         // drawn: one costing more than `SUBMISSION_MS`, or never timed, in a submission of its
-        // own, and a run of cheaper ones in one between them.
+        // own, and a run of cheaper ones in one between them. An Output made of what is beneath
+        // its clip is drawn inside its timeline.
+        let mut flow = Flow {
+            next,
+            last,
+            offsets,
+            textures,
+            latest,
+        };
         let completed = self.gpu.completed();
-        let (laid, drawn): (Vec<_>, Vec<_>) = job.outputs.iter().partition(|o| o.layers.is_some());
-        for out in drawn.into_iter().chain(laid) {
+        let mut timelines = Vec::new();
+        for out in &job.outputs {
             let Some(renderer) = self.outputs.get_mut(&out.node) else {
                 continue;
             };
             match out.mode {
-                OutputMode::Suspended | OutputMode::Dark => continue,
+                OutputMode::Suspended | OutputMode::Dark => {}
                 OutputMode::Idle => {
                     renderer.want(Some(out.source));
                     renderer.poll_frames(completed);
                     renderer.rest(&self.gpu);
-                    continue;
                 }
-                OutputMode::Draw if !renderer.has_program() => continue,
-                OutputMode::Draw => {}
+                OutputMode::Draw if out.layers.is_some() => timelines.push(out.node),
+                OutputMode::Draw if self.composer.claims(out.node) => {}
+                OutputMode::Draw => self.draw_output(out.node, &mut flow),
             }
-            let cost = renderer.gpu_time().map_or(f32::INFINITY, |t| t.latest);
-            if next.recording.used() && next.cost + cost > SUBMISSION_MS {
-                self.submit(&mut next, &mut last);
-            }
-            let Some(renderer) = self.outputs.get_mut(&out.node) else {
-                continue;
-            };
-            let sampled = Sampled {
-                textures: &textures,
-                latest: &latest,
-            };
-            let drew = if out.layers.is_some() {
-                let slot = renderer.open(&self.gpu);
-                if let Some(slot) = slot {
-                    let timestamps = self.stamps.span(out.node, renderer.timer().id());
-                    let target = composite::Target {
-                        node: out.node,
-                        slot: renderer.target(slot),
-                        timestamps,
-                    };
-                    let encoder = next.recording.encoder();
-                    self.composer
-                        .draw(&self.gpu, &self.shared, encoder, &target, &sampled);
-                    renderer.close(&self.gpu, &self.shared, encoder, slot);
-                }
-                slot.is_some()
-            } else {
-                let Some(block) = offsets
-                    .get(&out.node)
-                    .and_then(|placed| self.uniforms.block(*placed))
-                else {
-                    continue;
-                };
-                let timestamps = self.stamps.span(out.node, renderer.timer().id());
-                renderer.encode(
-                    &self.gpu,
-                    &self.shared,
-                    next.recording.encoder(),
-                    &block,
-                    &sampled,
-                    timestamps,
-                )
-            };
-            if !drew {
-                self.stamps.withdraw(out.node);
-                continue;
-            }
-            latest.insert(out.node, renderer.latest().view.clone());
-            next.outputs.push(out.node);
-            next.cost += cost;
         }
+        // An Output on a timeline that rests this tick keeps what was beneath it, for what reads
+        // that after it.
+        for out in &job.outputs {
+            if let (Some(output), Some(held)) =
+                (self.outputs.get(&out.node), self.composer.held(out.node))
+            {
+                let ports = output.beneath().iter();
+                flow.textures
+                    .extend(ports.map(|port| (*port, held.clone())));
+            }
+        }
+        for node in timelines {
+            self.draw_timeline(node, &mut flow);
+        }
+        let Flow {
+            mut next,
+            mut last,
+            mut textures,
+            latest,
+            ..
+        } = flow;
 
         // The coda, in the last Outputs' submission: the workspace passes, sampling every
         // frame as this tick left it, the probes of the Outputs drawn this tick, then the
@@ -638,7 +642,7 @@ impl Renderer {
             }
         }
         if !fed.is_empty() {
-            textures = self.sources.views().chain(self.sims.views()).collect();
+            textures.extend(self.sims.views());
         }
         for pass in &job.passes {
             let (Some(renderer), Some(block)) = (
@@ -723,8 +727,13 @@ impl Renderer {
 
     /// Work out every drawing timeline's frame, its layers' textures among this tick's
     /// `textures` and the frames of the Outputs with a program, and put its numbers up. One whose
-    /// layer names another timeline has nothing there.
-    fn plan_timelines(&mut self, job: &FrameJob, textures: &HashMap<PortRef, wgpu::TextureView>) {
+    /// layer names another timeline has nothing there. `placed` is every Output that draws.
+    fn plan_timelines(
+        &mut self,
+        job: &FrameJob,
+        textures: &HashMap<PortRef, wgpu::TextureView>,
+        placed: &HashMap<NodeId, uniforms::Placed>,
+    ) {
         self.composer.begin();
         for out in &job.outputs {
             let (true, Some(layers), Some(renderer)) = (
@@ -742,15 +751,153 @@ impl Renderer {
                 .plan(out.node, frame, layers, |picture| match picture {
                     crate::timeline::Picture::Source(port) => {
                         let texture = textures.get(&port)?.texture();
-                        Some(((texture.width(), texture.height()), true))
+                        Some(composite::Seen {
+                            size: (texture.width(), texture.height()),
+                            flip: true,
+                            made: composite::Made::Alone,
+                        })
                     }
                     crate::timeline::Picture::Output(node) => {
                         let shown = self.outputs.get(&node)?;
-                        (shown.has_program() && !shown.is_laid()).then(|| (shown.size(), false))
+                        (shown.has_program() && !shown.is_laid()).then(|| composite::Seen {
+                            size: shown.size(),
+                            flip: false,
+                            made: if shown.beneath().is_empty() {
+                                composite::Made::Alone
+                            } else if placed.contains_key(&node) {
+                                composite::Made::Beneath
+                            } else {
+                                composite::Made::Resting
+                            },
+                        })
                     }
                 });
         }
         self.composer.upload(&self.gpu);
+    }
+
+    /// What `node`'s last frame cost the GPU, and without end where none has been timed.
+    fn cost(&self, node: NodeId) -> f32 {
+        let time = self.outputs.get(&node).and_then(OutputRenderer::gpu_time);
+        time.map_or(f32::INFINITY, |t| t.latest)
+    }
+
+    /// Submit what is recorded where `cost` more is too much for one submission.
+    fn make_room(&mut self, cost: f32, flow: &mut Flow) {
+        if flow.next.recording.used() && flow.next.cost + cost > SUBMISSION_MS {
+            self.submit(&mut flow.next, &mut flow.last);
+        }
+    }
+
+    /// Record an Output's frame by its program, of what `flow` has.
+    fn draw_output(&mut self, node: NodeId, flow: &mut Flow) {
+        let cost = self.cost(node);
+        self.make_room(cost, flow);
+        let (Some(renderer), Some(block)) = (
+            self.outputs.get_mut(&node),
+            flow.offsets
+                .get(&node)
+                .and_then(|placed| self.uniforms.block(*placed)),
+        ) else {
+            return;
+        };
+        let timestamps = self.stamps.span(node, renderer.timer().id());
+        let drew = renderer.encode(
+            &self.gpu,
+            &self.shared,
+            flow.next.recording.encoder(),
+            &block,
+            &Sampled {
+                textures: &flow.textures,
+                latest: &flow.latest,
+            },
+            timestamps,
+        );
+        if !drew {
+            self.stamps.withdraw(node);
+            return;
+        }
+        flow.latest.insert(node, renderer.latest().view.clone());
+        flow.next.outputs.push(node);
+        flow.next.cost += cost;
+    }
+
+    /// Record an Output's frame over `beneath`, which every port it reads as that is.
+    fn draw_over(&mut self, node: NodeId, beneath: &wgpu::TextureView, flow: &mut Flow) {
+        for port in self.outputs.get(&node).map_or(&[][..], |o| o.beneath()) {
+            flow.textures.insert(*port, beneath.clone());
+        }
+        self.draw_output(node, flow);
+    }
+
+    /// Record a timeline's frame, a run of its layers at a time, and between them the Outputs
+    /// made of what those leave. One of those may put the rest in a later submission, and the
+    /// frame is that one's.
+    fn draw_timeline(&mut self, node: NodeId, flow: &mut Flow) {
+        let Some(walk) = self.composer.take(node) else {
+            return;
+        };
+        // Its span is over the whole walk, so what is drawn inside it is in its last cost.
+        let inside: f32 = walk.drawn_in_it().map(|id| self.cost(id)).sum();
+        let mut cost = self.cost(node);
+        if inside.is_finite() {
+            cost = (cost - inside).max(0.0);
+        }
+        self.make_room(cost, flow);
+        let Some(renderer) = self.outputs.get_mut(&node) else {
+            return;
+        };
+        let Some(slot) = renderer.open(&self.gpu) else {
+            // Its Outputs draw all the same, since one may remember its frames.
+            for id in walk.drawn_in_it() {
+                let held = self
+                    .composer
+                    .held(id)
+                    .unwrap_or(self.shared.clear())
+                    .clone();
+                self.draw_over(id, &held, flow);
+            }
+            return;
+        };
+        let timer = renderer.timer().id();
+        let timestamps = self.stamps.span(node, timer);
+        let target = composite::Target {
+            texture: renderer.target(slot).texture.clone(),
+            view: renderer.target(slot).view.clone(),
+            timestamps: timestamps.map(|t| composite::Stamped {
+                queries: t.query_set.clone(),
+                beginning: t.beginning_of_pass_write_index,
+                end: t.end_of_pass_write_index,
+            }),
+        };
+        flow.next.cost += cost;
+        for run in 0..walk.runs() {
+            for clip in walk.clips(run) {
+                let encoder = flow.next.recording.encoder();
+                let beneath =
+                    self.composer
+                        .beneath(&self.gpu, &self.shared, encoder, *clip, &target);
+                self.draw_over(clip.node, &beneath, flow);
+            }
+            self.composer.run(
+                &self.gpu,
+                &self.shared,
+                flow.next.recording.encoder(),
+                &target,
+                (&walk, run),
+                &Sampled {
+                    textures: &flow.textures,
+                    latest: &flow.latest,
+                },
+            );
+        }
+        let Some(renderer) = self.outputs.get_mut(&node) else {
+            return;
+        };
+        let encoder = flow.next.recording.encoder();
+        renderer.close(&self.gpu, &self.shared, encoder, slot);
+        flow.latest.insert(node, renderer.latest().view.clone());
+        flow.next.outputs.push(node);
     }
 
     /// Submit what `next` holds once [`Throttle`] has room, tell everything recorded into it
@@ -867,6 +1014,7 @@ impl Renderer {
                 continue;
             };
             renderer.set_tick(self.tick);
+            renderer.set_beneath(out.source, &out.beneath);
             if !renderer.adopt(out.source, &out.uniforms, out.taps) {
                 continue;
             }

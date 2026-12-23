@@ -9,7 +9,7 @@ use super::lay::{Lane, Lay};
 use super::menus;
 use super::ruler::{pressed, take};
 use super::{Named, Rename, rename_field};
-use crate::timeline::{RowKind, Timeline};
+use crate::timeline::{Row, RowKind, Timeline};
 use crate::ui::icon::{self, Icon};
 use crate::ui::theme;
 use eframe::egui::{CursorIcon, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
@@ -108,7 +108,7 @@ fn head(
         let at = pos2(words.min.x, words.center().y - said.size().y * 0.5);
         ui.painter().galley(at, said, ink);
     }
-    turn(ui, acts, (lane.id, row.off, &name), switch);
+    turn(ui, acts, (row, &name), switch);
     if response.double_clicked() && acts.open() {
         acts.desk.rows.rename = Some(Rename::new(named, name));
         acts.desk.rows.hand = None;
@@ -120,17 +120,12 @@ fn head(
 }
 
 /// The switch that turns a row off: an eye, or a loudspeaker.
-fn turn(
-    ui: &mut Ui,
-    acts: &mut Acts<'_, '_>,
-    (id, off, name): (crate::timeline::RowId, bool, &str),
-    rect: Rect,
-) {
+fn turn(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
     let theme = acts.view.theme;
-    let sound = (acts.view.timeline.row(id)).is_some_and(|r| r.kind == RowKind::Sound);
+    let (id, off) = (row.id, row.off);
     let square = Rect::from_center_size(rect.center(), vec2(22.0, 22.0));
     let response = ui.interact(square, ui.id().with(("row switch", id)), Sense::click());
-    let (icon, does) = match (sound, off) {
+    let (icon, does) = match (row.kind == RowKind::Sound, off) {
         (false, false) => (Icon::Eye, "Hide"),
         (false, true) => (Icon::EyeOff, "Show"),
         (true, false) => (Icon::Sound, "Mute"),

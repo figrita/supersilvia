@@ -1658,6 +1658,7 @@ impl Synth {
                 mode,
                 uniforms: Vec::new(),
                 taps: o.taps,
+                beneath: o.beneath.clone(),
                 clear,
                 layers: o.composed.then(|| {
                     let node = self.cpu.get(&o.node);
@@ -1815,6 +1816,7 @@ impl Synth {
             },
             sources,
             sims,
+            beneath: self.plan.beneath.clone(),
         }
     }
 

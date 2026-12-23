@@ -3680,9 +3680,9 @@ broke it may be the project, and what it held is gone.
 ## The keyboard shortcuts window
 
 **Help ▸ Keyboard shortcuts…**, `F1` or `Ctrl`/`Cmd`+`/`, `ui/shortcuts.rs`: a fixed-size
-`egui::Window` like About, its rows scrolling inside it, in five groups by where a key is
-answered — **Global**, **Canvas**, **Number control**, **Nodes menu and browser** and
-**Picture windows** — each row the keys in monospace and what they do. A gesture of the
+`egui::Window` like About, its rows scrolling inside it, in six groups by where a key is
+answered — **Global**, **Canvas**, **Timeline**, **Number control**, **Nodes menu and browser**
+and **Picture windows** — each row the keys in monospace and what they do. A gesture of the
 pointer's is a row as well, with what is held through it: `Shift+click`, `Alt+click`,
 *double-click a cable*.
 
@@ -3702,9 +3702,10 @@ hovers name Alt the same way, so a Mac reads `⌥ + click`.
 
 **It is one table, `shortcuts::TABLE`, and the window draws nothing else.** A key the app
 consumes from the top of the frame or the menu prints is a constant in `menu::keys`, and its
-row names that constant rather than spelling the key again; a key a widget reads for itself —
+row names that constant rather than spelling the key again, and so do the rows' own of a timeline
+(`timeline/rows/keys.rs`); a key a widget reads for itself —
 the number control's `D`, a picture window's `K` — is written once in the table as the key it
-is. Two tests hold it: one reads `menu::keys` out of the source and fails, by name, on any
+is. Two tests hold it: one reads both modules out of the source and fails, by name, on any
 constant no row names, and one fails on any key a menu entry prints that the table does not
 list. So a key constant added to `menu::keys` reaches the window as one row in the group it
 is answered in, and its entry as one `.shortcut(...)`.
@@ -4234,6 +4235,69 @@ letting go puts it back and leaves none.
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
   The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
+
+## A timeline's rows
+
+Under the picture (`ui/timeline/rows.rs` and `rows/`) are, from the top, a bar, a ruler, and the
+rows with their names at the left. **A picture row in front is above one behind, and the sounds go
+down from the middle**, so the line between the two is what stays put: a row a drag makes or takes
+away moves no other. A row of captions is lower than one of pictures, and a sound row between them.
+
+**Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
+again at each moment from the timeline it began on, so what it does depends on where the hand is
+and not on how it got there, and the whole of it is one step to undo. `edit::restating` says it as
+the document has it by then. Back where it began, or put back with `Escape`, it leaves no step
+(`Effects::cancel_timeline`).
+
+| A hand | What it does |
+|---|---|
+| click a clip | select it, and what it is linked to; `Shift` or `Ctrl` adds it or takes it out |
+| drag a clip | move the selection along, and across the rows; past the last row it makes one |
+| drag an end | trim, as far as there is something to play |
+| `Alt` + drag an end | play the same part faster or slower |
+| drag an upper corner | fade in or out |
+| drag from an empty place | select what the box touches |
+| drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
+| double-click a patch's clip | open the patch |
+| press on the ruler | the playhead goes there and along with the hand |
+| drag a mark, an end of the range | move it |
+| drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| wheel | up and down the rows; with `Shift`, or sideways, along time |
+| `Ctrl` + wheel, pinch | zoom about the pointer |
+| middle-drag | pan |
+
+- **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
+  within eight points, with a line down the rows on what it caught on. `Shift` in the drag passes
+  them by, and the magnet in the bar turns it off.
+- **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
+  too short for that the two ends give way, and the middle six points always move it.
+- **A drag near the left or right edge scrolls**, faster the nearer.
+- **While it plays the view turns by pages** to stay with the playhead, and only where the playhead
+  was in sight to begin with.
+- **What is carried from Media is drawn as the clips it would be**, from the same `edit::placing`
+  that puts them down. A file from outside is not known before it lands, so its row and its frame
+  are marked, and `Drawn::dropped` says them to the app.
+- **Two clips that overlap on a row cross there.** This is so for a paste, a duplicate and a drop
+  as it is for a drag: one that has room for its middle goes on the row, and one that has none on
+  the next row out.
+
+**What a clip shows** is its name, a file's pictures along it (`Media::film`) or its loudness
+(`Media::wave`, as loud as its Volume makes it), its fades as the slopes they are, its speed where
+that is not 1, and a chain where it is linked. Each kind has a color of the theme's: files, patches,
+words and sounds. A patch has its own live picture at its beginning. A Volume that moves is a line
+over the wave. A selected clip has an outline and its keys along its foot, one diamond for every
+number that has a key on that frame. A file being converted has a bar along its foot and can be
+edited meanwhile, and one that is gone says so in words.
+
+**Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
+strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do.
+
+**The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
+shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `M`, `I`,
+`O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
+menu or a number has the keyboard. The View menu's zoom is the timeline's there too. The show's own
+pause stays on `F8`: `Space` is for the timeline.
 
 ## Project to background, `H` and `F`
 

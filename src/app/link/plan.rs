@@ -206,6 +206,30 @@ fn upstream_of_all(graph: &Graph, roots: impl Iterator<Item = NodeId>) -> HashSe
     seen
 }
 
+/// The ports `output` is computed from that are what is beneath its clip on a timeline
+/// ([`crate::nodes::OutputDef::beneath`]), over any cable. Another Output's frame is a picture
+/// already drawn, so what that one reads is its own.
+fn beneath(graph: &Graph, output: NodeId) -> Vec<PortRef> {
+    let mut found = Vec::new();
+    let mut seen = HashSet::from([output]);
+    let mut stack = vec![output];
+    while let Some(id) = stack.pop() {
+        for cable in graph.cables_into(id) {
+            let Some(node) = graph.get(cable.from.node) else {
+                continue;
+            };
+            let port = node.def.output(cable.from.key);
+            if port.is_some_and(|o| o.beneath) && !found.contains(&cable.from) {
+                found.push(cable.from);
+            }
+            if !node.def.is_output && seen.insert(cable.from.node) {
+                stack.push(cable.from.node);
+            }
+        }
+    }
+    found
+}
+
 /// What one module reads of the rest of the graph, as the draw rule asks it: an Output's
 /// picture, or one node's measurement.
 #[derive(Default)]
@@ -850,6 +874,7 @@ impl SynthLink {
                     feeds_back: false,
                     uniforms: Vec::new(),
                     taps: 0,
+                    beneath: Vec::new(),
                 });
                 continue;
             }
@@ -945,6 +970,7 @@ impl SynthLink {
                 feeds_back: false,
                 uniforms: shader.map(|s| providers(s)).unwrap_or_default(),
                 taps: shader.map_or(0, |s| s.slots()),
+                beneath: beneath(graph, *id),
             });
         }
 
@@ -1026,6 +1052,13 @@ impl SynthLink {
                             },
                         )
                     })
+                })
+                .collect(),
+            beneath: graph
+                .iter()
+                .flat_map(|(id, node)| {
+                    let ports = node.def.outputs.iter().filter(|o| o.beneath);
+                    ports.map(move |o| PortRef::new(id, o.key))
                 })
                 .collect(),
         }

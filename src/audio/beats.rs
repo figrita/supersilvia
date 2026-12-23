@@ -69,7 +69,8 @@ impl Listener {
             spectrum: fft.make_output_vec(),
             fft,
             window,
-            waiting: Vec::with_capacity(HEARD * 2),
+            // Out of silence, so a piece that begins on a beat has that one.
+            waiting: vec![0.0; HEARD],
             bands,
             last: vec![0.0; BANDS],
             begins: Vec::new(),
@@ -119,10 +120,10 @@ impl Listener {
         };
         // A moment is what is new in its window since the last, and a sound is new as soon as the
         // end of the window has reached it.
-        let into = HEARD as f64 * 0.88 / self.rate;
+        let into = HEARD as f64 * (0.88 - 1.0) / self.rate;
         row(&begins, step)
             .into_iter()
-            .map(|i| i * hop + into)
+            .map(|i| (i * hop + into).max(0.0))
             .collect()
     }
 }

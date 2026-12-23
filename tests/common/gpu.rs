@@ -212,6 +212,7 @@ pub fn job(
         uniforms,
         taps: shader.taps.len(),
         clear: false,
+        beneath: Vec::new(),
         layers: None,
     }
 }
