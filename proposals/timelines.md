@@ -236,9 +236,8 @@ A video brings its sound with it as a second clip on a Sound row, linked so the 
 together, and unlinked with one click. A sound clip has a volume, two fades and a waveform, and a
 row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
 
-**Played at another speed, sound goes up and down in pitch as tape does**, which is what the
-monitor does today. Keeping the pitch is a switch on the clip, and GStreamer's own `scaletempo`
-does it.
+**Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
+with the speed as tape does, which is what a scrub sounds like either way.
 
 **The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and

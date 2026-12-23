@@ -420,6 +420,9 @@ pub struct Clip {
     /// holds the one frame.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub speed: f64,
+    /// Its sound goes up and down with its speed, as a tape's does. Otherwise it keeps its pitch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tape: bool,
     /// How many frames it takes to come in and to go.
     #[serde(default, skip_serializing_if = "no_fade")]
     pub fade: (Frames, Frames),
@@ -473,6 +476,7 @@ impl Clip {
             length: length.max(1),
             from: 0.0,
             speed: 1.0,
+            tape: false,
             fade: (0, 0),
             link: None,
             enter: Method::default(),
