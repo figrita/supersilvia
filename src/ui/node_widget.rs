@@ -86,10 +86,13 @@ pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
     }
 }
 
+/// The color of a node's shadow at its core.
+pub const SHADOW: Color32 = Color32::from_black_alpha(200);
+
 /// The shadow under one node body, painted before the body it belongs to.
 ///
-/// The color of `Visuals::window_shadow`, the shadow the Status box and the Preferences window
-/// cast, at a smaller offset and blur: a node lies on the canvas where a window floats over it.
+/// Darker than the shadow a window casts: the canvas is nearly black already, and a shadow at a
+/// window's strength moves it by a few levels nobody can see.
 ///
 /// Scaled by the zoom, so the shadow stays fixed to the body rather than growing away from
 /// it as the canvas moves. Every node paints its own immediately before its fill, so a node
@@ -101,9 +104,10 @@ pub fn body_corners(t: &Transform, by: f32) -> CornerRadius {
 /// of the blending.
 pub fn shadow(ui: &Ui, layout: &canvas::NodeLayout<'_>, t: &Transform, origin: Pos2) {
     let base = eframe::egui::Shadow {
-        offset: [0, 2],
-        blur: 7,
-        ..ui.style().visuals.window_shadow
+        offset: [0, 6],
+        blur: 24,
+        spread: 0,
+        color: SHADOW,
     };
     let scaled = |v: f32| (v * t.zoom).round().clamp(0.0, 127.0);
     // Its own clamp, because an offset may be negative and the other three may not.
@@ -1574,15 +1578,47 @@ fn picture_marks(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, from: usize) {
                 });
             }
             if over {
-                w.on_hover_text(match (window.is_some(), fullscreen) {
+                let what = match (window.is_some(), fullscreen) {
                     (false, false) => "Pop out — this picture in a window of its own",
                     (false, true) => "Fullscreen — this picture, filling a screen",
                     (true, false) => "Close the window of this picture",
                     (true, true) => "Fullscreen this picture's window, or leave fullscreen",
+                };
+                w.on_hover_ui(|ui| {
+                    ui.label(what);
+                    window_keys(ui, theme);
                 });
             }
         }
     }
+}
+
+/// The keys and gestures of a picture's own window, under what its two marks say on their
+/// hover: a bare picture has nowhere to say them. A key is a cap and a gesture a word.
+fn window_keys(ui: &mut Ui, theme: &crate::ui::theme::Theme) {
+    use crate::ui::keycap::{keycap, word};
+    let (ink, muted) = (theme.text_primary(), theme.text_muted());
+    word(ui, "In that window:", muted);
+    eframe::egui::Grid::new("window-keys")
+        .num_columns(2)
+        .spacing(vec2(12.0, 4.0))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                keycap(ui, "F", theme);
+                word(ui, "or double-click", muted);
+            });
+            word(ui, "Fullscreen, or back", ink);
+            ui.end_row();
+            keycap(ui, "Esc", theme);
+            word(ui, "Out of fullscreen, or close", ink);
+            ui.end_row();
+            word(ui, "drag", muted);
+            word(ui, "Move it", ink);
+            ui.end_row();
+            word(ui, "drag an edge", muted);
+            word(ui, "Resize it", ink);
+            ui.end_row();
+        });
 }
 
 /// What a node's picture-strip has to show: where the node has got to, and its monitor level.
@@ -1988,19 +2024,20 @@ pub fn popout_mark(painter: &eframe::egui::Painter, rect: Rect, color: Color32) 
     let s = icon.width();
     let stroke = Stroke::new(0.12 * s, color);
     let p = |x: f32, y: f32| Pos2::new(icon.min.x + s * x, icon.min.y + s * y);
-    // The frame, open at its top-right corner where the arrow leaves it.
+    // The frame, down and to the left of the arrow and open wide at the corner it leaves by: a
+    // head that met the frame closed it into a box at the size this is drawn.
     for [a, b] in [
-        [p(0.62, 0.14), p(0.14, 0.14)],
-        [p(0.14, 0.14), p(0.14, 0.86)],
-        [p(0.14, 0.86), p(0.86, 0.86)],
-        [p(0.86, 0.86), p(0.86, 0.42)],
+        [p(0.36, 0.2), p(0.0, 0.2)],
+        [p(0.0, 0.2), p(0.0, 1.0)],
+        [p(0.0, 1.0), p(0.8, 1.0)],
+        [p(0.8, 1.0), p(0.8, 0.64)],
     ] {
         painter.line_segment([a, b], stroke);
     }
-    // The arrow: out through the corner, with its head on the outside.
-    painter.line_segment([p(0.46, 0.54), p(0.94, 0.06)], stroke);
-    painter.line_segment([p(0.62, 0.06), p(0.94, 0.06)], stroke);
-    painter.line_segment([p(0.94, 0.06), p(0.94, 0.38)], stroke);
+    // The arrow: out through the corner, with its head past the frame's top and right.
+    painter.line_segment([p(0.4, 0.6), p(1.0, 0.0)], stroke);
+    painter.line_segment([p(0.6, 0.0), p(1.0, 0.0)], stroke);
+    painter.line_segment([p(1.0, 0.0), p(1.0, 0.4)], stroke);
 }
 
 /// The Syphon mark: a picture sent out to other apps, drawn as a dot with two arcs spreading

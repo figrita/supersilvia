@@ -4287,10 +4287,9 @@ glow was not needed, and an approximation of a blur standing in for one was not 
 the approximation went outright rather than being tuned closer.
 
 What stands is the real thing: `node_widget::shadow` adds one `epaint::Shadow` as a rounded
-rect with a wide feather, immediately before the body's own fill, scaled by the zoom. It takes
-its color from `Visuals::window_shadow`, the shadow the Status box and the Preferences window
-cast, at a smaller offset and blur of its own: a node lies on the canvas where a window floats
-over it, and the smaller feather costs the GPU under half as much. One extra feathered rect per **drawn** node, against the twenty-odd
+rect with a wide feather, immediately before the body's own fill, scaled by the zoom. It is
+darker than the shadow a window casts, because the canvas is nearly black: at a window's
+strength and a 7 point blur it was on, and could not be seen. One extra feathered rect per **drawn** node, against the twenty-odd
 a node already paints, and the cull means an off-screen node pays nothing. It is behind the
 `node_shadow` preference because whether the graph floats over the mix or sits in it is taste.
 

@@ -4320,6 +4320,10 @@ output1` and `fullscreen video1` are in the accessibility tree whether or not th
 painted; nothing invisible is in the way of a click either, since the corner cannot be
 reached without being over the picture, which is what reveals them.
 
+**Each mark's hover says the window's keys** under what the mark does: `F` or a double-click for
+fullscreen, `Esc` back or closed, a drag to move it, an edge to resize it
+(`node_widget::window_keys`). The window is a bare picture and cannot say them itself.
+
 One function draws every one of them — `node_widget::picture_mark`, which owns the hover
 plate, the hover-reveal rule, the pointing-hand cursor and the accessible name, over
 `mark_rect`'s geometry. The Main Mixer panel's **Window** row calls it too, for the mix's own

@@ -139,9 +139,8 @@ pub struct Preferences {
     pub phi_cables: bool,
     /// Cast a shadow under every node body.
     ///
-    /// The one the Status box and the Preferences window already cast — `window_shadow`,
-    /// which is a preference rather than a fixed part of the chrome because a shadow under
-    /// a node is a matter of whether the graph should float over the mix or sit in it.
+    /// A preference rather than a fixed part of the chrome because a shadow under a node is a
+    /// matter of whether the graph should float over the mix or sit in it.
     pub node_shadow: bool,
     /// Invert the wheel along a Linear workspace's strip.
     ///

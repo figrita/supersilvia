@@ -326,8 +326,7 @@ fn keep(
         // A node's shadow with its covered core cut out, which is a mesh in the shadow's
         // color fading to nothing.
         (Shape::Mesh(m), Drop::NodeShadows) => m.vertices.iter().all(|v| {
-            v.color == egui::Color32::TRANSPARENT
-                || v.color == egui::Visuals::dark().window_shadow.color
+            v.color == egui::Color32::TRANSPARENT || v.color == supersilvia::ui::node_widget::SHADOW
         }),
         (Shape::Rect(r), Drop::WindowShadows) => r.blur_width > 0.0 && screen,
         (Shape::Rect(r), Drop::BigFills) => {

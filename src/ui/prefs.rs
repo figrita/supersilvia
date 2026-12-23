@@ -432,8 +432,8 @@ const CANVAS: [(Flag, &str, &str); 3] = [
     (
         Flag::NodeShadow,
         "Nodes cast a shadow",
-        "Put the same shadow under every node that the Status box and this window cast, \
-         so the graph floats over the mix rather than sitting in it.",
+        "Put a shadow under every node, so one laid over another reads as on top of it and \
+         the graph floats over the mix rather than sitting in it.",
     ),
     (
         Flag::CableDroop,
