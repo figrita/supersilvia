@@ -77,7 +77,7 @@ A row above the canvas and as wide as it, `ui/tabs.rs`, drawn the way `ui/menu.r
 **open** workspace in project order. A closed workspace has no tab and is still in the
 project, which is why the project tab exists. The row stands
 between the two side panels, not over them, since the canvas is all a tab changes; it is as tall
-as their headers (`panel::HEADER`), so the three make one line, each at the head of its column.
+as their headers (`panel::HEADER`), so the three make one line, each at the head of its column, on one ground over one dark seam.
 Where the menu bar is the operating system's, [the problems badge](#problems), [the time
 readout](#the-time-readout) and the frame-rate meter, which otherwise stand at the end of the
 menu bar, stand on the Main Mixer's header, and at this row's right end while the mixer is folded
@@ -107,7 +107,8 @@ in room the tab keeps either way, so a save or an edit moves nothing on the bar.
 ends in `…` rather than wrapping: a wrapped name makes its tab two lines tall in a bar one line
 tall. The whole name is under the pointer. The bar has no margin under it: a tab sits on the
 canvas it shows. The dark seam the bar ends in runs on under every tab but the one showing,
-which opens onto the canvas through it and is lit along its whole top edge.
+which opens onto the canvas through it and is lit along its whole top edge. That one alone has a
+ground: the others are their names on the bar, lit under the pointer.
 
 | gesture | what it does |
 | --- | --- |
@@ -3909,14 +3910,16 @@ Under the menu bar the editor is three columns, each with its name or its tabs a
 that unfolds it, so a folded panel is never a mystery and never needs a menu item to find
 again. Unfolded, the **whole header bar** is the button that folds it back, which is the same
 gesture at the same size in both directions; it lights under the pointer to say so. The arrow
-on its outer edge points at the edge the panel goes to rather than being the one place the
-click lands.
+at the bar's far end, on either panel, points at the edge the panel goes to rather than being the
+one place the click lands. **The header stays while what is under it scrolls**, so on a short
+window the panel still says its name and still folds: `side_panel` in `app/frame.rs` draws the
+header and the spine, and a panel's own module only what goes under them.
 
 **Three levels of type, and one label column.** The panel's name is in the strong face (Inter
-Medium) a step up, on a band of its own; a section's heading is the strong face at the text
-size, in the secondary ink, with a line from it to the far side and no band, so it reads as
+Medium) a step up, over a dark seam from side to side; a section's heading is the strong face at the text
+size, in the secondary ink, with a line from it to the far side and no seam, so it reads as
 inside the header above it; everything under it is the text face, a row's label in the secondary
-ink. A panel that holds two things has a second band for the second (`panel::part`), as Media
+ink. A panel that holds two things has a second such name for the second, with a seam above it too (`panel::part`), as Media
 has under the Main Input.
 `panel::row` puts every label in a column `LABEL_WIDTH` wide and every row at an `s-number`'s
 height, so the controls of a panel start at one x and a select and a number keep one rhythm.
@@ -4043,7 +4046,7 @@ hardware, so it is the first thing to try on a machine with nothing plugged in. 
 a source is asked of the choice and never of the frame, since the synth holds a black frame
 while there is none.
 
-**Each section folds** to its heading, by a click anywhere on it, and Media to its band, and stays
+**Each section folds** to its heading, by a click anywhere on it, and Media to its header, and stays
 folded: the preference `main_input_folds`. It is what makes room on a short screen.
 
 **Media is under a header of its own** (`ui/maininput/media.rs`), since it is the project's and no

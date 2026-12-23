@@ -67,8 +67,6 @@ pub enum MainInputAction {
     ClosePicker,
     /// Put the desktop's picker up again, forgetting whatever it last resumed.
     ChooseScreenAgain,
-    /// Fold the panel to the edge, or unfold it.
-    SetCollapsed(bool),
     /// Ask the machine what audio sources it has, again.
     RefreshDevices,
     /// Fold or unfold the sections.
@@ -111,7 +109,6 @@ pub struct MainInputView<'a> {
     pub scope: Option<Scope>,
     /// True while the Main Input has a picture to show.
     pub has_picture: bool,
-    pub collapsed: bool,
     pub folds: MainInputFolds,
     /// Whether the project's media is listed under the sources.
     pub lists_media: bool,
@@ -157,7 +154,7 @@ const VIDEO_CHOICES: [(&str, &str); 6] = [
     ("file", "File"),
 ];
 
-/// Draw the panel. `search` is what the media is narrowed to.
+/// Draw what is under the panel's header. `search` is what the media is narrowed to.
 pub fn show(
     ui: &mut Ui,
     view: &MainInputView<'_>,
@@ -166,16 +163,6 @@ pub fn show(
     lock_cursor: bool,
 ) -> MainInputOutput {
     let mut out = MainInputOutput::default();
-    if view.collapsed {
-        if panel::spine(ui, TITLE, panel::Side::Left, theme) {
-            out.actions.push(MainInputAction::SetCollapsed(false));
-        }
-        return out;
-    }
-    if panel::header(ui, TITLE, panel::Side::Left, theme) {
-        out.actions.push(MainInputAction::SetCollapsed(true));
-    }
-
     let top = ui.min_rect().min.y;
     let mut folds = view.folds;
 

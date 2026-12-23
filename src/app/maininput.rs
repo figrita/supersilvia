@@ -10,7 +10,6 @@
 impl crate::App {
     /// What the panel draws from, assembled once a frame.
     pub(super) fn main_input_view(&self) -> crate::ui::maininput::MainInputView<'_> {
-        let collapsed = self.prefs.get().main_input_collapsed;
         // The scope wants the tuning the analysis was actually made with, which is the
         // project's: the panel sets it and the audio thread reads it, and nothing between the
         // two can disagree. `None` with nothing to hear, so the section says so rather than
@@ -42,7 +41,6 @@ impl crate::App {
             ndi_missing: crate::video::ndi::missing(),
             scope,
             has_picture: live.has_picture,
-            collapsed,
             folds: self.prefs.get().main_input_folds,
             lists_media: self.active_workspace().is_some(),
             assets: self.media.assets(),
@@ -80,7 +78,6 @@ impl crate::App {
             A::ClosePicker => self.main_input_picker = None,
             // The desktop's own picker again. Nothing is resumed: no restore token is kept.
             A::ChooseScreenAgain => self.link.send(crate::synth::Msg::ReopenVideo),
-            A::SetCollapsed(on) => self.prefs.set_main_input_collapsed(on),
             A::RefreshDevices => self.link.send(crate::synth::Msg::ForgetDevices),
             A::SetFolds(folds) => self.prefs.set_main_input_folds(folds),
             A::ImportMedia => self.ask_for_file(crate::app::files::FileAsk::ImportAsset),

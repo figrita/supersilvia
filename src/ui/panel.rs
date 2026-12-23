@@ -17,8 +17,8 @@
 //! Inside, the two share a section heading, a labeled row, a 16:9 picture box and a labeled
 //! number, drawn here once so a deck and the Main Input's picture are the same box.
 //!
-//! **Three levels of type and no more**: the panel's name in the strong face a step up on a
-//! band, a section's heading in the strong face at the text size with a line after it, and
+//! **Three levels of type and no more**: the panel's name in the strong face a step up over
+//! a seam, a section's heading in the strong face at the text size with a line after it, and
 //! everything under it in the text face, its labels in the secondary ink. A label sits in a column [`LABEL_WIDTH`] wide, so
 //! every control in a panel starts at the same x.
 
@@ -38,7 +38,7 @@ use eframe::egui::{
 /// How wide a folded panel is. Room for the arrow, and for the name written up it.
 pub const SPINE: f32 = 20.0;
 
-/// How tall an open panel's header bar is, and the width of the arrow's own box at its outer
+/// How tall an open panel's header bar is, and the width kept for the arrow at its far
 /// end. The tab row between the two panels is as tall, so the three make one line.
 pub const HEADER: f32 = 22.0;
 
@@ -86,8 +86,8 @@ impl Side {
 /// A panel's header: its name, and the arrow that folds it. True when it was clicked.
 ///
 /// The whole bar is the button, as the whole spine is the one that brings the panel back —
-/// a target the size of the thing it acts on, in both directions. The arrow is painted on
-/// the outer edge, the side the panel folds towards, so it points where the panel is going.
+/// a target the size of the thing it acts on, in both directions. The arrow is at the
+/// far end of either panel's bar, and points where the panel is going.
 ///
 /// A real `Response` **with a name**, like the spine: a painted rectangle a hand can click
 /// and the accessibility tree cannot see is a bug, and it is also what a test and the
@@ -99,25 +99,16 @@ pub fn header(ui: &mut Ui, title: &str, side: Side, theme: &Theme) -> bool {
     let name = format!("Hide {title}");
     crate::ui::accessible(&response, eframe::egui::WidgetType::Button, &name);
     let response = response.on_hover_text(format!("Hide {title}"));
-    let gap = ui.spacing().item_spacing.x;
-    let (arrow, name_at) = match side {
-        Side::Left => (
-            Pos2::new(rect.left() + HEADER * 0.5, rect.center().y),
-            Pos2::new(rect.left() + HEADER + gap, rect.center().y),
-        ),
-        Side::Right => (
-            // Its point on the line the panel's contents end at.
-            Pos2::new(rect.right() - 3.0, rect.center().y),
-            Pos2::new(rect.left() + gap, rect.center().y),
-        ),
-    };
-    // Clipped clear of the arrow, so dragging the panel narrow runs the name under its own
-    // edge rather than over the arrow.
-    let room = match side {
-        Side::Left => rect.with_min_x(name_at.x),
-        Side::Right => rect.with_max_x(rect.right() - HEADER),
-    };
-    band(ui, &response, title, room, theme);
+    // The arrow's point is on the line the panel's contents end at. The name is clipped clear
+    // of it, so dragging the panel narrow runs the name under its own edge.
+    let arrow = Pos2::new(rect.right() - 3.0, rect.center().y);
+    band(
+        ui,
+        &response,
+        title,
+        rect.with_max_x(rect.right() - HEADER),
+        theme,
+    );
     icon::paint(
         ui.painter(),
         Rect::from_center_size(arrow, vec2(ARROW, ARROW)),
@@ -128,30 +119,30 @@ pub fn header(ui: &mut Ui, title: &str, side: Side, theme: &Theme) -> bool {
 }
 
 /// A second header under the first, for a part of the panel that is not the first one's: its
-/// name on the same band. The band folds what is under it, and is true while that is open.
+/// name over the same seam, with one above it too. The strip folds what is under it, and is true
+/// while that is open.
 pub fn part(ui: &mut Ui, title: &str, folded: &mut bool, theme: &Theme) -> bool {
     let (response, open) = folding(ui, title, HEADER, folded);
     let rect = response.rect;
-    let name_at = rect.left() + HEADER + ui.spacing().item_spacing.x;
+    let name_at = rect.left() + FOLD;
     band(ui, &response, title, rect.with_min_x(name_at), theme);
-    triangle(ui, rect.left() + HEADER * 0.5, rect, open, theme);
+    seam(ui, across(rect), rect.top(), theme);
+    triangle(ui, rect, open, theme);
     if open {
         ui.add_space(ROW_GAP);
     }
     open
 }
 
-/// A header's band and the name on it, clipped to `room`. A band of its own, so the name reads
-/// as the top of what is under it rather than as one more line in it, and it lights under the
-/// pointer: without that a bar that is entirely a button looks like a heading that happens to
-/// have an arrow on it.
+/// A header's name, clipped to `room`, on the panel's own ground, over the seam that parts it
+/// from what is under it. It lights under the pointer: without that a bar that is entirely a
+/// button looks like a heading that happens to have an arrow on it.
 fn band(ui: &Ui, bar: &Response, title: &str, room: Rect, theme: &Theme) {
-    let fill = if bar.hovered() {
-        theme.bg_hover()
-    } else {
-        theme.title_bar()
-    };
-    crate::ui::surface::bar(ui.painter(), across(bar.rect), 0, fill, theme);
+    let rect = across(bar.rect);
+    if bar.hovered() {
+        ui.painter().rect_filled(rect, 0, theme.bg_hover());
+    }
+    seam(ui, rect, rect.bottom(), theme);
     ui.painter().with_clip_rect(room).text(
         room.left_center(),
         Align2::LEFT_CENTER,
@@ -159,6 +150,12 @@ fn band(ui: &Ui, bar: &Response, title: &str, room: Rect, theme: &Theme) {
         theme::strong_font(theme::FONT_TITLE),
         theme.text_primary(),
     );
+}
+
+/// The dark line a bar ends in at `y`, one with the tab bar's beside it.
+fn seam(ui: &Ui, bar: Rect, y: f32, theme: &Theme) {
+    let line = Stroke::new(1.0, theme.edge());
+    ui.painter().hline(bar.x_range(), y - 0.5, line);
 }
 
 /// A strip across the panel that folds what is under it, by a click anywhere on it: its
@@ -181,14 +178,17 @@ fn folding(ui: &mut Ui, name: &str, height: f32, folded: &mut bool) -> (Response
     (response, open)
 }
 
-/// The triangle a folding strip has, centered on `x`.
-fn triangle(ui: &Ui, x: f32, strip: Rect, open: bool, theme: &Theme) {
+/// The triangle a folding strip has before its name.
+fn triangle(ui: &Ui, strip: Rect, open: bool, theme: &Theme) {
     let mark = if open {
         Icon::TriangleDown
     } else {
         Icon::TriangleRight
     };
-    let at = Rect::from_center_size(Pos2::new(x, strip.center().y), vec2(10.0, 10.0));
+    let at = Rect::from_center_size(
+        Pos2::new(strip.left() + 5.0, strip.center().y),
+        vec2(10.0, 10.0),
+    );
     icon::paint(ui.painter(), at, mark, theme.text_muted());
 }
 
@@ -264,14 +264,14 @@ pub fn fold(ui: &mut Ui, text: &str, folded: &mut bool, theme: &Theme) -> bool {
         theme.text_secondary()
     };
     ruled(ui, rect.with_min_x(rect.min.x + FOLD), text, ink, theme);
-    triangle(ui, rect.min.x + 5.0, rect, open, theme);
+    triangle(ui, rect, open, theme);
     if open {
         ui.add_space(ROW_GAP);
     }
     open
 }
 
-/// The room a folding section's triangle has before its name.
+/// The room a folding strip's triangle has before its name.
 const FOLD: f32 = 16.0;
 
 /// A section's name at the left of `rect`, and the line after it.

@@ -25,8 +25,9 @@ use crate::ui::theme::{self, Theme};
 use eframe::egui::{Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::collections::BTreeSet;
 
-/// How tall a tab is, and therefore how tall the bar is.
-pub const TAB_HEIGHT: f32 = 20.0;
+/// How tall a tab is, and therefore how tall the bar is: a panel's header, which it stands
+/// between two of.
+pub const TAB_HEIGHT: f32 = crate::ui::panel::HEADER;
 /// Padding either side of a tab's label.
 const TAB_PAD: f32 = 8.0;
 /// Space between two tabs, so the strip reads as tabs rather than as one bar.
@@ -162,13 +163,11 @@ fn tab(
     let offered = dragging && response.contains_pointer();
     let hovered = response.hovered();
     let fill = if offered {
-        theme.bg_active()
+        Some(theme.bg_active())
     } else if active {
-        theme.canvas()
-    } else if hovered {
-        theme.bg_hover()
+        Some(theme.canvas())
     } else {
-        theme.bg_secondary()
+        hovered.then(|| theme.bg_hover())
     };
     // One radius for the fill and the border both: a tab is round at the top and square
     // where it meets the canvas, and a border rounded on a corner the fill left square
@@ -180,11 +179,11 @@ fn tab(
         se: 0,
     };
     let painter = ui.painter();
-    // The one showing is the canvas come up through the bar, and the others lie on the bar.
-    if active && !offered {
-        painter.rect_filled(rect, corner, fill);
-    } else {
-        crate::ui::surface::face(painter, rect, corner, fill);
+    // The one showing is the canvas come up through the bar, over the seam the bar ends in. The
+    // others are their names on the bar, and stop short of the seam.
+    if let Some(fill) = fill {
+        let foot = if active { 0.0 } else { 1.0 };
+        painter.rect_filled(rect.with_max_y(rect.max.y - foot), corner, fill);
     }
     // A lit top edge says "this one" without a second color: the tab's own shape, seen only
     // along its top, so it runs from side to side and rounds with the corners.
@@ -192,13 +191,6 @@ fn tab(
         painter
             .with_clip_rect(rect.with_max_y(rect.min.y + LIT))
             .rect_filled(rect, corner, theme.primary());
-    } else {
-        // The seam the bar ends in runs on under every tab but the one showing.
-        painter.hline(
-            rect.x_range(),
-            rect.max.y - 0.5,
-            Stroke::new(1.0, theme.edge()),
-        );
     }
     if offered {
         painter.rect_stroke(
@@ -207,16 +199,6 @@ fn tab(
             Stroke::new(2.0, theme.primary()),
             StrokeKind::Inside,
         );
-    } else {
-        // No line under the one showing: that is where it opens onto the canvas.
-        painter
-            .with_clip_rect(rect.expand2(vec2(1.0, 1.0)).with_max_y(rect.max.y))
-            .rect_stroke(
-                rect.with_max_y(rect.max.y + if active { 2.0 } else { 0.0 }),
-                corner,
-                Stroke::new(1.0, theme.edge()),
-                StrokeKind::Outside,
-            );
     }
     let ink = if active {
         theme.text_primary()

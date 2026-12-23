@@ -617,7 +617,16 @@ impl eframe::App for App {
                 &mut self.native_actions,
             ));
         } else {
-            let bar = egui::Frame::side_top_panel(ui.style()).fill(self.theme.bg_primary());
+            // A menu's name stands two points in from its button's side, so the first one is
+            // over the names under it.
+            let bar = egui::Frame::side_top_panel(ui.style())
+                .fill(self.theme.bg_primary())
+                .inner_margin(egui::Margin {
+                    left: crate::ui::panel::MARGIN as i8 - 2,
+                    right: crate::ui::panel::MARGIN as i8,
+                    top: 2,
+                    bottom: 2,
+                });
             let panel = egui::Panel::top("menubar").show_separator_line(false);
             panel.frame(bar).show(ui, |ui| {
                 menu_actions = menu::show(ui, &menu_state, &self.theme);
@@ -689,21 +698,20 @@ impl eframe::App for App {
         self.show_status_box(ui.ctx());
 
         // The Main Input, on the left: one video source and one audio source for the whole
-        // rig. It draws its own fold, as the mixer does.
+        // rig.
         let mut input_actions = Vec::new();
         let mut sources = None;
         let mut search = std::mem::take(&mut self.media_search);
         let input_collapsed = self.prefs.get().main_input_collapsed;
         let input_width = self.prefs.get().main_input_width;
-        let chrome = self.theme;
-        let input_resized = side_panel(
+        let input = side_panel(
             ui,
             crate::ui::panel::Side::Left,
             input_collapsed,
+            crate::ui::maininput::TITLE,
             ("main-input", "main-input-spine"),
             input_width.unwrap_or(300.0),
-            &chrome,
-            |ui| {
+            |ui, _| {
                 // Read before the view borrows `self`, which is what keeps the panel a pure
                 // draw-and-return with nothing of the app's mutable in its hand.
                 let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
@@ -717,7 +725,10 @@ impl eframe::App for App {
             },
         );
         self.media_search = search;
-        if let Some(width) = input_resized {
+        if input.folded {
+            self.fold_main_input(!input_collapsed);
+        }
+        if let Some(width) = input.resized {
             self.prefs.set_main_input_width(width);
         }
         for action in input_actions {
@@ -738,21 +749,18 @@ impl eframe::App for App {
         let mut in_mixer = false;
         let mixer_collapsed = self.prefs.get().mixer_collapsed;
         let mixer_width = self.prefs.get().mixer_width;
-        let mixer_resized = side_panel(
+        let mixer = side_panel(
             ui,
             crate::ui::panel::Side::Right,
             mixer_collapsed,
+            crate::ui::mixer::TITLE,
             ("preview", "preview-spine"),
             mixer_width.unwrap_or(380.0),
-            &chrome,
-            |ui| {
+            |ui, header| {
                 // The Main Mixer: the decks, the fade and the method over the mix. It draws
                 // and returns; the pictures are slots it reserved, filled here the way a
                 // node's on-body render is.
-                mixer_rect = (!mixer_collapsed).then(|| ui.clip_rect());
-                let header = ui
-                    .available_rect_before_wrap()
-                    .with_max_y(ui.cursor().min.y + crate::ui::panel::HEADER);
+                mixer_rect = Some(ui.clip_rect().union(header));
                 let view = self.mixer_view();
                 let panel = crate::ui::mixer::show(
                     ui,
@@ -764,21 +772,23 @@ impl eframe::App for App {
                     self.blit_into(ui, thumb);
                 }
                 mixer_actions = panel.actions;
-                in_mixer = !mixer_collapsed && header.width() >= MIXER_NAME + TAB_BAR_READOUTS;
+                in_mixer = header.width() >= MIXER_NAME + TAB_BAR_READOUTS;
                 if native_menu && in_mixer {
+                    // A child of its own, since the header is no part of what scrolls.
                     let room = header.with_max_x(header.max.x - crate::ui::panel::HEADER);
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
-                        (asked, badge) = readouts(ui, fps, time, problems, &self.theme);
-                    });
+                    let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(room));
+                    ui.set_clip_rect(room);
+                    (asked, badge) = readouts(&mut ui, fps, time, problems, &self.theme);
                 }
-                // No picture of the mix while folded: the frame is already drawn, so a folded
-                // panel is a picture nobody is looking at and nothing else.
                 if let Some((rect, slot)) = panel.mix {
                     self.preview(ui, rect, slot, self.link.plan().display);
                 }
             },
         );
-        if let Some(width) = mixer_resized {
+        if mixer.folded {
+            self.prefs.set_mixer_collapsed(!mixer_collapsed);
+        }
+        if let Some(width) = mixer.resized {
             self.prefs.set_mixer_width(width);
         }
         for action in mixer_actions {
@@ -798,9 +808,6 @@ impl eframe::App for App {
                 crate::ui::mixer::MixerAction::GoTo { workspace, node } => {
                     self.navigate_to(workspace, node);
                 }
-                crate::ui::mixer::MixerAction::SetCollapsed(on) => {
-                    self.prefs.set_mixer_collapsed(on);
-                }
             }
         }
 
@@ -816,7 +823,7 @@ impl eframe::App for App {
             .inner_margin(egui::Margin {
                 left: 4,
                 right: 8,
-                top: 2,
+                top: 0,
                 bottom: 0,
             });
         let tabs_panel = egui::Panel::top("tabs").show_separator_line(false);
@@ -1387,7 +1394,7 @@ impl App {
             self.navigate_to(workspace, node);
         }
         if out.reveal_main_input {
-            self.prefs.set_main_input_collapsed(false);
+            self.fold_main_input(false);
         }
         if out.look_for_devices {
             self.link.send(crate::synth::Msg::ForgetDevices);
@@ -1520,11 +1527,20 @@ impl App {
     }
 }
 
-/// One of the two side panels: folded to a spine, or open at `open_size` and resizable, and
-/// scrolled either way, because a panel is taller than a short window and a select under the
-/// bottom edge is one nobody can open.
+/// What a hand did to a side panel's own chrome this frame.
+struct SidePanel {
+    /// Its header or its spine was clicked: fold it, or bring it back.
+    folded: bool,
+    /// The width a drag of its edge just left it at.
+    resized: Option<f32>,
+}
+
+/// One of the two side panels: folded to a spine, or open at `open_size` and resizable. Open,
+/// its header stays and what `add` draws under it scrolls, because a panel is taller than a
+/// short window and a select under the bottom edge is one nobody can open. `add` is given the
+/// header's rect, and is not called while the panel is folded.
 ///
-/// **Returns the width a hand just left it at**, on the frame a drag of its edge lets go, for
+/// **The width comes back when a hand leaves it**, on the frame a drag of its edge lets go, for
 /// the preference that opens it there next run: egui remembers it within a run and keeps
 /// nothing across runs, since eframe's own persistence is off. Only a release that moved it
 /// counts, so a window too narrow for the panel squeezes it without losing the width it is
@@ -1540,12 +1556,14 @@ fn side_panel(
     ui: &mut egui::Ui,
     side: crate::ui::panel::Side,
     collapsed: bool,
+    title: &str,
     (open_id, spine_id): (&'static str, &'static str),
     open_size: f32,
-    theme: &crate::ui::theme::Theme,
-    add: impl FnOnce(&mut egui::Ui),
-) -> Option<f32> {
+    add: impl FnOnce(&mut egui::Ui, egui::Rect),
+) -> SidePanel {
+    use crate::ui::panel;
     use egui::containers::panel::PanelState;
+    let theme = crate::ui::theme::of(ui.ctx());
     let id = if collapsed { spine_id } else { open_id };
     // A width that is not one opens at the panel's own.
     let open_size = if open_size.is_finite() && open_size > 0.0 {
@@ -1553,37 +1571,44 @@ fn side_panel(
     } else {
         300.0
     };
-    let panel = match side {
-        crate::ui::panel::Side::Left => egui::Panel::left(id),
-        crate::ui::panel::Side::Right => egui::Panel::right(id),
+    let sided = match side {
+        panel::Side::Left => egui::Panel::left(id),
+        panel::Side::Right => egui::Panel::right(id),
     };
-    let panel = if collapsed {
-        panel.exact_size(crate::ui::panel::SPINE).resizable(false)
+    let sided = if collapsed {
+        sided.exact_size(panel::SPINE).resizable(false)
     } else {
-        panel.default_size(open_size).resizable(true)
+        sided.default_size(open_size).resizable(true)
     };
     let width = |ui: &egui::Ui| PanelState::load(ui.ctx(), egui::Id::new(id)).map(|p| p.size().x);
     let before = width(ui);
     // No margin of the panel's own: its bars run from side to side, and what stands in from
-    // them does so inside the scroll area, whose clip would cut a bar short otherwise.
+    // them does so in a frame inside it.
     let frame = egui::Frame::side_top_panel(ui.style())
         .fill(theme.bg_primary())
         .inner_margin(0);
-    let margin = if collapsed {
-        0.0
-    } else {
-        crate::ui::panel::MARGIN
-    };
-    panel.frame(frame).show(ui, |ui| {
+    let inset = egui::Frame::new().inner_margin(egui::Margin::symmetric(panel::MARGIN as i8, 0));
+    let shown = sided.frame(frame).show(ui, |ui| {
+        if collapsed {
+            return panel::spine(ui, title, side, &theme);
+        }
+        let header = inset.show(ui, |ui| panel::header(ui, title, side, &theme));
+        // The space under the header scrolls with the rest, so nothing is cut short of the seam.
+        let gap = ui.spacing().item_spacing.y;
+        ui.add_space(-gap);
         egui::ScrollArea::vertical().show(ui, |ui| {
-            egui::Frame::new()
-                .inner_margin(egui::Margin::symmetric(margin as i8, 0))
-                .show(ui, add);
+            ui.add_space(gap);
+            inset.show(ui, |ui| add(ui, header.response.rect));
         });
+        header.inner
     });
-    let after = width(ui)?;
-    let moved = before.is_some_and(|b| (b - after).abs() > 0.5);
-    (!collapsed && moved && ui.input(|i| i.pointer.any_released())).then_some(after)
+    let after = width(ui);
+    let moved = before.zip(after).is_some_and(|(b, a)| (b - a).abs() > 0.5);
+    let let_go = !collapsed && moved && ui.input(|i| i.pointer.any_released());
+    SidePanel {
+        folded: shown.inner,
+        resized: after.filter(|_| let_go),
+    }
 }
 
 /// How tall the Status box opens, and the most it may be dragged to: two thirds of the

@@ -197,7 +197,7 @@ impl App {
             }
             ProjectAction::SetMediaSize(size) => self.prefs.set_media_size(size),
             ProjectAction::Navigate { workspace, node } => self.navigate_to(workspace, node),
-            ProjectAction::ShowMainInput => self.prefs.set_main_input_collapsed(false),
+            ProjectAction::ShowMainInput => self.fold_main_input(false),
         }
     }
 

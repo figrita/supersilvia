@@ -15,7 +15,6 @@ use emath::Pos2;
 use std::collections::HashSet;
 use supersilvia::graph::{ControlValue, NodeId, PortRef};
 use supersilvia::mixer::{Channel, Method};
-use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::{App, Command};
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -193,7 +192,7 @@ fn the_status_box_and_the_main_input_panel_build_no_plan() {
     let built = app.plans_built();
     for i in 0..10 {
         app.set_show_status_box(i % 2 == 0);
-        app.handle_main_input(MainInputAction::SetCollapsed(i % 2 == 1));
+        app.fold_main_input(i % 2 == 1);
         frame(&mut app);
     }
     assert_eq!(app.plans_built(), built);

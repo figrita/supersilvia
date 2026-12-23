@@ -1159,7 +1159,6 @@ impl App {
             background: m.background,
             syphon: crate::platform::syphon::available().then_some(self.sending.mix.syphon),
             ndi: crate::video::ndi::missing().map_or(Ok(self.sending.mix.ndi), Err),
-            collapsed: self.prefs.get().mixer_collapsed,
         }
     }
 
@@ -1673,6 +1672,11 @@ impl App {
     pub fn set_soft_takeover(&mut self, on: bool) {
         self.prefs
             .set_flag(crate::preferences::Flag::SoftTakeover, on);
+    }
+
+    /// Fold the Main Input to its spine, or bring it back.
+    pub fn fold_main_input(&mut self, folded: bool) {
+        self.prefs.set_main_input_collapsed(folded);
     }
 
     pub fn set_show_status_box(&mut self, on: bool) {

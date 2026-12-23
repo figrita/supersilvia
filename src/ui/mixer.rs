@@ -50,8 +50,6 @@ pub enum MixerAction {
     Syphon(bool),
     /// Send the mix over NDI, or stop.
     Ndi(bool),
-    /// Fold the panel to the right edge, or unfold it.
-    SetCollapsed(bool),
     /// The channel's workspace name was clicked: show that workspace, centerd on the deck.
     GoTo {
         workspace: WorkspaceId,
@@ -109,8 +107,6 @@ pub struct MixerView<'a> {
     pub syphon: Option<bool>,
     /// Whether the mix is sent over NDI, or why NDI cannot be used here: the runtime is missing.
     pub ndi: Result<bool, &'a str>,
-    /// Folded to the right edge.
-    pub collapsed: bool,
 }
 
 /// What one frame of the panel produced.
@@ -201,19 +197,9 @@ fn resolution_picker(
     picked
 }
 
-/// Draw the panel. The mix's own picture is a slot the caller fills, as each deck's is.
+/// Draw what is under the panel's header. The mix's own picture is a slot the caller fills, as each deck's is.
 pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool) -> MixerOutput {
     let mut out = MixerOutput::default();
-    if view.collapsed {
-        if panel::spine(ui, TITLE, panel::Side::Right, theme) {
-            out.actions.push(MixerAction::SetCollapsed(false));
-        }
-        return out;
-    }
-    if panel::header(ui, TITLE, panel::Side::Right, theme) {
-        out.actions.push(MixerAction::SetCollapsed(true));
-    }
-
     panel::section(ui, "Mix", theme);
     out.mix = Some(panel::screen(ui, theme));
     ui.add_space(ROW_GAP);

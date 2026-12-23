@@ -14945,6 +14945,36 @@ fn a_panel_header_folds_from_anywhere_along_it() {
     );
 }
 
+/// On a window shorter than a panel, what is under its header scrolls and the header stays, on
+/// one line with the tabs, and still folds the panel.
+#[test]
+fn a_panels_header_stays_while_the_panel_scrolls() {
+    let mut h = harness();
+    h.step();
+    h.get_by_label("Show Main Input").click();
+    h.set_size(egui::vec2(1000.0, 320.0));
+    h.run_steps(3);
+    let tab = h.get_by_label("tab project").rect();
+    for (title, inside) in [("Main Input", "Audio"), ("Main Mixer", "Projection")] {
+        let hide = format!("Hide {title}");
+        let bar = h.get_by_label(&hide).rect();
+        assert_eq!(bar.y_range(), tab.y_range(), "{title}: one line");
+        let before = h.get_by_label(inside).rect().top();
+        let over = egui::pos2(bar.center().x, 200.0);
+        let up = egui::vec2(0.0, -40.0);
+        scroll_at(&mut h, over, egui::MouseWheelUnit::Point, up);
+        h.run_steps(20);
+        assert!(
+            h.get_by_label(inside).rect().top() < before - 20.0,
+            "{title} did not scroll"
+        );
+        assert_eq!(h.get_by_label(&hide).rect(), bar, "{title}: the header");
+        click_at(&mut h, bar.center());
+        h.run_steps(2);
+        assert!(h.query_by_label(&format!("Show {title}")).is_some());
+    }
+}
+
 /// A node dragged out over a side panel comes back with the cursor.
 ///
 /// The canvas culls a node whose rect has left it, which is what keeps chrome proportional to
