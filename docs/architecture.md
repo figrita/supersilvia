@@ -1254,7 +1254,8 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
 - **A save lands whole or not at all.** Each workspace file is written beside its own as
   `<file>.<save>.tmp` and synced; then the manifest, which carries the save's number, is
   written to a temporary name, synced and renamed over `project.ssp`. That rename is the
-  commit. After it the workspace files are renamed into place and the removed ones deleted,
+  commit. On Windows, which refuses to replace a file another program has open, each rename is
+  tried for a second (`platform::dirs::replace`). After it the workspace files are renamed into place and the removed ones deleted,
   and Open does the same first, before it reads anything, for a save that was cut off after
   its commit. So a save cut off at any file opens as the last save whole or as this one
   whole. A temporary file numbered up to the save on disk is a leftover, and both delete it.

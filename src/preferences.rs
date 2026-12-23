@@ -386,7 +386,7 @@ impl Preferences {
                 let mut staged = target.clone().into_os_string();
                 staged.push(".tmp");
                 let written = std::fs::write(&staged, &json)
-                    .and_then(|()| std::fs::rename(&staged, &target))
+                    .and_then(|()| crate::platform::dirs::replace(Path::new(&staged), &target))
                     .or_else(|_| {
                         let _ = std::fs::remove_file(&staged);
                         std::fs::write(&target, &json)
@@ -794,7 +794,7 @@ impl Store {
         };
         if std::mem::take(&mut self.unreadable) {
             let bad = bad_path(path);
-            match std::fs::rename(path, &bad) {
+            match crate::platform::dirs::replace(path, &bad) {
                 Ok(()) => log::warn!(
                     "kept the unreadable preferences as {} and wrote new ones",
                     bad.display()

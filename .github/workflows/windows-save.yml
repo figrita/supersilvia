@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Saving on Windows, on GitHub's machines: the tests that write, move, reopen and recover a
+# project, an autosave, the preferences and the examples, which need no GPU and no codec. The
+# Windows folder is cross-compiled on Ubuntu by packaging/windows/build.sh, as for a release but
+# with the `release` profile, packaging/windows/build-tests.sh puts the tests in it, and each
+# runs twice on Windows Server 2025: with its files in the machine's own temporary folder, and
+# in one whose name has a space, an apostrophe and letters outside ASCII, as a person's own
+# folder may.
+#
+# It runs on a push to `main`, `beta` or a `windows-*` branch, by hand from the Actions tab, and
+# from release.yml, which drafts nothing until it passes.
+
+name: Windows saves
+
+on:
+  push:
+    branches: ["main", "beta", "windows-*"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-save-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  SUPERSILVIA_PROFILE: release
+
+jobs:
+  build:
+    name: The save tests, for Windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Tools
+        # wine32 as well: GStreamer's installer is Inno Setup, whose setup program is 32-bit.
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-18 clang-tools-18 lld-18 llvm-18 \
+            wine wine64 wine32:i386 xvfb zip
+          echo /usr/lib/llvm-18/bin >>"$GITHUB_PATH"
+          rustup target add x86_64-pc-windows-msvc
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-xwin
+      - name: GStreamer's installer and the MSVC CRT
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/supersilvia-windows/gstreamer-1.0-msvc-*.exe
+            ~/.cache/supersilvia-windows/xwin
+          key: windows-${{ hashFiles('packaging/windows/build.sh', 'packaging/windows/env.sh') }}
+      - name: Build
+        # Wine installs GStreamer, and Wine wants a display even for a silent installer.
+        run: xvfb-run -a packaging/windows/build.sh
+      - name: The tests
+        run: |
+          packaging/windows/build-tests.sh --test project --test autosave --test preferences \
+            --test examples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-save-tests
+          path: dist/windows/supersilvia
+          if-no-files-found: error
+          retention-days: 7
+
+  save:
+    name: Saving on Windows
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Line endings as committed
+        # Git for Windows checks text out with CRLF, and the examples are compared byte for byte.
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: assets/examples
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-save-tests
+          path: supersilvia
+      - name: Save, reopen and recover
+        shell: pwsh
+        run: |
+          $env:CARGO_MANIFEST_DIR = "$PWD"
+          $failed = @()
+          foreach ($folder in @("plain", "Zoë's sets – 夜")) {
+            $temp = Join-Path $env:RUNNER_TEMP $folder
+            New-Item -ItemType Directory -Force $temp | Out-Null
+            $env:TMP = $temp
+            $env:TEMP = $temp
+            foreach ($test in "project", "autosave", "preferences", "examples") {
+              Write-Host "::group::$test, in $temp"
+              & ".\supersilvia\bin\${test}_test.exe"
+              $code = $LASTEXITCODE
+              Write-Host "::endgroup::"
+              if ($code -ne 0) {
+                $failed += "$test, in $folder"
+                Write-Host "::error::$test failed in $temp, exit code $code"
+              }
+            }
+          }
+          if ($failed) { throw "failed: $($failed -join '; ')" }

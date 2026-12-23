@@ -137,7 +137,10 @@ fn unnumbered(name: &str) -> Option<(u32, String)> {
 
 /// The library as the folder holds it, in the order of its prefixes.
 fn on_disk() -> Vec<(String, String)> {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/examples");
+    // Read as it runs, for a test built on one machine and run on another.
+    let repository = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    let root = repository.join("assets/examples");
     let sorted = |dir: &std::path::Path, files: bool| {
         let mut found: Vec<(u32, String, PathBuf)> = std::fs::read_dir(dir)
             .into_iter()

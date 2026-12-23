@@ -447,3 +447,30 @@ fn a_write_replaces_the_file_whole() {
         assert_eq!(Preferences::load(&path), Preferences::default());
     }
 }
+
+/// Preferences wait out a program that has their file open for a moment, which Windows refuses
+/// to replace or write over while it is held.
+#[cfg(windows)]
+#[test]
+fn a_write_waits_for_a_program_that_holds_the_file_for_a_moment() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    let path = dir("held").join("preferences.json");
+    Preferences::default().save(&path);
+    let held = std::fs::File::options()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&path)
+        .unwrap();
+    let holder = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        drop(held);
+    });
+    let changed = Preferences {
+        recent: vec!["/sets/friday".into()],
+        ..Preferences::default()
+    };
+    changed.save(&path);
+    holder.join().unwrap();
+    assert_eq!(Preferences::load(&path), changed);
+}

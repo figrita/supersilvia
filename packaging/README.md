@@ -202,7 +202,8 @@ installer alone, and the `.app` on an Apple Silicon Mac. Each is started once on
 operating system — the AppImage on the Ubuntu machine, the Windows `.zip` unpacked on Windows
 Server 2025, the `.app` on the Mac — and has to answer `--version`. On Windows the app is then
 started twice, to stand at its *cannot start* box, and has to write a log that can be read
-while it runs and keep the first run's at the second. `--check` runs after it and
+while it runs and keep the first run's at the second, and the tests that save, reopen and
+recover a project run there ([below](#saving-on-windows)). `--check` runs after it and
 is printed, not judged: these machines have no GPU worth the name and no hardware codec pair,
 so its FAILs there say nothing about a tester's. When all of that passes, the AppImage, the
 Windows `.zip`, the `.dmg`, the Mac `.zip`, `gstreamer-<version>-source.tar` — GStreamer's
@@ -213,6 +214,17 @@ pre-release where the version has a `-`, for a person to look over and publish. 
 
 `check.sh` is not run there. Its GPU tests need a real GPU and its clip tests a hardware codec
 pair, so the gate stays on a developer's machine, and a tag is put on a commit that passed it.
+
+### Saving on Windows
+
+[`../.github/workflows/windows-save.yml`](../.github/workflows/windows-save.yml) runs
+`tests/project.rs`, `autosave.rs`, `preferences.rs` and `examples.rs` on Windows Server 2025,
+since what replaces a file on Linux may be refused on Windows while anything has it open. They
+need no GPU and no codec. Each runs twice, its files once in a folder whose name has a space, an
+apostrophe and letters outside ASCII. It runs on a push to `main`, `beta` or a `windows-*`
+branch, and for a release, which is not drafted unless it passes. The tests are cross-compiled
+on Linux by [`windows/build-tests.sh`](windows/build-tests.sh) into the folder `build.sh` made,
+so the same `.exe`s can be tried under Wine first.
 
 **The Mac build signs and notarizes with five repository secrets**, set under Settings ▸
 Secrets and variables ▸ Actions:

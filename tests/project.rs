@@ -1811,8 +1811,9 @@ fn app_keeping_projects_in(projects: &std::path::Path) -> App {
 #[test]
 fn the_first_launch_makes_untitled_in_the_projects_folder_and_says_where() {
     let projects = dir("first-launch").join("Documents").join("supersilvia");
+    let temp = dir("first-launch-temp");
     let mut app = app_keeping_projects_in(&projects);
-    app.open_last_or_untitled();
+    app.launch(&temp);
 
     let untitled = projects.join("Untitled");
     assert_eq!(app.project().root(), untitled);
@@ -1823,7 +1824,7 @@ fn the_first_launch_makes_untitled_in_the_projects_folder_and_says_where() {
     );
 
     let mut again = app_keeping_projects_in(&projects);
-    again.open_last_or_untitled();
+    again.launch(&temp);
     assert_eq!(again.project().root(), untitled, "{}", again.file_status());
 }
 
@@ -1832,8 +1833,9 @@ fn the_first_launch_makes_untitled_in_the_projects_folder_and_says_where() {
 #[test]
 fn the_first_project_opens_on_a_patch_and_later_ones_are_empty() {
     let projects = dir("first-patch").join("supersilvia");
+    let temp = dir("first-patch-temp");
     let mut app = app_keeping_projects_in(&projects);
-    app.open_last_or_untitled();
+    app.launch(&temp);
     assert_eq!(app.project().root(), projects.join("Untitled"));
     let on_a = app.mixer().a.expect("a picture on A");
     assert!(app.graph().get(on_a).is_some_and(|n| n.def.is_output));
@@ -2566,4 +2568,40 @@ fn an_xy_pad_reopens_with_the_puck_where_the_hand_left_it_and_no_wells() {
         Some(2.5),
         "three quarters of the way up -1 to 3"
     );
+}
+
+/// **A save waits out a program that has a file open for a moment**, as a virus scanner or a
+/// folder's backup does on Windows, which refuses to replace a file while it is held: the
+/// manifest and a workspace's own file each held in turn, and both in the save whole.
+#[cfg(windows)]
+#[test]
+fn a_save_waits_for_a_program_that_holds_a_file_for_a_moment() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_SHARE_READ: u32 = 1;
+    let root = dir("held");
+    let (mut graph, _, _) = three_workspaces();
+    let mut project = save(&root, &graph);
+    let workspace = project::WORKSPACES.to_string() + "/" + &workspace_files(&root)[0];
+    for (n, file) in [project::MANIFEST, &workspace].into_iter().enumerate() {
+        let held = std::fs::File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(root.join(file))
+            .unwrap();
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(held);
+        });
+        add(
+            &mut graph,
+            "checkerboard",
+            Pos2::new(900.0, 100.0 * n as f32),
+        );
+        let saved = project.save(&graph);
+        holder.join().unwrap();
+        assert!(saved.is_ok(), "{file} was held: {:?}", saved.err());
+        let (_, read, warnings) = Project::open(root.clone()).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(read.iter().count(), graph.iter().count(), "{file}");
+    }
 }

@@ -88,6 +88,14 @@ pub fn sync(dir: &Path) -> std::io::Result<()> {
     std::fs::File::open(dir)?.sync_all()
 }
 
+/// Rename `from` over `to`, which no program that has either open stands in the way of here.
+///
+/// # Errors
+/// The system refuses it.
+pub fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
 /// Open the file at `path`, made if it is not there, and lock it. `None` where another process,
 /// or another handle of this one, has it locked. The lock goes with the handle.
 ///

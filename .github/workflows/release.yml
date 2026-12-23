@@ -253,9 +253,14 @@ jobs:
             dist/gstreamer-*-source.tar
           if-no-files-found: error
 
+  windows-save:
+    name: Saving on Windows
+    needs: version
+    uses: ./.github/workflows/windows-save.yml
+
   release:
     name: Draft release
-    needs: [version, linux, windows, windows-start, macos]
+    needs: [version, linux, windows, windows-start, windows-save, macos]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

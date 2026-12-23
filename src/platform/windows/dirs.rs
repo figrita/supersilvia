@@ -10,7 +10,9 @@
 //! backup, is somewhere else; `SHGetKnownFolderPath` answers where it is.
 
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::{ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, HANDLE};
+use windows::Win32::Foundation::{
+    ERROR_ACCESS_DENIED, ERROR_IO_PENDING, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, HANDLE,
+};
 use windows::Win32::Storage::FileSystem::{
     LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
 };
@@ -69,6 +71,38 @@ fn known(folder: &GUID) -> Option<PathBuf> {
 /// NTFS keeps a rename whole through a crash by its own journal.
 pub fn sync(_dir: &Path) -> std::io::Result<()> {
     Ok(())
+}
+
+/// How many times [`replace`] is tried, and the wait between two: a second in all, in which a
+/// virus scanner, a search indexer or a folder's backup lets go, or is not going to.
+const REPLACES: u32 = 20;
+const REPLACE_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Rename `from` over `to`, tried for a second while the system refuses because another program
+/// has either open, which it does here where Linux and macOS do not.
+///
+/// # Errors
+/// It is still refused, or was refused for another reason.
+pub fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    for _ in 1..REPLACES {
+        match std::fs::rename(from, to) {
+            Err(e) if is_held(&e) => std::thread::sleep(REPLACE_WAIT),
+            done => return done,
+        }
+    }
+    std::fs::rename(from, to)
+}
+
+/// Whether an error is one a file held open by another program gives: access denied, a sharing
+/// violation, or a lock on part of it.
+fn is_held(e: &std::io::Error) -> bool {
+    [
+        ERROR_ACCESS_DENIED,
+        ERROR_SHARING_VIOLATION,
+        ERROR_LOCK_VIOLATION,
+    ]
+    .iter()
+    .any(|held| e.raw_os_error() == i32::try_from(held.0).ok())
 }
 
 /// Is this a folder itself, no link or junction to one? The folders asked about are in the temp

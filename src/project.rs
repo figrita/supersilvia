@@ -817,7 +817,7 @@ impl Project {
         let staged = self.root.join(format!("{MANIFEST}.tmp"));
         crate::platform::dirs::sync(&dir)
             .and_then(|()| write_synced(&staged, &json))
-            .and_then(|()| std::fs::rename(&staged, self.root.join(MANIFEST)))
+            .and_then(|()| crate::platform::dirs::replace(&staged, &self.root.join(MANIFEST)))
             .and_then(|()| crate::platform::dirs::sync(&self.root))
             .map_err(LoadError::Io)?;
         // Committed: the folder is this save now, whatever is left of it to finish.
@@ -1368,7 +1368,7 @@ impl Project {
         let part = dir.join(format!(".{}{PART}", landing.name));
         folder::clear_the_way(&part);
         std::fs::copy(source, &part)
-            .and_then(|_| std::fs::rename(&part, dir.join(&landing.name)))
+            .and_then(|_| crate::platform::dirs::replace(&part, &dir.join(&landing.name)))
             .inspect_err(|_| {
                 let _ = std::fs::remove_file(&part);
             })?;
@@ -1872,7 +1872,7 @@ fn write_painting(painting: &crate::graph::Painting, assets: &Path) -> std::io::
         .write(true)
         .open(&staged)?
         .sync_all()?;
-    std::fs::rename(&staged, &path)
+    crate::platform::dirs::replace(&staged, &path)
 }
 
 /// The reference naming a file in `assets/`. Forward slashes, always: the reference is
@@ -2268,7 +2268,7 @@ fn finish<'a>(
     for file in &listed {
         let staged = dir.join(staged_name(file, save));
         if staged.exists() {
-            std::fs::rename(staged, dir.join(file))?;
+            crate::platform::dirs::replace(&staged, &dir.join(file))?;
             after_each()?;
         }
     }
@@ -2348,7 +2348,7 @@ fn set_aside(root: &Path, save: u64) -> Option<LoadWarning> {
     let moved = made.and_then(|()| {
         names
             .iter()
-            .try_for_each(|name| std::fs::rename(dir.join(name), to.join(name)))
+            .try_for_each(|name| crate::platform::dirs::replace(&dir.join(name), &to.join(name)))
     });
     Some(LoadWarning::UnfinishedSave {
         folder,
@@ -2383,7 +2383,7 @@ fn set_autosave_aside(root: &Path) -> Option<LoadWarning> {
     let folder = unfinished_folder(root, "autosave");
     let moved = folder::own(&root.join(UNFINISHED))
         .and_then(|()| std::fs::create_dir_all(root.join(UNFINISHED)))
-        .and_then(|()| std::fs::rename(&from, root.join(&folder)));
+        .and_then(|()| crate::platform::dirs::replace(&from, &root.join(&folder)));
     Some(LoadWarning::UnfinishedSave {
         folder,
         failed: moved.err().map(|e| e.to_string()),

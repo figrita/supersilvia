@@ -1579,6 +1579,11 @@ as they are, starts each download once on its own operating system, and leaves a
 ([packaging/README.md](../packaging/README.md#releases)). A script that builds on the machine
 it builds on is one that builds on GitHub's, so there is one recipe per platform and not two.
 
+**The tests that save run on Windows as well**
+([packaging/README.md](../packaging/README.md#saving-on-windows)): they need no GPU and no codec,
+and Linux says nothing about whether Windows lets a file be replaced. They are the same
+cross-compile, so there is still one recipe.
+
 **Rejected: `check.sh` on every push.** GitHub's machines have no GPU but a software one, which
 the GPU tests refuse, and no hardware codec pair, which the clip tests need; a gate that skips
 both is not the gate, and a green run would say less than it looks.
@@ -2709,6 +2714,12 @@ deleted — by the same step Open runs first, so a save cut off anywhere opens a
 whole or as this one whole. **Rejected: renaming each workspace file into place before the
 manifest.** Every file is then whole, but a save cut off between two of them opens as a mix
 of both saves, and a shared node that moved files at that save loads twice.
+
+**On Windows a refused rename is tried again for a second.** A virus scanner, a search indexer or
+a folder's backup opens a file the moment it is written, and Windows refuses to replace it until
+it lets go, so a save failed with *Access is denied* for nothing the person did. A second is
+longer than any of them reads a file this size, and short enough to say so when it is something
+else. Linux and macOS replace an open file, and rename once.
 
 **Chosen: a save that never committed is kept and never opened in place.** Its files may be
 some of the save or all of it, and nothing on disk tells the two apart. So the project opens as
