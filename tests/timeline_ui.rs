@@ -13,6 +13,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
@@ -185,6 +186,8 @@ struct Stage {
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
     make_patch: Option<ClipId>,
+    /// How long the last pass of it was.
+    took: Duration,
     /// A payload to put in the hand on the next pass.
     carry: Option<Source>,
     /// The playhead does not answer: what it is asked waits here.
@@ -222,6 +225,7 @@ impl Stage {
             navigate: None,
             dropped: Vec::new(),
             make_patch: None,
+            took: Duration::ZERO,
             carry: None,
             slow: false,
             waiting: Vec::new(),
@@ -278,7 +282,9 @@ impl Stage {
             frame: &unread(self.app.graph(), &self.theme),
             ended: None,
         };
+        let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
+        self.took = from.elapsed();
         self.waiting.extend(out.transport);
         if !self.slow {
             for command in std::mem::take(&mut self.waiting) {
@@ -1410,6 +1416,55 @@ fn only_what_is_on_screen_is_drawn() {
     assert!(h.state().desk.drawn() > 500);
 }
 
+/// What the tab takes of a pass, and turning what it drew into triangles, with every clip in sight
+/// and a hand moving over them. Run it in release, by its name and with `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn what_a_pass_costs() {
+    for count in [0, 10, 100_u32] {
+        let mut h = tab(|stage| {
+            let mut changes = Vec::new();
+            for r in 0..10 {
+                let sound = r >= 5;
+                let kind = [RowKind::Picture, RowKind::Sound][usize::from(sound)];
+                let source = if sound {
+                    Source::Sound(SONG.into())
+                } else {
+                    video(A)
+                };
+                let mut row = Row::new(RowId(100 + r), kind);
+                row.clips = (0..count)
+                    .map(|i| clip(1000 + r * 100 + i, source.clone(), i64::from(i) * 50, 46))
+                    .collect();
+                let at = r as usize + usize::from(sound);
+                changes.push(Change::AddRow { row, at });
+            }
+            stage.edit(changes);
+        });
+        h.set_size(vec2(1600.0, 800.0));
+        h.run_steps(4);
+        h.state_mut().desk.zoom(supersilvia::ui::menu::Zoom::Actual);
+        h.run_steps(4);
+        let (mut shown, mut turned) = (Vec::new(), Vec::new());
+        for pass in 0..300_u16 {
+            h.hover_at(pos2(200.0 + f32::from(pass) * 4.0, 300.0));
+            h.step();
+            shown.push(h.state().took);
+            let shapes = h.output().shapes.clone();
+            let from = Instant::now();
+            std::hint::black_box(h.ctx.tessellate(shapes, 1.0));
+            turned.push(from.elapsed());
+        }
+        let middle = |all: &mut Vec<Duration>| {
+            all.sort();
+            all[all.len() / 2].as_secs_f64() * 1000.0
+        };
+        let (shown, turned) = (middle(&mut shown), middle(&mut turned));
+        let drawn = h.state().desk.drawn();
+        println!("{drawn} clips in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
+    }
+}
+
 #[test]
 fn a_row_is_named_turned_off_and_moved() {
     let mut h = tab(|stage| {
@@ -1837,7 +1892,7 @@ impl Whole<'_> {
                 return;
             }
             self.h.step();
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(1));
         }
         panic!("never {label}");
     }
@@ -1990,7 +2045,7 @@ fn a_file_dropped_on_the_rows_goes_where_it_fell() {
             break;
         }
         w.h.step();
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(1));
     }
     // Five seconds of a still. The words' end is under its beginning, and the two cross there.
     assert_eq!(w.clips(), [(10, 40), (24, 174)]);

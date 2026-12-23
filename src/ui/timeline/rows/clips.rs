@@ -376,13 +376,13 @@ impl Drawing<'_, '_> {
                 lead(Icon::Link, 11.0, ink.gamma_multiply(0.8));
             }
         }
-        if let Some(text) = speed {
-            if room.width() > text.size().x + 24.0 {
-                let at = pos2(room.max.x - text.size().x, room.center().y);
-                let at = at - vec2(0.0, text.size().y * 0.5);
-                room.max.x = at.x - 6.0;
-                painter.galley(at, text, ink);
-            }
+        if let Some(text) = speed
+            && room.width() > text.size().x + 24.0
+        {
+            let at = pos2(room.max.x - text.size().x, room.center().y);
+            let at = at - vec2(0.0, text.size().y * 0.5);
+            room.max.x = at.x - 6.0;
+            painter.galley(at, text, ink);
         }
         let name = cut_off(painter, name, theme::ui_font(size), ink, room.width());
         let at = pos2(room.min.x, room.center().y - name.size().y * 0.5);
