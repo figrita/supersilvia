@@ -1582,6 +1582,12 @@ impl App {
                     .transform
                     .zoom_about(origin, middle, factor, range);
             }
+            // The rows do it as their own keys would, and only while they are up.
+            MenuAction::Rows(verb) => {
+                if let Some((timeline, _)) = self.timeline_here().filter(|_| !self.show.hidden) {
+                    self.desk_mut(timeline).ask(verb);
+                }
+            }
             MenuAction::Nodes(ref command) => {
                 let _ = self.apply(command.clone());
             }

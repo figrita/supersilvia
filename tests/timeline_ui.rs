@@ -10,7 +10,7 @@
 
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
@@ -1598,6 +1598,55 @@ fn a_timeline_in_front_has_the_keys() {
     assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
     w.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+}
+
+/// The Edit menu's own entries, each on the clips.
+#[test]
+fn the_edit_menu_is_the_clips() {
+    let mut w = Whole::new("menu");
+    let nodes = w.h.state().graph().iter().count();
+    // A node is selected on the workspace behind: no entry is about it.
+    let node = w.h.state().graph().iter().map(|(id, _)| id).next().unwrap();
+    w.h.state_mut().select_only(&[node]);
+    let off = |w: &Whole<'_>, label: &str| w.h.get_by_label(label).accesskit_node().is_disabled();
+    let open = |w: &mut Whole<'_>| {
+        w.h.get_by_label("Edit").click();
+        w.h.run_steps(2);
+    };
+    let choose = |w: &mut Whole<'_>, label: &str| {
+        open(w);
+        w.h.get_by_label(label).click();
+        w.h.run_steps(3);
+    };
+    open(&mut w);
+    for label in [
+        "Copy Ctrl+C",
+        "Cut Ctrl+X",
+        "Paste Ctrl+V",
+        "Duplicate Ctrl+D",
+    ] {
+        assert!(off(&w, label), "{label} with no clip selected or copied");
+    }
+    assert!(off(&w, "Delete clip Delete"));
+    assert!(!w.there("Collapse") && !w.there("Disconnect all"));
+    open(&mut w);
+
+    choose(&mut w, "Select all Ctrl+A");
+    assert_eq!(w.desk().selected, BTreeSet::from([ClipId(10)]));
+    choose(&mut w, "Copy Ctrl+C");
+    w.key(Modifiers::NONE, Key::End);
+    choose(&mut w, "Paste Ctrl+V");
+    assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+    choose(&mut w, "Duplicate Ctrl+D");
+    assert_eq!(w.clips(), [(10, 40), (40, 70), (70, 100)]);
+    choose(&mut w, "Cut Ctrl+X");
+    assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+    choose(&mut w, "Select all Ctrl+A");
+    choose(&mut w, "Delete clips Delete");
+    assert!(w.clips().is_empty());
+    assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
+    choose(&mut w, "Undo Delete clips Ctrl+Z");
+    assert_eq!(w.clips().len(), 2);
 }
 
 #[test]

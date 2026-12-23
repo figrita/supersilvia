@@ -228,6 +228,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
 }
 
 pub(in crate::ui) use rows::keys;
+pub use rows::{Clips, Verb};
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);

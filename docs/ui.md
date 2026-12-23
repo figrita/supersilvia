@@ -399,12 +399,19 @@ only under the guard the clipboard three have below. On the Mac only a chord wit
 becomes an AppKit key equivalent: AppKit takes a menu's key before the window sees it, so a
 bare `H` there would stop being a letter in every field. So `⌘D` on the Mac is Edit ▸
 Duplicate's before the canvas sees it, and does what the canvas's key does; Select all has no
-entry, so `⌘A` stays the window's, where a field selects its text with it.
+entry on a canvas, so `⌘A` stays the window's there, where a field selects its text with it. On a
+timeline it has one, and is handed on to the window as the key it stands for.
+
+**The Edit menu acts on what is selected on the tab in front**: nodes on a canvas, clips on a
+timeline. `App::edits` says which, for the menu and for the clipboard's keys, and `menu::Edits` is
+its answer. On a timeline the entries are Copy, Cut, Paste, Duplicate, Select all and Delete clip,
+each done by the rows as their own key does it (`ui::timeline::Verb`), and none of a node's are
+there: a node selected on another tab is nothing the menu may touch.
 
 **A greyed-out entry says why on its hover**, in place of its hint while it is greyed: *A file
 dialog is open.* on Project's and Workspace's file entries while a dialog is up, *Select a node
-on this workspace first.* on the node verbs, *Copy or cut a node first.* on Paste, *Nothing to
-undo.*, *A render owns the playhead until it is done.* on Pause, and the zoom at either end.
+on this workspace first.* on the node verbs, *Copy or cut a node first.* on Paste and the same of
+a clip on a timeline, *Nothing to undo.*, *A render owns the playhead until it is done.* on Pause, and the zoom at either end.
 The node menu's Workspaces ▸ box that would leave a node on none says *A node has to stay on at
 least one workspace.* The reasons are `menu::why`, and the Mac's bar shows the same text as
 the entry's tooltip.
@@ -4282,7 +4289,7 @@ strip is one mesh and a wave another, so a hundred clips a row cost what the one
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
 Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `M`, `I`,
 `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
-menu or a number has the keyboard. The View menu's zoom is the timeline's there too. The show's own
+menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline.
 
 ## Project to background, `H` and `F`

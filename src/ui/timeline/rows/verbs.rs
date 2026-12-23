@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the Edit menu asks of a timeline's clips, done by the rows as their own keys do it.
+
+use super::super::Desk;
+use super::acts::{self, Acts};
+use crate::timeline::Timeline;
+use eframe::egui::Context;
+
+/// An entry of the Edit menu while a timeline is in front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    Copy,
+    Cut,
+    Paste,
+    Duplicate,
+    SelectAll,
+    Delete,
+}
+
+/// What there is for those entries to act on, which is what greys them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Clips {
+    /// There are clips on the timeline.
+    pub any: bool,
+    /// How many are selected, a video and its own sound being one.
+    pub selected: usize,
+    /// Clips have been copied.
+    pub copied: bool,
+}
+
+impl Desk {
+    pub fn clips(&self, ctx: &Context, timeline: &Timeline) -> Clips {
+        let mut left = self.selected.clone();
+        left.retain(|id| timeline.clip(*id).is_some());
+        let mut selected = 0;
+        while let Some(id) = left.first().copied() {
+            let pair = timeline.linked(id);
+            left.retain(|id| !pair.contains(id));
+            selected += 1;
+        }
+        Clips {
+            any: timeline.clips().next().is_some(),
+            selected,
+            copied: acts::copied(ctx).is_some(),
+        }
+    }
+
+    /// Have the rows do this: the next pass does.
+    pub fn ask(&mut self, verb: Verb) {
+        self.rows.verbs.push(verb);
+    }
+}
+
+/// Do what has been asked for.
+pub(super) fn answer(ctx: &Context, acts: &mut Acts<'_, '_>) {
+    for verb in std::mem::take(&mut acts.desk.rows.verbs) {
+        match verb {
+            Verb::Copy => {
+                acts.copy(ctx);
+            }
+            Verb::Cut => acts.cut_out(ctx),
+            Verb::Paste => acts.paste(ctx, acts.head()),
+            Verb::Duplicate => acts.duplicate(),
+            Verb::SelectAll => acts.select_all(),
+            Verb::Delete => acts.delete(),
+        }
+    }
+}
