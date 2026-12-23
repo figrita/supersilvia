@@ -1562,6 +1562,11 @@ impl App {
                 ui.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!is));
             }
             MenuAction::Zoom(step) => {
+                // A timeline has rows where another tab has a canvas.
+                if let Some((timeline, _)) = self.timeline_here() {
+                    self.desk_mut(timeline).zoom(step);
+                    return;
+                }
                 // About the middle of the canvas, as last drawn: a key has no pointer to keep
                 // still under, and the middle is what a person is looking at.
                 let origin = self.canvas.origin();
