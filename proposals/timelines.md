@@ -1,516 +1,361 @@
 # Proposal: timelines
 
-**Status: proposed, not agreed.** Nothing here exists. The principles it stands on are
-already agreed — one address space with four writers, keyframes are document and values are
-derived, connection > lane > manual, Read/Off/Write — and live in
-[docs/decisions.md](../docs/decisions.md#a-timeline-and-a-viewport-over-one-parameter-address-space);
-this is the shape built on them. When it is agreed, its decisions join that entry as *Agreed,
-not built*; when it is built, the behavior moves to `docs/`. Everything it stands on is built:
-the tab bar and the workspace kind ([docs/ui.md](../docs/ui.md#the-tab-bar)), the project
-folder a timeline is saved in ([docs/architecture.md](../docs/architecture.md#the-project)),
-and the event half for cues ([docs/cpu.md](../docs/cpu.md#the-event-half)).
-[timelines-mockups.html](timelines-mockups.html) is the page this was drawn on: the object
-model, the tab, the jump rule, and today's A/B practice mapped onto it.
+**Status: agreed, being built.** A timeline is a video editor inside the
+project: clips, pictures, sound, words and live patches on rows, cut together and saved as a
+finished video. [timelines-mockups.html](timelines-mockups.html) is what it looks like.
 
-## What this is for
+What it stands on is agreed and stays in
+[docs/decisions.md](../docs/decisions.md#a-timeline-and-a-viewport-over-one-parameter-address-space):
+one address space with four writers, keyframes are document and values are derived, connection >
+lane > manual, Read/Off/Write. When this is agreed its decisions join that entry; when it is
+built, the behavior moves to `docs/`.
 
-Three things a performer cannot do today, and one object that gives all three:
+## What it is for
 
-- **Compose.** Arrange several Outputs on one frame with position, rotation, scale, opacity
-  and a blend mode, by dragging handles on a picture rather than typing numbers. Change what
-  is under a clip, the way an adjustment layer does, by putting one node in its graph.
-- **Make videos.** Render a show against an audio file, frame-accurate and repeatable, for a
-  music video or a visualizer. silvia's offline renderer does this today with `_prepareForTime`
-  driven in topological order; supersilvia already runs that model live, with the wall clock
-  as its transport.
-- **Orchestrate a set.** Automate parameters across a whole performance, jump between cues,
-  and see the big picture while still turning knobs.
+In the order they matter:
 
-The object is a **timeline**, and it is a second `WorkspaceKind` beside `Video`, following
-silvia's audio branch where a workspace's kind decides what it shows. A timeline owns no
-nodes and no compiler, so it is the kind `WorkspaceKind::is_portable` refuses — every
-reference in it points into other workspaces, and it travels with the project instead. It
-holds **references** into the one graph: an
-Output referenced by a timeline is a **clip** and is composited; any other node referenced by
-a timeline opens a **track group** of tracks over its parameters; and a **free track**,
-owned by no node, can be bound to inputs on any number of nodes in any workspace.
+1. **A finished video.** A music video, a visualizer, a cut of last night's recording.
+2. **Short upright video**, with words on it, for a phone.
+3. **A looping GIF** or a loop of video.
+4. **A set**, automated and jumped through live. It is the same object, and it is last.
 
-Two rules are the spine of everything below.
+An ordinary editor does the first three with footage alone. What only this one has is that **a
+live patch is a clip**: it sits on a row beside the footage, is trimmed and faded like it, hears
+the soundtrack, and is drawn at the size of the export and not at the size it was recorded.
 
-> **A track owns exactly the addresses bound to it. Nothing else is timeline-controlled.**
+## What it weighs
 
-> **An Output on a timeline is a clip. Nothing nests, nothing is instanced.**
+The program stays about the size it is and starts as fast as it does.
 
-## The model
+| | already in the program | to add |
+| --- | --- | --- |
+| reading and seeking video | GStreamer, all-intra copies, any frame at one cost | nothing |
+| pictures and GIFs | the decoders the nodes use | nothing |
+| words | the Text node's rasterizer | nothing |
+| layering, fades, wipes | the renderer, the mixer's blends | shaders |
+| writing MP4, WebM and GIF | the render job and its encoders | nothing |
+| sound in the file | **nothing: every file saved today is silent** | a sound encoder |
+| hearing several sounds at once | the monitor mixes any number, in mono | stereo |
 
-### The tab
+A sound encoder is part of macOS and Windows. On Linux it is one more plugin in the bundle, well
+under a megabyte. The rest is this repository's own code, so the budget is **one megabyte on each
+package**, checked by the release build. For scale, the last release's downloads were 11 MB on
+Linux, 32 to 35 MB on macOS and 43 MB on Windows, and the Linux one is 27 MB with its GStreamer
+inside.
+
+A project without a timeline pays nothing. Opening one reads its list of clips; the strips of
+frames and the waveforms come from the project's `cache/`, off the frame thread, and a clip shows
+its name until they do.
+
+**What would break this is left out**: speech recognition for automatic captions (a model is 75 MB
+and up), stock music and effects, frame interpolation, and anything that needs an account.
+
+## The tab
+
+`WorkspaceKind::Timeline`, made from the `+` on the tab bar beside a new workspace. It has four
+parts, and the first is the one already there:
+
+- **Media**, at the left, as under the Main Input today, with the project's Outputs in it as well.
+- **The viewer**, in the middle: the picture at the playhead, with handles on the clip selected.
+- **The clip**, at the right: what the selected clip has to set, as rows with the same number
+  element every node has.
+- **The rows**, along the bottom, with the ruler and the playhead.
+
+A timeline owns no nodes. It holds references into the one graph and the project's media, so it
+travels with the project and is not exported alone.
+
+## Rows and clips
 
 ```rust
-WorkspaceKind::Timeline
-
-pub struct Timeline {                 // stored on the Graph beside the workspace it is
-    pub clips: Vec<Clip>,             // compositing region, front first: order is z
-    pub tracks: Vec<Track>,           // every lane on the timeline, owned or free
-    pub audio: Option<AudioTrack>,
-    pub cues: Vec<Cue>,
-    pub length: f64,                  // seconds
+pub struct Timeline {
+    pub frame: (u32, u32),      // 1920×1080, 1080×1920, 1080×1080 or typed
+    pub fps: Fps,
+    pub rows: Vec<Row>,         // front first; sound under pictures
+    pub marks: Vec<Mark>,
+    pub looping: bool,
 }
-```
 
-Everything in it is graph data: saved in its workspace file, undoable by snapshot, edited through
-commands. A timeline referring to a node that has since been deleted keeps the reference and
-reports it, the way a dropped connection on load is reported rather than hidden.
+pub struct Row {
+    pub name: String,
+    pub kind: RowKind,
+    pub clips: Vec<Clip>,       // in order, by their start
+    pub off: bool,
+    pub ripple: bool,           // an edit here moves what comes after it. Off, and no switch yet
+}
+pub enum RowKind { Picture, Sound }
 
-**What is document and what is derived.** A clip's extent and controls, a track's curve and
-its bindings, and a cue are document: edited through commands, undoable, saved. The value a
-track produces each frame is derived, written during `tick` and never a command — a lane
-playing back must not fill the undo history. The transport's position is app state, like a
-pan. That split is the agreed rule and it decides what every struct below is for.
-
-### The compositing region
-
-```rust
 pub struct Clip {
-    pub output: NodeId,               // an Output, in any workspace
-    pub start: f64, pub end: f64,     // seconds on this timeline
-    pub controls: BTreeMap<&'static str, ControlValue>,   // x y rot scale opacity blend
+    pub id: ClipId,
+    pub source: Source,
+    pub start: Frames,          // on the timeline
+    pub length: Frames,
+    pub from: f64,              // seconds into the source
+    pub speed: f64,             // negative plays backwards, 0 holds a frame
+    pub fade: (Frames, Frames), // in and out
+    pub linked: Option<ClipId>, // a video and its own sound
+    pub controls: BTreeMap<&'static str, ControlValue>,
+}
+
+pub enum Source {
+    Video(AssetRef), Picture(AssetRef), Sound(AssetRef),
+    Output(NodeId),             // a patch, live
+    Text(TextClip),
 }
 ```
 
-**The transform is on the clip, not the Output.** Two timelines can place one Output in two
-corners. The cost is a second owner of addresses: the graph owns `Node.controls`, a timeline
-owns `Clip.controls`, and a lane, a MIDI fader and a viewport gizmo write both through one
-`Address` enum. silvia made the same call for its mixer, where which channel an Output is on
-is mixer state. The alternative — a layer as a node, whose position and opacity are controls
-on it — would make every placement a node in the graph and every Output placeable exactly
-once; the clip is what lets *a meter drive a layer's rotation* without that, because a clip
-control is an address like any other.
+**Time on a timeline is counted in frames**, so a cut lies on a frame and two clips that meet leave
+no gap of a rounding error. The end of a timeline is the end of its last clip.
 
-**Z-order is the clip list.** Layers are ordered and a DAG is not, and expressing order
-through connection order or a `z` control was the one part of this that did not extend the
-graph; a front-first `Vec<Clip>` says it plainly, and reordering is a list edit.
+**There is no media track beside the clips.** A file dropped on a row is a clip. The earlier shape
+of this proposal had an Output as the only clip and brought files in last, through tracks bound to
+inputs; for cutting video that is backwards.
 
-An Output whose clip is not under the playhead **does not render**. Cost is bounded by what
-is on stage now. An Output on no timeline renders as it does today, a buffer other graphs may
-sample.
+**A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other.
 
-### Below: a clip that changes what is under it
+**Rippling comes soon after, and the data is ready for it.** To ripple is for an edit to push or
+pull everything after it. Three things make that a switch and not a rewrite:
 
-**`below`** is a Source node whose picture is everything the compositor has laid down under
+- `ripple` is on the row and saved from the first version, off.
+- **An edit names every clip it changes.** `Command::EditClips` carries each clip's new start,
+  length and place in its source, and applies them as one step or not at all. A plain move carries
+  one clip, a rippled one carries the rest of the row, and nothing else tells them apart.
+- What a gesture changes is worked out by one function from the row, the gesture and `ripple`. The
+  picture under the pointer while dragging is drawn from the same answer.
+
+**A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
+transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
+it one of the mixer's wipes. There is no transition object to add, lose or line up.
+
+### The gestures
+
+| | |
+| --- | --- |
+| drag from Media, or from a file manager | a clip where it is dropped; a file from outside is imported on the way |
+| drag its middle, its end | moves it, trims it |
+| `S` | cuts what is under the playhead, on the selected clips or on every row |
+| `Delete` | takes it out and leaves the gap |
+| drag a corner at its top | a fade |
+| `Alt` and drag its end | stretches it: the speed changes and not the part played |
+| `Space` | plays and stops, while a timeline is in front |
+| arrows, `Home`, `End` | a frame, the start, the end |
+| `M` | a mark at the playhead |
+
+Edges catch on other edges, the playhead, marks and **the beats of the soundtrack**, which the
+analyzer already finds. Every gesture is one command and one undo step. All of this is an ordinary
+editor's, on purpose: a hand that knows one knows this one.
+
+### Dropping a file in
+
+A file is converted once, on import, to a copy in which any frame can be reached at one cost. That
+is what makes scrubbing exact, and it takes a while and some disk: twelve seconds of 1080p is about
+25 MB. **The clip can be used while that happens.** Its length and its first frame are known at
+once, so it is placed, trimmed and cut straight away, and it shows a still with a bar on it until
+its copy is ready. An export waits for the copies it needs and says so.
+
+## A patch on a row
+
+An Output is dragged on from Media like a file. Its clip has no length of its own, so it is as long
+as it is made.
+
+**The playhead is the time.** Everything in a patch that moves reads the one clock, and the
+timeline drives it, so a patch at ten seconds looks the same wherever its clip begins, and trimming
+a clip never shifts what is in it. A soundtrack reaches the patch as the Main Input's file does
+now, so what reacted live reacts in the render, to the sample.
+
+**An Output that no clip shows at the playhead is not drawn**, so a timeline of forty patches costs
+what the two on screen cost. One that remembers earlier frames is started
+a second before its clip, or as long as its render warm-up says.
+
+**An Output may be on a timeline as often as wanted**, so a patch can be cut into pieces. The
+pieces are one patch at different moments and not copies of it.
+
+### Make a patch of a clip
+
+Right-click a video clip, **Make a patch of it**: a workspace opens with that clip in it, cabled
+into an Output, and the clip on the row becomes that Output. Put anything between the two. The node
+is **Clip**, a Source that gives whatever part of the file the timeline is showing; trims, cuts and
+speed stay the timeline's.
+
+This is the effects panel. There is no second list of effects to build and learn, since every node
+in the library is one, and a chain saved as a preset goes on the next clip in one step.
+
+### Lens: a patch that changes what is beneath it
+
+**Lens** is a Source node whose picture is everything the compositor has laid down under
 its clip this frame. Cabled through any chain into an Output, it makes that Output's clip an
-adjustment layer: an `invert` between `below` and the Output inverts what is beneath, a blur
+adjustment layer: an `invert` between `Lens` and the Output inverts what is beneath, a blur
 blurs it, a Rotozoom spins it. There is no adjustment flag on a clip and no second kind of
-layer. **Putting `below` in the graph is what makes a clip one.**
+layer. **Putting `Lens` in the graph is what makes a clip one.**
 
 The clip's own controls then mean what they mean on an adjustment layer elsewhere, with
 nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untouched one. A
 blend mode blends the adjusted picture into what it came from. A clip scaled down and turned
 adjusts the region it covers and leaves the rest alone.
 
-**`below` is sampled in its clip's frame.** Its uv runs through the inverse of the clip's
+**`Lens` is sampled in its clip's frame.** Its uv runs through the inverse of the clip's
 transform onto the stage, so after the compositor places the Output, every pixel lands on the
 stage pixel it was taken from. A rotated adjustment clip lines up with what it adjusts to the
 pixel. Stage outside every clip under it is transparent black.
 
 **It is premultiplied**, as every color in the graph is: the composite so far is
-premultiplied already, and `below` hands it over unconverted. Stage no clip covers is
+premultiplied already, and `Lens` hands it over unconverted. Stage no clip covers is
 `vec4(0.0)`, not opaque black.
 
-Four rulings settle what `below` means everywhere it could be ambiguous:
+Four rulings settle what `Lens` means everywhere it could be ambiguous:
 
-1. **It is this frame's composite, not the last one.** A `below` one frame late would show
+1. **It is this frame's composite, not the last one.** A `Lens` one frame late would show
    the picture under a clip at partial opacity twice, a frame apart, on anything moving, and
    the edge of a partly covering clip would tear the same way. So the compositor interleaves
    for it, as [the compositor](#the-compositor) says.
-2. **An Output that reaches `below` is placed once**: one clip, on one timeline. A second
-   placement is refused with the reason, and so is the cable that would bring `below` into an
-   Output already placed twice. One placement is one picture under it. A `below` fanned out to
+2. **An Output that reaches `Lens` is placed once**: one clip, on one timeline. A second
+   placement is refused with the reason, and so is the cable that would bring `Lens` into an
+   Output already placed twice. One placement is one picture under it. A `Lens` fanned out to
    two Outputs is not a conflict: each Output's program compiles its own, bound to its own
    clip.
-3. **Off stage, `below` is transparent black.** An Output on no timeline, or whose clip is
+3. **Off stage, `Lens` is transparent black.** An Output on no timeline, or whose clip is
    not under the playhead, still previews in the graph, and the chain has nothing to work on.
 4. **Another graph sampling that Output gets the adjusted picture of the last frame**, as
    sampling any Output does today. Nothing new.
 
-`below` costs no reproducibility. It is made only from other clips, so a render is the same
+`Lens` costs no reproducibility. It is made only from other clips, so a render is the same
 twice when they are, and it carries nothing across a loop's wrap that they do not.
 
-### Tracks
+## Words
+
+A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
+behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
+person's own are saved beside them.
+
+**Captions** are text clips on a row of their own, one style for all of them, typed in a list with
+their times beside them. A `.srt` file is read and written. A style can light each word in
+turn, spread over the line's time by the length of the words. Nothing listens and writes them down:
+see [what it weighs](#what-it-weighs).
+
+A text port's words can fill a text clip, so a patch can write on the video.
+
+## Sound
+
+A video brings its sound with it as a second clip on a Sound row, linked so the two move and trim
+together, and unlinked with one click. A sound clip has a volume, two fades and a waveform, and a
+row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
+
+**Played at another speed, sound goes up and down in pitch as tape does**, which is what the
+monitor does today. Keeping the pitch is a switch on the clip, and GStreamer's own `scaletempo`
+does it.
+
+**This is the largest piece of new work here.** Today a soundtrack is decoded to mono, for the
+analyzer, and nothing writes sound to a file. A timeline needs it in stereo, mixed the same way
+live and in an export, and encoded beside the picture. The recording and the ordinary render gain
+sound by the same work.
+
+## Moving things over time
+
+Any number on a clip, and any knob in any patch, can have a **lane**: a curve under the row or
+under the node's name, with a point added by turning the knob while the playhead is somewhere.
+Lanes are the agreed address space, so nothing about them is particular to clips.
 
 ```rust
-pub struct TrackId(u32);
+pub struct Lane { pub writes: Vec<Address>, pub curve: Curve, pub mode: LaneMode }
 
-pub struct Track {
-    pub id: TrackId,
-    pub name: String,
-    pub owner: Option<NodeId>,        // Some: drawn in that node's group. None: a free track
-    pub bindings: Vec<Address>,       // the inputs this track writes; one for owned, any for free
-    pub kind: TrackKind,
-    pub mode: LaneMode,               // Read, Off, Write: the console model; Off is not delete
-}
-
-pub enum TrackKind {
-    Automation { curve: Vec<(f64, f32)> },       // → a number control
-    Cycle      (Cycle),                          // → a number control, seamless by construction
-    Color      { clips: Vec<ColorClip> },        // → a color control: picker clips
-    Media      { clips: Vec<MediaClip> },        // → a varying color input: file, image or gif clips
+pub enum Curve {
+    Points(Vec<Point>),         // time, value and how it leaves: held, straight or eased
+    Cycle { rest: f32, peak: f32, turn: f32, times: u32, phase: f32 },
 }
 ```
 
-`Cycle` is [its own section](#loops-and-being-seamless-by-construction): it is the kind a
-loop is made of, where `Automation` is the kind a show is made of.
+- **Connection > lane > manual.** A knob a lane drives shows a tag that names the timeline, and a
+  click goes there. Read, Off and Write are on the tag.
+- **A cycle always closes.** It ends where it began and goes round a whole number of times, so a
+  timeline that loops and moves only by cycles has no seam. A curve of points may close or not.
+- A lane may write several inputs, on any nodes, which is what the earlier free track was.
+- To the compiler a lane is one more source of a uniform. A clip or a point moving rebuilds
+  nothing.
 
-**A track is the source. An input binds to it.** The timeline has two lane regions below
-the compositing region, and both are made of the same `Track`:
+## Loops
 
-- **Node groups.** A track with an owner is drawn under that node's header, one lane per
-  bound input. A group exists the moment one of the node's parameters has a track, and is
-  grouped per node for display only, as `decisions.md` already says.
-- **Free tracks.** A track with no owner is drawn in its own region and can be bound to
-  **any number of inputs on any nodes in any workspace**. One media track can feed three
-  effect chains; one color track can tint five things. It is the sharing a fan-out cable
-  gives, from a source that lives on the timeline rather than in a graph.
+**Loop** on the ruler plays the timeline round, and an export of it is exactly its frames with the
+first not repeated at the end. Patches with a memory are run through once before the first frame is
+kept, which is the render's own Run warm-up. A Master Gear can take its length from the timeline,
+so a patch built on one closes with it. As for a render, nothing is measured or promised about the
+seam: see
+[docs/decisions.md](../docs/decisions.md#one-transport-over-the-one-clock-and-every-rate-integrates-it).
 
-A **media clip** on a track has in and out points, speed and direction, and a file, image
-or gif. The track owns the decoder: a `video::Player` opened on the timeline's tick, asked
-each frame for the frame the playhead implies, publishing an `Arc<Frame>` the way a CPU node
-does, keyed by `TrackId` rather than `NodeId`. Scrubbing a media track scrubs the picture by
-construction. The `video` node stays for the other case, a file whose position a cable
-drives.
+## Exporting
 
-Outside every clip on a track, and when the track is `Off`, the input is what it is
-unplugged: its picker, or the hue wheel. **A track is a fourth writer, present or absent,
-not a replacement for the port.**
+**Export…** saves the timeline with the [render job](../docs/rendering.md#the-render-job): every
+frame in its turn, nothing dropped, the same twice. The window has four choices that fill
+the rest in, all of them editable: **Video** (MP4), **Upright video** (MP4), **GIF**, and
+**Transparent** (WebM or PNGs). It says how large the file will be, roughly, before it is made.
+The result lands in Media, under Renders.
 
-### What a bound input compiles to
+## Playing it live
 
-`CompileContext::input` has five cases today. An input bound to a track is a sixth, and it
-is the only place this proposal reaches the compiler:
+A timeline's picture is offered wherever an Output is: on A or B in the mixer, in a window, over
+NDI. So a finished piece is played in a set beside patches. A jump while live moves the playhead
+and leaves trails and slews as they are; an export starts from nothing. **Cues**, a mark
+that jumps, stops or fires an action, come with the last step.
 
-| track kind | the input yields |
-| --- | --- |
-| `Media` | `(u_track_7_on > 0.5 ? texture(u_track_7, aspect(uv)) : <what the port would be unplugged>)` |
-| `Color` | `(u_track_7_on > 0.5 ? u_track_7 : <what the port would be unplugged>)` |
-| `Automation` | `u_track_7`, no gap: a curve always has a value |
+## How it is drawn
 
-A track's kind is fixed when it is made, so its compiled shape is fixed: binding or
-unbinding a track is a structural edit and recompiles, as `Connect` does; a clip moving
-under the playhead is a uniform and recompiles nothing. That keeps the recompile boundary
-where it is: **changing what the graph is costs a shader rebuild, changing what it does
-costs a float**. The `_on` uniform is the "present or absent" bit, so a gap never rebuilds.
+A pass in `render/composite.rs`, after the tick's Outputs: for each picture row from the back,
+the clip's texture placed by its transform, faded and blended into the frame. A cut or a move
+changes the list it walks and no shader. It reads this tick's Outputs and not the last's, so
+an export is right to the frame. A clip whose Output has a Lens in it splits the pass, as above.
 
-Several inputs bound to one free track all name the same uniform, so an Output program
-holds one sampler per track it uses however many nodes read it, and the renderer uploads a
-track's frame once per program, skipping an `Arc` it has already seen as it does for a
-camera.
-
-### The audio track
-
-One audio file per timeline. It is a source: bands, level and beats reach the graph as
-uniform numbers and cues the way `audioin` publishes them, so a graph built against the
-microphone plays against the file unchanged. In render mode it is also the clock's
-authority, which is where `decisions.md` already puts a running audio device.
-
-### Cues
-
-A cue is a time and an action: jump to a time, start or stop the transport, or fire an
-`Action` output into the graph. A cue that fires is an event with `at`, the way a
-`bpmclock` beat is, so a cue between two frames lands where it was placed rather than on the
-frame that noticed it.
-
-## Precedence, and the tag
-
-An address can be written by hand, by a cable, by a track, or by MIDI. `decisions.md` sets
-the order, connection > lane > manual, and says the winner must be visible. The mechanism is
-silvia's cross-workspace tag, generalised: **a control whose address is owned by something
-off screen shows a pill saying what, and clicking it goes there.** A cable from another tab
-already needs one; a track on a timeline tab is the same case.
-
-The pill on a bound input names **the track**: its icon by kind, its name, and the timeline
-it is on. Clicking it activates that timeline tab and scrolls to the track. The track's
-`Read`, `Off` and `Write` live on the pill, so a knob is taken back or recorded without
-leaving the node editor. On the timeline the track header carries the reverse tags, one per
-binding: the node, its input, and its workspace, each clickable. A free track bound five
-ways shows five.
-
-## The transport
-
-The transport sets `Clock::elapsed`. Nothing else changes about the clock: there is one, and
-a timeline is a coordinate system over it, as `architecture.md` says a clip's local time is.
-
-Two modes, and they are modes of the transport, not two kinds of show:
-
-| | jump means | for |
-| --- | --- | --- |
-| **Live** | lane-driven values take the lane's value at the target; **all other state carries across** | a set: trails keep decaying, slews keep sliding, the camera is the camera |
-| **Render** | state is reset and run forward from a warm-up point before the frame | a file: frame 1200 renders the same twice |
-
-A third bit, orthogonal to both: **`looping`**, which wraps the playhead at `length` instead
-of stopping. Live, it is how a timeline runs unattended behind a set. In render, it is what
-[a seamless loop](#loops-and-being-seamless-by-construction) is exported from.
-
-Render mode needs one bit per node the registry does not yet carry: **does your tick
-integrate `dt`**. GLSL, `video`, and a sequencer's which-step arithmetic are pure in time and
-seek for free. `slew`, `autogain`, `autoexposure` and a free-running `video` integrate and
-need reset-then-run. silvia found the same bit building Phase 5 of its offline renderer and
-gave it a warm-up of *black*, *hold* or *run the sequence*; render mode here has the same
-three.
-
-Sources that can only answer *now*, a camera or a microphone, are not refused in render
-mode. They are what they are, the frame is still deterministic given what they gave, and a
-render with a camera in it is a choice someone made. silvia's `offlineBlocked` taint is not
-ported; the timeline is not an offline renderer that happens to run live, it is the live
-transport that can also step.
-
-## Loops, and being seamless by construction
-
-A **seamless loop** — a clip whose last frame flows into its first with no visible seam — is
-the most shareable artifact this program can make. It is the native form of every place
-moving images travel, it needs no player controls and no context, and it is produced as a
-byproduct of ordinary use rather than as a separate export chore. It should be a first-class
-thing the timeline makes, not something a careful person can achieve.
-
-The prior art is ours: **torquigen** (`js/animator.js`) made every animation seamless by
-refusing to represent a curve that was not. Two ideas carry over, and one is worth
-tightening.
-
-### A cycle, not a curve
-
-torquigen gives each animated control a **start value, an inflection value and an end value**,
-an **inflection point** in normalized time, **two tween functions** — one per segment — and an
-integer **repeat count**. Time is normalized and wrapped, `adjustedT = (t * nT) % 1`, and the
-two segments are evaluated either side of the inflection:
-
-```js
-if (adjustedT <= inflectionPoint) {
-    adjustedT /= inflectionPoint;
-    value = firstTweenFunction(startValue, inflectionValue, adjustedT);
-} else {
-    adjustedT = (adjustedT - inflectionPoint) / (1 - inflectionPoint);
-    value = secondTweenFunction(inflectionValue, endValue, adjustedT);
-}
-```
-
-The shape is right and one field is wrong. **A separate end value is the only way to break the
-loop**, so it should not exist: the value at the end of a cycle *is* the value at its start,
-and there is nothing to get wrong because there is nothing to type.
-
-```rust
-pub struct Cycle {
-    pub rest: f32,              // the value at phase 0, and therefore at phase 1
-    pub peak: f32,              // the value at the inflection
-    pub inflection: f32,        // 0..1, where the turn happens
-    pub out: Tween,             // rest → peak
-    pub back: Tween,            // peak → rest
-    pub cycles: u32,            // whole cycles per loop. never fractional
-    pub phase: f32,             // 0..1, where in its cycle this track starts
-}
-
-pub enum Tween { Constant, Linear, EaseIn, EaseOut, EaseInOut }
-```
-
-Two guarantees fall out of the type, not out of care:
-
-> **A `Cycle` returns to `rest` at the end of every cycle, because `rest` is both ends.**
-
-> **`cycles` is a `u32`, so every track completes a whole number of cycles in one loop
-> length, and every track wraps at the same instant.**
-
-`phase` is what lets two tracks on the same period run against each other — a scale swelling
-while a rotation lags a quarter turn behind it — without either leaving the loop.
-
-Five tweens is the right number. torquigen shipped exactly these and never wanted more, and a
-longer list is a worse control: what makes a loop feel alive is `cycles` and `phase` disagreeing
-between tracks, not a sixteenth easing curve.
-
-### Both kinds, for both jobs
-
-`Automation` stays. The two kinds are for different work and neither replaces the other:
-
-| kind | for | seamless |
-| --- | --- | --- |
-| `Cycle` | a loop: something that breathes, forever | **by construction** |
-| `Automation` | a show: a music video, a set, a thing that goes somewhere | only if authored so |
-
-A timeline with `looping` set and every number track a `Cycle` is seamless without anyone
-checking. That is the case worth making effortless, because it is the case that produces
-something to share.
-
-### What still breaks a loop, and saying so
-
-Wrapping the curves is not sufficient, because the graph carries state the timeline does not
-own. The good news is that **the bit needed to detect this is already in this proposal**:
-render mode requires each node to declare *does your tick integrate `dt`*, and that same bit
-answers *can this loop seamlessly*.
-
-| what breaks it | why |
-| --- | --- |
-| `slew`, `autogain`, `autoexposure` | they integrate `dt`; their state at the wrap is not their state at zero |
-| an Output with frame history | feedback carries a picture across the wrap |
-| `video` on a free-running clip | its position at the wrap is not its position at zero unless the clip's length divides the loop's |
-| `counter`, `adsr`, a free-running `bpmclock` | event state that does not reset |
-
-The answer is not to forbid any of them — a trail decaying across the wrap is often exactly
-what makes a loop good, and a feedback loop that has *converged* is seamless in practice even
-though its state is not identical. So the timeline **reports** rather than restricts:
-
-> **The loop badge.** A timeline with `looping` set shows one indicator: *seamless*, or
-> *seamless after warm-up*, or a list of what carries across. Each entry names the node and
-> is clickable, the way a dropped connection on load is reported rather than hidden.
-
-*Seamless after warm-up* is the common and interesting case, and it is already solved by
-machinery this proposal needs anyway: run the transport from zero for one full loop length
-before recording, so integrators have converged and feedback has settled, then record the
-second pass. That is exactly the **run the sequence** warm-up mode render mode already
-carries.
-
-### Exporting one
-
-Given render mode and the frame writer, a loop export is not new machinery — it is render
-mode with three constraints:
-
-- the range is exactly `0..length`, not a user-typed in and out
-- the warm-up is *run the sequence* for one full length, always
-- the last frame is `length - 1/fps`, never `length`, because the frame at `length` **is**
-  the frame at zero and writing both is the one way to put a stutter in an otherwise perfect
-  loop
-
-The formats are the ones already in the box: H.264 or AV1 in MP4 through the encoders
-`video/clip.rs` already probes, WebM, and a GIF through `imagegif`'s own decoder. torquigen
-exported WebM, GIF and PNG for the same reason.
-
-`Export ▸ Loop…` on a looping timeline, with a length, a resolution and a format, and the
-progress reaching the tab the way a transcode reaches a `video` node's button.
-
-## The viewport
-
-The composite of the timeline's clips under the playhead, drawn in the preview panel when a
-timeline tab is active. Which display it goes to belongs to the mixer and projector work and
-is out of scope here.
-
-The viewport is a **second editor**, per `decisions.md`: dragging a clip's handle emits
-`SetClipControl`, the same shape as a knob scrub, coalesced the same way into one undo step.
-Corners scale, a ring rotates, the body moves, the wheel sets opacity. Nothing about the
-gizmo is stored; it is drawn from the clip's controls each frame.
-
-## The compositor
-
-One render pass after every Output has rendered: for each clip under the playhead, back to
-front, sample the Output's published texture with the clip's transform and blend it. It is
-silvia's main mixer with n channels and z-order instead of two channels and a crossfader, and
-its eight wipes are blend modes here. It samples published textures, so it is **one frame
-late**, which is what a delayed port already means and what the mixer already accepted.
-
-**A clip whose Output reaches [`below`](#below-a-clip-that-changes-what-is-under-it) breaks
-the pass in two.** The compositor resolves the composite so far into a texture, renders that
-Output then, with the texture bound as its `below`, and composites the result before going on
-up the list. Each Output is already its own pass, so this changes the order of passes, not the
-compiler. It costs one resolve per adjustment clip on stage, which is bounded the way the rest
-of the compositor is.
-
-It lives in `render/` beside `OutputRenderer`, is not a node, and needs no compile step: a
-clip added or reordered changes a list the pass walks, not a shader.
-
-## Rendering to a file
-
-**The engine for this is [offline-render.md](offline-render.md)'s, not this proposal's.** The
-inverted clock, the *integrates* bit, `CpuNode::reset`, the warm-up modes, the
-full-resolution readback and both frame writers are built there, on the Output node, and a
-timeline drives them from its transport instead of from a button.
-
-What is left here is the driving: the transport steps `1/fps` per frame, the audio track is
-analyzed at virtual time, every Output on stage renders, the compositor runs, and progress
-reaches the tab the way a transcode reaches a `video` node's button.
+**Decoders are the limit, not layers.** A clip needs one while it is under the playhead, and the
+next clip's is opened a second ahead so a cut does not wait. Clips past the third playing at once
+on one machine may drop to a smaller copy while live; an export never does.
 
 ## What changes elsewhere
 
 | where | change |
 | --- | --- |
-| `graph/` | `Timeline`, `Clip`, `Track`, `Cycle`, `Cue`; `Address` as the one thing all four writers target |
-| `compile/` | the sixth input case: an input bound to a track |
-| `command.rs` | clip and lane edits; `SetClipControl`; transport commands are app state, not edits |
-| `clock.rs` | *(from [offline-render.md](offline-render.md))* `set_elapsed` and the render stepper |
-| `nodes/mod.rs`, `nodes/cpu.rs` | *(from [offline-render.md](offline-render.md))* the *integrates* bit and `CpuNode::reset` |
-| `render/composite.rs` | new; the only new `unsafe`; the resolve and the interleaved render for a clip that reaches `below` |
-| `nodes/` | `below`, a Source sampling a texture the renderer binds per Output program, as a camera's is |
-| `render/` | track textures, uploaded once per program, keyed by `TrackId` beside the node-keyed source textures |
-| `ui/timeline.rs`, `ui/viewport.rs` | new; return actions, never mutate |
-| `ui/node_widget.rs` | the tag on a track-bound control, naming the track, with its mode |
-| `workspace.rs` | the timeline fields, `#[serde(default)]` |
-| `audio/` | `Analyzer` over a decoded file at a given time |
-| `video/` | a `Player` owned by a media track rather than a node; the same type |
-| `docs/decisions.md` | the timeline-and-viewport entry gains what this settles |
-
-## Tests
-
-- **Layer 1.** Timeline data round-trips through the file and undo. A lane's value at a
-  time. A clip under and not under the playhead. Live jump: an automated control takes the
-  lane value, a slew's state is unchanged. Render jump: a slew is reset and re-run. The
-  *integrates* bit agrees with a tick that reads `dt` (a registry test, as
-  `reads_frame_history` is checked today). GLSL snapshots of an input bound to each track
-  kind, and of two inputs bound to one free track naming one uniform. Binding recompiles,
-  a clip moving does not, asserted the way `tests/controls.rs` asserts the boundary today.
-- **Layer 2.** Add a timeline tab; drag an Output onto it by name; the clip is in the tree;
-  the Output's control shows a lane tag after a lane is drawn; clicking the tag switches
-  tabs. The viewport gizmo emits one coalesced command per drag.
-- **Layer 3.** Two Outputs composited at known transforms and blend; read the pixels back.
-  A `below` through `invert` at opacity 0.5 over a checkerboard clip reads back as the half
-  mix. A `below` clip scaled and rotated over a checkerboard, with nothing between `below`
-  and its Output, reads back identical to the checkerboard alone. A `below` off stage is
-  `vec4(0.0)`. A second placement of an Output that reaches `below` is refused.
-- **Layer 4.** A rendered file of a checkerboard against a click track has the frame count
-  the length and fps say, and frame *n* rendered twice is identical.
+| `graph/` | `Timeline`, `Row`, `Clip`, `Lane`; `Address` as the one thing all four writers target |
+| `command.rs` | the edits; the playhead is app state, as a pan is |
+| `audio/` | a stereo decode beside the analyzer's mono, and one mix for the device and the file |
+| `video/encode.rs` | a sound stream in each kind of file |
+| `video/` | a player owned by a clip, the same type; strips of frames for the cache |
+| `render/composite.rs` | new |
+| `nodes/` | Clip and Lens, two Sources; the text rasterizer's outline and ground |
+| `synth/offline.rs` | a render whose picture is the composite |
+| `ui/timeline/` | new: the rows, the viewer, the clip panel; they return actions and change nothing |
 
 ## Order of work
 
-1. `WorkspaceKind::Timeline` and an empty timeline tab with a transport that sets
-   `elapsed`. Play, pause, scrub. Nothing on it yet; every Output still renders.
-2. Clips. Drag an Output onto the tab; extent gates its render; the compositor; the
-   viewport with gizmos. This alone is the composition goal.
-2b. **`below`.** The node, the interleaved compositor and the placed-once rule. Small on top
-   of step 2, and it touches no compiler case: `below` is a source texture.
-3. Owned tracks: automation and color, the `Address` enum, the sixth compile case, the tag
-   with Read/Off/Write. This is the automation goal in its live form.
-4. The audio track as a source, from a file.
-5. Render mode: the integrates bit, warm-up, the stepper, the frame writer. This is the
-   music-video goal.
-5b. **Cycles and the loop.** `TrackKind::Cycle`, the `looping` transport bit, the loop badge
-   from the integrates bit already landed in step 5, and `Export ▸ Loop…`. Small on top of
-   step 5 and the step that makes something worth showing anyone, so do not let it slide
-   behind steps 6 and 7.
-6. Media tracks, with the track-owned player and the track texture path. Then free tracks,
-   which are the same `Track` with `owner: None` and more than one binding.
-7. Cues.
+Each step is something to use.
 
-Steps 1 and 2 are the smallest thing that is useful, and they touch neither the compiler nor
-any node.
+1. **Sound in a file.** Stereo, mixed and encoded, first in the render and the recording that
+   exist. It is the part with the most to find out and everything else leans on it.
+2. **Cut.** The tab, the rows, drag from Media, move, trim, cut, catch, undo. The
+   viewer with handles. Outputs as clips. Fades and cross-fades. Volumes. The frame shapes. Export.
+   *A finished video.*
+3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. The wipes. Marks and beats
+   to catch on. Loop and GIF. *A post, and a loop.*
+4. **Patches.** Make a patch of it, and Lens. Lanes on clips and knobs, and cycles.
+   *What no other editor does.*
+5. **Live.** On A and B, jumps, cues.
 
-## Open questions
+## Tests
 
-- **What `below` is called.** The name is a working one. It says where the picture comes
-  from, which is the thing to know when reading a graph, but it has not been chosen.
-- **Is `Cycle` a track kind, or a mode any number control can be put into?** As a track it
-  fits the model with no new concept, and it is proposed that way. But a cycle is small,
-  needs no lane to draw, and a performer may want one on a knob without a timeline existing
-  at all — which would make it a property of the control, and a different proposal.
-- **Should `cycles` be allowed to divide as well as multiply?** A track at one cycle per
-  four loops is still seamless if the *loop* is four lengths long, but it is not seamless at
-  one length, and a `u32` says no to the whole question. A rational `n/d` with `d` dividing
-  the loop count is the general answer and may be more rope than anyone wants.
-- **Which timeline is live, and what the projector shows** when several exist. Mixer and
-  projector work; deferred.
-- **Does an Output keep rendering off stage** between its clips, so its trails are warm at
-  the next one? Same scope; deferred. Until then, an Output between clips goes cold.
-- **Per-pixel time.** A lane on a `time` port is a uniform number per frame. Whether a node
-  should ever receive a different `t` per pixel, for slit-scan and retimed subtrees, is the
-  one question the meditation this grew from left open, and this proposal does not touch it.
-- **Should uniform number tracks be free too?** Nothing above stops an automation track with
-  no owner driving five knobs; the shape is identical. The proposal states it for color and
-  media because that is what was asked for.
-- **A bound input and a cable at once.** Precedence says the cable wins. Does binding a
-  track to a connected input refuse, or bind and wait?
-- **Nesting.** The second spine rule rules it out: a timeline is not a clip on another
-  timeline, and an Output is not instanced. If it ever comes back it is a compiler-naming
-  problem rather than a UI one — two uses of one group collide on `{slug}{id}_{key}`, so
-  either a group is copied on use or names become path-qualified — and a nested timeline's
-  zero would have to be passed down like `time` rather than read from a global.
+- A timeline survives a save, a load and an undo. Every gesture is one step.
+- A row's clips are in order and none lies wholly over another, after any sequence of edits, with
+  `ripple` off and on: a property test over random ones.
+- A cut in the middle of a clip exports to the same frames and samples as the clip whole.
+- The mix the device is given and the mix the file is given are the same samples.
+- A picture row over another at a known place, opacity and blend reads back as worked out by hand.
+- An export of a counting clip has the frames the cuts say, in order, and its sound ends within
+  one frame of its picture. A click on beat *n* lies on frame *n*'s first sample.
+- A hundred clips on ten rows hold the frame rate with three of them playing.
+
+## Settled
+
+- Nothing closes a gap by itself in the first version. Rippling follows, and the data carries it.
+- `Space` plays and stops while a timeline is in front.
+- A patch's time is the timeline's.
+- The node that gives what is beneath a clip is **Lens**.
+- Steps 1 to 4 come out together.
+
+## Left out
+
+A timeline on a timeline. Several cameras cut by their sound. Curved speed ramps. Tracking, keying
+beyond what the nodes do, and color scopes. Each can come later without changing what is above.
