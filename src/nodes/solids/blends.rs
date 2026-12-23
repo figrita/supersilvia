@@ -107,7 +107,7 @@ pub static STAIRS_UNION: NodeDef = NodeDef {
     slug: "stairsunion",
     category: Category::Solid,
     family: Some(Family::Combine),
-    icon: "📶",
+    icon: "🧗",
     label: "Stairs Union",
     tooltip: "A and B as one, joined by a flight of Steps stairs Radius wide.",
     inputs: &[
@@ -196,7 +196,7 @@ pub static WARP: NodeDef = NodeDef {
     slug: "warp",
     category: Category::Solid,
     family: Some(Family::Heavy),
-    icon: "🌊",
+    icon: "🛸",
     label: "Warp",
     tooltip: "Pushes space around by a smooth noise, up to Amount on each axis, Frequency cells \
               to the unit. Cable a gear's Cycles into Phase to set it flowing. Stronger warps \
@@ -234,7 +234,7 @@ pub static FOLD_PLANE: NodeDef = NodeDef {
     slug: "foldplane",
     category: Category::Solid,
     family: Some(Family::Space),
-    icon: "📐",
+    icon: "✈",
     label: "Fold Plane",
     tooltip: "Mirrors space across a plane, so the side its normal points to is drawn on both. \
               Yaw and Pitch aim the normal, from +X; Offset moves the plane along it.",
@@ -295,7 +295,7 @@ pub static WRAP: NodeDef = NodeDef {
     slug: "wrap",
     category: Category::Solid,
     family: Some(Family::Heavy),
-    icon: "🍩",
+    icon: "🌯",
     label: "Wrap",
     tooltip: "Bends the X axis into a ring of Radius round Y; the ring's circumference is 2π × \
               Radius. Repeat along X with a spacing that divides it for a seamless ring. \

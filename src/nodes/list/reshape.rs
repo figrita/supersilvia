@@ -16,7 +16,7 @@ use crate::nodes::{Category, Control, CpuNode, NodeDef, TickContext};
 pub static RESAMPLE: NodeDef = NodeDef {
     slug: "resample",
     category: Category::List,
-    icon: "📐",
+    icon: "🥄",
     label: "Resample",
     tooltip: "The List read over Count items. Nearest holds each item over a run, as every \
               list is stretched; Linear glides between neighbours, first to last; Average gives \
@@ -100,7 +100,7 @@ impl CpuNode for Resample {
 pub static SLICE: NodeDef = NodeDef {
     slug: "slice",
     category: Category::List,
-    icon: "🔪",
+    icon: "🍕",
     label: "Slice",
     tooltip: "Count items of the List from Start on, 0 being the first. A slice that runs off \
               the end stops there.",
@@ -140,7 +140,7 @@ impl CpuNode for Slice {
 pub static JOIN: NodeDef = NodeDef {
     slug: "join",
     category: Category::List,
-    icon: "🔗",
+    icon: "🤝",
     label: "Join",
     tooltip: "List A, then List B after it.",
     inputs: &[list_in("a", "A"), list_in("b", "B")],
@@ -191,7 +191,7 @@ impl CpuNode for Reverse {
 pub static SORT: NodeDef = NodeDef {
     slug: "sort",
     category: Category::List,
-    icon: "🔢",
+    icon: "🧦",
     label: "Sort",
     tooltip: "The List from lowest to highest, and its Order: where each sorted item was in \
               the List. Cable Order into a Get's Index to put another list in the same order. \

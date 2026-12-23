@@ -57,7 +57,7 @@ node! {
     /// Painterly smoothing: the mean of whichever quadrant around a fragment is flattest.
     KUWAHARA,
     slug: "kuwahara",
-    icon: "🎨",
+    icon: "🫀",
     label: "Kuwahara",
     category: Effect,
     tooltip: "Takes the mean of whichever of the four quadrants around a fragment varies \

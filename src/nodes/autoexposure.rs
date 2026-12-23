@@ -37,7 +37,7 @@ use crate::nodes::{
 pub static DEF: NodeDef = NodeDef {
     slug: "autoexposure",
     category: Category::Effect,
-    icon: "🌗",
+    icon: "📸",
     label: "Auto Exposure",
     tooltip: "Scales its input so its mean brightness sits at the target. Holds a feedback \
               loop at a level instead of letting it run away or die. In a loop that adds light, \

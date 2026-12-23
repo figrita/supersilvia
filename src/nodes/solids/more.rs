@@ -68,7 +68,7 @@ pub static CONE: NodeDef = NodeDef {
     slug: "cone",
     category: Category::Solid,
     family: Some(Family::Shapes),
-    icon: "🔺",
+    icon: "🍦",
     label: "Cone",
     tooltip: "An upright cone, capped, at its center: Bottom and Top are the radii of its two \
               ends, so a Top of 0 comes to a point.",

@@ -25,7 +25,7 @@ use std::sync::Arc;
 pub static DEF: NodeDef = NodeDef {
     slug: "syphon",
     category: Category::Source,
-    icon: "📡",
+    icon: "⛽",
     label: NAME,
     tooltip: if cfg!(target_os = "windows") {
         "A picture another app on this computer publishes over Spout, as a texture. Choose the \

@@ -41,7 +41,7 @@ use crate::nodes::{Category, Control, CpuDef, CpuNode, InputDef, NodeDef, TickCo
 pub static DEF: NodeDef = NodeDef {
     slug: "euclideanrhythm",
     category: Category::Control,
-    icon: "⚪",
+    icon: "🥁",
     label: "Euclidean Rhythm",
     tooltip: "Generate Euclidean rhythms with pulse count and rotation controls for each lane; Speed 1 plays them a bar every two seconds, or a Master Gear a bar long cabled into Time does, a bar a cycle.",
     inputs: sequencer::INPUTS,

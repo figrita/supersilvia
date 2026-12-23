@@ -19,7 +19,7 @@ const KNOB: f32 = 99.0;
 pub static DEF: NodeDef = NodeDef {
     slug: "pickline",
     category: Category::Text,
-    icon: "👉",
+    icon: "⛏",
     label: "Pick Line",
     tooltip: "One line of the text in the box. Index 0 is the first, and one past the last \
               wraps round to the first: count with a Counter to step through lyrics or a set \

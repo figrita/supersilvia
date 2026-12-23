@@ -334,7 +334,7 @@ node! {
     /// A twist and a squeeze inside one disc, both fading to nothing at its edge.
     WHIRLANDPINCH,
     slug: "whirlandpinch",
-    icon: "🌌",
+    icon: "🦀",
     label: "Whirl & Pinch",
     category: Transform,
     tooltip: "Twists the input around a center and pulls it in or out, both fading to nothing \
@@ -542,7 +542,7 @@ fn tile_slide(direction: &str) -> &'static str {
 /// The whole plane wrapped onto one rectangle of it, over and over.
 pub static TILE: NodeDef = NodeDef {
     slug: "tile",
-    icon: "🧱",
+    icon: "🀄",
     label: "Tile",
     category: Category::Transform,
     tooltip: "Wraps the coordinate onto one rectangle, so the input repeats across the frame. \

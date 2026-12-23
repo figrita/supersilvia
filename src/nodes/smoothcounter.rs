@@ -25,7 +25,7 @@ use crate::nodes::{
 pub static DEF: NodeDef = NodeDef {
     slug: "smoothcounter",
     category: Category::Control,
-    icon: "🎚",
+    icon: "🧈",
     label: "Smooth Counter",
     tooltip: "Like Counter, but smoothly interpolates toward the target value. Good for smooth fades, camera moves, etc.",
     inputs: &[

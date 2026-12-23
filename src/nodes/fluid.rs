@@ -91,7 +91,7 @@ fn sampled(
 pub static DEF: NodeDef = NodeDef {
     slug: "fluid",
     category: Category::Generate,
-    icon: "🌊",
+    icon: "💧",
     label: "Fluid",
     tooltip: "A fluid you push and dye. Push X and Push Y are added to its motion every \
               second and Dye to its color, wherever they are not zero: cable a Stroke in to \

@@ -20,7 +20,7 @@ pub static CHECKER: NodeDef = NodeDef {
     slug: "checker3d",
     category: Category::Solid,
     family: Some(Family::Color),
-    icon: "🏁",
+    icon: "🧇",
     label: "Checker 3D",
     tooltip: "Paints a solid in a checkerboard of cubes Size wide, in two colors. Mix is how \
               much of the solid's own color is painted over. The shape is untouched.",
@@ -161,7 +161,7 @@ pub static CONTOURS: NodeDef = NodeDef {
     slug: "distancebands",
     category: Category::Solid,
     family: Some(Family::Color),
-    icon: "🗺",
+    icon: "🧅",
     label: "Contours",
     tooltip: "Paints solid A in bands of two colors by how far each point is from solid B, \
               each Width thick, like the lines on a map. Offset moves them outward. B is not \

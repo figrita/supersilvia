@@ -21,7 +21,7 @@ use crate::nodes::{
 pub static DEF: NodeDef = NodeDef {
     slug: "counter",
     category: Category::Control,
-    icon: "🔢",
+    icon: "🧛",
     label: "Counter",
     tooltip: "Counts triggers, clamping or wrapping at its ends.",
     inputs: &[

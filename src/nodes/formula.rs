@@ -107,7 +107,7 @@ pub static FORMULA: NodeDef = NodeDef {
 pub static COLOR: NodeDef = NodeDef {
     slug: "colorformula",
     category: Category::Effect,
-    icon: "🎨",
+    icon: "⚗",
     label: "Color Formula",
     tooltip: "A picture from a formula you type. pic1(x, y) is Picture 1's color at a place, so \
               pic1(x + 0.1 * sin(y * 5 + a), y) bends it, and rgb(r, g, b) makes a color. A line \

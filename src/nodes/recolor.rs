@@ -56,7 +56,7 @@ node! {
     /// The picture grayed, tinted, mixed back in, and handed its own brightness again.
     COLORIZE,
     slug: "colorize",
-    icon: "🖌",
+    icon: "🦩",
     label: "Colorize",
     category: Color,
     tooltip: "Tints the picture: its own brightness times the tint color, mixed back in by \

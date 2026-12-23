@@ -32,7 +32,7 @@ use crate::nodes::{
 pub static DEF: NodeDef = NodeDef {
     slug: "adsr",
     category: Category::Control,
-    icon: "📈",
+    icon: "✉",
     label: "ADSR",
     tooltip: "Rises while the gate is held and falls when it is let go. A fresh gate restarts the attack from zero, silvia's own retrigger.",
     // The envelope is the thing being edited; see docs/decisions.md#a-trace-is-a-picture-of-

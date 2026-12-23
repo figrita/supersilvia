@@ -226,7 +226,7 @@ pub static SCATTER_SPHERE: NodeDef = NodeDef {
     slug: "scattersphere",
     category: Category::Solid,
     family: Some(Family::Heavy),
-    icon: "🦠",
+    icon: "🐡",
     label: "Scatter on Sphere",
     tooltip: "Spreads Copies of a solid evenly over a sphere of Radius, each standing on it with \
               its top facing out. A list into Copies makes as many copies as it has items. Per \

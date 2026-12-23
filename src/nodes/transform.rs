@@ -445,7 +445,7 @@ node! {
     /// The frame turned inside out between straight and round coordinates, four ways.
     POLARCOORDS,
     slug: "polarcoords",
-    icon: "🎯",
+    icon: "🐧",
     label: "Polar Coordinates",
     category: Transform,
     tooltip: "Remaps between straight and round coordinates. Into polar, a row of stripes \

@@ -132,7 +132,7 @@ pub fn whole(count: f64) -> usize {
 pub static RANGE: NodeDef = NodeDef {
     slug: "range",
     category: Category::List,
-    icon: "📶",
+    icon: "🤠",
     label: "Range",
     tooltip: "Count numbers evenly spaced From one To the other. Ends set to From Only leaves \
               the last one out, so a Range of turns closes a ring without two copies on one spot.",
@@ -185,7 +185,7 @@ impl CpuNode for Range {
 pub static GET: NodeDef = NodeDef {
     slug: "get",
     category: Category::List,
-    icon: "👉",
+    icon: "🎣",
     label: "Get",
     tooltip: "One item of a List. Index 0 is the first; an Index past the end wraps round to \
               the start. A list of indices cabled into Index gathers the items they name, in \
@@ -259,7 +259,7 @@ impl CpuNode for Get {
 pub static LENGTH: NodeDef = NodeDef {
     slug: "length",
     category: Category::List,
-    icon: "📏",
+    icon: "🐍",
     label: "Length",
     tooltip: "How many items a List holds.",
     inputs: &[list_in("list", "List")],

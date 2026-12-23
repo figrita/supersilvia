@@ -66,8 +66,7 @@ node! {
     /// The cosine palette: three waves through one number.
     COSINEGRADIENT,
     slug: "cosinegradient",
-    // silvia's code point, put back now the vendored full Noto Emoji face renders it.
-    icon: "🌈",
+    icon: "🍹",
     label: "Cosine Gradient",
     category: Color,
     tooltip: "Turns a number into a color with one cosine per channel: bias + amp · \

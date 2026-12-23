@@ -63,7 +63,7 @@ pub static INLETS: [Inlet; 1] = [Inlet {
 pub static DEF: NodeDef = NodeDef {
     slug: "particles",
     category: Category::Generate,
-    icon: "✨",
+    icon: "🎆",
     label: "Particles",
     tooltip: "Points carried by two number fields — a Fluid's Flow X and Flow Y, the Slope of a \
               noise, or two knobs for a wind — drawn as soft dots into a long exposure. Spawn \

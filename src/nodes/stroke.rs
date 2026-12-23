@@ -86,7 +86,7 @@ fn push(node: NodeId, ctx: &mut crate::compile::CompileContext, axis: &str) -> S
 pub static DEF: NodeDef = NodeDef {
     slug: "stroke",
     category: Category::Control,
-    icon: "🖌",
+    icon: "🏊",
     label: "Stroke",
     tooltip: "Turns moving points into the pictures a Fluid wants. Shape is a soft line along \
               each point's path since last tick; Push X and Push Y are that line times the \

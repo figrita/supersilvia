@@ -78,7 +78,7 @@ pub static PAINT: NodeDef = NodeDef {
     slug: "paint",
     category: Category::Solid,
     family: Some(Family::Surface),
-    icon: "🖌",
+    icon: "🪣",
     label: "Paint",
     tooltip: "Gives a whole solid one color.",
     inputs: &[
@@ -105,7 +105,7 @@ pub static DISPLACE: NodeDef = NodeDef {
     slug: "displace",
     category: Category::Solid,
     family: Some(Family::Heavy),
-    icon: "〰",
+    icon: "🚚",
     label: "Displace",
     tooltip: "Ripples a solid's surface in and out by Amount. Cable a gear's Cycles into Phase to \
               set it moving. The more it ripples, the slower the march creeps up on it.",
@@ -142,7 +142,7 @@ pub static TEXTURE: NodeDef = NodeDef {
     slug: "surfacetexture",
     category: Category::Solid,
     family: Some(Family::Surface),
-    icon: "🖼",
+    icon: "🧶",
     label: "Texture",
     tooltip: "Puts a picture on everything built so far, at the picture's own size: on All Sides, \
               on one side alone, Around the up axis, or on a Sphere. Scale is how big it is on \

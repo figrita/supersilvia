@@ -178,7 +178,7 @@ pub static MASTER: NodeDef = NodeDef {
 pub static RATIO: NodeDef = NodeDef {
     slug: "ratiogear",
     category: Category::Gear,
-    icon: "⚙",
+    icon: "🐀",
     label: "Ratio Gear",
     tooltip: "A clock that turns p times for every q turns of its parent, set by its Teeth: \
               2 : 1 is twice as fast, 3 : 2 three turns against two, and Reverse turns it the \

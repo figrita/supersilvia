@@ -21,7 +21,7 @@ node! {
     /// The gradient of a number field, as two fields.
     SLOPE,
     slug: "slope",
-    icon: "🏔",
+    icon: "⛷",
     label: "Slope",
     category: Convert,
     tooltip: "How steeply a number field rises, as two fields: X is its rise per unit of \

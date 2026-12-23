@@ -17,7 +17,7 @@ use crate::nodes::{
 pub static RANDOM: NodeDef = NodeDef {
     slug: "randomlist",
     category: Category::List,
-    icon: "🎲",
+    icon: "🃏",
     label: "Random",
     tooltip: "Count numbers between Min and Max, each chosen by Seed and its own place in the \
               list. The same seed gives the same list every time, and a bigger Count keeps the \
@@ -72,7 +72,7 @@ impl CpuNode for Random {
 pub static CIRCLE_POINTS: NodeDef = NodeDef {
     slug: "circlepoints",
     category: Category::List,
-    icon: "⭕",
+    icon: "📿",
     label: "Circle Points",
     tooltip: "Count points round a circle, as an X list, a Y list and the Angle of each in \
               turns. Start turns the first point round; Spread is how much of a turn they \
@@ -228,7 +228,7 @@ pub const BARS: usize = 64;
 pub static LIST: NodeDef = NodeDef {
     slug: "list",
     category: Category::List,
-    icon: "📊",
+    icon: "🧾",
     label: "List",
     tooltip: "Numbers drawn by hand: drag a bar up or down to set it, or across several to \
               draw them in one stroke. Count is how many there are, and each bar's height is \

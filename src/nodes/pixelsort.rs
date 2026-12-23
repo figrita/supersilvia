@@ -98,7 +98,7 @@ node! {
     /// A run of the picture cut into chunks, each chunk sorted by brightness or hue.
     PIXELSORT,
     slug: "pixelsort",
-    icon: "🧮",
+    icon: "🧹",
     label: "Pixel Sort",
     category: Effect,
     tooltip: "Walks each row or column, cuts it into chunks at hashed boundaries, and sorts \

@@ -17,7 +17,7 @@ use crate::nodes::{
 pub static DEF: NodeDef = NodeDef {
     slug: "color",
     category: Category::Generate,
-    icon: "🎨",
+    icon: "🖍",
     label: "Color",
     tooltip: "One color, everywhere. Pick it on the swatch, or cable a color in.",
     inputs: &[InputDef {

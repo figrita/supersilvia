@@ -110,9 +110,6 @@ node! {
     /// A gain about mid gray, with a brightness offset after it.
     CONTRAST,
     slug: "contrast",
-    // silvia's code point, put back now the vendored full Noto Emoji face renders it: the
-    // half-lit moon a subset font could not draw was worked around with the supersilvia-only "◐"
-    // rather than the codepoint supersilvia's own registry test now clears.
     icon: "🌗",
     label: "Contrast",
     category: Color,
@@ -186,7 +183,7 @@ node! {
     /// The negative, mixed against the original.
     INVERT,
     slug: "invert",
-    icon: "🔳",
+    icon: "🙃",
     label: "Invert",
     category: Color,
     tooltip: "The photographic negative. Mix fades between the original and the inverted \

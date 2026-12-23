@@ -207,7 +207,7 @@ node! {
     /// A relief lit from one direction: the slope of the luminance along it.
     EMBOSS,
     slug: "emboss",
-    icon: "⛰",
+    icon: "👔",
     label: "Emboss",
     category: Effect,
     tooltip: "Reads the picture as a height field and lights it from an angle, so edges \

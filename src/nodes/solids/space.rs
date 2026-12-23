@@ -143,7 +143,7 @@ pub static MIRROR: NodeDef = NodeDef {
     slug: "solidmirror",
     category: Category::Solid,
     family: Some(Family::Space),
-    icon: "🪞",
+    icon: "👯",
     label: "Mirror Space",
     tooltip: "Folds space across the planes through the center, so one side is drawn on both.",
     inputs: &[solid("input", "Solid")],
@@ -192,7 +192,7 @@ pub static TWIST: NodeDef = NodeDef {
     slug: "twist",
     category: Category::Solid,
     family: Some(Family::Heavy),
-    icon: "🌀",
+    icon: "🥨",
     label: "Twist",
     tooltip: "Turns a solid about its upright axis by Rate turns for every unit up, or about \
               the axis its Solid row's cube chooses. Far from the axis the march slows down to \

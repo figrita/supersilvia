@@ -38,7 +38,7 @@ const HI_HZ: f64 = crate::audio::SCOPE_HI_HZ as f64;
 pub static BANDS: NodeDef = NodeDef {
     slug: "bands",
     category: Category::List,
-    icon: "📊",
+    icon: "🎸",
     label: "Bands",
     tooltip: "A Spectrum gathered into Count bands, Low to High, each as wide as the last on a \
               musical scale: every band the average of the spectrum under it. Cable in an audio \

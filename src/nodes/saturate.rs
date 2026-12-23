@@ -70,7 +70,7 @@ node! {
     /// The dull colors lifted while the vivid ones stay where they are.
     VIBRANCE,
     slug: "vibrance",
-    icon: "✨",
+    icon: "🦚",
     label: "Vibrance",
     category: Color,
     tooltip: "Lifts the muted colors while the already vivid ones barely move; a negative \
