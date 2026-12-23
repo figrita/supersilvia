@@ -100,6 +100,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Ranges => &ranges::RANGES,
         Region::Viewfinder => &viewfinder::VIEWFINDER,
         Region::Buttons(_) => &buttons::BUTTONS,
+        Region::Adjust => &buttons::ADJUST,
         Region::XyPad => &xypad::XYPAD,
         Region::Paint(_) => &paint::PAINT,
         Region::Brush => &paint::BRUSH,
@@ -154,6 +155,8 @@ pub enum RegionEvent {
     Touch(crate::nodes::cpu::Touch),
     /// Unfold the Main Input panel, where the rig's one source is chosen.
     RevealMainInput,
+    /// Open the window this node's model is converted in.
+    AdjustModel,
 }
 
 /// What the node published this frame, for the regions that draw it.

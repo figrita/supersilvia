@@ -83,6 +83,9 @@ raw-window-handle = "0.6"
 # are off, since nothing here opens them.
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 
+# A model's distances go to the GPU as half floats. Already in the tree under naga.
+half = { version = "2", default-features = false }
+
 # Linux's and macOS's: the synth thread's own CPU clock, `CLOCK_THREAD_CPUTIME_ID`, for the
 # Status box's line between work and waiting on the GPU, named by `platform/unix.rs`
 # alone, and the user's id, for telling whose folder one in the

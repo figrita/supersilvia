@@ -979,11 +979,7 @@ impl eframe::App for App {
                 self.canvas.origin(),
                 egui::vec2(self.canvas.width(), self.canvas.height()),
             );
-            let kind = self
-                .active_workspace()
-                .and_then(|id| self.doc.graph().workspace(id))
-                .map(|w| w.kind)
-                .unwrap_or_default();
+            let kind = self.active_kind().unwrap_or_default();
             if let Some(slug) =
                 crate::ui::start::show(ui, &mut self.start, canvas, &self.theme, kind)
             {
@@ -1028,6 +1024,7 @@ impl eframe::App for App {
 
         self.deleting_window(ui.ctx());
         self.removing_window(ui.ctx());
+        self.importing_window(ui.ctx());
         self.leaving_window(ui);
         self.project_name_window(ui.ctx());
         self.stopped_window(ui);
@@ -1384,7 +1381,9 @@ impl App {
         // frame late and a click is sixteen milliseconds long, so nothing is lost.
         self.set_pointer_held(out.held.into_iter().collect());
         for command in out.commands {
-            if let Err(err) = self.apply(command) {
+            if let crate::command::Command::SetOption { node, key, value } = command {
+                self.choose_option(node, key, value);
+            } else if let Err(err) = self.apply(command) {
                 log::debug!("command refused: {err}");
             }
         }
@@ -1395,6 +1394,9 @@ impl App {
         }
         if out.reveal_main_input {
             self.fold_main_input(false);
+        }
+        if let Some(node) = out.adjust_model {
+            self.adjust_model(node);
         }
         if out.look_for_devices {
             self.link.send(crate::synth::Msg::ForgetDevices);

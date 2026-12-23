@@ -501,7 +501,7 @@ pub const QUALITY_HEADING: OptionDef =
     OptionDef::heading("qualitySection", "Quality", false, OptionKind::Presentation);
 
 /// The camera's controls, as the globe reads and writes them.
-static GLOBE: Globe = Globe {
+pub(crate) static GLOBE: Globe = Globe {
     orbit: "orbit",
     tilt: "tilt",
     distance: "distance",
@@ -512,7 +512,7 @@ static GLOBE: Globe = Globe {
     target: ["targetX", "targetY", "targetZ"],
 };
 
-static AIM: Popout = Popout {
+pub(crate) static AIM: Popout = Popout {
     key: "aim",
     caption: "Target & From…",
     parts: &[

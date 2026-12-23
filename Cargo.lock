@@ -4428,6 +4428,7 @@ dependencies = [
  "gstreamer-app",
  "gstreamer-pbutils",
  "gstreamer-video",
+ "half",
  "image",
  "insta",
  "libloading 0.9.0",

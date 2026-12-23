@@ -26,6 +26,12 @@ pub const BUTTONS: RegionDef = RegionDef {
     ..RegionDef::EMPTY
 };
 
+/// The Model solid's one button, in the same place.
+pub const ADJUST: RegionDef = RegionDef {
+    show: adjust,
+    ..BUTTONS
+};
+
 /// Air above the row, between it and the last row of the node.
 const ABOVE: f32 = 4.0;
 /// How far the row sits in from the body's edge, and how far apart two buttons are: Reframe
@@ -58,6 +64,20 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         }
     }
     out
+}
+
+fn adjust(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
+    let z = r.zoom;
+    let rect = Rect::from_min_size(
+        r.rect.min + vec2(INSET, ABOVE) * z,
+        vec2(r.rect.width() - 2.0 * INSET * z, press::SIZE * z),
+    );
+    let name = r.name("adjust");
+    if press::click(r.ui, rect, "Adjust…", &name, r.theme, z, None) {
+        vec![RegionEvent::AdjustModel]
+    } else {
+        Vec::new()
+    }
 }
 
 /// A fresh number for a press that rolls dice: the moment of the press, mixed with the node's

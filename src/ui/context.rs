@@ -193,6 +193,8 @@ pub struct Effects {
     /// The `!` popup, or a Main Input node with nothing chosen, asked for the Main Input panel:
     /// unfold it.
     pub reveal_main_input: bool,
+    /// The Model node whose conversion a hand asked to set.
+    pub adjust_model: Option<NodeId>,
     /// *Look for devices again* in a node's device select: ask the machine for its capture
     /// devices again.
     pub look_for_devices: bool,

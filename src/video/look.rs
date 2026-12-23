@@ -17,12 +17,13 @@ pub enum Kind {
     Picture,
     Clip,
     Sound,
+    Model,
     Other,
 }
 
 impl Kind {
     pub fn of(name: &str) -> Self {
-        [Self::Picture, Self::Clip, Self::Sound]
+        [Self::Picture, Self::Clip, Self::Sound, Self::Model]
             .into_iter()
             .find(|kind| kind.accepts().matches(name))
             .unwrap_or(Self::Other)
@@ -34,6 +35,7 @@ impl Kind {
             Self::Picture => Accepts::IMAGE,
             Self::Clip => Accepts::VIDEO,
             Self::Sound => Accepts::AUDIO,
+            Self::Model => Accepts::MODEL,
             Self::Other => Accepts::ANY,
         }
     }
@@ -43,6 +45,7 @@ impl Kind {
             Self::Picture => "Image",
             Self::Clip => "Video",
             Self::Sound => "Audio",
+            Self::Model => "3D model",
             Self::Other => "File",
         }
     }
@@ -75,7 +78,7 @@ impl Look {
                 Kind::Sound => crate::audio::track::peaks(path)
                     .map(|peaks| bars(&peaks))
                     .and_then(|image| png::write(kept, &image).map(|()| image)),
-                Kind::Other => return None,
+                Kind::Model | Kind::Other => return None,
             };
             made.inspect_err(|e| log::debug!("no picture of {}: {e}", path.display()))
                 .ok()

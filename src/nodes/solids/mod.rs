@@ -29,6 +29,7 @@ pub mod cast;
 pub mod colorfields;
 pub mod combine;
 pub mod iterate;
+pub mod model;
 pub mod more;
 pub mod primitives;
 pub mod profiles;

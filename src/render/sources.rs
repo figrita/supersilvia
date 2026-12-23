@@ -200,6 +200,8 @@ pub struct Sources {
     /// to stamp it.
     letting_go: bool,
     convert: Convert,
+    /// What draws a model, made for the first one.
+    models: Option<super::models::Models>,
 }
 
 /// One port's frame, resident on the GPU.
@@ -222,6 +224,8 @@ struct Source {
     planes: [Option<Plane>; 3],
     /// The conversion pass's uniforms, made on the first frame that needs them.
     block: Option<wgpu::Buffer>,
+    /// The model this source draws, on the GPU.
+    model: Option<super::models::Held>,
     /// How a viewer samples it: what the node's texture output declared.
     wrap: TextureWrap,
     filter: TextureFilter,
@@ -299,6 +303,7 @@ impl Sources {
             imports: Imports::default(),
             letting_go: false,
             convert: Convert::new(gpu.device()),
+            models: None,
         }
     }
 
@@ -337,6 +342,7 @@ impl Sources {
                 surface_refused: false,
                 planes: [None, None, None],
                 block: None,
+                model: None,
                 wrap: job.wrap,
                 filter: job.filter,
             });
@@ -367,6 +373,21 @@ impl Sources {
                 _ => None,
             };
             let result = match (&frame.pixels, surface) {
+                (Pixels::Model(view), _) => {
+                    let size = (frame.width, frame.height);
+                    let models = self
+                        .models
+                        .get_or_insert_with(|| super::models::Models::new(gpu.device()));
+                    let old = source.own_target(gpu.device(), size, super::models::FORMAT);
+                    source.planes = [None, None, None];
+                    let target = source.target.as_ref().expect("made above");
+                    models.draw(gpu, recording, &mut source.model, view, &target.view, size);
+                    if let Some(old) = old {
+                        self.imports.let_go(old);
+                        self.letting_go = true;
+                    }
+                    Ok(())
+                }
                 (Pixels::D3d12(t), _) => {
                     match self.imports.import_d3d12(
                         gpu.device(),
@@ -603,17 +624,21 @@ fn parts(frame: &Frame) -> Result<Parts<'_>, String> {
         return Err(format!("a frame of {width}x{height} has no pixels"));
     }
     match &frame.pixels {
-        Pixels::Bytes(bytes) => {
-            if bytes.len() != (width * height * 4) as usize {
+        Pixels::Bytes(bytes) | Pixels::Half(bytes) => {
+            let (format, texel) = match &frame.pixels {
+                Pixels::Half(_) => (wgpu::TextureFormat::R16Float, 2),
+                _ => (wgpu::TextureFormat::Rgba8Unorm, 4),
+            };
+            if bytes.len() != (width * height * texel) as usize {
                 return Err(format!(
                     "frame of {width}x{height} carries {} bytes",
                     bytes.len()
                 ));
             }
             Ok(Parts::Direct {
-                format: wgpu::TextureFormat::Rgba8Unorm,
+                format,
                 bytes,
-                stride: width * 4,
+                stride: width * texel,
             })
         }
         Pixels::Mapped(m) | Pixels::IoSurface(IoSurface { mapped: m, .. })
@@ -648,6 +673,7 @@ fn parts(frame: &Frame) -> Result<Parts<'_>, String> {
             }
             Ok(Parts::Converted { m, planes })
         }
+        Pixels::Model(_) => Err("a model is drawn, not uploaded".to_owned()),
         Pixels::DmaBuf(_) => Err("a DMA-BUF is imported, not uploaded".to_owned()),
         Pixels::D3d12(_) => Err("a Direct3D 12 texture is imported, not uploaded".to_owned()),
     }

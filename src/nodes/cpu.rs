@@ -30,6 +30,11 @@ pub struct Frame {
 pub enum Pixels {
     /// Tightly packed RGBA8 in system memory. The renderer uploads it.
     Bytes(Vec<u8>),
+    /// Tightly packed half floats in system memory, one a pixel, low byte first: numbers for a
+    /// shader to read, such as a model's distances, rather than a picture to look at.
+    Half(Vec<u8>),
+    /// A model for the renderer to draw, premultiplied and clear where the model is not.
+    Model(ModelView),
     /// A source's own buffer in system memory, in the layout the source produced, held
     /// rather than copied. The renderer uploads it as it lies — stride, channel order and
     /// planes — and converts on the GPU.
@@ -43,6 +48,51 @@ pub enum Pixels {
     /// In a Direct3D 12 texture on the renderer's own device, or shared from another, which the
     /// renderer samples where it lies once the producer's fence says it is written.
     D3d12(D3d12Texture),
+}
+
+/// A model and how it is looked at. Every direction is one long, and in the model's own space
+/// before it is spun.
+#[derive(Debug, Clone)]
+pub struct ModelView {
+    pub corners: Arc<crate::mesh::corners::Corners>,
+    /// How far the model is turned round its upright axis, in radians.
+    pub spin: f32,
+    pub eye: [f32; 3],
+    pub ahead: [f32; 3],
+    pub right: [f32; 3],
+    pub up: [f32; 3],
+    /// What a distance across, one unit ahead, is times: a perspective's. Or an orthographic
+    /// camera's, whatever is ahead.
+    pub lens: f32,
+    pub orthographic: bool,
+    /// Toward the light.
+    pub light: [f32; 3],
+    pub color: [f32; 3],
+    pub shading: ModelShading,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelShading {
+    /// Lit, a curve made of flats as a curve.
+    Smooth,
+    /// Lit, every triangle flat.
+    Faceted,
+    /// The color alone.
+    Flat,
+    /// The direction each point faces, as a color.
+    Normals,
+}
+
+impl PartialEq for ModelView {
+    fn eq(&self, other: &Self) -> bool {
+        let numbers = |v: &Self| {
+            (
+                (v.spin, v.eye, v.ahead, v.right, v.up),
+                (v.lens, v.orthographic, v.light, v.color, v.shading),
+            )
+        };
+        Arc::ptr_eq(&self.corners, &other.corners) && numbers(self) == numbers(other)
+    }
 }
 
 /// How the bytes of a [`Mapped`] frame are arranged.
@@ -338,7 +388,12 @@ impl Frame {
             {
                 m.plane(0, self.width, self.height)
             }
-            Pixels::Mapped(_) | Pixels::IoSurface(_) | Pixels::DmaBuf(_) | Pixels::D3d12(_) => None,
+            Pixels::Half(_)
+            | Pixels::Model(_)
+            | Pixels::Mapped(_)
+            | Pixels::IoSurface(_)
+            | Pixels::DmaBuf(_)
+            | Pixels::D3d12(_) => None,
         }
     }
 }

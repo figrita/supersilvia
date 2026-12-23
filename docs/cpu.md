@@ -91,7 +91,7 @@ it, because the graph it restores is the same patch; see
 to acquire — the device, the decoder, the decoded file — so an offline render can start every
 node from a known place. A render resets in place only a device's node (`CpuDef::live`) and
 one whose `CpuNode::reset_in_place` says it holds such a thing and nothing a render disturbs
-but where it is in time — `video`, `imagegif`, `text`; every other node's live instance it sets
+but where it is in time — `video`, `imagegif`, `text`, `model`, `turntable`; every other node's live instance it sets
 aside and runs a fresh one, and hands the live one back when it ends. `Synth::reset` does it for the graph, forgetting every published
 uniform and event with it; `tests/reset.rs` holds every CPU node to publishing, after
 a reset, what a fresh instance publishes.
@@ -905,9 +905,9 @@ the wall clock, whose reading is the world's rather than the graph's and which i
 values, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`,
 `randomfire`, `euclideanrhythm` and `stepsequencer` in the event half — the last two one
 reading of Time, `nodes::sequencer`, under two patterns — `autogain`, and the sources in
-[media.md](media.md) — `audioin`, `camera`, `video`, `imagegif`, `mouseinput`, `gamepad` and `oscin`. A
+[media.md](media.md) — `audioin`, `camera`, `video`, `imagegif`, `turntable`, `mouseinput`, `gamepad` and `oscin`. A
 node with both halves is a tap, a sample, an `autoexposure`, a `triggeredcolor`, a `muxevent`,
-a `cellularautomata`, a `slimemold` or a `brickgame`. The twelve generators and transforms that
+a `cellularautomata`, a `slimemold`, a `brickgame` or a `model`. The twelve generators and transforms that
 move with time — mandelbrot, juliaset, perlin, simplex, fractal, static, cosinegradient,
 domainwarp, tunnel3d, rotozoom, shakycam and geissflow — have no CPU half at all: their Time is
 the synth's [ambient reading or free-running playhead](#ambient-time), or a cable's.

@@ -305,7 +305,8 @@ window is the same import: a `.ssw` is a workspace and anything else is media. E
 the card, and on the Workspace menu, because it acts on one thing and that is where you are.
 
 **A dropped file lands where it is pointed.** With a workspace showing, media makes a node on
-that workspace — a `video`, or an `imagegif` for a picture — with its corner under the pointer,
+that workspace — a `video`, an `imagegif` for a picture, or for a 3D model a `turntable`, and on
+a solids workspace a `model`, which opens [the import window](#the-import-window) — with its corner under the pointer,
 and a second file a step down and across from the first. Where the pointer is over a panel or
 the bar rather than the canvas, it lands at the centre of the view. **On Wayland winit hears no
 drag at all**, so `platform::filedrop` does: a `wl_data_device` of its own on eframe's display,
@@ -480,6 +481,21 @@ takes it; the others stand beside it; and one that loses something or leads else
 save*, *Quit anyway*, *Discard*, *Show log*, *Choose location…* — is apart at the left. `Escape` and a click
 outside are the answer that changes nothing, where there is one: the recovery question and the
 notice below have none, and wait for a button.
+
+#### The import window
+
+**A model file is looked at before it is a solid** (`ui/model.rs`, `app/model.rs`). A file given to
+a Model node — dropped, carried from Media or picked with its file button — opens *Import
+knot.stl*, and so does the node's **Adjust…** over the file it has. The window is the model
+drawn as Render 3D draws it, over what it is converted by: Detail with the memory it takes
+beside it, Thickness, Smoothing and Holes at the left, Yaw, Pitch, Roll and Scale at the right.
+Dragging the picture turns the model and the wheel brings it nearer.
+
+A slider shows a rough model at once and the sharp one when it is ready, with *converting…* over
+the foot of the picture until then. A file that cannot be read says why in the picture's place, and
+Import is off. **Import** gives the node the file and the settings as one undo step; **Cancel**,
+`Escape` and a click outside leave it as it was, and take back a node the drop had just added. The file in the project is the original, so it can
+be adjusted again at any time.
 
 **The question in front of leaving.** Quit, Preferences ▸ Performance's Restart to apply, Open
 project… and New project… with unsaved edits ask *Save changes to Friday before quitting?* —
@@ -4082,7 +4098,7 @@ import, removal or look at the project tab found, and never reads the folder its
 
 | let go on | |
 | --- | --- |
-| the canvas | a new node playing it, its corner under the pointer: Video for a clip, Image/GIF for a picture. The node and its file are one undo step (`Command::AddPlaying`) |
+| the canvas | a new node playing it, its corner under the pointer: Video for a clip, Image/GIF for a picture, and for a 3D model Turntable, or on a solids workspace Model, through [the import window](#the-import-window). The node and its file are one undo step (`Command::AddPlaying`) |
 | a node that plays its kind | that node plays it instead. A node that does not is only in the way of the canvas |
 | the sources above the tiles | the Main Input plays it: a clip, a picture or a GIF is its video, a sound its audio. Not an edit, as nothing on the panel is |
 

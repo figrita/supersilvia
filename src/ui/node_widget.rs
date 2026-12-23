@@ -1424,6 +1424,7 @@ fn regions(
                     number_action(cx, key, action, cx.world(at), fx, open);
                 }
                 crate::widgets::RegionEvent::RevealMainInput => fx.reveal_main_input = true,
+                crate::widgets::RegionEvent::AdjustModel => fx.adjust_model = Some(cx.id),
                 crate::widgets::RegionEvent::Touch(touch) => fx.touches.push((cx.id, touch)),
                 // A swatch a node keeps for itself opens the picker a row's swatch opens.
                 crate::widgets::RegionEvent::Color { key, at } => {
@@ -2198,7 +2199,12 @@ pub fn number_action(
 /// Both ranges come from `nodes`, which is the one place that answers what a control's ends
 /// are; the widget never derives them from the definition itself. The one place here too:
 /// [`number_action`] reads its default and range off this.
-fn number_spec(node: &Node, key: &str, value: f32, varying: bool) -> crate::ui::number::NumberSpec {
+pub(in crate::ui) fn number_spec(
+    node: &Node,
+    key: &str,
+    value: f32,
+    varying: bool,
+) -> crate::ui::number::NumberSpec {
     let def = node.def;
     let (default, unit, log) = def
         .input(key)

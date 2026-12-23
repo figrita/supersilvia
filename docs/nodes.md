@@ -683,6 +683,7 @@ sits still in Free mode, and its pace is one chosen to look natural.
 | `tunnel3d` | a flight of 64 units of camera depth | 1/128 | 1 | 1 while the depth wraps, else its input's: it can't be told |
 | `oscillator` | one wave | 1 | 1 | read unwrapped on the CPU |
 | `video`, `imagegif` | one play of the clip | 1 ÷ the clip's length | 1 | read unwrapped on the CPU |
+| `turntable` | one turn of the table | 0.1: a turn every 10 s | 1 | read on the CPU, wrapped at a turn |
 | `stepsequencer`, `euclideanrhythm` | one bar of sixteen steps | 0.5: a bar every 2 s, 120 BPM | 0 | read unwrapped on the CPU |
 
 Rotozoom, Shaky Cam and Geiss Flow keep silvia's uneven wave rates inside their cycle — 1,
@@ -974,8 +975,9 @@ The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `format`
 `euclideanrhythm`, `stepsequencer` and the three in Gears, `mastergear`, `ratiogear` and
 `time`; `tap`, `sample`, `autoexposure`, `autogain`, `cellularautomata`, `slimemold` and
 `brickgame` have both halves, and
-`audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `drawingcanvas`, `text` and
-`maininput` are the sources. The twelve generators and transforms that move with time have
+`audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`,
+`text` and `maininput` are the sources. `model` converts its file on the CPU and is drawn by its
+shader. The twelve generators and transforms that move with time have
 no `cpu` half: the synth writes their Time ([Timing](#timing)).
 `ctx.downs(id, key, &mut gate)` is how a node reads a button that may also have a cable in
 it: the number of downs this frame, hand included, so a toggle flips once per press wherever
@@ -1368,7 +1370,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 
 | | |
 | --- | --- |
-| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
+| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
@@ -1380,7 +1382,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | `Text` | `text`, `textvalue`, `format`, `pickline` |
 | `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
-| `Solid` | `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
+| `Solid` | `model`, `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
 | `Input` | `maininput` |
 | `Output` | `output` |
 
@@ -2603,6 +2605,38 @@ ground runs on past the picture, as the picture's own wrap draws it.
 texture such as a Text. A Blur of a drawn shape is not one. It is a staircase of its taps, each
 step as steep as the edge, so the surface speckles.
 
+### Models
+
+A 3D model is an STL, binary or text, or an OBJ (`mesh.rs`), and **two nodes show one, for two
+different things**. Only the shape is read: an OBJ's texture and material are not, and a normal in
+the file is not trusted, since many programs write zeros there. An STL is stood up, its third axis
+being its height. Either node centers the model and makes its longest side two units.
+
+**Model (`model`) is a solid**, so everything here carves, melts, twists and repeats it. A march
+asks how far the surface is, which triangles do not say, so the file is converted into a grid of
+distances (`mesh::grid`), and the shader reads the grid. Drawing it then costs what the grid costs,
+however many triangles the file has. Edges are as sharp as the grid is fine. What the grid is made
+by is four settings, set in [the import window](ui.md#the-import-window) and not on the node's
+rows, because each converts the file again:
+
+| | |
+| --- | --- |
+| Detail | points along the longest side, 16 to 256, default 96. Memory grows with its cube |
+| Thickness | how far the surface is moved outward, for a part too thin for the grid to hold |
+| Smoothing | how many times the distances are averaged with their neighbors |
+| Holes | Filled is solid all through and wants a closed model; Hollow is the surface alone, for one that is open |
+
+A model with nothing inside it says so on the node and names Hollow. The conversion is on a
+worker, a rough grid first and then the one asked for (`mesh::bake`), and a render waits for the
+second.
+
+**Turntable (`turntable`) is a video source.** It draws the file's own triangles, so every edge is
+as sharp as it was modelled, and nothing can be carved from it. Its camera, globe, light and
+shading are [Render 3D](rendering.md#render-3d)'s, under the same names; Time turns the table.
+Background is a color or any picture, cabled in. **Output** is the model over the background,
+**Mask** is where it is, and **Model** is its picture alone, clear round it.
+[rendering.md](rendering.md#a-models-triangles) has how it is drawn.
+
 ### The library
 
 **Every solid node but Render 3D declares a family**, `NodeDef::family`, a `nodes::Family`
@@ -2615,7 +2649,7 @@ family and no other node to one.
 
 | Family | Nodes |
 | --- | --- |
-| Shapes | Sphere, Box, Torus, Cylinder, Capsule, Octahedron, Ground, Cone, Hex Prism, Pyramid, Link, Box Frame, Ellipsoid, Superellipsoid, Helix, Slab, Dodecahedron, Icosahedron; Gyroid, a sheet that fills all of space, for intersecting with something finite |
+| Shapes | [Model](#models), Sphere, Box, Torus, Cylinder, Capsule, Octahedron, Ground, Cone, Hex Prism, Pyramid, Link, Box Frame, Ellipsoid, Superellipsoid, Helix, Slab, Dodecahedron, Icosahedron; Gyroid, a sheet that fills all of space, for intersecting with something finite |
 | Fractals | Menger Sponge and Mandelbulb, whose Iterations is a `Code` option because it multiplies everything a render does; Fold, a kaleidoscope of the solid's copies |
 | Profiles | Extrude, Revolve, Heightfield |
 | Combine | Union, Subtract, Intersect; Stairs Union and Columns Union, two shaped seams; Exclusive, the overlap hollowed out; Morph, A into B by Amount |
@@ -2625,7 +2659,7 @@ family and no other node to one.
 | Heavy | Repeat, Repeat Around, Scatter on Sphere, Twist, Bend, Wrap, Warp, Displace, Noise Displace |
 | — | Render 3D |
 
-Every shape in the first three rows but Fold is in the chain. A color field changes only
+Every shape in the first three rows but Model and Fold is in the chain. A color field changes only
 color, so a march reads its input through it untouched. Each node's tooltip names its knobs.
 
 **Heavy is the last family and holds the nine that make a render slow or clipped when

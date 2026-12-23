@@ -463,9 +463,11 @@ texture and its pixels are the same across a change of wrap.
 A CPU node's frame reaches the GPU through `FrameJob::sources`: a `SourceJob` per published
 port, carrying the `Arc<Frame>` — rows top first — beside [how it is
 sampled](#texture-wrapping). `Sources::sync` (`render/sources.rs`) puts each one into a
-texture kept per port and lets the texture go when the node is gone. A frame is one of three things
-(`Pixels`): a CPU node's own packed RGBA bytes, a source's buffer mapped in the layout the
-source made it in, or a DMA-BUF.
+texture kept per port and lets the texture go when the node is gone. A frame is bytes, or
+something the renderer turns into a texture (`Pixels`): a CPU node's own packed RGBA, or half
+floats for a [model's grid](nodes.md#models); a source's buffer mapped in the layout the source
+made it in; a DMA-BUF, an `IOSurface` or a Direct3D 12 texture; or [a model to
+draw](#a-models-triangles).
 
 **An `Arc` already uploaded is skipped, by pointer.** A camera at 30 Hz publishes the same
 frame for two ticks out of three at 60 Hz, and those ticks cost nothing here. The texture
@@ -519,6 +521,18 @@ import; their frames arrive as descriptors and go through [DMA-BUF import](#dma-
 
 A camera node publishes a 2x2 black frame until its first real one, so the sampler always has
 a texture. That black is the source being genuinely off, the same as an unplugged Output.
+
+### A model's triangles
+
+**A Turntable's frame is not a picture but how to draw one** (`Pixels::Model`): the triangles, the
+camera, the light and the size. `render/models.rs` draws it into the source's texture where bytes
+would have been uploaded, before anything samples it, and it is the one pass here with a depth
+buffer. A frame equal to the last is the same `Arc`, so a table standing still is drawn once.
+
+The triangles are uploaded when the file has been read and never again; a turn of the table or the camera is a few numbers. Four samples a pixel smooth the edges. The picture is premultiplied and clear
+where the model is not, and the node's shader lays it over Background. A triangle is drawn from
+both sides and lit as if it faced the eye, since files wind some the wrong way round. The light is
+Render 3D's Lit without the shadow and the occlusion, which ask for a distance.
 
 ## Simulations
 
@@ -1063,7 +1077,8 @@ a frame just ticked is held until every one of them, and every inlet, has linked
 (`Synth::worlds_ready`), under the same minute. Once every frame is drawn the capture is turned
 off and the last reads drain.
 
-**A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
+**A model is waited for the same way**, while a `model` converts its file or a `turntable` reads
+its own. **A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
 not delivered holds the frame: only what waits ticks again, with the transport where it is, so
 it sees no advance and asks for the same frame, and nothing else takes a second step. A
 simulation's passes wait with it, handed over in the job that draws the frame, so a world steps

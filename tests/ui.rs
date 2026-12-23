@@ -9174,11 +9174,15 @@ fn add_workspace(h: &mut Harness<'_, App>) {
 /// and a second Output would be scenery in every assertion. The gesture itself is covered by
 /// `the_plus_tab_adds_a_workspace_opens_it_and_shows_it`.
 fn add_empty_workspace(h: &mut Harness<'_, App>) {
+    add_empty_workspace_of(h, supersilvia::graph::WorkspaceKind::Video);
+}
+
+fn add_empty_workspace_of(h: &mut Harness<'_, App>, kind: supersilvia::graph::WorkspaceKind) {
     let name = format!("Workspace {}", h.state().graph().workspaces().len() + 1);
     h.state_mut()
         .apply(Command::AddWorkspace {
             name,
-            kind: supersilvia::graph::WorkspaceKind::Video,
+            kind,
             layout: supersilvia::graph::LayoutMode::default(),
             seed: supersilvia::command::Seed::Empty,
         })
@@ -10038,6 +10042,90 @@ fn a_file_carried_onto_the_canvas_is_a_node_or_a_nodes_file() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// **A model is looked at before it is in a node.** Dropped on a workspace of solids it opens
+/// the import window over an empty Model node; what is set there reaches the node on Import, as
+/// one undo step, and on Cancel nothing does. Adjust… opens it again on what the node has.
+#[test]
+fn a_model_file_goes_through_the_import_window() {
+    let dir = std::env::temp_dir().join(format!("ssv-ui-model-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("wedge.obj");
+    let wedge = "v 0 0 0\nv 2 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n";
+    std::fs::write(&source, wedge).unwrap();
+    let mut h = tall_harness();
+    h.step();
+    add_empty_workspace_of(&mut h, supersilvia::graph::WorkspaceKind::Solids);
+    h.run_steps(2);
+
+    let nodes = h.state().graph().len();
+    let drop_it = |h: &mut Harness<'_, App>| {
+        let file = DroppedPath(source.clone());
+        h.input_mut().dropped_files.push(std::sync::Arc::new(file));
+        h.run_steps(2);
+    };
+    drop_it(&mut h);
+    assert_eq!(h.state().graph().len(), nodes + 1);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert_eq!(h.state().graph().len(), nodes, "no is no node");
+    drop_it(&mut h);
+    let (id, node) = h.state().graph().iter().last().unwrap();
+    assert_eq!((node.def.slug, node.option("file")), ("model", ""));
+    h.get_by_label("Import wedge.obj");
+    let of = |h: &Harness<'_, App>, key: &str| h.state().graph().get(id).unwrap().number(key);
+
+    // The window is a picture with a clock behind it.
+    h.state_mut()
+        .transport(supersilvia::transport::Command::Pause);
+    // Until the finest it was asked for is there, which Import does not wait for.
+    let settle = |h: &mut Harness<'_, App>| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while h.query_by_label("model preview").is_none() {
+            assert!(std::time::Instant::now() < deadline, "never converted");
+            h.step();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    };
+    let finer = |h: &mut Harness<'_, App>| {
+        let detail = h.get_by_label_contains("import.detail").rect();
+        click_at(h, detail.right_center() - egui::vec2(6.0, 0.0));
+        h.run_steps(2);
+    };
+    assert!(h.get_by_label("Import").accesskit_node().is_disabled());
+    settle(&mut h);
+    h.snapshot("import_model");
+    finer(&mut h);
+    h.get_by_label("import.holes.hollow").click();
+    h.run_steps(2);
+    assert_eq!(of(&h, "detail"), 96.0, "a draft until it is imported");
+    let undo = h.state().undo_len();
+    h.get_by_label("Import").click();
+    h.run_steps(2);
+    let node = h.state().graph().get(id).unwrap();
+    assert_eq!(node.option("file"), "assets/wedge.obj");
+    assert_eq!(node.option("holes"), "hollow");
+    assert_eq!(of(&h, "detail"), 97.0);
+    assert_eq!(h.state().undo_len(), undo + 1, "one step");
+    assert!(
+        h.query_by_label_contains("model preview").is_none(),
+        "it is closed"
+    );
+
+    h.get_by_label(&format!("model{id}.adjust")).click();
+    h.run_steps(2);
+    finer(&mut h);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(
+        h.query_by_label_contains("model preview").is_none(),
+        "Escape cancels"
+    );
+    assert_eq!(of(&h, "detail"), 97.0);
+    assert_eq!(h.state().undo_len(), undo + 1);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A sound has no node to be, so the canvas takes none; the Main Input plays it, and a clip,
 /// where they are let go on its own sections. Escape lets go of a file for nothing.
 #[test]
@@ -10809,6 +10897,7 @@ fn a_dropped_picture_makes_an_image_node_and_a_clip_still_makes_a_video() {
         ("SHOUTING.GIF", "imagegif"),
         ("gumbasia.webm", "video"),
         ("tape.mov", "video"),
+        ("ship.STL", "turntable"),
     ] {
         let mut h = harness();
         h.step();

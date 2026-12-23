@@ -13,6 +13,7 @@ use crate::command::Command;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::maininput::{AudioSource, VideoSource};
 use crate::nodes::NodeDef;
+use crate::nodes::solids::model::{FILE, MODEL};
 use crate::project::AssetInfo;
 use crate::ui::maininput::{Carried, MainInputAction};
 use crate::video::look::Kind;
@@ -98,7 +99,7 @@ impl App {
             return match kind {
                 Kind::Clip | Kind::Picture => Some((Lands::Video, rect)),
                 Kind::Sound => Some((Lands::Audio, rect)),
-                Kind::Other => None,
+                Kind::Model | Kind::Other => None,
             };
         }
         let workspace = self.active_workspace().filter(|_| !self.show.hidden)?;
@@ -115,11 +116,11 @@ impl App {
         {
             return Some((Lands::Swap(id, option.key), rect));
         }
-        if !matches!(kind, Kind::Picture | Kind::Clip) {
+        if !matches!(kind, Kind::Picture | Kind::Clip | Kind::Model) {
             return None;
         }
         let world = self.canvas_transform().to_world(canvas.min, at);
-        let def = node_for_drop(Path::new(&file.name));
+        let def = node_for_drop(Path::new(&file.name), self.active_kind()?);
         Some((Lands::New(def, workspace, world), canvas))
     }
 
@@ -138,17 +139,20 @@ impl App {
 
     fn land_carried(&mut self, lands: Lands, file: String) {
         let edit = match lands {
+            // Placed empty: the file is looked at before it is in it.
+            Lands::New(def, workspace, at) if def.slug == MODEL.slug => {
+                if let Some(node) = self.place_for_file(def.slug, at, workspace) {
+                    self.choose_option(node, FILE, file);
+                }
+                return;
+            }
             Lands::New(def, workspace, at) => Command::AddPlaying {
                 slug: def.slug,
                 at,
                 workspace,
                 file,
             },
-            Lands::Swap(node, key) => Command::SetOption {
-                node,
-                key,
-                value: file,
-            },
+            Lands::Swap(node, key) => return self.choose_option(node, key, file),
             // Not edits, here as on the panel.
             Lands::Video => {
                 let source = VideoSource::File { asset: file };

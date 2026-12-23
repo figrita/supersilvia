@@ -120,6 +120,7 @@ pub mod timing;
 pub mod transform;
 pub mod triggeredcolor;
 pub mod triggeredrandom;
+pub mod turntable;
 pub mod video;
 pub mod wallpaper;
 pub mod wavefold;
@@ -1176,6 +1177,12 @@ impl Accepts {
         ],
     };
 
+    /// What a `model` node takes: a shape's triangles.
+    pub const MODEL: Self = Self {
+        label: "3D model",
+        extensions: &["stl", "obj"],
+    };
+
     /// Does this file name look like one of these? Case-insensitively, because a `.MP4` off
     /// a camera is an mp4.
     pub fn matches(&self, name: &str) -> bool {
@@ -1671,6 +1678,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &maininput::DEF,
     &video::DEF,
     &imagegif::DEF,
+    &turntable::DEF,
     &drawingcanvas::DEF,
     &text::DEF,
     &textvalue::DEF,
@@ -1703,6 +1711,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::more::MORPH,
     &solids::more::STRIPES,
     &solids::more::HEIGHT_GRADIENT,
+    &solids::model::MODEL,
     &solids::more::fractals::MENGER,
     &solids::more::fractals::MANDELBULB,
     &solids::shapes::BOX_FRAME,
@@ -2920,7 +2929,8 @@ mod tests {
 
     /// A uniform number is produced by `tick`, so a node publishing one has a CPU half, and
     /// a node with a CPU half has something to publish. Either alone is a definition that
-    /// can never carry a value.
+    /// can never carry a value. A solid with a file has a CPU half too, which reads the file
+    /// for the node's own shader and publishes it under no output.
     #[test]
     fn uniform_outputs_and_cpu_state_come_together() {
         for def in REGISTRY {
@@ -2933,8 +2943,10 @@ mod tests {
                 .outputs
                 .iter()
                 .any(|p| p.kind == OutputKind::Texture && !def.is_output);
+            let reads = def.category == Category::Solid
+                && def.options.iter().any(|o| o.kind == OptionKind::Asset);
             assert_eq!(
-                publishes,
+                publishes || reads,
                 def.cpu.is_some(),
                 "{}: a CPU output needs a `cpu` half and vice versa",
                 def.slug,
@@ -3458,6 +3470,7 @@ mod tests {
                 "imagegif",
                 "oscillator",
                 "stepsequencer",
+                "turntable",
                 "video"
             ],
             "and every node on the CPU that does"
@@ -3473,6 +3486,7 @@ mod tests {
             ("oscillator", 1.0, false),
             ("video", 1.0, false),
             ("imagegif", 1.0, false),
+            ("turntable", 0.1, false),
             ("cosinegradient", 0.1, true),
             ("simplex", 0.5, true),
             ("fractal", 0.5, true),

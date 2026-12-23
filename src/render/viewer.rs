@@ -311,6 +311,11 @@ impl Viewer {
         Self::new(gpu, state.target_format)
     }
 
+    /// The device it draws on.
+    pub fn gpu(&self) -> &Gpu {
+        &self.gpu
+    }
+
     /// The format of the targets this viewer draws into.
     pub fn format(&self) -> wgpu::TextureFormat {
         self.format

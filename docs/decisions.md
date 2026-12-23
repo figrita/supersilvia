@@ -7159,6 +7159,24 @@ for it, and its picture would reach a video node only through its frame. The nod
 that a video effect after a render re-marches it at every tap, and an Output between the two
 answers that.
 
+### A model file is two nodes, a grid of distances and a picture
+
+**Chosen.** The Model solid converts an STL or an OBJ into distances once, and marches those; the
+Turntable draws the file's own triangles as a picture ([nodes.md](nodes.md#models)). A person
+carving a figure wants the first and will take a softened edge for it. A person turning a product
+on a table wants every edge and never subtracts a sphere from it.
+
+**What lost: measuring to the triangles in the march.** A march reads a distance dozens of times a
+pixel, and a model has tens of thousands of triangles. **Drawing the triangles inside Render 3D**
+beside the solids lost too: nothing there could cut them, blend with them or throw a shadow on
+them, so a model would be the one solid the solid nodes do not work on. **One node with a switch**
+lost because the two share a file and nothing else: one output is a solid and the other a picture.
+
+**The import has a window of its own**, because a conversion takes seconds and is judged by
+looking. Its picture is a private graph, a Model into a Render 3D into an Output, on a synth of its
+own, so what it shows is what the node will draw. **What lost: the settings as rows on the node**,
+where a knob or a cable would ask for a conversion on every tick.
+
 ### A workspace kind shapes the library, never the canvas
 
 **Chosen.** `WorkspaceKind::Solids` beside `Video`, and a kind decides two things: the shape

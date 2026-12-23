@@ -40,6 +40,7 @@ pub mod gpu;
 pub mod lease;
 pub mod link;
 pub mod mixer;
+mod models;
 pub mod ndi;
 pub mod output;
 pub mod picture;

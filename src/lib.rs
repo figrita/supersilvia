@@ -26,6 +26,7 @@ pub mod gamepad;
 pub mod graph;
 pub mod hold;
 pub mod maininput;
+pub mod mesh;
 pub mod midi;
 pub mod mixer;
 pub mod nodes;

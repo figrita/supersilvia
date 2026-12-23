@@ -7,12 +7,13 @@
 
 use super::{App, DROP_STAGGER, FIRST_DROP};
 use crate::command::{Clip, Command};
-use crate::graph::{Graph, NodeId};
+use crate::graph::{Graph, NodeId, WorkspaceKind};
 use crate::platform::files::Pick;
 use crate::project::library::SNAPS;
 use crate::project::{self, Active, Project};
 use crate::ui::project::ProjectState;
 use crate::ui::tabs::TabState;
+use crate::video::look::Kind;
 use crate::workspace::LoadWarning;
 use eframe::egui;
 
@@ -104,15 +105,14 @@ pub(super) fn name_of(path: &std::path::Path) -> String {
 /// **A picture is whatever `Accepts::IMAGE` lists**, the Image/GIF node's own file button's
 /// list, GIFs included: an animated GIF is a picture that moves, and the Image/GIF node plays
 /// it by its own delays. `Accepts::VIDEO` holds no picture, so the two lists never both claim
-/// a file. Everything else makes a `video`.
-pub fn node_for_drop(path: &std::path::Path) -> &'static crate::nodes::NodeDef {
-    let picture = path
-        .file_name()
-        .is_some_and(|n| crate::nodes::Accepts::IMAGE.matches(&n.to_string_lossy()));
-    if picture {
-        &crate::nodes::imagegif::DEF
-    } else {
-        &crate::nodes::video::DEF
+/// a file. **A 3D model is a Model on a workspace of solids and a Turntable anywhere else.**
+/// Everything else makes a `video`.
+pub fn node_for_drop(path: &std::path::Path, on: WorkspaceKind) -> &'static crate::nodes::NodeDef {
+    match (Kind::of(&name_of(path)), on) {
+        (Kind::Picture, _) => &crate::nodes::imagegif::DEF,
+        (Kind::Model, WorkspaceKind::Solids) => &crate::nodes::solids::model::MODEL,
+        (Kind::Model, WorkspaceKind::Video) => &crate::nodes::turntable::DEF,
+        _ => &crate::nodes::video::DEF,
     }
 }
 
@@ -129,8 +129,8 @@ enum Lands {
     Unknown,
 }
 
-/// What `path` makes, dropped with a workspace showing or with the project tab.
-fn lands(path: Option<&std::path::Path>, on_canvas: bool) -> Lands {
+/// What `path` makes, dropped with a workspace of this kind showing, or with the project tab.
+fn lands(path: Option<&std::path::Path>, on: Option<WorkspaceKind>) -> Lands {
     match path {
         None => Lands::Unknown,
         Some(p)
@@ -139,8 +139,7 @@ fn lands(path: Option<&std::path::Path>, on_canvas: bool) -> Lands {
         {
             Lands::Workspace
         }
-        Some(p) if on_canvas => Lands::Node(node_for_drop(p)),
-        Some(_) => Lands::Asset,
+        Some(p) => on.map_or(Lands::Asset, |on| Lands::Node(node_for_drop(p, on))),
     }
 }
 
@@ -428,9 +427,7 @@ impl App {
                 let Some(value) = self.import_asset(&path) else {
                     return;
                 };
-                if let Err(err) = self.apply(Command::SetOption { node, key, value }) {
-                    log::debug!("command refused: {err}");
-                }
+                self.choose_option(node, key, value);
             }
             FileAsk::ExportWorkspace(id) => self.export_workspace(id, &path),
             FileAsk::ImportWorkspace => self.import_workspace_file(&path),
@@ -503,9 +500,10 @@ impl App {
         }
         // Read once, before an imported workspace takes the tab.
         let workspace = self.active_workspace();
+        let kind = self.active_kind();
         let mut at = self.drop_point(ui.ctx());
         for path in dropped {
-            match lands(Some(&path), workspace.is_some()) {
+            match lands(Some(&path), kind) {
                 Lands::Workspace => self.import_workspace_file(&path),
                 Lands::Asset | Lands::Unknown => self.take_answer(FileAsk::ImportAsset, path),
                 Lands::Node(def) => {
@@ -514,14 +512,7 @@ impl App {
                     };
                     let here = at;
                     at += DROP_STAGGER;
-                    let Ok(()) = self.apply(Command::AddNode {
-                        slug: def.slug,
-                        at: here,
-                        workspace,
-                    }) else {
-                        continue;
-                    };
-                    let Some(node) = self.doc.graph().iter().map(|(id, _)| id).last() else {
+                    let Some(node) = self.place_for_file(def.slug, here, workspace) else {
                         continue;
                     };
                     // A drop is an import: the file is copied into the project and the option
@@ -537,6 +528,25 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Add an empty node for a file on its way into it. A window that asks about the file
+    /// first takes the node back if the answer is no.
+    pub(super) fn place_for_file(
+        &mut self,
+        slug: &'static str,
+        at: egui::Pos2,
+        workspace: crate::graph::WorkspaceId,
+    ) -> Option<NodeId> {
+        self.apply(Command::AddNode {
+            slug,
+            at,
+            workspace,
+        })
+        .ok()?;
+        let node = self.doc.graph().iter().map(|(id, _)| id).last()?;
+        self.placed = Some((node, self.doc.edit()));
+        Some(node)
     }
 
     /// Where on the canvas showing a drop lands, in world units: under the pointer while it is
@@ -617,11 +627,12 @@ impl App {
             return;
         }
         let workspace = self.active_workspace();
+        let kind = self.active_kind();
         let files: Vec<(Lands, String)> = held
             .iter()
             .map(|p| {
                 (
-                    lands(p.as_deref(), workspace.is_some()),
+                    lands(p.as_deref(), kind),
                     p.as_deref().map(name_of).unwrap_or_default(),
                 )
             })
@@ -1570,28 +1581,32 @@ mod start_tests {
 
 #[cfg(test)]
 mod drop_tests {
-    use super::{Lands, drop_line, lands};
+    use super::{Lands, WorkspaceKind, drop_line, lands};
     use std::path::Path;
 
-    fn held(names: &[&str], on_canvas: bool) -> Vec<(Lands, String)> {
+    fn held(names: &[&str], on: Option<WorkspaceKind>) -> Vec<(Lands, String)> {
         names
             .iter()
-            .map(|n| (lands(Some(Path::new(n)), on_canvas), (*n).to_string()))
+            .map(|n| (lands(Some(Path::new(n)), on), (*n).to_string()))
             .collect()
     }
 
     /// The line says what the drop will make, by the file and the tab it is over.
     #[test]
     fn a_held_drop_says_what_it_will_make() {
-        let on = |names: &[&str]| drop_line(&held(names, true), Some("Tunnel"));
+        let on =
+            |names: &[&str]| drop_line(&held(names, Some(WorkspaceKind::Video)), Some("Tunnel"));
         assert_eq!(on(&["gumbasia.webm"]), "new Video node on Tunnel");
         assert_eq!(on(&["logo.png"]), "new Image/GIF node on Tunnel");
+        assert_eq!(on(&["ship.STL"]), "new Turntable node on Tunnel");
+        let solids = held(&["ship.STL"], Some(WorkspaceKind::Solids));
+        assert_eq!(drop_line(&solids, None), "new Model node on this workspace");
         assert_eq!(on(&["tunnel.ssw"]), "tunnel.ssw: import as workspace");
         assert_eq!(
             on(&["a.webm", "b.mov", "c.gif", "d.ssw"]),
             "2 new Video nodes, new Image/GIF node on Tunnel · d.ssw: import as workspace"
         );
-        let project = |names: &[&str]| drop_line(&held(names, false), None);
+        let project = |names: &[&str]| drop_line(&held(names, None), None);
         assert_eq!(project(&["gumbasia.webm"]), "gumbasia.webm: add to assets");
         assert_eq!(project(&["a.webm", "b.png"]), "2 files: add to assets");
         assert_eq!(

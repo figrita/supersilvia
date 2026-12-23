@@ -63,6 +63,8 @@ pub enum Region {
     Gear,
     /// A Ratio Gear's Teeth: its two whole numbers on one row, `p : q`.
     Teeth,
+    /// The Model solid's button, which opens the window its conversion is set in.
+    Adjust,
     /// A folding section of a node's own controls, laid out as its [`Section`] says: Render
     /// 3D's Camera, Light, Look and Quality.
     Section(&'static Section),
@@ -295,6 +297,7 @@ impl Region {
             Self::Trace | Self::Curve => &SHOW_TRACE,
             Self::Section(section) => section.heading,
             Self::Render
+            | Self::Adjust
             | Self::Meters
             | Self::Caption
             | Self::Status
@@ -324,6 +327,7 @@ impl Region {
             Self::Render => Some(Picture::Render),
             Self::Preview(port) | Self::Paint(port) => Some(Picture::Port(port)),
             Self::Scope
+            | Self::Adjust
             | Self::Meters
             | Self::Trace
             | Self::Caption

@@ -52,6 +52,7 @@ mod link;
 mod maininput;
 mod media;
 mod midi;
+mod model;
 mod onair;
 pub use onair::OnAir;
 mod problems;
@@ -175,6 +176,10 @@ pub struct App {
     offer_arrange: bool,
     /// The workspace whose Delete is asking.
     deleting: Option<crate::graph::WorkspaceId>,
+    /// The model file being looked at on its way into a Model node.
+    importing: Option<model::Importing>,
+    /// The node last added for a file, and the edit that added it.
+    placed: Option<(crate::graph::NodeId, u64)>,
     /// The unsaved-edits and on-air question, while it is on screen: what it stands in front
     /// of, and why the Save it offered did not save, once one has not.
     leaving: Option<leaving::Leaving>,
@@ -467,6 +472,8 @@ impl App {
             next_drop: FIRST_DROP,
             offer_arrange: false,
             deleting: None,
+            importing: None,
+            placed: None,
             leaving: None,
             waiting: None,
             recovery: None,
@@ -865,6 +872,12 @@ impl App {
         self.project.session().active_workspace()
     }
 
+    /// The kind of the workspace on screen.
+    fn active_kind(&self) -> Option<crate::graph::WorkspaceKind> {
+        let workspace = self.doc.graph().workspace(self.active_workspace()?)?;
+        Some(workspace.kind)
+    }
+
     /// Every workspace with a tab, in id order.
     pub fn open_workspaces(&self) -> &std::collections::BTreeSet<crate::graph::WorkspaceId> {
         &self.project.session().open
@@ -1254,6 +1267,7 @@ impl App {
             || self.recovery.is_some()
             || self.offer_arrange
             || self.deleting.is_some()
+            || self.importing.is_some()
             || self.project_name_ask.is_some()
     }
 

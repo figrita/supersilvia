@@ -24,6 +24,7 @@ pub mod maininput;
 pub mod menu;
 pub mod midi;
 pub mod mixer;
+pub mod model;
 pub mod node_widget;
 pub mod number;
 pub mod panel;
