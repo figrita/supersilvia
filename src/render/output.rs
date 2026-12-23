@@ -21,6 +21,7 @@
 //! is [`Programs`]; each is its own file, filled by its own lane.
 
 use super::UniformValue;
+use super::composite::Readiness;
 use super::gpu::{Gpu, Ticket};
 use super::lease::Lease;
 use super::link::Programs;
@@ -55,6 +56,10 @@ pub struct Sampled<'a> {
 #[allow(clippy::struct_excessive_bools)]
 pub struct OutputRenderer {
     programs: Programs,
+    /// A timeline: its frames are laid together by [`super::composite`] and no program draws
+    /// them. What it asks and is asked is as for one, so what lays them being linked is its
+    /// program linking.
+    laid: Option<Readiness>,
     width: u32,
     height: u32,
     ring: Ring,
@@ -88,6 +93,7 @@ impl OutputRenderer {
         let (width, height) = ring.size();
         Self {
             programs: Programs::new(Format::Half.texture_format()),
+            laid: None,
             width,
             height,
             ring,
@@ -180,12 +186,27 @@ impl OutputRenderer {
         self.ring.sweep();
     }
 
+    /// Say its frames are laid together, and whether what does it is linked; or that a
+    /// program draws them.
+    pub fn set_laid(&mut self, laid: Option<Readiness>) {
+        self.laid = laid;
+    }
+
+    /// Whether its frames are laid together and no program draws them.
+    pub fn is_laid(&self) -> bool {
+        self.laid.is_some()
+    }
+
+    /// Whether there is what draws it: its program, or what lays it together.
     pub fn has_program(&self) -> bool {
-        self.programs.has_program()
+        self.programs.has_program() || self.laid == Some(Readiness::Ready)
     }
 
     pub fn error(&self) -> Option<&String> {
-        self.programs.error.as_ref()
+        match &self.laid {
+            Some(Readiness::Refused(error)) => Some(error),
+            _ => self.programs.error.as_ref(),
+        }
     }
 
     pub fn gpu_time(&self) -> Option<GpuTime> {
@@ -220,7 +241,7 @@ impl OutputRenderer {
     }
 
     pub fn is_linking(&self) -> bool {
-        self.programs.is_linking()
+        self.programs.is_linking() || self.laid == Some(Readiness::Linking)
     }
 
     /// Leave a link in flight unfinished until let go. For a test.
@@ -285,7 +306,7 @@ impl OutputRenderer {
     /// Whether a picture is owed that only a draw makes: a thumbnail or Snap, or a first
     /// frame from a program since the latest was made or blanked.
     pub fn wants_picture(&self) -> bool {
-        self.readbacks.wants_picture() || (self.programs.has_program() && !self.pictured)
+        self.readbacks.wants_picture() || (self.has_program() && !self.pictured)
     }
 
     /// Pack this draw's values into the tick's `arena` and say where they are. `None`
@@ -294,6 +315,44 @@ impl OutputRenderer {
         let (program, setup) = self.programs.current()?;
         let size = self.nominal.unwrap_or_else(|| self.size());
         Some(arena.push(&program.uniforms, size, time, &setup.uniforms))
+    }
+
+    /// A free target for a frame, once what the last one left is settled. `None` where every
+    /// target is held or a capture's wait ran out, which is counted.
+    pub fn open(&mut self, gpu: &Gpu) -> Option<usize> {
+        if !self.readbacks.settle(gpu, &self.ring, self.rendered) {
+            log::error!("the GPU did not finish a captured frame in two seconds");
+            self.drops.capture += 1;
+            return None;
+        }
+        let slot = self.ring.free_slot(gpu, gpu.completed());
+        if slot.is_none() {
+            self.drops.held += 1;
+        }
+        slot
+    }
+
+    /// The target [`Self::open`] gave.
+    pub fn target(&self, slot: usize) -> &Slot {
+        self.ring.slot(slot)
+    }
+
+    /// The frame in `slot` has been recorded: read back what is owed of it, and make it the
+    /// latest.
+    pub fn close(
+        &mut self,
+        gpu: &Gpu,
+        shared: &Shared,
+        encoder: &mut wgpu::CommandEncoder,
+        slot: usize,
+    ) {
+        self.readbacks
+            .after_pass(gpu, shared, encoder, self.ring.slot(slot));
+        self.ring.commit(slot);
+        let drawn = self.ring.latest_drawn();
+        self.rendered = Some(drawn);
+        self.unsubmitted = Some(drawn);
+        self.pictured = true;
     }
 
     /// Record one frame into `encoder`, its pass writing `timestamps` where it is timed. False
@@ -307,27 +366,20 @@ impl OutputRenderer {
         sampled: &Sampled<'_>,
         timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) -> bool {
+        if self.programs.current().is_none() {
+            return false;
+        }
+        let Some(slot) = self.open(gpu) else {
+            return false;
+        };
         let Self {
             programs,
             ring,
             readbacks,
-            drops,
-            rendered,
-            unsubmitted,
-            pictured,
             region,
             ..
         } = self;
         let Some((program, setup)) = programs.current() else {
-            return false;
-        };
-        if !readbacks.settle(gpu, ring, *rendered) {
-            log::error!("the GPU did not finish a captured frame in two seconds");
-            drops.capture += 1;
-            return false;
-        }
-        let Some(slot) = ring.free_slot(gpu, gpu.completed()) else {
-            drops.held += 1;
             return false;
         };
         let slots = if program.taps() { setup.taps.max(1) } else { 0 };
@@ -399,12 +451,7 @@ impl OutputRenderer {
             }
             pass.draw(0..3, 0..1);
         }
-        readbacks.after_pass(gpu, shared, encoder, ring.slot(slot));
-        ring.commit(slot);
-        let drawn = ring.latest_drawn();
-        *rendered = Some(drawn);
-        *unsubmitted = Some(drawn);
-        *pictured = true;
+        self.close(gpu, shared, encoder, slot);
         true
     }
 

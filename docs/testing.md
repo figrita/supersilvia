@@ -186,6 +186,9 @@ exports it for the doctor. By area: `gpu_ring.rs` (the ring, zero
 flash, feedback, the throttle, a saturated GPU, churn read off wgpu's own counters, a viewer on
 another thread reading the frame it holds),
 `gpu_readback.rs`, `gpu_upload.rs`, `gpu_mixer.rs` (the mix and the viewer's blit),
+`gpu_composite.rs` (a timeline's layers: where each goes, its edges, the nine modes against Layer
+Blend, the eight ways across, this tick's frames, a clip against a Video node to the bit; its
+ignored test prints what ten layers cost),
 `gpu_sims.rs` (the slime mold's kernels and the fluid's: projection, walls and Wrap, one
 clock making one fluid, a layer through a new size and a park, an inlet reading this tick's
 frame; and the particles': one clock making one trail, a constant flow carrying points at its

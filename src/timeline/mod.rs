@@ -1031,6 +1031,9 @@ pub struct Layer {
 pub struct Over {
     pub clip: ClipId,
     pub shot: Shot,
+    /// Its own, which need not be the first clip's: each is blended with what is beneath, and
+    /// the way across is from one of those to the other.
+    pub blend: Blend,
     pub method: Method,
     /// How much of the way across, more than 0 and less than 1.
     pub amount: f32,
@@ -1046,8 +1049,10 @@ pub struct Shot {
     pub scale: f32,
     /// Counter-clockwise, in turns.
     pub turn: f32,
-    /// Cut from the left, the right, the top and the bottom, each a share of the picture.
+    /// Cut from the left, the right, the top and the bottom, each a share of the picture. The
+    /// sides are the picture's own, and cutting them moves nothing that is left.
     pub crop: [f32; 4],
+    /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
     /// Its own opacity with its fades.
     pub opacity: f32,
@@ -1057,11 +1062,19 @@ impl Shot {
     /// Half its width and half its height in the frame, the frame being 2 tall: all of the
     /// picture, before its crop and its turn. What draws it and the handles round it both ask
     /// here, so they agree.
+    ///
+    /// A side fitted to within a pixel of the frame's is the frame's, so a picture a rounding
+    /// away from the frame's shape leaves no thin line beside it: 854×480 in 1920×1080.
     pub fn half(&self, picture: (u32, u32), frame: (u32, u32)) -> [f32; 2] {
         // In doubles, so a picture that fills the frame comes to its edges exactly.
-        let times = self.fit.times(picture, frame) * f64::from(self.scale);
-        let half = |side: u32| (f64::from(side) * times / f64::from(frame.1.max(1))) as f32;
-        [half(picture.0), half(picture.1)]
+        let times = self.fit.times(picture, frame);
+        let half = |side: u32, whole: u32| {
+            let (side, whole) = (f64::from(side) * times, f64::from(whole));
+            let near = self.fit != Fit::Own && (side - whole).abs() < 1.0;
+            let side = if near { whole } else { side };
+            (side * f64::from(self.scale) / f64::from(frame.1.max(1))) as f32
+        };
+        [half(picture.0, frame.0), half(picture.1, frame.1)]
     }
 }
 
@@ -1128,6 +1141,7 @@ impl Timeline {
                         first.over = Some(Over {
                             clip: over.clip,
                             shot: over.shot,
+                            blend: over.blend,
                             method: second.enter,
                             amount: amount as f32,
                         });
