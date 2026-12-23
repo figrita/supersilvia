@@ -264,7 +264,7 @@ decompose!(
 decompose!(
     LIGHTNESS,
     "lightness",
-    "💡",
+    "🪶",
     "HSL lightness: the midpoint of the brightest and darkest channel."
 );
 
@@ -294,14 +294,14 @@ decompose!(
 decompose!(
     SATURATION,
     "saturation",
-    "🧂",
+    "💦",
     "HSL saturation: how far the color is from gray at its lightness."
 );
 
 decompose!(
     CHROMA,
     "chroma",
-    "💎",
+    "🪅",
     "The spread between the brightest and darkest channel. Saturation without the lightness \
      correction."
 );

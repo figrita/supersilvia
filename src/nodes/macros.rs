@@ -129,7 +129,7 @@ pub fn varying<F: FnOnce(NodeId, &CompileContext<'_>) -> String>(f: F) -> Varyin
 /// ```ignore
 /// node! {
 ///     DEF,
-///     slug: "circle", icon: "🔵", label: "Circle", category: Generate,
+///     slug: "circle", icon: "🥏", label: "Circle", category: Generate,
 ///     tooltip: "A circle with a soft edge.",
 ///     inputs: [
 ///         VaryingColor "foreground" "Foreground" = Control::color("#ffffffff"),

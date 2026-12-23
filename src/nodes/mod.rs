@@ -2043,6 +2043,18 @@ pub fn parse_hex_rgba(hex: &str) -> [f32; 4] {
 mod tests {
     use super::*;
 
+    /// An icon tells one node from another at a glance, so no two wear the same. A category may
+    /// share one with a node in it.
+    #[test]
+    fn no_two_nodes_share_an_icon() {
+        let mut worn = std::collections::HashMap::new();
+        for def in REGISTRY {
+            if let Some(other) = worn.insert(def.icon, def.slug) {
+                panic!("{} is on both {other} and {}", def.icon, def.slug);
+            }
+        }
+    }
+
     #[test]
     fn hex_colors_parse_and_bad_ones_are_visible() {
         assert_eq!(parse_hex_rgba("#ffffffff"), [1.0, 1.0, 1.0, 1.0]);

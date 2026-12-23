@@ -67,7 +67,7 @@ macro_rules! cast {
 /// it wants offered on a drag.
 static COLOR_TO_FRAGMENT: &[Bridge] = &[
     cast!("Luminosity", "🕯", decompose::LUMINOSITY, ["input"] => "output"),
-    cast!("Lightness", "💡", decompose::LIGHTNESS, ["input"] => "output"),
+    cast!("Lightness", "🪶", decompose::LIGHTNESS, ["input"] => "output"),
     cast!("Hue", "🎨", decompose::HUE, ["input"] => "output"),
     cast!("Saturation", "🌈", decompose::SATURATION, ["input"] => "output"),
     cast!("Red Channel", "🔴", decompose::CHANNELSPLITTER, ["input"] => "r"),

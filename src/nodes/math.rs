@@ -424,7 +424,7 @@ node! {
     /// Smoothing as the half width of the crossing, so a saved silvia patch reads the same.
     THRESHOLD,
     slug: "threshold",
-    icon: "⚖",
+    icon: "🚪",
     label: "Threshold",
     category: Math,
     tooltip: "0 below Threshold and 1 above it. Smoothing is the half width of the crossing; \

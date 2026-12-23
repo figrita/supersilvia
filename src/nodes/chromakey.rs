@@ -47,7 +47,7 @@ node! {
     /// Everything near a key color replaced by a background, with the key published beside it.
     DEF,
     slug: "chromakey",
-    icon: "🟢",
+    icon: "🔑",
     label: "Chroma Key",
     category: Color,
     tooltip: "Keys a color out of the picture and puts the background behind it. Threshold \

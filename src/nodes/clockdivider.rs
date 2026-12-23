@@ -22,7 +22,7 @@ use crate::nodes::{
 pub static DEF: NodeDef = NodeDef {
     slug: "clockdivider",
     category: Category::Control,
-    icon: "➗",
+    icon: "⏰",
     label: "Clock Divider",
     tooltip: "Passes one trigger in every N and swallows the rest.",
     inputs: &[

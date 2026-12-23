@@ -60,7 +60,7 @@ from the other, and a node moves out of the macro the day it grows a `cpu` half.
 ```rust
 node! {
     CIRCLE,
-    slug: "circle", icon: "🔵", label: "Circle", category: Generate,
+    slug: "circle", icon: "🥏", label: "Circle", category: Generate,
     tooltip: "A circle with an adjustable radius, position and edge softness.",
     inputs: [
         VaryingColor "foreground" "Foreground" = Control::color("#ffffffff"),

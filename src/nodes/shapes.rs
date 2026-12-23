@@ -26,7 +26,7 @@ node! {
     /// A soft-edged disc, and its coverage.
     CIRCLE,
     slug: "circle",
-    icon: "🔵",
+    icon: "🥏",
     label: "Circle",
     category: Generate,
     tooltip: "A circle with an adjustable radius, position and edge softness. Its mask is the \

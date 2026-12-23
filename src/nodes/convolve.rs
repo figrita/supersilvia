@@ -401,7 +401,7 @@ macro_rules! morphology_node {
 morphology_node!(
     DILATE,
     "dilate",
-    "⊕",
+    "👁",
     "Dilate",
     "Spreads the brightest texel of each neighborhood over it, so bright areas grow and thin \
      dark lines close up. Threshold is how much brighter the neighbor has to be before it \
@@ -413,7 +413,7 @@ morphology_node!(
 morphology_node!(
     ERODE,
     "erode",
-    "⊖",
+    "🏜",
     "Erode",
     "Spreads the darkest texel of each neighborhood over it, so bright areas shrink and thin \
      bright lines break up. Threshold is how much darker the neighbor has to be before it \

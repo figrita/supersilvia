@@ -299,6 +299,9 @@ changes**.
   all one near-black in Twemoji. An icon the sheet does not have falls back to it too, so a new
   node's is drawn in one color rather than missing.
 
+**No two nodes wear the same icon** (`no_two_nodes_share_an_icon`): it is what tells one from
+another in a menu or on a zoomed-out canvas. A category may share one with a node.
+
 An icon beside text is `theme::ICON` square, 18 points beside 12-point text: an emoji carries far
 more detail than a letter, and at the text's own size it is a smudge. In a menu row the icons
 share a center line and the labels an edge (`browse::paint_row`). An icon inside a line of text,

@@ -7,8 +7,9 @@ pub const COLUMNS: u32 = 16;
 pub const GAP: u32 = 2;
 
 /// The emoji in the order of their cells, which is code point order.
-pub const CELLS: [char; 210] = [
+pub const CELLS: [char; 219] = [
     '\u{23ee}',  // ⏮
+    '\u{23f0}',  // ⏰
     '\u{23f1}',  // ⏱
     '\u{23f2}',  // ⏲
     '\u{2600}',  // ☀
@@ -81,6 +82,7 @@ pub const CELLS: [char; 210] = [
     '\u{1f3d3}', // 🏓
     '\u{1f3d4}', // 🏔
     '\u{1f3db}', // 🏛
+    '\u{1f3dc}', // 🏜
     '\u{1f3f3}', // 🏳
     '\u{1f3f7}', // 🏷
     '\u{1f3fa}', // 🏺
@@ -91,6 +93,7 @@ pub const CELLS: [char; 210] = [
     '\u{1f421}', // 🐡
     '\u{1f427}', // 🐧
     '\u{1f430}', // 🐰
+    '\u{1f441}', // 👁
     '\u{1f447}', // 👇
     '\u{1f449}', // 👉
     '\u{1f44b}', // 👋
@@ -105,6 +108,7 @@ pub const CELLS: [char; 210] = [
     '\u{1f48e}', // 💎
     '\u{1f4a0}', // 💠
     '\u{1f4a1}', // 💡
+    '\u{1f4a6}', // 💦
     '\u{1f4a7}', // 💧
     '\u{1f4a8}', // 💨
     '\u{1f4ab}', // 💫
@@ -134,6 +138,7 @@ pub const CELLS: [char; 210] = [
     '\u{1f506}', // 🔆
     '\u{1f50d}', // 🔍
     '\u{1f50e}', // 🔎
+    '\u{1f511}', // 🔑
     '\u{1f516}', // 🔖
     '\u{1f517}', // 🔗
     '\u{1f518}', // 🔘
@@ -161,6 +166,7 @@ pub const CELLS: [char; 210] = [
     '\u{1f687}', // 🚇
     '\u{1f69a}', // 🚚
     '\u{1f6a6}', // 🚦
+    '\u{1f6aa}', // 🚪
     '\u{1f6dd}', // 🛝
     '\u{1f6f0}', // 🛰
     '\u{1f6f8}', // 🛸
@@ -171,6 +177,7 @@ pub const CELLS: [char; 210] = [
     '\u{1f933}', // 🤳
     '\u{1f941}', // 🥁
     '\u{1f944}', // 🥄
+    '\u{1f94f}', // 🥏
     '\u{1f95a}', // 🥚
     '\u{1f95e}', // 🥞
     '\u{1f966}', // 🥦
@@ -206,6 +213,7 @@ pub const CELLS: [char; 210] = [
     '\u{1f9fe}', // 🧾
     '\u{1fa7a}', // 🩺
     '\u{1fa82}', // 🪂
+    '\u{1fa85}', // 🪅
     '\u{1fa92}', // 🪒
     '\u{1fa99}', // 🪙
     '\u{1fa9c}', // 🪜
@@ -216,6 +224,7 @@ pub const CELLS: [char; 210] = [
     '\u{1faa8}', // 🪨
     '\u{1faa9}', // 🪩
     '\u{1faad}', // 🪭
+    '\u{1fab6}', // 🪶
     '\u{1fac0}', // 🫀
     '\u{1fae0}', // 🫠
 ];
