@@ -244,7 +244,7 @@ of the card takes the rest.
 | Duplicate | the workspace whole, beside it, opened and shown — the tab's Duplicate |
 | the blurb | a single-line editor in place — the line *is* the editor, and Enter or clicking away commits it as `SetBlurb` |
 | Export | write it out on its own, wherever the folder dialog says |
-| Delete | with an inline confirm, because it removes the nodes shown only there |
+| Delete | asks where nodes go with it: *Delete Tunnel?*, how many go, how many stay because they are on another workspace too, which channel of the mix it is on, and that Undo brings it back. A workspace that takes no node with it goes at once. Off on a project's only workspace |
 | drag | reorder, which is tab order |
 
 **The picture is the last one a save read back**, loaded from `workspaces/<name>.png` and

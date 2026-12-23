@@ -1011,6 +1011,7 @@ impl eframe::App for App {
             }
         }
 
+        self.deleting_window(ui.ctx());
         self.leaving_window(ui);
         self.project_name_window(ui.ctx());
         self.stopped_window(ui);

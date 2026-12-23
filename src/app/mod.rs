@@ -166,6 +166,8 @@ pub struct App {
     /// A switch to Linear found nodes outside the strip, and the offer to arrange them is
     /// on screen. Not a command: the question is app state, and the answer is the command.
     offer_arrange: bool,
+    /// The workspace whose Delete is asking.
+    deleting: Option<crate::graph::WorkspaceId>,
     /// The unsaved-edits and on-air question, while it is on screen: what it stands in front
     /// of, and why the Save it offered did not save, once one has not.
     leaving: Option<leaving::Leaving>,
@@ -453,6 +455,7 @@ impl App {
             theme: crate::ui::theme::Theme::default(),
             next_drop: FIRST_DROP,
             offer_arrange: false,
+            deleting: None,
             leaving: None,
             waiting: None,
             recovery: None,
@@ -1073,9 +1076,7 @@ impl App {
             ProjectAction::SetBlurb { id, blurb } => {
                 let _ = self.apply(Command::SetBlurb { id, blurb });
             }
-            ProjectAction::Delete(id) => {
-                let _ = self.apply(Command::RemoveWorkspace(id));
-            }
+            ProjectAction::Delete(id) => self.ask_to_delete(id),
             ProjectAction::Move { id, to } => {
                 let _ = self.apply(Command::MoveWorkspace { id, to });
             }
@@ -1338,6 +1339,7 @@ impl App {
             || self.stopped.notice_up()
             || self.recovery.is_some()
             || self.offer_arrange
+            || self.deleting.is_some()
             || self.project_name_ask.is_some()
     }
 

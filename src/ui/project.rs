@@ -21,12 +21,13 @@
 //! between songs.
 
 use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
+use crate::ui::menu::why;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::tabs;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Align, Layout, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle, Ui, WidgetInfo,
-    WidgetType, pos2,
+    Align, Button, Layout, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle, Ui,
+    WidgetInfo, WidgetType, pos2,
 };
 use std::collections::{BTreeSet, HashMap};
 
@@ -69,7 +70,8 @@ pub enum ProjectAction {
     Rename { id: WorkspaceId, name: String },
     /// The same: a workspace's one line about itself.
     SetBlurb { id: WorkspaceId, blurb: String },
-    /// The same, and it takes the nodes shown only here with it.
+    /// An edit too, and it takes the nodes shown only here with it, so `App` asks first where
+    /// there are any.
     Delete(WorkspaceId),
     /// Move a workspace to an index in project order, which is tab order.
     Move { id: WorkspaceId, to: usize },
@@ -94,8 +96,7 @@ pub enum ProjectAction {
     },
 }
 
-/// The page's own state: a rename, a blurb being typed, a delete waiting to be confirmed,
-/// a card being dragged.
+/// The page's own state: a rename, a blurb being typed, a card being dragged.
 ///
 /// Session state the way `CanvasState` is — not in any file, not undoable.
 #[derive(Debug, Default)]
@@ -106,8 +107,6 @@ pub struct ProjectState {
     /// The card whose blurb is being edited, and the text so far. Unlike the name, the
     /// blurb is edited in place with no button to start it: the line *is* the editor.
     blurb: Option<(WorkspaceId, String)>,
-    /// The workspace whose Delete is asking. Deleting removes nodes, so it asks.
-    confirming: Option<WorkspaceId>,
     /// The card under the pointer during a reorder drag.
     dragging: Option<WorkspaceId>,
 }
@@ -286,20 +285,9 @@ fn card(
                             ));
                             blurb_editor(ui, state, workspace, actions);
 
-                            ui.horizontal(|ui| {
-                                if state.confirming == Some(id) {
-                                    // Deleting a workspace removes the nodes shown only on it, so it
-                                    // asks — inline, because a modal stops the instrument.
-                                    ui.label("Delete it and its nodes?");
-                                    if ui.raised_button("Delete").clicked() {
-                                        actions.push(ProjectAction::Delete(id));
-                                        state.confirming = None;
-                                    }
-                                    if ui.raised_button("Keep").clicked() {
-                                        state.confirming = None;
-                                    }
-                                    return;
-                                }
+                            // Onto a second line where the window is narrow, rather than off
+                            // the card's edge.
+                            ui.horizontal_wrapped(|ui| {
                                 if is_open {
                                     if ui.raised_button("Close").clicked() {
                                         actions.push(ProjectAction::Close(id));
@@ -328,8 +316,14 @@ fn card(
                                 {
                                     actions.push(ProjectAction::Export(id));
                                 }
-                                if ui.raised_button("Delete").clicked() {
-                                    state.confirming = Some(id);
+                                let delete = ui
+                                    .raised_enabled(
+                                        page.workspaces.len() > 1,
+                                        Button::new("Delete"),
+                                    )
+                                    .on_disabled_hover_text(why::ONLY_WORKSPACE);
+                                if named(delete, &format!("delete {}", workspace.name)).clicked() {
+                                    actions.push(ProjectAction::Delete(id));
                                 }
                             });
                         });
@@ -576,7 +570,7 @@ fn named(response: Response, name: &str) -> Response {
 }
 
 /// "3 nodes", and "1 node".
-fn node_count(n: usize) -> String {
+pub fn node_count(n: usize) -> String {
     if n == 1 {
         "1 node".to_string()
     } else {

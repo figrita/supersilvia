@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Moving between workspaces and making one from another: `Ctrl+Tab`, the duplicate.
+//! Moving between workspaces, making one from another and deleting one: `Ctrl+Tab`, the
+//! duplicate, the question in front of a delete.
 //!
 //! Switching is session state and never an edit, as everywhere else on the bar; the
-//! duplicate is the one edit here, a single `Command::DuplicateWorkspace`, and showing the
-//! copy afterwards is session state again.
+//! duplicate and the delete are the edits here, one `Command` each, and showing the copy
+//! afterwards is session state again.
 
 use super::App;
 use crate::command::Command;
-use crate::graph::WorkspaceId;
+use crate::graph::{NodeId, WorkspaceId};
+use crate::mixer::Channel;
+use crate::ui::ask::{Answer, Ask};
+use crate::ui::project::node_count;
 use eframe::egui;
 
 /// `<name> copy`, or `<name> copy 2` and up where that is taken: a tab's name is how a
@@ -89,11 +93,99 @@ impl App {
         }
         self.open_workspace(copy);
     }
+
+    /// Delete a workspace, or ask first where nodes go with it. An empty one, and one whose
+    /// every node is on another workspace too, take nothing with them.
+    pub(super) fn ask_to_delete(&mut self, id: WorkspaceId) {
+        if self.doc.graph().nodes_only_on(id).is_empty() {
+            self.delete_workspace(id);
+        } else {
+            self.deleting = Some(id);
+        }
+    }
+
+    fn delete_workspace(&mut self, id: WorkspaceId) {
+        let Some(name) = self.doc.graph().workspace(id).map(|w| w.name.clone()) else {
+            return;
+        };
+        match self.apply(Command::RemoveWorkspace(id)) {
+            Ok(()) => self.say(format!("Deleted {name}")),
+            Err(err) => self.fail(format!("{name} was not deleted: {err}")),
+        }
+    }
+
+    /// The question in front of a delete that takes nodes with it: how many, how many stay
+    /// because they are on another workspace too, and which channel of the mix goes black.
+    pub(super) fn deleting_window(&mut self, ctx: &egui::Context) {
+        let Some(id) = self.deleting else {
+            return;
+        };
+        let graph = self.doc.graph();
+        let Some(name) = graph.workspace(id).map(|w| w.name.as_str()) else {
+            self.deleting = None;
+            return;
+        };
+        let going = graph.nodes_only_on(id);
+        let staying = graph.on_workspace(id).count() - going.len();
+        let live = self.live_line(&going);
+        let answers = vec![
+            Answer::beside("Cancel", false),
+            Answer::main("Delete", true),
+        ];
+        let answered = Ask::new("delete-workspace", format!("Delete {name}?"), answers)
+            .dismissed(false)
+            .show(ctx, |ui| {
+                ui.label(going_line(going.len(), staying));
+                if let Some(live) = live {
+                    ui.label(live);
+                }
+                ui.label("Undo brings it back.");
+            });
+        if let Some(delete) = answered {
+            self.deleting = None;
+            if delete {
+                self.delete_workspace(id);
+            }
+        }
+    }
+
+    /// What these nodes are showing in the mix, or `None` where it is nothing.
+    fn live_line(&self, nodes: &[NodeId]) -> Option<String> {
+        let mixer = self.project.mixer();
+        let on = |channel| mixer.on(channel).is_some_and(|node| nodes.contains(&node));
+        let channels = match (on(Channel::A), on(Channel::B)) {
+            (true, true) => "channels A and B",
+            (true, false) => "channel A",
+            (false, true) => "channel B",
+            (false, false) => return None,
+        };
+        Some(format!("It is on {channels} of the Main Mixer."))
+    }
+}
+
+/// `12 nodes go with it. 3 more are on another workspace too, and stay there.`
+fn going_line(going: usize, staying: usize) -> String {
+    let goes = if going == 1 { "goes" } else { "go" };
+    let stays = match staying {
+        0 => String::new(),
+        1 => " 1 more is on another workspace too, and stays there.".to_owned(),
+        n => format!(" {n} more are on other workspaces too, and stay there."),
+    };
+    format!("{} {goes} with it.{stays}", node_count(going))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::copy_name;
+    use super::{copy_name, going_line};
+
+    #[test]
+    fn what_goes_with_a_workspace_is_said_in_plain_words() {
+        assert_eq!(going_line(1, 0), "1 node goes with it.");
+        assert_eq!(
+            going_line(12, 1),
+            "12 nodes go with it. 1 more is on another workspace too, and stays there."
+        );
+    }
 
     #[test]
     fn a_copy_counts_up_past_the_names_taken() {

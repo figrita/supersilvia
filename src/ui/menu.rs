@@ -572,6 +572,8 @@ pub mod why {
     pub const ACTUAL: &str = "The canvas is at its actual size.";
     /// The node menu's Workspaces ▸ box that would leave a node on none.
     pub const LAST_WORKSPACE: &str = "A node has to stay on at least one workspace.";
+    /// The Delete of a project's one workspace.
+    pub const ONLY_WORKSPACE: &str = "A project has to have at least one workspace.";
 }
 
 /// The menus, as data. Every bar draws exactly this.

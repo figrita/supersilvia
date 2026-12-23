@@ -9536,6 +9536,75 @@ fn closing_from_the_project_tab_takes_the_tab_and_the_card_says_closed() {
     );
 }
 
+/// **A workspace's Delete asks where nodes go with it**, saying how many and which channel of
+/// the mix they are on. Escape deletes nothing, Enter deletes, and an undo has it back. One with
+/// nothing on it goes at once, and the last one's Delete is off.
+#[test]
+fn deleting_a_workspace_asks_only_where_nodes_go_with_it() {
+    let mut h = harness();
+    h.step();
+    let dir = std::env::temp_dir().join(format!("ssw-ui-delete-{}", std::process::id()));
+    h.state_mut().new_project(dir.join("friday"));
+    h.step();
+    add_workspace(&mut h);
+    let count = |h: &Harness<'_, App>| h.state().graph().workspaces().len();
+    let second = h.state().graph().workspaces()[1].id;
+    h.state_mut()
+        .apply(Command::AddNode {
+            slug: "output",
+            at: Pos2::ZERO,
+            workspace: second,
+        })
+        .unwrap();
+    let nodes = h.state().graph().nodes_only_on(second);
+    let output = *nodes.last().unwrap();
+    h.state_mut()
+        .show_on(supersilvia::mixer::Channel::B, output);
+    click_tab(&mut h, "tab project");
+    let delete = |h: &mut Harness<'_, App>, name: &str| {
+        h.get_by_label(&format!("delete {name}")).click();
+        h.run_steps(3);
+    };
+
+    delete(&mut h, "Workspace 2");
+    assert!(h.query_by_label("Delete Workspace 2?").is_some());
+    assert!(h.query_by_label_contains("with it.").is_some());
+    assert!(
+        h.query_by_label("It is on channel B of the Main Mixer.")
+            .is_some()
+    );
+    h.run_steps(8);
+    h.snapshot("deleting_a_workspace");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.query_by_label("Delete Workspace 2?").is_none());
+    assert_eq!(count(&h), 2, "Escape deletes nothing");
+
+    delete(&mut h, "Workspace 2");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert_eq!(count(&h), 1, "Enter deletes it");
+    assert_eq!(h.state().toast(), Some("Deleted Workspace 2"));
+    assert!(
+        h.get_by_label("delete Workspace 1")
+            .accesskit_node()
+            .is_disabled(),
+        "a project keeps one"
+    );
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(count(&h), 2);
+    assert_eq!(h.state().graph().nodes_only_on(second), nodes, "nodes too");
+
+    h.state_mut()
+        .apply(Command::RemoveNodes(nodes.clone()))
+        .unwrap();
+    h.run_steps(2);
+    delete(&mut h, "Workspace 2");
+    assert_eq!(count(&h), 1, "an empty one goes without asking");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// There is nothing for a Workspace menu to act on while the project tab is showing.
 #[test]
 fn the_workspace_menu_is_absent_on_the_project_tab_and_present_on_a_workspace() {
