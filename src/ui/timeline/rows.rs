@@ -191,9 +191,10 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     };
     let drawn = drawing.show(ui, &mut acts.out.effects.thumbnails);
     acts.desk.rows.drawn = drawn;
-    let caught = hand
-        .as_ref()
-        .map_or_else(|| over.as_ref().and_then(|o| o.caught), |hand| hand.caught);
+    let caught = match &over {
+        Some(over) => over.caught,
+        None => hand.as_ref().and_then(|hand| hand.caught),
+    };
     over_clips(ui, &lay, &acts, shown, hand.as_ref(), caught);
     drops::outside(ui, &lay, &mut acts);
     heads::show(ui, &lay, &mut acts, shown, hand.as_ref());
