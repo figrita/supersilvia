@@ -357,7 +357,8 @@ impl Hand {
             // It would catch on where it was.
             on.retain(|c| *c != at || self.began.clips().any(|k| k.start == at || k.end() == at));
         }
-        edit::caught(edges, by, &on, lay.reach(REACH))
+        let beats = super::beats::all(lay, &self.began, &self.ids, acts.view.media);
+        super::beats::caught(edges, by, &on, &beats, lay.reach(REACH))
     }
 
     /// Send what is left to change to come to `then`, or put it all back where that is how it

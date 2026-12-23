@@ -48,7 +48,8 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
     let edges = [clip.start, clip.end()];
     let (by, caught) = if catching {
-        edit::caught(&edges, 0, &on, lay.reach(LEAST * 0.5))
+        let beats = super::beats::all(lay, timeline, &BTreeSet::new(), acts.view.media);
+        super::beats::caught(&edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
     } else {
         (0, None)
     };
@@ -93,7 +94,9 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         let frame = lay.nearest(at.x);
         let reach = lay.reach(LEAST * 0.5);
         let by = if acts.desk.catching {
-            edit::caught(&[frame], 0, &on, reach).0
+            let timeline = acts.view.timeline;
+            let beats = super::beats::all(lay, timeline, &BTreeSet::new(), acts.view.media);
+            super::beats::caught(&[frame], 0, &on, &beats, reach).0
         } else {
             0
         };

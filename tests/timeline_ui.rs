@@ -114,6 +114,7 @@ fn beats() -> Wave {
     Wave {
         rate: 100.0,
         peaks: peaks.collect(),
+        ..Wave::default()
     }
 }
 
