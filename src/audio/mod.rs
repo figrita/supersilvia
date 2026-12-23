@@ -19,9 +19,11 @@
 //! having and the second is what silvia was stuck with.
 
 pub mod bands;
+pub mod beats;
 pub mod cut;
 pub mod device;
 pub mod monitor;
+pub mod stretch;
 pub mod tape;
 pub mod track;
 
