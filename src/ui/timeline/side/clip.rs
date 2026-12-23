@@ -7,20 +7,20 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::{Desk, Drawn, View, nearest};
-use super::{RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
-use crate::mixer::Method;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Change, Edit, setting, speeding};
+use crate::timeline::ways::{Enter, Way};
 use crate::timeline::{
     Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, SPEEDS, Shape, Source, Timeline,
 };
-use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
 use crate::ui::popup::Popup;
 use crate::ui::theme::Theme;
+use crate::ui::{check, cursor};
 use eframe::egui::{
     Color32, CursorIcon, Pos2, Rect, Sense, Shape as Drawing, Stroke, Ui, Vec2, WidgetInfo,
     WidgetType, pos2, vec2,
@@ -39,6 +39,9 @@ const TRANSITION: &str = "Transition";
 const KEY: f32 = 13.0;
 /// A key's half-width.
 const DIAMOND: f32 = 4.5;
+
+/// How many seconds a way of coming or going is given where the clip had no fade for it.
+const MOVE: f64 = 0.5;
 
 /// The speeds a click away.
 const COMMON: [(f64, &str); 5] = [
@@ -457,6 +460,22 @@ fn time(
     if !timed.is_empty() {
         speed(ui, rows, &mut desk.side, view, &timed, out);
     }
+    for end in [End::Start, End::Finish] {
+        fade(ui, rows, &mut desk.side, view, clips, end, out);
+    }
+}
+
+/// How long the clips take to come in or to go, and beside it how a picture does. A sound only
+/// fades.
+fn fade(
+    ui: &mut Ui,
+    rows: Rows<'_>,
+    side: &mut Side,
+    view: &View<'_>,
+    clips: &[&Clip],
+    end: End,
+    out: &mut Drawn,
+) {
     let all = Set::of(clips, |_| true);
     let fps = view.timeline.fps;
     let longest = clips.iter().map(|c| c.length).max().unwrap_or(1);
@@ -465,43 +484,88 @@ fn time(
         max: fps.seconds(longest) as f32,
         step: fps.seconds(1) as f32,
     };
-    for (label, end) in [("Fade in", End::Start), ("Fade out", End::Finish)] {
-        let frames = |c: &Clip| match end {
-            End::Start => c.fade.0,
-            End::Finish => c.fade.1,
-        };
-        let first = clips.first().map_or(0, |c| frames(c));
-        let mixed = all.same(frames).is_none();
-        let spec = NumberSpec {
-            unit: "s",
-            ..plain(label, (fps.seconds(first) as f32, mixed), 0.0, range)
-        };
-        let name = format!("clip {}", label.to_lowercase());
-        let (action, _, slot) = rows.number(ui, &name, &spec);
-        let side = &mut desk.side;
-        let action = action.or_else(|| default_menu(ui, side, label, slot, view.theme));
-        let to = match action {
-            Some(NumberAction::Set(seconds)) => fps.nearest(f64::from(seconds)),
-            Some(NumberAction::ResetAll) => 0,
-            Some(NumberAction::Cancel(_)) => {
-                out.effects.cancel_timeline = Some(view.node);
-                continue;
-            }
-            Some(NumberAction::OpenRange) => {
-                side.menu = Some(label);
-                continue;
-            }
-            Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => continue,
-        };
-        let changes = setting(view.timeline, &all.ids, |c| {
-            match end {
-                End::Start => c.fade.0 = to,
-                End::Finish => c.fade.1 = to,
-            }
-            c.fit_fades(end);
-        });
+    let (label, how, step) = match end {
+        End::Start => ("Fade in", "How it comes", "Change how it comes in"),
+        End::Finish => ("Fade out", "How it goes", "Change how it goes out"),
+    };
+    let frames = |c: &Clip| match end {
+        End::Start => c.fade.0,
+        End::Finish => c.fade.1,
+    };
+    let last = |c: &mut Clip, frames: Frames| {
+        match end {
+            End::Start => c.fade.0 = frames,
+            End::Finish => c.fade.1 = frames,
+        }
+        c.fit_fades(end);
+    };
+    let first = clips.first().map_or(0, |c| frames(c));
+    let mixed = all.same(frames).is_none();
+    let pictures = Set::of(clips, |c| c.source.kind() == RowKind::Picture);
+    // Where the list beside it says how, the row says which end.
+    let caption = match (pictures.is_empty(), end) {
+        (true, _) => label,
+        (false, End::Start) => "In",
+        (false, End::Finish) => "Out",
+    };
+    let spec = NumberSpec {
+        unit: "s",
+        ..plain(caption, (fps.seconds(first) as f32, mixed), 0.0, range)
+    };
+    let name = format!("clip {}", label.to_lowercase());
+    let (action, band, slot) = rows.number(ui, &name, &spec);
+    let action = action.or_else(|| default_menu(ui, side, label, slot, view.theme));
+    let to = match action {
+        Some(NumberAction::Set(seconds)) => Some(fps.nearest(f64::from(seconds))),
+        Some(NumberAction::ResetAll) => Some(0),
+        Some(NumberAction::Cancel(_)) => {
+            out.effects.cancel_timeline = Some(view.node);
+            None
+        }
+        Some(NumberAction::OpenRange) => {
+            side.menu = Some(label);
+            None
+        }
+        Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => None,
+    };
+    if let Some(to) = to {
+        let changes = setting(view.timeline, &all.ids, |c| last(c, to));
         out.edit(view.node, Edit::live(label, changes));
     }
+
+    if pictures.is_empty() {
+        return;
+    }
+    let way = |c: &Clip| match end {
+        End::Start => c.comes,
+        End::Finish => c.goes,
+    };
+    let chosen = pictures.same(way);
+    let chosen = chosen.and_then(|way| Way::ALL.iter().position(|w| *w == way));
+    let labels = Way::ALL.map(Way::label);
+    let beside = beside(band, slot);
+    if let Some(i) = rows.list(ui, (beside, beside.width()), how, side, &labels, chosen) {
+        let picked = Way::ALL[i];
+        set(view, out, step, &all.ids, |c| {
+            if pictures.ids.contains(&c.id) {
+                match end {
+                    End::Start => c.comes = picked,
+                    End::Finish => c.goes = picked,
+                }
+            }
+            // A way that takes no time is not seen.
+            if picked != Way::Fade && frames(c) == 0 {
+                last(c, fps.nearest(MOVE));
+            }
+        });
+    }
+}
+
+/// The room in a number's row between what it is called, a word as short as *Speed*, and the
+/// number.
+fn beside(band: Rect, slot: Rect) -> Rect {
+    let from = band.min.x + LEFT + 33.0 * ZOOM;
+    Rect::from_x_y_ranges(from..=slot.min.x - 5.0 * ZOOM, band.y_range())
 }
 
 /// The speed as a number and as the ones most asked for, and which way it plays.
@@ -527,7 +591,8 @@ fn speed(
         log: true,
         ..plain(LABEL, (first as f32, mixed), 1.0, range)
     };
-    let (action, _, slot) = rows.number(ui, "clip speed", &spec);
+    let (action, band, slot) = rows.number(ui, "clip speed", &spec);
+    pitch(ui, view, timed, beside(band, slot), out);
     let action = action.or_else(|| default_menu(ui, side, LABEL, slot, view.theme));
     // The way each goes already.
     let way = |c: &Clip| if c.speed < 0.0 { -1.0 } else { 1.0 };
@@ -572,6 +637,25 @@ fn speed(
             _ => 0.0,
         });
         out.edit(view.node, Edit::new(ways[i], changes));
+    }
+}
+
+/// Beside the speed, whether the sound keeps its pitch at it: the clips' own, and what is linked
+/// to a video's.
+fn pitch(ui: &mut Ui, view: &View<'_>, timed: &Set<'_>, slot: Rect, out: &mut Drawn) {
+    let sounds: Vec<&Clip> = (view.timeline.with_links(&timed.ids).iter())
+        .filter_map(|id| view.timeline.clip(*id))
+        .filter(|c| c.source.kind() == RowKind::Sound)
+        .collect();
+    if sounds.is_empty() {
+        return;
+    }
+    let keeps = sounds.iter().all(|c| !c.tape);
+    let name = "keep pitch";
+    let tick = check::tick(ui, slot, "Keep pitch", keeps, name, view.theme, ZOOM);
+    if tick.clicked() {
+        let ids = sounds.iter().map(|c| c.id).collect();
+        set(view, out, "Keep pitch", &ids, |c| c.tape = keeps);
     }
 }
 
@@ -626,12 +710,13 @@ fn transition(
     if coming.is_empty() || !rows.section(ui, TRANSITION, &mut desk.side) {
         return;
     }
-    let chosen = coming.same(|c| c.enter.index() as usize);
-    let labels = Method::ALL.map(Method::label);
+    let all: Vec<Enter> = Enter::all().collect();
+    let labels: Vec<&str> = all.iter().map(|way| way.label()).collect();
+    let chosen = coming.same(|c| c.enter);
+    let chosen = chosen.and_then(|enter| all.iter().position(|way| *way == enter));
     if let Some(i) = rows.select(ui, "Method", &mut desk.side, &labels, chosen) {
-        let method = Method::ALL[i];
         set(view, out, "Change transition", &coming.ids, |c| {
-            c.enter = method;
+            c.enter = all[i];
         });
     }
     let long = coming.same(|c| over(c).unwrap_or(0));
