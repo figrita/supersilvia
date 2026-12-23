@@ -87,7 +87,8 @@ pub struct Style {
     pub font: String,
     #[serde(default)]
     pub weight: Weight,
-    /// How tall the letters are set, in lines of a frame 1080 lines tall, whatever the frame is.
+    /// How tall the letters are set, in pixels of a frame 1080 along its shorter side, whatever
+    /// the frame is.
     pub size: u32,
     #[serde(default)]
     pub align: Align,
