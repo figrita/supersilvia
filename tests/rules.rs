@@ -19,7 +19,9 @@ use std::path::Path;
 #[test]
 fn the_pure_modules_take_no_graphical_dependency() {
     const GRAPHICAL: [&str; 3] = ["egui", "eframe", "wgpu"];
-    const PURE: [&str; 6] = ["graph", "compile", "nodes", "audio", "video", "synth"];
+    const PURE: [&str; 7] = [
+        "graph", "compile", "nodes", "audio", "video", "synth", "timeline",
+    ];
 
     let mut found = Vec::new();
     for module in PURE {
@@ -75,7 +77,7 @@ fn the_pure_modules_take_no_graphical_dependency() {
 #[test]
 fn the_pure_modules_reach_no_graphical_crate_through_the_crate() {
     const GRAPHICAL: [&str; 3] = ["egui", "eframe", "wgpu"];
-    const PURE: [&str; 5] = ["graph", "compile", "nodes", "audio", "video"];
+    const PURE: [&str; 6] = ["graph", "compile", "nodes", "audio", "video", "timeline"];
     // The edges out of a pure module's reach known to break the rule, and not walked through:
     // each machine's video service, which `video/` and `audio/` reach through
     // `platform/mod.rs`, asks `render/dmabuf.rs` whether the renderer's device can import a
@@ -652,7 +654,9 @@ fn tokenize(code: &str) -> Vec<String> {
 /// project would see two different pictures, and the file would no longer say what it means.
 #[test]
 fn no_preference_reaches_the_shader() {
-    const SEALED: [&str; 6] = ["graph", "compile", "nodes", "render", "audio", "video"];
+    const SEALED: [&str; 7] = [
+        "graph", "compile", "nodes", "render", "audio", "video", "timeline",
+    ];
 
     let mut found = Vec::new();
     for module in SEALED {
@@ -687,7 +691,9 @@ fn no_preference_reaches_the_shader() {
 /// handed in rather than looked up.
 #[test]
 fn nothing_that_decides_the_video_knows_where_the_project_is() {
-    const SEALED: [&str; 6] = ["graph", "compile", "nodes", "render", "audio", "video"];
+    const SEALED: [&str; 7] = [
+        "graph", "compile", "nodes", "render", "audio", "video", "timeline",
+    ];
 
     let mut found = Vec::new();
     for module in SEALED {

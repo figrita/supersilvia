@@ -1,0 +1,419 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The words of a timeline as pictures: letters in their ink with a line round them and a panel
+//! behind, cut to their own size.
+//!
+//! The letters are drawn by [`super::text`], in color and on nothing, so what they cover is the
+//! picture's own alpha and an emoji keeps its colors. The line round them is every point within
+//! its width of what they cover, which is rounder than a stroke and never crosses itself. A
+//! picture is as tall as its lines are set, whichever letters are in them, so words of one style
+//! stand on one line from caption to caption.
+
+use super::text::{self, Inks, Spec, Words};
+use crate::nodes::{Frame, Pixels};
+use crate::timeline::words::{Align, Style, Weight};
+
+/// Everything a picture of words depends on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Lettering {
+    pub text: String,
+    pub style: Style,
+    /// The timeline's frame: a line is broken where it would be wider than nine tenths of it, and
+    /// sizes are against its shorter side.
+    pub frame: (u32, u32),
+    /// The word that is lit, counted between spaces.
+    pub lit: Option<usize>,
+}
+
+/// Room round what is drawn, so nothing at the edge of a letter is cut.
+const MARGIN: u32 = 2;
+
+impl Lettering {
+    /// Start drawing it, on a thread of its own. The picture is premultiplied, a pixel of it to a
+    /// pixel of the timeline's frame.
+    pub fn render(&self) -> Words {
+        let this = self.clone();
+        Words::drawing(move || this.draw())
+    }
+
+    /// A length of the style in pixels of this frame.
+    fn px(&self, length: f64) -> f64 {
+        length * f64::from(self.frame.0.min(self.frame.1)) / 1080.0
+    }
+
+    fn draw(&self) -> Result<Frame, String> {
+        let style = &self.style;
+        let size = (self.px(f64::from(style.size)).round() as u32).max(1);
+        let rgb = |ink: [u8; 4]| [ink[0], ink[1], ink[2]];
+        let spec = Spec {
+            text: self.text.clone(),
+            family: style.font.clone(),
+            weight: match style.weight {
+                Weight::Light => "Light",
+                Weight::Normal => "Normal",
+                Weight::Bold => "Bold",
+            },
+            size,
+            align: match style.align {
+                Align::Left => "left",
+                Align::Center => "center",
+                Align::Right => "right",
+            },
+            baseline: "top",
+            width: self.frame.0 * 9 / 10,
+            height: size * 5,
+            fit: false,
+            ink: Some(Inks {
+                words: rgb(style.ink.0),
+                lit: self
+                    .lit
+                    .zip(style.lit)
+                    .map(|(word, ink)| (word, rgb(ink.0))),
+            }),
+        };
+        let (sheet, tall) = text::sheet(&spec, size)?;
+        let bytes = sheet.bytes().ok_or("text: no picture")?;
+        let covered = |x: u32, y: u32| bytes[(y * sheet.width + x) as usize * 4 + 3];
+
+        let columns = (0..sheet.width).filter(|&x| (0..sheet.height).any(|y| covered(x, y) > 0));
+        let rows = (0..sheet.height).filter(|&y| (0..sheet.width).any(|x| covered(x, y) > 0));
+        let ends = |mut lit: Box<dyn Iterator<Item = u32> + '_>| {
+            let first = lit.next()?;
+            Some((first, lit.last().unwrap_or(first) + 1))
+        };
+        let (Some((left, right)), Some((top, bottom))) =
+            (ends(Box::new(columns)), ends(Box::new(rows)))
+        else {
+            return Ok(Frame::solid(1, 1, [0; 4]));
+        };
+        // As tall as the lines are set, and over that where a letter is.
+        let (top, bottom) = (top.min(size), bottom.max((size + tall).min(sheet.height)));
+
+        let outline = style
+            .outline
+            .map(|(wide, ink)| (self.px(f64::from(wide)) as f32, ink));
+        let ground = style.ground.map(|ink| {
+            let size = f64::from(size);
+            ((size * 0.4) as u32, (size * 0.18) as u32, ink)
+        });
+        let round = outline.map_or(0, |(wide, _)| wide.ceil() as u32) + MARGIN;
+        let (beside, over) = ground.map_or((round, round), |(beside, over, _)| {
+            (beside.max(round), over.max(round))
+        });
+        let (wide, high) = (right - left + 2 * beside, bottom - top + 2 * over);
+
+        // The letters on the picture's own square, straight.
+        let mut letters = vec![[0u8; 4]; (wide * high) as usize];
+        for y in top..bottom {
+            for x in left..right {
+                let at = (y * sheet.width + x) as usize * 4;
+                let into = (y - top + over) * wide + (x - left + beside);
+                letters[into as usize].copy_from_slice(&bytes[at..at + 4]);
+            }
+        }
+        let away = outline.map(|_| {
+            let covers: Vec<f32> = letters.iter().map(|l| f32::from(l[3]) / 255.0).collect();
+            distance(&covers, wide as usize)
+        });
+        let faint = f32::from(style.ink.0[3]) / 255.0;
+        let corner = (f64::from(size) * 0.22) as f32;
+        let mut out = Vec::with_capacity(letters.len() * 4);
+        for (i, letter) in letters.iter().enumerate() {
+            let mut under = [0f32; 4];
+            if let Some((_, _, ink)) = ground {
+                let at = (
+                    (i as u32 % wide) as f32 + 0.5,
+                    (i as u32 / wide) as f32 + 0.5,
+                );
+                under = over_all(ink.0, panel(at, (wide as f32, high as f32), corner), under);
+            }
+            if let (Some((width, ink)), Some(away)) = (outline, &away) {
+                under = over_all(ink.0, (width + 0.5 - away[i]).clamp(0.0, 1.0), under);
+            }
+            let [r, g, b, covers] = *letter;
+            under = over_all([r, g, b, 255], f32::from(covers) / 255.0 * faint, under);
+            out.extend(under.map(|c| (c * 255.0).round() as u8));
+        }
+        Ok(Frame {
+            width: wide,
+            height: high,
+            pixels: Pixels::Bytes(out),
+        })
+    }
+}
+
+/// A straight color over a premultiplied one, as much of it as it covers.
+fn over_all(color: [u8; 4], covers: f32, under: [f32; 4]) -> [f32; 4] {
+    let [r, g, b, a] = color.map(|c| f32::from(c) / 255.0);
+    let covers = covers * a;
+    let over = [r * covers, g * covers, b * covers, covers];
+    std::array::from_fn(|i| over[i] + under[i] * (1.0 - covers))
+}
+
+/// How much of the pixel at `at` a panel this size covers, its corners this round.
+fn panel(at: (f32, f32), size: (f32, f32), corner: f32) -> f32 {
+    let half = (size.0 / 2.0, size.1 / 2.0);
+    let corner = corner.min(half.0).min(half.1);
+    let (x, y) = (
+        (at.0 - half.0).abs() - half.0 + corner,
+        (at.1 - half.1).abs() - half.1 + corner,
+    );
+    let out = x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - corner;
+    (0.5 - out).clamp(0.0, 1.0)
+}
+
+/// How far every pixel is from what is covered, in pixels: exact between pixels that are wholly
+/// covered, and from the edge itself where a pixel is partly.
+fn distance(covers: &[f32], wide: usize) -> Vec<f32> {
+    let high = covers.len() / wide;
+    // Squared, a pixel's own first: none inside, what is left of it at an edge, and no end outside.
+    let mut grid: Vec<f32> = covers
+        .iter()
+        .map(|&c| {
+            if c <= 0.0 {
+                FAR
+            } else {
+                (0.5 - c).max(0.0).powi(2)
+            }
+        })
+        .collect();
+    let longest = wide.max(high);
+    let mut line = vec![0.0; longest];
+    let mut hull = Hull::new(longest);
+    for x in 0..wide {
+        for y in 0..high {
+            line[y] = grid[y * wide + x];
+        }
+        hull.lower(&line[..high], |y, d| grid[y * wide + x] = d);
+    }
+    for row in grid.chunks_exact_mut(wide) {
+        line[..wide].copy_from_slice(row);
+        hull.lower(&line[..wide], |x, d| row[x] = d);
+    }
+    for d in &mut grid {
+        *d = d.sqrt();
+    }
+    grid
+}
+
+/// Farther than any picture is wide, squared.
+const FAR: f32 = 1e12;
+
+/// The lowest of the parabolas standing on each point of a line, which is the squared distance
+/// along it (Felzenszwalb and Huttenlocher).
+struct Hull {
+    /// Where each parabola that is lowest somewhere stands.
+    stands: Vec<usize>,
+    /// Where each begins to be the lowest.
+    from: Vec<f32>,
+}
+
+impl Hull {
+    fn new(longest: usize) -> Self {
+        Self {
+            stands: Vec::with_capacity(longest),
+            from: Vec::with_capacity(longest),
+        }
+    }
+
+    fn lower(&mut self, line: &[f32], mut out: impl FnMut(usize, f32)) {
+        self.stands.clear();
+        self.from.clear();
+        for (q, &height) in line.iter().enumerate() {
+            if height >= FAR {
+                continue;
+            }
+            let crossing = |p: usize| {
+                let (q, p_) = (q as f32, p as f32);
+                ((height + q * q) - (line[p] + p_ * p_)) / (2.0 * (q - p_))
+            };
+            let mut from = f32::NEG_INFINITY;
+            while let Some(&last) = self.stands.last() {
+                from = crossing(last);
+                if self.from.last().is_some_and(|&begins| from > begins) {
+                    break;
+                }
+                self.stands.pop();
+                self.from.pop();
+                from = f32::NEG_INFINITY;
+            }
+            self.stands.push(q);
+            self.from.push(from);
+        }
+        let mut k = 0;
+        for x in 0..line.len() {
+            if self.stands.is_empty() {
+                out(x, FAR);
+                continue;
+            }
+            while self
+                .from
+                .get(k + 1)
+                .is_some_and(|&begins| begins < x as f32)
+            {
+                k += 1;
+            }
+            let p = self.stands[k];
+            let away = x as f32 - p as f32;
+            out(x, away * away + line[p]);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeline::words::Ink;
+    use std::time::{Duration, Instant};
+
+    fn drawn(lettering: &Lettering) -> Frame {
+        let mut words = lettering.render();
+        let by = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(drawn) = words.poll() {
+                return std::sync::Arc::into_inner(drawn.expect("drawn")).expect("one holder");
+            }
+            assert!(Instant::now() < by, "nothing was drawn");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn lettering(text: &str, style: Style) -> Lettering {
+        Lettering {
+            text: text.into(),
+            style,
+            frame: (1920, 1080),
+            lit: None,
+        }
+    }
+
+    /// How many texels of a picture are close to this color.
+    fn count(frame: &Frame, color: [u8; 4]) -> usize {
+        let texels = frame.bytes().expect("bytes").as_chunks::<4>().0;
+        texels
+            .iter()
+            .filter(|t| t.iter().zip(color).all(|(a, b)| a.abs_diff(b) < 6))
+            .count()
+    }
+
+    #[test]
+    fn a_picture_is_as_tall_as_its_lines_are_set() {
+        let of = |text: &str| drawn(&lettering(text, Style::default()));
+        let (low, tall, two) = (of("ace"), of("Ågjy"), of("ace\nace"));
+        assert_eq!(low.height, tall.height, "whichever letters are in it");
+        let line = low.height - 2 * MARGIN;
+        assert!((96..170).contains(&line), "{line}");
+        assert!((two.height - 2 * MARGIN).abs_diff(line * 2) <= 2);
+        assert!(count(&low, [255; 4]) > 500);
+        assert!(count(&low, [0; 4]) > 500, "nothing behind them");
+    }
+
+    #[test]
+    fn a_vertical_video_sets_its_words_as_large_as_a_wide_one() {
+        let wide = drawn(&lettering("ace", Style::default()));
+        let vertical = drawn(&Lettering {
+            frame: (1080, 1920),
+            ..lettering("ace", Style::default())
+        });
+        assert_eq!((wide.width, wide.height), (vertical.width, vertical.height));
+        let half = drawn(&Lettering {
+            frame: (960, 540),
+            ..lettering("ace", Style::default())
+        });
+        assert!(half.height.abs_diff(wide.height / 2) <= 3);
+    }
+
+    #[test]
+    fn long_words_break_within_nine_tenths_of_the_frame() {
+        let text = "These are a great many words for one line of a video to hold at this size";
+        let frame = drawn(&lettering(text, Style::default()));
+        assert!(frame.width <= 1920 * 9 / 10 + 2 * MARGIN, "{}", frame.width);
+        assert!(frame.width > 1000);
+        assert!(frame.height > 200, "on several lines: {}", frame.height);
+    }
+
+    #[test]
+    fn a_line_goes_round_the_letters_and_a_panel_behind_them() {
+        let red = Ink([255, 0, 0, 255]);
+        let plain = drawn(&lettering("ill", Style::default()));
+        let lined = drawn(&lettering(
+            "ill",
+            Style {
+                outline: Some((8, red)),
+                ..Style::default()
+            },
+        ));
+        assert_eq!(lined.width, plain.width + 16);
+        assert!(count(&lined, red.0) > 1500, "{}", count(&lined, red.0));
+        let (a, b) = (count(&lined, [255; 4]), count(&plain, [255; 4]));
+        assert!(a.abs_diff(b) <= b / 20, "the letters are as they were");
+
+        let half = drawn(&lettering(
+            "ill",
+            Style {
+                ground: Some(Ink([255, 0, 0, 128])),
+                ..Style::default()
+            },
+        ));
+        // Premultiplied, and round at the corners.
+        assert!(count(&half, [128, 0, 0, 128]) > 5000);
+        assert_eq!(half.bytes().expect("bytes")[..4], [0; 4]);
+    }
+
+    #[test]
+    fn one_word_is_lit_and_nothing_moves() {
+        let yellow = Ink([255, 214, 0, 255]);
+        let style = Style {
+            lit: Some(yellow),
+            ..Style::default()
+        };
+        let words = lettering("one two  three", style);
+        let of = |lit| {
+            drawn(&Lettering {
+                lit,
+                ..words.clone()
+            })
+        };
+        let (none, two, three) = (of(None), of(Some(1)), of(Some(2)));
+        assert_eq!((none.width, none.height), (two.width, two.height));
+        assert_eq!((none.width, none.height), (three.width, three.height));
+        assert_eq!(count(&none, yellow.0), 0);
+        assert!(count(&two, yellow.0) > 300);
+        assert!(count(&three, yellow.0) > count(&two, yellow.0));
+        let alpha = |f: &Frame| -> Vec<u8> {
+            let texels = f.bytes().expect("bytes").as_chunks::<4>().0;
+            texels.iter().map(|t| t[3]).collect()
+        };
+        assert_eq!(alpha(&none), alpha(&two), "the same letters");
+    }
+
+    #[test]
+    fn nothing_said_is_a_picture_of_nothing() {
+        let frame = drawn(&lettering("  \n ", Style::default()));
+        assert_eq!((frame.width, frame.height), (1, 1));
+        assert_eq!(count(&frame, [0; 4]), 1);
+    }
+
+    #[test]
+    fn a_distance_is_to_the_nearest_of_what_is_covered() {
+        let wide = 23;
+        let mut covers = vec![0.0; wide * 17];
+        for at in [40usize, 200, 203, 377] {
+            covers[at] = 1.0;
+        }
+        let away = distance(&covers, wide);
+        for (i, d) in away.iter().enumerate() {
+            let nearest = [40usize, 200, 203, 377]
+                .iter()
+                .map(|at| {
+                    let (dx, dy) = (
+                        (i % wide).abs_diff(at % wide) as f32,
+                        (i / wide).abs_diff(at / wide) as f32,
+                    );
+                    dx.hypot(dy)
+                })
+                .fold(f32::INFINITY, f32::min);
+            assert!((d - nearest).abs() < 1e-3, "{i}: {d} for {nearest}");
+        }
+    }
+}
