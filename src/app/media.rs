@@ -110,6 +110,8 @@ pub(super) struct Media {
     render_seq: u64,
     /// Where the render in progress is writing, and how the last one ended.
     render_destination: Option<PathBuf>,
+    /// The Output it is, or was, of.
+    render_output: Option<NodeId>,
     render_outcome: Option<Outcome>,
     /// The live recordings asked for and how each Output's last one ended. The recording
     /// itself is the synth's — see [`crate::synth::record`].
@@ -495,7 +497,8 @@ impl Media {
 
     /// A render has been asked for, writing to `destination`: the document closes now, and
     /// the number that comes back is the one its outcome must carry.
-    pub(super) fn begin_render(&mut self, destination: PathBuf) -> u64 {
+    pub(super) fn begin_render(&mut self, output: NodeId, destination: PathBuf) -> u64 {
+        self.render_output = Some(output);
         self.render_destination = Some(destination);
         self.render_outcome = None;
         // This render's own number, so an outcome already in flight from the *last* one is
@@ -529,6 +532,11 @@ impl Media {
     /// How the last render ended, until the next one starts.
     pub(super) fn render_outcome(&self) -> Option<&Outcome> {
         self.render_outcome.as_ref()
+    }
+
+    /// The Output the last render was of.
+    pub(super) fn render_output(&self) -> Option<NodeId> {
+        self.render_output
     }
 
     /// Notice a render that ended: the outcome is in the snapshot exactly once, so it is

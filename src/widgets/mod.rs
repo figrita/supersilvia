@@ -314,6 +314,7 @@ impl RegionUi<'_> {
             // control is it.
             varying: false,
             list: None,
+            mixed: false,
             picture: None,
             learning: self.learning == Some(key),
             ghost: ghost_of(self.live.ghosts, crate::graph::PortRef::new(self.id, key)),
@@ -573,15 +574,30 @@ pub fn heading_row(
     theme: &Theme,
 ) -> bool {
     let name = format!("{}{id}.{}", node.def.slug, heading.key);
-    let w = ui.interact(strip, ui.id().with(("heading", &name)), Sense::click());
+    heading_bar(ui, strip, edge, heading.label, &name, open, zoom, theme)
+}
+
+/// [`heading_row`] over rows that are no node's, under a name of their own.
+#[allow(clippy::too_many_arguments)]
+pub fn heading_bar(
+    ui: &mut Ui,
+    strip: Rect,
+    edge: [f32; 2],
+    label: &str,
+    name: &str,
+    open: bool,
+    zoom: f32,
+    theme: &Theme,
+) -> bool {
+    let w = ui.interact(strip, ui.id().with(("heading", name)), Sense::click());
     crate::ui::cursor(&w, eframe::egui::CursorIcon::PointingHand);
     // Both animations are the context's, keyed by this heading's own name: the turn survives
     // the frame the option changes on, which is what makes it a turn rather than a swap.
     let turn =
         ui.ctx()
-            .animate_bool_with_time(ui.id().with(("heading-open", &name)), open, TURN_TIME);
+            .animate_bool_with_time(ui.id().with(("heading-open", name)), open, TURN_TIME);
     let hot = ui.ctx().animate_bool_with_time(
-        ui.id().with(("heading-hot", &name)),
+        ui.id().with(("heading-hot", name)),
         w.hovered(),
         HOVER_TIME,
     );
@@ -637,7 +653,7 @@ pub fn heading_row(
             bar.center().y,
         ),
         Align2::LEFT_CENTER,
-        heading.label,
+        label,
         FontId::proportional(crate::ui::theme::font_size(
             crate::ui::theme::FONT_TINY,
             zoom,
@@ -646,7 +662,7 @@ pub fn heading_row(
     );
     // The same name the tick in the ticks row had, so the thing a hand or an agent asks for
     // is the part of the node it hides rather than the affordance it happens to wear.
-    crate::ui::accessible(&w, eframe::egui::WidgetType::Button, &name);
+    crate::ui::accessible(&w, eframe::egui::WidgetType::Button, name);
     w.clicked()
 }
 

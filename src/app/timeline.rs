@@ -8,11 +8,12 @@ mod shelf;
 mod tests;
 
 use super::App;
+use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Frames, Shape, Source};
-use crate::ui::timeline::{Desk, Film, Media, State, View};
+use crate::ui::timeline::{Desk, Ended, Film, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -136,8 +137,9 @@ impl App {
         };
         let timeline = Arc::clone(timeline);
         let mut desk = self.desks.remove(&node).unwrap_or_default();
-        let readouts = self.output_readouts();
-        let readout = readouts.get(&node).cloned().unwrap_or_default();
+        let reading = self.canvas_reading(on);
+        let frame = self.canvas_frame(on, &reading, None);
+        let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
         let head = self.link.snapshot().heads.get(&node).copied();
         let view = View {
             graph: self.doc.graph(),
@@ -148,19 +150,55 @@ impl App {
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
             readout: &readout,
-            render: self.render_view(),
+            render: reading.render,
             popped: self.wall.open(),
+            frame: &frame,
+            ended: self.render_ended(node),
         };
-        let out = crate::ui::timeline::show(ui, &mut desk, &view);
+        // To the tab's own edges: each part of it has margins of its own.
+        let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
+        let whole = eframe::egui::UiBuilder::new().max_rect(ui.max_rect() + margin);
+        let shown = ui.scope_builder(whole, |ui| crate::ui::timeline::show(ui, &mut desk, &view));
+        let out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
         for command in out.transport {
-            self.link.send(crate::synth::Msg::Head(node, command));
+            self.timeline_transport(node, command);
         }
         if let Some(line) = out.said {
             self.say(line);
         }
+        if let Some(file) = out.reveal {
+            if file.is_dir() {
+                crate::platform::files::reveal(file);
+            } else {
+                crate::platform::files::reveal_file(file);
+            }
+        }
         self.apply_canvas(ui, out.effects);
         true
+    }
+
+    /// How this timeline is being looked at: what is selected, and what its panel is for.
+    pub fn desk_mut(&mut self, timeline: NodeId) -> &mut Desk {
+        self.desks.entry(timeline).or_default()
+    }
+
+    /// Play, stop or move this timeline's own playhead.
+    pub fn timeline_transport(&mut self, timeline: NodeId, command: crate::transport::Command) {
+        let command = crate::synth::Msg::Head(timeline, command);
+        self.link.send(command);
+    }
+
+    /// How the last render ended, where it was of this timeline.
+    fn render_ended(&self, node: NodeId) -> Option<Ended<'_>> {
+        if self.media.render_output() != Some(node) {
+            return None;
+        }
+        Some(match self.render_outcome()? {
+            Outcome::Done { destination, .. } => Ended::Made(destination),
+            Outcome::Canceled => Ended::Canceled,
+            Outcome::Failed(why) => Ended::Failed(why),
+        })
     }
 }

@@ -107,6 +107,9 @@ pub struct Render {
     /// The frame stepped last is held for a clip's decoder, since this moment: it is ticked
     /// again where it is, and drawn once every clip has the frame it asked for.
     waiting: Option<Instant>,
+    /// The first frame was ticked before every file was read and converted, so what the nodes
+    /// made of it is not the film's: it is ticked again as the first once they are.
+    unready: bool,
     /// No frame is stepped while the program it would be drawn with is still on its way, nor
     /// drawn while a simulation's is, since this moment: see `Synth::program_ready` and
     /// `Synth::worlds_ready`.
@@ -408,6 +411,7 @@ impl Synth {
                 return;
             }
         };
+        self.heads.park(&self.transport);
         let parked = self.set_aside_cpu();
         // And what the live show reads next off the GPU: every world a node steps there, which
         // the render grows afresh from each node's seed as it does the nodes' own state, and
@@ -460,6 +464,7 @@ impl Synth {
             capturing: false,
             holds: 0,
             waiting: None,
+            unready: false,
             linking: None,
             canceled: false,
             ending: None,
@@ -697,8 +702,20 @@ impl Synth {
             if input || !waiting.is_empty() {
                 self.tick_only(f32::INFINITY, Some(&waiting));
             }
+            // A file being converted takes as long as it takes, and the limit is a frame's.
+            let preparing = self.preparing();
+            let Some(r) = &mut self.offline else {
+                return false;
+            };
+            if preparing {
+                r.waiting = Some(Instant::now());
+            } else if std::mem::take(&mut r.unready) {
+                r.waiting = Some(Instant::now());
+                self.reset_cpu();
+                self.tick(f32::INFINITY);
+            }
             if (!self.waiting().is_empty() || self.main_input.waiting())
-                && since.elapsed() < WAIT_LIMIT
+                && (preparing || since.elapsed() < WAIT_LIMIT)
             {
                 return false;
             }
@@ -733,8 +750,10 @@ impl Synth {
             if !self.waiting().is_empty() || self.main_input.waiting() {
                 // A clip asked for a frame its decoder has not delivered: live play would
                 // show what it has, and a render waits for the frame the position names.
+                let preparing = self.preparing();
                 if let Some(r) = &mut self.offline {
                     r.waiting = Some(Instant::now());
+                    r.unready = preparing && r.stepped == 0;
                 }
                 return false;
             }

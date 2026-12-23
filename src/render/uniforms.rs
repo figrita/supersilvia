@@ -94,17 +94,17 @@ pub struct Placed {
 }
 
 /// A buffer rewritten each tick, grown where the tick does not fit.
-struct Growing {
+pub(super) struct Growing {
     label: &'static str,
     usage: wgpu::BufferUsages,
-    bytes: Vec<u8>,
-    buffer: Option<wgpu::Buffer>,
+    pub bytes: Vec<u8>,
+    pub buffer: Option<wgpu::Buffer>,
     /// The device's alignment for an offset in it.
     align: u32,
 }
 
 impl Growing {
-    fn new(label: &'static str, usage: wgpu::BufferUsages, align: u32) -> Self {
+    pub fn new(label: &'static str, usage: wgpu::BufferUsages, align: u32) -> Self {
         Self {
             label,
             usage,
@@ -115,13 +115,13 @@ impl Growing {
     }
 
     /// Pad to the next offset a binding may start at, and give it.
-    fn aligned(&mut self) -> usize {
+    pub fn aligned(&mut self) -> usize {
         let offset = self.bytes.len().next_multiple_of(self.align as usize);
         self.bytes.resize(offset, 0);
         offset
     }
 
-    fn upload(&mut self, gpu: &Gpu) {
+    pub fn upload(&mut self, gpu: &Gpu) {
         if self.bytes.is_empty() {
             return;
         }

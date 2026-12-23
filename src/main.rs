@@ -112,6 +112,8 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             let mut app = App::new(cc, prefs);
+            // The one place the speakers are let open, which they do when something is heard.
+            supersilvia::audio::Monitor::shared().enable();
             app.use_native_menu(&cc.egui_ctx);
             app.use_gpu_choice(choice);
             app.use_restart(asked_restart);
