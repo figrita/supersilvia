@@ -7292,6 +7292,25 @@ It also cut a color list at 256.
 
 **What lost: splitting a module by its size.** A pass can be split and an Output cannot.
 
+### A picture goes on a solid at its own scale
+
+**Chosen** by the owner. A picture on a solid is projected at its normal size and carries on past
+its frame, as it does everywhere else ([textures mirror-wrap](#textures-mirror-wrap-outside-their-bounds)).
+A shape's Color takes a picture in the shape's own space, and Texture puts one on a whole chain
+([nodes.md](nodes.md#pictures-on-a-solid)).
+
+**What lost:**
+
+- **Fitting the picture to the solid**, with a choice of filling, showing the whole or repeating.
+  A picture has no edge to fit. The size would come from the solid's bounds, which hold a turned
+  box by the ball round its corners, so the picture would jump at the first bit of Yaw, and
+  Displace's Amount would make it pulse.
+- **Texture alone.** It paints everything before it, so a picture for each shape took a branch
+  for each and a Union, and it is a projector that a shape's own X, Y and Z slide through.
+- **A Picture port beside Color** on every shape: two rows for one thing.
+- **One picture through both opposite sides**, backwards on the far one.
+- **A picture through Cast.** Color and Texture put pictures on a solid; Cast lays numbers.
+
 ### No mipmaps on a solid's textures
 
 **Chosen.** No texture has mip levels, and Texture samples level 0, so a distant textured

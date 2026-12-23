@@ -6,23 +6,17 @@ expression: wgsl
 struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
-    u_control_checkerboard4_color1: vec4f,
-    u_control_checkerboard4_color2: vec4f,
-    u_control_checkerboard4_frequency: f32,
-    u_control_mix9_amount: f32,
-    u_control_rgba8_a: f32,
-    u_control_rgba8_b: f32,
-    u_control_rgba8_g: f32,
+    u_control_rgba7_a: f32,
+    u_control_rgba7_b: f32,
+    u_control_rgba7_g: f32,
     u_control_vignette3_radius: f32,
     u_control_vignette3_softness: f32,
+    u_control_vignette4_radius: f32,
+    u_control_vignette4_softness: f32,
     u_control_vignette5_radius: f32,
     u_control_vignette5_softness: f32,
     u_control_vignette6_radius: f32,
     u_control_vignette6_softness: f32,
-    u_control_vignette7_radius: f32,
-    u_control_vignette7_softness: f32,
-    u_opt_mix9_curve: i32,
-    u_opt_mix9_method: i32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -130,14 +124,18 @@ fn sd_hue(h: f32) -> vec3f {
 var<private> sd_at: vec4f;
 
 
-fn checkerboard4_output(uv: vec2f) -> vec4f {
-    let frequency = u.u_control_checkerboard4_frequency;
-    let scaled_uv = uv * (frequency / 2.0);
-    let grid = floor(scaled_uv);
-    let checker = floor_mod(grid.x + grid.y, 2.0);
-    let c1 = u.u_control_checkerboard4_color1;
-    let c2 = u.u_control_checkerboard4_color2;
-    return mix(c1, c2, checker);
+fn vignette3_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette3_radius;
+    let softness = max(u.u_control_vignette3_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette4_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette4_radius;
+    let softness = max(u.u_control_vignette4_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
 }
 
 fn vignette5_mask(uv: vec2f) -> f32 {
@@ -154,37 +152,10 @@ fn vignette6_mask(uv: vec2f) -> f32 {
     return mask;
 }
 
-fn vignette7_mask(uv: vec2f) -> f32 {
-    let radius = u.u_control_vignette7_radius;
-    let softness = max(u.u_control_vignette7_softness, 1e-4);
-    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
-    return mask;
-}
-
-fn cast1_color(uv: vec2f) -> vec4f {
-    let w = select(vec3f(uv, 0.0), sd_at.xyz, sd_at.w > 0.5);
-    let s = max(vignette5_mask(uv), 1.0e-4);
-    let o = vec2f(vignette6_mask(uv), vignette7_mask(uv));
-    var b = pow(abs(normalize(w + vec3f(1.0e-6))), vec3f(4.0));
-    b = b / (b.x + b.y + b.z);
-    let was = sd_at;
-    sd_at = vec4f(0.0);
-    let v = checkerboard4_output((w.xy) / s + o);
-    sd_at = was;
-    return v;
-}
-
-fn vignette3_mask(uv: vec2f) -> f32 {
-    let radius = u.u_control_vignette3_radius;
-    let softness = max(u.u_control_vignette3_softness, 1e-4);
-    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
-    return mask;
-}
-
 fn cast1_value(uv: vec2f) -> f32 {
     let w = select(vec3f(uv, 0.0), sd_at.xyz, sd_at.w > 0.5);
-    let s = max(vignette5_mask(uv), 1.0e-4);
-    let o = vec2f(vignette6_mask(uv), vignette7_mask(uv));
+    let s = max(vignette4_mask(uv), 1.0e-4);
+    let o = vec2f(vignette5_mask(uv), vignette6_mask(uv));
     var b = pow(abs(normalize(w + vec3f(1.0e-6))), vec3f(4.0));
     b = b / (b.x + b.y + b.z);
     let was = sd_at;
@@ -194,27 +165,8 @@ fn cast1_value(uv: vec2f) -> f32 {
     return v;
 }
 
-fn rgba8_output(uv: vec2f) -> vec4f {
-    return premultiply(vec4f(cast1_value(uv), u.u_control_rgba8_g, u.u_control_rgba8_b, u.u_control_rgba8_a));
-}
-
-fn mix9_output(uv: vec2f) -> vec4f {
-    let a = cast1_color(uv);
-    let b = rgba8_output(uv);
-    let amt = clamp(u.u_control_mix9_amount, 0.0, 1.0);
-    let f = select(
-        amt,
-        clamp(0.5 + 0.5 * tan(clamp(2.0 * amt - 1.0, -0.999, 0.999) * 1.5707963), 0.0, 1.0),
-        u.u_opt_mix9_curve == 1);
-    let lum = dot(a.rgb, vec3f(0.299, 0.587, 0.114));
-    let m = u.u_opt_mix9_method;
-    if (m == 1) {
-        return select(a, b, lum < f);
-    } else if (m == 2) {
-        return select(a, b, lum > 1.0 - f);
-    } else {
-        return mix(a, b, f);
-    }
+fn rgba7_output(uv: vec2f) -> vec4f {
+    return premultiply(vec4f(cast1_value(uv), u.u_control_rgba7_g, u.u_control_rgba7_b, u.u_control_rgba7_a));
 }
 
 @fragment
@@ -222,5 +174,5 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let screenUV = frag_coord.xy / u.u_resolution;
     let aspectRatio = u.u_resolution.x / u.u_resolution.y;
     let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
-    return mix9_output(uv);
+    return rgba7_output(uv);
 }

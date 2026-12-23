@@ -39,7 +39,7 @@
 //! percent of exact, and a dense search over the curve never found it claiming too much.
 
 use super::more::{X, Y, Z, placed};
-use super::{SDF, color, num, num_log, out, tint, turn};
+use super::{SDF, num, num_log, out, skin, tint, turn};
 use crate::compile::CompileContext;
 use crate::graph::NodeId;
 use crate::nodes::{Category, Family, NodeDef};
@@ -137,7 +137,7 @@ pub static BOX_FRAME: NodeDef = NodeDef {
         num("height", "Height", 1.6, 0.01, 20.0, 0.01, "⬓"),
         num("depth", "Depth", 1.6, 0.01, 20.0, 0.01, "⬓"),
         num("edge", "Edge", 0.12, 0.0, 5.0, 0.005, "⬓"),
-        color("color", "Color", "#7ab8e8ff"),
+        skin("color", "Color", "#7ab8e8ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -185,7 +185,7 @@ pub static SUPERELLIPSOID: NodeDef = NodeDef {
         num("ry", "Radius Y", 1.0, 0.01, 10.0, 0.01, "⬓"),
         num("rz", "Radius Z", 1.0, 0.01, 10.0, 0.01, "⬓"),
         num_log("exponent", "Exponent", 4.0, 0.5, 20.0, 0.01, ""),
-        color("color", "Color", "#e8a05aff"),
+        skin("color", "Color", "#e8a05aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -224,7 +224,7 @@ pub static ELLIPSOID: NodeDef = NodeDef {
         num("rx", "Radius X", 1.3, 0.01, 10.0, 0.01, "⬓"),
         num("ry", "Radius Y", 0.7, 0.01, 10.0, 0.01, "⬓"),
         num("rz", "Radius Z", 0.9, 0.01, 10.0, 0.01, "⬓"),
-        color("color", "Color", "#d1a07aff"),
+        skin("color", "Color", "#d1a07aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -267,7 +267,7 @@ pub static HELIX: NodeDef = NodeDef {
         num("pitch", "Pitch", 0.6, 0.01, 10.0, 0.01, "⬓"),
         num("tube", "Tube", 0.12, 0.01, 5.0, 0.01, "⬓"),
         num("height", "Height", 2.4, 0.01, 20.0, 0.01, "⬓"),
-        color("color", "Color", "#c9ccd6ff"),
+        skin("color", "Color", "#c9ccd6ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -309,7 +309,7 @@ pub static SLAB: NodeDef = NodeDef {
         turn("pitch", "Pitch", 0.0, -1.0, 1.0, 0.001),
         num("offset", "Offset", 0.0, -10.0, 10.0, 0.01, "⬓"),
         num("thickness", "Thickness", 0.5, 0.0, 20.0, 0.01, "⬓"),
-        color("color", "Color", "#a8a2b8ff"),
+        skin("color", "Color", "#a8a2b8ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -344,7 +344,7 @@ pub static DODECAHEDRON: NodeDef = NodeDef {
         Y,
         Z,
         num("size", "Size", 1.2, 0.01, 10.0, 0.01, "⬓"),
-        color("color", "Color", "#7ae8a8ff"),
+        skin("color", "Color", "#7ae8a8ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -378,7 +378,7 @@ pub static ICOSAHEDRON: NodeDef = NodeDef {
         Y,
         Z,
         num("size", "Size", 1.2, 0.01, 10.0, 0.01, "⬓"),
-        color("color", "Color", "#e87ab0ff"),
+        skin("color", "Color", "#e87ab0ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(

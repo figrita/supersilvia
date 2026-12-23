@@ -646,6 +646,37 @@ impl<'a> CompileContext<'a> {
         format!("{name}({p})")
     }
 
+    /// The rgb, at the point `p`, of a picture cabled into the shape `id`'s color input `key`:
+    /// laid on every side at its own scale from the shape's center, in the space the shape's own
+    /// function is written in, so the chain's turn and scale carry it along. The side is chosen
+    /// by the normal of the shape alone, not of what it lands on. `None` where a color that is
+    /// one for the whole shape arrives, or nothing does.
+    pub fn picture_on_shape(&mut self, id: NodeId, key: &'static str) -> Option<String> {
+        use crate::nodes::solids;
+        let node = self.graph.get(id)?;
+        let src = self.graph.source_of(PortRef::new(id, key))?;
+        if !self.graph.get(src.node)?.output(src.key)?.ty.is_varying() {
+            return None;
+        }
+        let name = format!("{}{id}_{key}_on", node.def.slug);
+        if self.emitted.insert(name.clone()) {
+            self.util(solids::SIDES);
+            let was = std::mem::replace(&mut self.solid_color, false);
+            let whole = self.emit(PortRef::new(id, "solid"));
+            self.solid_color = was;
+            let (shape, _) = whole?;
+            let normal =
+                solids::tap_normal(&solids::TAP_POINTS.map(|at| format!("{shape}_own({at}).x")));
+            let center = solids::fill(id, self, solids::pivot(node.def));
+            let sides = solids::every_side(|uv| self.input(id, key, uv));
+            self.functions.push(format!(
+                "fn {name}(p: vec3f) -> vec3f {{\n{normal}    let q = p - {center};\n{sides}    \
+                 return c.rgb;\n}}"
+            ));
+        }
+        Some(format!("{name}(p)"))
+    }
+
     /// Is anything plugged into one of `id`'s inputs?
     ///
     /// For a generator whose emitted code turns on whether an input is driven rather than on
@@ -1553,7 +1584,7 @@ mod tests {
             PortRef::new(texture, "picture"),
         )
         .unwrap();
-        for projection in ["box", "front", "sphere"] {
+        for projection in ["all", "front", "sphere"] {
             g.get_mut(texture)
                 .unwrap()
                 .options

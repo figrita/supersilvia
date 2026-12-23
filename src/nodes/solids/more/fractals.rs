@@ -22,7 +22,7 @@
 //! variant tracks neither.
 
 use super::{X, Y, Z, placed};
-use crate::nodes::solids::{SDF, color, num, num_log, out, tint};
+use crate::nodes::solids::{SDF, num, num_log, out, skin, tint};
 use crate::nodes::{Category, Family, NodeDef, OptionDef};
 
 pub static MENGER: NodeDef = NodeDef {
@@ -38,7 +38,7 @@ pub static MENGER: NodeDef = NodeDef {
         Y,
         Z,
         num("size", "Size", 2.0, 0.01, 20.0, 0.01, "⬓"),
-        color("color", "Color", "#d6c08aff"),
+        skin("color", "Color", "#d6c08aff"),
     ],
     options: crate::nodes::solids::shape_options![OptionDef {
         key: "iterations",
@@ -115,7 +115,7 @@ pub static MANDELBULB: NodeDef = NodeDef {
         Z,
         num_log("size", "Size", 1.5, 0.05, 20.0, 0.01, "⬓"),
         num("power", "Power", 8.0, 2.0, 16.0, 0.01, ""),
-        color("color", "Color", "#7ab8e8ff"),
+        skin("color", "Color", "#7ab8e8ff"),
     ],
     options: crate::nodes::solids::shape_options![OptionDef {
         key: "iterations",
@@ -135,23 +135,22 @@ pub static MANDELBULB: NodeDef = NodeDef {
         let (track, shade) = if ctx.solid_color() {
             (
                 "trap = min(trap, m);",
-                format!(
-                    "mix({c} * 0.35, {c}, clamp(sqrt(trap), 0.0, 1.0)) + {c}.zxy * 0.15 * (1.0 - clamp(trap, 0.0, 1.0))"
-                ),
+                "mix(tone * 0.35, tone, clamp(sqrt(trap), 0.0, 1.0)) + tone.zxy * 0.15 * (1.0 - clamp(trap, 0.0, 1.0))",
             )
         } else {
-            ("", c.clone())
+            ("", "tone")
         };
         placed(
             node,
             ctx,
             &format!(
-                "    let sz = max({{size}}, 1.0e-4);
+                "    let tone = {c};
+    let sz = max({{size}}, 1.0e-4);
     let v = q / sz;
     let n = clamp({{power}}, 2.0, 16.0);
     let rb = pow(2.0, 1.0 / (n - 1.0));
     let lv = length(v);
-    if (lv > rb + 0.1) {{ return vec4f((lv - rb) * sz, {c}); }}
+    if (lv > rb + 0.1) {{ return vec4f((lv - rb) * sz, tone); }}
     var w = v;
     var m = dot(w, w);
     var dz = 1.0;

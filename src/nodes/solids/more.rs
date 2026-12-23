@@ -22,7 +22,7 @@
 
 pub mod fractals;
 
-use super::{SDF, UNSCALED, color, fill, num, num_log, out, scaled_body, solid, tint};
+use super::{SDF, UNSCALED, color, fill, num, num_log, out, scaled_body, skin, solid, tint};
 use crate::compile::CompileContext;
 use crate::graph::NodeId;
 use crate::nodes::{Category, Family, InputDef, NodeDef, OptionDef};
@@ -79,7 +79,7 @@ pub static CONE: NodeDef = NodeDef {
         num("bottom", "Bottom", 1.0, 0.0, 10.0, 0.01, "⬓"),
         num("top", "Top", 0.0, 0.0, 10.0, 0.01, "⬓"),
         num("height", "Height", 2.0, 0.01, 20.0, 0.01, "⬓"),
-        color("color", "Color", "#e8b45aff"),
+        skin("color", "Color", "#e8b45aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(node, ctx, &[UNSCALED, CONE_BODY].concat(), CONE_DIST)
@@ -127,7 +127,7 @@ pub static HEX_PRISM: NodeDef = NodeDef {
         Z,
         num("radius", "Radius", 0.9, 0.01, 10.0, 0.01, "⬓"),
         num("height", "Height", 1.6, 0.01, 20.0, 0.01, "⬓"),
-        color("color", "Color", "#5ad1c4ff"),
+        skin("color", "Color", "#5ad1c4ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -191,7 +191,7 @@ pub static PYRAMID: NodeDef = NodeDef {
         Z,
         num("base", "Base", 1.8, 0.01, 20.0, 0.01, "⬓"),
         num("height", "Height", 1.6, 0.01, 20.0, 0.01, "⬓"),
-        color("color", "Color", "#e8d08aff"),
+        skin("color", "Color", "#e8d08aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(node, ctx, &[UNSCALED, PYRAMID_BODY].concat(), PYRAMID_DIST)
@@ -228,7 +228,7 @@ pub static LINK: NodeDef = NodeDef {
         num("length", "Length", 0.8, 0.0, 20.0, 0.01, "⬓"),
         num("ring", "Ring", 0.6, 0.01, 10.0, 0.01, "⬓"),
         num("tube", "Tube", 0.18, 0.01, 5.0, 0.01, "⬓"),
-        color("color", "Color", "#c9ccd6ff"),
+        skin("color", "Color", "#c9ccd6ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -267,7 +267,7 @@ pub static GYROID: NodeDef = NodeDef {
         Z,
         num_log("scale", "Scale", 2.0, 0.05, 20.0, 0.01, "⬓"),
         num("thickness", "Thickness", 0.12, 0.005, 2.0, 0.005, "⬓"),
-        color("color", "Color", "#e88a7aff"),
+        skin("color", "Color", "#e88a7aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(

@@ -54,7 +54,7 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("camera", "webcam cam live capture usb face"),
     ("capsule", "pill rounded cylinder 3d shape"),
-    ("cast", "project projection texture picture wrap"),
+    ("cast", "project projection field pattern wrap"),
     ("ceil", "round up integer"),
     (
         "cellularautomata",

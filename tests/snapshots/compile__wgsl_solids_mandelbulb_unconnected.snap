@@ -137,12 +137,13 @@ fn sd_hue(h: f32) -> vec3f {
 
 fn mandelbulb1_solid_d_own(p: vec3f) -> vec4f {
     let q = p - vec3f(u.u_control_mandelbulb1_x, u.u_control_mandelbulb1_y, u.u_control_mandelbulb1_z);
+    let tone = vec3f(0.0);
     let sz = max(u.u_control_mandelbulb1_size, 1.0e-4);
     let v = q / sz;
     let n = clamp(u.u_control_mandelbulb1_power, 2.0, 16.0);
     let rb = pow(2.0, 1.0 / (n - 1.0));
     let lv = length(v);
-    if (lv > rb + 0.1) { return vec4f((lv - rb) * sz, vec3f(0.0)); }
+    if (lv > rb + 0.1) { return vec4f((lv - rb) * sz, tone); }
     var w = v;
     var m = dot(w, w);
     var dz = 1.0;
@@ -158,7 +159,7 @@ fn mandelbulb1_solid_d_own(p: vec3f) -> vec4f {
         if (m > 256.0) { break; }
     }
     let mm = max(m, 1.0e-12);
-    return vec4f(0.75 * 0.25 * log(mm) * sqrt(mm) / dz * sz, vec3f(0.0));
+    return vec4f(0.75 * 0.25 * log(mm) * sqrt(mm) / dz * sz, tone);
 }
 
 fn mandelbulb1_solid_d(p: vec3f) -> vec4f {
@@ -172,12 +173,13 @@ fn mandelbulb1_solid_d(p: vec3f) -> vec4f {
 
 fn mandelbulb1_solid_own(p: vec3f) -> vec4f {
     let q = p - vec3f(u.u_control_mandelbulb1_x, u.u_control_mandelbulb1_y, u.u_control_mandelbulb1_z);
+    let tone = u.u_control_mandelbulb1_color.rgb;
     let sz = max(u.u_control_mandelbulb1_size, 1.0e-4);
     let v = q / sz;
     let n = clamp(u.u_control_mandelbulb1_power, 2.0, 16.0);
     let rb = pow(2.0, 1.0 / (n - 1.0));
     let lv = length(v);
-    if (lv > rb + 0.1) { return vec4f((lv - rb) * sz, u.u_control_mandelbulb1_color.rgb); }
+    if (lv > rb + 0.1) { return vec4f((lv - rb) * sz, tone); }
     var w = v;
     var m = dot(w, w);
     var dz = 1.0;
@@ -193,7 +195,7 @@ fn mandelbulb1_solid_own(p: vec3f) -> vec4f {
         if (m > 256.0) { break; }
     }
     let mm = max(m, 1.0e-12);
-    return vec4f(0.75 * 0.25 * log(mm) * sqrt(mm) / dz * sz, mix(u.u_control_mandelbulb1_color.rgb * 0.35, u.u_control_mandelbulb1_color.rgb, clamp(sqrt(trap), 0.0, 1.0)) + u.u_control_mandelbulb1_color.rgb.zxy * 0.15 * (1.0 - clamp(trap, 0.0, 1.0)));
+    return vec4f(0.75 * 0.25 * log(mm) * sqrt(mm) / dz * sz, mix(tone * 0.35, tone, clamp(sqrt(trap), 0.0, 1.0)) + tone.zxy * 0.15 * (1.0 - clamp(trap, 0.0, 1.0)));
 }
 
 fn mandelbulb1_solid(p: vec3f) -> vec4f {

@@ -6,10 +6,12 @@ expression: wgsl
 struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
-    u_color_color9_output: vec4f,
     u_control_checkerboard4_color1: vec4f,
     u_control_checkerboard4_color2: vec4f,
     u_control_checkerboard4_frequency: f32,
+    u_control_checkerboard9_color1: vec4f,
+    u_control_checkerboard9_color2: vec4f,
+    u_control_checkerboard9_frequency: f32,
     u_control_solidrender15_background: vec4f,
     u_control_solidrender15_distance: f32,
     u_control_solidrender15_floorHeight: f32,
@@ -167,6 +169,28 @@ fn sd_profile_clamp(uv: vec2f, aspect: f32) -> vec2f {
 // The point a solid is reading a field at; w is 0 in a picture.
 var<private> sd_at: vec4f;
 
+
+// How much of a point's picture comes from the sides across x, y and z, from its normal: one
+// of them alone where the surface squarely faces it.
+fn sd_sides(n: vec3f) -> vec3f {
+    let w = max(pow(abs(n), vec3f(4.0)) - vec3f(0.002), vec3f(0.0));
+    return w / max(w.x + w.y + w.z, 1.0e-6);
+}
+// The normal from four taps of a distance, at the corners of a tetrahedron.
+fn sd_tap_normal(a: f32, b: f32, c: f32, d: f32) -> vec3f {
+    let e = vec2f(1.0, -1.0);
+    let n = e.xyy * a + e.yyx * b + e.yxy * c + e.xxx * d;
+    return n / max(length(n), 1.0e-12);
+}
+fn sd_side_x(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(-q.z, q.z, n < 0.0), q.y);
+}
+fn sd_side_y(q: vec3f, n: f32) -> vec2f {
+    return vec2f(q.x, select(-q.z, q.z, n < 0.0));
+}
+fn sd_side_z(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(q.x, -q.x, n < 0.0), q.y);
+}
 
 fn checkerboard4_output(uv: vec2f) -> vec4f {
     let frequency = u.u_control_checkerboard4_frequency;
@@ -352,6 +376,28 @@ fn revolve1_solid_d(p: vec3f) -> vec4f {
     return sd_union(sphere3_solid_d(p), me, revolve1_blend_at(p));
 }
 
+fn checkerboard9_output(uv: vec2f) -> vec4f {
+    let frequency = u.u_control_checkerboard9_frequency;
+    let scaled_uv = uv * (frequency / 2.0);
+    let grid = floor(scaled_uv);
+    let checker = floor_mod(grid.x + grid.y, 2.0);
+    let c1 = u.u_control_checkerboard9_color1;
+    let c2 = u.u_control_checkerboard9_color2;
+    return mix(c1, c2, checker);
+}
+
+fn revolve1_color_on(p: vec3f) -> vec3f {
+    let e = vec2f(0.002, -0.002);
+    let n = sd_tap_normal(revolve1_solid_d_own(p + e.xyy).x, revolve1_solid_d_own(p + e.yyx).x, revolve1_solid_d_own(p + e.yxy).x, revolve1_solid_d_own(p + e.xxx).x);
+    let q = p - vec3f(0.0);
+    let w = sd_sides(n);
+    var c = vec4f(0.0);
+    if (w.x > 0.0) { c += checkerboard9_output(sd_side_x(q, n.x)) * w.x; }
+    if (w.y > 0.0) { c += checkerboard9_output(sd_side_y(q, n.y)) * w.y; }
+    if (w.z > 0.0) { c += checkerboard9_output(sd_side_z(q, n.z)) * w.z; }
+    return c.rgb;
+}
+
 fn revolve1_solid_own(p: vec3f) -> vec4f {
     let s = max(revolve1_scale_at(p), 1.0e-4);
     let k = max(revolve1_steepness_at(p), 1.0e-3);
@@ -365,7 +411,7 @@ fn revolve1_solid_own(p: vec3f) -> vec4f {
         let v = clamp(dot(c.rgb, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
         d = max((t - v) * s / k, frame);
     }
-    return vec4f(d, u.u_color_color9_output.rgb);
+    return vec4f(d, revolve1_color_on(p));
 }
 
 fn sphere3_solid_own(p: vec3f) -> vec4f {

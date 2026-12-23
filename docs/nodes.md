@@ -2351,7 +2351,7 @@ solid, and once for its distance alone, named with a `_d` suffix (`sphere3_solid
 `ctx.solid_color()` says which one the generator is writing, and the distance-only one leaves
 out whatever only colors. `ctx.input` asks a solid input for the variant being written.
 `ctx.solid_input(node, key, p, color)` asks for one by name: Render 3D marches the distance
-alone and asks for the whole where the ray hit, and Texture's Box mapping and Facing take a
+alone and asks for the whole where the ray hit, and Texture's sides, a picture on a shape's Color and Facing take a
 normal from four distance-only taps of their own input. In the distance-only variant the
 first component means what it means in the whole; the other three are whatever was cheapest.
 Paint, Texture and the color fields return their input untouched there, so a march never pays
@@ -2374,11 +2374,11 @@ line carries a chip while a field arrives there ([ui.md](ui.md#the-axes-chip)), 
 rebuilds, since the two coordinates are written into the read. `CompileContext::input_at_point`
 reads it through a wrapper that records the point in `sd_at` round the call, and puts back
 whatever was there: a field can hold a render of its own, whose solids ask too. **Cast**
-(`cast`) reads that point and lays its field or picture on by another Projection — Front, Top,
-Side, Around, Sphere, or Box, three of them blended by which way the point lies from the
-center — by Texture's formulas, with Scale and Offset. In a picture no solid is asking, the
-point is the pixel on the picture's plane, and Front hands the input back unchanged. Cast reads
-its own input as a picture, so a Cast inside a Cast projects once.
+(`cast`) reads that point and lays its field on by another Projection — Front, Top, Side,
+Around, Sphere, or Box, three of them blended by which way the point lies from the center —
+with Scale and Offset. In a picture no solid is asking, the point is the pixel on the picture's
+plane, and Front hands the field back unchanged. Cast reads its own input as a picture, so a
+Cast inside a Cast projects once.
 
 **The same chip chooses a plane where a node works in one** (`NodeDef::axes`, which names the
 input line and what it starts at): Bend's Solid line is the axis a solid is bent along and the
@@ -2542,19 +2542,34 @@ storage buffer is in [decisions.md](decisions.md#a-lists-items-are-in-a-storage-
 `list_cycle` on an endless one: a GPU's `f32` division may land just under a whole quotient, and
 an Intel GPU's does, which gave copy 7 of 14 the item before its own.
 
-### Texture
+### Pictures on a solid
 
-**Texture (`surfacetexture`) puts any `VaryingColor` on a surface**: an Output's `frame` from
-another workspace, a camera, a clip, or a whole video chain, which is then computed where the
-ray lands. A solid has no `uv`, so the node makes one from the point by its Projection: Box,
-three pictures blended by which way the surface faces, or Front, Top, Side, Around or Sphere.
-Scale, Offset X and Y and Mix are its numbers. The picture is sampled in the whole function
-alone, so it is paid once a pixel, and once more where a One bounce reflection hits.
+**A picture goes on a solid at its own scale.** It is a function over the whole plane and goes on
+past its frame, so nothing is fitted and no solid is measured: a face of a default Box, 1.6 wide,
+shows the middle of a 16:9 picture, 3.6 by 2. A picture is an Output's `frame` from another
+workspace, a camera, a clip, or a whole video chain, computed where the ray lands.
 
-**Where it is wired decides whether it sticks.** A transform downstream of a Texture moves the
-picture with the solid. A transform upstream of it moves the solid through the picture, which
-is then a projector. There are no mipmaps, so a distant textured surface shimmers
-([rendering.md](rendering.md#render-3d)).
+**A shape's Color takes one** (`solids::skin`), on all of its sides, laid from the shape's center
+in the space its own function is written in, inside the chain's turn and scale. So the picture
+moves, turns and scales with the shape, and each shape in a chain has its own.
+`CompileContext::picture_on_shape` writes the read, and `solids::tint` puts it where a flat
+color's rgb would be. A transparent picture shows black through it.
+
+**Texture (`surfacetexture`) puts one on everything built before it**, by its Projection: All
+Sides; Front, Back, Left, Right, Top or Bottom alone, fading out as the surface turns away, so
+six in a row are six pictures on a cube; or Around or Sphere, which wrap one round the up axis or
+the center. Scale, Offset X and Y and Mix are its numbers, and a transparent picture shows the
+solid's own color through it. A transform downstream of a Texture moves the picture with the
+solid. A transform upstream of it, or a shape's own X, Y and Z, moves the solid through the
+picture, which is then a projector.
+
+**A side is chosen by the surface's normal**, four taps of the solid's distance, and the picture
+is right way round on each seen from outside: across is a viewer's right, up is Y, and on the top
+it stands with its foot to the front (`sd_side_x`, `sd_side_y`, `sd_side_z`). On All Sides three
+reads are blended where the surface is slanted, and only one is made where it squarely faces an
+axis. All of it is in the whole function alone, so it is paid once a pixel for each picture in the
+scene, and once more where a One bounce reflection hits. There are no mipmaps, so a distant
+textured surface shimmers ([rendering.md](rendering.md#render-3d)).
 
 ### Profiles
 

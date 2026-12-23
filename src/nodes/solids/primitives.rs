@@ -4,7 +4,7 @@
 //! scene needs no transform nodes. Exact distances throughout but the octahedron's, which is
 //! a bound, from Inigo Quilez's catalogue of distance functions.
 
-use super::{SDF, color, fill, num, out, tint};
+use super::{SDF, fill, num, out, skin, tint};
 use crate::nodes::{Category, Family, InputDef, NodeDef};
 
 const X: InputDef = num("x", "X", 0.0, -10.0, 10.0, 0.01, "⬓");
@@ -41,7 +41,7 @@ pub static SPHERE: NodeDef = NodeDef {
         Y,
         Z,
         num("radius", "Radius", 1.0, 0.01, 10.0, 0.01, "⬓"),
-        color("color", "Color", "#e8925aff"),
+        skin("color", "Color", "#e8925aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(node, ctx, "", "length(q) - {radius}")
@@ -76,7 +76,7 @@ pub static BOX: NodeDef = NodeDef {
         num("height", "Height", 1.6, 0.01, 20.0, 0.01, "⬓"),
         num("depth", "Depth", 1.6, 0.01, 20.0, 0.01, "⬓"),
         num("rounding", "Rounding", 0.05, 0.0, 2.0, 0.01, "⬓"),
-        color("color", "Color", "#5a8fe8ff"),
+        skin("color", "Color", "#5a8fe8ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(node, ctx, &[super::UNSCALED, BOX_BODY].concat(), BOX_DIST)
@@ -111,7 +111,7 @@ pub static TORUS: NodeDef = NodeDef {
         Z,
         num("ring", "Ring", 1.2, 0.01, 10.0, 0.01, "⬓"),
         num("tube", "Tube", 0.35, 0.01, 5.0, 0.01, "⬓"),
-        color("color", "Color", "#d67a9eff"),
+        skin("color", "Color", "#d67a9eff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -152,7 +152,7 @@ pub static CYLINDER: NodeDef = NodeDef {
         Z,
         num("radius", "Radius", 0.8, 0.01, 10.0, 0.01, "⬓"),
         num("height", "Height", 2.0, 0.01, 20.0, 0.01, "⬓"),
-        color("color", "Color", "#8fd17aff"),
+        skin("color", "Color", "#8fd17aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -192,7 +192,7 @@ pub static CAPSULE: NodeDef = NodeDef {
         Z,
         num("length", "Length", 1.5, 0.0, 20.0, 0.01, "⬓"),
         num("radius", "Radius", 0.45, 0.01, 10.0, 0.01, "⬓"),
-        color("color", "Color", "#e8d35aff"),
+        skin("color", "Color", "#e8d35aff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -227,7 +227,7 @@ pub static OCTAHEDRON: NodeDef = NodeDef {
         Y,
         Z,
         num("size", "Size", 1.2, 0.01, 10.0, 0.01, "⬓"),
-        color("color", "Color", "#b07ae8ff"),
+        skin("color", "Color", "#b07ae8ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         primitive(
@@ -253,7 +253,7 @@ pub static GROUND: NodeDef = NodeDef {
     tooltip: "A level plane that goes on forever, at Height. Everything below it is inside.",
     inputs: crate::nodes::solids::shape_inputs![
         num("height", "Height", -1.0, -10.0, 10.0, 0.01, "⬓"),
-        color("color", "Color", "#4a4652ff"),
+        skin("color", "Color", "#4a4652ff"),
     ],
     outputs: &[out(|node, ctx, _| {
         let c = tint(node, ctx, "color");

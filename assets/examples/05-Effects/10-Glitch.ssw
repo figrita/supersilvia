@@ -28,7 +28,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 520.0,
-        "y": 518.0
+        "y": 560.0
       },
       "controls": {
         "length": {
@@ -79,7 +79,7 @@
       "slug": "floor",
       "pos": {
         "x": 520.0,
-        "y": 868.0
+        "y": 910.0
       },
       "controls": {},
       "options": {}
@@ -89,7 +89,7 @@
       "slug": "multiply",
       "pos": {
         "x": 520.0,
-        "y": 980.0
+        "y": 1022.0
       },
       "controls": {
         "b": {

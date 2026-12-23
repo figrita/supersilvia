@@ -1567,6 +1567,169 @@ fn a_rendered_sphere_is_its_color_in_the_middle_and_the_background_round_it() {
     }
 }
 
+// ----------------------------------------------------------------- a picture on a solid
+
+/// How wide [`side_seen`] draws.
+const SIDE_SIZE: usize = 64;
+
+/// How a picture reaches the box in [`side_seen`].
+enum Worn {
+    /// Not at all: the picture itself, straight into the Output.
+    Flat,
+    /// Its Color.
+    Color,
+    /// A Texture after it, on this Projection.
+    Texture(&'static str),
+}
+
+/// A box wearing a picture that is red to its right and green to its top, over the box's black,
+/// seen square on from `orbit` and `tilt` with `set_up` applied to it: the four quarters of the
+/// face, top left, top right, bottom left, bottom right, each whether it is red and green.
+fn side_seen(
+    worn: &Worn,
+    orbit: f32,
+    tilt: f32,
+    set_up: &[(&'static str, f32)],
+) -> [(bool, bool); 4] {
+    let mut g = Graph::new();
+    let world = add(&mut g, "worldcoordinates");
+    let picture = add(&mut g, "rgba");
+    for (from, to) in [("x", "r"), ("y", "g")] {
+        g.connect(PortRef::new(world, from), PortRef::new(picture, to))
+            .expect("a field into a channel");
+    }
+    if matches!(worn, Worn::Flat) {
+        let out = shown(&mut g, picture, "output");
+        return quarters(&rendered(&g, out, SIDE_SIZE as u32));
+    }
+    let shape = add(&mut g, "box");
+    set_color(&mut g, shape, "color", [0.0, 0.0, 0.0, 1.0]);
+    for (key, value) in set_up {
+        set(&mut g, shape, key, *value);
+    }
+    let picture = PortRef::new(picture, "output");
+    let solid = match worn {
+        Worn::Flat | Worn::Color => {
+            g.connect(picture, PortRef::new(shape, "color")).unwrap();
+            shape
+        }
+        Worn::Texture(projection) => {
+            let texture = add(&mut g, "surfacetexture");
+            g.get_mut(texture)
+                .unwrap()
+                .options
+                .insert("projection", (*projection).to_string());
+            g.connect(PortRef::new(shape, "solid"), PortRef::new(texture, "input"))
+                .unwrap();
+            g.connect(picture, PortRef::new(texture, "picture"))
+                .unwrap();
+            texture
+        }
+    };
+    let render = add(&mut g, "solidrender");
+    let at = |key: &str| {
+        set_up
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or(0.0, |(_, v)| *v)
+    };
+    for (key, value) in [
+        ("orbit", orbit),
+        ("tilt", tilt),
+        ("distance", 5.0),
+        ("targetX", at("x")),
+        ("targetY", at("y")),
+        ("targetZ", at("z")),
+        ("fog", 0.0),
+    ] {
+        set(&mut g, render, key, value);
+    }
+    for (key, value) in [("shading", "flat"), ("floor", "none")] {
+        g.get_mut(render)
+            .unwrap()
+            .options
+            .insert(key, value.to_string());
+    }
+    g.connect(PortRef::new(solid, "solid"), PortRef::new(render, "solid"))
+        .unwrap();
+    let out = shown(&mut g, render, "output");
+    quarters(&rendered(&g, out, SIDE_SIZE as u32))
+}
+
+/// The points either side of the middle of a frame [`SIDE_SIZE`] across, in the four quarters:
+/// whether each is red and green.
+fn quarters(pixels: &[[u8; 4]]) -> [(bool, bool); 4] {
+    let (d, mid) = (SIDE_SIZE / 8, SIDE_SIZE / 2);
+    [
+        (mid - d, mid - d),
+        (mid + d, mid - d),
+        (mid - d, mid + d),
+        (mid + d, mid + d),
+    ]
+    .map(|(x, y)| {
+        let p = pixels[y * SIDE_SIZE + x];
+        (p[0] > 12, p[1] > 12)
+    })
+}
+
+/// No picture at all.
+const BARE: [(bool, bool); 4] = [(false, false); 4];
+
+/// The six sides of a box, by the Projection that covers each alone, and the camera that looks
+/// at it.
+const FACES: [(&str, f32, f32); 6] = [
+    ("front", 0.0, 0.0),
+    ("right", 0.25, 0.0),
+    ("back", 0.5, 0.0),
+    ("left", 0.75, 0.0),
+    ("top", 0.0, 0.24),
+    ("bottom", 0.0, -0.24),
+];
+
+/// **A picture is right way round on every side**, on a shape's Color and on a Texture's All
+/// Sides, and each of a Texture's sides alone covers its own and no other.
+#[test]
+fn a_picture_is_right_way_round_on_every_side_of_a_box() {
+    let upright = side_seen(&Worn::Flat, 0.0, 0.0, &[]);
+    for (face, orbit, tilt) in FACES {
+        for (name, worn) in [("Color", Worn::Color), ("Texture", Worn::Texture("all"))] {
+            assert_eq!(
+                side_seen(&worn, orbit, tilt, &[]),
+                upright,
+                "{name}, {face}"
+            );
+        }
+        for (alone, _, _) in FACES {
+            assert_eq!(
+                side_seen(&Worn::Texture(alone), orbit, tilt, &[]),
+                if alone == face { upright } else { BARE },
+                "{alone} alone, seen from the {face}"
+            );
+        }
+    }
+}
+
+/// **A picture on a shape's Color belongs to the shape**: moved by its X, Y and Z and turned
+/// under its Transform, the box wears it the same way, where a Texture after it is a projector
+/// the box moves through.
+#[test]
+fn a_picture_on_a_shapes_color_moves_and_turns_with_it() {
+    let upright = side_seen(&Worn::Flat, 0.0, 0.0, &[]);
+    let moved = [("x", 3.0), ("y", -2.0), ("z", 1.0)];
+    assert_eq!(side_seen(&Worn::Color, 0.0, 0.0, &moved), upright);
+    assert_ne!(
+        side_seen(&Worn::Texture("all"), 0.0, 0.0, &moved),
+        upright,
+        "a Texture stays where it is"
+    );
+    // On its side, the picture's right is the screen's up or its down, and never its right.
+    let rolled = side_seen(&Worn::Color, 0.0, 0.0, &[("tRoll", 0.25)]);
+    assert!(
+        rolled != upright && rolled != BARE,
+        "the picture turned with the box: {rolled:?}"
+    );
+}
+
 // ------------------------------------------------------ a profile as wide as its picture
 
 /// A Text whose frame is `picture` white pixels, through each of `through`'s nodes by its

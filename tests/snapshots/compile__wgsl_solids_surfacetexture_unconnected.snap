@@ -129,12 +129,26 @@ fn sd_hue(h: f32) -> vec3f {
     return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
 }
 
-fn box_tex(p: vec3f, x: vec4f, y: vec4f, z: vec4f, a: f32, b: f32, c: f32, d: f32) -> vec4f {
+// How much of a point's picture comes from the sides across x, y and z, from its normal: one
+// of them alone where the surface squarely faces it.
+fn sd_sides(n: vec3f) -> vec3f {
+    let w = max(pow(abs(n), vec3f(4.0)) - vec3f(0.002), vec3f(0.0));
+    return w / max(w.x + w.y + w.z, 1.0e-6);
+}
+// The normal from four taps of a distance, at the corners of a tetrahedron.
+fn sd_tap_normal(a: f32, b: f32, c: f32, d: f32) -> vec3f {
     let e = vec2f(1.0, -1.0);
-    let n = normalize(e.xyy * a + e.yyx * b + e.yxy * c + e.xxx * d);
-    var w = pow(abs(n), vec3f(4.0));
-    w = w / (w.x + w.y + w.z);
-    return x * w.x + y * w.y + z * w.z;
+    let n = e.xyy * a + e.yyx * b + e.yxy * c + e.xxx * d;
+    return n / max(length(n), 1.0e-12);
+}
+fn sd_side_x(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(-q.z, q.z, n < 0.0), q.y);
+}
+fn sd_side_y(q: vec3f, n: f32) -> vec2f {
+    return vec2f(q.x, select(-q.z, q.z, n < 0.0));
+}
+fn sd_side_z(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(q.x, -q.x, n < 0.0), q.y);
 }
 
 fn surfacetexture1_solid_d(p: vec3f) -> vec4f {
@@ -146,8 +160,16 @@ fn surfacetexture1_solid(p: vec3f) -> vec4f {
     let s = max(u.u_control_surfacetexture1_scale, 1.0e-4);
     let o = vec2f(u.u_control_surfacetexture1_offsetX, u.u_control_surfacetexture1_offsetY);
     let e = vec2f(0.002, -0.002);
-    let c = unpremultiply(box_tex(p, defaultUvMap((p.zy) / s + o), defaultUvMap((p.xz) / s + o), defaultUvMap((p.xy) / s + o), vec4f(1.0e4, 0.5, 0.5, 0.5).x, vec4f(1.0e4, 0.5, 0.5, 0.5).x, vec4f(1.0e4, 0.5, 0.5, 0.5).x, vec4f(1.0e4, 0.5, 0.5, 0.5).x));
-    return vec4f(r.x, mix(r.yzw, c.rgb, c.a * u.u_control_surfacetexture1_mix));
+    let n = sd_tap_normal(vec4f(1.0e4, 0.5, 0.5, 0.5).x, vec4f(1.0e4, 0.5, 0.5, 0.5).x, vec4f(1.0e4, 0.5, 0.5, 0.5).x, vec4f(1.0e4, 0.5, 0.5, 0.5).x);
+    let q = p;
+    let w = sd_sides(n);
+    var c = vec4f(0.0);
+    if (w.x > 0.0) { c += defaultUvMap((sd_side_x(q, n.x)) / s + o) * w.x; }
+    if (w.y > 0.0) { c += defaultUvMap((sd_side_y(q, n.y)) / s + o) * w.y; }
+    if (w.z > 0.0) { c += defaultUvMap((sd_side_z(q, n.z)) / s + o) * w.z; }
+    let on = 1.0;
+    let ink = unpremultiply(c);
+    return vec4f(r.x, mix(r.yzw, ink.rgb, ink.a * on * u.u_control_surfacetexture1_mix));
 }
 
 fn solidrender3_output(uv: vec2f) -> vec4f {

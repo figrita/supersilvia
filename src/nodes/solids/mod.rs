@@ -40,7 +40,7 @@ pub mod surface;
 
 use crate::compile::CompileContext;
 use crate::graph::NodeId;
-use crate::graph::PortType::{Solid, UniformColor, UniformNumber, VaryingNumber};
+use crate::graph::PortType::{Solid, UniformColor, UniformNumber, VaryingColor, VaryingNumber};
 use crate::nodes::{Control, GenFn, InputDef, OptionDef, OptionKind, OutputDef, OutputKind};
 use std::fmt::Write as _;
 
@@ -260,12 +260,7 @@ pub fn chain(node: NodeId, ctx: &mut CompileContext, own: &str) -> String {
     let Some(def) = ctx.node(node).map(|n| n.def) else {
         return format!("    return {own}(p);");
     };
-    let has = |key: &str| def.inputs.iter().any(|i| i.key == key);
-    let pivot = if has("x") && has("y") && has("z") {
-        "vec3f({x}, {y}, {z})"
-    } else {
-        "vec3f(0.0)"
-    };
+    let pivot = pivot(def);
     let mut body = format!(
         "    let pivot = {pivot};
     let s = max({{tScale}}, 1.0e-4);
@@ -306,12 +301,7 @@ pub fn scaled_chain(
             "    let r = {generic}(ps / sa);\n    return vec4f(r.x * min(sa.x, min(sa.y, sa.z)), r.yzw);"
         );
     };
-    let has = |key: &str| def.inputs.iter().any(|i| i.key == key);
-    let pivot = if has("x") && has("y") && has("z") {
-        "vec3f({x}, {y}, {z})"
-    } else {
-        "vec3f(0.0)"
-    };
+    let pivot = pivot(def);
     let body = format!(
         "    let p = ps / sa;
     let pivot = {pivot};
@@ -332,12 +322,7 @@ pub fn scaled_chain(
 /// on, or Onto cannot say.
 pub fn shape_bounds(node: NodeId, ctx: &mut CompileContext, own: &str) -> Option<String> {
     let def = ctx.node(node)?.def;
-    let has = |key: &str| def.inputs.iter().any(|i| i.key == key);
-    let pivot = if has("x") && has("y") && has("z") {
-        "vec3f({x}, {y}, {z})"
-    } else {
-        "vec3f(0.0)"
-    };
+    let pivot = pivot(def);
     let me = ctx.uniform_fill(
         node,
         &format!(
@@ -452,6 +437,20 @@ pub(crate) const fn color(
     }
 }
 
+/// A shape's Color: a color, or a picture laid on its every side ([`tint`]).
+pub(crate) const fn skin(
+    key: &'static str,
+    label: &'static str,
+    default: &'static str,
+) -> InputDef {
+    InputDef {
+        key,
+        label,
+        ty: VaryingColor,
+        control: Control::color(default),
+    }
+}
+
 /// A solid input. Unconnected, it is nothing, a long way off.
 pub(crate) const fn solid(key: &'static str, label: &'static str) -> InputDef {
     InputDef {
@@ -509,11 +508,75 @@ pub(crate) fn scaled_body(
 /// The line that holds a scaled body's `sc` at one, in the shape's ordinary body.
 pub(crate) const UNSCALED: &str = "    let sc = vec3f(1.0);\n";
 
-/// A color input's rgb, in the whole of a solid; zero in its distance alone, which never reads
-/// it.
+/// Which side of a solid a point is on, and where a picture on that side is read: right way
+/// round seen from outside, and on the top with its foot toward the front.
+pub(crate) const SIDES: &str =
+    "// How much of a point's picture comes from the sides across x, y and z, from its normal: one
+// of them alone where the surface squarely faces it.
+fn sd_sides(n: vec3f) -> vec3f {
+    let w = max(pow(abs(n), vec3f(4.0)) - vec3f(0.002), vec3f(0.0));
+    return w / max(w.x + w.y + w.z, 1.0e-6);
+}
+// The normal from four taps of a distance, at the corners of a tetrahedron.
+fn sd_tap_normal(a: f32, b: f32, c: f32, d: f32) -> vec3f {
+    let e = vec2f(1.0, -1.0);
+    let n = e.xyy * a + e.yyx * b + e.yxy * c + e.xxx * d;
+    return n / max(length(n), 1.0e-12);
+}
+fn sd_side_x(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(-q.z, q.z, n < 0.0), q.y);
+}
+fn sd_side_y(q: vec3f, n: f32) -> vec2f {
+    return vec2f(q.x, select(-q.z, q.z, n < 0.0));
+}
+fn sd_side_z(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(q.x, -q.x, n < 0.0), q.y);
+}";
+
+/// The lines that set `n` to a surface's normal at `p`, from its distance `taps` at the four
+/// points of [`TAP_POINTS`].
+pub(crate) fn tap_normal(taps: &[String]) -> String {
+    format!(
+        "    let e = vec2f(0.002, -0.002);\n    let n = sd_tap_normal({});\n",
+        taps.join(", ")
+    )
+}
+
+/// Where [`tap_normal`]'s distances are taken.
+pub(crate) const TAP_POINTS: [&str; 4] = ["p + e.xyy", "p + e.yyx", "p + e.yxy", "p + e.xxx"];
+
+/// The lines that set `c` to a picture laid on every side at `q`, whose normal is `n`: `read` is
+/// the picture at a `uv`, asked only for the sides the surface faces.
+pub(crate) fn every_side(mut read: impl FnMut(&str) -> String) -> String {
+    let mut out = "    let w = sd_sides(n);\n    var c = vec4f(0.0);\n".to_string();
+    for axis in ["x", "y", "z"] {
+        let picture = read(&format!("sd_side_{axis}(q, n.{axis})"));
+        let _ = writeln!(
+            out,
+            "    if (w.{axis} > 0.0) {{ c += {picture} * w.{axis}; }}"
+        );
+    }
+    out
+}
+
+/// The center a shape turns and scales about, and a picture on it is laid from: its X, Y and Z,
+/// or the origin where it has none.
+pub(crate) fn pivot(def: &crate::nodes::NodeDef) -> &'static str {
+    let has = |key: &str| def.inputs.iter().any(|i| i.key == key);
+    if has("x") && has("y") && has("z") {
+        "vec3f({x}, {y}, {z})"
+    } else {
+        "vec3f(0.0)"
+    }
+}
+
+/// A shape's Color at `p`, in the whole of a solid: a color's rgb, or a picture's where one is
+/// cabled in, laid on every side in the shape's own space, so it moves, turns and scales with it.
+/// Zero in the distance alone, which never reads it.
 pub(crate) fn tint(node: NodeId, ctx: &mut CompileContext, key: &'static str) -> String {
     if ctx.solid_color() {
-        format!("{}.rgb", ctx.input(node, key, "p"))
+        ctx.picture_on_shape(node, key)
+            .unwrap_or_else(|| format!("{}.rgb", ctx.input(node, key, "p")))
     } else {
         "vec3f(0.0)".to_string()
     }

@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "A Texture puts a picture on a solid's skin, and the picture can be any patch beside it. Stripes bent by a Wave, whose Phase is the Master Gear's Wrapped, ripple round the planet through a Texture on Sphere mapping; a Checkerboard wraps the moon the same way. The ring is a plain Torus. Try the Wave's Amplitude and Frequency, the Stripes' Frequency, or a Texture's Mapping set to Box."
+          "Text": "A solid can wear any patch beside it. Stripes bent by a Wave, whose Phase is the Master Gear's Wrapped, ripple round the planet through a Texture set to Sphere; a Checkerboard goes straight into the moon's Color and moves with it. The ring is a plain Torus. Try the Wave's Amplitude and Frequency, the Stripes' Frequency, the moon's X, or the Texture's Projection set to All Sides."
         }
       },
       "width": 420.0,
@@ -28,7 +28,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 520.0,
-        "y": 1374.0
+        "y": 1092.0
       },
       "controls": {
         "length": {
@@ -80,7 +80,7 @@
       "slug": "wave",
       "pos": {
         "x": 780.0,
-        "y": 942.0
+        "y": 826.0
       },
       "controls": {
         "amplitude": {
@@ -156,8 +156,8 @@
       "id": 8,
       "slug": "sphere",
       "pos": {
-        "x": 520.0,
-        "y": 700.0
+        "x": 780.0,
+        "y": 544.0
       },
       "controls": {
         "x": {
@@ -174,26 +174,10 @@
     },
     {
       "id": 9,
-      "slug": "surfacetexture",
-      "pos": {
-        "x": 780.0,
-        "y": 700.0
-      },
-      "controls": {
-        "scale": {
-          "Float": 1.0
-        }
-      },
-      "options": {
-        "projection": "sphere"
-      }
-    },
-    {
-      "id": 10,
       "slug": "torus",
       "pos": {
         "x": 520.0,
-        "y": 982.0
+        "y": 700.0
       },
       "controls": {
         "ring": {
@@ -216,11 +200,11 @@
       }
     },
     {
-      "id": 11,
+      "id": 10,
       "slug": "place",
       "pos": {
         "x": 780.0,
-        "y": 1246.0
+        "y": 1130.0
       },
       "controls": {
         "pitch": {
@@ -233,7 +217,7 @@
       "options": {}
     },
     {
-      "id": 12,
+      "id": 11,
       "slug": "union",
       "pos": {
         "x": 1300.0,
@@ -247,7 +231,7 @@
       "options": {}
     },
     {
-      "id": 13,
+      "id": 12,
       "slug": "solidrender",
       "pos": {
         "x": 1680.0,
@@ -269,7 +253,7 @@
       }
     },
     {
-      "id": 14,
+      "id": 13,
       "slug": "oscillator",
       "pos": {
         "x": 1300.0,
@@ -288,7 +272,7 @@
       }
     },
     {
-      "id": 15,
+      "id": 14,
       "slug": "output",
       "pos": {
         "x": 2000.0,
@@ -354,31 +338,21 @@
     },
     {
       "from": {
-        "node": 8,
-        "key": "solid"
-      },
-      "to": {
-        "node": 9,
-        "key": "input"
-      }
-    },
-    {
-      "from": {
         "node": 7,
         "key": "output"
       },
       "to": {
-        "node": 9,
-        "key": "picture"
+        "node": 8,
+        "key": "color"
       }
     },
     {
       "from": {
-        "node": 10,
+        "node": 9,
         "key": "solid"
       },
       "to": {
-        "node": 11,
+        "node": 10,
         "key": "input"
       }
     },
@@ -388,18 +362,28 @@
         "key": "solid"
       },
       "to": {
-        "node": 12,
+        "node": 11,
         "key": "a"
       }
     },
     {
       "from": {
-        "node": 9,
+        "node": 8,
         "key": "solid"
       },
       "to": {
-        "node": 12,
+        "node": 11,
         "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "c"
       }
     },
     {
@@ -409,16 +393,6 @@
       },
       "to": {
         "node": 12,
-        "key": "c"
-      }
-    },
-    {
-      "from": {
-        "node": 12,
-        "key": "solid"
-      },
-      "to": {
-        "node": 13,
         "key": "solid"
       }
     },
@@ -428,27 +402,27 @@
         "key": "cycles"
       },
       "to": {
-        "node": 14,
+        "node": 13,
         "key": "clock"
       }
     },
     {
       "from": {
-        "node": 14,
+        "node": 13,
         "key": "output"
       },
       "to": {
-        "node": 13,
+        "node": 12,
         "key": "orbit"
       }
     },
     {
       "from": {
-        "node": 13,
+        "node": 12,
         "key": "output"
       },
       "to": {
-        "node": 15,
+        "node": 14,
         "key": "input"
       }
     }

@@ -1312,7 +1312,7 @@ surface it would have passed shows the floor behind it or the background, never 
 see [decisions.md](decisions.md#a-ray-that-runs-out-of-steps-ends-where-it-stopped).
 
 **The Sky is the whole sphere round the scene.** A picture cabled into it is what a ray that
-hits nothing sees in its direction, mapped as Texture's Sphere mapping maps a picture: its width
+hits nothing sees in its direction, mapped as Texture's Sphere maps a picture: its width
 once round the horizon, its height pole to pole, so a grid becomes lines of latitude and
 longitude meeting at the poles. Fog fades to the sky in each direction rather than to Background,
 and a reflection that hits nothing shows the sky the way it points. The picture is asked once a
@@ -1330,7 +1330,7 @@ could flatten, since no Output holds a solid. The solid's nodes still count thei
 on the strip.
 
 **There are no mipmaps.** No texture has mip levels ([nodes.md](nodes.md#wgsl)), so a
-[Texture](nodes.md#texture) on a distant surface samples one texel where a pixel covers many,
+[Texture](nodes.md#pictures-on-a-solid) on a distant surface samples one texel where a pixel covers many,
 and shimmers as it moves. See [decisions.md](decisions.md#no-mipmaps-on-a-solids-textures).
 
 **A frame from a closed tab keeps coming.** An Output on a closed workspace whose `frame` a node

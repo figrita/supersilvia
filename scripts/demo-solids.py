@@ -808,18 +808,18 @@ def video_onto_solids(p, frame):
         40,
         40,
         "The Video for solids tab's Frame, on three solids through three Textures, each with "
-        "its own Mapping: Box wraps it on from all six sides, Around rolls it round the "
+        "its own Projection: All Sides puts it on all six, Around rolls it round the "
         "cylinder, Sphere maps it onto the ball, the ball's Scale 0.5 tiling it twice. A "
         "Texture paints everything cabled into it, so each shape is its own branch, textured "
         "at the center and moved after by a Place, so the picture moves with it; a Union "
         "meets the three.\n\n"
-        "Try: each Texture's Mapping and Scale, or move a Place in front of a Texture to make "
+        "Try: each Texture's Projection and Scale, or move a Place in front of a Texture to make "
         "it a projector the shape slides through. Keep the Video for solids tab open: an "
         "Output on a closed tab is suspended, and its Frame stands still.",
     )
     master = ws.master(C[0], 1000)
     shapes = [
-        ("box", {"width": 1.8, "height": 1.8, "depth": 1.8, "rounding": 0.06}, "box", 0.9, -3.6, -0.1),
+        ("box", {"width": 1.8, "height": 1.8, "depth": 1.8, "rounding": 0.06}, "all", 0.9, -3.6, -0.1),
         ("cylinder", {"radius": 0.9, "height": 2.0}, "around", 1.0, 0.0, 0.0),
         ("sphere", {"radius": 1.0}, "sphere", 0.5, 3.6, 0.0),
     ]
@@ -1192,7 +1192,7 @@ def far_textures(p, frame):
     ws.note(
         40,
         40,
-        "The Video for solids Frame tiled across an endless Ground with Mapping Top, fog off. "
+        "The Video for solids Frame tiled across an endless Ground with its Projection set to Top, fog off. "
         "Near the camera it is sharp; toward the horizon one pixel covers many copies of the "
         "picture, and since a texture has no mipmaps each pixel takes one sample of them, so "
         "the distance shimmers and sparkles as the camera swings on its Orbit.\n\n"

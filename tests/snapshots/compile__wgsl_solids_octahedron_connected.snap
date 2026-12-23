@@ -6,7 +6,9 @@ expression: wgsl
 struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
-    u_color_color8_output: vec4f,
+    u_control_checkerboard8_color1: vec4f,
+    u_control_checkerboard8_color2: vec4f,
+    u_control_checkerboard8_frequency: f32,
     u_control_solidrender14_background: vec4f,
     u_control_solidrender14_distance: f32,
     u_control_solidrender14_floorHeight: f32,
@@ -156,6 +158,28 @@ fn sd_hue(h: f32) -> vec3f {
 // The point a solid is reading a field at; w is 0 in a picture.
 var<private> sd_at: vec4f;
 
+
+// How much of a point's picture comes from the sides across x, y and z, from its normal: one
+// of them alone where the surface squarely faces it.
+fn sd_sides(n: vec3f) -> vec3f {
+    let w = max(pow(abs(n), vec3f(4.0)) - vec3f(0.002), vec3f(0.0));
+    return w / max(w.x + w.y + w.z, 1.0e-6);
+}
+// The normal from four taps of a distance, at the corners of a tetrahedron.
+fn sd_tap_normal(a: f32, b: f32, c: f32, d: f32) -> vec3f {
+    let e = vec2f(1.0, -1.0);
+    let n = e.xyy * a + e.yyx * b + e.yxy * c + e.xxx * d;
+    return n / max(length(n), 1.0e-12);
+}
+fn sd_side_x(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(-q.z, q.z, n < 0.0), q.y);
+}
+fn sd_side_y(q: vec3f, n: f32) -> vec2f {
+    return vec2f(q.x, select(-q.z, q.z, n < 0.0));
+}
+fn sd_side_z(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(q.x, -q.x, n < 0.0), q.y);
+}
 
 fn vignette4_mask(uv: vec2f) -> f32 {
     let radius = u.u_control_vignette4_radius;
@@ -321,10 +345,32 @@ fn octahedron1_solid_d(p: vec3f) -> vec4f {
     return sd_union(sphere3_solid_d(p), me, octahedron1_blend_at(p));
 }
 
+fn checkerboard8_output(uv: vec2f) -> vec4f {
+    let frequency = u.u_control_checkerboard8_frequency;
+    let scaled_uv = uv * (frequency / 2.0);
+    let grid = floor(scaled_uv);
+    let checker = floor_mod(grid.x + grid.y, 2.0);
+    let c1 = u.u_control_checkerboard8_color1;
+    let c2 = u.u_control_checkerboard8_color2;
+    return mix(c1, c2, checker);
+}
+
+fn octahedron1_color_on(p: vec3f) -> vec3f {
+    let e = vec2f(0.002, -0.002);
+    let n = sd_tap_normal(octahedron1_solid_d_own(p + e.xyy).x, octahedron1_solid_d_own(p + e.yyx).x, octahedron1_solid_d_own(p + e.yxy).x, octahedron1_solid_d_own(p + e.xxx).x);
+    let q = p - vec3f(octahedron1_x_at(p), octahedron1_y_at(p), octahedron1_z_at(p));
+    let w = sd_sides(n);
+    var c = vec4f(0.0);
+    if (w.x > 0.0) { c += checkerboard8_output(sd_side_x(q, n.x)) * w.x; }
+    if (w.y > 0.0) { c += checkerboard8_output(sd_side_y(q, n.y)) * w.y; }
+    if (w.z > 0.0) { c += checkerboard8_output(sd_side_z(q, n.z)) * w.z; }
+    return c.rgb;
+}
+
 fn octahedron1_solid_own(p: vec3f) -> vec4f {
     let q = p - vec3f(octahedron1_x_at(p), octahedron1_y_at(p), octahedron1_z_at(p));
     let a = abs(q);
-    return vec4f((a.x + a.y + a.z - octahedron1_size_at(p)) * 0.57735027, u.u_color_color8_output.rgb);
+    return vec4f((a.x + a.y + a.z - octahedron1_size_at(p)) * 0.57735027, octahedron1_color_on(p));
 }
 
 fn sphere3_solid_own(p: vec3f) -> vec4f {

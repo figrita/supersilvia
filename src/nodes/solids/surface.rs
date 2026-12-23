@@ -2,16 +2,19 @@
 
 //! Surface modifiers: what a solid's skin is — rounder, hollow, a color, rippled, a picture.
 //!
-//! **Texture** is the door a picture comes in by. A solid has a point and no `uv`, so the node
-//! makes one, by projecting the point onto a plane, round a cylinder or onto a sphere, and asks
-//! its picture input at that `uv`. The input is any `VaryingColor`: an Output's `frame` from a
+//! **Texture** puts a picture on a whole solid; one shape's own is its Color. A solid has a point
+//! and no `uv`, so the node makes one, by projecting the point onto the plane of the side it is
+//! on, round a cylinder or onto a sphere, and asks its picture input at that `uv`, at the
+//! picture's own scale: a picture goes on past its frame, so nothing is fitted. The input is any `VaryingColor`: an Output's `frame` from a
 //! video workspace, a camera, a clip, or a whole video chain, which is then computed where the
 //! ray lands. It is sampled in the whole of the solid only, so a march pays for it once a
 //! pixel. Where it is wired decides whether it sticks: right after a primitive it sees that
 //! primitive's own point and moves with it; after a transform it sees the transform's input
 //! space, and near the render it is a projector the solid moves through.
 
-use super::{SDF, color, fill, num, num_log, out, solid, turn};
+use super::{
+    SDF, SIDES, TAP_POINTS, color, every_side, fill, num, num_log, out, solid, tap_normal, turn,
+};
 use crate::graph::PortType::VaryingColor;
 use crate::nodes::{Category, Control, Family, InputDef, NodeDef, OptionDef};
 
@@ -141,9 +144,9 @@ pub static TEXTURE: NodeDef = NodeDef {
     family: Some(Family::Surface),
     icon: "🖼",
     label: "Texture",
-    tooltip: "Puts a picture on a solid's surface: an Output's Frame from another workspace, a \
-              camera, a clip, or any picture. Box wraps it on from all sides; the others \
-              project it one way. Scale is how big one picture is on the surface.",
+    tooltip: "Puts a picture on everything built so far, at the picture's own size: on All Sides, \
+              on one side alone, Around the up axis, or on a Sphere. Scale is how big it is on \
+              the surface. For one shape alone, plug the picture into its Color.",
     inputs: &[
         solid("input", "Solid"),
         InputDef {
@@ -160,12 +163,15 @@ pub static TEXTURE: NodeDef = NodeDef {
     options: &[OptionDef {
         key: "projection",
         label: "Projection",
-        default: "box",
+        default: "all",
         choices: &[
-            ("box", "Box"),
+            ("all", "All Sides"),
             ("front", "Front"),
+            ("back", "Back"),
+            ("left", "Left"),
+            ("right", "Right"),
             ("top", "Top"),
-            ("side", "Side"),
+            ("bottom", "Bottom"),
             ("around", "Around"),
             ("sphere", "Sphere"),
         ],
@@ -176,38 +182,47 @@ pub static TEXTURE: NodeDef = NodeDef {
         if !ctx.solid_color() {
             return format!("    return {inner};");
         }
-        let at = |ctx: &mut crate::compile::CompileContext, uv: &str| {
+        let projection = ctx.option(node, "projection").to_string();
+        let read = |ctx: &mut crate::compile::CompileContext, uv: &str| {
             ctx.input(node, "picture", &format!("({uv}) / s + o"))
         };
-        let picture = match ctx.option(node, "projection") {
-            "front" => at(ctx, "p.xy"),
-            "top" => at(ctx, "p.xz"),
-            "side" => at(ctx, "p.zy"),
-            "around" => at(ctx, "vec2f(atan2(p.x, p.z) / PI * (16.0 / 9.0) * s, p.y)"),
-            "sphere" => at(
-                ctx,
+        // Round an axis or a center the picture goes everywhere, and no normal is wanted.
+        let wrapped = match projection.as_str() {
+            "around" => Some("vec2f(atan2(p.x, p.z) / PI * (16.0 / 9.0) * s, p.y)"),
+            "sphere" => Some(
                 "vec2f(atan2(p.x, p.z) / PI * (16.0 / 9.0), asin(clamp(normalize(p).y, -1.0, 1.0)) / (PI * 0.5))",
             ),
-            _ => {
-                let taps: Vec<String> = ["e.xyy", "e.yyx", "e.yxy", "e.xxx"]
-                    .iter()
-                    .map(|e| ctx.solid_input(node, "input", &format!("p + {e}"), false))
-                    .collect();
-                let (x, y, z) = (at(ctx, "p.zy"), at(ctx, "p.xz"), at(ctx, "p.xy"));
-                format!(
-                    "box_tex(p, {x}, {y}, {z}, {a}.x, {b}.x, {c}.x, {d}.x)",
-                    a = taps[0],
-                    b = taps[1],
-                    c = taps[2],
-                    d = taps[3]
-                )
-            }
+            _ => None,
         };
-        // The box's normal comes from the solid's own distance, four taps round the point.
-        let head = if picture.starts_with("box_tex") {
-            "    let e = vec2f(0.002, -0.002);\n"
+        let painted = if let Some(uv) = wrapped {
+            format!("    let c = {};\n    let on = 1.0;\n", read(ctx, uv))
         } else {
-            ""
+            let taps =
+                TAP_POINTS.map(|at| format!("{}.x", ctx.solid_input(node, "input", at, false)));
+            let normal = tap_normal(&taps);
+            // One side alone is where the surface faces it, fading out as it turns away.
+            let side = match projection.as_str() {
+                "front" => Some(("z", "n.z")),
+                "back" => Some(("z", "-n.z")),
+                "left" => Some(("x", "-n.x")),
+                "right" => Some(("x", "n.x")),
+                "top" => Some(("y", "n.y")),
+                "bottom" => Some(("y", "-n.y")),
+                _ => None,
+            };
+            let sides = if let Some((axis, facing)) = side {
+                format!(
+                    "    let on = smoothstep(0.1, 0.3, {facing});
+    var c = vec4f(0.0);
+    if (on > 0.0) {{ c = {}; }}
+",
+                    read(ctx, &format!("sd_side_{axis}(q, n.{axis})"))
+                )
+            } else {
+                let sides = every_side(|uv| read(ctx, uv));
+                format!("{sides}    let on = 1.0;\n")
+            };
+            format!("{normal}    let q = p;\n{sides}")
         };
         fill(
             node,
@@ -216,23 +231,12 @@ pub static TEXTURE: NodeDef = NodeDef {
                 "    let r = {inner};
     let s = max({{scale}}, 1.0e-4);
     let o = vec2f({{offsetX}}, {{offsetY}});
-{head}    let c = unpremultiply({picture});
-    return vec4f(r.x, mix(r.yzw, c.rgb, c.a * {{mix}}));"
+{painted}    let ink = unpremultiply(c);
+    return vec4f(r.x, mix(r.yzw, ink.rgb, ink.a * on * {{mix}}));"
             ),
         )
     })],
     bounds: Some(|n, ctx| ctx.solid_bounds(n, "input")),
-    wgsl_utils: &[SDF, BOX_TEX],
+    wgsl_utils: &[SDF, SIDES],
     ..NodeDef::EMPTY
 };
-
-/// A box projection's blend: three pictures, one along each axis, weighted by how squarely the
-/// surface faces it. The normal is the four taps of the distance at `p`.
-const BOX_TEX: &str =
-    "fn box_tex(p: vec3f, x: vec4f, y: vec4f, z: vec4f, a: f32, b: f32, c: f32, d: f32) -> vec4f {
-    let e = vec2f(1.0, -1.0);
-    let n = normalize(e.xyy * a + e.yyx * b + e.yxy * c + e.xxx * d);
-    var w = pow(abs(n), vec3f(4.0));
-    w = w / (w.x + w.y + w.z);
-    return x * w.x + y * w.y + z * w.z;
-}";

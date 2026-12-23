@@ -496,8 +496,7 @@ fn fields() -> Vec<Entry> {
         }
     }
 
-    // Cast by every projection: a field onto a sphere's radius, and a picture straight into
-    // an Output, where no solid asks.
+    // A field cast onto a sphere's radius by every projection.
     for projection in ["front", "top", "side", "around", "sphere", "box"] {
         let (mut g, out, _) = build("repeatgrid", "cast", "value", &[("projection", projection)]);
         let cast = g
@@ -509,20 +508,28 @@ fn fields() -> Vec<Entry> {
         g.connect(PortRef::new(mask, "mask"), PortRef::new(cast, "field"))
             .expect("a field into a cast");
         push(format!("cast.{projection}"), &g, out);
+    }
 
+    // A picture on every shape's Color, landed on another shape.
+    for def in nodes::REGISTRY
+        .iter()
+        .filter(|d| supersilvia::nodes::solids::is_shape(d))
+    {
         let mut g = Graph::new();
         let board = add(&mut g, "checkerboard");
-        let cast = add(&mut g, "cast");
-        g.get_mut(cast)
-            .expect("just added")
-            .options
-            .insert("projection", projection.to_string());
-        g.connect(PortRef::new(board, "output"), PortRef::new(cast, "picture"))
-            .expect("a picture into a cast");
+        let base = add(&mut g, "sphere");
+        let shape = add(&mut g, def.slug);
+        let render = add(&mut g, "solidrender");
         let out = add(&mut g, "output");
-        g.connect(PortRef::new(cast, "color"), PortRef::new(out, "input"))
-            .expect("a picture into an Output");
-        push(format!("cast.{projection}:picture"), &g, out);
+        for (from, to) in [
+            (PortRef::new(board, "output"), PortRef::new(shape, "color")),
+            (PortRef::new(base, "solid"), PortRef::new(shape, "onto")),
+            (PortRef::new(shape, "solid"), PortRef::new(render, "solid")),
+            (PortRef::new(render, "output"), PortRef::new(out, "input")),
+        ] {
+            g.connect(from, to).expect("a picture on a shape");
+        }
+        push(format!("skin:{}", def.slug), &g, out);
     }
     entries
 }

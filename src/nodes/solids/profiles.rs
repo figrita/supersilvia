@@ -26,7 +26,7 @@
 //! the picture is read in the whole of the solid only, once a pixel
 //! (`CompileContext::solid_input`).
 
-use super::{color, fill, num, num_log, out, tint};
+use super::{fill, num, num_log, out, skin, tint};
 use crate::compile::CompileContext;
 use crate::graph::PortType::VaryingColor;
 use crate::graph::{Axes, Axis, NodeId};
@@ -155,7 +155,7 @@ pub static EXTRUDE: NodeDef = NodeDef {
         THRESHOLD,
         num_log("steepness", "Steepness", 10.0, 0.5, 1000.0, 0.1, "/⬓"),
         num("bevel", "Bevel", 0.02, 0.0, 1.0, 0.001, "⬓"),
-        color("color", "Color", "#e8e2d6ff"),
+        skin("color", "Color", "#e8e2d6ff"),
     ],
     options: crate::nodes::solids::shape_options![READ, PAINT],
     outputs: &[out(|node, ctx, _| {
@@ -232,7 +232,7 @@ pub static REVOLVE: NodeDef = NodeDef {
         num("offset", "Offset", 0.0, 0.0, 10.0, 0.01, "⬓"),
         THRESHOLD,
         num_log("steepness", "Steepness", 10.0, 0.5, 1000.0, 0.1, "/⬓"),
-        color("color", "Color", "#d6a35aff"),
+        skin("color", "Color", "#d6a35aff"),
     ],
     options: crate::nodes::solids::shape_options![READ, PAINT],
     outputs: &[out(|node, ctx, _| {
@@ -296,7 +296,7 @@ pub static HEIGHTFIELD: NodeDef = NodeDef {
         num("base", "Base", -1.0, -10.0, 10.0, 0.01, "⬓"),
         num("height", "Height", 0.6, -10.0, 10.0, 0.01, "⬓"),
         num_log("steepness", "Steepness", 4.0, 0.1, 1000.0, 0.1, "/⬓"),
-        color("color", "Color", "#7a9a6aff"),
+        skin("color", "Color", "#7a9a6aff"),
     ],
     options: crate::nodes::solids::shape_options![READ, PAINT],
     outputs: &[out(|node, ctx, _| {

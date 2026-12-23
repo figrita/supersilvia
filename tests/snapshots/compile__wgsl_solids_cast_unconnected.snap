@@ -9,12 +9,9 @@ struct Uniforms {
     u_control_cast1_offsetX: f32,
     u_control_cast1_offsetY: f32,
     u_control_cast1_scale: f32,
-    u_control_mix4_amount: f32,
     u_control_rgba3_a: f32,
     u_control_rgba3_b: f32,
     u_control_rgba3_g: f32,
-    u_opt_mix4_curve: i32,
-    u_opt_mix4_method: i32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -122,19 +119,6 @@ fn sd_hue(h: f32) -> vec3f {
 var<private> sd_at: vec4f;
 
 
-fn cast1_color(uv: vec2f) -> vec4f {
-    let w = select(vec3f(uv, 0.0), sd_at.xyz, sd_at.w > 0.5);
-    let s = max(u.u_control_cast1_scale, 1.0e-4);
-    let o = vec2f(u.u_control_cast1_offsetX, u.u_control_cast1_offsetY);
-    var b = pow(abs(normalize(w + vec3f(1.0e-6))), vec3f(4.0));
-    b = b / (b.x + b.y + b.z);
-    let was = sd_at;
-    sd_at = vec4f(0.0);
-    let v = defaultUvMap((w.xy) / s + o);
-    sd_at = was;
-    return v;
-}
-
 fn cast1_value(uv: vec2f) -> f32 {
     let w = select(vec3f(uv, 0.0), sd_at.xyz, sd_at.w > 0.5);
     let s = max(u.u_control_cast1_scale, 1.0e-4);
@@ -152,29 +136,10 @@ fn rgba3_output(uv: vec2f) -> vec4f {
     return premultiply(vec4f(cast1_value(uv), u.u_control_rgba3_g, u.u_control_rgba3_b, u.u_control_rgba3_a));
 }
 
-fn mix4_output(uv: vec2f) -> vec4f {
-    let a = cast1_color(uv);
-    let b = rgba3_output(uv);
-    let amt = clamp(u.u_control_mix4_amount, 0.0, 1.0);
-    let f = select(
-        amt,
-        clamp(0.5 + 0.5 * tan(clamp(2.0 * amt - 1.0, -0.999, 0.999) * 1.5707963), 0.0, 1.0),
-        u.u_opt_mix4_curve == 1);
-    let lum = dot(a.rgb, vec3f(0.299, 0.587, 0.114));
-    let m = u.u_opt_mix4_method;
-    if (m == 1) {
-        return select(a, b, lum < f);
-    } else if (m == 2) {
-        return select(a, b, lum > 1.0 - f);
-    } else {
-        return mix(a, b, f);
-    }
-}
-
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let screenUV = frag_coord.xy / u.u_resolution;
     let aspectRatio = u.u_resolution.x / u.u_resolution.y;
     let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
-    return mix4_output(uv);
+    return rgba3_output(uv);
 }

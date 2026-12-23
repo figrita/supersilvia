@@ -3,7 +3,7 @@
   "version": 1,
   "name": "Video onto a solid",
   "kind": "solids",
-  "blurb": "A video patch worn by a box, a cylinder and a ball through three Textures",
+  "blurb": "A video patch worn by a box, a cylinder and a ball",
   "layout": "linear",
   "nodes": [
     {
@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "A Texture puts any picture on a solid's skin \u2014 here a turning kaleidoscope of checkers built in the same patch. Each Texture's Mapping makes a picture out of the surface its own way: Box wraps it from six sides, Around rolls it round the cylinder, Sphere maps it onto the ball. Try each Texture's Mapping and Scale, or move a Place before its Texture and the shape slides through the picture like a projector."
+          "Text": "A picture goes on a solid at its own size, and past its frame it carries on \u2014 here a turning kaleidoscope of checkers built in the same patch. The box takes it straight into its Color, on every side. A Texture chooses how it goes on: Around rolls it round the cylinder, and Sphere maps it onto the ball. Try each Texture's Projection and Scale, or turn the box under its Transform and the picture turns with it."
         }
       },
       "width": 380.0,
@@ -28,7 +28,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 520.0,
-        "y": 1372.0
+        "y": 1024.0
       },
       "controls": {
         "length": {
@@ -142,8 +142,8 @@
       "id": 8,
       "slug": "box",
       "pos": {
-        "x": 520.0,
-        "y": 438.0
+        "x": 1656.0,
+        "y": 40.0
       },
       "controls": {
         "width": {
@@ -163,26 +163,10 @@
     },
     {
       "id": 9,
-      "slug": "surfacetexture",
-      "pos": {
-        "x": 1656.0,
-        "y": 438.0
-      },
-      "controls": {
-        "scale": {
-          "Float": 0.9
-        }
-      },
-      "options": {
-        "projection": "box"
-      }
-    },
-    {
-      "id": 10,
       "slug": "place",
       "pos": {
         "x": 1916.0,
-        "y": 438.0
+        "y": 40.0
       },
       "controls": {
         "x": {
@@ -195,11 +179,11 @@
       "options": {}
     },
     {
-      "id": 11,
+      "id": 10,
       "slug": "cylinder",
       "pos": {
         "x": 520.0,
-        "y": 786.0
+        "y": 438.0
       },
       "controls": {
         "radius": {
@@ -212,11 +196,11 @@
       "options": {}
     },
     {
-      "id": 12,
+      "id": 11,
       "slug": "surfacetexture",
       "pos": {
         "x": 1656.0,
-        "y": 786.0
+        "y": 438.0
       },
       "controls": {
         "scale": {
@@ -228,11 +212,11 @@
       }
     },
     {
-      "id": 13,
+      "id": 12,
       "slug": "place",
       "pos": {
         "x": 1916.0,
-        "y": 786.0
+        "y": 438.0
       },
       "controls": {
         "x": {
@@ -245,11 +229,11 @@
       "options": {}
     },
     {
-      "id": 14,
+      "id": 13,
       "slug": "sphere",
       "pos": {
         "x": 520.0,
-        "y": 1090.0
+        "y": 742.0
       },
       "controls": {
         "radius": {
@@ -259,11 +243,11 @@
       "options": {}
     },
     {
-      "id": 15,
+      "id": 14,
       "slug": "surfacetexture",
       "pos": {
         "x": 1656.0,
-        "y": 1090.0
+        "y": 742.0
       },
       "controls": {
         "scale": {
@@ -275,11 +259,11 @@
       }
     },
     {
-      "id": 16,
+      "id": 15,
       "slug": "place",
       "pos": {
         "x": 1916.0,
-        "y": 1090.0
+        "y": 742.0
       },
       "controls": {
         "x": {
@@ -292,11 +276,11 @@
       "options": {}
     },
     {
-      "id": 17,
+      "id": 16,
       "slug": "union",
       "pos": {
         "x": 2176.0,
-        "y": 438.0
+        "y": 40.0
       },
       "controls": {
         "smooth": {
@@ -306,11 +290,11 @@
       "options": {}
     },
     {
-      "id": 18,
+      "id": 17,
       "slug": "solidrender",
       "pos": {
         "x": 2556.0,
-        "y": 438.0
+        "y": 40.0
       },
       "controls": {
         "distance": {
@@ -329,11 +313,11 @@
       "options": {}
     },
     {
-      "id": 19,
+      "id": 18,
       "slug": "oscillator",
       "pos": {
         "x": 2176.0,
-        "y": 638.0
+        "y": 240.0
       },
       "controls": {
         "amplitude": {
@@ -348,11 +332,11 @@
       }
     },
     {
-      "id": 20,
+      "id": 19,
       "slug": "output",
       "pos": {
         "x": 2876.0,
-        "y": 438.0
+        "y": 40.0
       },
       "controls": {
         "fps": {
@@ -424,6 +408,16 @@
     },
     {
       "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "color"
+      }
+    },
+    {
+      "from": {
         "node": 8,
         "key": "solid"
       },
@@ -434,22 +428,22 @@
     },
     {
       "from": {
-        "node": 7,
-        "key": "output"
+        "node": 10,
+        "key": "solid"
       },
       "to": {
-        "node": 9,
-        "key": "picture"
+        "node": 11,
+        "key": "input"
       }
     },
     {
       "from": {
-        "node": 9,
-        "key": "solid"
+        "node": 7,
+        "key": "output"
       },
       "to": {
-        "node": 10,
-        "key": "input"
+        "node": 11,
+        "key": "picture"
       }
     },
     {
@@ -464,22 +458,22 @@
     },
     {
       "from": {
-        "node": 7,
-        "key": "output"
+        "node": 13,
+        "key": "solid"
       },
       "to": {
-        "node": 12,
-        "key": "picture"
+        "node": 14,
+        "key": "input"
       }
     },
     {
       "from": {
-        "node": 12,
-        "key": "solid"
+        "node": 7,
+        "key": "output"
       },
       "to": {
-        "node": 13,
-        "key": "input"
+        "node": 14,
+        "key": "picture"
       }
     },
     {
@@ -494,42 +488,32 @@
     },
     {
       "from": {
-        "node": 7,
-        "key": "output"
-      },
-      "to": {
-        "node": 15,
-        "key": "picture"
-      }
-    },
-    {
-      "from": {
-        "node": 15,
+        "node": 9,
         "key": "solid"
       },
       "to": {
         "node": 16,
-        "key": "input"
-      }
-    },
-    {
-      "from": {
-        "node": 10,
-        "key": "solid"
-      },
-      "to": {
-        "node": 17,
         "key": "a"
       }
     },
     {
       "from": {
-        "node": 13,
+        "node": 12,
         "key": "solid"
       },
       "to": {
-        "node": 17,
+        "node": 16,
         "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "solid"
+      },
+      "to": {
+        "node": 16,
+        "key": "c"
       }
     },
     {
@@ -539,16 +523,6 @@
       },
       "to": {
         "node": 17,
-        "key": "c"
-      }
-    },
-    {
-      "from": {
-        "node": 17,
-        "key": "solid"
-      },
-      "to": {
-        "node": 18,
         "key": "solid"
       }
     },
@@ -558,27 +532,27 @@
         "key": "cycles"
       },
       "to": {
-        "node": 19,
+        "node": 18,
         "key": "clock"
       }
     },
     {
       "from": {
-        "node": 19,
+        "node": 18,
         "key": "output"
       },
       "to": {
-        "node": 18,
+        "node": 17,
         "key": "orbit"
       }
     },
     {
       "from": {
-        "node": 18,
+        "node": 17,
         "key": "output"
       },
       "to": {
-        "node": 20,
+        "node": 19,
         "key": "input"
       }
     }

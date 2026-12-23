@@ -6,7 +6,9 @@ expression: wgsl
 struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
-    u_color_color11_output: vec4f,
+    u_control_checkerboard11_color1: vec4f,
+    u_control_checkerboard11_color2: vec4f,
+    u_control_checkerboard11_frequency: f32,
     u_control_solidrender17_background: vec4f,
     u_control_solidrender17_distance: f32,
     u_control_solidrender17_floorHeight: f32,
@@ -162,6 +164,28 @@ fn sd_hue(h: f32) -> vec3f {
 // The point a solid is reading a field at; w is 0 in a picture.
 var<private> sd_at: vec4f;
 
+
+// How much of a point's picture comes from the sides across x, y and z, from its normal: one
+// of them alone where the surface squarely faces it.
+fn sd_sides(n: vec3f) -> vec3f {
+    let w = max(pow(abs(n), vec3f(4.0)) - vec3f(0.002), vec3f(0.0));
+    return w / max(w.x + w.y + w.z, 1.0e-6);
+}
+// The normal from four taps of a distance, at the corners of a tetrahedron.
+fn sd_tap_normal(a: f32, b: f32, c: f32, d: f32) -> vec3f {
+    let e = vec2f(1.0, -1.0);
+    let n = e.xyy * a + e.yyx * b + e.yxy * c + e.xxx * d;
+    return n / max(length(n), 1.0e-12);
+}
+fn sd_side_x(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(-q.z, q.z, n < 0.0), q.y);
+}
+fn sd_side_y(q: vec3f, n: f32) -> vec2f {
+    return vec2f(q.x, select(-q.z, q.z, n < 0.0));
+}
+fn sd_side_z(q: vec3f, n: f32) -> vec2f {
+    return vec2f(select(q.x, -q.x, n < 0.0), q.y);
+}
 
 fn vignette4_mask(uv: vec2f) -> f32 {
     let radius = u.u_control_vignette4_radius;
@@ -375,13 +399,35 @@ fn box1_solid_d(p: vec3f) -> vec4f {
     return sd_union(sphere3_solid_d(p), me, box1_blend_at(p));
 }
 
+fn checkerboard11_output(uv: vec2f) -> vec4f {
+    let frequency = u.u_control_checkerboard11_frequency;
+    let scaled_uv = uv * (frequency / 2.0);
+    let grid = floor(scaled_uv);
+    let checker = floor_mod(grid.x + grid.y, 2.0);
+    let c1 = u.u_control_checkerboard11_color1;
+    let c2 = u.u_control_checkerboard11_color2;
+    return mix(c1, c2, checker);
+}
+
+fn box1_color_on(p: vec3f) -> vec3f {
+    let e = vec2f(0.002, -0.002);
+    let n = sd_tap_normal(box1_solid_d_own(p + e.xyy).x, box1_solid_d_own(p + e.yyx).x, box1_solid_d_own(p + e.yxy).x, box1_solid_d_own(p + e.xxx).x);
+    let q = p - vec3f(box1_x_at(p), box1_y_at(p), box1_z_at(p));
+    let w = sd_sides(n);
+    var c = vec4f(0.0);
+    if (w.x > 0.0) { c += checkerboard11_output(sd_side_x(q, n.x)) * w.x; }
+    if (w.y > 0.0) { c += checkerboard11_output(sd_side_y(q, n.y)) * w.y; }
+    if (w.z > 0.0) { c += checkerboard11_output(sd_side_z(q, n.z)) * w.z; }
+    return c.rgb;
+}
+
 fn box1_solid_own(p: vec3f) -> vec4f {
     let q = p - vec3f(box1_x_at(p), box1_y_at(p), box1_z_at(p));
     let sc = vec3f(1.0);
     let half = vec3f(box1_width_at(p), box1_height_at(p), box1_depth_at(p)) * 0.5 * sc;
     let r = min(box1_rounding_at(p) * min(sc.x, min(sc.y, sc.z)), min(half.x, min(half.y, half.z)));
     let b = abs(q) - half + r;
-    return vec4f(length(max(b, vec3f(0.0))) + min(max(b.x, max(b.y, b.z)), 0.0) - r, u.u_color_color11_output.rgb);
+    return vec4f(length(max(b, vec3f(0.0))) + min(max(b.x, max(b.y, b.z)), 0.0) - r, box1_color_on(p));
 }
 
 fn sphere3_solid_own(p: vec3f) -> vec4f {

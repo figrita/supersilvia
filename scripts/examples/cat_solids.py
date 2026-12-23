@@ -196,28 +196,32 @@ def video_chain(e, master):
 
 
 def video_onto(new):
-    e = new("Video onto a solid", "A video patch worn by a box, a cylinder and a ball through three Textures")
+    e = new("Video onto a solid", "A video patch worn by a box, a cylinder and a ball")
     e.note(
         40,
         40,
-        "A Texture puts any picture on a solid's skin — here a turning kaleidoscope of checkers "
-        "built in the same patch. Each Texture's Mapping makes a picture out of the surface its "
-        "own way: Box wraps it from six sides, Around rolls it round the cylinder, Sphere maps "
-        "it onto the ball. Try each Texture's Mapping and Scale, or move a Place before its "
-        "Texture and the shape slides through the picture like a projector.",
+        "A picture goes on a solid at its own size, and past its frame it carries on — here a "
+        "turning kaleidoscope of checkers built in the same patch. The box takes it straight "
+        "into its Color, on every side. A Texture chooses how it goes on: Around rolls it round "
+        "the cylinder, and Sphere maps it onto the ball. Try each Texture's Projection and "
+        "Scale, or turn the box under its Transform and the picture turns with it.",
     )
     master = e.master(0, 0)
     picture = video_chain(e, master)
     shapes = [
-        ("box", {"width": 1.8, "height": 1.8, "depth": 1.8, "rounding": 0.06}, "box", 0.9, -3.6, -0.1),
+        ("box", {"width": 1.8, "height": 1.8, "depth": 1.8, "rounding": 0.06}, None, 1.0, -3.6, -0.1),
         ("cylinder", {"radius": 0.9, "height": 2.0}, "around", 1.0, 0.0, 0.0),
         ("sphere", {"radius": 1.0}, "sphere", 0.5, 3.6, 0.0),
     ]
     parts = []
     for slug, controls, projection, scale, x, lift in shapes:
         s = e.add(slug, 0, 0, controls=controls)
-        tex = e.mod("surfacetexture", 0, 0, s, controls={"scale": scale}, options={"projection": projection})
-        e.cable(picture, "output", tex, "picture")
+        if projection is None:
+            e.cable(picture, "output", s, "color")
+            tex = s
+        else:
+            tex = e.mod("surfacetexture", 0, 0, s, controls={"scale": scale}, options={"projection": projection})
+            e.cable(picture, "output", tex, "picture")
         parts.append(e.place(0, 0, tex, x=x, y=lift))
     scene = e.union(0, 0, parts)
     e.show(0, 0, scene, master, (0.07, 0.0), resolution=MEDIUM, controls={"distance": 8.0, "tilt": 0.07, "fog": 0.03, "light": 0.08})

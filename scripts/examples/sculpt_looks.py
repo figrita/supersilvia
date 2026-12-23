@@ -22,11 +22,11 @@ def planet(new):
     e.note(
         40,
         40,
-        "A Texture puts a picture on a solid's skin, and the picture can be any patch beside "
-        "it. Stripes bent by a Wave, whose Phase is the Master Gear's Wrapped, ripple round "
-        "the planet through a Texture on Sphere mapping; a Checkerboard wraps the moon the "
-        "same way. The ring is a plain Torus. Try the Wave's Amplitude and Frequency, the "
-        "Stripes' Frequency, or a Texture's Mapping set to Box.",
+        "A solid can wear any patch beside it. Stripes bent by a Wave, whose Phase is the "
+        "Master Gear's Wrapped, ripple round the planet through a Texture set to Sphere; a "
+        "Checkerboard goes straight into the moon's Color and moves with it. The ring is a "
+        "plain Torus. Try the Wave's Amplitude and Frequency, the Stripes' Frequency, the "
+        "moon's X, or the Texture's Projection set to All Sides.",
         width=420,
     )
     master = e.master(0, 0)
@@ -39,11 +39,10 @@ def planet(new):
     e.cable(ripple, "output", worn, "picture")
     checks = e.add("checkerboard", 0, 0, controls={"frequency": 3.0, "color1": "#f2efe6", "color2": "#3a5ae8"})
     moon = e.add("sphere", 0, 0, controls={"x": 2.3, "y": 0.7, "radius": 0.5})
-    moon_worn = e.mod("surfacetexture", 0, 0, moon, controls={"scale": 1.0}, options={"projection": "sphere"})
-    e.cable(checks, "output", moon_worn, "picture")
+    e.cable(checks, "output", moon, "color")
     ring = e.add("torus", 0, 0, controls={"ring": 2.0, "tube": 0.1, "color": "#d9c3a0"}, options={"transform": "on"})
     ring = e.mod("place", 0, 0, ring, controls={"pitch": 0.05, "roll": 0.04})
-    scene = e.union(0, 0, [worn, moon_worn, ring])
+    scene = e.union(0, 0, [worn, moon, ring])
     show(e, 0, 0, scene, master, (0.05, 0.0), controls={"distance": 4.8, "tilt": 0.09, "fog": 0.02}, options={"floor": "none"})
     return e
 
@@ -54,7 +53,7 @@ def lumpy(new):
         40,
         40,
         "Every number on a solid takes a field, a number for every point, and Cast is how a "
-        "picture's field reaches it: on Sphere mapping it wraps the field round the ball, "
+        "picture's field reaches it: set to Sphere it wraps the field round the ball, "
         "pole to pole. World Coordinates' Y runs up the picture, a Sine of it with the Master "
         "Gear's Wrapped as its Phase is a ripple climbing, and an Add of 1 makes it a Radius "
         "that swells and shrinks by 0.1 down the ball. Try the Sine's Frequency and "
