@@ -1087,8 +1087,10 @@ not under `assets/` — an absolute path somebody typed into the option by hand 
 itself, so nothing is forced into the folder. One that climbs out of `assets/` with `..`, or
 names another machine as Windows writes one, resolves to a file in `assets/` that is not there.
 
-**`cache/` is what was derived from the media**: a clip's all-intra transcode and its decoded
-soundtrack, named by a fingerprint the way [media.md](media.md#video-files) describes. It is
+**`cache/` is what was derived from the media**: a clip's all-intra transcode, its decoded
+soundtrack, its poster, and the pictures and the loudness [a timeline's
+rows](media.md#what-a-timelines-rows-are-drawn-from) are drawn from, named by a fingerprint the way
+[media.md](media.md#video-files) describes. It is
 in the project rather than in `$XDG_CACHE_HOME` so that a folder carries its own transcodes
 and plays on another machine at once — the argument is in
 [decisions.md](decisions.md#assets-and-the-cache-live-inside-the-project). It is still a

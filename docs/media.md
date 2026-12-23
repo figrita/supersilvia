@@ -1327,6 +1327,46 @@ no pipeline to choose a delivery. Its fourth byte is padding, so the renderer dr
 imported plane through the conversion pass rather than sampling it as it lies, and a surface
 that does not import uploads the bytes locked beside it.
 
+### What a timeline's rows are drawn from
+
+`app/timeline/shelf.rs` keeps it, for the files on timelines whose tabs are open, the one in front
+first. Nothing of it is read on the frame.
+
+**A strip is one image of small pictures along a file** (`video/strip.rs`), 64 pixels tall, 17 to a
+line for a 16:9 clip and never over 2048 pixels a side. There is one for every second, up to 300,
+and past that they are spread along the file: two hours is a picture every 24 seconds. A still has
+one and a GIF eight. It is made out of the converted copy where there is one, by going to each
+moment, since every frame there is a keyframe; out of the file itself it is played through and what
+falls between is dropped. The decoder is held to two threads.
+
+**A frame that cannot be read off the GPU is passed over for the next one.** A driver now and then
+hands one on that fails to map, and a scaler that is given it shows the last picture again.
+
+**A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
+highest sample of each stretch, out of the soundtrack the player reads, a byte each. Two hours is
+1.4 MB, and drawing all of it across a screen is under a millisecond.
+
+Both are made by one worker each, a file at a time, and not while something renders. They are in
+`cache/` under the file's own key, so another name keeps them and removing the file removes them.
+Measured on a one-minute 1080p clip: the strip takes 1.6 seconds from the file and 0.4 from its
+copy, and is 655 KB; the wave takes 1.8, of which decoding the sound is 1.5.
+
+**What a file is waiting for is looked at once a second**, on a thread: whether it is there, and
+whether its converted copy is. How far a conversion is comes from whoever started it
+(`clip::progress_of`), a Video node or the timeline. The rows start none.
+
+### Media on its way onto a timeline
+
+`app/timeline/arrivals.rs` holds what is coming until it is in the project and its shape is known,
+and then puts it down with `timeline::edit::placing`: **one step for everything let go of
+together**, and what it made is selected. So the first video on an empty timeline gives it its frame
+and its rate from what the file is and never from a guess. A video with no picture in it is put down
+as the sound it has. A file that cannot be read is not, and says why.
+
+A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
+the tab, or with no place given, goes to the playhead. A folder, and a file no row holds, is refused
+and what was dropped with it goes on. Where a project is replaced meanwhile, nothing is put down.
+
 ## The file button
 
 An [`Asset` option](nodes.md#option-kinds) holds a path rather than a choice, and the canvas
@@ -1367,7 +1407,13 @@ out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` ac
 (`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
 is the shape of its loudness, white on nothing so the page tints it. The file picker on a node
 draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
-them the same object wherever it is seen. The same look finds how long the file plays.
+them the same object wherever it is seen.
+
+**A file's shape is found beside it, on a worker of its own** (`look::shape`): how long it plays,
+how large and how fast it is, and whether it has sound, from opening it and no more. It is what a
+tile says its length from and what [a timeline](#what-a-timelines-rows-are-drawn-from) places a
+clip by, so the files a timeline waits for are first. It is not kept: a project's files are
+measured again when it is opened, one at a time.
 
 **Out of the source, not out of the transcode.** A poster is wanted for every file in the
 folder including the ones no node has played yet, and those have no cache entry — waiting for
