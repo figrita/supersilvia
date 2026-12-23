@@ -20,7 +20,9 @@
 
 mod media;
 
+pub(crate) use media::face;
 pub use media::{AssetCard, AssetUser, Place, SIZE, SIZES, size_of};
+pub(in crate::ui) use media::{Tile, tiles};
 
 use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::ui::icon::{self, Icon};

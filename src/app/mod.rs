@@ -39,6 +39,7 @@
 //! what crosses a seam, and the rest stays private to the module that owns it.
 
 mod autosave;
+mod carry;
 pub mod crashlog;
 mod document;
 mod edit;
@@ -259,6 +260,8 @@ pub struct App {
     /// Which of the Main Input panel's two pickers is up: the clip's or the sound's.
     /// Session state, like the popup open on the canvas.
     main_input_picker: Option<bool>,
+    /// What the media in the Main Input panel is narrowed to.
+    media_search: String,
 }
 
 /// Where the project on screen lives.
@@ -499,6 +502,7 @@ impl App {
                 mix: MixOut::default(),
             },
             main_input_picker: None,
+            media_search: String::new(),
         };
         // A project always shows a tab, and a scratch one has never recorded a session.
         app.project.reconcile(app.doc.graph());

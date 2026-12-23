@@ -14,7 +14,6 @@ use super::render::Outcome;
 use crate::graph::{Graph, NodeId, WorkspaceId};
 use crate::project::{AssetInfo, Project};
 use crate::synth::Snapshot;
-use crate::video::look::Kind;
 use crate::video::look::Look;
 use crate::video::png::Image;
 use eframe::egui;
@@ -172,8 +171,8 @@ impl Media {
     }
 
     /// How long a file plays, once it has been looked at.
-    pub(super) fn seconds(&self, reference: &str) -> Option<f64> {
-        self.seconds.get(reference).copied()
+    pub(super) fn seconds(&self) -> &HashMap<String, f64> {
+        &self.seconds
     }
 
     /// Each asset's picture, where one has been made.
@@ -273,12 +272,7 @@ impl Media {
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         std::thread::spawn(move || {
-            let kind = if file.frames > 0 {
-                Kind::Picture
-            } else {
-                Kind::of(&file.name)
-            };
-            let _ = tx.send(Look::at(&cache, &paths.face(&file), kind));
+            let _ = tx.send(Look::at(&cache, &paths.face(&file), file.kind()));
             wake.request_repaint();
         });
         self.look = Some((reference, rx));

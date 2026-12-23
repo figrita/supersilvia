@@ -201,6 +201,8 @@ pub struct Preferences {
     pub allow_software_gpu: bool,
     /// Which of the Status box's sections are folded, and whether it lists every Output.
     pub status_folds: StatusFolds,
+    /// Which of the Main Input panel's sections are folded.
+    pub main_input_folds: MainInputFolds,
     pub window: WindowGeometry,
     /// How large the whole editor is drawn. See [`InterfaceSize`].
     pub interface_size: InterfaceSize,
@@ -249,6 +251,7 @@ impl Default for Preferences {
             gpu: None,
             allow_software_gpu: false,
             status_folds: StatusFolds::default(),
+            main_input_folds: MainInputFolds::default(),
             mixer_collapsed: false,
             main_input_width: None,
             mixer_width: None,
@@ -571,6 +574,18 @@ impl StatusFolds {
     }
 }
 
+/// The Main Input panel's folds: `true` is folded to its heading. All of them start open.
+// One bool per section, each answered on its own; see `Preferences`.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MainInputFolds {
+    pub video: bool,
+    pub audio: bool,
+    pub analyzer: bool,
+    pub media: bool,
+}
+
 /// The preferences, the file they came from, and whether this frame changed them.
 ///
 /// Every setter compares before it marks, so reading the window's geometry back every frame
@@ -664,6 +679,10 @@ impl Store {
     }
 
     /// Fold the Main Input panel to the left edge, or unfold it.
+    pub fn set_main_input_folds(&mut self, folds: MainInputFolds) {
+        set(&mut self.prefs.main_input_folds, folds, &mut self.dirty);
+    }
+
     pub fn set_main_input_collapsed(&mut self, on: bool) {
         set(&mut self.prefs.main_input_collapsed, on, &mut self.dirty);
     }

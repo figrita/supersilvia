@@ -90,6 +90,14 @@ pub enum Command {
         at: Pos2,
         workspace: WorkspaceId,
     },
+    /// Add a node already playing one of the project's files, as one undo step.
+    AddPlaying {
+        slug: &'static str,
+        at: Pos2,
+        workspace: WorkspaceId,
+        /// The asset, by its reference.
+        file: String,
+    },
     /// Remove nodes, and everything connected to them. One command rather than one per
     /// node, so deleting a selection is one undo step.
     RemoveNodes(Vec<NodeId>),
@@ -507,7 +515,9 @@ impl Command {
             label.map_or_else(|| def.label.to_owned(), |l| format!("{} {l}", def.label))
         };
         match self {
-            Self::AddNode { slug, .. } => format!("Add {}", crate::nodes::label_of(slug)),
+            Self::AddNode { slug, .. } | Self::AddPlaying { slug, .. } => {
+                format!("Add {}", crate::nodes::label_of(slug))
+            }
             Self::RemoveNodes(ids) => format!("Delete {}", nodes(ids)),
             Self::Duplicate { nodes: ids, .. } => format!("Duplicate {}", nodes(ids)),
             Self::Paste { clip, .. } => match clip.nodes.as_slice() {
@@ -600,6 +610,7 @@ impl Command {
     pub fn subject(&self) -> Subject {
         let (nodes, workspace) = match self {
             Self::AddNode { workspace, .. }
+            | Self::AddPlaying { workspace, .. }
             | Self::Paste { workspace, .. }
             | Self::SetLayout { workspace, .. }
             | Self::AutoArrange { workspace, .. } => (Vec::new(), Some(*workspace)),

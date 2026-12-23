@@ -627,6 +627,18 @@ impl CanvasState {
         self.origin
     }
 
+    /// The frontmost node whose body holds this point on screen, and where that body is, as last
+    /// drawn.
+    pub fn node_at(&self, screen: emath::Pos2) -> Option<(NodeId, Rect)> {
+        let world = self.transform.to_world(self.origin, screen);
+        let order = self.layouts.paint_order(&self.front);
+        order.iter().rev().find_map(|i| {
+            let laid = self.layouts.get(*i);
+            let rect = || self.transform.to_screen_rect(self.origin, laid.rect);
+            laid.rect.contains(world).then(|| (laid.id, rect()))
+        })
+    }
+
     /// Put a world point in the middle of the canvas area, at the zoom in force.
     ///
     /// What clicking a tag ends in: the workspace comes up showing the node the cable came

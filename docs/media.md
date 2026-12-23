@@ -1261,8 +1261,8 @@ Every file in `assets/` gets one, and every one the project has made: **a small 
 out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
 (`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
 is the shape of its loudness, white on nothing so the page tints it. The file picker on a node
-draws it and so does the project tab's tile, which is what makes those two the same object seen
-twice. The same look finds how long the file plays.
+draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
+them the same object wherever it is seen. The same look finds how long the file plays.
 
 **Out of the source, not out of the transcode.** A poster is wanted for every file in the
 folder including the ones no node has played yet, and those have no cache entry — waiting for

@@ -542,11 +542,7 @@ impl App {
     /// Where on the canvas showing a drop lands, in world units: under the pointer while it is
     /// over the canvas, and the view's centre otherwise.
     fn drop_point(&self, ctx: &egui::Context) -> egui::Pos2 {
-        let origin = self.canvas_origin();
-        let canvas = egui::Rect::from_min_size(
-            origin,
-            egui::vec2(self.canvas.width(), self.canvas.height()),
-        );
+        let canvas = self.canvas_rect();
         if canvas.width() <= 0.0 || canvas.height() <= 0.0 {
             return FIRST_DROP;
         }
@@ -554,7 +550,7 @@ impl App {
             .input(|i| i.pointer.hover_pos())
             .filter(|p| canvas.contains(*p));
         self.canvas_transform()
-            .to_world(origin, pointer.unwrap_or_else(|| canvas.center()))
+            .to_world(canvas.min, pointer.unwrap_or_else(|| canvas.center()))
     }
 
     /// The drags winit does not hear — Wayland's, from [`crate::platform::filedrop`] — put
@@ -635,24 +631,40 @@ impl App {
             .map(|w| w.name.as_str());
         let line = drop_line(&files, name);
         let rect = if workspace.is_some() && self.canvas.width() > 0.0 {
-            egui::Rect::from_min_size(
-                self.canvas_origin(),
-                egui::vec2(self.canvas.width(), self.canvas.height()),
-            )
+            self.canvas_rect()
         } else {
             central
         };
+        self.drop_outline(ctx, rect, rect);
+        self.drop_words(ctx, rect, line);
+    }
+
+    /// The canvas area as last drawn.
+    pub(super) fn canvas_rect(&self) -> egui::Rect {
+        egui::Rect::from_min_size(
+            self.canvas_origin(),
+            egui::vec2(self.canvas.width(), self.canvas.height()),
+        )
+    }
+
+    /// The outline round what would take a drop, as much of it as is inside `within`.
+    pub(super) fn drop_outline(&self, ctx: &egui::Context, rect: egui::Rect, within: egui::Rect) {
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             egui::Id::new("drop outline"),
         ))
+        .with_clip_rect(within)
         .rect_stroke(
             rect.shrink(2.0),
             crate::ui::theme::RADIUS_MD,
             egui::Stroke::new(2.0, self.theme.primary()),
             egui::StrokeKind::Inside,
         );
-        // Fixed height and one line however many files: a long one is truncated, never wrapped.
+    }
+
+    /// The one line saying what a drop would do, at the top of `rect`. Fixed height and one line
+    /// however many files: a long one is truncated, never wrapped.
+    pub(super) fn drop_words(&self, ctx: &egui::Context, rect: egui::Rect, line: String) {
         egui::Area::new(egui::Id::new("drop hint"))
             .order(egui::Order::Foreground)
             .interactable(false)

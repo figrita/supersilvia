@@ -27,6 +27,15 @@ impl AssetInfo {
     pub fn is_made(&self) -> bool {
         !self.reference.starts_with(ASSETS)
     }
+
+    /// What it is, a sequence being its pictures.
+    pub fn kind(&self) -> Kind {
+        if self.frames > 0 {
+            Kind::Picture
+        } else {
+            Kind::of(&self.name)
+        }
+    }
 }
 
 impl AssetPaths {

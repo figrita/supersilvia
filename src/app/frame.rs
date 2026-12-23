@@ -756,6 +756,8 @@ impl eframe::App for App {
         // The Main Input, on the left: one video source and one audio source for the whole
         // rig. It draws its own fold, as the mixer does.
         let mut input_actions = Vec::new();
+        let mut sources = None;
+        let mut search = std::mem::take(&mut self.media_search);
         let input_collapsed = self.prefs.get().main_input_collapsed;
         let input_width = self.prefs.get().main_input_width;
         let chrome = self.theme;
@@ -772,13 +774,14 @@ impl eframe::App for App {
                 let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
                 let theme = self.theme;
                 let view = self.main_input_view();
-                let panel = crate::ui::maininput::show(ui, &view, &theme, lock_cursor);
+                let panel = crate::ui::maininput::show(ui, &view, &mut search, &theme, lock_cursor);
                 if let Some(thumb) = &panel.preview {
                     self.blit_into(ui, thumb);
                 }
-                input_actions = panel.actions;
+                (input_actions, sources) = (panel.actions, panel.sources);
             },
         );
+        self.media_search = search;
         if let Some(width) = input_resized {
             self.prefs.set_main_input_width(width);
         }
@@ -996,6 +999,7 @@ impl eframe::App for App {
         });
         // Over the canvas or the project tab, while files are held over the window.
         self.show_drop_hint(ui.ctx(), central.response.rect);
+        self.carry_file(ui.ctx(), sources);
 
         if self.offer_arrange {
             let answers = vec![

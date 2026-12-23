@@ -818,6 +818,7 @@ the same thing.
 | `output_resolution` | the width and height a new Output is made at, `[1920, 1080]`. Absent is the Output's own, 1280x720. An Output's own size is saved with it |
 | `zoom_min`, `zoom_max` | how far the canvas zooms out and in, as a scale: 0.25 and 3.0 by default, the first held to 0.05–1 and the second to 1–8 whatever the file says |
 | `main_input_collapsed`, `mixer_collapsed` | the Main Input panel folded to the left edge and the Main Mixer to the right, each to its spine. The Main Input starts folded and the Mixer open |
+| `main_input_folds` | which of [the Main Input panel](#the-main-input-panel)'s sections are folded. None |
 | `main_input_width`, `mixer_width` | the width each panel's edge was last dragged to. Absent is the panel's own, 300 and 380 — see [the two side panels](#the-two-side-panels) |
 | `tick_rate` | how often the synth ticks: the editor's display, 60 or 30 — see [below](#the-preferences-window) |
 | `gpu` | the GPU the next start renders on, by its name, PCI ids and backend (`render::adapter::AdapterId`). Absent is Automatic, the strongest. `SUPERSILVIA_ADAPTER` wins over it — see [below](#the-preferences-window) |
@@ -3891,7 +3892,7 @@ graph.
 
 ## The two side panels
 
-The editor is three columns: the **Main Input** on the left, the canvas in the middle, the
+The editor is three columns: the **Main Input** and the project's media on the left, the canvas in the middle, the
 **Main Mixer** on the right. Both side panels **fold to a spine** — a strip
 `ui::panel::SPINE` wide with the panel's name written up it, the whole strip being the button
 that unfolds it, so a folded panel is never a mystery and never needs a menu item to find
@@ -3902,7 +3903,10 @@ click lands.
 
 **Three levels of type, and one label column.** The panel's name is in the strong face (Inter
 Medium) a step up, on a band of its own; a section's heading is the strong face at the text
-size; everything under it is the text face, a row's label in the secondary ink.
+size, in the secondary ink, with a line from it to the far side and no band, so it reads as
+inside the header above it; everything under it is the text face, a row's label in the secondary
+ink. A panel that holds two things has a second band for the second (`panel::part`), as Media
+has under the Main Input.
 `panel::row` puts every label in a column `LABEL_WIDTH` wide and every row at an `s-number`'s
 height, so the controls of a panel start at one x and a select and a number keep one rhythm.
 
@@ -3999,7 +4003,7 @@ The left panel is silvia's Main Input, drawn by `ui/maininput.rs` over
 the whole rig, read by any number of `maininput` nodes.
 
 **Video** is *None*, *Camera*, *Screen or window*, *Syphon* on a Mac or *Spout* on Windows, *NDI®* or *Video file*, with a 16:9 picture
-under it — a slot the panel reserves and `App` fills, exactly as a deck's is — and, while there is a source, a line saying what is
+under it — a slot the panel reserves and `App` fills, exactly as a deck's is — and, while there is a source, one line between them, cut short where it runs out, saying what is
 actually happening: `camera, 640x480`, `preparing clip… 40%`, `waiting for the
 screen picker…`, `camera, no frame yet`. A source that has delivered nothing for ten seconds
 since it opened, a clip's transcode and the picker's wait not counted, reads `not responding`
@@ -4028,11 +4032,35 @@ hardware, so it is the first thing to try on a machine with nothing plugged in. 
 a source is asked of the choice and never of the frame, since the synth holds a black frame
 while there is none.
 
+**Each section folds** to its heading, by a click anywhere on it, and Media to its band, and stays
+folded: the preference `main_input_folds`. It is what makes room on a short screen.
+
+**Media is under a header of its own** (`ui/maininput/media.rs`), since it is the project's and no
+part of the Main Input. It is the project's files as small tiles, a
+search by name, and Import…. It takes what height the sections above leave, two rows at the
+least, and scrolls in it. It is for reaching a file while patching, and everything done *to* a
+file is on [the project tab](#the-project-tab), where a double click opens it. While that tab is
+showing the section is not, since the same files are listed there. It lists what the last
+import, removal or look at the project tab found, and never reads the folder itself.
+
+**A tile is dragged to where it is to play** (`app/carry.rs`), by egui's own drag and drop, so
+`Escape` lets go of it for nothing:
+
+| let go on | |
+| --- | --- |
+| the canvas | a new node playing it, its corner under the pointer: Video for a clip, Image/GIF for a picture. The node and its file are one undo step (`Command::AddPlaying`) |
+| a node that plays its kind | that node plays it instead. A node that does not is only in the way of the canvas |
+| the sources above the tiles | the Main Input plays it: a clip is its video, a sound its audio. Not an edit, as nothing on the panel is |
+
+While it is held its picture is at the pointer, what would take it is outlined, and a line at the
+top of the canvas says what letting go would do, as they do for [a file held over the
+window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
+
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
 source*, any named capture device the machine has, or a sound file. *Video source* is the
 soundtrack of whatever the video source is, so it follows a clip changed under it and is
 silent over a camera or a screen. Monitors in that list are marked `↺`. Under it, while there
-is a source, its line, and then **Gain** and **Monitor** as `s-number`s.
+is a source, its line — with the file's own button above it where that is what plays — and then **Gain** and **Monitor** as `s-number`s.
 
 **A file is picked the way a node's file button picks one.** Choosing *Video file* or *Sound
 file…*, or clicking the file's own button, puts up the same picker a `video` node's button

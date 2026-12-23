@@ -43,8 +43,11 @@ impl crate::App {
             scope,
             has_picture: live.has_picture,
             collapsed,
+            folds: self.prefs.get().main_input_folds,
+            lists_media: self.active_workspace().is_some(),
             assets: self.media.assets(),
             posters: self.media.asset_thumbnails(),
+            seconds: self.media.seconds(),
             picker: self.main_input_picker,
         }
     }
@@ -79,6 +82,12 @@ impl crate::App {
             A::ChooseScreenAgain => self.link.send(crate::synth::Msg::ReopenVideo),
             A::SetCollapsed(on) => self.prefs.set_main_input_collapsed(on),
             A::RefreshDevices => self.link.send(crate::synth::Msg::ForgetDevices),
+            A::SetFolds(folds) => self.prefs.set_main_input_folds(folds),
+            A::ImportMedia => self.ask_for_file(crate::app::files::FileAsk::ImportAsset),
+            A::OpenMedia(reference) => {
+                self.activate(crate::project::Active::Project);
+                self.project_tab.select(reference);
+            }
         }
     }
 }

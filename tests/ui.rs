@@ -9935,6 +9935,181 @@ fn removing_an_unused_asset_takes_the_file_and_the_card() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A workspace showing, with the Main Input panel open on a project of a clip, a picture and a
+/// sound, and nothing playing any of them.
+fn with_media_in_the_panel<'a>(name: &str) -> (Harness<'a, App>, std::path::PathBuf) {
+    let dir = project_dir(name);
+    let mut h = wide_harness();
+    h.step();
+    h.state_mut().new_project(dir.join("friday"));
+    h.step();
+    std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+    for file in ["clip.webm", "logo.png", "loop.wav"] {
+        let source = dir.join("elsewhere").join(file);
+        std::fs::write(&source, file).unwrap();
+        h.state_mut().answer_file_dialogs(Some(source));
+        click_tab(&mut h, "tab project");
+        h.get_by_label("import asset").click();
+        h.run_steps(4);
+    }
+    click_tab(&mut h, "tab Workspace 1");
+    h.get_by_label("Show Main Input").click();
+    h.run_steps(3);
+    (h, dir)
+}
+
+/// Take a file's tile and hold it at `to`.
+fn carry(h: &mut Harness<'_, App>, file: &str, to: Pos2) {
+    let tile = h.get_by_label(&format!("asset card {file}")).rect();
+    press_at(h, tile.center());
+    move_to(h, tile.center() + egui::vec2(12.0, 0.0));
+    move_to(h, to);
+    h.step();
+}
+
+/// **A file carried from the panel onto the canvas is a node playing it**, where it was let go
+/// and as one undo step; onto a node that plays its kind, it is that node's file.
+#[test]
+fn a_file_carried_onto_the_canvas_is_a_node_or_a_nodes_file() {
+    let (mut h, dir) = with_media_in_the_panel("carry-canvas");
+    let before = h.state().graph().len();
+    let undo = h.state().undo_len();
+    let at = canvas_rect(&h).center() + egui::vec2(0.0, 40.0);
+    carry(&mut h, "logo.png", at);
+    assert!(
+        h.query_by_label("logo.png: new Image/GIF node").is_some(),
+        "a line says what letting go does"
+    );
+    h.snapshot("media_carried");
+    release_at(&mut h, at);
+    h.run_steps(2);
+
+    assert_eq!(h.state().graph().len(), before + 1);
+    assert_eq!(h.state().undo_len(), undo + 1, "one step");
+    let (id, node) = h.state().graph().iter().last().unwrap();
+    assert_eq!(
+        (node.def.slug, node.options["file"].as_str()),
+        ("imagegif", "assets/logo.png")
+    );
+    let corner = node_rect(&h, id).min;
+    let world = h.state().canvas_transform();
+    let placed = world.to_screen(
+        h.state().canvas_origin(),
+        h.state().graph().get(id).unwrap().pos,
+    );
+    assert!((placed - at).length() < 2.0, "{corner:?}, not under {at:?}");
+
+    // Another picture onto that node is that node's, and a clip is a node of its own there.
+    std::fs::write(dir.join("elsewhere/other.png"), "other").unwrap();
+    h.state_mut()
+        .answer_file_dialogs(Some(dir.join("elsewhere/other.png")));
+    h.get_by_label("import asset").click();
+    h.run_steps(4);
+    let on_it = placed + egui::vec2(60.0, 8.0);
+    carry(&mut h, "other.png", on_it);
+    release_at(&mut h, on_it);
+    h.run_steps(2);
+    assert_eq!(h.state().graph().len(), before + 1, "no other node");
+    assert_eq!(
+        h.state().graph().get(id).unwrap().options["file"],
+        "assets/other.png"
+    );
+    carry(&mut h, "clip.webm", on_it);
+    release_at(&mut h, on_it);
+    h.run_steps(2);
+    assert_eq!(h.state().graph().len(), before + 2);
+    assert_eq!(
+        h.state().graph().get(id).unwrap().options["file"],
+        "assets/other.png"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A sound has no node to be, so the canvas takes none; the Main Input plays it, and a clip,
+/// where they are let go on its own sections. Escape lets go of a file for nothing.
+#[test]
+fn a_file_carried_onto_the_sources_is_what_the_main_input_plays() {
+    use supersilvia::maininput::{AudioSource, VideoSource};
+    let (mut h, dir) = with_media_in_the_panel("carry-sources");
+    let nodes = h.state().graph().len();
+    let canvas = canvas_rect(&h).center();
+    carry(&mut h, "loop.wav", canvas);
+    release_at(&mut h, canvas);
+    h.run_steps(2);
+    assert_eq!(h.state().graph().len(), nodes);
+
+    let sources = h.get_by_label("Analyzer").rect().center();
+    carry(&mut h, "clip.webm", sources);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    release_at(&mut h, sources);
+    h.run_steps(2);
+    assert_eq!(h.state().project().main_input().video, VideoSource::None);
+
+    for file in ["loop.wav", "clip.webm"] {
+        carry(&mut h, file, sources);
+        release_at(&mut h, sources);
+        h.run_steps(2);
+    }
+    let input = h.state().project().main_input();
+    let asset = |name: &str| format!("assets/{name}");
+    assert_eq!(
+        input.audio,
+        AudioSource::File {
+            asset: asset("loop.wav")
+        }
+    );
+    assert_eq!(
+        input.video,
+        VideoSource::File {
+            asset: asset("clip.webm")
+        }
+    );
+    assert_eq!(h.state().graph().len(), nodes);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The panel's sections fold, and stay folded; its media is found by name, opens on the project
+/// tab, and is not listed there a second time.
+#[test]
+fn the_panels_media_is_searched_folded_and_opened_on_the_project_tab() {
+    let (mut h, dir) = with_media_in_the_panel("panel-media");
+    let there = |h: &Harness<'_, App>, file: &str| {
+        h.query_by_label(&format!("asset card {file}")).is_some()
+    };
+    assert!(there(&h, "logo.png") && there(&h, "loop.wav"));
+    h.get_by_label("search media").click();
+    h.run_steps(2);
+    h.input_mut().events.push(egui::Event::Text("LOGO".into()));
+    h.run_steps(2);
+    assert!(there(&h, "logo.png") && !there(&h, "loop.wav"));
+
+    let video = h.get_by_label("Video").rect().center();
+    let analyzer = h.get_by_label("Analyzer").rect().center();
+    click_with(&mut h, video, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().preferences().main_input_folds.video);
+    assert!(h.query_by_label("choose Camera").is_none());
+    assert!(h.get_by_label("Analyzer").rect().center().y < analyzer.y - 100.0);
+    h.get_by_label("Media").click();
+    h.run_steps(2);
+    assert!(!there(&h, "logo.png") && h.query_by_label("search media").is_none());
+    h.get_by_label("Media").click();
+    h.run_steps(2);
+
+    // Long enough that the click on the heading is not the first of three.
+    h.run_steps(40);
+    double_click(&mut h, "asset card logo.png");
+    h.run_steps(4);
+    assert_eq!(h.state().active(), Active::Project);
+    assert!(h.query_by_label("file name").is_some(), "its details");
+    assert!(
+        h.query_by_label("Media")
+            .is_some_and(|m| m.rect().min.x > 300.0)
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// **A file renamed in the details is renamed everywhere**: the folder, the graph, every state
 /// an undo goes back to, and the files already saved. Nothing about it is an edit.
 #[test]

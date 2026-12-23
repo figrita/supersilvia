@@ -122,6 +122,24 @@ impl Document {
                     .ok_or(CommandError::NoSuchNodeKind(slug))?;
                 self.mark(&mut out, id);
             }
+            Command::AddPlaying {
+                slug,
+                at,
+                workspace,
+                ref file,
+            } => {
+                if !self.graph.has_workspace(workspace) {
+                    return Err(CommandError::NoSuchWorkspace(workspace));
+                }
+                let id = add_node(self.graph_mut(), slug, at, workspace, env)
+                    .ok_or(CommandError::NoSuchNodeKind(slug))?;
+                if let Some(node) = self.graph_mut().get_mut(id) {
+                    for option in node.def.options.iter().filter(|o| o.is_asset()) {
+                        node.options.insert(option.key, file.clone());
+                    }
+                }
+                self.mark(&mut out, id);
+            }
             Command::Connect { from, to } => {
                 // A cable that is already there is not an edit: nothing to log, publish or
                 // rebuild.

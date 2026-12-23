@@ -21,8 +21,8 @@ use crate::ui::theme::{self, Theme};
 use crate::ui::{panel, player, press};
 use crate::video::look::Kind;
 use eframe::egui::{
-    Align, Align2, Button, Color32, ComboBox, CursorIcon, Layout, Rect, ScrollArea, Sense, Stroke,
-    TextEdit, TextureHandle, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
+    Align, Align2, Button, Color32, ComboBox, CursorIcon, Layout, Rect, Response, ScrollArea,
+    Sense, Stroke, TextEdit, TextureHandle, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 /// How wide a file's picture is until somebody slides it, and how far it slides.
@@ -75,14 +75,6 @@ pub struct AssetCard {
 }
 
 impl AssetCard {
-    fn kind(&self) -> Kind {
-        if self.info.frames > 0 {
-            Kind::Picture
-        } else {
-            Kind::of(&self.info.name)
-        }
-    }
-
     /// Whether it is media nothing plays.
     fn unused(&self) -> bool {
         self.users.is_empty() && !self.info.is_made()
@@ -128,9 +120,9 @@ impl Filter {
         file.info.is_made() == (self == Self::Renders)
             && match self {
                 Self::All | Self::Renders => true,
-                Self::Images => file.kind() == Kind::Picture,
-                Self::Video => file.kind() == Kind::Clip,
-                Self::Audio => file.kind() == Kind::Sound,
+                Self::Images => file.info.kind() == Kind::Picture,
+                Self::Video => file.info.kind() == Kind::Clip,
+                Self::Audio => file.info.kind() == Kind::Sound,
                 Self::Unused => file.unused(),
             }
     }
@@ -382,12 +374,44 @@ fn grid(
         quiet(ui, why, theme);
         return;
     }
+    tiles(ui, "media", files, page.media_size, 2, |ui, file, rect| {
+        let reference = &file.info.reference;
+        let chosen = state.selected.as_ref() == Some(reference);
+        let mut under = size_of(file.info.size);
+        if file.unused() {
+            under.push_str(", unused");
+        }
+        let tile = Tile {
+            info: &file.info,
+            picture: file.thumbnail.as_ref(),
+            seconds: file.seconds,
+            chosen,
+            under: Some(&under),
+        };
+        let w = tile.show(ui, rect, Sense::click(), theme);
+        crate::ui::cursor(&w, CursorIcon::PointingHand);
+        if w.clicked() {
+            state.selected = (!chosen).then(|| reference.clone());
+        }
+    });
+}
+
+/// A scrolling grid of tiles at least `least` wide, each with `lines` lines under its picture.
+/// Only the ones in sight are asked for.
+pub(in crate::ui) fn tiles<T>(
+    ui: &mut Ui,
+    name: &str,
+    files: &[T],
+    least: f32,
+    lines: usize,
+    mut each: impl FnMut(&mut Ui, &T, Rect),
+) {
     ScrollArea::vertical()
-        .id_salt("media")
+        .id_salt(name)
         .auto_shrink([false, false])
         .show_viewport(ui, |ui, seen| {
-            let (count, width) = columns(ui.available_width(), page.media_size);
-            let size = wide(width) + vec2(0.0, 2.0 * LINE + 2.0);
+            let (count, width) = columns(ui.available_width(), least);
+            let size = wide(width) + vec2(0.0, lines as f32 * LINE + 2.0);
             let step = size.y + GAP;
             let rows = files.len().div_ceil(count);
             let whole = vec2(ui.available_width(), rows as f32 * step - GAP);
@@ -399,77 +423,81 @@ fn grid(
                     (i % count) as f32 * (size.x + GAP),
                     (i / count) as f32 * step,
                 );
-                tile(
-                    ui,
-                    state,
-                    file,
-                    Rect::from_min_size(all.min + at, size),
-                    theme,
-                );
+                each(ui, file, Rect::from_min_size(all.min + at, size));
             }
         });
 }
 
-/// One file: its picture, how long it plays, its name and its size.
-fn tile(ui: &mut Ui, state: &mut MediaState, file: &AssetCard, rect: Rect, theme: &Theme) {
-    let reference = &file.info.reference;
-    let chosen = state.selected.as_ref() == Some(reference);
-    let w = ui.interact(rect, ui.id().with(("file", reference)), Sense::click());
-    crate::ui::cursor(&w, CursorIcon::PointingHand);
-    let name = format!("asset card {}", file.info.name);
-    w.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, chosen, name.clone()));
+/// One file in a grid: its picture, how long it plays, its name, and a line about it where the
+/// grid has room for one.
+pub(in crate::ui) struct Tile<'a> {
+    pub info: &'a AssetInfo,
+    pub picture: Option<&'a TextureHandle>,
+    pub seconds: Option<f64>,
+    pub chosen: bool,
+    pub under: Option<&'a str>,
+}
 
-    let screen = Rect::from_min_size(rect.min, wide(rect.width()));
-    face(ui, theme, file, file.thumbnail.as_ref(), screen);
-    let badge = if file.info.frames > 0 {
-        Some(format!("{} frames", file.info.frames))
-    } else {
-        file.seconds.map(clock)
-    };
-    if let Some(badge) = badge {
-        let font = theme::ui_font(theme::FONT_TINY);
-        let text = ui.painter().layout_no_wrap(badge, font, Color32::WHITE);
-        let at = Align2::RIGHT_BOTTOM
-            .anchor_size(screen.max - vec2(4.0, 4.0), text.size() + vec2(6.0, 2.0));
-        ui.painter()
-            .rect_filled(at, theme::RADIUS_SHARP, Color32::from_black_alpha(170));
-        ui.painter()
-            .galley(at.min + vec2(3.0, 1.0), text, Color32::WHITE);
-    }
-    outline(
-        ui,
-        screen,
-        if chosen || w.has_focus() {
-            theme.primary()
-        } else if w.hovered() {
-            theme.border_strong()
+impl Tile<'_> {
+    pub(in crate::ui) fn show(&self, ui: &Ui, rect: Rect, sense: Sense, theme: &Theme) -> Response {
+        let info = self.info;
+        let w = ui.interact(rect, ui.id().with(("file", &info.reference)), sense);
+        let name = format!("asset card {}", info.name);
+        w.widget_info(|| WidgetInfo::selected(WidgetType::Button, true, self.chosen, name.clone()));
+
+        let screen = Rect::from_min_size(rect.min, wide(rect.width()));
+        face(ui, theme, info, self.picture, screen);
+        let badge = if info.frames > 0 {
+            Some(format!("{} frames", info.frames))
         } else {
-            theme.border_subtle()
-        },
-    );
+            self.seconds.map(clock)
+        };
+        if let Some(badge) = badge {
+            let font = theme::ui_font(theme::FONT_TINY);
+            let text = ui.painter().layout_no_wrap(badge, font, Color32::WHITE);
+            let at = Align2::RIGHT_BOTTOM
+                .anchor_size(screen.max - vec2(4.0, 4.0), text.size() + vec2(6.0, 2.0));
+            ui.painter()
+                .rect_filled(at, theme::RADIUS_SHARP, Color32::from_black_alpha(170));
+            ui.painter()
+                .galley(at.min + vec2(3.0, 1.0), text, Color32::WHITE);
+        }
+        outline(
+            ui,
+            screen,
+            if self.chosen || w.has_focus() {
+                theme.primary()
+            } else if w.hovered() {
+                theme.border_strong()
+            } else {
+                theme.border_subtle()
+            },
+        );
 
-    let text = rect.with_min_y(screen.max.y + 2.0).shrink2(vec2(2.0, 0.0));
-    let (title, under) = text.split_top_bottom_at_y(text.min.y + LINE);
-    line_of(
-        ui,
-        title,
-        &file.info.name,
-        theme::FONT_BASE,
-        theme.text_primary(),
-    );
-    let mut said = size_of(file.info.size);
-    if file.unused() {
-        said.push_str(", unused");
-    }
-    line_of(ui, under, &said, theme::FONT_BASE - 1.0, theme.text_muted());
-
-    if w.clicked() {
-        state.selected = (!chosen).then(|| reference.clone());
+        let text = rect.with_min_y(screen.max.y + 2.0).shrink2(vec2(2.0, 0.0));
+        let (title, under) = text.split_top_bottom_at_y(text.min.y + LINE);
+        let small = theme::FONT_BASE - 1.0;
+        let size = if self.under.is_some() {
+            theme::FONT_BASE
+        } else {
+            small
+        };
+        line_of(ui, title, &info.name, size, theme.text_primary());
+        if let Some(said) = self.under {
+            line_of(ui, under, said, small, theme.text_muted());
+        }
+        w
     }
 }
 
 /// A file's picture in `rect`: a sound's shape in the main color, anything else as it is.
-fn face(ui: &Ui, theme: &Theme, file: &AssetCard, texture: Option<&TextureHandle>, rect: Rect) {
+pub(crate) fn face(
+    ui: &Ui,
+    theme: &Theme,
+    file: &AssetInfo,
+    texture: Option<&TextureHandle>,
+    rect: Rect,
+) {
     let tint = if file.kind() == Kind::Sound {
         theme.primary()
     } else {
@@ -477,7 +505,7 @@ fn face(ui: &Ui, theme: &Theme, file: &AssetCard, texture: Option<&TextureHandle
     };
     paint_picture(ui, theme, texture, rect, tint);
     if texture.is_none() {
-        placeholder(ui, theme, rect, icon_for(&file.info.name));
+        placeholder(ui, theme, rect, icon_for(&file.name));
     }
 }
 
@@ -539,13 +567,19 @@ fn one(
     theme: &Theme,
     actions: &mut Vec<ProjectAction>,
 ) {
-    let kind = file.kind();
+    let kind = file.info.kind();
     let (shown, live) = match &page.preview {
         Some((shown, picture)) => (Some(shown), picture.as_ref()),
         None => (None, None),
     };
     let (rect, _) = ui.allocate_exact_size(wide(ui.available_width()), Sense::hover());
-    face(ui, theme, file, live.or(file.thumbnail.as_ref()), rect);
+    face(
+        ui,
+        theme,
+        &file.info,
+        live.or(file.thumbnail.as_ref()),
+        rect,
+    );
     outline(ui, rect, theme.border_subtle());
     ui.add_space(4.0);
 

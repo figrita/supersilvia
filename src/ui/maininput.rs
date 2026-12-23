@@ -3,7 +3,7 @@
 //! The Main Input panel: silvia's left panel, over one video source and one audio source.
 //!
 //! The shape is silvia's — a Video Source section, an Audio Source section, and an analyzer
-//! under them — and the two departures from it are deliberate.
+//! under them, each a section that folds — and the departures from it are deliberate.
 //!
 //! **No demo video.** It was a file bundled with a web page that had nothing else to show.
 //!
@@ -14,11 +14,19 @@
 //! band saying where it listens and how narrowly, and the threshold that fires its event
 //! sitting on the meter it is compared against.
 //!
+//! **The project's media is under them** ([`media`]), to be carried from, under a header of its
+//! own: it is the project's, and no part of the Main Input.
+//!
 //! Like every surface in `ui/`, it draws and returns: a [`MainInputAction`] per gesture, and a
 //! slot for the picture, which `App` fills with a paint callback because `ui/` has no GPU.
 
+mod media;
+
+pub use media::Carried;
+
 use crate::audio::{BANDS, Scope, bands, device};
 use crate::maininput::{AudioSource, MainInput, VideoSource};
+use crate::preferences::MainInputFolds;
 use crate::ui::Thumbnail;
 use crate::ui::number;
 use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed};
@@ -27,7 +35,7 @@ use crate::ui::sources;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::surface::RaisedSelect as _;
 use crate::ui::theme::{self, Theme};
-use eframe::egui::{ComboBox, FontId, Sense, Ui, vec2};
+use eframe::egui::{ComboBox, FontId, Rect, Sense, Ui, vec2};
 
 /// What the panel asked for.
 #[derive(Debug, Clone, PartialEq)]
@@ -63,9 +71,17 @@ pub enum MainInputAction {
     SetCollapsed(bool),
     /// Ask the machine what audio sources it has, again.
     RefreshDevices,
+    /// Fold or unfold the sections.
+    SetFolds(MainInputFolds),
+    /// Copy a file into the project's media.
+    ImportMedia,
+    /// Show this file on the project tab.
+    OpenMedia(String),
 }
 
 /// The read-only slice of the world the panel draws from.
+// Each bool is one independent fact; see `MenuState`.
+#[allow(clippy::struct_excessive_bools)]
 pub struct MainInputView<'a> {
     /// What is chosen. The project's.
     pub input: &'a MainInput,
@@ -96,10 +112,15 @@ pub struct MainInputView<'a> {
     /// True while the Main Input has a picture to show.
     pub has_picture: bool,
     pub collapsed: bool,
+    pub folds: MainInputFolds,
+    /// Whether the project's media is listed under the sources.
+    pub lists_media: bool,
     /// Every file in `assets/`, for the picker; the panel filters them to clips or sounds.
     pub assets: &'a [crate::project::AssetInfo],
     /// Each asset's poster, by reference, as `App` has decoded them so far.
     pub posters: &'a std::collections::HashMap<String, Option<eframe::egui::TextureHandle>>,
+    /// How long each asset plays, by reference, where that is known.
+    pub seconds: &'a std::collections::HashMap<String, f64>,
     /// Which picker is up: `Some(false)` the clip's, `Some(true)` the sound's. `App`'s, so
     /// the panel stays a draw-and-return.
     pub picker: Option<bool>,
@@ -111,6 +132,8 @@ pub struct MainInputOutput {
     pub actions: Vec<MainInputAction>,
     /// Where the picture goes. `App` fills it, exactly as it fills a deck's.
     pub preview: Option<Thumbnail>,
+    /// The sources' part of the panel, where a file carried onto it is played.
+    pub sources: Option<Rect>,
 }
 
 /// The analyzer's height. The same proportion a node's scope region gives it: a third spectrum
@@ -134,10 +157,11 @@ const VIDEO_CHOICES: [(&str, &str); 6] = [
     ("file", "Video file"),
 ];
 
-/// Draw the panel.
+/// Draw the panel. `search` is what the media is narrowed to.
 pub fn show(
     ui: &mut Ui,
     view: &MainInputView<'_>,
+    search: &mut String,
     theme: &Theme,
     lock_cursor: bool,
 ) -> MainInputOutput {
@@ -152,51 +176,68 @@ pub fn show(
         out.actions.push(MainInputAction::SetCollapsed(true));
     }
 
+    let top = ui.min_rect().min.y;
+    let mut folds = view.folds;
+
     // A source's status line is there only while a source is: with none, the picture box and
     // the analyzer say so themselves, and a line under them saying it again is noise.
-    panel::section(ui, "Video", theme);
-    video_source(ui, view, theme, &mut out);
-    ui.add_space(ROW_GAP);
-    picture(ui, view, theme, &mut out);
-    if view.input.video != VideoSource::None {
-        status_line(ui, view.video_status, theme);
+    if panel::fold(ui, "Video", &mut folds.video, theme) {
+        video_source(ui, view, theme, &mut out);
+        if view.input.video != VideoSource::None {
+            status_line(ui, view.video_status, theme);
+        }
+        ui.add_space(ROW_GAP);
+        picture(ui, view, theme, &mut out);
+        ui.add_space(SECTION_GAP);
     }
-    ui.add_space(SECTION_GAP);
 
-    panel::section(ui, "Audio", theme);
-    audio_source(ui, view, theme, &mut out);
-    if view.input.audio != AudioSource::None {
-        status_line(ui, view.audio_status, theme);
+    if panel::fold(ui, "Audio", &mut folds.audio, theme) {
+        audio_source(ui, view, theme, &mut out);
+        if view.input.audio != AudioSource::None {
+            status_line(ui, view.audio_status, theme);
+        }
+        ui.add_space(ROW_GAP);
+        row(
+            ui,
+            "Gain",
+            view.input.gain,
+            GAIN,
+            theme,
+            lock_cursor,
+            &mut |v| MainInputAction::SetGain(v),
+            &mut out.actions,
+        );
+        row(
+            ui,
+            "Monitor",
+            view.input.monitor,
+            MONITOR,
+            theme,
+            lock_cursor,
+            &mut MainInputAction::SetMonitor,
+            &mut out.actions,
+        );
+        ui.add_space(SECTION_GAP);
     }
-    ui.add_space(ROW_GAP);
-    row(
-        ui,
-        "Gain",
-        view.input.gain,
-        GAIN,
-        theme,
-        lock_cursor,
-        &mut |v| MainInputAction::SetGain(v),
-        &mut out.actions,
-    );
-    row(
-        ui,
-        "Monitor",
-        view.input.monitor,
-        MONITOR,
-        theme,
-        lock_cursor,
-        &mut MainInputAction::SetMonitor,
-        &mut out.actions,
-    );
-    ui.add_space(SECTION_GAP);
 
-    panel::section(ui, "Analyzer", theme);
-    analyzer(ui, view, theme, &mut out);
+    if panel::fold(ui, "Analyzer", &mut folds.analyzer, theme) {
+        analyzer(ui, view, theme, &mut out);
+        ui.add_space(SECTION_GAP);
+    }
 
     if let Some(error) = view.error {
-        ui.add_space(SECTION_GAP);
         crate::ui::icon::failure(ui, error, eframe::egui::TextWrapMode::Wrap, theme);
+        ui.add_space(SECTION_GAP);
+    }
+    let seen = ui.clip_rect();
+    out.sources = Some(ui.min_rect().intersect(seen));
+
+    // The project tab lists the same files, so there it is not said twice.
+    if view.lists_media && panel::part(ui, "Media", &mut folds.media, theme) {
+        media::show(ui, view, top, search, theme, &mut out);
+    }
+    if folds != view.folds {
+        out.actions.push(MainInputAction::SetFolds(folds));
     }
     out
 }
@@ -258,22 +299,25 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     let current = video_key(&view.input.video);
     let mut chosen = current;
     let offered = |key: &str| view.syphon_here || key != "syphon";
-    let select = ComboBox::from_id_salt("main-input-video")
-        .selected_text(if offered(current) {
-            VIDEO_CHOICES
-                .iter()
-                .find(|(key, _)| *key == current)
-                .map_or("None", |(_, label)| *label)
-        } else {
-            SYPHON_ELSEWHERE
-        })
-        .width(ui.available_width())
-        .show_raised(ui, |ui| {
-            for (key, label) in VIDEO_CHOICES.into_iter().filter(|(key, _)| offered(key)) {
-                ui.selectable_value(&mut chosen, key, label);
-            }
-        })
-        .response;
+    let select = panel::row(ui, "Source", theme, |ui| {
+        ComboBox::from_id_salt("main-input-video")
+            .truncate()
+            .selected_text(if offered(current) {
+                VIDEO_CHOICES
+                    .iter()
+                    .find(|(key, _)| *key == current)
+                    .map_or("None", |(_, label)| *label)
+            } else {
+                SYPHON_ELSEWHERE
+            })
+            .width(ui.available_width())
+            .show_raised(ui, |ui| {
+                for (key, label) in VIDEO_CHOICES.into_iter().filter(|(key, _)| offered(key)) {
+                    ui.selectable_value(&mut chosen, key, label);
+                }
+            })
+            .response
+    });
     crate::ui::pointing(&select);
     let select = select.rect;
     // Where the picker hangs: under the file's own button where there is one, else under
@@ -297,30 +341,33 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
                 path => path.to_string(),
             };
             let mut pick = device.clone();
-            ComboBox::from_id_salt("main-input-camera-device")
-                .selected_text(label)
-                .width(ui.available_width())
-                .show_raised(ui, |ui| {
-                    ui.selectable_value(&mut pick, String::new(), "First one found");
-                    for (id, name) in view.cameras {
-                        let label = crate::video::camera_label(id, name);
-                        ui.selectable_value(&mut pick, id.clone(), label);
-                    }
-                    ui.separator();
-                    ui.selectable_value(&mut pick, "test".to_string(), "Test pattern")
-                        .on_hover_text(
-                            "GStreamer's color bars. Always there, so a black picture means \
+            panel::row(ui, "Device", theme, |ui| {
+                ComboBox::from_id_salt("main-input-camera-device")
+                    .truncate()
+                    .selected_text(label)
+                    .width(ui.available_width())
+                    .show_raised(ui, |ui| {
+                        ui.selectable_value(&mut pick, String::new(), "First one found");
+                        for (id, name) in view.cameras {
+                            let label = crate::video::camera_label(id, name);
+                            ui.selectable_value(&mut pick, id.clone(), label);
+                        }
+                        ui.separator();
+                        ui.selectable_value(&mut pick, "test".to_string(), "Test pattern")
+                            .on_hover_text(
+                                "GStreamer's color bars. Always there, so a black picture means \
                              the patch rather than the hardware.",
-                        );
-                    if ui
-                        .selectable_label(false, "Look for devices again")
-                        .clicked()
-                    {
-                        out.actions.push(MainInputAction::RefreshDevices);
-                    }
-                })
-                .response
-                .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
+                            );
+                        if ui
+                            .selectable_label(false, "Look for devices again")
+                            .clicked()
+                        {
+                            out.actions.push(MainInputAction::RefreshDevices);
+                        }
+                    })
+                    .response
+                    .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
+            });
             if pick != *device {
                 out.actions
                     .push(MainInputAction::SetVideo(VideoSource::Camera {
@@ -329,18 +376,18 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
             }
         }
         VideoSource::File { asset } => {
-            let button = ui.raised_button(short(asset)).on_hover_text(asset.as_str());
+            let button = file_button(ui, asset, theme);
             if button.clicked() {
                 out.actions.push(open_file(view, false));
             }
             anchor = button.rect;
         }
         VideoSource::Screen => {
-            if ui
-                .raised_button("Choose another screen…")
-                .on_hover_text("Ask the desktop again. The picker it shows is its own.")
-                .clicked()
-            {
+            let again = panel::row(ui, "", theme, |ui| {
+                ui.raised_button("Choose another screen…")
+                    .on_hover_text("Ask the desktop again. The picker it shows is its own.")
+            });
+            if again.clicked() {
                 out.actions.push(MainInputAction::ChooseScreenAgain);
             }
         }
@@ -348,11 +395,11 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
             server,
             flip,
             transparent,
-        } if view.syphon_here => syphon_source(ui, view, server, *flip, *transparent, out),
+        } if view.syphon_here => syphon_source(ui, view, server, (*flip, *transparent), theme, out),
         VideoSource::Ndi {
             source,
             transparent,
-        } => ndi_source(ui, view, source, *transparent, out),
+        } => ndi_source(ui, view, source, *transparent, theme, out),
         // A Syphon or Spout source where there is neither: the select says so, and nothing is
         // under it.
         VideoSource::Syphon { .. } | VideoSource::None => {}
@@ -378,33 +425,36 @@ fn syphon_source(
     ui: &mut Ui,
     view: &MainInputView<'_>,
     server: &str,
-    flip: bool,
-    transparent: bool,
+    (flip, transparent): (bool, bool),
+    theme: &Theme,
     out: &mut MainInputOutput,
 ) {
     let mut pick = server.to_string();
-    ComboBox::from_id_salt("main-input-syphon-server")
-        .selected_text(if server.is_empty() {
-            "No server chosen"
-        } else {
-            server
-        })
-        .width(ui.available_width())
-        .show_raised(ui, |ui| {
-            for label in &view.syphon {
-                ui.selectable_value(&mut pick, label.clone(), label.as_str());
-            }
-            if view.syphon.is_empty() {
-                ui.label(format!(
-                    "No {} server is running",
-                    crate::platform::syphon::NAME
-                ));
-            }
-        })
-        .response
-        .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
+    panel::row(ui, "Server", theme, |ui| {
+        ComboBox::from_id_salt("main-input-syphon-server")
+            .truncate()
+            .selected_text(if server.is_empty() {
+                "No server chosen"
+            } else {
+                server
+            })
+            .width(ui.available_width())
+            .show_raised(ui, |ui| {
+                for label in &view.syphon {
+                    ui.selectable_value(&mut pick, label.clone(), label.as_str());
+                }
+                if view.syphon.is_empty() {
+                    ui.label(format!(
+                        "No {} server is running",
+                        crate::platform::syphon::NAME
+                    ));
+                }
+            })
+            .response
+            .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
+    });
     let (mut flipped, mut see_through) = (flip, transparent);
-    ui.horizontal(|ui| {
+    panel::row(ui, "", theme, |ui| {
         ui.checkbox(&mut flipped, "Flip")
             .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
             .on_hover_text(if crate::platform::syphon::BOTTOM_FIRST {
@@ -434,36 +484,42 @@ fn ndi_source(
     view: &MainInputView<'_>,
     source: &str,
     transparent: bool,
+    theme: &Theme,
     out: &mut MainInputOutput,
 ) {
     let mut pick = source.to_string();
-    ComboBox::from_id_salt("main-input-ndi-source")
-        .selected_text(if source.is_empty() {
-            "No source chosen"
-        } else {
-            source
-        })
-        .width(ui.available_width())
-        .show_raised(ui, |ui| {
-            for name in &view.ndi {
-                ui.selectable_value(&mut pick, name.clone(), name.as_str());
-            }
-            if view.ndi.is_empty() {
-                ui.label(
-                    view.ndi_missing
-                        .unwrap_or("No NDI® source is on the network"),
-                );
-            }
-        })
-        .response
-        .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
+    panel::row(ui, "Stream", theme, |ui| {
+        ComboBox::from_id_salt("main-input-ndi-source")
+            .truncate()
+            .selected_text(if source.is_empty() {
+                "No source chosen"
+            } else {
+                source
+            })
+            .width(ui.available_width())
+            .show_raised(ui, |ui| {
+                for name in &view.ndi {
+                    ui.selectable_value(&mut pick, name.clone(), name.as_str());
+                }
+                if view.ndi.is_empty() {
+                    ui.label(
+                        view.ndi_missing
+                            .unwrap_or("No NDI® source is on the network"),
+                    );
+                }
+            })
+            .response
+            .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
+    });
     if let Some(why) = view.ndi_missing {
         ui.label(why);
     }
     let mut see_through = transparent;
-    ui.checkbox(&mut see_through, "Transparent")
-        .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
-        .on_hover_text("The source's own alpha, rather than opaque.");
+    panel::row(ui, "", theme, |ui| {
+        ui.checkbox(&mut see_through, "Transparent")
+            .on_hover_cursor(eframe::egui::CursorIcon::PointingHand)
+            .on_hover_text("The source's own alpha, rather than opaque.");
+    });
     if (pick.as_str(), see_through) != (source, transparent) {
         out.actions
             .push(MainInputAction::SetVideo(VideoSource::Ndi {
@@ -471,6 +527,16 @@ fn ndi_source(
                 transparent: see_through,
             }));
     }
+}
+
+/// A source's file, by name, as the button that swaps it for another.
+fn file_button(ui: &mut Ui, asset: &str, theme: &Theme) -> eframe::egui::Response {
+    panel::row(ui, "File", theme, |ui| {
+        let button = eframe::egui::Button::new(short(asset))
+            .truncate()
+            .min_size(vec2(ui.available_width(), 0.0));
+        ui.raised_enabled(true, button).on_hover_text(asset)
+    })
 }
 
 /// A reference's last part, which is what a button has room for.
@@ -609,80 +675,84 @@ fn no_audio(
     }
 }
 
+/// What a source is doing, under its controls. One line whatever it says, so nothing under it
+/// moves.
 fn status_line(ui: &mut Ui, text: &str, theme: &Theme) {
-    ui.label(
-        eframe::egui::RichText::new(text)
-            .font(FontId::proportional(theme::FONT_TINY))
-            .color(theme.text_muted()),
-    );
+    panel::row(ui, "", theme, |ui| {
+        let words = eframe::egui::RichText::new(text).color(theme.text_muted());
+        ui.add(eframe::egui::Label::new(words).truncate());
+    });
 }
 
 fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut MainInputOutput) {
     let current = view.input.audio.clone();
     let mut chosen = current.clone();
-    let select = ComboBox::from_id_salt("main-input-audio")
-        .selected_text(audio_label(&current, view.devices))
-        .width(ui.available_width())
-        .show_raised(ui, |ui| {
-            ui.selectable_value(&mut chosen, AudioSource::None, "None");
-            // The loopback first, above the devices: it is the one a person comes looking
-            // for, and it is a standing instruction rather than a device — it follows the
-            // default output rather than pinning whichever one is default right now.
-            ui.selectable_value(
-                &mut chosen,
-                AudioSource::system(),
-                "System audio (what you hear)",
-            );
-            ui.selectable_value(
-                &mut chosen,
-                AudioSource::Live {
-                    device: crate::audio::Device::Default,
-                },
-                "Microphone or line in",
-            );
-            ui.selectable_value(&mut chosen, AudioSource::Video, "Video source");
-            // A rule only between two groups that both have something in them: with no device
-            // found, the kinds of source run straight on into the two actions.
-            let named = view.devices.iter().filter(|d| !d.device.is_system());
-            if named.clone().next().is_some() {
+    let select = panel::row(ui, "Source", theme, |ui| {
+        ComboBox::from_id_salt("main-input-audio")
+            .truncate()
+            .selected_text(audio_label(&current, view.devices))
+            .width(ui.available_width())
+            .show_raised(ui, |ui| {
+                ui.selectable_value(&mut chosen, AudioSource::None, "None");
+                // The loopback first, above the devices: it is the one a person comes looking
+                // for, and it is a standing instruction rather than a device — it follows the
+                // default output rather than pinning whichever one is default right now.
+                ui.selectable_value(
+                    &mut chosen,
+                    AudioSource::system(),
+                    "System audio (what you hear)",
+                );
+                ui.selectable_value(
+                    &mut chosen,
+                    AudioSource::Live {
+                        device: crate::audio::Device::Default,
+                    },
+                    "Microphone or line in",
+                );
+                ui.selectable_value(&mut chosen, AudioSource::Video, "Video source");
+                // A rule only between two groups that both have something in them: with no device
+                // found, the kinds of source run straight on into the two actions.
+                let named = view.devices.iter().filter(|d| !d.device.is_system());
+                if named.clone().next().is_some() {
+                    ui.separator();
+                }
+                // The default monitor is already above, under a better name.
+                for listed in named {
+                    let value = AudioSource::Live {
+                        device: listed.device.clone(),
+                    };
+                    let row = if listed.monitor {
+                        crate::ui::icon::selectable_value(
+                            ui,
+                            &mut chosen,
+                            value,
+                            crate::ui::icon::Icon::Loopback,
+                            &listed.label,
+                        )
+                    } else {
+                        ui.selectable_value(&mut chosen, value, listed.label.as_str())
+                    };
+                    row.on_hover_text(if listed.monitor {
+                        "What this output is playing"
+                    } else {
+                        "A capture device"
+                    });
+                }
                 ui.separator();
-            }
-            // The default monitor is already above, under a better name.
-            for listed in named {
-                let value = AudioSource::Live {
-                    device: listed.device.clone(),
-                };
-                let row = if listed.monitor {
-                    crate::ui::icon::selectable_value(
-                        ui,
-                        &mut chosen,
-                        value,
-                        crate::ui::icon::Icon::Loopback,
-                        &listed.label,
-                    )
-                } else {
-                    ui.selectable_value(&mut chosen, value, listed.label.as_str())
-                };
-                row.on_hover_text(if listed.monitor {
-                    "What this output is playing"
-                } else {
-                    "A capture device"
-                });
-            }
-            ui.separator();
-            // Actions, in the same rows as the choices above them: a filled button in a list
-            // of rows reads as something else.
-            if ui.selectable_label(false, "Sound file…").clicked() {
-                out.actions.push(open_file(view, true));
-            }
-            if ui
-                .selectable_label(false, "Look for devices again")
-                .clicked()
-            {
-                out.actions.push(MainInputAction::RefreshDevices);
-            }
-        })
-        .response;
+                // Actions, in the same rows as the choices above them: a filled button in a list
+                // of rows reads as something else.
+                if ui.selectable_label(false, "Sound file…").clicked() {
+                    out.actions.push(open_file(view, true));
+                }
+                if ui
+                    .selectable_label(false, "Look for devices again")
+                    .clicked()
+                {
+                    out.actions.push(MainInputAction::RefreshDevices);
+                }
+            })
+            .response
+    });
     crate::ui::pointing(&select);
     let select = select.rect;
     if chosen != current {
@@ -691,7 +761,7 @@ fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     let mut anchor = select;
     let mut current_file = "";
     if let AudioSource::File { asset } = &view.input.audio {
-        let button = ui.raised_button(short(asset)).on_hover_text(asset.as_str());
+        let button = file_button(ui, asset, theme);
         if button.clicked() {
             out.actions.push(open_file(view, true));
         }
@@ -785,7 +855,7 @@ fn audio_label(source: &AudioSource, devices: &[device::Listed]) -> String {
     match source {
         AudioSource::None => "None".to_string(),
         AudioSource::Video => "Video source".to_string(),
-        AudioSource::File { asset } => short(asset),
+        AudioSource::File { .. } => "Sound file".to_string(),
         AudioSource::Live { device } if device.is_system() => {
             "System audio (what you hear)".to_string()
         }
@@ -873,16 +943,18 @@ fn analyzer(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut Main
             });
         }
     }
-    // What each band is listening to, under its meter: the numbers the two-axis handle sets,
+    // What each band is listening to, a third of the width each: the numbers the two-axis handle sets,
     // said once rather than given six rows of their own.
-    ui.horizontal(|ui| {
-        for band in 0..BANDS {
-            let cfg = view.input.bands[band];
-            ui.label(
-                eframe::egui::RichText::new(format!("{} {:.0}Hz", bands::NAMES[band], cfg.freq))
-                    .font(FontId::proportional(theme::FONT_TINY))
-                    .color(theme.band(band)),
-            );
-        }
-    });
+    let (line, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
+    let third = width / BANDS as f32;
+    for band in 0..BANDS {
+        let name = bands::NAMES[band];
+        ui.painter().text(
+            line.left_center() + vec2(third * (band as f32 + 0.5), 0.0),
+            eframe::egui::Align2::CENTER_CENTER,
+            format!("{name} {:.0} Hz", view.input.bands[band].freq),
+            FontId::proportional(theme::FONT_BASE),
+            theme.band(band),
+        );
+    }
 }
