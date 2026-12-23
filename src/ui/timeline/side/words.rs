@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What text clips have to set: what they say and how it is set, and for captions every line of
+//! their row.
+//!
+//! A row of captions is set as one, so its style is changed on the row whichever of its clips is
+//! chosen.
+
+use super::super::{Desk, Drawn, View};
+use super::clip::{Set, default_menu, plain, set};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
+use crate::graph::ControlRange;
+use crate::timeline::edit::{Change, Edit, removing, setting};
+use crate::timeline::words::{Align, Ink, OUTLINE, SIZES, Style, Weight, Words, saying};
+use crate::timeline::{Clip, ClipId, Frames, Row, RowId, Source, Timeline};
+use crate::ui::canvas::{CONTROL_ROW_PITCH, OPTION_ROW_PITCH, SELECT_HEIGHT};
+use crate::ui::icon::Icon;
+use crate::ui::number::{self, NumberAction, NumberSpec};
+use crate::ui::{accessible, check, color, cursor, node_widget, press, text};
+use eframe::egui::{Align2, CursorIcon, Rect, Sense, Ui, WidgetType, pos2, vec2};
+use std::collections::BTreeSet;
+
+const TEXT: &str = "Text";
+const LINES: &str = "Captions";
+
+/// The faces every machine draws, for one that cannot list its own.
+const PLAIN: [&str; 3] = ["Sans", "Serif", "Monospace"];
+
+/// Tall enough for three lines of what a clip says.
+const SAYS: f32 = 52.0;
+
+fn words(clip: &Clip) -> Option<&Words> {
+    match &clip.source {
+        Source::Text(words) => Some(words),
+        _ => None,
+    }
+}
+
+/// The style `clip` is drawn in.
+fn style_of<'t>(timeline: &'t Timeline, clip: &'t Clip) -> Option<&'t Style> {
+    let (row, _) = timeline.find(clip.id)?;
+    Some(Timeline::style_of(row, words(clip)?))
+}
+
+pub(super) fn show(
+    ui: &mut Ui,
+    rows: Rows<'_>,
+    desk: &mut Desk,
+    view: &View<'_>,
+    texts: &Set<'_>,
+    out: &mut Drawn,
+) {
+    if texts.is_empty() {
+        return;
+    }
+    if rows.section(ui, TEXT, &mut desk.side) {
+        if let [clip] = texts.clips[..] {
+            says(ui, view, clip, out);
+        }
+        look(ui, rows, &mut desk.side, view, texts, out);
+    }
+    let captions = texts.clips.iter().find_map(|c| {
+        let (row, _) = view.timeline.find(c.id)?;
+        row.captions.is_some().then_some(row)
+    });
+    if let Some(row) = captions
+        && rows.section(ui, LINES, &mut desk.side)
+    {
+        lines(ui, rows, desk, view, row, out);
+    }
+}
+
+/// The box a clip's words are typed in.
+fn says(ui: &mut Ui, view: &View<'_>, clip: &Clip, out: &mut Drawn) {
+    let band = Rows::band(ui, SAYS + 8.0);
+    let sides = band.x_range().shrink2(LEFT, RIGHT);
+    let rect = Rect::from_x_y_ranges(sides, band.y_range().shrink(4.0 * ZOOM));
+    let Some(words) = words(clip) else { return };
+    typed(ui, rect, "clip text", (clip.id, words), 3, view, out);
+}
+
+trait Shrink {
+    fn shrink2(self, left: f32, right: f32) -> Self;
+}
+
+impl Shrink for eframe::egui::Rangef {
+    fn shrink2(self, left: f32, right: f32) -> Self {
+        Self::new(self.min + left, self.max - right)
+    }
+}
+
+/// A clip's words in a box of `lines`, and the edit each letter typed is.
+fn typed(
+    ui: &mut Ui,
+    rect: Rect,
+    name: &str,
+    (id, words): (ClipId, &Words),
+    lines: u8,
+    view: &View<'_>,
+    out: &mut Drawn,
+) {
+    let field = text::Field {
+        value: &words.text,
+        placeholder: "Text",
+        valid: true,
+        rows: lines,
+        formula: None,
+        read_only: false,
+        wrong: None,
+    };
+    if let Some(now) = text::edit(ui, rect, name, field, view.theme, ZOOM).text {
+        let changes = setting(view.timeline, &BTreeSet::from([id]), |c| {
+            if let Source::Text(words) = &mut c.source {
+                words.text.clone_from(&now);
+            }
+        });
+        out.edit(view.node, Edit::live("Type", changes));
+    }
+}
+
+/// `to` done to the style of every one of these clips, on the row where a row has it.
+fn restyle(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style)) -> Vec<Change> {
+    let (mut own, mut changes) = (BTreeSet::new(), Vec::new());
+    let mut rows: BTreeSet<RowId> = BTreeSet::new();
+    for clip in &texts.clips {
+        let Some((row, _)) = view.timeline.find(clip.id) else {
+            continue;
+        };
+        if let Some(style) = &row.captions {
+            if rows.insert(row.id) {
+                let mut style = style.clone();
+                to(&mut style);
+                changes.push(Change::Captions(row.id, Some(style)));
+            }
+        } else {
+            own.insert(clip.id);
+        }
+    }
+    changes.extend(setting(view.timeline, &own, |c| {
+        if let Source::Text(words) = &mut c.source {
+            to(&mut words.style);
+        }
+    }));
+    changes
+}
+
+/// How the words are set.
+fn look(
+    ui: &mut Ui,
+    rows: Rows<'_>,
+    side: &mut Side,
+    view: &View<'_>,
+    texts: &Set<'_>,
+    out: &mut Drawn,
+) {
+    let styles: Vec<&Style> = (texts.clips.iter())
+        .filter_map(|c| style_of(view.timeline, c))
+        .collect();
+    let Some(first) = styles.first().copied() else {
+        return;
+    };
+    let look = Look {
+        rows,
+        view,
+        texts,
+        styles,
+    };
+
+    let ready = Style::ready();
+    let chosen = ready.iter().position(|(_, style)| style == first);
+    let names: Vec<&str> = ready.iter().map(|(name, _)| *name).collect();
+    if let Some(i) = rows.select(ui, "Style", side, &names, chosen) {
+        look.set(out, "Change text style", |style| {
+            style.clone_from(&ready[i].1);
+        });
+    }
+
+    let mut faces: Vec<&str> = (crate::video::text::families().iter())
+        .map(|(family, _)| *family)
+        .collect();
+    if faces.is_empty() {
+        faces.extend(PLAIN);
+    }
+    // One this machine does not have is still what it says it is.
+    let font = first.font.clone();
+    if !faces.contains(&font.as_str()) {
+        faces.insert(0, &font);
+    }
+    let chosen = look.same(|s| s.font.clone());
+    let chosen = chosen.and_then(|f| faces.iter().position(|o| *o == f));
+    if let Some(i) = rows.select(ui, "Font", side, &faces, chosen) {
+        let face = faces[i].to_owned();
+        look.set(out, "Change font", |style| style.font.clone_from(&face));
+    }
+    let weights = Weight::ALL.map(Weight::label);
+    let chosen = look.same(|s| s.weight);
+    let chosen = chosen.and_then(|w| Weight::ALL.iter().position(|o| *o == w));
+    if let Some(i) = rows.segments(ui, "Weight", "text weight", &weights, chosen) {
+        look.set(out, "Change weight", |style| style.weight = Weight::ALL[i]);
+    }
+    let sides = Align::ALL.map(Align::label);
+    let chosen = look.same(|s| s.align);
+    let chosen = chosen.and_then(|a| Align::ALL.iter().position(|o| *o == a));
+    if let Some(i) = rows.segments(ui, "Lines", "text align", &sides, chosen) {
+        look.set(out, "Align text", |style| style.align = Align::ALL[i]);
+    }
+
+    let default = Style::default();
+    let (least, most) = SIZES;
+    look.number(
+        ui,
+        side,
+        ("Size", "Change text size"),
+        (|s| s.size, |s, size| s.size = size),
+        (default.size, least, most),
+        out,
+    );
+    if let Some(ink) = look.ink(ui, side, "Color", first.ink) {
+        out.edit(
+            view.node,
+            Edit::live(
+                "Change text color",
+                restyle(view, texts, |style| style.ink = ink),
+            ),
+        );
+    }
+
+    let black = Ink([0, 0, 0, 255]);
+    let line = first.outline.unwrap_or((6, black));
+    let (on, ink) = look.optional(ui, side, "Outline", first.outline.is_some(), line.1);
+    if let Some(on) = on {
+        look.set(out, "Change outline", |style| {
+            style.outline = on.then_some(line);
+        });
+    }
+    if let Some(ink) = ink {
+        let to = |style: &mut Style| style.outline = Some((line.0, ink));
+        let changes = restyle(view, texts, to);
+        out.edit(view.node, Edit::live("Change outline color", changes));
+    }
+    if first.outline.is_some() {
+        look.number(
+            ui,
+            side,
+            ("Outline width", "Change outline"),
+            (
+                |s| s.outline.map_or(0, |(wide, _)| wide),
+                |s, wide| {
+                    if let Some(line) = &mut s.outline {
+                        line.0 = wide;
+                    }
+                },
+            ),
+            (6, 1, OUTLINE),
+            out,
+        );
+    }
+
+    let panel = first.ground.unwrap_or(Ink([0, 0, 0, 178]));
+    let (on, ink) = look.optional(ui, side, "Panel", first.ground.is_some(), panel);
+    if let Some(on) = on {
+        look.set(out, "Change panel", |style| {
+            style.ground = on.then_some(panel);
+        });
+    }
+    if let Some(ink) = ink {
+        let changes = restyle(view, texts, |style| style.ground = Some(ink));
+        out.edit(view.node, Edit::live("Change panel color", changes));
+    }
+
+    let lit = first.lit.unwrap_or(Ink([255, 214, 10, 255]));
+    let (on, ink) = look.optional(ui, side, "Light each word", first.lit.is_some(), lit);
+    if let Some(on) = on {
+        look.set(out, "Light each word", |style| {
+            style.lit = on.then_some(lit);
+        });
+    }
+    if let Some(ink) = ink {
+        let changes = restyle(view, texts, |style| style.lit = Some(ink));
+        out.edit(view.node, Edit::live("Change the lit color", changes));
+    }
+}
+
+/// The styles of the clips chosen, and what their rows are drawn with.
+struct Look<'a> {
+    rows: Rows<'a>,
+    view: &'a View<'a>,
+    texts: &'a Set<'a>,
+    styles: Vec<&'a Style>,
+}
+
+/// How a whole number is read from a style and put in it.
+type Part = (fn(&Style) -> u32, fn(&mut Style, u32));
+
+impl Look<'_> {
+    fn same<T: PartialEq>(&self, of: impl Fn(&Style) -> T) -> Option<T> {
+        let mut all = self.styles.iter().map(|s| of(s));
+        let first = all.next()?;
+        all.all(|v| v == first).then_some(first)
+    }
+
+    fn set(&self, out: &mut Drawn, name: &'static str, to: impl Fn(&mut Style)) {
+        let changes = restyle(self.view, self.texts, to);
+        out.edit(self.view.node, Edit::new(name, changes));
+    }
+
+    fn number(
+        &self,
+        ui: &mut Ui,
+        side: &mut Side,
+        (label, edit): (&'static str, &'static str),
+        (read, put): Part,
+        (default, least, most): (u32, u32, u32),
+        out: &mut Drawn,
+    ) {
+        let range = ControlRange {
+            min: least as f32,
+            max: most as f32,
+            step: 1.0,
+        };
+        let value = self.styles.first().map_or(default, |s| read(s)) as f32;
+        let mixed = self.same(read).is_none();
+        let spec = NumberSpec {
+            unit: "px",
+            log: true,
+            ..plain(label, (value, mixed), default as f32, range)
+        };
+        let name = format!("text {}", label.to_lowercase());
+        let (action, _, slot) = self.rows.number(ui, &name, &spec);
+        let action = action.or_else(|| default_menu(ui, side, label, slot, self.view.theme));
+        match action {
+            Some(NumberAction::Set(to)) => {
+                let changes = restyle(self.view, self.texts, |s| put(s, to.round() as u32));
+                out.edit(self.view.node, Edit::live(edit, changes));
+            }
+            Some(NumberAction::ResetAll) => self.set(out, edit, |s| put(s, default)),
+            Some(NumberAction::Cancel(_)) => {
+                out.effects.cancel_timeline = Some(self.view.node);
+            }
+            Some(NumberAction::OpenRange) => side.menu = Some(label),
+            Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => {}
+        }
+    }
+
+    /// A color on a row, and what it was changed to.
+    fn ink(&self, ui: &mut Ui, side: &mut Side, label: &'static str, ink: Ink) -> Option<Ink> {
+        let band = Rows::band(ui, CONTROL_ROW_PITCH);
+        self.rows.label(ui, band, label);
+        self.swatch(ui, side, band, label, ink)
+    }
+
+    /// Something the words may have or not, and its color: whether it was turned on or off, and
+    /// what its color was changed to.
+    fn optional(
+        &self,
+        ui: &mut Ui,
+        side: &mut Side,
+        label: &'static str,
+        on: bool,
+        ink: Ink,
+    ) -> (Option<bool>, Option<Ink>) {
+        let band = Rows::band(ui, CONTROL_ROW_PITCH);
+        let (theme, name) = (self.view.theme, format!("text {}", label.to_lowercase()));
+        // The tick is centered in its slot, so the slot is as wide as it is.
+        let wide = check::widths(ui, &[label], 0.0, ZOOM)[0];
+        let from = band.min.x + LEFT;
+        let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
+        let tick = check::tick(ui, slot, label, on, name, theme, ZOOM);
+        let changed = tick.clicked().then_some(!on);
+        let ink = on.then(|| self.swatch(ui, side, band, label, ink));
+        (changed, ink.flatten())
+    }
+
+    fn swatch(
+        &self,
+        ui: &mut Ui,
+        side: &mut Side,
+        band: Rect,
+        label: &'static str,
+        Ink(ink): Ink,
+    ) -> Option<Ink> {
+        let theme = self.view.theme;
+        let size = vec2(number::WIDTH, number::HEIGHT) * ZOOM;
+        let right = band.max.x - RIGHT - self.rows.end;
+        let slot = Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size);
+        let value = ink.map(|c| f32::from(c) / 255.0);
+        let name = format!("text color {}", label.to_lowercase());
+        let swatch = color::swatch(ui, slot, name, value, theme, true, false, ZOOM);
+        cursor(&swatch, CursorIcon::PointingHand);
+        if swatch.clicked() {
+            side.list = (side.list != Some(label)).then_some(label);
+        }
+        if side.list != Some(label) {
+            return None;
+        }
+        let at = slot.left_bottom();
+        let (changed, away) = color::picker(ui, at, ("text", label), value, theme);
+        if away && !swatch.clicked() {
+            side.list = None;
+        }
+        changed.map(|v| Ink(v.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)))
+    }
+}
+
+/// Every line of a row of captions: when it comes, which goes there, and what it says.
+fn lines(
+    ui: &mut Ui,
+    rows: Rows<'_>,
+    desk: &mut Desk,
+    view: &View<'_>,
+    row: &Row,
+    out: &mut Drawn,
+) {
+    let theme = view.theme;
+    let now = view.timeline.fps.frame(view.head.at);
+    let small = node_widget::tiny(ZOOM);
+    for clip in &row.clips {
+        let band = Rows::band(ui, OPTION_ROW_PITCH);
+        // A film's worth of lines costs what is on screen.
+        if !ui.is_rect_visible(band) {
+            continue;
+        }
+        let Some(words) = words(clip) else { continue };
+        let time = Rect::from_x_y_ranges(
+            band.min.x + LEFT..=band.min.x + LEFT + 48.0 * ZOOM,
+            band.y_range(),
+        );
+        let at = crate::ui::timecode::written(view.timeline.fps.seconds(clip.start));
+        let id = ui.id().with(("caption", clip.id));
+        let place = ui.interact(time, id, Sense::click());
+        accessible(
+            &place,
+            WidgetType::Button,
+            format_args!("caption at {at}"),
+        );
+        cursor(&place, CursorIcon::PointingHand);
+        let ink = if clip.holds(now) {
+            theme.primary()
+        } else if place.hovered() {
+            theme.text_primary()
+        } else {
+            theme.text_muted()
+        };
+        let start = pos2(time.min.x, time.center().y);
+        ui.painter()
+            .text(start, Align2::LEFT_CENTER, &at, small.clone(), ink);
+        if place.clicked() {
+            out.seek(view.timeline, clip.start);
+            desk.selected = BTreeSet::from([clip.id]);
+        }
+        let end = Rect::from_center_size(
+            pos2(band.max.x - RIGHT - 6.0 * ZOOM, band.center().y),
+            vec2(12.0, 12.0) * ZOOM,
+        );
+        let field = Rect::from_x_y_ranges(
+            time.max.x + 4.0..=end.min.x - 6.0,
+            band.y_range().shrink(1.5 * ZOOM),
+        );
+        let name = format!("caption {at}");
+        typed(ui, field, &name, (clip.id, words), 1, view, out);
+        let name = format!("take out caption {at}");
+        if mark(ui, end, Icon::Close, &name, "Take this line out", theme) {
+            let changes = removing(view.timeline, &BTreeSet::from([clip.id]));
+            out.edit(view.node, Edit::new("Take out caption", changes));
+        }
+    }
+
+    // One more, where the playhead is and nothing is said.
+    let band = Rows::band(ui, OPTION_ROW_PITCH + 4.0);
+    let more = saying(view.timeline, row.id, now.max(0), "New line");
+    let word = "Add line";
+    let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
+    let tall = SELECT_HEIGHT * ZOOM;
+    let at = pos2(band.min.x + LEFT, band.center().y - tall * 0.5);
+    let button = Rect::from_min_size(at, vec2(wide, tall));
+    if press::click(ui, button, word, "add caption", theme, ZOOM, None)
+        && let Some((change, id)) = more
+    {
+        out.edit(view.node, Edit::new("Add caption", vec![change]));
+        desk.selected = BTreeSet::from([id]);
+    }
+    let _ = rows;
+}
