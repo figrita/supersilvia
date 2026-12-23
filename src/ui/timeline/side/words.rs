@@ -7,12 +7,12 @@
 //! chosen.
 
 use super::super::{Desk, Drawn, View};
-use super::clip::{Set, default_menu, plain, set};
+use super::clip::{Set, default_menu, plain};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Change, Edit, removing, setting};
 use crate::timeline::words::{Align, Ink, OUTLINE, SIZES, Style, Weight, Words, saying};
-use crate::timeline::{Clip, ClipId, Frames, Row, RowId, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Row, RowId, Source, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::Icon;
 use crate::ui::number::{self, NumberAction, NumberSpec};
@@ -66,27 +66,19 @@ pub(super) fn show(
     if let Some(row) = captions
         && rows.section(ui, LINES, &mut desk.side)
     {
-        lines(ui, rows, desk, view, row, out);
+        lines(ui, desk, view, row, out);
     }
 }
 
 /// The box a clip's words are typed in.
 fn says(ui: &mut Ui, view: &View<'_>, clip: &Clip, out: &mut Drawn) {
     let band = Rows::band(ui, SAYS + 8.0);
-    let sides = band.x_range().shrink2(LEFT, RIGHT);
-    let rect = Rect::from_x_y_ranges(sides, band.y_range().shrink(4.0 * ZOOM));
+    let rect = Rect::from_x_y_ranges(
+        band.min.x + LEFT..=band.max.x - RIGHT,
+        band.y_range().shrink(4.0 * ZOOM),
+    );
     let Some(words) = words(clip) else { return };
     typed(ui, rect, "clip text", (clip.id, words), 3, view, out);
-}
-
-trait Shrink {
-    fn shrink2(self, left: f32, right: f32) -> Self;
-}
-
-impl Shrink for eframe::egui::Rangef {
-    fn shrink2(self, left: f32, right: f32) -> Self {
-        Self::new(self.min + left, self.max - right)
-    }
 }
 
 /// A clip's words in a box of `lines`, and the edit each letter typed is.
@@ -362,7 +354,7 @@ impl Look<'_> {
         let band = Rows::band(ui, CONTROL_ROW_PITCH);
         let (theme, name) = (self.view.theme, format!("text {}", label.to_lowercase()));
         // The tick is centered in its slot, so the slot is as wide as it is.
-        let wide = check::widths(ui, &[label], 0.0, ZOOM)[0];
+        let wide = check::width(ui, label, ZOOM).ceil();
         let from = band.min.x + LEFT;
         let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
         let tick = check::tick(ui, slot, label, on, name, theme, ZOOM);
@@ -403,14 +395,7 @@ impl Look<'_> {
 }
 
 /// Every line of a row of captions: when it comes, which goes there, and what it says.
-fn lines(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    desk: &mut Desk,
-    view: &View<'_>,
-    row: &Row,
-    out: &mut Drawn,
-) {
+fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Drawn) {
     let theme = view.theme;
     let now = view.timeline.fps.frame(view.head.at);
     let small = node_widget::tiny(ZOOM);
@@ -425,14 +410,10 @@ fn lines(
             band.min.x + LEFT..=band.min.x + LEFT + 48.0 * ZOOM,
             band.y_range(),
         );
-        let at = crate::ui::timecode::written(view.timeline.fps.seconds(clip.start));
+        let at = crate::ui::timecode::clock(view.timeline.fps.seconds(clip.start));
         let id = ui.id().with(("caption", clip.id));
         let place = ui.interact(time, id, Sense::click());
-        accessible(
-            &place,
-            WidgetType::Button,
-            format_args!("caption at {at}"),
-        );
+        accessible(&place, WidgetType::Button, format_args!("caption at {at}"));
         cursor(&place, CursorIcon::PointingHand);
         let ink = if clip.holds(now) {
             theme.primary()
@@ -448,18 +429,18 @@ fn lines(
             out.seek(view.timeline, clip.start);
             desk.selected = BTreeSet::from([clip.id]);
         }
-        let end = Rect::from_center_size(
+        let gone = Rect::from_center_size(
             pos2(band.max.x - RIGHT - 6.0 * ZOOM, band.center().y),
             vec2(12.0, 12.0) * ZOOM,
         );
         let field = Rect::from_x_y_ranges(
-            time.max.x + 4.0..=end.min.x - 6.0,
+            time.max.x + 4.0..=gone.min.x - 6.0,
             band.y_range().shrink(1.5 * ZOOM),
         );
         let name = format!("caption {at}");
         typed(ui, field, &name, (clip.id, words), 1, view, out);
         let name = format!("take out caption {at}");
-        if mark(ui, end, Icon::Close, &name, "Take this line out", theme) {
+        if mark(ui, gone, Icon::Close, &name, "Take this line out", theme) {
             let changes = removing(view.timeline, &BTreeSet::from([clip.id]));
             out.edit(view.node, Edit::new("Take out caption", changes));
         }
@@ -479,5 +460,4 @@ fn lines(
         out.edit(view.node, Edit::new("Add caption", vec![change]));
         desk.selected = BTreeSet::from([id]);
     }
-    let _ = rows;
 }
