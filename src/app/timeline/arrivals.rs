@@ -98,7 +98,7 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     }
     (source_of(&name).is_none() && !is_captions(path)).then(|| {
         format!(
-            "{name} does not go on a timeline, which takes videos, pictures, sounds and .srt captions"
+            "{name} does not go on a timeline, which takes videos, pictures, sounds and captions"
         )
     })
 }

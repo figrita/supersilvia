@@ -226,7 +226,7 @@ fn what_no_row_holds_is_refused_in_words() {
     );
     assert_eq!(
         refusal(&notes).unwrap(),
-        "notes.txt does not go on a timeline, which takes videos, pictures and sounds"
+        "notes.txt does not go on a timeline, which takes videos, pictures, sounds and captions"
     );
     assert_eq!(refusal(&logo), None);
 
