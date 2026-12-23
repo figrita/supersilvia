@@ -66,8 +66,8 @@ pub fn corner_radius(t: &Transform) -> f32 {
 /// The bottom of a node is where the slabs, the pictures and the heading bars end, and a
 /// 12 point arc under a 6 point one reads as two feet rather than one. The same number for
 /// both is what makes the foot one shape — and it is what `canvas::FOOT_PAD` keeps clear
-/// under a band that is not flush, and what the renderer rounds an Output picture's own two
-/// bottom corners by, which is what `Thumbnail::corner` carries.
+/// under a band that is not flush, and what the renderer rounds the bottom corners of a
+/// picture at the foot by, which is what `Thumbnail::corner` carries.
 pub fn foot_radius(t: &Transform) -> f32 {
     (canvas::ROW_BLOCK_RADIUS * t.zoom).round()
 }
@@ -2588,6 +2588,8 @@ fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key:
     // than a conflict.
     let fire = cx.fires.get(&port).copied().unwrap_or(0.0);
     let learning = cx.learning(key);
+    // An Output's Show on A and Show on B stay lit while the channel shows it.
+    let lit = cx.frame.readouts.get(&cx.id).and_then(|r| r.shown_by(key));
     match press::button(
         ui,
         slot,
@@ -2597,6 +2599,7 @@ fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key:
         zoom,
         fire,
         learning,
+        lit,
     ) {
         press::Press::Held => fx.held.push(port),
         press::Press::Learn => fx.learn_midi = Some(port),
@@ -2682,10 +2685,9 @@ fn heading_options(
     }
 }
 
-/// An Output's Render section, under its heading: silvia's offline output's three selects and
-/// three numbers — fps, duration, warm-up frames — on rows of their own, and the button that
-/// starts a render or cancels the one running, with its progress behind it. Every number here
-/// goes inert while any render runs, since the document is closed.
+/// An Output's Render section, under its heading: each setting on a row of its own, and the
+/// button that starts a render or cancels the one running, with its progress behind it. Every
+/// number here goes inert while any render runs, since the document is closed.
 fn render_section(
     ui: &mut Ui,
     cx: &NodeCtx<'_>,
@@ -2693,18 +2695,16 @@ fn render_section(
     open: &mut Option<crate::ui::OpenControl>,
     live_at: &mut Option<Pos2>,
 ) {
-    let node = cx.node;
-    // The selects, drawn by the row the option block draws its own with.
-    for (i, key) in crate::nodes::output::RENDER_SELECTS.iter().enumerate() {
-        if let (Some(band), Some(value)) = (cx.block(canvas::Row::Render(i)), node.options.get(key))
-        {
-            option_row(ui, cx, fx, open, band, key, value);
-        }
-    }
     let enabled = cx.frame.render.is_none();
-    for (i, key) in crate::nodes::output::RENDER_CONTROLS.iter().enumerate() {
-        if let Some(band) = cx.block(canvas::Row::Render(canvas::RENDER_SELECTS + i)) {
+    for (i, key) in nodes::output::RENDER_SETTINGS.into_iter().enumerate() {
+        let Some(band) = cx.block(canvas::Row::Render(i)) else {
+            continue;
+        };
+        if nodes::output::is_number(key) {
             setting_row(ui, cx, fx, open, band, key, enabled);
+        } else if let Some(value) = cx.node.options.get(key) {
+            // Drawn by the row the option block draws its own with.
+            option_row(ui, cx, fx, open, band, key, value);
         }
     }
     if let Some(band) = cx.block(canvas::Row::Render(canvas::RENDER_BUTTON)) {
@@ -2794,7 +2794,8 @@ fn tiny(zoom: f32) -> FontId {
 /// A row that says how something is going, with the place of its one button: the recording's
 /// and each way out's, so they are one shape.
 struct StatusRow<'a> {
-    label: &'a str,
+    /// What it is a row of, or `None` where the heading over it says so.
+    label: Option<&'a str>,
     /// The control it speaks for.
     key: &'static str,
     line: &'a str,
@@ -2814,13 +2815,15 @@ impl StatusRow<'_> {
         let size = vec2(SEND_BUTTON, crate::ui::press::SIZE) * zoom;
         let left = band.max.x - CONTROL_INSET * zoom - size.x;
         let button = Rect::from_min_size(Pos2::new(left, middle - size.y * 0.5), size);
-        ui.painter().text(
-            band.left_center() + vec2(12.0 * zoom, 0.0),
-            Align2::LEFT_CENTER,
-            self.label,
-            font.clone(),
-            theme.text_secondary(),
-        );
+        if let Some(label) = self.label {
+            ui.painter().text(
+                band.left_center() + vec2(12.0 * zoom, 0.0),
+                Align2::LEFT_CENTER,
+                label,
+                font.clone(),
+                theme.text_secondary(),
+            );
+        }
         status_mark(ui, self.column, middle, font.size, self.mark, self.ink);
         let text_at = self.column + 2.0 * advance(ui.ctx(), &font);
         let room = (left - SEND_GAP * zoom - text_at).max(0.0);
@@ -2849,11 +2852,8 @@ impl StatusRow<'_> {
     }
 }
 
-/// What the Record row is called.
-const RECORD_LABEL: &str = "Record";
-
-/// The live recording's row, under the recording's FPS: its label, a dot and one line saying
-/// what it is doing — *off*, how long and how many dropped while it records, the reason the
+/// The live recording's row, under the recording's FPS: a dot and one line saying what it is
+/// doing — *not recording*, how long and how many dropped while it records, the reason the
 /// last press failed, that no encoder here works, or why not while a render runs — and the one
 /// button, **Record** or **Stop**. A way out's row, in shape and in size: the line is cut short
 /// and never wrapped, so the row is one height whatever it says.
@@ -2861,7 +2861,6 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     use crate::nodes::output::{self, Press as Asks};
     use crate::ui::press;
     let (theme, zoom) = (cx.theme(), cx.zoom());
-    let advance = advance(ui.ctx(), &tiny(zoom));
     let readout = cx.frame.readouts.get(&cx.id);
     let recording = readout.and_then(|r| r.recording);
     let error = readout.and_then(|r| r.record_error.as_deref());
@@ -2874,7 +2873,6 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         rendering,
     );
 
-    let column = band.min.x + 12.0 * zoom + (RECORD_LABEL.chars().count() + 1) as f32 * advance;
     let failed = !status.on_air && error.is_some() && !rendering;
     // The accent, as the status line's capture cell: a recording running is the state a
     // person needs to see from across a room.
@@ -2888,12 +2886,12 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         theme.text_muted()
     };
     let row = StatusRow {
-        label: RECORD_LABEL,
+        label: None,
         key: "record",
         line: &status.line,
         mark: state_icon(status.on_air, failed),
         ink,
-        column,
+        column: band.min.x + 12.0 * zoom,
     };
     let (hover, button) = row.show(ui, cx, band);
     if hover.hovered() {
@@ -3020,7 +3018,7 @@ fn render_button(
     }
 }
 
-/// The Render button's caption where the Writer is a video and no encoder here works.
+/// The Render button's caption where it is to be saved as a video and no encoder here works.
 const NO_ENCODER_CAPTION: &str = "No video encoder";
 
 /// How wide a way's button is, in world units: room for its longest caption, *Get it*.
@@ -3143,7 +3141,7 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
         theme.text_muted()
     };
     let row = StatusRow {
-        label: way.label(),
+        label: Some(way.label()),
         key: way.key(),
         line: &status.line,
         mark: state_icon(status.on_air, failed),
@@ -3249,7 +3247,7 @@ fn option_rows(
         // options are the Send rows.
         .filter(|o| {
             !(def.is_output
-                && (crate::nodes::output::RENDER_SELECTS.contains(&o.key)
+                && (crate::nodes::output::RENDER_SETTINGS.contains(&o.key)
                     || crate::nodes::output::SEND_OPTIONS.contains(&o.key)))
         })
         .filter_map(|o| node.options.get(o.key).map(|v| (o.key, v)));
@@ -5029,9 +5027,7 @@ mod tests {
         }
     }
 
-    /// The picture is the slot: flush with the body's sides and bottom at every zoom, since
-    /// the renderer rounds its bottom corners itself rather than the picture being held off
-    /// the arc.
+    /// The picture is the slot: flush with the body's sides at every zoom.
     #[test]
     fn the_picture_is_flush_with_the_body() {
         let (body, picture) = output();
@@ -5046,7 +5042,6 @@ mod tests {
             assert!(picture.height() > 0.0, "an Output draws its render");
             assert_eq!(picture.min.x, body.min.x, "left, at zoom {zoom}");
             assert_eq!(picture.max.x, body.max.x, "right, at zoom {zoom}");
-            assert_eq!(picture.max.y, body.max.y, "bottom, at zoom {zoom}");
         }
     }
 

@@ -53,6 +53,9 @@ pub fn button(
     fire: f32,
     // This input is waiting for a MIDI message: the button wears `ui::learning_ring`.
     learning: bool,
+    // Whether what this button asks for is so already, for one that asks for a state: lit in
+    // the accent, as the mixer's Freeze is while it holds. `None` for one that only fires.
+    lit: Option<bool>,
 ) -> Press {
     let response = ui.interact(
         rect,
@@ -78,8 +81,11 @@ pub fn button(
     // drawn as a second mark beside it. Held is still the exact press, so a finger on the
     // button looks as it always did.
     let glow = if held { 0.0 } else { fire.clamp(0.0, 1.0) };
+    let on = lit == Some(true);
     let fill = if held {
         action
+    } else if on {
+        theme.accent()
     } else if response.hovered() {
         theme.bg_hover()
     } else {
@@ -89,13 +95,14 @@ pub fn button(
     let border = if held {
         action
     } else {
-        theme.edge().lerp_to_gamma(action, glow)
+        let edge = if on { theme.accent() } else { theme.edge() };
+        edge.lerp_to_gamma(action, glow)
     };
     crate::ui::field(painter, rect, fill, None, border);
     if learning {
         crate::ui::learning_ring(ui, rect, zoom, theme);
     }
-    let text = if held {
+    let text = if held || on {
         theme.bg_primary()
     } else {
         theme
@@ -116,6 +123,10 @@ pub fn button(
             WidgetType::Button,
             format_args!("{name} {}", crate::ui::LEARNING),
         );
+    } else if let Some(on) = lit {
+        response.widget_info(|| {
+            eframe::egui::WidgetInfo::selected(WidgetType::Button, true, on, name.to_string())
+        });
     } else {
         crate::ui::accessible(&response, WidgetType::Button, &name);
     }

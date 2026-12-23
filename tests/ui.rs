@@ -6880,13 +6880,14 @@ fn past_the_detail_zoom_a_node_is_its_icon_and_name_in_the_same_place() {
             "{slug} is tinted by its first output"
         );
     }
-    // The picture's ground, where the Output's own drawing puts it: 16:9 at the body's foot.
+    // The picture's ground, where the Output's own drawing puts it: 16:9, side to side in the body.
     let body = h.get_by_label(&format!("output{out} body")).rect();
     assert!(
         painted_rects(&h)
             .iter()
             .any(|r| r.fill == theme.screen_off()
-                && (r.rect.max - body.max).length() < 0.5
+                && body.expand(0.5).contains_rect(r.rect)
+                && (r.rect.width() - body.width()).abs() < 0.5
                 && (r.rect.height() - body.width() * 9.0 / 16.0).abs() < 0.5),
         "an Output keeps its picture"
     );
@@ -13680,7 +13681,7 @@ fn the_render_section_carries_the_supersampling_multiplier() {
     // and the snapshot shows every row of it.
     h.state_mut()
         .apply(Command::MoveNodes {
-            moves: vec![(out, egui::pos2(60.0, 60.0))],
+            moves: vec![(out, egui::pos2(60.0, -40.0))],
         })
         .unwrap();
     h.state_mut()
@@ -14053,7 +14054,8 @@ fn an_outputs_record_row_says_what_it_is_doing() {
     );
     assert_ne!(h.state().graph().get(out).unwrap().options, closed);
     assert!(
-        h.query_by_label("output1.record.status off").is_some(),
+        h.query_by_label("output1.record.status not recording")
+            .is_some(),
         "off on a new Output"
     );
     let fps = h.get_by_label_contains("output1.recordFps 30").rect();
@@ -14148,7 +14150,7 @@ fn an_output_says_beforehand_that_there_is_no_video_encoder() {
     };
     h.state_mut()
         .apply(Command::MoveNodes {
-            moves: vec![(out, egui::pos2(60.0, 60.0))],
+            moves: vec![(out, egui::pos2(60.0, -140.0))],
         })
         .unwrap();
     set(&mut h, "offline", supersilvia::nodes::ON);
@@ -14159,7 +14161,10 @@ fn an_output_says_beforehand_that_there_is_no_video_encoder() {
     );
     set(&mut h, "writer", "video");
     h.run_steps(2);
-    assert!(h.query_by_label("output1.record.status off").is_some());
+    assert!(
+        h.query_by_label("output1.record.status not recording")
+            .is_some()
+    );
     let render = h.get_by_label("output1.render").rect();
     let record = h.get_by_label("output1.record").rect();
 
@@ -14365,7 +14370,7 @@ fn a_render_puts_a_band_across_the_editor_until_it_is_canceled() {
     assert!(h.state().rendering());
     assert!(
         h.query_by_label("Cancel render").is_some(),
-        "the band carries the one button"
+        "the bar carries the one button"
     );
     assert_eq!(
         h.state_mut().apply(Command::RemoveNodes(vec![cb])),
@@ -14383,8 +14388,31 @@ fn a_render_puts_a_band_across_the_editor_until_it_is_canceled() {
     h.step();
     assert!(
         h.query_by_label("Cancel render").is_none(),
-        "and the band is gone"
+        "and the bar is gone"
     );
+
+    // The Output's own Render button cancels its render as the bar's does: one long enough
+    // not to end by itself.
+    h.state_mut()
+        .start_render(
+            out,
+            &RenderSettings {
+                fps: 10.0,
+                frames: 100_000,
+                warmup: Warmup::Black,
+                supersample: 1,
+                format: Format::PngSequence,
+                destination: destination.clone(),
+            },
+        )
+        .unwrap();
+    h.step();
+    h.get_by_label("output2.render").click();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while h.state().rendering() {
+        assert!(std::time::Instant::now() < deadline, "canceled on the node");
+        h.step();
+    }
     assert!(h.state_mut().apply(Command::RemoveNodes(vec![cb])).is_ok());
     let _ = std::fs::remove_dir_all(destination);
 }
@@ -14466,6 +14494,24 @@ fn the_main_inputs_video_file_offers_the_projects_own_clips() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Show on A and Show on B are lit while that channel shows the Output, and only then.
+#[test]
+fn an_outputs_show_buttons_say_which_channel_shows_it() {
+    use eframe::egui::accesskit::Toggled;
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ADD_OUTPUT);
+    let lit = |h: &Harness<'_, App>, name: &str| {
+        h.get_by_label(name).accesskit_node().toggled() == Some(Toggled::True)
+    };
+    h.run_steps(2);
+    assert!(!lit(&h, "output1.show_a") && !lit(&h, "output1.show_b"));
+    h.get_by_label("output1.show_a").click();
+    h.run_steps(4);
+    assert!(lit(&h, "output1.show_a"), "on A");
+    assert!(!lit(&h, "output1.show_b"), "and not on B");
+}
+
 /// The `!` on an Output whose render would read a source that can only answer now, and the
 /// popup under it that takes you to that source — here the Main Input panel, pointed at the
 /// test pattern, so the panel unfolds.
@@ -14501,6 +14547,11 @@ fn an_outputs_bang_names_the_live_source_and_goes_there() {
             node: out,
             key: "offline",
             value: supersilvia::nodes::ON.to_string(),
+        })
+        .unwrap();
+        // High enough that the Render button is in the window.
+        app.apply(Command::MoveNodes {
+            moves: vec![(out, egui::pos2(100.0, -140.0))],
         })
         .unwrap();
     }

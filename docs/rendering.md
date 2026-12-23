@@ -987,7 +987,7 @@ video.
 ## The render job
 
 An offline render is `synth/offline.rs`, with the editor's half — the settings read off the
-Output's controls, the folder under `renders/`, the banner — in `app/render.rs`. One Output to
+Output's controls, the folder under `renders/`, the bar — in `app/render.rs`. One Output to
 a numbered PNG sequence, a video file or an animated GIF, time a function of the frame index,
 nothing dropped.
 **It runs on the synth thread**, because everything it drives is the synth's: the clock, the
@@ -997,7 +997,7 @@ watches it through the snapshot, and stops it with `Msg::CancelRender`.
 Per tick, in place of the live beat: **collect**, then **step**. `render_collect` takes what
 [the capture](#the-capture) has read back and hands each kept frame to a writer thread, which
 encodes it off the synth thread — a PNG each through `video/png.rs`, one video file through
-`video/encode.rs`, or one GIF through `video/gif.rs`, as the Output's **Writer** says. `render_step` drives the clock and,
+`video/encode.rs`, or one GIF through `video/gif.rs`, as the Output's **Save as** says. `render_step` drives the clock and,
 through `Transport::drive`, the transport's playhead to `Stepper::time_of(i)`, `(i − warm) / fps`,
 so each frame's advance is exactly one frame: an unplugged Time reads `rate × T` and a gear
 integrates exactly the frames' advances, at any frame rate. It ticks the
@@ -1093,8 +1093,8 @@ it), and where each last read the transport, so the live show carries on as the 
 it, feedback included, and nothing sees a jump — [cpu.md](cpu.md#the-transport).
 
 What starts one is the Output's own Render section — its numbers, its warm-up mode, its
-button — and what says one is running is the band across the editor; both are in
-[ui.md](ui.md#the-render-section-and-the-band-across-the-editor). **The ordinary render is
+button — and what says one is running is a bar floating over the editor; both are in
+[ui.md](ui.md#the-render-section-and-its-bar). **The ordinary render is
 the one way to render**, a loop included: a loop's length is a Master Gear's, which its
 caption states (`nodes::chain`), and the render's frames are that length at the Output's
 FPS. There is no loop export, no seam measured in the app and no loop badge —
@@ -1118,7 +1118,7 @@ back as a seek.
 
 An Output whose render would read a source that can only answer now — a camera, a screen, a
 microphone, the Main Input panel pointed at one — wears a `!` that names them; it warns and
-the render runs. See [ui.md](ui.md#the-render-section-and-the-band-across-the-editor).
+the render runs. See [ui.md](ui.md#the-render-section-and-its-bar).
 
 The document is closed for the run: `App::apply` refuses every command with
 `CommandError::Rendering`, which blocks a node, a cable, a control, an option and an undo

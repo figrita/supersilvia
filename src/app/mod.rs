@@ -1913,7 +1913,9 @@ impl App {
         self.collect_snaps();
         self.collect_recordings();
         // A finished render says where it went where a person sees it, with a Show.
-        if self.media.observe_render(self.link.snapshot())
+        if self
+            .media
+            .observe_render(self.link.snapshot(), self.project.root())
             && let Some(file) = self.media.status_shows().map(std::path::Path::to_path_buf)
         {
             let said = self.media.status().to_owned();

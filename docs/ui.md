@@ -1778,7 +1778,7 @@ right-clicking one of several selected nodes means.
 The entries are Copy, Cut, Paste, Duplicate, Collapse/Expand, Reset controls, Disconnect
 all, Workspaces ▸, Move to ▸ and Delete; Duplicate and Delete are keys as well, on the
 selection on this workspace ([The canvas's keys](#the-canvass-keys)). An Output renders from
-[its own Render section](#the-render-section-and-the-band-across-the-editor), not from this
+[its own Render section](#the-render-section-and-its-bar), not from this
 menu. **Collapse/Expand reads as one verb
 for the group**: if any node in it is still open the entry closes them all, rather than
 toggling each into the opposite of what it was and scrambling them.
@@ -2043,7 +2043,7 @@ once and read the same wherever on the node the pointer landed.
   six points of nothing a node with no open region has at its foot.
 
   **The foot of a node is one rule.** The last band either paints its own ground edge to edge
-  — an Output's render, an open preview, a scope, a trace — and is handed the body's own radius
+  — an open preview, a scope, a trace — and is handed the body's own radius
   so it rounds its two bottom corners inside the arc, or it does not, and then
   `Layouts` puts `canvas::FOOT_PAD` of plain body under it, the `RADIUS_LG` the body is
   drawn with, so no square corner crosses the curve. A closed region is a heading bar and
@@ -2055,10 +2055,12 @@ once and read the same wherever on the node the pointer landed.
   silvia gets the same shape from `overflow: hidden` on `.node`, which egui has no equivalent
   of — a band there is clipped by the rounding rather than asked to respect it.
 
-  **The Output's render is last in its node's order**, so it stays flush with the body's
-  bottom corners whatever else the node grows, and it declares no heading at all: an Output's
-  render is the node, and a triangle that closed it would turn an Output into a header with
-  ports.
+  **The Output's render stands among its rows**, under its status line and over its Render,
+  Record and Send headings (`canvas::under_picture`), the one region with rows below it. A
+  heading opened there moves only what is under it, so the picture stays where it was while a
+  hand sets a render up; and a resolution picked reshapes the picture without moving a port or
+  the picker. It declares no heading at all: an Output's render is the node, and a triangle
+  that closed it would turn an Output into a header with ports.
 
   **A region that can close carries its own heading** — twenty-four points
   (`canvas::HEADING_HEIGHT`) holding a bar with a disclosure triangle and a tiny label, drawn by `widgets::heading_row`.
@@ -2901,6 +2903,9 @@ Unlike a number control it does **not** go inert when something is connected. An
 takes many sources and the hand is one more of them, which is what makes a button beside a
 sequencer lane an override rather than a conflict.
 
+**Show on A and Show on B stay lit** in the accent while that channel shows this Output, as the
+mixer's Freeze does while it holds, and say so in the accessibility tree.
+
 **Snap is one of these.** An Output has three press rows — `Show on A`, `Show on B` and
 `Snap` — and all three are action inputs, so a sequencer lane and a finger are the same thing
 to each. What Snap does is [in rendering.md](rendering.md#the-snap-readback).
@@ -3182,13 +3187,13 @@ widget carries the name; the geometry carries the click.** That split is what le
 agent-driven layer reach every control and no cable, and
 `a_cable_is_in_the_accessibility_tree_and_deletable_by_name` in `tests/ui.rs` pins it.
 
-## The Render section, and the band across the editor
+## The Render section, and its bar
 
 An Output carries its render on itself, in silvia's offline output's shape merged onto the one
-node, under a **Render** heading that folds it, closed on a new Output: **Supersampling**,
-**Warm-up Mode** and **Writer** selects — the writer a PNG sequence, a video file or an
-animated GIF — three numbers — **FPS**, **Duration** in seconds,
-**Warm-up** in frames — and one button. (The option's key stays `offline`, silvia's own name
+node, under a **Render** heading that folds it, closed on a new Output: **Save as** — a PNG
+sequence, a video file or an animated GIF — **FPS**, **Duration** in seconds,
+**Supersampling**, **Before start** — black, the first frame held, or the patch running — for
+**Warm-up** frames, and one button (`nodes::output::RENDER_SETTINGS`). (The option's key stays `offline`, silvia's own name
 for the section and what every saved file holds; the heading reads what is under it.) The
 numbers are hidden controls of the node, so they are document data, undoable and saved; the
 selects are options drawn here rather than in the option block, so the whole section folds
@@ -3204,16 +3209,15 @@ ground rather than on a banded row, and it takes no turn in the row alternation,
 under it keep the banding they had. The button reads **Render**, and while that Output's render runs it reads
 **Cancel n / N** with the progress filling it from the left: the button is the progress bar,
 which is where silvia puts its own. A click is a `RenderRequest` — not a command, since a
-render is done to the instrument — and `App` starts or cancels from it. Where the Writer is a
-video and no hardware encoder here [works](media.md#which-encoder-works), it reads **No video
+render is done to the instrument — and `App` starts or cancels from it. Where it is to be saved as
+a video and no hardware encoder here [works](media.md#which-encoder-works), it reads **No video
 encoder**, with the reason under the pointer, and a press says the reason rather than starting.
 
 **Supersampling is the render's alone.** silvia's three — **1x (off)**, **2x**, **4x** — over
 the Output's own `resolution`, which stays what it says and stays what is on screen. For the
 length of a render the Output is *drawn* at that resolution times the multiplier and every
 frame is brought back down to it before it is read, so the film an editor is handed is the
-size the preview was and the hard edges in it are averaged rather than stepped. It is the
-first select in the section because it says what the render is *of*. What the multiplier costs
+size the preview was and the hard edges in it are averaged rather than stepped. What the multiplier costs
 and how a frame comes back down are in
 [rendering.md](rendering.md#the-capture).
 
@@ -3234,12 +3238,13 @@ more: the render runs, which is the decision in
 walk is `App::live_sources`, back through the cables from each Output, across workspaces as
 the cables go, on the registry's `CpuDef::live`.
 
-**A render is modal, and the editor says so.** A band in the action color runs under the
-menu and over all three columns for as long as one runs — *RENDERING Output 3, frame 120 / 300,
-renders/output3-001* — with the progress darkening it from the left and the one button that
-cancels at its right. Behind it the document is closed: `App::apply` refuses everything, and
+**A render is modal, and the editor says so.** A bar in the action color floats at the foot of
+the window for as long as one runs — *Rendering Kaleido to renders/output3-001*, by the
+workspace's name, and *120 / 300* — with the progress darkening it from the left and the one
+button that cancels at its right (`ui/banner.rs`). It floats where the toasts do, which stand
+over it meanwhile, so a render starting or ending moves nothing. Behind it the document is closed: `App::apply` refuses everything, and
 every Render number goes inert. See [rendering.md](rendering.md#the-render-job) for what the
-band is over.
+bar is over.
 
 ## The Record section
 
@@ -3255,18 +3260,19 @@ other two; not `record`, which is the Record button's name.) Under it, two rows:
   and while any render runs, as every Render number does.
 - **The Record row**, which records the Output live, to a video in `recordings/` — or the
   folder Preferences ▸ Files names — while the show plays — the [live recording](rendering.md#live-recording). It is a way out's row in
-  shape and size: its label, a dot and one line, and one button at its right.
+  shape and size: a dot and one line, and one button at its right. The heading over it is its
+  label.
 
 | the line | the dot | the button |
 | --- | --- | --- |
-| *off* | `○` | **Record** |
+| *not recording* | `○` | **Record** |
 | *0:12 · 0 dropped* — how long on the show's clock, and the frames that repeat the one before for lack of a picture | `●`, in the accent | **Stop** |
 | why the last press or recording failed — *the Output has nothing connected*, *the disk is full* — until the next press | `⚠` in its place, and the line, in the danger color | **Record** |
 | *no video encoder*, before any press, where no hardware encoder here [works](media.md#which-encoder-works): the reason is under the pointer, and a press says it | `○` | **Record** |
 | *not while rendering*, while any render runs | `○` | **Record**, inert |
 
 Its rows are `canvas::Row::Record` under `canvas::Row::RecordHeading`. The render's other
-settings — supersampling, warm-up, writer, duration — do not apply to a recording; its size is
+settings — what it is saved as, duration, supersampling, warm-up — do not apply to a recording; its size is
 the Output's **Resolution**. A click is a request, not a command, as Render's is: a recording
 is done to the instrument, so nothing enters the undo history and nothing is saved. The line
 is cut short where the row runs out and never wrapped, so the row is the one height whatever
@@ -3277,9 +3283,8 @@ nothing.
 
 ## An Output's status line
 
-**One line directly above an Output's own picture**, which is where silvia puts its own — the
-node's last row, after its [Send rows](#sending-an-output-out) and before the region its
-render sits in.
+**One line directly above an Output's own picture**, under its Resolution row. The picture
+stands between that line and the node's three headings.
 
 | | |
 | --- | --- |
@@ -3561,7 +3566,8 @@ as the pointer is on it.
 **A short queue.** Up to three stand at once, stacked, the newest at the foot; a fourth pushes
 the oldest off. Two things said in one second both stand — a Snap's line is not written over by
 the failure after it — and the same line said again moves to the foot rather than standing
-twice. `App::toasts` reads them, oldest first, for a test.
+twice. While a render runs they stand over [its bar](#the-render-section-and-its-bar).
+`App::toasts` reads them, oldest first, for a test.
 
 ## Problems
 
@@ -4253,7 +4259,7 @@ cabled, a Math node stands between a gear and a Time,
 or a CPU node keeps state of its own, naming the first such node
 ([nodes.md](nodes.md#when-a-loop-closes)). The node has no room for the reason, so the line is drawn up to
 its ` (` and **the whole of it is on the hover**. It is what a loop of the patch is: an
-Output rendered [from its Render section](#the-render-section-and-the-band-across-the-editor)
+Output rendered [from its Render section](#the-render-section-and-its-bar)
 for that long, from zero, comes back to its first frame.
 
 **Painted text is not in the accessibility tree, so the region says what it shows**: a label

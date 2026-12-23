@@ -981,7 +981,7 @@ limit**: a long film on a slow disk takes what it takes. They end when nothing a
 through the pipeline for ten seconds before the first of the file is written, or thirty after,
 when a disk may be writing out what it had cached.
 
-The Output's **Writer** select chooses this over the PNG sequence,
+The Output's **Save as** select chooses this over the PNG sequence,
 which stays the lossless hand-off to an editor. See
 [rendering.md](rendering.md#the-render-job).
 

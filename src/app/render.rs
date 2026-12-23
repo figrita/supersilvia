@@ -73,7 +73,7 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// What an Output's Writer select asks for.
+/// What an Output's Save as select asks for.
 fn writer_of(node: &crate::graph::Node) -> Format {
     match node.options.get("writer").map(String::as_str) {
         Some(crate::nodes::output::VIDEO) => Format::Video,

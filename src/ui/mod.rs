@@ -945,6 +945,16 @@ pub struct OutputReadout {
 }
 
 impl OutputReadout {
+    /// Whether the channel this action input claims is showing this Output, or `None` for an
+    /// input that claims none.
+    pub fn shown_by(&self, key: &str) -> Option<bool> {
+        match key {
+            "show_a" => Some(self.decks.0),
+            "show_b" => Some(self.decks.1),
+            _ => None,
+        }
+    }
+
     /// What the sender said about one way out, if anything.
     pub fn error(&self, way: crate::nodes::output::Way) -> Option<&str> {
         match way {

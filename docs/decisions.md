@@ -4367,12 +4367,12 @@ renders, not assumed because the rule predates it.
 
 ---
 
-### An Output's picture is flush, and the blit rounds its corners
+### A picture on a node is flush, and the blit rounds its corners
 
-**Chosen.** The picture fills the slot edge to edge — sides and bottom flush with the body,
-as silvia's `.output-canvas` — and the renderer rounds the picture's two bottom corners by
+**Chosen.** The picture fills the slot edge to edge, flush with the body. Where it is at the
+node's foot, as a source's preview is, the renderer rounds its two bottom corners by
 the body's own radius in the blit shader (`u_corner`, a discard inside the corner's square
-and outside its arc). `Fit::Cover` rather than `Letterbox`, since the slot already has the
+and outside its arc). An Output's stands over its headings and has square corners. `Fit::Cover` rather than `Letterbox`, since the slot already has the
 Output's aspect and a clear-to-black could only ever show as a hairline of a color no frame
 contains.
 
@@ -6814,7 +6814,7 @@ only because it owns the clock; a recording that waited for its writer would sta
 is recording.
 
 **Chosen: a section of its own, with an FPS of its own.** A recording shares the encoder with a
-render and nothing a hand sets: not the duration, the warm-up, the supersampling or the writer,
+render and nothing a hand sets: not the duration, the warm-up, the supersampling or what it is saved as,
 and not the rate, since a take recorded for the web and a film rendered for an editor want
 different ones. A heading of its own says the recording is there with the section closed, and
 puts the FPS read at Record beside the button that reads it. **Rejected: the Render section as

@@ -241,9 +241,14 @@ impl App {
             return;
         }
         let mut pressed = None;
+        let float = if self.rendering() {
+            crate::ui::banner::FLOAT_OVER
+        } else {
+            crate::ui::banner::FLOAT
+        };
         let shown = egui::Area::new(egui::Id::new("toast"))
             .order(egui::Order::Tooltip)
-            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -40.0))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -float))
             .show(ctx, |ui| {
                 ui.with_layout(egui::Layout::top_down(egui::Align::Center), |ui| {
                     for toast in &toasts {

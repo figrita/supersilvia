@@ -18,7 +18,7 @@ use crate::video::look::Look;
 use crate::video::png::Image;
 use eframe::egui;
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 /// Read a PNG off disk and hand it to egui as a texture. `None` where there is no file, it is
@@ -487,9 +487,9 @@ impl Media {
     }
 
     /// Notice a render that ended: the outcome is in the snapshot exactly once, so it is
-    /// taken here and turned into the line the file status shows. True on the frame it is
-    /// taken.
-    pub(super) fn observe_render(&mut self, snapshot: &Snapshot) -> bool {
+    /// taken here and turned into the line the file status shows, which names the file from the
+    /// project's `root`. True on the frame it is taken.
+    pub(super) fn observe_render(&mut self, snapshot: &Snapshot, root: &Path) -> bool {
         let Some((seq, outcome)) = snapshot.offline.outcome.clone() else {
             return false;
         };
@@ -505,7 +505,13 @@ impl Media {
                 frames,
                 destination,
             } => self.set_status_showing(
-                format!("rendered {frames} frames to {}", destination.display()),
+                format!(
+                    "rendered {frames} frames to {}",
+                    destination
+                        .strip_prefix(root)
+                        .unwrap_or(destination)
+                        .display()
+                ),
                 destination.clone(),
             ),
             Outcome::Canceled => self.set_status("render canceled"),

@@ -629,21 +629,20 @@ impl eframe::App for App {
         let mut asked = None;
         let mut badge = false;
 
-        // The render, said loudly: a band under the menu and over every column, since the
-        // document is closed and the frame thread is rendering rather than performing.
+        // The render, said loudly: a bar floating over the editor, since the document is closed
+        // and the frame thread is rendering rather than performing.
         if let Some(view) = self.render_view() {
             let destination = self
                 .media
                 .render_destination()
                 .and_then(|d| d.strip_prefix(self.project.root()).ok())
                 .map_or_else(String::new, |d| d.display().to_string());
-            let mut cancel = false;
-            egui::Panel::top("render-banner")
-                .frame(egui::Frame::NONE)
-                .show(ui, |ui| {
-                    cancel = crate::ui::banner::show(ui, &view, &destination, &self.theme);
-                });
-            if cancel {
+            // The workspace's name, as the mixer names a channel's picture.
+            let name = self
+                .home_of(view.node)
+                .and_then(|w| self.doc.graph().workspace(w))
+                .map_or("an Output", |w| w.name.as_str());
+            if crate::ui::banner::show(ui.ctx(), &view, name, &destination, &self.theme) {
                 self.cancel_render();
             }
         }
@@ -883,9 +882,9 @@ impl eframe::App for App {
             // graph: the notes, the scopes, the playheads, the traces and what was published.
             // Read before the snapshot is taken out from under `faults`.
             let faults: std::collections::HashMap<_, _> = self.faults().into_iter().collect();
-            // The Outputs' rows read the recordings out of the snapshot, so before it is taken.
+            // Everything read off the snapshot through `self` comes before it is taken, below: what
+            // is left behind is an empty one, which says no render is running.
             let readouts = self.output_readouts();
-            let snapshot = std::mem::take(self.link.snapshot_mut());
             // One reading of the probes' counts, thresholded for the header warning and
             // formatted for the strip.
             let taps = self.link.taps_by_node();
@@ -899,6 +898,7 @@ impl eframe::App for App {
             let render_view = self.render_view();
             let live = self.live_sources();
             let can_paste = self.can_paste();
+            let snapshot = std::mem::take(self.link.snapshot_mut());
             let prefs = self.prefs.get();
             // What a loop of each Master Gear on screen needs, read off the chains below it.
             let gear_captions = crate::nodes::chain::captions(self.doc.graph(), |id| {

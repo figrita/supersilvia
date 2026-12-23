@@ -128,11 +128,9 @@ impl Transform {
 /// A row holding an s-number or s-color: the control's height and three points either side.
 pub const CONTROL_ROW_PITCH: f32 = 26.0;
 
-/// The rows of an Output's Render section, under the **Render** heading that folds them: its
-/// three selects, then one row per number, then the Render button.
-pub const RENDER_SELECTS: usize = crate::nodes::output::RENDER_SELECTS.len();
-pub const RENDER_CONTROLS: usize = crate::nodes::output::RENDER_CONTROLS.len();
-pub const RENDER_ROWS: usize = RENDER_SELECTS + RENDER_CONTROLS + 1;
+/// The rows of an Output's Render section, under the **Render** heading that folds them: one
+/// per setting, then the Render button.
+pub const RENDER_ROWS: usize = crate::nodes::output::RENDER_SETTINGS.len() + 1;
 
 /// The Render section's last row, holding the Render button.
 pub const RENDER_BUTTON: usize = RENDER_ROWS - 1;
@@ -290,7 +288,10 @@ fn input_shown(node: &Node, index: usize) -> bool {
 /// block, whether or not that section is shown.
 pub fn render_selects(node: &Node) -> usize {
     if node.def.is_output {
-        RENDER_SELECTS
+        crate::nodes::output::RENDER_SETTINGS
+            .iter()
+            .filter(|key| !crate::nodes::output::is_number(key))
+            .count()
     } else {
         0
     }
@@ -441,8 +442,8 @@ pub enum Row {
     /// One value the node declares, drawn by its own `ValueKind` — a box of text on a
     /// `note`, and later a pad or a step grid. Its height is the lines it asked for.
     Value(usize),
-    /// One row of an Output's Render section: its three selects and three numbers, and the
-    /// button that starts a render with its progress behind it. `RENDER_ROWS` of them, on
+    /// One row of an Output's Render section: one of its settings, or the button that starts a
+    /// render with its progress behind it. `RENDER_ROWS` of them, on
     /// every Output.
     Render(usize),
     /// The bar over those rows: a region's heading, over rows rather than over a band. On
@@ -678,7 +679,11 @@ pub fn row_height(node: &Node, row: Row) -> f32 {
         Row::Output(_) => PORT_PITCH,
         // A render's numbers and a recording's FPS are control rows; the selects, the Render
         // button and the Record row are option rows.
-        Row::Render(i) if (RENDER_SELECTS..RENDER_SELECTS + RENDER_CONTROLS).contains(&i) => {
+        Row::Render(i)
+            if crate::nodes::output::RENDER_SETTINGS
+                .get(i)
+                .is_some_and(|key| crate::nodes::output::is_number(key)) =>
+        {
             CONTROL_ROW_PITCH
         }
         Row::Record(RECORD_FPS_ROW) => CONTROL_ROW_PITCH,
@@ -748,6 +753,21 @@ fn output_shown(node: &Node, index: usize) -> bool {
     })
 }
 
+/// Whether this row stands under the node's picture rather than over it: an Output's three
+/// headings and what they fold. A heading opened there moves only what is below it, never the
+/// picture a hand opened it to watch.
+fn under_picture(row: Row) -> bool {
+    matches!(
+        row,
+        Row::RenderHeading
+            | Row::Render(_)
+            | Row::RecordHeading
+            | Row::Record(_)
+            | Row::SendHeading
+            | Row::Send(_)
+    )
+}
+
 /// Every row in a node, top to bottom, with its height.
 ///
 /// An iterator, not a `Vec`: it is walked for every node on the workspace every frame, and at
@@ -783,6 +803,9 @@ pub fn rows(node: &Node) -> impl Iterator<Item = (Row, f32)> + '_ {
                 .map(Row::Output),
         )
         .chain((0..selects.min(n)).map(Row::Option))
+        // The line directly above the Output's own picture, which stands between it and the
+        // headings: see `under_picture`.
+        .chain((node.def.is_output && !node.collapsed).then_some(Row::Readout))
         .chain(render_heading(node).then_some(Row::RenderHeading))
         .chain((0..render.min(n)).map(Row::Render))
         // The live recording, under a heading of its own.
@@ -802,13 +825,11 @@ pub fn rows(node: &Node) -> impl Iterator<Item = (Row, f32)> + '_ {
         .chain(render_heading(node).then_some(Row::SendHeading))
         .chain(send_rows(node).map(Row::Send))
         .chain((checks > 0 && !node.collapsed).then_some(Row::Checks))
-        // Last, so the line sits directly above the Output's own picture — where silvia's
-        // own status line sits, immediately above its preview canvas.
-        .chain((node.def.is_output && !node.collapsed).then_some(Row::Readout))
         .map(move |row| (row, row_height(node, row)))
 }
 
-/// Every row with its top offset from the body's top, in one pass.
+/// Every row with its top offset from the body's top, in one pass, as if nothing stood between
+/// them: [`Layouts`] moves the rows [`under_picture`] down by the picture's height.
 ///
 /// `row_top` re-walks the row list per call, so asking it for each row in turn makes node
 /// layout quadratic in the number of rows — paid for every node in the graph, before
@@ -1101,9 +1122,15 @@ impl Layouts {
                 });
             }
         }
-        // The foot: the body's own padding under a node with no band of its own, and the
+        // Where the rows under the picture start, on a node that has any: an Output.
+        let split = self.rows[rows..]
+            .iter()
+            .position(|r| under_picture(r.row))
+            .map(|i| rows + i);
+        // The foot: the body's own padding under a node whose last band is a row, and the
         // corner's clearance under a closed one.
         let pad = match self.regions[regions..].last().map(|b| b.region) {
+            _ if split.is_some() => Some(BODY_PAD),
             None => (!node.collapsed).then_some(BODY_PAD),
             Some(Region::Declared(i)) => (!region_open(node, declared[i])).then_some(FOOT_PAD),
             Some(Region::Pad) => None,
@@ -1118,13 +1145,26 @@ impl Layouts {
         let below: f32 = self.regions[regions..].iter().map(|b| b.height).sum();
         let height = HEADER_HEIGHT + body + below;
         let rect = Rect::from_min_size(node.pos, vec2(node_width(node), height));
-        let mut top = rect.max.y - below;
+        let mut top = split.map_or(rect.max.y - below, |i| rect.min.y + self.rows[i].top);
         for band in &mut self.regions[regions..] {
+            if band.region == Region::Pad {
+                top = rect.max.y - band.height;
+            }
             band.rect = Rect::from_min_max(
                 Pos2::new(rect.min.x, top),
                 Pos2::new(rect.max.x, top + band.height),
             );
             top += band.height;
+        }
+        if let Some(split) = split {
+            let picture: f32 = self.regions[regions..]
+                .iter()
+                .filter(|b| b.region != Region::Pad)
+                .map(|b| b.height)
+                .sum();
+            for r in &mut self.rows[split..] {
+                r.top += picture;
+            }
         }
 
         let ports = self.ports.len();
@@ -1595,6 +1635,20 @@ mod tests {
         }
     }
 
+    /// Opening what is under an Output's picture never moves the picture.
+    #[test]
+    fn an_outputs_picture_stays_where_it_is_when_a_section_opens() {
+        let mut g = Graph::new();
+        let id = crate::nodes::add_to_graph(&mut g, "output", Pos2::ZERO).expect("in registry");
+        let closed = thumb_band(&g, id);
+        for key in crate::nodes::output::DEF.row_headings {
+            let before = height(&g, id);
+            set(&mut g, id, key, true);
+            assert!(height(&g, id) > before, "{key} opened");
+            assert_eq!(thumb_band(&g, id), closed, "{key} moved the picture");
+        }
+    }
+
     /// The one walk accounts for every row of every node kind, in order, inside the body, and
     /// every port hangs off its own row — for every kind open, turned and collapsed.
     ///
@@ -1671,8 +1725,14 @@ mod tests {
                     "{what}: every row is walked"
                 );
             }
+            // An Output's picture stands among its rows, so only its pad is under them.
+            let under = if node.def.is_output && !node.collapsed {
+                BODY_PAD
+            } else {
+                below(g, id)
+            };
             assert!(
-                (bottom + below(g, id) - l.height).abs() < 1e-3,
+                (bottom + under - l.height).abs() < 1e-3,
                 "{what}: the rows end at {bottom}, not where the regions begin"
             );
 
@@ -1720,8 +1780,7 @@ mod tests {
     /// The regions tile the foot of the body in the list's order — no gap, no overlap, each
     /// flush to both sides — and the last of them ends exactly at the body's bottom edge, so a
     /// band can never be drawn at a height the body was not laid out with. An Output's own
-    /// render is the one that takes the foot wherever there is one, which is the ordering
-    /// claim `Region` makes about itself.
+    /// render is the one that stands higher, between its status line and its headings.
     #[test]
     fn the_regions_tile_the_foot_of_every_node() {
         every_kind_every_way(|g, id, what| {
@@ -1731,6 +1790,9 @@ mod tests {
 
             let mut top = l.rect.max.y - below(g, id);
             for band in l.regions {
+                if node.def.is_output {
+                    top = band.rect.min.y;
+                }
                 assert!(
                     (band.rect.min.y - top).abs() < 1e-3,
                     "{what}: {:?} is drawn at {}, laid out at {top}",
@@ -1767,10 +1829,19 @@ mod tests {
                 "{what}: every node has something at its foot, a pad if nothing else"
             );
             if node.def.is_output && !node.collapsed {
-                assert_eq!(
-                    thumb_band(g, id).max.y,
-                    l.rect.max.y,
-                    "{what}: an Output's render stays flush at the foot"
+                let picture = thumb_band(g, id);
+                let edge = |row| {
+                    let r = l
+                        .rows
+                        .iter()
+                        .find(|r| r.row == row)
+                        .expect("on every Output");
+                    (l.rect.min.y + r.top, l.rect.min.y + r.top + r.height)
+                };
+                assert!(
+                    (picture.min.y - edge(Row::Readout).1).abs() < 1e-3
+                        && (picture.max.y - edge(Row::RenderHeading).0).abs() < 1e-3,
+                    "{what}: an Output's render is between its status line and its headings"
                 );
             }
         });

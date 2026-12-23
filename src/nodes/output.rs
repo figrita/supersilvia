@@ -10,18 +10,26 @@ use crate::nodes::{
     OutputKind,
 };
 
-/// The render's three numbers, in the order their rows are drawn: silvia's offline output's
-/// FPS, Duration and Warm-up. Hidden controls — document data with no port — that the
-/// Output's Render section draws on rows of its own.
-pub const RENDER_CONTROLS: [&str; 3] = ["fps", "duration", "warmup"];
-
-/// The render's three selects, drawn above its numbers in the same section rather than in
-/// the option block, so the whole of the render folds under the one **Render** heading.
+/// The render's settings, in the order the Render section draws their rows: what is written,
+/// how fast and how long, how finely it is drawn, and what runs before the first frame and for
+/// how many frames.
 ///
-/// Supersampling first, because it is the one that says what the render is *of*: the
-/// Output's resolution times a multiplier. Then what was on screen before frame zero, then
-/// what the frames are written into.
-pub const RENDER_SELECTS: [&str; 3] = ["supersampling", "warmupMode", "writer"];
+/// Three are numbers — hidden controls, document data with no port ([`is_number`]) — and three
+/// are options, drawn here rather than in the option block so the whole of the render folds
+/// under the one **Render** heading.
+pub const RENDER_SETTINGS: [&str; 6] = [
+    "writer",
+    "fps",
+    "duration",
+    "supersampling",
+    "warmupMode",
+    "warmup",
+];
+
+/// Whether one of an Output's own settings is a number rather than a select.
+pub fn is_number(key: &str) -> bool {
+    DEF.hidden.iter().any(|input| input.key == key)
+}
 
 /// The heading the render section folds under. Closed on a new Output: silvia's output has
 /// no render on it, and a set that never renders should not carry six rows of it.
@@ -164,16 +172,16 @@ pub static DEF: NodeDef = NodeDef {
             kind: OptionKind::Runtime,
             ..OptionDef::EMPTY
         },
-        // What was on screen before frame zero of a render. silvia's three, in silvia's
-        // words; `clock::Warmup` is what each becomes.
+        // What was on screen before frame zero of a render: silvia's three.
+        // `clock::Warmup` is what each becomes.
         OptionDef {
             key: "warmupMode",
-            label: "Warm-up Mode",
+            label: "Before start",
             default: "sequence",
             choices: &[
                 ("black", "Black"),
-                ("hold", "Hold First Frame"),
-                ("sequence", "Run Sequence"),
+                ("hold", "Hold first frame"),
+                ("sequence", "Run the patch"),
             ],
             kind: OptionKind::Runtime,
             ..OptionDef::EMPTY
@@ -182,7 +190,7 @@ pub static DEF: NodeDef = NodeDef {
         // video file is the thing you send someone, an animated GIF the thing you post.
         OptionDef {
             key: "writer",
-            label: "Writer",
+            label: "Save as",
             default: "png",
             choices: &[
                 ("png", "PNG sequence"),
@@ -631,7 +639,7 @@ pub const NO_ENCODER: &str = "no video encoder";
 /// What the Record row under the Record heading says, the way a way out's row does: lit while
 /// it records, with how long on the show's clock and how many frames repeat the one before for
 /// lack of a picture; why not while a render runs; and otherwise why the last press failed,
-/// that this machine has no encoder to record with, or *off*. `recording` is the seconds and
+/// that this machine has no encoder to record with, or *not recording*. `recording` is the seconds and
 /// the dropped frames, and `encoder` whether there is one.
 pub fn record_status(
     recording: Option<(f64, u64)>,
@@ -658,7 +666,7 @@ pub fn record_status(
         },
         (None, false, None) => Status {
             on_air: false,
-            line: Cow::Borrowed(if encoder { "off" } else { NO_ENCODER }),
+            line: Cow::Borrowed(if encoder { "not recording" } else { NO_ENCODER }),
             press: Press::Record,
         },
     }
@@ -1033,7 +1041,7 @@ mod tests {
         let off = record_status(None, None, true, false);
         assert_eq!(
             (off.on_air, &*off.line, off.press),
-            (false, "off", Press::Record)
+            (false, "not recording", Press::Record)
         );
         let on = record_status(Some((83.4, 2)), None, true, false);
         assert_eq!(
