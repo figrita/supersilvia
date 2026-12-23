@@ -18,6 +18,7 @@ use supersilvia::mixer::Method;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::ways::{Crossing, Enter, Way};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::theme::Theme;
@@ -612,6 +613,18 @@ fn a_video_and_its_sound_are_set_together() {
     tab.h.run_steps(2);
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (30, 30));
     assert_eq!((tab.clip(10).speed, tab.clip(11).speed), (2.0, 2.0));
+    // The pitch is the sound's, whichever of the two is chosen.
+    tab.select(&[10]);
+    tab.h.get_by_label("keep pitch").click();
+    tab.h.run_steps(2);
+    assert_eq!((tab.clip(10).tape, tab.clip(11).tape), (false, true));
+    tab.select(&[11]);
+    // A sound comes and goes by fading alone.
+    assert!(tab.h.query_by_label_contains("choose how it").is_none());
+    tab.h.get_by_label("keep pitch").click();
+    tab.h.run_steps(2);
+    assert!(!tab.clip(11).tape);
+    tab.select(&[10, 11]);
     tab.h.get_by_label("plays Reverse").click();
     tab.h.run_steps(2);
     assert_eq!(tab.clip(10).speed, -2.0);
@@ -769,6 +782,34 @@ fn export_warns_of_what_a_render_cannot_step() {
     assert!(tab.h.query_by_label_contains("Mouse").is_some());
 }
 
+/// Open a list and choose from it.
+fn pick(tab: &mut Tab<'_>, list: &str, choice: &str) {
+    tab.h.get_by_label_contains(list).click();
+    tab.h.run_steps(3);
+    tab.h.get_by_label(choice).click();
+    tab.h.run_steps(2);
+}
+
+/// How a picture comes in is beside how long it takes, and one given to a clip with no fade is
+/// given half a second to be seen in.
+#[test]
+fn a_picture_comes_in_and_goes_its_own_way() {
+    let mut tab = chosen();
+    assert!(tab.h.query_by_label("keep pitch").is_none(), "a patch");
+    pick(&mut tab, "choose how it comes", "Slide left");
+    pick(&mut tab, "choose how it goes", "Pop");
+    let clip = tab.clip(10);
+    assert_eq!((clip.comes, clip.goes), (Way::SlideLeft, Way::Pop));
+    assert_eq!(clip.fade, (15, 15));
+    type_into(&mut tab, "clip fade in ", "0.2");
+    pick(&mut tab, "choose how it comes", "Rise");
+    assert_eq!(tab.clip(10).fade, (6, 15), "one with a length keeps it");
+    // The handles stay on where it rests, in the middle of its coming in.
+    tab.seek(0.0);
+    let corner = tab.frame().left_top();
+    at(tab.rect("scale top left").center(), corner);
+}
+
 #[test]
 fn a_transition_is_chosen_where_two_clips_overlap() {
     let mut tab = Tab::new();
@@ -793,7 +834,12 @@ fn a_transition_is_chosen_where_two_clips_overlap() {
     tab.h.run_steps(3);
     tab.h.get_by_label("Radial wipe").click();
     tab.h.run_steps(2);
-    assert_eq!(tab.clip(11).enter, Method::RadialWipe);
+    assert_eq!(tab.clip(11).enter, Enter::Mixed(Method::RadialWipe));
+    tab.h.get_by_label_contains("choose method").click();
+    tab.h.run_steps(3);
+    tab.h.get_by_label("Push left").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.clip(11).enter, Enter::Moved(Crossing::PushLeft));
 }
 
 #[test]
@@ -965,6 +1011,7 @@ fn looks(name: &str, theme: Option<Theme>) {
     clip.set(Knob::Turn, 0.03);
     clip.key(Knob::Opacity, 60);
     clip.fade = (0, 15);
+    clip.goes = Way::SlideDown;
     tab.edit(vec![
         Change::Put {
             row: ROW,

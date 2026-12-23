@@ -234,6 +234,21 @@ impl Rows<'_> {
     ) -> Option<usize> {
         let band = Self::band(ui, OPTION_ROW_PITCH);
         self.label(ui, band, label);
+        let band = band.with_max_x(band.max.x - RIGHT - self.end);
+        let room = band.width() * 0.6;
+        self.list(ui, (band, room), label, side, choices, chosen)
+    }
+
+    /// The list of [`Self::select`], against the right of `band` and at most `room` wide.
+    fn list(
+        self,
+        ui: &mut Ui,
+        (band, room): (Rect, f32),
+        label: &'static str,
+        side: &mut Side,
+        choices: &[&str],
+        chosen: Option<usize>,
+    ) -> Option<usize> {
         let shown = chosen.and_then(|i| choices.get(i).copied());
         let shown = shown.unwrap_or(number::MIXED);
         let open = side.list == Some(label);
@@ -247,8 +262,8 @@ impl Rows<'_> {
             },
             fill: None,
         };
-        let band = band.with_max_x(band.max.x - self.end);
-        let room = band.width() * 0.6;
+        // The button keeps a row's margin at its right.
+        let band = band.with_max_x(band.max.x + RIGHT);
         let name = format!("choose {}", label.to_lowercase());
         let button = node_widget::select_button(ui, band, room, name, &select, self.theme, ZOOM);
         if button.clicked() {
