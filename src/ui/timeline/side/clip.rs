@@ -9,10 +9,10 @@
 use super::super::{Desk, Drawn, View, nearest};
 use super::{RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
-use crate::mixer::Method;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Change, Edit, setting, speeding};
+use crate::timeline::ways::Enter;
 use crate::timeline::{
     Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, SPEEDS, Shape, Source, Timeline,
 };
@@ -626,12 +626,12 @@ fn transition(
     if coming.is_empty() || !rows.section(ui, TRANSITION, &mut desk.side) {
         return;
     }
-    let chosen = coming.same(|c| c.enter.index() as usize);
-    let labels = Method::ALL.map(Method::label);
-    if let Some(i) = rows.select(ui, "Method", &mut desk.side, &labels, chosen) {
-        let method = Method::ALL[i];
+    let ways: Vec<Enter> = Enter::all().collect();
+    let chosen = coming.same(|c| ways.iter().position(|w| *w == c.enter));
+    let labels: Vec<_> = ways.iter().map(|w| w.label()).collect();
+    if let Some(i) = rows.select(ui, "Method", &mut desk.side, &labels, chosen.flatten()) {
         set(view, out, "Change transition", &coming.ids, |c| {
-            c.enter = method;
+            c.enter = ways[i];
         });
     }
     let long = coming.same(|c| over(c).unwrap_or(0));
