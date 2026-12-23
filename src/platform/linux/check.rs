@@ -11,14 +11,9 @@
 //! look: `LD_LIBRARY_PATH`, the loader's cache, and the usual library folders.
 
 use crate::check::{Group, Line, Verdict, el};
+use crate::platform::elements::{BAD, FORMATS, GOOD, IMPORT, LIBAV, PIPELINES, STILLS, TEXT};
 use std::path::{Path, PathBuf};
 
-const CORE: &str = "gstreamer";
-const BASE: &str = "gst-plugins-base";
-const GOOD: &str = "gst-plugins-good";
-const BAD: &str = "gst-plugins-bad";
-const UGLY: &str = "gst-plugins-ugly";
-const LIBAV: &str = "gst-libav";
 /// The plugin registers nothing without a driver, so a machine that has it may miss either.
 const VA: &str = "gst-plugins-bad, and your GPU's VA-API driver";
 const PIPEWIRE: &str = "pipewire's GStreamer plugin";
@@ -28,100 +23,38 @@ const PIPEWIRE: &str = "pipewire's GStreamer plugin";
 /// `packaging/gstreamer-plugins.txt`, which the AppImage carries. The plugin sets are where a
 /// source build's distribution has them.
 pub const GROUPS: &[Group] = &[
-    Group {
-        what: "pipelines",
-        required: true,
-        elements: &[
-            el("filesrc", CORE),
-            el("filesink", CORE),
-            el("queue", CORE),
-            el("multiqueue", CORE),
-            el("capsfilter", CORE),
-            el("fakesink", CORE),
-            el("typefind", CORE),
-            el("appsrc", BASE),
-            el("appsink", BASE),
-            el("decodebin", BASE),
-            el("parsebin", BASE),
-            el("videoconvert", BASE),
-            el("videoscale", BASE),
-            el("videorate", BASE),
-            el("audioconvert", BASE),
-            el("audioresample", BASE),
-            el("videotestsrc", BASE),
-        ],
-    },
+    PIPELINES,
     Group {
         what: "video import",
         required: false,
-        elements: &[
-            el("mp4mux", GOOD),
-            el("videoflip", GOOD),
-            el("qtdemux", GOOD),
-            el("h264parse", BAD),
-            el("h265parse", BAD),
-            el("av1parse", BAD),
-        ],
+        elements: &[IMPORT, &[el("av1parse", BAD)]],
     },
-    Group {
-        what: "PNG and JPEG",
-        required: false,
-        elements: &[el("pngenc", GOOD), el("pngdec", GOOD), el("jpegdec", GOOD)],
-    },
-    Group {
-        what: "Text node",
-        required: false,
-        elements: &[el("textoverlay", BASE)],
-    },
+    STILLS,
+    TEXT,
     Group {
         what: "cameras",
         required: false,
-        elements: &[el("v4l2src", GOOD), el("jpegparse", BAD)],
+        elements: &[&[el("v4l2src", GOOD), el("jpegparse", BAD)]],
     },
     Group {
         what: "microphones",
         required: false,
-        elements: &[el("pulsesrc", GOOD)],
+        elements: &[&[el("pulsesrc", GOOD)]],
     },
     Group {
         what: "screen capture",
         required: false,
-        elements: &[el("pipewiresrc", PIPEWIRE)],
+        elements: &[&[el("pipewiresrc", PIPEWIRE)]],
     },
     Group {
         what: "zero-copy video",
         required: false,
-        elements: &[el("vapostproc", VA)],
+        elements: &[&[el("vapostproc", VA)]],
     },
     Group {
         what: "clip formats",
         required: false,
-        elements: &[
-            el("matroskademux", GOOD),
-            el("avidemux", GOOD),
-            el("wavparse", GOOD),
-            el("id3demux", GOOD),
-            el("aacparse", GOOD),
-            el("mpegaudioparse", GOOD),
-            el("flacparse", GOOD),
-            el("flacdec", GOOD),
-            el("mpg123audiodec", GOOD),
-            el("vp8dec", GOOD),
-            el("vp9dec", GOOD),
-            el("oggdemux", BASE),
-            el("opusdec", BASE),
-            el("vorbisdec", BASE),
-            el("tsdemux", BAD),
-            el("aiffparse", BAD),
-            el("asfdemux", UGLY),
-            el("avdec_h264", LIBAV),
-            el("avdec_h265", LIBAV),
-            el("avdec_mpeg4", LIBAV),
-            el("avdec_mpeg2video", LIBAV),
-            el("avdec_aac", LIBAV),
-            el("avdec_ac3", LIBAV),
-            el("avdec_wmav2", LIBAV),
-        ],
+        elements: &[FORMATS, &[el("avdec_h264", LIBAV), el("avdec_h265", LIBAV)]],
     },
 ];
 

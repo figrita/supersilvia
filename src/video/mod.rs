@@ -71,6 +71,23 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+/// Give a decoder's pad that nothing reads somewhere to go, so the stream is not held up by it.
+pub(crate) fn drain(pipeline: &gst::Pipeline, pad: &gst::Pad) {
+    let Ok(sink) = gst::ElementFactory::make("fakesink")
+        .property("async", false)
+        .property("sync", false)
+        .build()
+    else {
+        return;
+    };
+    if pipeline.add(&sink).is_ok()
+        && let Some(sinkpad) = sink.static_pad("sink")
+        && pad.link(&sinkpad).is_ok()
+    {
+        let _ = sink.sync_state_with_parent();
+    }
+}
+
 /// `none`, then every name in `labels`: the menu of a node whose choices come and go with what is
 /// listed. `kept` holds the one made last, which is leaked once a listing that differs, which is
 /// a source starting or stopping.
@@ -273,7 +290,7 @@ pub enum Source {
     Screen(platform::screen::Stream),
     /// A Syphon server's frames, written by a client. The
     /// [`Inlet`](crate::platform::syphon::Inlet) this came from must outlive the camera.
-    Syphon(platform::syphon::Stream),
+    Syphon(platform::Stream),
     /// An NDI source on the network, by the name NDI gives it, `MACHINE (Stream)`: `ndisrc`
     /// and its demuxer, the picture alone (`ndi::video_head`).
     Ndi(String),
@@ -359,6 +376,8 @@ impl Source {
 
     /// Where this source's frames come from: an element at the head of a pipeline, or, for a
     /// screen the machine delivers without GStreamer, the capture's own slots.
+    // A screen and a Syphon are one type on macOS, where both write slots, and two elsewhere.
+    #[allow(clippy::match_same_arms)]
     fn head(&self) -> Result<Head, String> {
         Ok(Head::Element(match self {
             Self::Device(path) => {

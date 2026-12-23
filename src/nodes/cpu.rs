@@ -952,6 +952,48 @@ impl<'a> TickContext<'a> {
         }
     }
 
+    /// Work out `id`'s dual outputs: each formula in Rust, once where the graph has resolved the
+    /// output to a uniform number and once per item where it has resolved it to a list. A field
+    /// is withdrawn — a field has no reading — and the row then draws nothing.
+    pub(crate) fn publish_duals(&mut self, id: NodeId) {
+        let Some(node) = self.graph.get(id) else {
+            return;
+        };
+        for out in node.def.outputs {
+            if out.eval.is_none() && out.eval_color.is_none() {
+                continue;
+            }
+            let rate = node.output(out.key).and_then(|p| p.ty.rate());
+            let one = rate == Some(crate::graph::Rate::Uniform);
+            let list = rate == Some(crate::graph::Rate::List);
+            if let Some(eval) = out.eval_color {
+                if one {
+                    let value = eval(id, self);
+                    self.publish_color(id, out.key, value);
+                } else {
+                    self.withdraw_color(id, out.key);
+                }
+                if list {
+                    self.publish_color_per_item(id, out.key, eval);
+                } else {
+                    self.withdraw_color_list(id, out.key);
+                }
+            } else if let Some(eval) = out.eval {
+                if one {
+                    let value = eval(id, self);
+                    self.publish(id, out.key, value);
+                } else {
+                    self.withdraw(id, out.key);
+                }
+                if list {
+                    self.publish_per_item(id, out.key, eval);
+                } else {
+                    self.withdraw_list(id, out.key);
+                }
+            }
+        }
+    }
+
     /// The same, for `id` running free with its own playhead at `at`, in seconds of its pace.
     #[must_use]
     pub fn running_free(mut self, id: NodeId, at: Option<f64>) -> Self {
@@ -1659,15 +1701,6 @@ pub fn evaluate_duals(graph: &Graph) -> Duals {
     let (seeks, touches, mut jumps) = (HashMap::new(), HashMap::new(), HashSet::new());
     let (mut control_writes, mut value_writes) = (Vec::new(), Vec::new());
     for &id in graph.tick_order() {
-        let Some(node) = graph.get(id) else { continue };
-        let def = node.def;
-        if !def
-            .outputs
-            .iter()
-            .any(|o| o.eval.is_some() || o.eval_color.is_some())
-        {
-            continue;
-        }
         let mut ctx = TickContext::new(
             graph,
             &mut d.numbers,
@@ -1693,26 +1726,7 @@ pub fn evaluate_duals(graph: &Graph) -> Duals {
             0.0,
             crate::transport::Time::default(),
         );
-        for out in def.outputs {
-            let rate = node.output(out.key).and_then(|p| p.ty.rate());
-            match (out.eval, out.eval_color, rate) {
-                (Some(eval), _, Some(crate::graph::Rate::Uniform)) => {
-                    let v = eval(id, &ctx);
-                    ctx.publish(id, out.key, v);
-                }
-                (Some(eval), _, Some(crate::graph::Rate::List)) => {
-                    ctx.publish_per_item(id, out.key, eval);
-                }
-                (_, Some(eval), Some(crate::graph::Rate::Uniform)) => {
-                    let c = eval(id, &ctx);
-                    ctx.publish_color(id, out.key, c);
-                }
-                (_, Some(eval), Some(crate::graph::Rate::List)) => {
-                    ctx.publish_color_per_item(id, out.key, eval);
-                }
-                _ => {}
-            }
-        }
+        ctx.publish_duals(id);
     }
     d
 }

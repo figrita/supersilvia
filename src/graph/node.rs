@@ -478,6 +478,32 @@ impl Node {
             .map_or_else(|| self.def.axes_start(key), |(_, a)| *a)
     }
 
+    /// One of the node's own numbers, or its definition's default where nothing is written yet.
+    pub fn number(&self, key: &str) -> f32 {
+        match self.controls.get(key) {
+            Some(ControlValue::Float(v)) => *v,
+            _ => self.def.number(key),
+        }
+    }
+
+    /// One of the node's own options, or its definition's default.
+    pub fn option(&self, key: &str) -> &str {
+        match self.options.get(key) {
+            Some(v) => v,
+            None => self.def.option(key).map_or("", |o| o.default),
+        }
+    }
+
+    /// Its number `key` written to, fitted to the range it has on this node: a knob whose ends
+    /// have been narrowed by hand is not pushed outside them.
+    pub fn fitted(&self, key: &'static str, v: f32) -> (&'static str, ControlValue) {
+        let range = crate::nodes::control_range(self.def, self, key);
+        (
+            key,
+            ControlValue::Float(range.map_or(v, |r| v.clamp(r.min, r.max))),
+        )
+    }
+
     pub fn input(&self, key: &str) -> Option<&PortDef> {
         self.inputs.iter().find(|p| p.key == key)
     }

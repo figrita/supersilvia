@@ -112,29 +112,9 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
 /// A puck at rest where the hand controls put it, for a node that has not ticked.
 fn resting(node: &Node) -> Puck {
     Puck {
-        at: [value(node, HAND[0]), value(node, HAND[1])],
+        at: [node.number(HAND[0]), node.number(HAND[1])],
         ..Puck::default()
     }
-}
-
-/// One of the node's own numbers, or its definition's default where nothing is written yet.
-fn value(node: &Node, key: &str) -> f32 {
-    if let Some(ControlValue::Float(v)) = node.controls.get(key) {
-        return *v;
-    }
-    match node.def.input(key).map(|p| &p.control) {
-        Some(crate::nodes::Control::Number { default, .. }) => *default,
-        _ => 0.0,
-    }
-}
-
-/// One of the node's own options, or its definition's default.
-fn option<'a>(node: &'a Node, key: &str) -> &'a str {
-    node.options
-        .get(key)
-        .map(String::as_str)
-        .or_else(|| node.def.option(key).map(|o| o.default))
-        .unwrap_or_default()
 }
 
 fn hand_id(r: &RegionUi<'_>) -> eframe::egui::Id {
@@ -189,7 +169,7 @@ fn gestures(r: &mut RegionUi<'_>, square: Rect, puck: &Puck) -> Vec<RegionEvent>
             i.pointer.press_origin(),
         )
     });
-    let slingshot = option(r.node, xypad::CLICK) != "cursor";
+    let slingshot = r.node.option(xypad::CLICK) != "cursor";
     let mut out = Vec::new();
     // silvia's `cursor: crosshair` over the square, and while a hand draws a well anywhere;
     // a closed hand while it has the puck.
@@ -344,7 +324,7 @@ fn paint(r: &mut RegionUi<'_>, square: Rect, puck: &Puck, hand: Option<Hand>) {
     {
         let drawn = pointer.distance(from);
         let reach = (drawn >= WELL_CLICK * z).then(|| drawn / (square.width() * 0.5));
-        let pull = if option(r.node, xypad::PLACE) == "tether" {
+        let pull = if r.node.option(xypad::PLACE) == "tether" {
             Pull::Tether(reach.unwrap_or(0.0).max(0.05))
         } else {
             Pull::Gravity(reach.map_or(2.0, |r| r * 3.0))
@@ -365,7 +345,7 @@ fn paint(r: &mut RegionUi<'_>, square: Rect, puck: &Puck, hand: Option<Hand>) {
             Stroke::new(1.0 * z, force.gamma_multiply(0.5)),
         );
     }
-    if let Some((anchor, pull)) = held.filter(|_| option(r.node, xypad::CLICK) != "cursor") {
+    if let Some((anchor, pull)) = held.filter(|_| r.node.option(xypad::CLICK) != "cursor") {
         let (anchor, pull) = (to_screen(square, anchor), to_screen(square, pull));
         painter.line_segment(
             [anchor, pull],

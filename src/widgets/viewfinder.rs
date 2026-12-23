@@ -48,31 +48,6 @@ fn size(node: &Node, _: crate::nodes::Region) -> f32 {
     canvas::node_width(node)
 }
 
-/// One control's value on this node, or its definition's default where nothing has been
-/// written yet.
-fn value(node: &Node, key: &str) -> f32 {
-    if let Some(ControlValue::Float(v)) = node.controls.get(key) {
-        return *v;
-    }
-    default(node, key)
-}
-
-fn default(node: &Node, key: &str) -> f32 {
-    match node.def.input(key).map(|p| &p.control) {
-        Some(crate::nodes::Control::Number { default, .. }) => *default,
-        _ => 0.0,
-    }
-}
-
-/// A control written to, fitted to the range it actually has on this node.
-fn write(node: &Node, key: &'static str, v: f32) -> (&'static str, ControlValue) {
-    let fitted = match crate::nodes::control_range(node.def, node, key) {
-        Some(range) => v.clamp(range.min, range.max),
-        None => v,
-    };
-    (key, ControlValue::Float(fitted))
-}
-
 fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     paint(r);
     gestures(r)
@@ -105,9 +80,9 @@ fn paint(r: &mut RegionUi<'_>) {
     let outside = r.ui.clip_rect();
     r.ui.set_clip_rect(outside.intersect(r.rect));
     let node = r.node;
-    let (zoom, rot) = (value(node, ZOOM), value(node, ROTATION));
-    let (tilt_x, tilt_y) = (value(node, TILT_X), value(node, TILT_Y));
-    let (drift_x, drift_y) = (value(node, DRIFT_X), value(node, DRIFT_Y));
+    let (zoom, rot) = (node.number(ZOOM), node.number(ROTATION));
+    let (tilt_x, tilt_y) = (node.number(TILT_X), node.number(TILT_Y));
+    let (drift_x, drift_y) = (node.number(DRIFT_X), node.number(DRIFT_Y));
 
     tunnel(r, square, zoom, rot, tilt_x, tilt_y, drift_x, drift_y);
     crosshair(r, square, drift_x, drift_y);
@@ -254,7 +229,7 @@ fn gestures(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     if grab.double_clicked() {
         let values = [DRIFT_X, DRIFT_Y, TILT_X, TILT_Y, ZOOM, ROTATION]
             .into_iter()
-            .map(|key| (key, ControlValue::Float(default(node, key))))
+            .map(|key| (key, ControlValue::Float(node.def.number(key))))
             .collect();
         return vec![RegionEvent::Controls(values)];
     }
@@ -269,8 +244,8 @@ fn gestures(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
                 (DRIFT_X, DRIFT_Y, DRIFT_RATE)
             };
             return vec![RegionEvent::Controls(vec![
-                write(node, kx, value(node, kx) + d.x * rate),
-                write(node, ky, value(node, ky) - d.y * rate),
+                node.fitted(kx, node.number(kx) + d.x * rate),
+                node.fitted(ky, node.number(ky) - d.y * rate),
             ])];
         }
         return Vec::new();
@@ -286,11 +261,9 @@ fn gestures(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         });
         if scroll != 0.0 {
             let key = if shift { ROTATION } else { ZOOM };
-            return vec![RegionEvent::Controls(vec![write(
-                node,
-                key,
-                value(node, key) + scroll.signum() * WHEEL_STEP,
-            )])];
+            return vec![RegionEvent::Controls(vec![
+                node.fitted(key, node.number(key) + scroll.signum() * WHEEL_STEP),
+            ])];
         }
     }
     Vec::new()

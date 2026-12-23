@@ -16,7 +16,6 @@
 
 use crate::platform::Head;
 use crate::platform::audio::Source;
-use gstreamer as gst;
 use gstreamer::prelude::*;
 
 /// Every audio source PulseAudio can see, microphones and monitors together, in server
@@ -26,39 +25,23 @@ use gstreamer::prelude::*;
 /// offers the default input and the loopback, and the loopback is the one that will then fail
 /// with something a person can read.
 pub fn sources() -> Vec<Source> {
-    if gst::init().is_err() {
-        return Vec::new();
-    }
-    // Ours before any monitor loads a system's NDI plugin in its place: see `video::ndi`.
-    let _ = crate::video::ndi::register();
-    let monitor = gst::DeviceMonitor::new();
-    monitor.add_filter(Some("Audio/Source"), None);
-    if monitor.start().is_err() {
-        return Vec::new();
-    }
-    let found = monitor
-        .devices()
-        .iter()
-        .filter_map(|d| {
-            let props = d.properties()?;
-            // `device.class` is PulseAudio's own word for it: `monitor` on a sink's monitor,
-            // `sound` on a capture device. Falling back to the name's suffix covers a server
-            // that does not set the property, which is how the name is written anyway.
-            let name: String = props
-                .get("device.name")
-                .or_else(|_| props.get("node.name"))
-                .ok()?;
-            let class: String = props.get("device.class").unwrap_or_default();
-            let monitor = class == "monitor" || name.ends_with(".monitor");
-            Some(Source {
-                name,
-                label: d.display_name().to_string(),
-                monitor,
-            })
+    crate::platform::devices("Audio/Source", |d| {
+        let props = d.properties()?;
+        // `device.class` is PulseAudio's own word for it: `monitor` on a sink's monitor,
+        // `sound` on a capture device. Falling back to the name's suffix covers a server
+        // that does not set the property, which is how the name is written anyway.
+        let name: String = props
+            .get("device.name")
+            .or_else(|_| props.get("node.name"))
+            .ok()?;
+        let class: String = props.get("device.class").unwrap_or_default();
+        let monitor = class == "monitor" || name.ends_with(".monitor");
+        Some(Source {
+            name,
+            label: d.display_name().to_string(),
+            monitor,
         })
-        .collect();
-    monitor.stop();
-    found
+    })
 }
 
 /// The source element for a named PulseAudio source, up to the conversion.
@@ -72,25 +55,4 @@ pub fn element(name: &str) -> Result<Head, String> {
         "device",
         name,
     ))
-}
-
-/// A loopback read without GStreamer. Never made here: every name, the loopback's included,
-/// is a PulseAudio source [`element`] opens.
-pub enum Tap {}
-
-impl Tap {
-    /// `None`: GStreamer opens every name.
-    pub fn open(_name: &str) -> Option<Result<Self, String>> {
-        None
-    }
-
-    /// Never called.
-    pub fn rate(&self) -> u32 {
-        match *self {}
-    }
-
-    /// Never called.
-    pub fn start(&mut self, _analyze: impl FnMut(&[f32]) + Send + 'static) -> Result<(), String> {
-        match *self {}
-    }
 }

@@ -14,7 +14,6 @@
 pub mod alert;
 pub mod audio;
 pub mod check;
-pub mod clock;
 pub mod console;
 pub mod dirs;
 #[allow(unsafe_code)]
@@ -22,7 +21,6 @@ pub mod filedrop;
 pub mod files;
 pub mod fonts;
 pub mod gpu;
-pub mod menu;
 pub mod midi;
 #[allow(unsafe_code)]
 pub mod ndi;

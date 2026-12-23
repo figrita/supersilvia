@@ -5,7 +5,7 @@
 //! release for the media.
 //!
 //! The file dialogs and the error box are `rfd`'s Win32 ones, the file manager is Explorer,
-//! the folders are the shell's Known Folders, MIDI is WinMM through `midir`, the font
+//! the folders are the shell's Known Folders, MIDI is `platform::midir`'s, the font
 //! families are DirectWrite's system collection, the cameras are Media Foundation's through
 //! `mfvideosrc`, the named audio inputs and the loopback are WASAPI's through `wasapi2src`,
 //! screen capture is `d3d11screencapturesrc` on the primary monitor, and the hardware codecs
@@ -36,13 +36,10 @@ pub mod console;
 pub mod d3d12;
 #[allow(unsafe_code)]
 pub mod dirs;
-pub mod filedrop;
 pub mod files;
 #[allow(unsafe_code)]
 pub mod fonts;
 pub mod gpu;
-pub mod menu;
-pub mod midi;
 pub mod ndi;
 pub mod notices;
 pub mod screen;

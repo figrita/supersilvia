@@ -1,28 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! MIDI in through WinMM, by way of `midir`: one connection per source, each handing its bytes
-//! to a callback on WinMM's own thread.
+//! MIDI in on macOS and Windows, by way of `midir`, over CoreMIDI and WinMM: one connection per
+//! source, each handing its bytes to a callback on the system's own thread.
 //!
-//! **WinMM's thread is the reader**, as CoreMIDI's is on a Mac: `MidiInput::connect` calls back
-//! on the thread WinMM delivers on, so that callback parses the bytes into a [`Message`] and
-//! posts it, and nothing of this app's blocks anywhere. Every connection holds a sender to the
-//! one queue, so the synth drains one queue whichever device a message came from.
+//! **The system's thread is the reader.** Linux blocks a thread of its own on the sequencer;
+//! here `MidiInput::connect` calls back on the thread the system delivers on, so that callback
+//! parses the bytes into a [`Message`] and posts it, and nothing of this app's blocks
+//! anywhere. Every connection holds a sender to the one queue, so the synth drains one queue
+//! whichever device a message came from.
 //!
-//! **One connection per source.** `midir`'s `connect` consumes its `MidiInput`, so each source
-//! gets a client of its own. A separate client, never consumed, answers what sources exist.
+//! **One connection per source, not a subscription.** The ALSA sequencer lets a second client
+//! wire a device into the reader's port; neither system here has anything of the kind, and
+//! `midir`'s `connect` consumes its `MidiInput`, so each source gets a client and an input port
+//! of its own. A separate client, never consumed, answers what sources exist.
 //!
-//! **A source is known by its device interface path**, which `midir` hands back as the port's
-//! ID and Windows keeps for a device across being unplugged and plugged back in.
-//! [`Midi::connect_all`] closes the connection of every source no longer offered, then connects
-//! every one offered and not held — so a device that goes away is dropped, and one that comes
-//! back is wired in again. A source dropped is said on the queue as [`Wire::Gone`], so the
-//! notes it held are let go: its note-offs will never come.
+//! **A source is known by what `midir` hands back as its port's ID**: CoreMIDI's unique ID, or
+//! the device interface path on Windows. Both systems keep it for a device across being
+//! unplugged and plugged back in. [`Midi::connect_all`] closes the connection of every source no
+//! longer offered, then connects every one offered and not held — so a device that goes away is
+//! dropped, and one that comes back is wired in again. A source dropped is said on the queue as
+//! [`Wire::Gone`], so the notes it held are let go: its note-offs will never come.
 //!
-//! **A watcher thread wires in what appears**, every [`WATCH`], as on a Mac, so a device plugged
-//! in after opening is heard with no Rescan pressed. Rescan is the same pass run at once.
+//! **A watcher thread wires in what appears, where Linux waits for Rescan.** A device can arrive
+//! after launch: macOS asks whether to allow a USB accessory the first time it is plugged in,
+//! and holds it back until the answer. The window lists every source live, so without the
+//! watcher a device plugged in after opening would show there and stay silent, with only the
+//! hollow mark saying it is not wired. The watcher runs [`Midi::connect_all`] every [`WATCH`] on
+//! a client of its own, sleeping in between and never on the frame, and ends when the handle is
+//! dropped. Rescan is the same pass run at once.
 //!
 //! **A WinMM input is one application's at a time.** A source another program holds open is
-//! refused, and the watcher tries it again on every pass, so the refusal is logged once per
+//! refused, and the watcher tries it again on every pass, so a refusal is logged once per
 //! source rather than once a second.
 
 use crate::midi::{Device, Kind, Message, Source, Wire};
@@ -56,14 +64,17 @@ struct Held {
 }
 
 impl Midi {
-    /// Open WinMM, wire in every source it offers, and start the watcher.
+    /// Open the system's MIDI, wire in every source it offers, and start the watcher.
     ///
-    /// `Err` where WinMM will not give this process a client, which the caller reports once
+    /// `Err` where the system will not give this process a client, which the caller reports once
     /// and carries on without MIDI, as Linux does without a sequencer.
     ///
     /// The queue comes back beside the handle rather than inside it: the editor keeps the
     /// handle, for the device list and the wiring, and hands the queue to the synth.
     pub fn open() -> Result<(Self, Receiver<Wire>), String> {
+        // The first client this process creates is the one CoreMIDI tells about setup changes,
+        // on the run loop of the thread that created it; this is the main thread's, which
+        // runs one.
         let browser = client()?;
         let watcher = client()?;
         let (tx, events) = std::sync::mpsc::channel();
@@ -82,7 +93,7 @@ impl Midi {
         Ok((Self { browser, wiring }, events))
     }
 
-    /// Every MIDI source WinMM offers, sorted by name.
+    /// Every MIDI source the system offers, sorted by name.
     pub fn sources(&self) -> Vec<Source> {
         let held = self.wiring.held();
         let mut out: Vec<Source> = self
@@ -100,7 +111,7 @@ impl Midi {
         out
     }
 
-    /// Wire every source WinMM offers into the queue, and let go of every one it no longer
+    /// Wire every source the system offers into the queue, and let go of every one it no longer
     /// offers. The watcher runs the same pass every [`WATCH`]; this is Rescan's, at once.
     ///
     /// Every one of them, with no device to choose: which box is on the table is a fact about
@@ -206,7 +217,14 @@ fn watch(browser: &midir::MidiInput, wiring: &Weak<Wiring>) {
     }
 }
 
-/// The client name this editor takes in WinMM, and the name of each input port it opens.
+/// Whose MIDI this is.
+const SYSTEM: &str = if cfg!(target_os = "macos") {
+    "CoreMIDI"
+} else {
+    "WinMM"
+};
+
+/// The client name this editor takes there, and the name of each input port it opens.
 const CLIENT: &str = "supersilvia";
 const PORT: &str = "MIDI In";
 
@@ -214,7 +232,7 @@ const PORT: &str = "MIDI In";
 const WATCH: std::time::Duration = std::time::Duration::from_secs(1);
 
 fn client() -> Result<midir::MidiInput, String> {
-    midir::MidiInput::new(CLIENT).map_err(|e| format!("no WinMM client: {e}"))
+    midir::MidiInput::new(CLIENT).map_err(|e| format!("no {SYSTEM} client: {e}"))
 }
 
 /// One message's bytes as this editor reads them, or `None` for everything else on the wire.
@@ -282,9 +300,91 @@ mod tests {
         }
     }
 
+    /// Opening needs no device, and wires in every source there is. A source plugged in
+    /// after that is wired in with no Rescan pressed, a second pass wires nothing twice, and
+    /// what the source sends arrives on the queue the synth drains: a knob's Control Change
+    /// and a pad's note, down and up. The source is a CoreMIDI virtual one, so the whole path
+    /// is the real one with no device on the desk.
+    ///
+    /// One test rather than two, because the sources are the process's: a virtual source made
+    /// by one test is offered to every other one running beside it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_source_plugged_in_later_is_heard() {
+        use midir::os::unix::VirtualOutput;
+        use std::time::{Duration, Instant};
+
+        let (mut midi, events) = Midi::open().expect("a CoreMIDI client");
+        assert!(midi.sources().iter().all(|s| s.connected));
+
+        let name = format!("supersilvia test {}", std::process::id());
+        let mut source = midir::MidiOutput::new("supersilvia test")
+            .expect("a CoreMIDI client")
+            .create_virtual(&name)
+            .expect("a virtual source");
+        let wired = |midi: &Midi| midi.sources().iter().any(|s| s.name == name && s.connected);
+        let since = Instant::now();
+        while !wired(&midi) && since.elapsed() < WATCH * 3 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(wired(&midi), "{:?}", midi.sources());
+        let held = midi.wiring.held().len();
+        midi.connect_all();
+        assert_eq!(midi.wiring.held().len(), held);
+
+        source.send(&[0xb0, 70, 99]).expect("a Control Change sent");
+        source.send(&[0x99, 36, 127]).expect("a note-on sent");
+        source.send(&[0x89, 36, 0]).expect("a note-off sent");
+        let mut from = None;
+        let heard: Vec<Message> = (0..3)
+            .map_while(|_| events.recv_timeout(Duration::from_secs(2)).ok())
+            .filter_map(|wire| match wire {
+                Wire::Message(device, message) => {
+                    from = Some(device);
+                    Some(message)
+                }
+                Wire::Gone(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            heard,
+            [
+                Message {
+                    channel: 0,
+                    kind: Kind::Control { cc: 70, value: 99 }
+                },
+                Message {
+                    channel: 9,
+                    kind: Kind::Note { note: 36, on: true }
+                },
+                Message {
+                    channel: 9,
+                    kind: Kind::Note {
+                        note: 36,
+                        on: false
+                    }
+                },
+            ]
+        );
+
+        // Unplugged: the watcher lets go of the source and says so, naming the device its
+        // messages came from, so the notes it held are let go.
+        drop(source);
+        let since = Instant::now();
+        let mut gone = None;
+        while gone.is_none() && since.elapsed() < WATCH * 3 {
+            if let Ok(Wire::Gone(device)) = events.recv_timeout(Duration::from_millis(100)) {
+                gone = Some(device);
+            }
+        }
+        assert!(from.is_some());
+        assert_eq!(gone, from, "the source that went is the one that sent");
+    }
+
     /// Opening needs no device, wires in every source there is, and a second pass wires nothing
     /// twice. WinMM has no virtual source to send from, so what a device sends is the three
     /// tests above.
+    #[cfg(target_os = "windows")]
     #[test]
     fn opening_needs_no_device() {
         let (mut midi, _events) = Midi::open().expect("a WinMM client");

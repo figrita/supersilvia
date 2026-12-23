@@ -18,6 +18,7 @@
 //! What crosses to the editor is plain data, a [`Drag`], with a wake so a drag over a window
 //! that is not drawing gets a frame. The editor turns it into egui's hovered and dropped files.
 
+use crate::platform::filedrop::Drag;
 use std::io::Read as _;
 use std::os::fd::AsFd as _;
 use std::path::PathBuf;
@@ -38,23 +39,6 @@ use wayland_client::{Connection, Dispatch, Proxy, QueueHandle};
 const URI_LIST: &str = "text/uri-list";
 /// How long a read of the list may take before it is given up on.
 const READ_DEADLINE: Duration = Duration::from_secs(2);
-
-/// What a drag did over the editor's window. Positions are the surface's, in logical pixels.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Drag {
-    /// Files came over the window. `files` is empty where the source would not say which.
-    Entered {
-        files: Vec<PathBuf>,
-        at: (f32, f32),
-    },
-    Moved((f32, f32)),
-    /// They left, or the drag was cancelled.
-    Left,
-    Dropped {
-        files: Vec<PathBuf>,
-        at: (f32, f32),
-    },
-}
 
 /// The drop thread, from the editor's side. `None` behind everything where there is none: not
 /// Wayland, which winit already serves, or a harness.

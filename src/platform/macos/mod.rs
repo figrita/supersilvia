@@ -7,7 +7,7 @@
 //! `proposals/platform.md` holds the plan. `dirs` and `files::reveal` need only the standard
 //! library and are written, and so are `files::pick`, through `rfd`'s `NSOpenPanel`, `video`'s
 //! cameras and hardware codecs, `audio`'s named inputs and loopback, `screen`, through
-//! ScreenCaptureKit, `midi`, CoreMIDI through `midir`, `fonts`, AppKit's font collection,
+//! ScreenCaptureKit, `fonts`, AppKit's font collection,
 //! `syphon`, the vendored `Syphon.framework`, and `gpu`, the IORegistry's whole-GPU figure;
 //! every service is written. `ndi` opens nothing: dyld already finds the NDI® runtime where its
 //! installer puts it.
@@ -23,23 +23,21 @@
 //! `syphon`, whose framework classes are declared by hand and whose surfaces are taken over
 //! from `new` methods and locked to be read. Every block carries a `// SAFETY:` line. The crate root denies it
 //! everywhere else.
-//! `midi` and `fonts` take no `unsafe`: `midir` and objc2's typed bindings hold it themselves.
+//! `fonts` takes no `unsafe`: objc2's typed bindings hold it themselves. MIDI is
+//! [`crate::platform::midir`]'s, which Windows shares.
 
 pub mod alert;
 #[allow(unsafe_code)]
 pub mod audio;
 pub mod check;
-pub mod clock;
 pub mod console;
 pub mod dirs;
-pub mod filedrop;
 pub mod files;
 pub mod fonts;
 #[allow(unsafe_code)]
 pub mod gpu;
 #[allow(unsafe_code)]
 pub mod menu;
-pub mod midi;
 pub mod ndi;
 pub mod notices;
 #[allow(unsafe_code)]

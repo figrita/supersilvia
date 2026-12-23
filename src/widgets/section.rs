@@ -475,25 +475,6 @@ fn panel(
 
 // ---------------------------------------------------------------------------------- values
 
-/// One of the node's own numbers, or its definition's default where nothing is written yet.
-fn value(node: &Node, key: &str) -> f32 {
-    if let Some(ControlValue::Float(v)) = node.controls.get(key) {
-        return *v;
-    }
-    match node.def.input(key).map(|p| &p.control) {
-        Some(Control::Number { default, .. }) => *default,
-        _ => 0.0,
-    }
-}
-
-fn option<'a>(node: &'a Node, key: &str) -> &'a str {
-    node.options
-        .get(key)
-        .map(String::as_str)
-        .or_else(|| node.def.option(key).map(|o| o.default))
-        .unwrap_or_default()
-}
-
 /// An angle in turns, a whole turn at a time back inside its control's range where the range
 /// spans one: an orbit dragged past its end goes on round.
 fn wrap(node: &Node, key: &str, v: f32) -> f32 {
@@ -607,7 +588,7 @@ fn pick(c: Pos2, radius: f32, at: Pos2) -> V3 {
 /// Where the camera is, as an orbit, a tilt and a distance — each what the render reads this
 /// frame, a cable's where one runs in — or From round Target while the camera stands at From.
 fn camera(r: &RegionUi<'_>, g: &Globe) -> (f32, f32, f32, bool) {
-    if option(r.node, g.mode) == g.look_at {
+    if r.node.option(g.mode) == g.look_at {
         let at = |keys: [&str; 3]| keys.map(|k| r.number_now(k));
         let off = sub(at(g.from), at(g.target));
         let (o, t) = angles(off);
@@ -643,7 +624,7 @@ fn place(
 ) -> Option<RegionEvent> {
     let tilt = clamp_to(node, g.tilt, tilt);
     if look {
-        let target = g.target.map(|k| value(node, k));
+        let target = g.target.map(|k| node.number(k));
         let from = add(target, scale(direction(orbit, tilt), distance));
         return Some(RegionEvent::Controls(vec![
             float(g.from[0], from[0]),

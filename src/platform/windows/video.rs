@@ -34,7 +34,7 @@
 
 use crate::nodes::Frame;
 use crate::platform::Head;
-use crate::video::clip::Codec;
+use crate::video::clip::{Codec, NVENC};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 
@@ -45,30 +45,14 @@ pub const NAMED_CAMERAS: bool = true;
 
 /// Every camera Media Foundation lists, as `(path, name, caps)`, in its order.
 fn listed() -> Vec<(String, String, Option<gst::Caps>)> {
-    if gst::init().is_err() {
-        return Vec::new();
-    }
-    // Ours before any monitor loads a system's NDI plugin in its place: see `video::ndi`.
-    let _ = crate::video::ndi::register();
-    let monitor = gst::DeviceMonitor::new();
-    monitor.add_filter(Some("Video/Source"), None);
-    if monitor.start().is_err() {
-        return Vec::new();
-    }
-    let found = monitor
-        .devices()
-        .iter()
-        .filter_map(|d| {
-            let props = d.properties()?;
-            if props.get::<String>("device.api").ok()? != "mediafoundation" {
-                return None;
-            }
-            let path: String = props.get("device.path").ok()?;
-            Some((path, d.display_name().to_string(), d.caps()))
-        })
-        .collect();
-    monitor.stop();
-    found
+    crate::platform::devices("Video/Source", |d| {
+        let props = d.properties()?;
+        if props.get::<String>("device.api").ok()? != "mediafoundation" {
+            return None;
+        }
+        let path: String = props.get("device.path").ok()?;
+        Some((path, d.display_name().to_string(), d.caps()))
+    })
 }
 
 /// Every camera Media Foundation lists, as `(path, name)`, in its order.
@@ -106,51 +90,11 @@ pub fn prefer_hardware_jpeg(_decodebin: &gst::Element) {}
 /// The hardware codecs a clip's cache may be written with, in order of preference: NVIDIA's,
 /// Intel's, AMD's, then Direct3D 12's, each vendor's H.264 first.
 pub const CODECS: &[Codec] = &[
-    Codec {
-        name: "nv-h264",
-        encoder: "nvh264enc",
-        plugin: "nvcodec",
-        decoder: "nvh264dec",
-        parser: "h264parse",
-        intra: "gop-size=1 rc-mode=constqp",
-        delivery: "rc-mode=constqp",
-    },
-    Codec {
-        name: "nvcuda-h264",
-        encoder: "nvcudah264enc",
-        plugin: "nvcodec",
-        decoder: "nvh264dec",
-        parser: "h264parse",
-        intra: "gop-size=1 rate-control=cqp",
-        delivery: "rate-control=cqp",
-    },
-    Codec {
-        name: "nv-h265",
-        encoder: "nvh265enc",
-        plugin: "nvcodec",
-        decoder: "nvh265dec",
-        parser: "h265parse",
-        intra: "gop-size=1 rc-mode=constqp",
-        delivery: "rc-mode=constqp",
-    },
-    Codec {
-        name: "nvcuda-h265",
-        encoder: "nvcudah265enc",
-        plugin: "nvcodec",
-        decoder: "nvh265dec",
-        parser: "h265parse",
-        intra: "gop-size=1 rate-control=cqp",
-        delivery: "rate-control=cqp",
-    },
-    Codec {
-        name: "nv-av1",
-        encoder: "nvav1enc",
-        plugin: "nvcodec",
-        decoder: "nvav1dec",
-        parser: "av1parse",
-        intra: "gop-size=1 rc-mode=constqp",
-        delivery: "rc-mode=constqp",
-    },
+    NVENC[0],
+    NVENC[1],
+    NVENC[2],
+    NVENC[3],
+    NVENC[4],
     Codec {
         name: "qsv-h264",
         encoder: "qsvh264enc",

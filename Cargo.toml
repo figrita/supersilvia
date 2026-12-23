@@ -84,8 +84,8 @@ raw-window-handle = "0.6"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 
 # Linux's and macOS's: the synth thread's own CPU clock, `CLOCK_THREAD_CPUTIME_ID`, for the
-# Status box's line between work and waiting on the GPU, named by `platform/linux/clock.rs`
-# and `platform/macos/clock.rs` alone, and the user's id, for telling whose folder one in the
+# Status box's line between work and waiting on the GPU, named by `platform/unix.rs`
+# alone, and the user's id, for telling whose folder one in the
 # temp folder is, named by their `dirs.rs`. **Already in the tree** under winit and zbus, at
 # this version and with `time` and `process` on, so declaring it moves nothing in the lock; what
 # it buys over a call of our own is that the call is safe. Windows reads its clock through
@@ -180,10 +180,6 @@ objc2-core-audio-types = { version = "0.3", default-features = false, features =
     "std",
     "CoreAudioBaseTypes",
 ] }
-# MIDI in through CoreMIDI, named by `platform/macos/midi.rs` alone. Its default features are
-# none, which is CoreMIDI on macOS; it brings `coremidi` and its bindings into the lock. Linux
-# reads the ALSA sequencer directly (see `alsa` above).
-midir = "0.11"
 # The Text node's Font menu: AppKit's font collection, named by `platform/macos/fonts.rs`;
 # and the menu bar, `platform/macos/menu.rs`, which is AppKit's own on the Mac. **Already in
 # the lock** through `rfd`, at these versions; the features are the font classes, the menu,
@@ -299,6 +295,10 @@ objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std",
 # version and with `rwh_06` already on, so declaring it moves nothing in the lock. See
 # `proposals/macos-windows.md`.
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+# MIDI in, through CoreMIDI and WinMM, named by `platform/midir.rs` alone. Its default features
+# are none, which is each system's own. Linux reads the ALSA sequencer directly (see `alsa`
+# above).
+midir = "0.11"
 winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 # Windows' alone: what `platform/windows/` names, and nothing else does (see `src/platform/`).
@@ -312,10 +312,6 @@ wgpu = { version = "30", default-features = false, features = ["dx12", "static-d
 # and async-std; the Win32 backend needs none. **Already in the lock** with its Windows
 # dependency (`windows-sys`), so declaring it moves nothing there.
 rfd = { version = "0.15", default-features = false }
-# MIDI in through WinMM, named by `platform/windows/midi.rs` alone. Its default features are
-# none, which is WinMM on Windows. **Already in the lock**, with the `windows` it calls WinMM
-# through.
-midir = "0.11"
 # The Win32 calls the rest of `platform/windows/` makes: the thread's CPU times (`clock.rs`),
 # the terminal's console and the output streams (`console.rs`),
 # the Known Folders (`dirs.rs`), the kernel's version (`check.rs`), DirectWrite's system font

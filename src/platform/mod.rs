@@ -38,10 +38,20 @@ mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
+mod elements;
+/// What two of them do in the same words, or have no use for.
+#[cfg(not(target_os = "linux"))]
+mod midir;
+#[cfg(unix)]
+mod unix;
+mod without;
+
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
 compile_error!(
     "supersilvia's platform layer has a Linux backend, a macOS one and a Windows one, and no other"
 );
+
+use std::sync::Arc;
 
 /// MIDI in: every source the machine offers, wired to one input, read on a thread that is not
 /// the frame's — the backend's own on Linux, CoreMIDI's on macOS and WinMM's on Windows.
@@ -52,20 +62,71 @@ compile_error!(
 pub mod midi {
     #[cfg(target_os = "linux")]
     pub use crate::platform::linux::midi::Midi;
-    #[cfg(target_os = "macos")]
-    pub use crate::platform::macos::midi::Midi;
-    #[cfg(target_os = "windows")]
-    pub use crate::platform::windows::midi::Midi;
+    #[cfg(not(target_os = "linux"))]
+    pub use crate::platform::midir::Midi;
+}
+
+/// What `read` makes of each device of a class GStreamer lists, in its order. Empty where it
+/// cannot be asked, which is not an error: every panel offers a default beside the list.
+#[cfg(not(target_os = "macos"))]
+fn devices<T>(class: &str, read: impl FnMut(&gstreamer::Device) -> Option<T>) -> Vec<T> {
+    use gstreamer::prelude::*;
+    if gstreamer::init().is_err() {
+        return Vec::new();
+    }
+    // Ours before any monitor loads a system's NDI plugin in its place: see `video::ndi`.
+    let _ = crate::video::ndi::register();
+    let monitor = gstreamer::DeviceMonitor::new();
+    monitor.add_filter(Some(class), None);
+    if monitor.start().is_err() {
+        return Vec::new();
+    }
+    let found = monitor.devices().iter().filter_map(read).collect();
+    monitor.stop();
+    found
+}
+
+/// A capture as a [`crate::video::Camera`] reads it: the slots its source writes each frame and
+/// its end into. The [`Cast`](screen::Cast) or [`Inlet`](syphon::Inlet) it came from must outlive
+/// the camera — dropping that stops the source.
+#[derive(Clone)]
+pub struct Stream {
+    pub(crate) frame: screen::Slot<Arc<crate::nodes::Frame>>,
+    pub(crate) error: screen::Slot<String>,
+    pub(crate) description: String,
+}
+
+impl Stream {
+    /// The slots this stream's frames and its end are written into.
+    pub fn head(&self) -> screen::Head {
+        screen::Head::Slots {
+            frame: Arc::clone(&self.frame),
+            error: Arc::clone(&self.error),
+            description: self.description.clone(),
+        }
+    }
+}
+
+impl PartialEq for Stream {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.frame, &other.frame)
+    }
+}
+
+impl Eq for Stream {}
+
+impl std::fmt::Debug for Stream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Stream").field(&self.description).finish()
+    }
 }
 
 /// The calling thread's own CPU time, the clock that stands still while the thread is blocked,
 /// for the Status box's line between work and waiting on the GPU (`synth::meter`):
 /// `CLOCK_THREAD_CPUTIME_ID` on Linux and macOS, `GetThreadTimes` on Windows.
 pub mod clock {
-    #[cfg(target_os = "linux")]
-    pub use crate::platform::linux::clock::thread_cpu;
-    #[cfg(target_os = "macos")]
-    pub use crate::platform::macos::clock::thread_cpu;
+    #[cfg(unix)]
+    pub use crate::platform::unix::thread_cpu;
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::clock::thread_cpu;
 }
@@ -142,10 +203,12 @@ impl From<String> for Head {
 /// capture writes each frame and its end into itself. Windows has no picker: its `Pending`
 /// answers on the first poll, with the primary monitor, read by a GStreamer element.
 pub mod screen {
+    #[cfg(target_os = "macos")]
+    pub use crate::platform::Stream;
     #[cfg(target_os = "linux")]
     pub use crate::platform::linux::screen::{Cast, Pending, Stream, ask};
     #[cfg(target_os = "macos")]
-    pub use crate::platform::macos::screen::{Cast, Pending, Stream, ask};
+    pub use crate::platform::macos::screen::{Cast, Pending, ask};
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::screen::{Cast, Pending, Stream, ask};
 
@@ -201,16 +264,13 @@ pub mod syphon {
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::syphon::{Client, Inlet, Server, Surface, pump, servers};
 
-    use crate::nodes::Frame;
     #[cfg(target_os = "linux")]
     use crate::platform::linux::syphon as here;
     #[cfg(target_os = "macos")]
     use crate::platform::macos::syphon as here;
-    use crate::platform::screen::{Head, Slot};
     #[cfg(target_os = "windows")]
     use crate::platform::windows::syphon as here;
     use std::cell::Cell;
-    use std::sync::Arc;
 
     /// What the service is called where a person reads it: Syphon on a Mac, Spout on Windows,
     /// and Syphon on Linux, which has neither and says so in [`ABSENT`].
@@ -295,41 +355,6 @@ pub mod syphon {
         pub transparent: bool,
     }
 
-    /// An [`Inlet`] as a [`crate::video::Camera`] reads it: the slots its client writes each
-    /// frame and its end into. The inlet must outlive the camera — dropping it stops the
-    /// client.
-    #[derive(Clone)]
-    pub struct Stream {
-        pub(crate) frame: Slot<Arc<Frame>>,
-        pub(crate) error: Slot<String>,
-        pub(crate) description: String,
-    }
-
-    impl Stream {
-        /// The slots this stream's frames and its end are written into.
-        pub fn head(&self) -> Head {
-            Head::Slots {
-                frame: Arc::clone(&self.frame),
-                error: Arc::clone(&self.error),
-                description: self.description.clone(),
-            }
-        }
-    }
-
-    impl PartialEq for Stream {
-        fn eq(&self, other: &Self) -> bool {
-            Arc::ptr_eq(&self.frame, &other.frame)
-        }
-    }
-
-    impl Eq for Stream {}
-
-    impl std::fmt::Debug for Stream {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.debug_tuple("Stream").field(&self.description).finish()
-        }
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -405,6 +430,27 @@ pub mod files {
         /// A file, with a filter named for what it holds. An empty extension list is any file.
         File(&'static str, &'static [&'static str]),
     }
+
+    /// `rfd`'s dialog for `pick`, opened at `start`, and its answer: what each machine's `pick`
+    /// comes down to, on a thread it may block.
+    pub(super) fn dialog(
+        pick: Pick,
+        start: Option<&std::path::Path>,
+    ) -> Option<std::path::PathBuf> {
+        let mut dialog = rfd::FileDialog::new();
+        if let Pick::File(label, extensions) = pick
+            && !extensions.is_empty()
+        {
+            dialog = dialog.add_filter(label, extensions);
+        }
+        if let Some(dir) = start {
+            dialog = dialog.set_directory(dir);
+        }
+        match pick {
+            Pick::Folder => dialog.pick_folder(),
+            Pick::File(..) => dialog.pick_file(),
+        }
+    }
 }
 
 /// Where this user's files live: `config` for preferences, `data` for what the app keeps for
@@ -426,14 +472,14 @@ pub mod files {
 pub mod dirs {
     #[cfg(target_os = "linux")]
     pub use crate::platform::linux::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, claim, config, data, documents, is_ours,
-        replace, sync,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
     };
     #[cfg(target_os = "macos")]
     pub use crate::platform::macos::dirs::{
-        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, claim, config, data, documents, is_ours,
-        replace, sync,
+        DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, config, data, documents,
     };
+    #[cfg(unix)]
+    pub use crate::platform::unix::{claim, is_ours, replace, sync};
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::dirs::{
         DENIED_HINT, DOCUMENTS_UNSET, NOT_IN_NAMES, claim, config, data, documents, is_ours,
@@ -477,12 +523,10 @@ pub mod fonts {
 /// frame's menus up, `Bar::take` hands back what was chosen since the last frame, and
 /// `Bar::pasteboard` is the system clipboard's text, for a Paste the bar took the key of.
 pub mod menu {
-    #[cfg(target_os = "linux")]
-    pub use crate::platform::linux::menu::Bar;
     #[cfg(target_os = "macos")]
     pub use crate::platform::macos::menu::Bar;
-    #[cfg(target_os = "windows")]
-    pub use crate::platform::windows::menu::Bar;
+    #[cfg(not(target_os = "macos"))]
+    pub use crate::platform::without::menu::Bar;
 
     /// One menu, on the bar or inside another.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -561,11 +605,27 @@ pub mod notices {
 /// drops itself, and `FileDrop` is there and says nothing.
 pub mod filedrop {
     #[cfg(target_os = "linux")]
-    pub use crate::platform::linux::filedrop::{Drag, FileDrop};
-    #[cfg(target_os = "macos")]
-    pub use crate::platform::macos::filedrop::{Drag, FileDrop};
-    #[cfg(target_os = "windows")]
-    pub use crate::platform::windows::filedrop::{Drag, FileDrop};
+    pub use crate::platform::linux::filedrop::FileDrop;
+    #[cfg(not(target_os = "linux"))]
+    pub use crate::platform::without::filedrop::FileDrop;
+    use std::path::PathBuf;
+
+    /// What a drag did over the editor's window. Positions are the surface's, in logical pixels.
+    #[derive(Debug, Clone, PartialEq)]
+    pub enum Drag {
+        /// Files came over the window. `files` is empty where the source would not say which.
+        Entered {
+            files: Vec<PathBuf>,
+            at: (f32, f32),
+        },
+        Moved((f32, f32)),
+        /// They left, or the drag was cancelled.
+        Left,
+        Dropped {
+            files: Vec<PathBuf>,
+            at: (f32, f32),
+        },
+    }
 }
 
 /// What `--check` asks of the machine ([`crate::check`]): the GStreamer elements the app makes,
@@ -624,11 +684,13 @@ pub mod gpu {
 /// and dropping it stops it.
 pub mod audio {
     #[cfg(target_os = "linux")]
-    pub use crate::platform::linux::audio::{Tap, element, sources};
+    pub use crate::platform::linux::audio::{element, sources};
     #[cfg(target_os = "macos")]
     pub use crate::platform::macos::audio::{Tap, element, sources};
     #[cfg(target_os = "windows")]
-    pub use crate::platform::windows::audio::{Tap, element, sources};
+    pub use crate::platform::windows::audio::{element, sources};
+    #[cfg(not(target_os = "macos"))]
+    pub use crate::platform::without::audio::Tap;
 
     /// One thing that can be listened to.
     #[derive(Debug, Clone, PartialEq, Eq)]

@@ -4,7 +4,8 @@
 //! refused, and nothing here can be made, so every method is unreachable. PipeWire's video
 //! sources are the Linux counterpart, and a proposal of their own (`proposals/syphon.md`).
 
-use crate::platform::syphon::{Described, Look, Stream};
+use crate::platform::Stream;
+use crate::platform::syphon::{Described, Look};
 use std::time::Duration;
 
 /// Why each ask is refused.

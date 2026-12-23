@@ -108,7 +108,7 @@ In the order a person on a Mac would notice them missing.
    subscription for a second client to make, and closes the connection of every port no
    longer offered. A port is known by its CoreMIDI unique ID, which a device keeps across
    being unplugged, so Rescan drops a device that went away and wires it in again when it is
-   back. See `platform/macos/midi.rs`.
+   back. See `platform/midir.rs`.
 6. **The loopback and named inputs.** A named input is `osxaudiosrc device=<AudioDeviceID>`
    from the device monitor over `Audio/Source`. The loopback has no device on macOS: from
    14.2, a Core Audio process tap (`AudioHardwareCreateProcessTap` over a `CATapDescription`

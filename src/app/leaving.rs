@@ -28,34 +28,31 @@ pub(super) enum Pending {
 }
 
 impl Pending {
-    /// It as something to do: `Quit`.
+    /// It as something to do, as something being done inside a sentence, and as the button that
+    /// goes on over a show, never mistaken for the menu entry that asked.
+    fn words(&self) -> [&'static str; 3] {
+        match self {
+            Self::Quit => ["Quit", "quitting", "Quit anyway"],
+            Self::Restart => ["Restart", "restarting", "Restart anyway"],
+            Self::OpenDialog | Self::Open(_) => [
+                "Open another project",
+                "opening another project",
+                "Open anyway",
+            ],
+            Self::NewDialog => [
+                "Start a new project",
+                "starting a new project",
+                "New anyway",
+            ],
+        }
+    }
+
     pub(super) fn verb(&self) -> &'static str {
-        match self {
-            Self::Quit => "Quit",
-            Self::Restart => "Restart",
-            Self::OpenDialog | Self::Open(_) => "Open another project",
-            Self::NewDialog => "Start a new project",
-        }
+        self.words()[0]
     }
 
-    /// It as something being done, inside a sentence: `quitting`.
     pub(super) fn doing(&self) -> &'static str {
-        match self {
-            Self::Quit => "quitting",
-            Self::Restart => "restarting",
-            Self::OpenDialog | Self::Open(_) => "opening another project",
-            Self::NewDialog => "starting a new project",
-        }
-    }
-
-    /// The button that goes on over a show, never mistaken for the menu entry that asked.
-    fn anyway(&self) -> &'static str {
-        match self {
-            Self::Quit => "Quit anyway",
-            Self::Restart => "Restart anyway",
-            Self::OpenDialog | Self::Open(_) => "Open anyway",
-            Self::NewDialog => "New anyway",
-        }
+        self.words()[1]
     }
 }
 
@@ -167,7 +164,7 @@ impl App {
                 ui.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             Pending::OpenDialog => self.ask_for_file(FileAsk::OpenProject),
-            Pending::NewDialog => self.ask_project_name(crate::ui::project_name::Purpose::New),
+            Pending::NewDialog => self.ask_project_name(Purpose::New),
             Pending::Open(root) => self.open_project(root),
         }
     }
@@ -226,7 +223,7 @@ impl App {
             // With no unsaved edits, the show is the whole question, and keeping it on is what
             // Enter does.
             let answers = vec![
-                Answer::apart(pending.anyway(), Leave::Anyway),
+                Answer::apart(pending.words()[2], Leave::Anyway),
                 Answer::main("Cancel", Leave::Stay),
             ];
             (air.question(&pending), answers)

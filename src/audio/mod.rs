@@ -82,7 +82,8 @@ pub const CROSSING_LOG: usize = 16;
 /// One threshold crossing, and the sample it happened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Crossing {
-    /// Which threshold: a band index, or `VOLUME_BAND`.
+    /// Which threshold: a band index, or [`BANDS`] for the volume. Volume is not a band — it is
+    /// the whole signal — but it thresholds identically, so it rides in the same log.
     pub band: u8,
     /// True when the level rose through the threshold, false when it fell back.
     pub down: bool,

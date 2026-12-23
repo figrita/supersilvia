@@ -142,9 +142,10 @@ fn the_pure_modules_reach_no_graphical_crate_through_the_crate() {
 
 /// Each operating system's crates are named in its own backend and nowhere else: Linux's —
 /// `libloading` among them, which opens the NDI® runtime by its path — in `platform/linux/`,
-/// macOS's in `platform/macos/`, Windows' — `windows` — in `platform/windows/`, `midir` in the
-/// last two, `rustix`, Linux's and macOS's thread clock and user id, in the first two, and `rfd`, which is
-/// every machine's file dialogs, in all three. Apple's own bindings — every `objc2` crate,
+/// macOS's in `platform/macos/`, Windows' — `windows` — in `platform/windows/`. What two of them
+/// share is one file each: `midir`, macOS's and Windows' MIDI, in `platform/midir.rs`, and
+/// `rustix`, Linux's and macOS's thread clock and user id, in `platform/unix.rs`. `rfd`, every
+/// machine's file dialogs, is anywhere in `platform/`. Apple's own bindings — every `objc2` crate,
 /// `dispatch2` and `block2` — are macOS's, and `render/` may name them too, since the Metal
 /// import of an `IOSurface` is the renderer's, as `render/` may name `windows` for the
 /// Direct3D 12 import of a decoder's texture. `block2` is Syphon's, for the block a client is
@@ -175,9 +176,9 @@ fn the_os_crates_are_named_only_in_their_backends() {
         ("fontconfig", &[LINUX]),
         ("tokio", &[LINUX]),
         ("gstreamer_allocators", &[LINUX]),
-        ("rustix", &[LINUX, MACOS]),
-        ("rfd", &[LINUX, MACOS, WINDOWS]),
-        ("midir", &[MACOS, WINDOWS]),
+        ("rustix", &["src/platform/unix.rs"]),
+        ("rfd", &["src/platform/"]),
+        ("midir", &["src/platform/midir.rs"]),
         ("windows", &[WINDOWS, RENDER]),
         ("objc2*", &[MACOS, RENDER]),
         ("dispatch2", &[MACOS, RENDER]),

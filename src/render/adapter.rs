@@ -26,8 +26,8 @@
 
 use wgpu::{AdapterInfo, Backend, DeviceType};
 
-/// The environment variable that names an adapter: an index into the list [`describe_all`]
-/// prints, `vendor:device` in hex, [`INTEGRATED`], or a case-insensitive substring of its name.
+/// The environment variable that names an adapter: an index into the list a
+/// refusal prints, `vendor:device` in hex, [`INTEGRATED`], or a case-insensitive substring of its name.
 pub const ADAPTER_ENV: &str = "SUPERSILVIA_ADAPTER";
 
 /// The environment variable that lets a software adapter be chosen, when set to `1`.

@@ -25,8 +25,9 @@
 //! `Send` on the objects that cross to the thread that uses them. Each block says why it holds.
 
 use crate::nodes::{Frame, IoSurface, Layout, Mapped, Pixels, Planes, Redrawn, Yuv};
+use crate::platform::Stream;
 use crate::platform::screen::Slot;
-use crate::platform::syphon::{Described, Look, Stream};
+use crate::platform::syphon::{Described, Look};
 use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, NSObject};

@@ -1383,6 +1383,14 @@ impl NodeDef {
         self.outputs.iter().find(|p| p.key == key)
     }
 
+    /// What the number `key` is on a new node; zero where there is no such number.
+    pub fn number(&self, key: &str) -> f32 {
+        match self.input(key).map(|p| &p.control) {
+            Some(Control::Number { default, .. }) => *default,
+            _ => 0.0,
+        }
+    }
+
     pub fn option(&self, key: &str) -> Option<&OptionDef> {
         self.options.iter().find(|o| o.key == key)
     }

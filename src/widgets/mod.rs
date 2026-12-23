@@ -271,13 +271,7 @@ impl RegionUi<'_> {
         if let Some(v) = arrived {
             return v as f32;
         }
-        if let Some(ControlValue::Float(v)) = self.node.controls.get(key) {
-            return *v;
-        }
-        match self.node.def.input(key).map(|p| &p.control) {
-            Some(crate::nodes::Control::Number { default, .. }) => *default,
-            _ => 0.0,
-        }
+        self.node.number(key)
     }
 
     /// One of this node's own numbers, drawn as the inset s-number the library already draws

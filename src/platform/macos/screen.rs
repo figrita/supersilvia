@@ -44,7 +44,8 @@
 
 use super::pixels;
 use crate::nodes::Frame;
-use crate::platform::screen::{Head, Slot};
+use crate::platform::Stream;
+use crate::platform::screen::Slot;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::Retained;
 use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
@@ -142,40 +143,6 @@ impl Session {
         settle(false);
         let queue = self.queue.clone();
         queue.exec_async(move || drop(self));
-    }
-}
-
-/// A cast as a [`crate::video::Camera`] names it: the slots its stream writes. The [`Cast`] it
-/// came from must outlive the camera — dropping it stops the stream.
-#[derive(Clone)]
-pub struct Stream {
-    frame: Slot<Arc<Frame>>,
-    error: Slot<String>,
-    description: String,
-}
-
-impl Stream {
-    /// The slots this stream's frames and its end are written into.
-    pub fn head(&self) -> Head {
-        Head::Slots {
-            frame: Arc::clone(&self.frame),
-            error: Arc::clone(&self.error),
-            description: self.description.clone(),
-        }
-    }
-}
-
-impl PartialEq for Stream {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.frame, &other.frame)
-    }
-}
-
-impl Eq for Stream {}
-
-impl std::fmt::Debug for Stream {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Stream").field(&self.description).finish()
     }
 }
 

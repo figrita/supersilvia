@@ -1032,47 +1032,9 @@ impl Synth {
                 elapsed,
                 now,
             );
-            // A dual output is the one CPU work a node with no `cpu` half has: its formula
-            // in Rust, evaluated for whichever of its outputs the graph has resolved to a
-            // uniform number, and once per item for one it has resolved to a list.
-            // Producers come first in this order, so a chain of them settles in one frame. A
-            // field is withdrawn — a field has no reading — and the row then draws nothing.
-            for out in def.outputs {
-                if out.eval.is_none() && out.eval_color.is_none() {
-                    continue;
-                }
-                let rate = ctx
-                    .node(id)
-                    .and_then(|n| n.output(out.key))
-                    .and_then(|p| p.ty.rate());
-                let one = rate == Some(crate::graph::Rate::Uniform);
-                let list = rate == Some(crate::graph::Rate::List);
-                if let Some(eval) = out.eval_color {
-                    if one {
-                        let value = eval(id, &ctx);
-                        ctx.publish_color(id, out.key, value);
-                    } else {
-                        ctx.withdraw_color(id, out.key);
-                    }
-                    if list {
-                        ctx.publish_color_per_item(id, out.key, eval);
-                    } else {
-                        ctx.withdraw_color_list(id, out.key);
-                    }
-                } else if let Some(eval) = out.eval {
-                    if one {
-                        let value = eval(id, &ctx);
-                        ctx.publish(id, out.key, value);
-                    } else {
-                        ctx.withdraw(id, out.key);
-                    }
-                    if list {
-                        ctx.publish_per_item(id, out.key, eval);
-                    } else {
-                        ctx.withdraw_list(id, out.key);
-                    }
-                }
-            }
+            // The one CPU work a node with no `cpu` half has. Producers come first in this order,
+            // so a chain of them settles in one frame.
+            ctx.publish_duals(id);
             let Some(cpu) = &def.cpu else {
                 if let Some(started) = started {
                     let took = meter::thread_cpu().saturating_sub(started);

@@ -17,7 +17,6 @@
 use crate::audio::device::DEFAULT_MONITOR;
 use crate::platform::Head;
 use crate::platform::audio::Source;
-use gstreamer as gst;
 use gstreamer::prelude::*;
 
 /// What a loopback's name ends in, after the output endpoint's ID.
@@ -28,41 +27,25 @@ const MONITOR: &str = ".monitor";
 /// Empty where GStreamer cannot be asked, which is not an error: the panel still offers the
 /// default input and the loopback.
 pub fn sources() -> Vec<Source> {
-    if gst::init().is_err() {
-        return Vec::new();
-    }
-    // Ours before any monitor loads a system's NDI plugin in its place: see `video::ndi`.
-    let _ = crate::video::ndi::register();
-    let monitor = gst::DeviceMonitor::new();
-    monitor.add_filter(Some("Audio/Source"), None);
-    if monitor.start().is_err() {
-        return Vec::new();
-    }
-    let found = monitor
-        .devices()
-        .iter()
-        .filter_map(|d| {
-            let props = d.properties()?;
-            if props.get::<String>("device.api").ok()? != "wasapi2" {
-                return None;
-            }
-            let id: String = props.get("device.id").ok()?;
-            let loopback = props
-                .get::<bool>("wasapi2.device.loopback")
-                .unwrap_or(false);
-            Some(Source {
-                name: if loopback {
-                    format!("{id}{MONITOR}")
-                } else {
-                    id
-                },
-                label: d.display_name().to_string(),
-                monitor: loopback,
-            })
+    crate::platform::devices("Audio/Source", |d| {
+        let props = d.properties()?;
+        if props.get::<String>("device.api").ok()? != "wasapi2" {
+            return None;
+        }
+        let id: String = props.get("device.id").ok()?;
+        let loopback = props
+            .get::<bool>("wasapi2.device.loopback")
+            .unwrap_or(false);
+        Some(Source {
+            name: if loopback {
+                format!("{id}{MONITOR}")
+            } else {
+                id
+            },
+            label: d.display_name().to_string(),
+            monitor: loopback,
         })
-        .collect();
-    monitor.stop();
-    found
+    })
 }
 
 /// The source element for an input by its endpoint ID, an output's loopback by the ID with
@@ -82,27 +65,6 @@ pub fn element(name: &str) -> Result<Head, String> {
     } else {
         Head::on(INPUT, "device", name)
     })
-}
-
-/// A loopback read without GStreamer. Never made here: every name, the loopback's included,
-/// is a WASAPI endpoint [`element`] opens.
-pub enum Tap {}
-
-impl Tap {
-    /// `None`: GStreamer opens every name.
-    pub fn open(_name: &str) -> Option<Result<Self, String>> {
-        None
-    }
-
-    /// Never called.
-    pub fn rate(&self) -> u32 {
-        match *self {}
-    }
-
-    /// Never called.
-    pub fn start(&mut self, _analyze: impl FnMut(&[f32]) + Send + 'static) -> Result<(), String> {
-        match *self {}
-    }
 }
 
 #[cfg(test)]

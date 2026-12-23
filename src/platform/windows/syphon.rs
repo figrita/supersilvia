@@ -43,8 +43,9 @@ mod receive;
 mod registry;
 
 use crate::nodes::{D3d12Plane, D3d12Texture, Frame, Layout, Pixels, Yuv};
+use crate::platform::Stream;
 use crate::platform::screen::Slot;
-use crate::platform::syphon::{BOTTOM_FIRST, Described, Look, PREFIX, Stream};
+use crate::platform::syphon::{BOTTOM_FIRST, Described, Look, PREFIX};
 use d3d11::{Bridge, Device, Done, Fence};
 use registry::{Access, Entry, Info};
 use std::sync::atomic::Ordering;

@@ -30,19 +30,7 @@ use std::path::{Path, PathBuf};
 
 /// Put the Mac's open panel up and wait for the answer. `None` is a panel closed without one.
 pub fn pick(pick: Pick, start: Option<&Path>) -> Option<PathBuf> {
-    let mut dialog = rfd::FileDialog::new();
-    if let Pick::File(label, extensions) = pick
-        && !extensions.is_empty()
-    {
-        dialog = dialog.add_filter(label, extensions);
-    }
-    if let Some(dir) = start {
-        dialog = dialog.set_directory(dir);
-    }
-    match pick {
-        Pick::Folder => dialog.pick_folder(),
-        Pick::File(..) => dialog.pick_file(),
-    }
+    crate::platform::files::dialog(pick, start)
 }
 
 /// What the file manager is called, for a button that opens it: *Show in Finder*.

@@ -831,17 +831,13 @@ fn title(ui: &Ui, cx: &NodeCtx<'_>, header: Rect, marks: &Marks) {
 fn sampling_warning(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, taps: f64) {
     let theme = cx.theme();
     let name = cx.name();
-    let w = ui.interact(rect, ui.id().with(("node-sampling", name)), Sense::hover());
-    crate::ui::cursor(&w, CursorIcon::Help);
-    if w.hovered() {
-        ui.painter()
-            .circle_filled(rect.center(), rect.width() * 0.5, theme.bg_hover());
-    }
-    icon::paint(
-        ui.painter(),
-        Rect::from_center_size(rect.center(), rect.size() * 0.8),
-        Icon::Warning,
+    let w = header_warning(
+        ui,
+        rect,
+        ("node-sampling", name),
+        0.8,
         theme.accent(),
+        theme,
     );
     // Built only while the pointer is on it, as `port`'s own hover text is: the sentence
     // is 180 bytes that would otherwise be formatted and thrown away every frame.
@@ -853,6 +849,27 @@ fn sampling_warning(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, taps: f64) {
         WidgetType::Other,
         format_args!("{name} sampling {taps:.1}/px"),
     );
+}
+
+/// A warning triangle on a node's header, at `scale` of its square: the disc under it while the
+/// pointer is on it, and the pointer that says there is more to read.
+fn header_warning(
+    ui: &mut Ui,
+    rect: Rect,
+    id: impl eframe::egui::AsIdSalt,
+    scale: f32,
+    tint: Color32,
+    theme: &crate::ui::theme::Theme,
+) -> Response {
+    let w = ui.interact(rect, ui.id().with(id), Sense::hover());
+    crate::ui::cursor(&w, CursorIcon::Help);
+    if w.hovered() {
+        ui.painter()
+            .circle_filled(rect.center(), rect.width() * 0.5, theme.bg_hover());
+    }
+    let icon = Rect::from_center_size(rect.center(), rect.size() * scale);
+    icon::paint(ui.painter(), icon, Icon::Warning, tint);
+    w
 }
 
 /// silvia's sentence for a node whose measured taps have multiplied, with the count.
@@ -870,18 +887,7 @@ fn sampling_sentence(taps: f64) -> String {
 fn fault_flag(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, why: &str, taps: Option<f64>) {
     let theme = cx.theme();
     let name = cx.name();
-    let w = ui.interact(rect, ui.id().with(("node-fault", name)), Sense::hover());
-    crate::ui::cursor(&w, CursorIcon::Help);
-    if w.hovered() {
-        ui.painter()
-            .circle_filled(rect.center(), rect.width() * 0.5, theme.bg_hover());
-    }
-    icon::paint(
-        ui.painter(),
-        Rect::from_center_size(rect.center(), rect.size() * 0.85),
-        Icon::Warning,
-        theme.danger(),
-    );
+    let w = header_warning(ui, rect, ("node-fault", name), 0.85, theme.danger(), theme);
     if w.hovered() {
         w.clone().on_hover_text(match taps {
             Some(taps) => format!("{why}\n\n{}", sampling_sentence(taps)),
@@ -898,10 +904,7 @@ fn fault_flag(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, why: &str, taps: Option
 /// is where the port hangs off the node's true edge.
 fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
     let (node, def, theme, zoom) = (cx.node, cx.node.def, cx.theme(), cx.zoom());
-    let small = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
+    let small = tiny(zoom);
     // One buffer for every readout this node draws. A readout's text changes on most frames,
     // so it is a fresh galley whatever happens; what it must not also be is a fresh
     // allocation per uniform number output per frame, and a node like `audioin` has six.
@@ -1717,10 +1720,7 @@ fn row_heading_of(def: &'static nodes::NodeDef, key: &'static str) -> Option<nod
 /// with the accent kept for the one cell that is a live capture.
 fn readout_lines(ui: &Ui, cx: &NodeCtx<'_>, readout: &crate::ui::OutputReadout) {
     let (theme, zoom) = (cx.theme(), cx.zoom());
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
+    let font = tiny(zoom);
     // Three cells across the body, each a dot and a word.
     let Some(line) = cx.block(canvas::Row::Readout) else {
         return;
@@ -2768,10 +2768,7 @@ fn setting_row(
         band.left_center() + vec2(12.0 * zoom, 0.0),
         Align2::LEFT_CENTER,
         input.label,
-        FontId::proportional(crate::ui::theme::font_size(
-            crate::ui::theme::FONT_TINY,
-            zoom,
-        )),
+        tiny(zoom),
         theme.text_secondary(),
     );
     let slot = control_slot(band, zoom);
@@ -2787,6 +2784,72 @@ fn setting_row(
     }
 }
 
+/// The font of a node's rows.
+fn tiny(zoom: f32) -> FontId {
+    FontId::proportional(crate::ui::theme::font_size(
+        crate::ui::theme::FONT_TINY,
+        zoom,
+    ))
+}
+
+/// A row that says how something is going, with the place of its one button: the recording's
+/// and each way out's, so they are one shape.
+struct StatusRow<'a> {
+    label: &'a str,
+    /// The control it speaks for.
+    key: &'static str,
+    line: &'a str,
+    mark: Icon,
+    ink: Color32,
+    /// Where the mark stands, past the label.
+    column: f32,
+}
+
+impl StatusRow<'_> {
+    /// Draw it, the line cut short where it meets the button. Returns the line's hover, and
+    /// where the button goes.
+    fn show(&self, ui: &mut Ui, cx: &NodeCtx<'_>, band: Rect) -> (Response, Rect) {
+        let (theme, zoom) = (cx.theme(), cx.zoom());
+        let font = tiny(zoom);
+        let middle = band.center().y;
+        let size = vec2(SEND_BUTTON, crate::ui::press::SIZE) * zoom;
+        let left = band.max.x - CONTROL_INSET * zoom - size.x;
+        let button = Rect::from_min_size(Pos2::new(left, middle - size.y * 0.5), size);
+        ui.painter().text(
+            band.left_center() + vec2(12.0 * zoom, 0.0),
+            Align2::LEFT_CENTER,
+            self.label,
+            font.clone(),
+            theme.text_secondary(),
+        );
+        status_mark(ui, self.column, middle, font.size, self.mark, self.ink);
+        let text_at = self.column + 2.0 * advance(ui.ctx(), &font);
+        let room = (left - SEND_GAP * zoom - text_at).max(0.0);
+        ui.painter().text(
+            Pos2::new(text_at, middle),
+            Align2::LEFT_CENTER,
+            fit_text(ui.ctx(), &font, self.line, room, Keep::Start).0,
+            font,
+            self.ink,
+        );
+        let line = Rect::from_min_max(
+            Pos2::new(self.column, band.min.y),
+            Pos2::new(left, band.max.y),
+        );
+        let hover = ui.interact(
+            line,
+            ui.id().with(("row-status", cx.id, self.key)),
+            Sense::hover(),
+        );
+        crate::ui::accessible(
+            &hover,
+            WidgetType::Label,
+            format_args!("{}.status {}", cx.control(self.key), self.line),
+        );
+        (hover, button)
+    }
+}
+
 /// What the Record row is called.
 const RECORD_LABEL: &str = "Record";
 
@@ -2799,18 +2862,7 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     use crate::nodes::output::{self, Press as Asks};
     use crate::ui::press;
     let (theme, zoom) = (cx.theme(), cx.zoom());
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
-    let advance = advance(ui.ctx(), &font);
-    ui.painter().text(
-        band.left_center() + vec2(12.0 * zoom, 0.0),
-        Align2::LEFT_CENTER,
-        RECORD_LABEL,
-        font.clone(),
-        theme.text_secondary(),
-    );
+    let advance = advance(ui.ctx(), &tiny(zoom));
     let readout = cx.frame.readouts.get(&cx.id);
     let recording = readout.and_then(|r| r.recording);
     let error = readout.and_then(|r| r.record_error.as_deref());
@@ -2823,14 +2875,6 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         rendering,
     );
 
-    let (w, h) = (SEND_BUTTON * zoom, press::SIZE * zoom);
-    let button = Rect::from_min_size(
-        Pos2::new(
-            band.max.x - CONTROL_INSET * zoom - w,
-            band.center().y - h * 0.5,
-        ),
-        vec2(w, h),
-    );
     let column = band.min.x + 12.0 * zoom + (RECORD_LABEL.chars().count() + 1) as f32 * advance;
     let failed = !status.on_air && error.is_some() && !rendering;
     // The accent, as the status line's capture cell: a recording running is the state a
@@ -2844,33 +2888,15 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     } else {
         theme.text_muted()
     };
-    status_mark(
-        ui,
+    let row = StatusRow {
+        label: RECORD_LABEL,
+        key: "record",
+        line: &status.line,
+        mark: state_icon(status.on_air, failed),
+        ink,
         column,
-        band.center().y,
-        font.size,
-        state_icon(status.on_air, failed),
-        ink,
-    );
-    let text_at = column + 2.0 * advance;
-    let room = (button.min.x - SEND_GAP * zoom - text_at).max(0.0);
-    ui.painter().text(
-        Pos2::new(text_at, band.center().y),
-        Align2::LEFT_CENTER,
-        fit_text(ui.ctx(), &font, &status.line, room, Keep::Start).0,
-        font,
-        ink,
-    );
-    let line = Rect::from_min_max(
-        Pos2::new(column, band.min.y),
-        Pos2::new(button.min.x, band.max.y),
-    );
-    let hover = ui.interact(line, ui.id().with(("record-status", cx.id)), Sense::hover());
-    crate::ui::accessible(
-        &hover,
-        WidgetType::Label,
-        format_args!("{}.status {}", cx.control("record"), status.line),
-    );
+    };
+    let (hover, button) = row.show(ui, cx, band);
     if hover.hovered() {
         hover.on_hover_text(output::record_hover(
             error
@@ -3048,10 +3074,7 @@ const NAME_LABEL: &str = "Name";
 fn name_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     use crate::nodes::output;
     let (node, theme, zoom) = (cx.node, cx.theme(), cx.zoom());
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
+    let font = tiny(zoom);
     ui.painter().text(
         band.left_center() + vec2(12.0 * zoom, 0.0),
         Align2::LEFT_CENTER,
@@ -3096,18 +3119,7 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
     use crate::nodes::output::{self, Press as Asks, Way};
     use crate::ui::press;
     let (node, theme, zoom) = (cx.node, cx.theme(), cx.zoom());
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
-    let advance = advance(ui.ctx(), &font);
-    ui.painter().text(
-        band.left_center() + vec2(12.0 * zoom, 0.0),
-        Align2::LEFT_CENTER,
-        way.label(),
-        font.clone(),
-        theme.text_secondary(),
-    );
+    let advance = advance(ui.ctx(), &tiny(zoom));
     let on = canvas::tick(node, way.key()).unwrap_or(false);
     // The name is needed only to say it is on air, so an Output sending nothing builds none.
     let name = if on {
@@ -3122,14 +3134,6 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
     };
     let status = output::status(on, &name, error, missing);
 
-    let (w, h) = (SEND_BUTTON * zoom, press::SIZE * zoom);
-    let button = Rect::from_min_size(
-        Pos2::new(
-            band.max.x - CONTROL_INSET * zoom - w,
-            band.center().y - h * 0.5,
-        ),
-        vec2(w, h),
-    );
     let column = send_column(node, band, zoom, advance);
     let failed = on && error.is_some() && missing.is_none();
     let ink = if status.on_air {
@@ -3139,37 +3143,15 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
     } else {
         theme.text_muted()
     };
-    status_mark(
-        ui,
+    let row = StatusRow {
+        label: way.label(),
+        key: way.key(),
+        line: &status.line,
+        mark: state_icon(status.on_air, failed),
+        ink,
         column,
-        band.center().y,
-        font.size,
-        state_icon(status.on_air, failed),
-        ink,
-    );
-    let text_at = column + 2.0 * advance;
-    let room = (button.min.x - SEND_GAP * zoom - text_at).max(0.0);
-    ui.painter().text(
-        Pos2::new(text_at, band.center().y),
-        Align2::LEFT_CENTER,
-        fit_text(ui.ctx(), &font, &status.line, room, Keep::Start).0,
-        font,
-        ink,
-    );
-    let line = Rect::from_min_max(
-        Pos2::new(column, band.min.y),
-        Pos2::new(button.min.x, band.max.y),
-    );
-    let hover = ui.interact(
-        line,
-        ui.id().with(("send-status", cx.id, way.key())),
-        Sense::hover(),
-    );
-    crate::ui::accessible(
-        &hover,
-        WidgetType::Label,
-        format_args!("{}.status {}", cx.control(way.key()), status.line),
-    );
+    };
+    let (hover, button) = row.show(ui, cx, band);
     if hover.hovered() {
         hover.on_hover_text(output::status_hover(
             way,
@@ -3216,10 +3198,7 @@ fn choice_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, key: 
     let &[(first, first_caption), (second, second_caption)] = option.choices else {
         return;
     };
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
+    let font = tiny(zoom);
     ui.painter().text(
         Pos2::new(band.min.x + 12.0 * zoom, band.center().y),
         Align2::LEFT_CENTER,
@@ -3297,10 +3276,7 @@ fn option_row(
     use crate::command::Command;
     use crate::ui::OpenControl;
     let (node, id, def, theme, zoom) = (cx.node, cx.id, cx.node.def, cx.theme(), cx.zoom());
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
+    let font = tiny(zoom);
     let option_def = def.option(key);
     // The declared label, falling back to the key when the option is not in the registry.
     // Measured, not assumed: what is left of the row after it is how wide the select may
@@ -3335,10 +3311,7 @@ fn option_row(
     // select's height, beside the label — and wide enough for its longest number and its
     // unit.
     if let Some(bounds) = option_def.and_then(|o| o.number) {
-        let font = FontId::proportional(crate::ui::theme::font_size(
-            crate::ui::theme::FONT_TINY,
-            zoom,
-        ));
+        let font = tiny(zoom);
         let digits = [bounds.min, bounds.max]
             .map(|v| bounds.written(v).chars().count())
             .into_iter()
@@ -3707,10 +3680,7 @@ fn formula_row(
         None,
         theme.edge(),
     );
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
+    let font = tiny(zoom);
     ui.painter().text(
         button.center(),
         eframe::egui::Align2::CENTER_CENTER,
@@ -4023,10 +3993,7 @@ fn select_button(
     theme: &crate::ui::theme::Theme,
     zoom: f32,
 ) -> Response {
-    let font = FontId::proportional(crate::ui::theme::font_size(
-        crate::ui::theme::FONT_TINY,
-        zoom,
-    ));
+    let font = tiny(zoom);
     let chevron = select.state != SelectState::Overridden;
     let pad = SELECT_PAD * zoom;
     // Everything the box holds besides the label.

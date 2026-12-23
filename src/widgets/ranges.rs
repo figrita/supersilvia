@@ -19,7 +19,7 @@
 //! backwards, and the tooltip already says so.
 
 use super::{RegionDef, RegionEvent, RegionUi};
-use crate::graph::{ControlValue, Node};
+use crate::graph::Node;
 use crate::nodes::reframerange::{IN_MAX, IN_MIN, OUT_MAX, OUT_MIN};
 use crate::ui::{canvas, press, theme};
 use eframe::egui::{Align2, FontId, Rect, pos2, vec2};
@@ -87,8 +87,8 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let name = r.name("swap");
     if press::click(r.ui, rect, "Swap Output Min/Max", &name, r.theme, z, None) {
         out.push(RegionEvent::Controls(vec![
-            write(r.node, OUT_MIN, value(r.node, OUT_MAX)),
-            write(r.node, OUT_MAX, value(r.node, OUT_MIN)),
+            r.node.fitted(OUT_MIN, r.node.number(OUT_MAX)),
+            r.node.fitted(OUT_MAX, r.node.number(OUT_MIN)),
         ]));
     }
     out
@@ -125,32 +125,10 @@ fn row(
         let name = r.name(&format!("{min_key}.{key}"));
         if press::click(r.ui, rect, caption, &name, r.theme, z, None) {
             picked = Some(RegionEvent::Controls(vec![
-                write(r.node, min_key, *min),
-                write(r.node, max_key, *max),
+                r.node.fitted(min_key, *min),
+                r.node.fitted(max_key, *max),
             ]));
         }
     }
     picked
-}
-
-/// One control's value on this node, or its definition's default where nothing has been
-/// written yet.
-fn value(node: &Node, key: &str) -> f32 {
-    if let Some(ControlValue::Float(v)) = node.controls.get(key) {
-        return *v;
-    }
-    match node.def.input(key).map(|p| &p.control) {
-        Some(crate::nodes::Control::Number { default, .. }) => *default,
-        _ => 0.0,
-    }
-}
-
-/// A control written to, fitted to the range it actually has on this node: a knob whose ends
-/// have been narrowed by hand cannot be pushed outside them by a preset.
-fn write(node: &Node, key: &'static str, v: f32) -> (&'static str, ControlValue) {
-    let fitted = match crate::nodes::control_range(node.def, node, key) {
-        Some(range) => v.clamp(range.min, range.max),
-        None => v,
-    };
-    (key, ControlValue::Float(fitted))
 }

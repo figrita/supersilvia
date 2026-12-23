@@ -64,7 +64,14 @@ pub struct Group {
     pub what: &'static str,
     /// Whether the app runs without them.
     pub required: bool,
-    pub elements: &'static [Element],
+    /// In as many lists as they are shared in.
+    pub elements: &'static [&'static [Element]],
+}
+
+impl Group {
+    fn elements(&self) -> impl Iterator<Item = &'static Element> {
+        self.elements.iter().copied().flatten()
+    }
 }
 
 /// Shorthand for the element tables in `platform/`.
@@ -257,9 +264,13 @@ fn elements() -> Vec<Line> {
     platform::check::GROUPS
         .iter()
         .map(|group| {
-            let missing: Vec<&Element> = group.elements.iter().filter(|e| !has(e.name)).collect();
+            let missing: Vec<&Element> = group.elements().filter(|e| !has(e.name)).collect();
             if missing.is_empty() {
-                return Line::new(Verdict::Pass, group.what, elements_named(group.elements));
+                return Line::new(
+                    Verdict::Pass,
+                    group.what,
+                    elements_named(&group.elements().collect::<Vec<_>>()),
+                );
             }
             let verdict = if group.required {
                 Verdict::Fail
@@ -272,7 +283,7 @@ fn elements() -> Vec<Line> {
 }
 
 /// A group's elements, for a line that passes.
-fn elements_named(elements: &[Element]) -> String {
+fn elements_named(elements: &[&Element]) -> String {
     match elements {
         [one] => one.name.to_string(),
         many => format!("all {}", many.len()),
@@ -477,7 +488,7 @@ mod tests {
     fn no_element_is_in_two_groups() {
         let mut seen = std::collections::HashSet::new();
         for group in platform::check::GROUPS {
-            for e in group.elements {
+            for e in group.elements() {
                 assert!(seen.insert(e.name), "{} is in two groups", e.name);
             }
         }

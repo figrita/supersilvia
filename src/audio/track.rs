@@ -476,19 +476,7 @@ fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str, sink: &gst_app:
         if pad.is_linked() {
             return;
         }
-        let Ok(sink) = gst::ElementFactory::make("fakesink")
-            .property("async", false)
-            .property("sync", false)
-            .build()
-        else {
-            return;
-        };
-        if pipeline.add(&sink).is_ok()
-            && let Some(sinkpad) = sink.static_pad("sink")
-            && pad.link(&sinkpad).is_ok()
-        {
-            let _ = sink.sync_state_with_parent();
-        }
+        crate::video::drain(&pipeline, pad);
     });
 }
 

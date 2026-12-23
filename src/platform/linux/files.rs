@@ -26,19 +26,7 @@ pub fn pick(pick: Pick, start: Option<&Path>) -> Option<PathBuf> {
     // runtime, and the D-Bus connection underneath it is the one every portal call in the
     // process shares. See `super::portal`.
     let _guard = super::portal::runtime().enter();
-    let mut dialog = rfd::FileDialog::new();
-    if let Pick::File(label, extensions) = pick
-        && !extensions.is_empty()
-    {
-        dialog = dialog.add_filter(label, extensions);
-    }
-    if let Some(dir) = start {
-        dialog = dialog.set_directory(dir);
-    }
-    match pick {
-        Pick::Folder => dialog.pick_folder(),
-        Pick::File(..) => dialog.pick_file(),
-    }
+    crate::platform::files::dialog(pick, start)
 }
 
 /// What the file manager is called, for a button that opens it: *Show in Files*.

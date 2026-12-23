@@ -122,6 +122,57 @@ pub struct Codec {
     pub(crate) delivery: &'static str,
 }
 
+/// NVIDIA's codecs, H.264 first, each through NVENC and then through its CUDA encoder, for the
+/// machines whose [`CODECS`] list them.
+#[cfg(not(target_os = "macos"))]
+pub(crate) const NVENC: [Codec; 5] = [
+    Codec {
+        name: "nv-h264",
+        encoder: "nvh264enc",
+        plugin: "nvcodec",
+        decoder: "nvh264dec",
+        parser: "h264parse",
+        intra: "gop-size=1 rc-mode=constqp",
+        delivery: "rc-mode=constqp",
+    },
+    Codec {
+        name: "nvcuda-h264",
+        encoder: "nvcudah264enc",
+        plugin: "nvcodec",
+        decoder: "nvh264dec",
+        parser: "h264parse",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
+    },
+    Codec {
+        name: "nv-h265",
+        encoder: "nvh265enc",
+        plugin: "nvcodec",
+        decoder: "nvh265dec",
+        parser: "h265parse",
+        intra: "gop-size=1 rc-mode=constqp",
+        delivery: "rc-mode=constqp",
+    },
+    Codec {
+        name: "nvcuda-h265",
+        encoder: "nvcudah265enc",
+        plugin: "nvcodec",
+        decoder: "nvh265dec",
+        parser: "h265parse",
+        intra: "gop-size=1 rate-control=cqp",
+        delivery: "rate-control=cqp",
+    },
+    Codec {
+        name: "nv-av1",
+        encoder: "nvav1enc",
+        plugin: "nvcodec",
+        decoder: "nvav1dec",
+        parser: "av1parse",
+        intra: "gop-size=1 rc-mode=constqp",
+        delivery: "rc-mode=constqp",
+    },
+];
+
 pub use crate::platform::video::CODECS;
 
 impl Codec {
@@ -714,19 +765,7 @@ fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str) {
         if is_video {
             return;
         }
-        let Ok(sink) = gst::ElementFactory::make("fakesink")
-            .property("async", false)
-            .property("sync", false)
-            .build()
-        else {
-            return;
-        };
-        if pipeline.add(&sink).is_ok()
-            && let Some(sinkpad) = sink.static_pad("sink")
-            && pad.link(&sinkpad).is_ok()
-        {
-            let _ = sink.sync_state_with_parent();
-        }
+        super::drain(&pipeline, pad);
     });
 }
 
