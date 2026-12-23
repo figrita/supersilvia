@@ -536,6 +536,15 @@ pub fn row(ui: &mut Ui, def: &NodeDef, selected: bool, follow: bool, theme: &The
     }
 }
 
+/// Where a row's name ends, from the row's left edge.
+pub fn name_end(ui: &Ui, label: &str) -> f32 {
+    let font = FontId::proportional(theme::FONT_BASE);
+    let name = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font, eframe::egui::Color32::WHITE);
+    LABEL_AT + name.size().x
+}
+
 /// A menu row's ground, icon and label. Two highlights, as silvia has: the keyboard's
 /// selection, and `:hover` under the pointer — which is why a pointer resting on one row while
 /// the keys walk another reads correctly. Every node row and the Nodes menu's categories draw

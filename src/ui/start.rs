@@ -52,8 +52,10 @@ use eframe::egui::{
 const OPEN_DELAY: f64 = 0.2;
 /// How long an open submenu survives the pointer leaving it or its category.
 const CLOSE_DELAY: f64 = 0.3;
-/// Width of the category column and of every submenu. silvia's 16rem.
-const WIDTH: f32 = 220.0;
+/// The narrowest a list is, however short its names.
+const LEAST_WIDTH: f32 = 120.0;
+/// The room after the longest name in a list.
+const AFTER: f32 = 14.0;
 /// The button, and how far it floats off the canvas's bottom-left corner.
 const BUTTON_HEIGHT: f32 = 18.0;
 const BUTTON_PAD: f32 = 10.0;
@@ -278,14 +280,15 @@ pub fn show(
             popup::frame(ui.style(), theme, Theme::border_strong)
                 .inner_margin(FRAME_PAD)
                 .show(ui, |ui| {
-                    ui.set_width(WIDTH);
+                    let width = width_of(ui, &tree);
+                    ui.set_width(width);
                     // Flush, like every menu: the height above is computed from the rows, and
                     // a gap between them would put the panel's bottom edge over the button.
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (index, entry) in tree.iter().enumerate() {
                         let selected = menu.depth == 0 && menu.selected(0) == Some(index);
                         let (rect, clicked) =
-                            category_row(ui, entry, WIDTH, selected, false, theme);
+                            category_row(ui, entry, width, selected, false, theme);
                         first.push(rect);
                         if clicked {
                             match entry {
@@ -315,7 +318,8 @@ pub fn show(
                 let tall = (entries.len() as f32)
                     .mul_add(browse::ROW_HEIGHT, FRAME_PAD * 2.0 + 2.0)
                     .min(screen.height() - MARGIN * 2.0);
-                let wide = WIDTH + FRAME_PAD * 2.0;
+                let width = width_of(ui, entries);
+                let wide = width + FRAME_PAD * 2.0;
                 // Beside its row, or as far right as the window lets it be: a submenu two deep
                 // in a narrow window covers part of the one it came from rather than running
                 // off the edge.
@@ -338,7 +342,7 @@ pub fn show(
                     popup::frame(ui.style(), theme, Theme::border_strong)
                         .inner_margin(FRAME_PAD)
                         .show(ui, |ui| {
-                            ui.set_width(WIDTH);
+                            ui.set_width(width);
                             ScrollArea::vertical()
                                 .id_salt(("nodes-menu-submenu", at))
                                 .max_height(tall)
@@ -461,6 +465,15 @@ fn crossings(menu: &mut StartMenu, over: Over, now: f64) {
             }
         }
     }
+}
+
+/// How wide a list of these is: its longest name, and the ▶ after it where one has a submenu.
+fn width_of(ui: &Ui, entries: &[Entry]) -> f32 {
+    let widest = entries.iter().map(|entry| match entry {
+        Entry::Node(def) => browse::name_end(ui, def.label),
+        Entry::Group(group) => browse::name_end(ui, group.label) + MORE_ICON + MORE_MARGIN,
+    });
+    (widest.fold(0.0, f32::max) + AFTER).max(LEAST_WIDTH).ceil()
 }
 
 /// One row that is not a node: an icon, a name, and the ▶ that says it has a submenu

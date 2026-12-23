@@ -633,7 +633,7 @@ node — and it is why the browser holds both positions itself rather than being
 says nothing of the node's ports: a hand picks a node by what it does, and the one time its ports
 decide, [a cable let go over empty canvas](#cables), the list holds only nodes
 that take the cable. The same row function draws the Nodes menu's submenus, so the two lists
-cannot drift apart.
+cannot drift apart. Each list of the Nodes menu is as wide as its own longest name.
 
 **A node is searched by name and by the ordinary words for it.** A label says what a node is
 called and a person types what they want, so every node has a row of words in
