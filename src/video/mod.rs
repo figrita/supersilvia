@@ -61,6 +61,7 @@ pub mod reel;
 pub mod silence;
 pub mod steady;
 pub mod stills;
+pub mod strip;
 pub mod syphon;
 pub mod text;
 mod unfinished;

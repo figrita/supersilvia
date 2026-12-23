@@ -22,7 +22,7 @@
 
 mod media;
 
-pub use media::Carried;
+pub use media::{Carried, Narrowed};
 
 use crate::audio::{BANDS, Scope, bands, device};
 use crate::maininput::{AudioSource, MainInput, VideoSource};
@@ -75,6 +75,24 @@ pub enum MainInputAction {
     ImportMedia,
     /// Show this file on the project tab.
     OpenMedia(String),
+    /// Put this on the timeline in front, at its playhead.
+    AddToTimeline(crate::timeline::Source),
+    /// Show the workspace this patch is on.
+    GoToPatch(crate::graph::NodeId),
+}
+
+/// The timeline in front, and the patches that can go on it.
+pub struct Onto<'a> {
+    pub name: &'a str,
+    pub patches: Vec<Patch<'a>>,
+}
+
+/// A patch as it is offered to a timeline: an Output, under its workspace's name.
+pub struct Patch<'a> {
+    pub node: crate::graph::NodeId,
+    pub name: String,
+    /// Its picture as the workspace was last saved with.
+    pub picture: Option<&'a eframe::egui::TextureHandle>,
 }
 
 /// The read-only slice of the world the panel draws from.
@@ -112,12 +130,14 @@ pub struct MainInputView<'a> {
     pub folds: MainInputFolds,
     /// Whether the project's media is listed under the sources.
     pub lists_media: bool,
+    /// The timeline in front, where one is.
+    pub onto: Option<Onto<'a>>,
     /// Every file in `assets/`, for the picker; the panel filters them to what each source plays.
     pub assets: &'a [crate::project::AssetInfo],
     /// Each asset's poster, by reference, as `App` has decoded them so far.
     pub posters: &'a std::collections::HashMap<String, Option<eframe::egui::TextureHandle>>,
-    /// How long each asset plays, by reference, where that is known.
-    pub seconds: &'a std::collections::HashMap<String, f64>,
+    /// How long, how large and how fast each asset is, by reference, where that is known.
+    pub shapes: &'a crate::video::look::Shapes,
     /// Which picker is up: `Some(false)` the clip's, `Some(true)` the sound's. `App`'s, so
     /// the panel stays a draw-and-return.
     pub picker: Option<bool>,
@@ -131,6 +151,8 @@ pub struct MainInputOutput {
     pub preview: Option<Thumbnail>,
     /// The sources' part of the panel, where a file carried onto it is played.
     pub sources: Option<Rect>,
+    /// Where each patch's picture now goes, and what of it is in sight.
+    pub patches: Vec<(Thumbnail, Rect)>,
 }
 
 /// The analyzer's height. The same proportion a node's scope region gives it: a third spectrum
@@ -154,11 +176,11 @@ const VIDEO_CHOICES: [(&str, &str); 6] = [
     ("file", "File"),
 ];
 
-/// Draw what is under the panel's header. `search` is what the media is narrowed to.
+/// Draw what is under the panel's header. `narrowed` is what the media is narrowed to.
 pub fn show(
     ui: &mut Ui,
     view: &MainInputView<'_>,
-    search: &mut String,
+    narrowed: &mut Narrowed,
     theme: &Theme,
     lock_cursor: bool,
 ) -> MainInputOutput {
@@ -221,7 +243,7 @@ pub fn show(
 
     // The project tab lists the same files, so there it is not said twice.
     if view.lists_media && panel::part(ui, "Media", &mut folds.media, theme) {
-        media::show(ui, view, top, search, theme, &mut out);
+        media::show(ui, view, top, narrowed, theme, &mut out);
     }
     if folds != view.folds {
         out.actions.push(MainInputAction::SetFolds(folds));
