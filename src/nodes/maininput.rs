@@ -18,9 +18,8 @@
 //! against a clip plays against the panel's camera unchanged.
 
 use crate::graph::NodeId;
-use crate::graph::PortType::VaryingColor;
 use crate::nodes::{
-    Category, CpuDef, CpuNode, FrameOf, NodeDef, OutputDef, OutputKind, TickContext, audio_ports,
+    Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext, audio_ports,
 };
 use std::sync::Arc;
 
@@ -36,27 +35,7 @@ pub static DEF: NodeDef = NodeDef {
     // the point. So not `audio_inputs!`, which would add a second.
     inputs: &[],
     outputs: crate::audio_outputs![
-        OutputDef {
-            key: "frame",
-            label: "Frame",
-            ty: VaryingColor,
-            kind: OutputKind::Texture,
-            frame: Some(FrameOf::Texture("frame")),
-            // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
-            // aspect, v flipped once because rows are uploaded top first, and mirrored outward
-            // past its own edge by the texture's own wrap mode, set in render/mod.rs.
-            wgsl: |node, ctx, _func| {
-                let tex = ctx.texture_uniform(node, "frame");
-                let sampler = ctx.sampler(node, "frame");
-                format!(
-                    "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-                )
-            },
-            ..OutputDef::EMPTY
-        },
+        crate::nodes::FRAME,
         OutputDef {
             key: "level",
             label: "Level",

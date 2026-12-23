@@ -26,10 +26,9 @@
 //! persist, and the Main Input does* in docs/decisions.md.
 
 use crate::graph::NodeId;
-use crate::graph::PortType::{Action, VaryingColor};
+use crate::graph::PortType::Action;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Frame, FrameOf, Gate, InputDef, NodeDef, OutputDef,
-    OutputKind, TickContext,
+    Category, Control, CpuDef, CpuNode, Frame, Gate, InputDef, NodeDef, TickContext,
 };
 use crate::platform::screen;
 use crate::video::{Camera, Source};
@@ -57,27 +56,7 @@ pub static DEF: NodeDef = NodeDef {
             control: Control::Press,
         },
     ],
-    outputs: &[OutputDef {
-        key: "frame",
-        label: "Frame",
-        ty: VaryingColor,
-        kind: OutputKind::Texture,
-        frame: Some(FrameOf::Texture("frame")),
-        // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
-        // aspect, v flipped because rows are uploaded top first, and mirrored outward past
-        // its own edge by the texture's own wrap mode.
-        wgsl: |node, ctx, _func| {
-            let tex = ctx.texture_uniform(node, "frame");
-            let sampler = ctx.sampler(node, "frame");
-            format!(
-                "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-            )
-        },
-        ..OutputDef::EMPTY
-    }],
+    outputs: &[crate::nodes::FRAME],
     options: &[crate::nodes::SHOW_PREVIEW],
     // What it is waiting for, and then what it is showing. A picker that is up is a minute
     // of nothing happening, and a node that says nothing during it reads as broken.

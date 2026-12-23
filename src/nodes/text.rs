@@ -82,18 +82,8 @@ pub static DEF: NodeDef = NodeDef {
             ty: VaryingColor,
             kind: OutputKind::Texture,
             frame: Some(FrameOf::Texture("ink")),
-            // The rasterized string: white letters on black, mapped from worldspace into the
-            // texture's own [0,1] by its real aspect, with v flipped because rows are
-            // uploaded top first — the same mapping the camera and the clip use, and
-            // mirrored outward past its own edge by the texture's own wrap mode.
-            wgsl: |node, ctx, _func| {
-                let tex = ctx.texture_uniform(node, "ink");
-                let sampler = ctx.sampler(node, "ink");
-                format!(
-                    "{}\n    return textureSampleLevel({tex}, {sampler}, t, 0.0);",
-                    sample_wgsl(&tex)
-                )
-            },
+            // The rasterized string: white letters on black.
+            wgsl: |node, ctx, _func| crate::nodes::framed(node, ctx, "ink"),
             ..OutputDef::EMPTY
         },
         OutputDef {
@@ -113,7 +103,7 @@ pub static DEF: NodeDef = NodeDef {
                 format!(
                     "{}\n    let mask = textureSampleLevel({tex}, {sampler}, t, 0.0).r;
     return mix({ground}, {ink}, mask);",
-                    sample_wgsl(&tex)
+                    crate::nodes::onto_picture(&tex, "let")
                 )
             },
             ..OutputDef::EMPTY
@@ -232,15 +222,6 @@ pub static DEF: NodeDef = NodeDef {
     }),
     ..NodeDef::EMPTY
 };
-
-/// The worldspace-to-texture mapping both bodies start from, declaring `t`.
-fn sample_wgsl(tex: &str) -> String {
-    format!(
-        "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);"
-    )
-}
 
 /// The sizes silvia's own control would take, whole, from 8 to 512 pixels.
 const SIZE: NumberField = NumberField {

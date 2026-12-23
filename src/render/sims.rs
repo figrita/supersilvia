@@ -2080,11 +2080,6 @@ impl Sims {
         sim.passes.len() as u64 + table_bytes(&sim.table).div_ceil(self.stride)
     }
 
-    /// The size of one layer of the world published under `port`, where there is one.
-    pub fn layer_size(&self, port: PortRef, layer: &str) -> Option<(u32, u32)> {
-        self.worlds.get(&port)?.layer(layer).map(|l| l.decl.size)
-    }
-
     /// Every port's layer, as it stands: what a draw's texture binding looks up first.
     pub fn views(&self) -> impl Iterator<Item = (PortRef, wgpu::TextureView)> + '_ {
         self.worlds.iter().flat_map(|(home, world)| {

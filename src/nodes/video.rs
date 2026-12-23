@@ -30,10 +30,9 @@
 
 use crate::audio::{self, bands};
 use crate::graph::NodeId;
-use crate::graph::PortType::{UniformNumber, VaryingColor};
+use crate::graph::PortType::UniformNumber;
 use crate::nodes::{
-    Category, CpuDef, CpuNode, Edge, Frame, FrameOf, NodeDef, OptionDef, OutputDef, OutputKind,
-    TickContext,
+    Category, CpuDef, CpuNode, Edge, Frame, NodeDef, OptionDef, OutputDef, TickContext,
 };
 use crate::video::clip::{self, Codec, Player, Settings, Transcode};
 use std::path::{Path, PathBuf};
@@ -55,27 +54,7 @@ pub static DEF: NodeDef = NodeDef {
         crate::nodes::timing::offset_row(TIMING, 0, UniformNumber),
     ],
     hidden: crate::nodes::audio_ports::TUNING,
-    outputs: crate::audio_outputs![OutputDef {
-        key: "frame",
-        label: "Frame",
-        ty: VaryingColor,
-        kind: OutputKind::Texture,
-        frame: Some(FrameOf::Texture("frame")),
-        // The same mapping as the camera: worldspace into the frame's own [0,1] by its real
-        // aspect, v flipped once because rows are uploaded top first, and mirrored outward
-        // past its own edge by the texture's own wrap mode, set in render/mod.rs.
-        wgsl: |node, ctx, _func| {
-            let tex = ctx.texture_uniform(node, "frame");
-            let sampler = ctx.sampler(node, "frame");
-            format!(
-                "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-            )
-        },
-        ..OutputDef::EMPTY
-    },],
+    outputs: crate::audio_outputs![crate::nodes::FRAME,],
     options: crate::nodes::timing::options![
         OptionDef {
             key: "file",

@@ -357,11 +357,6 @@ impl App {
         self.wall.open()
     }
 
-    /// Why there are no picture windows, where there are none — no Wayland, or no GPU.
-    pub fn no_picture_windows(&self) -> Option<&str> {
-        self.pictures.why_not()
-    }
-
     /// Act on one of a picture's two marks: its window, or its window fullscreen.
     ///
     /// The pop-out mark is a toggle, as **Open projector** was: the same click that opened

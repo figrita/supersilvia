@@ -1007,98 +1007,6 @@ impl Synth {
                     self.paces.remove(&id);
                 }
             }
-            // A dual output is the one CPU work a node with no `cpu` half has: its formula
-            // in Rust, evaluated for whichever of its outputs the graph has resolved to a
-            // uniform number, and once per item for one it has resolved to a list.
-            // Producers come first in this order, so a chain of them settles in one frame. A
-            // field is withdrawn — a field has no reading — and the row then draws nothing.
-            if def
-                .outputs
-                .iter()
-                .any(|o| o.eval.is_some() || o.eval_color.is_some())
-            {
-                let mut ctx = TickContext::new(
-                    graph,
-                    &mut self.uniforms,
-                    &mut self.uniform_colors,
-                    &mut self.lists,
-                    &mut self.color_lists,
-                    &mut self.texts,
-                    &mut self.frames,
-                    &mut self.sims,
-                    &mut self.actions,
-                    &self.late_actions,
-                    &mut self.jumps,
-                    &self.held,
-                    &self.readbacks,
-                    &assets,
-                    &self.seeks,
-                    &self.touches,
-                    feed,
-                    pointer,
-                    &mut control_writes,
-                    &mut value_writes,
-                    now.step(limit),
-                    elapsed,
-                    now,
-                );
-                for out in def.outputs {
-                    if let Some(eval) = out.eval_color {
-                        let rate = ctx
-                            .node(id)
-                            .and_then(|n| n.output(out.key))
-                            .and_then(|p| p.ty.rate());
-                        match rate {
-                            Some(crate::graph::Rate::Uniform) => {
-                                let value = eval(id, &ctx);
-                                ctx.publish_color(id, out.key, value);
-                                ctx.withdraw_color_list(id, out.key);
-                            }
-                            Some(crate::graph::Rate::List) => {
-                                ctx.publish_color_per_item(id, out.key, eval);
-                                ctx.withdraw_color(id, out.key);
-                            }
-                            _ => {
-                                ctx.withdraw_color(id, out.key);
-                                ctx.withdraw_color_list(id, out.key);
-                            }
-                        }
-                        continue;
-                    }
-                    let Some(eval) = out.eval else { continue };
-                    let rate = ctx
-                        .node(id)
-                        .and_then(|n| n.output(out.key))
-                        .and_then(|p| p.ty.rate());
-                    match rate {
-                        Some(crate::graph::Rate::Uniform) => {
-                            let value = eval(id, &ctx);
-                            ctx.publish(id, out.key, value);
-                            ctx.withdraw_list(id, out.key);
-                        }
-                        Some(crate::graph::Rate::List) => {
-                            ctx.publish_per_item(id, out.key, eval);
-                            ctx.withdraw(id, out.key);
-                        }
-                        _ => {
-                            ctx.withdraw(id, out.key);
-                            ctx.withdraw_list(id, out.key);
-                        }
-                    }
-                }
-            }
-            let Some(cpu) = &def.cpu else {
-                if let Some(started) = started {
-                    let took = meter::thread_cpu().saturating_sub(started);
-                    self.laps.node(id, def.slug, took);
-                }
-                continue;
-            };
-            let state = self
-                .cpu
-                .entry(id)
-                .or_insert_with(|| (def.slug, (cpu.create)()));
-            let time = own.unwrap_or(now);
             let mut ctx = TickContext::new(
                 graph,
                 &mut self.uniforms,
@@ -1120,11 +1028,65 @@ impl Synth {
                 pointer,
                 &mut control_writes,
                 &mut value_writes,
-                time.step(limit),
+                now.step(limit),
                 elapsed,
-                time,
-            )
-            .running_free(id, free);
+                now,
+            );
+            // A dual output is the one CPU work a node with no `cpu` half has: its formula
+            // in Rust, evaluated for whichever of its outputs the graph has resolved to a
+            // uniform number, and once per item for one it has resolved to a list.
+            // Producers come first in this order, so a chain of them settles in one frame. A
+            // field is withdrawn — a field has no reading — and the row then draws nothing.
+            for out in def.outputs {
+                if out.eval.is_none() && out.eval_color.is_none() {
+                    continue;
+                }
+                let rate = ctx
+                    .node(id)
+                    .and_then(|n| n.output(out.key))
+                    .and_then(|p| p.ty.rate());
+                let one = rate == Some(crate::graph::Rate::Uniform);
+                let list = rate == Some(crate::graph::Rate::List);
+                if let Some(eval) = out.eval_color {
+                    if one {
+                        let value = eval(id, &ctx);
+                        ctx.publish_color(id, out.key, value);
+                    } else {
+                        ctx.withdraw_color(id, out.key);
+                    }
+                    if list {
+                        ctx.publish_color_per_item(id, out.key, eval);
+                    } else {
+                        ctx.withdraw_color_list(id, out.key);
+                    }
+                } else if let Some(eval) = out.eval {
+                    if one {
+                        let value = eval(id, &ctx);
+                        ctx.publish(id, out.key, value);
+                    } else {
+                        ctx.withdraw(id, out.key);
+                    }
+                    if list {
+                        ctx.publish_per_item(id, out.key, eval);
+                    } else {
+                        ctx.withdraw_list(id, out.key);
+                    }
+                }
+            }
+            let Some(cpu) = &def.cpu else {
+                if let Some(started) = started {
+                    let took = meter::thread_cpu().saturating_sub(started);
+                    self.laps.node(id, def.slug, took);
+                }
+                continue;
+            };
+            let state = self
+                .cpu
+                .entry(id)
+                .or_insert_with(|| (def.slug, (cpu.create)()));
+            ctx.time = own.unwrap_or(now);
+            ctx.dt = ctx.time.step(limit);
+            let mut ctx = ctx.running_free(id, free);
             state.1.tick(id, &mut ctx);
             if let Some(started) = started {
                 let took = meter::thread_cpu().saturating_sub(started);

@@ -11,11 +11,7 @@
 //! than reading it opaque. Where the NDI runtime is missing, the node's status line says so.
 
 use crate::graph::NodeId;
-use crate::graph::PortType::VaryingColor;
-use crate::nodes::{
-    Category, CpuDef, CpuNode, Frame, FrameOf, NodeDef, OptionDef, OptionKind, OutputDef,
-    OutputKind, TickContext,
-};
+use crate::nodes::{Category, CpuDef, CpuNode, Frame, NodeDef, OptionDef, OptionKind, TickContext};
 use crate::video::ndi::{NONE, Receiver, menu};
 use std::sync::Arc;
 
@@ -27,27 +23,7 @@ pub static DEF: NodeDef = NodeDef {
     tooltip: "A picture another machine on the network sends over NDI®, as a texture. Choose \
               the source by its machine and its name; one that is not on the network is taken \
               up when it appears. Needs the NDI® runtime, from ndi.video.",
-    outputs: &[OutputDef {
-        key: "frame",
-        label: "Frame",
-        ty: VaryingColor,
-        kind: OutputKind::Texture,
-        frame: Some(FrameOf::Texture("frame")),
-        // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
-        // aspect, v flipped because the rows arrive top first, and mirrored outward past its
-        // own edge by the texture's own wrap mode.
-        wgsl: |node, ctx, _func| {
-            let tex = ctx.texture_uniform(node, "frame");
-            let sampler = ctx.sampler(node, "frame");
-            format!(
-                "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-            )
-        },
-        ..OutputDef::EMPTY
-    }],
+    outputs: &[crate::nodes::FRAME],
     options: &[
         OptionDef {
             key: "source",

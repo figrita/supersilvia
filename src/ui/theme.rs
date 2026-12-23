@@ -613,9 +613,6 @@ pub const FONT_BASE: f32 = 12.0;
 pub const FONT_TINY: f32 = FONT_BASE * 0.8;
 /// A side panel's name in its header bar, one step above the text under it.
 pub const FONT_TITLE: f32 = 13.0;
-/// A section's heading inside a panel: small capitals' worth of size, in the strong face.
-pub const FONT_SECTION: f32 = 10.5;
-
 /// The family of the strong face, Inter Medium: headings, and a name that has to stand out
 /// from the text around it. egui picks a face by family rather than by weight, so the weight
 /// is a family of its own.

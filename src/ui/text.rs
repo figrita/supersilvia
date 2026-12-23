@@ -432,7 +432,7 @@ pub fn number(
     theme: &Theme,
     zoom: f32,
 ) -> Option<f32> {
-    use eframe::egui::{Align, Align2, Event, Key, Pos2};
+    use eframe::egui::{Align, Align2, Event, Pos2};
 
     let id = ui.id().with(("number", &name));
     let focused = ui.memory(|m| m.has_focus(id));
@@ -535,29 +535,7 @@ pub fn number(
         format_args!("{name} {draft}"),
     );
 
-    // What was being typed, if anything: this frame's draft while the field had the
-    // keyboard, or the one it kept when the keyboard left between frames — a Tab away.
-    let pending = if focused { Some(draft.clone()) } else { stored };
-    if ui.input(|i| i.key_pressed(Key::Escape)) {
-        ui.data_mut(|d| d.remove::<String>(id));
-        return None;
-    }
-    // A click anywhere else commits on the frame it lands, rather than on the next one where
-    // egui reports the focus lost: the popup this field sits in may close on that same
-    // click, and a field that is not drawn again is never told.
-    let clicked_away =
-        response.has_focus() && ui.input(|i| i.pointer.any_click()) && !response.contains_pointer();
-    if (response.lost_focus() || clicked_away)
-        && let Some(text) = pending
-    {
-        response.surrender_focus();
-        ui.data_mut(|d| d.remove::<String>(id));
-        return bounds.read(&text);
-    }
-    if response.has_focus() {
-        ui.data_mut(|d| d.insert_temp(id, draft));
-    }
-    None
+    ended(ui, id, &response, focused, stored, draft).and_then(|text| bounds.read(&text))
 }
 
 /// Draw a one-line text field holding `value`, and return what it holds on the frame it is
@@ -637,21 +615,35 @@ pub fn line(
         response.on_hover_text(hover)
     };
 
+    ended(ui, id, &response, focused, stored, draft)
+}
+
+/// What a one-line field holds on the frame it is committed: Enter, or the field left. Escape
+/// drops what was typed. Until then the draft is kept for the next frame.
+fn ended(
+    ui: &Ui,
+    id: eframe::egui::Id,
+    response: &eframe::egui::Response,
+    focused: bool,
+    stored: Option<String>,
+    draft: String,
+) -> Option<String> {
     // What was being typed, if anything: this frame's draft while the field had the
-    // keyboard, or the one it kept when the keyboard left between frames.
+    // keyboard, or the one it kept when the keyboard left between frames — a Tab away.
     let pending = if focused { Some(draft.clone()) } else { stored };
     if ui.input(|i| i.key_pressed(eframe::egui::Key::Escape)) {
         ui.data_mut(|d| d.remove::<String>(id));
         return None;
     }
+    // A click anywhere else commits on the frame it lands, rather than on the next one where
+    // egui reports the focus lost: the popup this field sits in may close on that same
+    // click, and a field that is not drawn again is never told.
     let clicked_away =
         response.has_focus() && ui.input(|i| i.pointer.any_click()) && !response.contains_pointer();
-    if (response.lost_focus() || clicked_away)
-        && let Some(text) = pending
-    {
+    if (response.lost_focus() || clicked_away) && pending.is_some() {
         response.surrender_focus();
         ui.data_mut(|d| d.remove::<String>(id));
-        return Some(text);
+        return pending;
     }
     if response.has_focus() {
         ui.data_mut(|d| d.insert_temp(id, draft));

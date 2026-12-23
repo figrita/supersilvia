@@ -288,16 +288,6 @@ pub fn describe(info: &AdapterInfo) -> String {
     )
 }
 
-/// Every adapter offered, one per line, indexed as `SUPERSILVIA_ADAPTER` counts them.
-pub fn describe_all(adapters: &[AdapterInfo]) -> String {
-    adapters
-        .iter()
-        .enumerate()
-        .map(|(i, info)| format!("  [{i}] {}", describe(info)))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// [`choose`] over live adapters with what `asked` asks, returning the adapter itself. Logs
 /// the choice; a refusal names every adapter offered. The app passes [`Asked::from_env`], a
 /// test or a bench [`Asked::integrated`].

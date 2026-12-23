@@ -74,16 +74,7 @@ pub static DEF: NodeDef = NodeDef {
             // [0,1] by its real aspect, v flipped because rows are uploaded top first, and
             // mirrored outward past its own edge by the texture's own wrap mode — which is
             // what silvia asks for here too.
-            wgsl: |node, ctx, _func| {
-                let tex = ctx.texture_uniform(node, "output");
-                let sampler = ctx.sampler(node, "output");
-                format!(
-                    "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-                )
-            },
+            wgsl: |node, ctx, _func| crate::nodes::framed(node, ctx, "output"),
             ..OutputDef::EMPTY
         },
         OutputDef {

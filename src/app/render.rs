@@ -106,6 +106,27 @@ impl App {
             return Err("a recording is running: stop it first".to_string());
         }
         self.synth_runs()?;
+        self.playing_output(output)?;
+        if settings.frames == 0 {
+            return Err("a render of no frames".to_string());
+        }
+        if settings.format == Format::Video {
+            super::record::encoder_here()?;
+        }
+        let seq = self.media.begin_render(settings.destination.clone());
+        self.link.send(crate::synth::Msg::StartRender(Box::new(
+            crate::synth::thread::RenderRequest {
+                output,
+                settings: settings.clone(),
+                seq,
+            },
+        )));
+        Ok(())
+    }
+
+    /// `output`, where it is an Output with a picture going into it on an open workspace: what a
+    /// render and a recording both ask of it, or why it cannot be either.
+    pub(super) fn playing_output(&self, output: NodeId) -> Result<&crate::graph::Node, String> {
         let node = self
             .doc
             .graph()
@@ -129,21 +150,7 @@ impl App {
         {
             return Err("the Output has nothing connected".to_string());
         }
-        if settings.frames == 0 {
-            return Err("a render of no frames".to_string());
-        }
-        if settings.format == Format::Video {
-            super::record::encoder_here()?;
-        }
-        let seq = self.media.begin_render(settings.destination.clone());
-        self.link.send(crate::synth::Msg::StartRender(Box::new(
-            crate::synth::thread::RenderRequest {
-                output,
-                settings: settings.clone(),
-                seq,
-            },
-        )));
-        Ok(())
+        Ok(node)
     }
 
     /// What a render of `output` would be, read off the node: its three hidden numbers, its

@@ -71,6 +71,20 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
+/// `none`, then every name in `labels`: the menu of a node whose choices come and go with what is
+/// listed. `kept` holds the one made last, which is leaked once a listing that differs, which is
+/// a source starting or stopping.
+fn listed_menu(kept: &Mutex<Choices>, none: Choices, labels: &[String]) -> Choices {
+    let mut menu = kept.lock().unwrap_or_else(PoisonError::into_inner);
+    let listed = menu[none.len()..].iter().map(|&(value, _)| value);
+    if !listed.eq(labels.iter().map(String::as_str)) {
+        let names = labels.iter().map(|l| &*l.clone().leak());
+        let choices: Vec<_> = none.iter().copied().chain(names.map(|l| (l, l))).collect();
+        *menu = choices.leak();
+    }
+    *menu
+}
+
 /// What the Camera node's menu offers with no camera listed.
 const NO_CAMERAS: Choices = &[("auto", "Auto"), ("test", "Test pattern")];
 

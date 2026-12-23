@@ -72,10 +72,6 @@ pub const WAVEFORM_LEN: usize = 512;
 /// half the sample rate itself. Bin `k` is `k` times the sample rate over [`FFT_SIZE`].
 pub const RAW_BINS: usize = FFT_SIZE / 2;
 
-/// The band index a volume crossing carries. Volume is not a band — it is the whole signal —
-/// but it thresholds identically, so it rides in the same log.
-pub const VOLUME_BAND: u8 = BANDS as u8;
-
 /// How many crossings are kept for the frame thread to collect.
 ///
 /// A block is a few milliseconds and a frame is sixteen, so four or five arrive per frame at

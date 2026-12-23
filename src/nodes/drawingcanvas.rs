@@ -78,10 +78,9 @@ fn sample(node: NodeId, ctx: &mut crate::compile::CompileContext) -> String {
         "clamp" => "\n    t = clamp(t, vec2f(0.0), vec2f(1.0));",
         _ => "",
     };
+    let onto = crate::nodes::onto_picture(&tex, "var");
     format!(
-        "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    var t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);{wrap}
+        "{onto}{wrap}
     let c = textureSampleLevel({tex}, {sampler}, t, 0.0);"
     )
 }

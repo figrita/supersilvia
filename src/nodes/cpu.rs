@@ -1097,24 +1097,6 @@ impl<'a> TickContext<'a> {
         self.color_lists.insert(key, list);
     }
 
-    /// Publish one of `id`'s color list outputs for this frame: its first
-    /// [`crate::nodes::list::CAP`] straight colors, a NaN as zero.
-    pub fn publish_color_list(
-        &mut self,
-        id: NodeId,
-        port: &'static str,
-        items: impl IntoIterator<Item = [f32; 4]>,
-    ) {
-        let list = self.color_lists.entry(PortRef::new(id, port)).or_default();
-        list.clear();
-        list.extend(
-            items
-                .into_iter()
-                .take(crate::nodes::list::CAP)
-                .map(|c| c.map(|v| if v.is_finite() { v } else { 0.0 })),
-        );
-    }
-
     /// Take one of `id`'s color list outputs out of this frame.
     pub fn withdraw_color_list(&mut self, id: NodeId, port: &'static str) {
         self.color_lists.remove(&PortRef::new(id, port));

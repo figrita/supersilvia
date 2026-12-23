@@ -17,11 +17,7 @@
 //! there, and one that arrives in a file from a Mac or Windows lists nothing and says so.
 
 use crate::graph::NodeId;
-use crate::graph::PortType::VaryingColor;
-use crate::nodes::{
-    Category, CpuDef, CpuNode, Frame, FrameOf, NodeDef, OptionDef, OptionKind, OutputDef,
-    OutputKind, TickContext,
-};
+use crate::nodes::{Category, CpuDef, CpuNode, Frame, NodeDef, OptionDef, OptionKind, TickContext};
 use crate::platform::syphon::{Look, NAME};
 use crate::video::syphon::{NONE, Receiver, menu};
 use std::sync::Arc;
@@ -38,27 +34,7 @@ pub static DEF: NodeDef = NodeDef {
         "A picture another app on this Mac publishes over Syphon, as a texture. Choose the \
          server by its app and its name; one that is not running is taken up when it starts."
     },
-    outputs: &[OutputDef {
-        key: "frame",
-        label: "Frame",
-        ty: VaryingColor,
-        kind: OutputKind::Texture,
-        frame: Some(FrameOf::Texture("frame")),
-        // The camera's mapping exactly: worldspace into the frame's own [0,1] by its real
-        // aspect, v flipped because the copy leaves the rows top first, and mirrored outward
-        // past its own edge by the texture's own wrap mode.
-        wgsl: |node, ctx, _func| {
-            let tex = ctx.texture_uniform(node, "frame");
-            let sampler = ctx.sampler(node, "frame");
-            format!(
-                "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-            )
-        },
-        ..OutputDef::EMPTY
-    }],
+    outputs: &[crate::nodes::FRAME],
     options: &[
         OptionDef {
             key: "server",

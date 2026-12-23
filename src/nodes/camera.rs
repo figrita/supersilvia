@@ -32,10 +32,6 @@ pub static DEF: NodeDef = NodeDef {
         ty: VaryingColor,
         kind: OutputKind::Texture,
         frame: Some(FrameOf::Texture("frame")),
-        // Worldspace to the frame's own [0,1], using the frame's real aspect, so a 4:3
-        // camera in a 16:9 Output sits centerd and mirrors outward past its own edge — the
-        // texture's own wrap mode, set in render/mod.rs. Rows are uploaded top first, so v
-        // is flipped here once.
         wgsl: |node, ctx, _func| {
             let tex = ctx.texture_uniform(node, "frame");
             let sampler = ctx.sampler(node, "frame");
@@ -45,10 +41,9 @@ pub static DEF: NodeDef = NodeDef {
             } else {
                 ("let", "")
             };
+            let onto = crate::nodes::onto_picture(&tex, binding);
             format!(
-                "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    {binding} t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
+                "{onto}
 {mirror}    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
             )
         },

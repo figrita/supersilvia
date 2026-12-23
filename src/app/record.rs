@@ -63,29 +63,7 @@ impl App {
         if self.rendering() {
             return Err("a render is running: stop it first".to_string());
         }
-        let node = self
-            .doc
-            .graph()
-            .get(output)
-            .ok_or_else(|| "no such node".to_string())?;
-        if !node.def.is_output {
-            return Err("not an Output".to_string());
-        }
-        if !node
-            .workspaces
-            .iter()
-            .any(|w| self.project.session().open.contains(w))
-        {
-            return Err("the Output is on no open workspace".to_string());
-        }
-        if self
-            .doc
-            .graph()
-            .source_of(crate::graph::PortRef::new(output, "input"))
-            .is_none()
-        {
-            return Err("the Output has nothing connected".to_string());
-        }
+        let node = self.playing_output(output)?;
         if self.recording_of(output).is_some() {
             return Err("already recording".to_string());
         }

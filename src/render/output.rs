@@ -228,10 +228,6 @@ impl OutputRenderer {
         self.programs.held = hold;
     }
 
-    pub fn kept_programs(&self) -> usize {
-        self.programs.kept()
-    }
-
     /// The source a tap reading must come from, from now on.
     pub fn want(&mut self, source: Option<u64>) {
         self.readbacks.want(source);

@@ -1401,18 +1401,6 @@ impl Graph {
         seen
     }
 
-    /// Every node upstream of `node` over immediate data edges: everything its value is
-    /// computed from this frame.
-    pub fn upstream_of(&self, node: NodeId) -> HashSet<NodeId> {
-        self.walk([node], false)
-    }
-
-    /// Every node downstream of `node` over immediate data edges: everything computed from
-    /// its value this frame.
-    pub fn downstream_of(&self, node: NodeId) -> HashSet<NodeId> {
-        self.walk([node], true)
-    }
-
     /// Can `start` reach `goal` by following immediate data edges downstream? A node reaches
     /// itself. The cycle check asks it of a prospective cable. One walk per call: a caller
     /// asking about one node many times keeps the set, as a cable drag keeps a [`Reach`].

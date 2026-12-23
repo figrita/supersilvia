@@ -820,6 +820,37 @@ impl ValueDef {
     }
 }
 
+/// WGSL placing worldspace `uv` in a picture's own `[0,1]`, as `t`: by the picture's real aspect,
+/// so a 4:3 camera in a 16:9 Output sits centered, and v flipped once because rows are uploaded
+/// top first. `binding` is `let`, or `var` where the node moves `t` again.
+pub(crate) fn onto_picture(tex: &str, binding: &str) -> String {
+    format!(
+        "    let texSize = vec2f(textureDimensions({tex}));
+    let aspect = texSize.x / max(texSize.y, 1.0);
+    {binding} t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);"
+    )
+}
+
+/// The body of an output that is the picture published under `key`, sampled where it falls and
+/// mirrored outward past its own edge by the texture's own wrap mode.
+pub(crate) fn framed(node: NodeId, ctx: &mut CompileContext, key: &'static str) -> String {
+    let tex = ctx.texture_uniform(node, key);
+    let sampler = ctx.sampler(node, key);
+    let onto = onto_picture(&tex, "let");
+    format!("{onto}\n    return textureSampleLevel({tex}, {sampler}, t, 0.0);")
+}
+
+/// The picture a source publishes under `frame`.
+pub const FRAME: OutputDef = OutputDef {
+    key: "frame",
+    label: "Frame",
+    ty: PortType::VaryingColor,
+    kind: OutputKind::Texture,
+    frame: Some(FrameOf::Texture("frame")),
+    wgsl: |node, ctx, _func| framed(node, ctx, "frame"),
+    ..OutputDef::EMPTY
+};
+
 /// The heading over a source's own picture, for the node kinds that declare a
 /// [`Region::Preview`] to draw in.
 ///

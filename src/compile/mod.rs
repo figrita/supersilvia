@@ -279,6 +279,24 @@ pub struct CompileContext<'a> {
 }
 
 impl<'a> CompileContext<'a> {
+    /// The module `body` is, with everything it was assembled from.
+    fn into_shader(self, body: String) -> Shader {
+        let instanced: Vec<_> = self.instanced.iter().map(|(s, _)| *s).collect();
+        Shader {
+            body,
+            uniforms: self
+                .uniforms
+                .into_iter()
+                .map(|(name, provider)| (std::sync::Arc::from(&*name), provider))
+                .collect(),
+            diagnostics: self.diagnostics,
+            taps: self.taps,
+            thumbs: self.thumbs.iter().map(|(p, t, _)| (*p, *t)).collect(),
+            grid: self.grid,
+            instancing: instances::Instancing::of(&instanced),
+        }
+    }
+
     /// For unit tests in `nodes/` that need to run a generator without a whole compile.
     #[cfg(test)]
     pub fn new_for_test(graph: &'a Graph) -> Self {
@@ -1204,21 +1222,7 @@ fn build_with(graph: &Graph, output: NodeId, probe: bool) -> Option<Shader> {
     let root = ctx.input(output, root_key, "uv");
 
     let body = wgsl::assemble(&ctx, &root);
-    Some(Shader {
-        diagnostics: ctx.diagnostics,
-        thumbs: Vec::new(),
-        grid: 0,
-        instancing: instances::Instancing::of(
-            &ctx.instanced.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
-        ),
-        taps: ctx.taps,
-        uniforms: ctx
-            .uniforms
-            .into_iter()
-            .map(|(name, provider)| (std::sync::Arc::from(&*name), provider))
-            .collect(),
-        body,
-    })
+    Some(ctx.into_shader(body))
 }
 
 /// One inlet of a simulation node: its inputs evaluated over the frame, red to alpha, by the
@@ -1240,21 +1244,7 @@ fn build_inlet(graph: &Graph, node: NodeId, inlet: &crate::nodes::sim::Inlet) ->
         InletReads::Color(key) => ctx.input(node, key, "uv"),
     };
     let body = wgsl::assemble(&ctx, &root);
-    Shader {
-        diagnostics: ctx.diagnostics,
-        thumbs: Vec::new(),
-        grid: 0,
-        instancing: instances::Instancing::of(
-            &ctx.instanced.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
-        ),
-        taps: ctx.taps,
-        uniforms: ctx
-            .uniforms
-            .into_iter()
-            .map(|(name, provider)| (std::sync::Arc::from(&*name), provider))
-            .collect(),
-        body,
-    }
+    ctx.into_shader(body)
 }
 
 /// The most textures one pass binds: WebGPU's floor for sampled textures in a stage, which
@@ -1327,21 +1317,7 @@ fn build_items(graph: &Graph, items: &[Item]) -> Option<(Shader, Vec<String>)> {
     }
     let body = wgsl::assemble_pass(&ctx);
     let drawn = wgsl::thumb_functions(&ctx);
-    let shader = Shader {
-        diagnostics: ctx.diagnostics,
-        thumbs: ctx.thumbs.iter().map(|(p, t, _)| (*p, *t)).collect(),
-        grid: ctx.grid,
-        instancing: instances::Instancing::of(
-            &ctx.instanced.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
-        ),
-        taps: ctx.taps,
-        uniforms: ctx
-            .uniforms
-            .into_iter()
-            .map(|(name, provider)| (std::sync::Arc::from(&*name), provider))
-            .collect(),
-        body,
-    };
+    let shader = ctx.into_shader(body);
     Some((shader, drawn))
 }
 
@@ -1434,18 +1410,6 @@ fn build_pass(
 /// One node's measurement alone, as its pass runs it.
 fn build_measure(graph: &Graph, id: NodeId) -> Option<Shader> {
     build_items(graph, &[Item::Measure(id)]).map(|(shader, _)| shader)
-}
-
-/// Which output ports carry a texture, so the renderer knows what to bind.
-pub fn texture_outputs(shader: &Shader) -> Vec<(&str, NodeId, &'static str)> {
-    shader
-        .uniforms
-        .iter()
-        .filter_map(|(name, p)| match p {
-            UniformProvider::NodeTexture { node, port } => Some((&**name, *node, *port)),
-            _ => None,
-        })
-        .collect()
 }
 
 #[cfg(test)]

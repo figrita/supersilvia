@@ -132,16 +132,7 @@ pub static DEF: NodeDef = NodeDef {
             // aspect, v flipped because rows are uploaded top first — the same mapping the
             // Output's `frame` port uses, which on a square frame is silvia's own
             // `(uv + 1) * 0.5`.
-            wgsl: |node, ctx, _func| {
-                let tex = ctx.texture_uniform(node, "field");
-                let sampler = ctx.sampler(node, "field");
-                format!(
-                    "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
-                )
-            },
+            wgsl: |node, ctx, _func| crate::nodes::framed(node, ctx, "field"),
             ..OutputDef::EMPTY
         },
         OutputDef {
@@ -155,12 +146,11 @@ pub static DEF: NodeDef = NodeDef {
             wgsl: |node, ctx, _func| {
                 let tex = ctx.texture_uniform(node, "field");
                 let sampler = ctx.sampler(node, "field");
+                let onto = crate::nodes::onto_picture(&tex, "let");
                 let foreground = ctx.input(node, "foregroundColor", "uv");
                 let background = ctx.input(node, "backgroundColor", "uv");
                 format!(
-                    "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
+                    "{onto}
     let background = {background};
     if (t.x < {EDGE} || t.x > {FAR} || t.y < {EDGE} || t.y > {FAR}) {{
         return background;
@@ -180,10 +170,9 @@ pub static DEF: NodeDef = NodeDef {
             wgsl: |node, ctx, _func| {
                 let tex = ctx.texture_uniform(node, "field");
                 let sampler = ctx.sampler(node, "field");
+                let onto = crate::nodes::onto_picture(&tex, "let");
                 format!(
-                    "    let texSize = vec2f(textureDimensions({tex}));
-    let aspect = texSize.x / max(texSize.y, 1.0);
-    let t = vec2f((uv.x / aspect + 1.0) * 0.5, 1.0 - (uv.y + 1.0) * 0.5);
+                    "{onto}
     if (t.x < {EDGE} || t.x > {FAR} || t.y < {EDGE} || t.y > {FAR}) {{
         return 0.0;
     }}

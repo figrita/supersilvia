@@ -59,28 +59,7 @@ pub fn labels() -> Vec<String> {
 
 /// The Syphon node's menu: *None*, then every server listed now.
 pub fn menu() -> Choices {
-    let labels = labels();
-    let mut menu = MENU.lock().unwrap_or_else(PoisonError::into_inner);
-    let listed = &menu[1..];
-    let same = listed.len() == labels.len()
-        && listed
-            .iter()
-            .zip(&labels)
-            .all(|(&(value, _), label)| value == label.as_str());
-    if !same {
-        // Leaked once a listing that differs, which is a server starting or stopping.
-        let leak = |s: &str| &*Box::leak(s.to_owned().into_boxed_str());
-        let choices: Vec<_> = NONE
-            .iter()
-            .copied()
-            .chain(labels.iter().map(|l| {
-                let l = leak(l);
-                (l, l)
-            }))
-            .collect();
-        *menu = Box::leak(choices.into_boxed_slice());
-    }
-    *menu
+    super::listed_menu(&MENU, NONE, &labels())
 }
 
 /// A connection to a server: the camera reading the client's slots, and the client. The
