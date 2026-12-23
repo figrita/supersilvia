@@ -629,10 +629,11 @@ registry, and the only difference between them is where the panel sits and where
 lands. That pairing is silvia's — its quick menu and its quake bar are the same DOM
 node — and it is why the browser holds both positions itself rather than being told them.
 
-**The rows are the nodes' shapes, not their names.** Each carries the icon, the label, and
-the port glyphs the node would arrive with, in port colors and shapes, a circle, a diamond, a
-square or a plus as the node draws them, in the node's own left-to-right order. Choosing by shape is how anyone patching at speed reads a menu, and the same row
-function draws the Nodes menu's submenus, so the two lists cannot drift apart.
+**A row is the node's icon and its name**, and what the node is for is under the pointer. It
+says nothing of the node's ports: a hand picks a node by what it does, and the one time its ports
+decide, [a cable let go over empty canvas](#cables), the list holds only nodes
+that take the cable. The same row function draws the Nodes menu's submenus, so the two lists
+cannot drift apart.
 
 **A node is searched by name and by the ordinary words for it.** A label says what a node is
 called and a person types what they want, so every node has a row of words in

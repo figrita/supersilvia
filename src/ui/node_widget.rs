@@ -4880,7 +4880,7 @@ const PLUS_ARM: f32 = 0.42;
 /// It starts at an inner corner and goes round clockwise, because egui fills a closed path as a
 /// fan from its first point: every point of a plus is in sight of an inner corner, and not of a
 /// tip, so from there the fan covers the plus and nothing past it.
-pub fn plus(c: Pos2, r: f32, fill: Color32, stroke: Stroke) -> Shape {
+fn plus(c: Pos2, r: f32, fill: Color32, stroke: Stroke) -> Shape {
     let a = r * PLUS_ARM;
     Shape::Path(PathShape {
         points: [

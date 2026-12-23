@@ -28,12 +28,11 @@ use crate::ui::emoji;
 use crate::ui::popup;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Align, Align2, FontId, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, Stroke, TextEdit, Ui,
-    vec2,
+    Align, Align2, FontId, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, TextEdit, Ui, vec2,
 };
 
-/// Panel width. Wide enough for the longest label with its ports beside it.
-pub const WIDTH: f32 = 328.0;
+/// Panel width: the longest label, and the search with its checkbox beside it.
+pub const WIDTH: f32 = 260.0;
 /// How much list is shown before it scrolls.
 const LIST_HEIGHT: f32 = 300.0;
 /// One row, here and in the Nodes menu and the conversion menu: an 18-point icon with a little
@@ -44,8 +43,6 @@ pub const ROW_HEIGHT: f32 = 22.0;
 /// symbols are not one width, so they share a center line and the labels share an edge.
 const ICON_CENTER: f32 = 17.0;
 const LABEL_AT: f32 = 34.0;
-/// A port dot in a row.
-const DOT: f32 = 4.0;
 
 /// The browser, open. `None` on `CanvasState` is closed.
 #[derive(Debug, Clone)]
@@ -511,11 +508,7 @@ pub struct Row {
     pub rect: Rect,
 }
 
-/// One node in the list: icon, label, and the ports it would arrive with.
-///
-/// The ports are the reason this is a list of rows rather than a list of labels — silvia's
-/// menu shows what a node's shape is before you place it, and choosing by shape is how
-/// anyone patching at speed reads a menu.
+/// One node in the list: its icon and its name, and what it is for under the pointer.
 pub fn row(ui: &mut Ui, def: &NodeDef, selected: bool, follow: bool, theme: &Theme) -> Row {
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, ROW_HEIGHT), Sense::click());
@@ -532,34 +525,6 @@ pub fn row(ui: &mut Ui, def: &NodeDef, selected: bool, follow: bool, theme: &The
         def.label,
         theme,
     );
-    let painter = ui.painter();
-
-    // Outputs at the right edge, inputs left of them across a divider — the node's own
-    // left-to-right, in miniature.
-    let mut x = rect.max.x - 8.0;
-    for port in def.outputs.iter().rev() {
-        glyph(painter, Pos2::new(x, rect.center().y), port.ty, theme);
-        x -= DOT * 2.5;
-    }
-    if !def.outputs.is_empty() && !def.inputs.is_empty() {
-        x -= 2.0;
-        painter.line_segment(
-            [
-                Pos2::new(x, rect.center().y - 6.0),
-                Pos2::new(x, rect.center().y + 6.0),
-            ],
-            Stroke::new(1.0, theme.border_strong()),
-        );
-        x -= 6.0;
-    }
-    // Nine presets are one square, as they are on the node while their heading is closed.
-    let first = crate::nodes::presets::KEYS[0];
-    let folded = |key| crate::nodes::presets::is_row(key) && key != first;
-    for port in def.inputs.iter().rev().filter(|p| !folded(p.key)) {
-        glyph(painter, Pos2::new(x, rect.center().y), port.ty, theme);
-        x -= DOT * 2.5;
-    }
-
     response.clone().on_hover_text(def.tooltip);
     let name = format!("add {}", def.slug);
     response.widget_info(|| {
@@ -610,48 +575,6 @@ pub fn paint_row(
         FontId::proportional(theme::FONT_BASE),
         theme.text_primary(),
     );
-}
-
-/// One port of a row's signature, in the shape the node draws it: a circle for a varying value,
-/// a diamond for a uniform, two for a list, a rounded square for an action, a plus for text. The signature is the node in
-/// miniature, so it tells the rates apart the way the node does, by shape and not by shade.
-fn glyph(painter: &eframe::egui::Painter, c: Pos2, ty: crate::graph::PortType, theme: &Theme) {
-    let color = theme.port(ty);
-    if ty == crate::graph::PortType::Action {
-        let side = DOT * 2.0;
-        painter.rect_filled(
-            Rect::from_center_size(c, vec2(side, side)),
-            eframe::egui::CornerRadius::same((side * 0.25) as u8),
-            color,
-        );
-    } else if ty.is_text() {
-        painter.add(super::node_widget::plus(c, DOT * 1.3, color, Stroke::NONE));
-    } else if ty.is_uniform() || ty.is_list() {
-        let r = DOT * 1.4;
-        let diamond = |c: Pos2, r: f32, stroke: Stroke| {
-            eframe::egui::Shape::convex_polygon(
-                vec![
-                    Pos2::new(c.x, c.y - r),
-                    Pos2::new(c.x + r, c.y),
-                    Pos2::new(c.x, c.y + r),
-                    Pos2::new(c.x - r, c.y),
-                ],
-                color,
-                stroke,
-            )
-        };
-        if ty.is_list() {
-            // Two overlapping diamonds, as the node draws a list port.
-            let (r, half) = (r * 0.85, r * 0.3);
-            let edge = Stroke::new(1.0, color.lerp_to_gamma(eframe::egui::Color32::BLACK, 0.55));
-            painter.add(diamond(c - vec2(half, 0.0), r, Stroke::NONE));
-            painter.add(diamond(c + vec2(half, 0.0), r, edge));
-        } else {
-            painter.add(diamond(c, r, Stroke::NONE));
-        }
-    } else {
-        painter.circle_filled(c, DOT, color);
-    }
 }
 
 #[cfg(test)]

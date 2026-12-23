@@ -52,7 +52,7 @@ use eframe::egui::{
 const OPEN_DELAY: f64 = 0.2;
 /// How long an open submenu survives the pointer leaving it or its category.
 const CLOSE_DELAY: f64 = 0.3;
-/// Width of the category column. silvia's 16rem.
+/// Width of the category column and of every submenu. silvia's 16rem.
 const WIDTH: f32 = 220.0;
 /// The button, and how far it floats off the canvas's bottom-left corner.
 const BUTTON_HEIGHT: f32 = 18.0;
@@ -315,7 +315,7 @@ pub fn show(
                 let tall = (entries.len() as f32)
                     .mul_add(browse::ROW_HEIGHT, FRAME_PAD * 2.0 + 2.0)
                     .min(screen.height() - MARGIN * 2.0);
-                let wide = browse::WIDTH + FRAME_PAD * 2.0;
+                let wide = WIDTH + FRAME_PAD * 2.0;
                 // Beside its row, or as far right as the window lets it be: a submenu two deep
                 // in a narrow window covers part of the one it came from rather than running
                 // off the edge.
@@ -338,7 +338,7 @@ pub fn show(
                     popup::frame(ui.style(), theme, Theme::border_strong)
                         .inner_margin(FRAME_PAD)
                         .show(ui, |ui| {
-                            ui.set_width(browse::WIDTH);
+                            ui.set_width(WIDTH);
                             ScrollArea::vertical()
                                 .id_salt(("nodes-menu-submenu", at))
                                 .max_height(tall)
@@ -463,7 +463,7 @@ fn crossings(menu: &mut StartMenu, over: Over, now: f64) {
     }
 }
 
-/// One row that is not a node's shape: an icon, a name, and the ▶ that says it has a submenu
+/// One row that is not a node: an icon, a name, and the ▶ that says it has a submenu
 /// — a category, a family — or, for a node that stands among them, the node with no ▶.
 /// Returns its rect, and whether it was clicked.
 fn category_row(
