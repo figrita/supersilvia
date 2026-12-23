@@ -1307,6 +1307,9 @@ fn the_problems_list_holds_every_warning_of_the_last_open_errors_first() {
 fn a_node_at_fault_wears_a_flag_and_its_row_goes_there() {
     let mut h = harness();
     h.step();
+    // The picture has the clock in it.
+    h.state_mut()
+        .transport(supersilvia::transport::Command::Pause);
     let workspace = h.state().graph().default_workspace();
     h.state_mut()
         .apply(Command::AddNode {
