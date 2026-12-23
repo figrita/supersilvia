@@ -11,6 +11,10 @@
 //! sample between them and none twice. Played as it was recorded a clip's samples come out
 //! untouched, so one cut in two is, sample for sample, the one it was.
 //!
+//! **At another speed it keeps its pitch**, laid from the grains of its take ([`super::takes`]).
+//! It goes as tape does, up and down with the speed, where the clip says so, while the timeline is
+//! itself going at another speed, and until its grains are there.
+//!
 //! **Two that overlap cross-fade at equal power**: the one going falls by a cosine while the
 //! one coming rises by a sine, so two sounds that are nothing like each other keep one loudness
 //! the whole way across. A clip's own fades are straight lines, on top of that.
@@ -18,13 +22,15 @@
 //! [`Player`] is where the playing of one has got to, a tick at a time, and [`Ear`] is the
 //! analysis of it. Both read their files from [`Tracks`].
 
+use super::stretch::Grains;
+use super::takes::Takes;
 use super::tape::{Stereo, grid};
 use super::track::{
     ASLEEP, CONTINUOUS, FASTEST, Listener, Loading, RATE, Read, SLOWEST, Track, between, joined,
     middle, starts,
 };
 use super::{Analysis, FFT_SIZE};
-use crate::timeline::{Clip, Fps, Head, Knob, Row, RowKind, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Head, Knob, Row, RowKind, Timeline};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,7 +51,8 @@ pub struct Stretch {
 }
 
 /// Everything the sound rows of `timeline` play over `stretch`, summed: every clip at its speed
-/// and volume, with its fades. A clip `track` has nothing for is silent.
+/// and volume, with its fades. A clip `track` has nothing for is silent, and one `grains` has
+/// nothing for goes as tape. Those come with the sample of the timeline they begin on.
 ///
 /// The sum is not held under full: what it goes out through does that, once, over everything
 /// that is heard with it.
@@ -53,6 +60,7 @@ pub fn mix<'a>(
     timeline: &Timeline,
     stretch: Stretch,
     track: impl Fn(&str) -> Option<&'a Track>,
+    grains: impl Fn(ClipId) -> Option<(&'a Grains, i64)>,
 ) -> Vec<Stereo> {
     let mut out = vec![[0.0; 2]; stretch.len];
     let last = stretch.from + stretch.step * stretch.len.saturating_sub(1) as f64;
@@ -75,6 +83,7 @@ pub fn mix<'a>(
                 clip,
                 fps: timeline.fps,
                 over: (before, after),
+                grains: grains(clip.id).filter(|_| stretch.step == 1.0),
             }
             .sing(track, stretch, &mut out);
         }
@@ -94,6 +103,8 @@ struct Voice<'a> {
     fps: Fps,
     /// Where the clip before it ends and the one after it starts, in samples of the timeline.
     over: (Option<f64>, Option<f64>),
+    /// What it is laid from, and the sample of the timeline that begins on.
+    grains: Option<(&'a Grains, i64)>,
 }
 
 impl Voice<'_> {
@@ -105,28 +116,43 @@ impl Voice<'_> {
             return;
         };
         let len = (first..out.len()).take_while(on).count();
-        // Samples of the track to one of the clock.
-        let rate = stretch.step * self.clip.speed;
-        if rate.abs() < SLOWEST {
+        let Some(sound) = self.sound(track, stretch.step, place(first), len) else {
             return;
-        }
-        let from = self.source(place(first), rate);
-        let last = from + rate * (len - 1) as f64;
-        let low = (from.min(last) + TINY).floor() as i64 - 1;
-        let high = (from.max(last) + TINY).floor() as i64 + 3;
-        let near = track.stretch(low, (high - low) as usize, None);
+        };
         // One that moves is asked for at each sample.
         let still = !self.clip.curves.contains_key(&Knob::Volume);
         let volume = still.then(|| self.clip.knob_at(Knob::Volume, 0.0));
-        for (i, to) in out[first..first + len].iter_mut().enumerate() {
-            let at = from + rate * i as f64 + TINY;
-            let whole = at.floor();
-            let k = (whole as i64 - low) as usize;
-            let s = between(&near[k - 1..k + 3], (at - whole) as f32);
+        for (i, (to, s)) in out[first..first + len].iter_mut().zip(sound).enumerate() {
             let gain = self.gain(place(first + i), volume);
             to[0] += s[0] * gain;
             to[1] += s[1] * gain;
         }
+    }
+
+    /// Its samples as they come, `len` of them from `place` on the timeline, each `step` on from
+    /// the last. Nothing where it is held.
+    fn sound(&self, track: &Track, step: f64, place: f64, len: usize) -> Option<Vec<Stereo>> {
+        if let Some((grains, start)) = self.grains {
+            let at = usize::try_from((place + TINY).floor() as i64 - start).unwrap_or(0);
+            return Some(grains.read(&|at, len| track.stretch(at, len, None), at, len));
+        }
+        // Samples of the track to one of the clock.
+        let rate = step * self.clip.speed;
+        if rate.abs() < SLOWEST {
+            return None;
+        }
+        let from = self.source(place, rate);
+        let last = from + rate * (len - 1) as f64;
+        let low = (from.min(last) + TINY).floor() as i64 - 1;
+        let high = (from.max(last) + TINY).floor() as i64 + 3;
+        let near = track.stretch(low, (high - low) as usize, None);
+        let each = (0..len).map(|i| {
+            let at = from + rate * i as f64 + TINY;
+            let whole = at.floor();
+            let k = (whole as i64 - low) as usize;
+            between(&near[k - 1..k + 3], (at - whole) as f32)
+        });
+        Some(each.collect())
     }
 
     /// The sample of the track at `place` on the timeline, where it goes by at `rate`.
@@ -172,10 +198,12 @@ impl Voice<'_> {
 /// How long until a file that could not be read is tried again.
 const AGAIN: Duration = Duration::from_secs(2);
 
-/// The files a timeline's sounds are read from, each decoded once, off the thread.
+/// The files a timeline's sounds are read from, each decoded once, off the thread, and the grains
+/// of those that keep their pitch.
 #[derive(Default)]
 pub struct Tracks {
     held: BTreeMap<String, Held>,
+    takes: Takes,
     of: Option<Arc<Timeline>>,
     cache: PathBuf,
     /// How many had landed at the last look.
@@ -201,7 +229,7 @@ impl Held {
 
 impl Tracks {
     /// Hold what `timeline` plays and let go of what it no longer does. True where what is
-    /// heard may have changed: the timeline did, or a file has landed.
+    /// heard may have changed: the timeline did, or a file or a take's grains have landed.
     pub fn follow(
         &mut self,
         timeline: &Arc<Timeline>,
@@ -225,6 +253,7 @@ impl Tracks {
                     self.held.insert(file.to_owned(), Held::new(start(file)));
                 }
             }
+            self.takes.want(timeline);
             self.of = Some(Arc::clone(timeline));
         }
         for (file, held) in &mut self.held {
@@ -242,12 +271,20 @@ impl Tracks {
         }
         let landed = |held: &&Held| matches!(held.track.landed(), Some(Ok(_)));
         let landed = self.held.values().filter(landed).count();
-        new | (std::mem::replace(&mut self.landed, landed) != landed)
+        let laid = self.takes.follow(|file| here(&self.held, file));
+        new | laid | (std::mem::replace(&mut self.landed, landed) != landed)
     }
 
-    /// `file`'s samples, once they are here.
-    pub fn get(&self, file: &str) -> Option<&Track> {
-        self.held.get(file)?.track.landed()?.as_deref().ok()
+    /// What of `timeline` they play over `stretch`.
+    fn mix(&self, timeline: &Timeline, stretch: Stretch) -> Vec<Stereo> {
+        let track = |file: &str| here(&self.held, file).map(AsRef::as_ref);
+        mix(timeline, stretch, track, |clip| self.takes.of(clip))
+    }
+
+    /// Whether what is heard is not yet what it will be: a file is being read, or the grains of
+    /// one worked out. What a render waits for.
+    pub fn waiting(&self) -> bool {
+        self.loading() || self.takes.laying(|file| here(&self.held, file).is_some())
     }
 
     /// Whether a file is still being decoded, and so is silent for now. One that could not be
@@ -267,6 +304,11 @@ impl Tracks {
         let held = self.held.iter();
         held.filter_map(|(file, held)| Some((file.as_str(), held.fault.as_deref()?)))
     }
+}
+
+/// `file`'s samples, once they are here.
+fn here<'a>(held: &'a BTreeMap<String, Held>, file: &str) -> Option<&'a Arc<Track>> {
+    held.get(file)?.track.landed()?.as_ref().ok()
 }
 
 /// When and where a timeline is, for [`Player::play`].
@@ -345,10 +387,7 @@ impl Player {
         }
         let (first, end) = (grid(was.elapsed), grid(now.elapsed));
         let len = usize::try_from(end - first).unwrap_or(0);
-        let read = |from, step, len| {
-            let stretch = Stretch { from, step, len };
-            mix(timeline, stretch, |file| tracks.get(file))
-        };
+        let read = |from, step, len| tracks.mix(timeline, Stretch { from, step, len });
         let way = Way::between(timeline, &was, now.head, gone);
         let rate = f64::from(RATE);
         // Where the clock's sample `at` is on the timeline, on its samples.
@@ -527,7 +566,7 @@ impl Ear {
                 step: 1.0,
                 len: usize::try_from(len).unwrap_or(0),
             };
-            let sound = mix(timeline, stretch, |file| tracks.get(file));
+            let sound = tracks.mix(timeline, stretch);
             sound.into_iter().map(middle).collect()
         };
         let to = grid(head.at);
@@ -604,7 +643,7 @@ mod tests {
             step: 1.0,
             len,
         };
-        mix(timeline, stretch, |_| Some(track))
+        mix(timeline, stretch, |_| Some(track), |_| None)
     }
 
     #[test]
@@ -691,9 +730,8 @@ mod tests {
             step: 1.0,
             len: 20_000,
         };
-        let out = mix(&timeline, stretch, |file| {
-            Some(if file == "a" { &left } else { &right })
-        });
+        let track = |file: &str| Some(if file == "a" { &left } else { &right });
+        let out = mix(&timeline, stretch, track, |_| None);
         assert_eq!(out[9599], [1.0, 0.0]);
         assert_eq!(out[16_000], [0.0, 1.0]);
         for (i, [a, b]) in out.iter().enumerate().take(16_000).skip(9600) {
@@ -704,7 +742,7 @@ mod tests {
         }
         // Half way, each is at the root of a half.
         assert!(
-            (out[12_800][0] - 0.707_107).abs() < 1e-4,
+            (out[12_800][0] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4,
             "{:?}",
             out[12_800]
         );
@@ -814,6 +852,67 @@ mod tests {
                 self.out.extend(sound);
             }
         }
+    }
+
+    /// How many times a second one side goes from under zero to over it.
+    fn pitch(sound: &[Stereo]) -> f64 {
+        let ups = sound.windows(2).filter(|w| w[0][0] < 0.0 && w[1][0] >= 0.0);
+        ups.count() as f64 * f64::from(RATE) / sound.len() as f64
+    }
+
+    #[test]
+    fn at_twice_the_speed_a_note_is_the_same_note_and_a_cut_in_it_is_not_heard() {
+        let note = |n: usize| (std::f64::consts::TAU * 440.0 * n as f64 / 48_000.0).sin() as f32;
+        let track = || Track::from_samples((0..2 * SECOND).map(note).collect());
+        let mut whole = sound(9, 0, 20);
+        whole.speed = 2.0;
+        let mut left = whole.clone();
+        left.length = 7;
+        let mut right = whole.clone();
+        (right.id, right.start, right.length) = (ClipId(10), 7, 13);
+        right.from = 14.0 / 30.0;
+        // Frames 0 to 20 are 32000 samples.
+        let stretch = Stretch {
+            from: 0.0,
+            step: 1.0,
+            len: 32_000,
+        };
+        let show = |clips| {
+            let mut show = Show::new(cut(clips), track());
+            let timeline = Arc::new(show.timeline.clone());
+            let at_first = show.tracks.mix(&timeline, stretch);
+            while show
+                .tracks
+                .follow(&timeline, &|_| PathBuf::new(), Path::new(""))
+                || show.tracks.waiting()
+            {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            (at_first, show.tracks.mix(&timeline, stretch), show)
+        };
+        let (at_first, one, mut playing) = show(vec![whole.clone()]);
+        assert!((pitch(&at_first) - 880.0).abs() < 3.0, "tape meanwhile");
+        assert!((pitch(&one) - 440.0).abs() < 3.0, "{}", pitch(&one));
+        assert_eq!(show(vec![left, right]).1, one);
+        whole.tape = true;
+        assert!((pitch(&show(vec![whole]).1) - 880.0).abs() < 3.0);
+        // Dragged at half the timeline's speed it is a tape at the file's own.
+        playing.tick(0.0, 0.1);
+        playing.playing = false;
+        for i in 1..=12 {
+            playing.tick(1.0 / 60.0, 0.1 + f64::from(i) / 120.0);
+        }
+        // A fifth of a second, less where it began: to within one time over in so many samples.
+        let heard = &playing.out[1000..];
+        assert!((pitch(heard) - 440.0).abs() < 6.0, "{}", pitch(heard));
+        // And at the timeline's own speed over again it is as it was mixed.
+        playing.out.clear();
+        (playing.playing, playing.first) = (true, None);
+        playing.tick(1.0, 0.1);
+        for i in 1..=12 {
+            playing.tick(1.0 / 60.0, 0.1 + f64::from(i) / 60.0);
+        }
+        assert_eq!(playing.out[1000..], one[4800 + 1000..4800 + 9600]);
     }
 
     #[test]

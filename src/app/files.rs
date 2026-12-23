@@ -451,7 +451,7 @@ impl App {
             FileAsk::Timeline(number) => {
                 let source = (self.import_asset(&path))
                     .and_then(|reference| crate::ui::timeline::source_of(&reference));
-                self.backstage.arrivals.arrived(number, source);
+                self.backstage.arrivals.arrived(number, source.as_ref());
             }
             FileAsk::ReplaceAsset(from) => {
                 if let Some(to) = self.import_asset(&path) {

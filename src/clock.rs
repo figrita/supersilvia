@@ -232,10 +232,6 @@ impl Stepper {
         self.warmup.frames() + self.frames
     }
 
-    pub fn warmup(&self) -> Warmup {
-        self.warmup
-    }
-
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

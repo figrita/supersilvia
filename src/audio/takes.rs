@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The sounds of a timeline that keep their pitch at another speed, and the grains each is laid
+//! from ([`super::stretch`]).
+//!
+//! **A take is what is laid as one piece**: a clip, or a run of clips that were cut out of one and
+//! still meet. So a cut in it is not heard, and cutting a clip lays nothing again.
+//!
+//! Laying a take reads all of it, so it is done on a thread, one take at a time. What is wanted by
+//! the time that one is done is what is laid next: a speed that is dragged is laid where the hand
+//! has got to and not everywhere it has been.
+
+use super::stretch::Grains;
+use super::track::{RATE, Track};
+use crate::timeline::{Clip, ClipId, Fps, RowKind, Timeline};
+use std::collections::HashMap;
+use std::sync::{Arc, mpsc};
+
+/// How far from where the clip before it ends one may start in its source and still be of its
+/// take, in seconds: arithmetic, and not a cut anybody made.
+const SAME: f64 = 1e-3;
+
+/// A piece of sound at another speed.
+#[derive(Debug, Clone, PartialEq)]
+struct Take {
+    file: String,
+    /// The sample of the file it begins on.
+    from: f64,
+    speed: f64,
+    /// How many samples it lasts.
+    len: usize,
+}
+
+/// The takes a timeline plays.
+#[derive(Default)]
+pub struct Takes {
+    wanted: Vec<Take>,
+    /// The take each clip is of, and the sample of the timeline that begins on.
+    of: HashMap<ClipId, (usize, i64)>,
+    /// Those laid, and nothing where that failed.
+    laid: Vec<(Take, Option<Grains>)>,
+    laying: Option<(Take, mpsc::Receiver<Grains>)>,
+}
+
+impl Takes {
+    /// Want what `timeline` plays, and let go of the rest.
+    pub fn want(&mut self, timeline: &Timeline) {
+        (self.wanted, self.of) = takes(timeline);
+        self.laid.retain(|(take, _)| self.wanted.contains(take));
+    }
+
+    /// Take in what has been laid, and start on what is wanted next of the files that are here.
+    /// True where what is heard may have changed.
+    pub fn follow<'a>(&mut self, track: impl Fn(&str) -> Option<&'a Arc<Track>>) -> bool {
+        let mut changed = false;
+        if let Some((take, landing)) = &self.laying {
+            let grains = match landing.try_recv() {
+                Ok(grains) => Some(grains),
+                Err(mpsc::TryRecvError::Empty) => return false,
+                Err(mpsc::TryRecvError::Disconnected) => None,
+            };
+            if self.wanted.contains(take) {
+                self.laid.push((take.clone(), grains));
+                changed = true;
+            }
+            self.laying = None;
+        }
+        let next = self.wanted.iter().filter(|take| !self.is_laid(take));
+        let next = next.filter_map(|take| Some((take.clone(), Arc::clone(track(&take.file)?))));
+        if let Some((take, track)) = { next }.next() {
+            let (tx, landing) = mpsc::channel();
+            let of = take.clone();
+            std::thread::spawn(move || {
+                let read = |at, len| track.stretch(at, len, None);
+                // Whoever asked may be gone by now, and a send to nobody is not an error.
+                let _ = tx.send(Grains::plan(&read, of.from, of.speed, of.len));
+            });
+            self.laying = Some((take, landing));
+        }
+        changed
+    }
+
+    /// What `clip` is laid from, and the sample of the timeline that begins on.
+    pub fn of(&self, clip: ClipId) -> Option<(&Grains, i64)> {
+        let (take, start) = self.of.get(&clip)?;
+        let take = self.wanted.get(*take)?;
+        let laid = self.laid.iter().find(|(of, _)| of == take)?;
+        Some((laid.1.as_ref()?, *start))
+    }
+
+    /// Whether one is still to be laid, of the files `track` has: until it is it sounds as tape.
+    pub fn laying(&self, track: impl Fn(&str) -> bool) -> bool {
+        let to_lay = |take: &Take| !self.is_laid(take) && track(&take.file);
+        self.wanted.iter().any(to_lay)
+    }
+
+    fn is_laid(&self, take: &Take) -> bool {
+        self.laid.iter().any(|(of, _)| of == take)
+    }
+}
+
+/// Every take of `timeline` that is heard, and which each clip is of.
+fn takes(timeline: &Timeline) -> (Vec<Take>, HashMap<ClipId, (usize, i64)>) {
+    let fps = timeline.fps;
+    let samples = |frames| fps.seconds(frames) * f64::from(RATE);
+    let (mut takes, mut of) = (Vec::new(), HashMap::new());
+    let sounds = (timeline.rows.iter()).filter(|r| r.kind == RowKind::Sound && !r.off);
+    for clips in sounds.map(|row| &row.clips) {
+        let mut rest = clips.as_slice();
+        while let [first, ..] = rest {
+            let goes_on = |pair: &[Clip]| goes_on(&pair[0], &pair[1], fps);
+            let run = 1 + rest.windows(2).take_while(|pair| goes_on(pair)).count();
+            let (take, next) = rest.split_at(run);
+            rest = next;
+            let Some(file) = first.source.asset().filter(|_| keeps_pitch(first)) else {
+                continue;
+            };
+            let length: i64 = take.iter().map(|clip| clip.length).sum();
+            let from = first.from * f64::from(RATE);
+            // Backwards, a frame begins at the end of what it shows.
+            let back = |speed: f64| samples(1) * speed.abs() + speed;
+            let start = (samples(first.start) - 1e-4).ceil() as i64;
+            of.extend(take.iter().map(|clip| (clip.id, (takes.len(), start))));
+            takes.push(Take {
+                file: file.to_owned(),
+                from: from
+                    + if first.speed < 0.0 {
+                        back(first.speed)
+                    } else {
+                        0.0
+                    },
+                speed: first.speed,
+                // One over, for where the start is not on a whole sample.
+                len: samples(length).ceil() as usize + 1,
+            });
+        }
+    }
+    (takes, of)
+}
+
+/// Whether `clip`'s sound is not as its samples are at its speed: they are at 1 and at -1, a held
+/// one has none, and a tape's go up and down.
+fn keeps_pitch(clip: &Clip) -> bool {
+    !clip.tape && clip.speed != 0.0 && (clip.speed.abs() - 1.0).abs() > 1e-9
+}
+
+/// Whether `after` is more of the take `clip` is of.
+fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
+    let apart = (after.from - clip.second_at(after.start, fps)).abs();
+    clip.source == after.source
+        && clip.end() == after.start
+        && clip.speed == after.speed
+        && clip.tape == after.tape
+        && apart < SAME
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeline::Source;
+    use crate::timeline::edit::Change;
+    use std::time::Duration;
+
+    fn sound(id: u32, start: i64, length: i64, speed: f64) -> Clip {
+        let mut clip = Clip::new(ClipId(id), Source::Sound("a".into()), start, length);
+        clip.speed = speed;
+        clip
+    }
+
+    /// At 30, a frame 1600 samples.
+    fn cut(clips: Vec<Clip>) -> Timeline {
+        let timeline = Timeline::default();
+        let row = timeline.rows[1].id;
+        let puts: Vec<_> = clips
+            .into_iter()
+            .map(|clip| Change::Put { row, clip })
+            .collect();
+        timeline.apply(&puts).unwrap()
+    }
+
+    #[test]
+    fn a_clip_cut_in_two_is_one_take() {
+        let whole = sound(9, 3, 20, 2.0);
+        let mut left = whole.clone();
+        left.length = 8;
+        let mut right = sound(10, 11, 12, 2.0);
+        right.from = 16.0 / 30.0;
+        let one = takes(&cut(vec![whole]));
+        let (two, of) = takes(&cut(vec![left, right.clone()]));
+        assert_eq!(one.0, two, "and cutting it lays nothing again");
+        assert_eq!(two[0].len, 32_001);
+        assert_eq!((of[&ClipId(9)], of[&ClipId(10)]), ((0, 4800), (0, 4800)));
+        // From elsewhere in the file, at another speed or with a gap, it is one of its own.
+        let apart = |change: &dyn Fn(&mut Clip)| {
+            let mut right = right.clone();
+            change(&mut right);
+            let mut left = sound(9, 3, 8, 2.0);
+            left.length = 8;
+            takes(&cut(vec![left, right])).0.len()
+        };
+        assert_eq!(apart(&|_| {}), 1);
+        assert_eq!(apart(&|c| c.from += 0.1), 2);
+        assert_eq!(apart(&|c| c.speed = 1.9), 2);
+        assert_eq!(apart(&|c| c.start += 1), 2);
+    }
+
+    #[test]
+    fn only_a_clip_at_another_speed_is_laid() {
+        for (speed, tape, laid) in [
+            (1.0, false, false),
+            (-1.0, false, false),
+            (0.0, false, false),
+            (2.0, false, true),
+            (-0.5, false, true),
+            (2.0, true, false),
+        ] {
+            let mut clip = sound(9, 0, 10, speed);
+            clip.tape = tape;
+            let timeline = cut(vec![clip]);
+            assert_eq!(takes(&timeline).0.len() == 1, laid, "{speed} {tape}");
+        }
+    }
+
+    /// A speed that is dragged is laid once more when the first is done, at the last of them.
+    #[test]
+    fn what_is_wanted_when_one_is_done_is_what_is_laid_next() {
+        let track = Arc::new(Track::from_samples(vec![0.5; RATE as usize]));
+        let mut takes = Takes::default();
+        let mut started = Vec::new();
+        for step in 0..5 {
+            takes.want(&cut(vec![sound(9, 0, 10, 1.5 + 0.1 * f64::from(step))]));
+            if takes.laying.is_none() {
+                takes.follow(|_| Some(&track));
+            }
+            started.push(takes.laying.as_ref().unwrap().0.speed);
+        }
+        assert_eq!(started, [1.5; 5]);
+        assert!(takes.laying(|_| true) && !takes.laying(|_| false));
+        for _ in 0..1000 {
+            takes.follow(|_| Some(&track));
+            if !takes.laying(|_| true) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let speeds: Vec<f64> = takes.laid.iter().map(|(take, _)| take.speed).collect();
+        assert_eq!(speeds, [1.9]);
+        assert!(takes.of(ClipId(9)).is_some());
+    }
+}

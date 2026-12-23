@@ -63,10 +63,36 @@ struct File {
     /// `None` until it has been looked for.
     found: Option<Found>,
     conversion: Conversion,
-    /// Its pictures and its loudness: the outer `None` until they have been asked for and have
-    /// come, the inner where it has none.
-    film: Option<Option<(egui::TextureHandle, Film)>>,
-    wave: Option<Option<Arc<Wave>>>,
+    film: Made<(egui::TextureHandle, Film)>,
+    wave: Made<Arc<Wave>>,
+}
+
+/// What a worker makes of a file.
+#[derive(Default)]
+enum Made<T> {
+    /// It has not been asked for, or has not come.
+    #[default]
+    Wanted,
+    /// It has none.
+    Nothing,
+    Here(T),
+}
+
+impl<T> Made<T> {
+    fn new(made: Option<T>) -> Self {
+        made.map_or(Self::Nothing, Self::Here)
+    }
+
+    fn is_wanted(&self) -> bool {
+        matches!(self, Self::Wanted)
+    }
+
+    fn here(&self) -> Option<&T> {
+        match self {
+            Self::Here(made) => Some(made),
+            Self::Wanted | Self::Nothing => None,
+        }
+    }
 }
 
 /// A worker making one thing of one file. Dropped, it is told to stop.
@@ -187,7 +213,7 @@ impl Shelf {
             (file.seen, file.heard) = (*seen, *heard);
             // Another file of that name: what was made is of the last one.
             if !shapes.contains_key(name) {
-                (file.film, file.wave) = (None, None);
+                (file.film, file.wave) = (Made::Wanted, Made::Wanted);
             }
         }
         self.film.take_if(|job| !names.contains(&job.file));
@@ -266,7 +292,7 @@ impl Shelf {
         {
             let shape = shapes.get(&name).and_then(|s| s.as_ref().ok());
             let size = shape.and_then(|s| s.size);
-            file.film = Some(made.zip(size).map(|((plan, image), (width, height))| {
+            file.film = Made::new(made.zip(size).map(|((plan, image), (width, height))| {
                 let options = egui::TextureOptions::LINEAR;
                 let texture = ctx.load_texture(format!("film {name}"), image, options);
                 let film = Film {
@@ -282,7 +308,7 @@ impl Shelf {
         if let Some((name, made)) = Job::collect(&mut self.wave)
             && let Some(file) = self.files.get_mut(&name)
         {
-            file.wave = Some(made.map(Arc::new));
+            file.wave = Made::new(made.map(Arc::new));
         }
     }
 
@@ -301,7 +327,7 @@ impl Shelf {
             film = self.order.iter().filter_map(ready).find_map(|it| {
                 let (name, file, found, shape) = it;
                 let kind = Kind::of(&name);
-                let wanted = file.seen && file.film.is_none();
+                let wanted = file.seen && file.film.is_wanted();
                 (wanted && Plan::of(kind, &shape).is_some()).then(|| {
                     let copy = found.copy.clone().filter(|_| found.converted);
                     (name, kind, shape, copy)
@@ -310,7 +336,7 @@ impl Shelf {
         }
         if self.wave.is_none() {
             wave = (self.order.iter().filter_map(ready))
-                .find(|(_, file, _, shape)| file.heard && file.wave.is_none() && shape.sound)
+                .find(|(_, file, _, shape)| file.heard && file.wave.is_wanted() && shape.sound)
                 .map(|(name, ..)| name);
         }
         if let Some((name, kind, shape, copy)) = film {
@@ -353,12 +379,12 @@ impl Shelf {
     }
 
     pub(super) fn film(&self, name: &str) -> Option<Film> {
-        let (_, film) = self.files.get(name)?.film.as_ref()?.as_ref()?;
+        let (_, film) = self.files.get(name)?.film.here()?;
         Some(*film)
     }
 
     pub(super) fn wave(&self, name: &str) -> Option<Arc<Wave>> {
-        self.files.get(name)?.wave.as_ref()?.clone()
+        self.files.get(name)?.wave.here().cloned()
     }
 
     /// A file has another name, and keeps what was made of it.

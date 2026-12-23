@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The rows' right-click menus.
+
+use super::acts::{self, Acts};
+use super::keys;
+use super::{Named, Rename};
+use crate::timeline::curve::Ease;
+use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowKind, Source, Timeline};
+use crate::ui::icon;
+use crate::ui::menu::{self, keys as shared, said};
+use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
+
+/// What the menu over the rows was opened on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Target {
+    Clip(ClipId),
+    /// A clip's keys on one frame of it.
+    Key(ClipId, Frames),
+    /// No clip: the frame and the kind of row that were there.
+    Empty(Frames, RowKind),
+}
+
+/// A speed as it is said: `2x`, `0.25x`, `-1x` for backwards.
+pub(super) fn times(speed: f64) -> String {
+    let text = format!("{speed:.2}");
+    format!("{}x", text.trim_end_matches('0').trim_end_matches('.'))
+}
+
+/// One entry. True when it was chosen.
+fn entry(ui: &mut Ui, label: &str, key: Option<&KeyboardShortcut>, enabled: bool) -> bool {
+    let key = key.map(|key| said(ui.ctx(), key));
+    menu::row(ui, label, key, enabled).clicked()
+}
+
+fn radio(ui: &mut Ui, label: &str, on: bool, enabled: bool) -> bool {
+    let button = ui.add_enabled(enabled, RadioButton::new(on, label));
+    crate::ui::pointing(&button);
+    button.clicked()
+}
+
+/// The menu over the rows, on what was under the pointer when it opened.
+pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
+    let Some(target) = acts.desk.rows.menu else {
+        return;
+    };
+    Popup::context_menu(lanes).show(|ui| {
+        ui.set_min_width(190.0);
+        match target {
+            Target::Clip(id) => clip(ui, acts, id),
+            Target::Key(id, at) => key(ui, acts, id, at),
+            Target::Empty(at, kind) => empty(ui, acts, at, kind),
+        }
+    });
+}
+
+fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
+    let timeline = acts.view.timeline;
+    let Some(clip) = timeline.clip(id) else {
+        ui.close();
+        return;
+    };
+    let open = acts.open();
+    let selected = timeline.with_links(&acts.desk.selected);
+    let chosen = || timeline.clips().filter(|c| selected.contains(&c.id));
+    let head = acts.head();
+    let cuts = chosen().any(|c| c.start < head && head < c.end());
+    if entry(ui, "Cut at playhead", Some(&keys::CUT), open && cuts) {
+        acts.cut();
+    }
+    if entry(ui, "Duplicate", Some(&shared::DUPLICATE), open) {
+        acts.duplicate();
+    }
+    if entry(ui, "Copy", Some(&shared::COPY), true) {
+        let ctx = ui.ctx().clone();
+        acts.copy(&ctx);
+    }
+    if entry(ui, "Delete", Some(&shared::DELETE), open) {
+        acts.delete();
+    }
+    ui.separator();
+    // Linked is all of one link, and nothing beside it.
+    let one = chosen().all(|c| c.link.is_some() && c.link == clip.link);
+    if one {
+        if entry(ui, "Unlink", None, open) {
+            acts.unlink();
+        }
+    } else if entry(ui, "Link", None, open && selected.len() > 1) {
+        acts.link();
+    }
+    ui.separator();
+    let timed = chosen().any(|c| c.source.is_timed());
+    let video = |c: &Clip| matches!(c.source, Source::Video(_));
+    ui.add_enabled_ui(open && timed, |ui| {
+        icon::submenu_button(ui, "Speed", |ui| {
+            for speed in acts::OFFERED {
+                let on = (clip.speed.abs() - speed).abs() < 0.005;
+                if radio(ui, &times(speed), on, true) {
+                    acts.speed(speed);
+                    ui.close();
+                }
+            }
+        });
+    });
+    let running = chosen().any(|c| c.source.is_timed() && c.speed != 0.0);
+    if entry(ui, "Reverse", None, open && running) {
+        acts.reverse();
+    }
+    let holds = chosen().any(|c| video(c) && c.speed != 0.0);
+    if entry(ui, "Hold frame", None, open && holds) {
+        acts.hold();
+    }
+    let faded = chosen().any(|c| c.fade != (0, 0));
+    if entry(ui, "Reset fades", None, open && faded) {
+        acts.reset_fades();
+    }
+    if let Some(patch) = clip.patch() {
+        ui.separator();
+        let there = acts.view.graph.get(patch).is_some();
+        if entry(ui, "Open patch", None, there) {
+            acts.open_patch(clip);
+        }
+    }
+}
+
+fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
+    let open = acts.open();
+    let keys = acts.view.timeline.clip(id).map(|clip| {
+        let curves = clip.curves.values();
+        curves.filter_map(|c| c.key(at)).map(|k| k.ease).collect()
+    });
+    let eases: Vec<Ease> = keys.unwrap_or_default();
+    if eases.is_empty() {
+        ui.close();
+        return;
+    }
+    if entry(ui, "Delete key", None, open) {
+        acts.unkey(id, at);
+    }
+    ui.separator();
+    for ease in Ease::ALL {
+        let on = eases.iter().all(|e| *e == ease);
+        if radio(ui, ease.label(), on, open) {
+            acts.ease(id, at, ease);
+            ui.close();
+        }
+    }
+}
+
+fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
+    let open = acts.open();
+    let ctx = ui.ctx().clone();
+    let some = acts::copied(&ctx).is_some();
+    if entry(ui, "Paste", Some(&shared::PASTE), open && some) {
+        acts.paste(&ctx, at);
+    }
+    if entry(ui, "Add text", Some(&keys::TEXT), open) {
+        acts.add_text();
+    }
+    if entry(ui, "Add row", None, open) {
+        acts.add_row_out(kind);
+    }
+    ui.separator();
+    if entry(ui, "Fit", Some(&keys::FIT), true) {
+        acts.desk.zoom(menu::Zoom::Actual);
+    }
+}
+
+/// A row's own menu, on its name.
+pub(super) fn row(response: &Response, row: &Row, acts: &mut Acts<'_, '_>) {
+    Popup::context_menu(response).show(|ui| {
+        ui.set_min_width(160.0);
+        let open = acts.open();
+        let timeline: &Timeline = acts.view.timeline;
+        let of = timeline.rows.iter().enumerate();
+        let same: Vec<usize> = of
+            .filter(|(_, r)| r.kind == row.kind)
+            .map(|(i, _)| i)
+            .collect();
+        let here = timeline.rows.iter().position(|r| r.id == row.id);
+        let here = here.unwrap_or(0);
+        if entry(ui, "Rename", None, open) {
+            let name = timeline.row_name(row.id);
+            acts.desk.rows.rename = Some(Rename::new(Named::Row(row.id), name));
+        }
+        ui.separator();
+        if entry(ui, "Add row above", None, open) {
+            acts.add_row(row.id, false);
+        }
+        if entry(ui, "Add row below", None, open) {
+            acts.add_row(row.id, true);
+        }
+        ui.separator();
+        if entry(ui, "Move up", None, open && same.first() != Some(&here)) {
+            acts.move_row(row.id, here.saturating_sub(1));
+        }
+        if entry(ui, "Move down", None, open && same.last() != Some(&here)) {
+            acts.move_row(row.id, here + 1);
+        }
+        ui.separator();
+        // One of each kind stays, to put the next clip on.
+        if entry(ui, "Remove row", None, open && same.len() > 1) {
+            acts.remove_row(row.id);
+        }
+    });
+}
+
+pub(super) fn mark(response: &Response, mark: &Mark, acts: &mut Acts<'_, '_>) {
+    Popup::context_menu(response).show(|ui| {
+        ui.set_min_width(140.0);
+        let open = acts.open();
+        if entry(ui, "Rename", None, open) {
+            let rename = Rename::new(Named::Mark(mark.at), mark.name.clone());
+            acts.desk.rows.rename = Some(rename);
+        }
+        if entry(ui, "Delete", None, open) {
+            acts.mark(mark.at);
+        }
+    });
+}
+
+/// The ruler's: what is put on it, at the playhead, since that is what a hand has just set.
+pub(super) fn ruler(response: &Response, acts: &mut Acts<'_, '_>) {
+    Popup::context_menu(response).show(|ui| {
+        ui.set_min_width(190.0);
+        let (open, head) = (acts.open(), acts.head());
+        if entry(ui, "Mark at playhead", Some(&keys::MARK), open) {
+            acts.mark(head);
+        }
+        ui.separator();
+        if entry(ui, "Range from playhead", Some(&keys::FROM), open) {
+            acts.range_from(head);
+        }
+        if entry(ui, "Range to playhead", Some(&keys::TO), open) {
+            acts.range_to(head);
+        }
+        let some = acts.view.timeline.range.is_some();
+        if entry(ui, "Clear range", None, open && some) {
+            acts.range(None);
+        }
+    });
+}

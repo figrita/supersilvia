@@ -9,9 +9,6 @@
 //! canvas's own here. What it remembers between frames and is no part of the document, the
 //! selection and where the rows are scrolled to, is a [`Desk`].
 
-// Until the rows are in: some of this is theirs alone.
-#![allow(dead_code)]
-
 mod rows;
 mod side;
 mod viewer;
@@ -230,6 +227,8 @@ pub fn source_of(reference: &str) -> Option<Source> {
     }
 }
 
+pub(in crate::ui) use rows::keys;
+
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);
 
@@ -276,8 +275,10 @@ impl Desk {
 /// picture away and one back down brings it out, and a double-click puts it where it began.
 /// Drawn after both, so the hand on it is its own.
 fn seam(ui: &mut Ui, desk: &mut Desk, whole: Rect, y: f32, theme: &Theme) {
-    let y = y.max(whole.min.y + SEAM * 0.5);
-    let strip = Rect::from_x_y_ranges(whole.x_range(), y - SEAM * 0.5..=y + SEAM * 0.5);
+    // With the picture away the line is the tab's own top edge, and the hand has all of it under
+    // that.
+    let middle = y.max(whole.min.y + SEAM * 0.5);
+    let strip = Rect::from_x_y_ranges(whole.x_range(), middle - SEAM * 0.5..=middle + SEAM * 0.5);
     let seam = ui.interact(strip, ui.id().with("seam"), egui::Sense::click_and_drag());
     crate::ui::accessible(&seam, egui::WidgetType::Slider, "picture height");
     crate::ui::cursor(&seam, egui::CursorIcon::ResizeVertical);

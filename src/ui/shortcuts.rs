@@ -16,6 +16,7 @@
 use crate::ui::keycap;
 use crate::ui::menu::{keys, said};
 use crate::ui::theme::Theme;
+use crate::ui::timeline::keys as edit;
 use eframe::egui::{
     self, Context, Key, KeyboardShortcut, Modifiers, RichText, ScrollArea, Ui, Window, vec2,
 };
@@ -168,6 +169,83 @@ pub const TABLE: &[Group] = &[
             any(
                 BRACKETS,
                 "A Drawing Canvas's brush a pixel smaller or larger, five with Shift",
+            ),
+        ],
+    },
+    Group {
+        title: "Timeline",
+        rows: &[
+            one(edit::PLAY, "Play or pause the timeline"),
+            any(
+                &[edit::BACK, edit::ON],
+                "The playhead a frame back or on, ten with Shift",
+            ),
+            any(
+                &[edit::CUT_BEFORE, edit::CUT_AFTER],
+                "The playhead to the cut before or after",
+            ),
+            any(
+                &[edit::TO_START, edit::TO_END],
+                "The playhead to the start or the end",
+            ),
+            one(
+                edit::CUT,
+                "Cut at the playhead: the selection, or every row",
+            ),
+            any(
+                &[edit::NUDGE_BACK, edit::NUDGE_ON],
+                "The selection a frame back or on, ten with Shift",
+            ),
+            any(
+                &[keys::DELETE, keys::DELETE_BACK],
+                "Delete the selection, and leave the gap",
+            ),
+            any(
+                &[keys::COPY, keys::CUT, keys::PASTE],
+                "Copy, cut, and paste at the playhead",
+            ),
+            one(keys::DUPLICATE, "Duplicate the selection right after it"),
+            one(keys::SELECT_ALL, "Select every clip"),
+            one(
+                keys::CANCEL,
+                "Put back a drag; otherwise clear the selection",
+            ),
+            one(edit::TEXT, "Add words at the playhead"),
+            one(
+                edit::MARK,
+                "Mark the playhead's frame, or take its mark away",
+            ),
+            any(
+                &[edit::FROM, edit::TO],
+                "Play and export from the playhead, or up to it",
+            ),
+            any(
+                &[edit::CLOSER, edit::CLOSER_ALT, edit::WIDER],
+                "Look closer, or less closely",
+            ),
+            one(edit::FIT, "Fit the whole timeline in the window"),
+            gesture(Modifiers::COMMAND, "wheel", "Zoom about the pointer"),
+            gesture(Modifiers::SHIFT, "wheel", "Scroll along time"),
+            gesture(Modifiers::NONE, "middle-drag", "Pan"),
+            gesture(
+                Modifiers::SHIFT,
+                "click",
+                "Add a clip to the selection, or take it out",
+            ),
+            gesture(
+                Modifiers::SHIFT,
+                "drag",
+                "Drag past the edges near by without catching on them",
+            ),
+            gesture(
+                Modifiers::ALT,
+                "drag an end",
+                "Play the clip faster or slower to fit",
+            ),
+            gesture(
+                Modifiers::NONE,
+                "double-click",
+                "Open a patch's clip, or rename a row or a mark",
             ),
         ],
     },
@@ -426,9 +504,16 @@ mod tests {
         let start = menu.find("pub mod keys {").expect("menu::keys");
         let body = &menu[start..];
         let body = &body[..body.find("\n}\n").expect("the end of menu::keys")];
+        has_rows(body, "keys");
+        // A timeline's own, which this file calls `edit`.
+        has_rows(include_str!("timeline/rows/keys.rs"), "edit");
+    }
+
+    /// Every `pub const` of `source` is named in [`TABLE`] as one of `module`'s.
+    fn has_rows(source: &str, module: &str) {
         let table = include_str!("shortcuts.rs");
         let table = &table[..table.find("#[cfg(test)]").expect("the tests")];
-        let names: Vec<&str> = body
+        let names: Vec<&str> = source
             .lines()
             .filter_map(|line| line.trim().strip_prefix("pub const "))
             .filter_map(|rest| rest.split(':').next())
@@ -437,7 +522,7 @@ mod tests {
         let missing: Vec<&&str> = names
             .iter()
             .filter(|name| {
-                let wanted = format!("keys::{name}");
+                let wanted = format!("{module}::{name}");
                 !table.match_indices(&wanted).any(|(at, _)| {
                     table[at + wanted.len()..]
                         .chars()
@@ -448,8 +533,8 @@ mod tests {
             .collect();
         assert!(
             missing.is_empty(),
-            "menu::keys has no row in ui::shortcuts::TABLE for {missing:?}: add one to the group \
-             the key is answered in"
+            "ui::shortcuts::TABLE has no row for {module}'s {missing:?}: add one to the group the \
+             key is answered in"
         );
     }
 
@@ -482,7 +567,7 @@ mod tests {
         }
     }
 
-    /// The five groups, in the order the window shows them, and every row says something.
+    /// The groups, in the order the window shows them, and every row says something.
     #[test]
     fn the_groups_are_where_keys_are_answered() {
         let titles: Vec<&str> = TABLE.iter().map(|g| g.title).collect();
@@ -491,6 +576,7 @@ mod tests {
             [
                 "Global",
                 "Canvas",
+                "Timeline",
                 "Number control",
                 "Nodes menu and browser",
                 "Picture windows"

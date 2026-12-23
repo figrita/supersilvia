@@ -565,3 +565,25 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
         }
     }
 }
+
+/// Each moment of a drag, sent after the one before it, leaves what it would have alone.
+#[test]
+fn a_drag_restated_is_the_drag() {
+    let (began, ids) = with(&[(0, 60), (100, 60)]);
+    let held = BTreeSet::from([ids[0]]);
+    let mut now = began.clone();
+    // Along, onto a row of its own, further out than there are rows, and back again.
+    for (by, out) in [(10, 0), (80, 0), (80, 1), (300, 1), (5, 0)] {
+        let then = began
+            .apply(&moving(&began, &held, ids[0], by, out))
+            .unwrap();
+        let sent = restating(&now, &then, &held);
+        let named = Edit::live("Move clip", sent.clone()).clips();
+        assert_eq!(named, held, "{by} {out}");
+        now = now.apply(&sent).unwrap();
+        assert_eq!(now.rows, then.rows, "{by} {out}");
+        assert!(restating(&now, &then, &held).is_empty());
+    }
+    let sent = restating(&now, &began, &held);
+    assert_eq!(now.apply(&sent).unwrap().rows, began.rows);
+}
