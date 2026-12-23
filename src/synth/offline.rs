@@ -613,8 +613,15 @@ impl Synth {
             // The frame is held for a clip: only what is waiting ticks again, with the
             // transport where it was, so it sees no advance and asks for the same frame, and
             // nothing else takes a second step.
-            let waiting: HashSet<NodeId> = self.waiting().into_iter().collect();
-            if !waiting.is_empty() || self.main_input.waiting() {
+            let mut waiting: HashSet<NodeId> = self.waiting().into_iter().collect();
+            let input = self.main_input.waiting();
+            if input {
+                // The nodes that hand the Main Input's picture on wait with it, or they keep
+                // the one before.
+                let readers = self.graph.iter().filter(|(_, n)| n.def.slug == "maininput");
+                waiting.extend(readers.map(|(id, _)| id));
+            }
+            if input || !waiting.is_empty() {
                 self.tick_only(f32::INFINITY, Some(&waiting));
             }
             if (!self.waiting().is_empty() || self.main_input.waiting())

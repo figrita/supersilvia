@@ -715,10 +715,12 @@ fn ball_clip(root: &std::path::Path) -> Option<std::path::PathBuf> {
 /// wrapped to zero, asks for the clip's first frame again — a frame its decoder, which has
 /// just played the last one, has not got. The render holds the frame for it as it holds any
 /// other, so frame 20 is frame zero to the byte, where drawing what the decoder had would leave
-/// the clip's last frame there.
+/// the clip's last frame there. The Main Input's clip is held to the same.
 #[test]
 fn a_clip_rendered_for_a_whole_play_comes_back_to_its_first_frame() {
     use supersilvia::graph::{ControlValue, PortRef};
+    use supersilvia::maininput::VideoSource;
+    use supersilvia::ui::maininput::MainInputAction;
     use supersilvia::{App, Command};
 
     let root = std::env::temp_dir().join(format!("supersilvia-clip-loop-{}", std::process::id()));
@@ -728,46 +730,58 @@ fn a_clip_rendered_for_a_whole_play_comes_back_to_its_first_frame() {
         eprintln!("no hardware codec pair here; skipping");
         return;
     };
-    let mut app = App::headless();
-    app.attach_gpu_on(gpu::gpu());
-    let video = add_node(&mut app, "video");
-    let out = add_node(&mut app, "output");
-    app.apply(Command::Connect {
-        from: PortRef::new(video, "frame"),
-        to: PortRef::new(out, "input"),
-    })
-    .unwrap();
-    app.apply(Command::SetOption {
-        node: video,
-        key: "file",
-        value: source.display().to_string(),
-    })
-    .unwrap();
-    app.apply(Command::SetControl {
-        node: out,
-        key: "fps",
-        value: ControlValue::Float(10.0),
-    })
-    .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while app
-        .frame(PortRef::new(video, "frame"))
-        .is_none_or(|f| f.width <= 2)
-    {
+    for slug in ["video", "maininput"] {
+        let mut app = App::headless();
+        app.attach_gpu_on(gpu::gpu());
+        let video = add_node(&mut app, slug);
+        let out = add_node(&mut app, "output");
+        app.apply(Command::Connect {
+            from: PortRef::new(video, "frame"),
+            to: PortRef::new(out, "input"),
+        })
+        .unwrap();
+        if slug == "video" {
+            app.apply(Command::SetOption {
+                node: video,
+                key: "file",
+                value: source.display().to_string(),
+            })
+            .unwrap();
+        } else {
+            app.handle_main_input(MainInputAction::SetVideo(VideoSource::File {
+                asset: source.display().to_string(),
+            }));
+            app.push_inputs();
+        }
+        app.apply(Command::SetControl {
+            node: out,
+            key: "fps",
+            value: ControlValue::Float(10.0),
+        })
+        .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while app
+            .frame(PortRef::new(video, "frame"))
+            .is_none_or(|f| f.width <= 2)
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the clip never played"
+            );
+            app.publish_plan();
+            app.tick(1.0 / 60.0);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let frame = render_frames(&mut app, out, 10.0, 21, &root.join(slug));
         assert!(
-            std::time::Instant::now() < deadline,
-            "the clip never played"
+            frame(0) == frame(20),
+            "{slug}: frame 20 waits for the clip's first frame"
         );
-        app.publish_plan();
-        app.tick(1.0 / 60.0);
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        assert!(
+            frame(0) != frame(10),
+            "{slug}: half a play in is not the start"
+        );
     }
-    let frame = render_frames(&mut app, out, 10.0, 21, &root.join("play"));
-    assert!(
-        frame(0) == frame(20),
-        "frame 20 waits for the clip's first frame"
-    );
-    assert!(frame(0) != frame(10), "half a play in is not the start");
     let _ = std::fs::remove_dir_all(&root);
 }
 
