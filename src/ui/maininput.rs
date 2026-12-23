@@ -23,6 +23,7 @@ use crate::ui::Thumbnail;
 use crate::ui::number;
 use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed};
 use crate::ui::scope;
+use crate::ui::sources;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::surface::RaisedSelect as _;
 use crate::ui::theme::{self, Theme};
@@ -226,6 +227,33 @@ fn video_key(source: &VideoSource) -> &'static str {
     }
 }
 
+/// What choosing one of [`VIDEO_CHOICES`] does, from the select or from the empty screen.
+fn choose_video(view: &MainInputView<'_>, key: &str) -> MainInputAction {
+    MainInputAction::SetVideo(match key {
+        "none" => VideoSource::None,
+        "camera" => VideoSource::Camera {
+            device: String::new(),
+        },
+        // Choosing it *is* asking: the desktop's picker comes up, and the reconcile that
+        // opens it is the same one any other source goes through.
+        "screen" => VideoSource::Screen,
+        // The first server listed, where there is one: a menu of one is a choice made.
+        "syphon" => VideoSource::Syphon {
+            server: view.syphon.first().cloned().unwrap_or_default(),
+            flip: false,
+            transparent: false,
+        },
+        // Nothing chosen yet: the network is listed from now on, and the menu fills.
+        "ndi" => VideoSource::Ndi {
+            source: String::new(),
+            transparent: false,
+        },
+        // A file source with no file is nothing to show, so the picker opens with it — or the
+        // dialog, where the project has no clip to offer yet.
+        _ => return open_file(view, false),
+    })
+}
+
 fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut MainInputOutput) {
     let current = video_key(&view.input.video);
     let mut chosen = current;
@@ -252,39 +280,7 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     // the select that asked for a file.
     let mut anchor = select;
     if chosen != current {
-        match chosen {
-            "none" => out
-                .actions
-                .push(MainInputAction::SetVideo(VideoSource::None)),
-            "camera" => out
-                .actions
-                .push(MainInputAction::SetVideo(VideoSource::Camera {
-                    device: String::new(),
-                })),
-            // Choosing it *is* asking: the desktop's picker comes up, and the reconcile that
-            // opens it is the same one any other source goes through.
-            "screen" => out
-                .actions
-                .push(MainInputAction::SetVideo(VideoSource::Screen)),
-            // The first server listed, where there is one: a menu of one is a choice made.
-            "syphon" => out
-                .actions
-                .push(MainInputAction::SetVideo(VideoSource::Syphon {
-                    server: view.syphon.first().cloned().unwrap_or_default(),
-                    flip: false,
-                    transparent: false,
-                })),
-            // Nothing chosen yet: the network is listed from now on, and the menu fills.
-            "ndi" => out
-                .actions
-                .push(MainInputAction::SetVideo(VideoSource::Ndi {
-                    source: String::new(),
-                    transparent: false,
-                })),
-            // A file source with no file is nothing to show, so the picker opens with it —
-            // or the dialog, where the project has no clip to offer yet.
-            _ => out.actions.push(open_file(view, false)),
-        }
+        out.actions.push(choose_video(view, chosen));
     }
 
     // A camera has devices to choose between, and a file can be swapped for another.
@@ -490,16 +486,127 @@ fn short(reference: &str) -> String {
 /// Main Input's own frame, uploaded under a port of its own so the ordinary blit path draws
 /// it. See `maininput::PREVIEW`.
 fn picture(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut MainInputOutput) {
+    // With no source the screen offers them. Asked of the choice and not of the frame: the
+    // synth holds a black one while there is no source.
+    if view.input.video == VideoSource::None {
+        let (rect, _) = panel::screen(ui, theme);
+        no_video(ui, view, rect, theme, out);
+        return;
+    }
+    // A source with no frame yet is a black box with the status line under it saying why.
     let preview = crate::maininput::PREVIEW;
-    // Words in the box only for no source at all: a source with no frame yet is a black box
-    // with the status line under it saying why.
-    out.preview = panel::picture(
-        ui,
-        view.has_picture
-            .then_some((preview.node, Some(preview.key))),
-        (view.input.video == VideoSource::None).then_some(("No video source", "No video source")),
-        theme,
-    );
+    let shown = (preview.node, Some(preview.key));
+    out.preview = panel::picture(ui, view.has_picture.then_some(shown), None, theme);
+}
+
+/// The screen with no video source: every source there is, a click from running, and the test
+/// pattern, which needs no hardware at all.
+fn no_video(
+    ui: &Ui,
+    view: &MainInputView<'_>,
+    rect: eframe::egui::Rect,
+    theme: &Theme,
+    out: &mut MainInputOutput,
+) {
+    use sources::{Glyph, Tile};
+    let choices: Vec<(&str, Tile<'_>)> = [
+        ("camera", Glyph::Camera, "Camera", "The first camera found"),
+        (
+            "screen",
+            Glyph::Screen,
+            "Screen",
+            "A screen or a window, picked on your desktop",
+        ),
+        ("file", Glyph::Clip, "Video file", "A clip, looping"),
+        (
+            "syphon",
+            Glyph::App,
+            crate::platform::syphon::NAME,
+            "A picture from another app",
+        ),
+        (
+            "ndi",
+            Glyph::Network,
+            "NDI®",
+            "A picture from another machine on the network",
+        ),
+        (
+            "test",
+            Glyph::Bars,
+            "Test pattern",
+            "Color bars, with nothing plugged in",
+        ),
+    ]
+    .into_iter()
+    .filter(|(key, ..)| view.syphon_here || *key != "syphon")
+    .map(|(key, glyph, label, says)| (key, Tile { glyph, label, says }))
+    .collect();
+    let tiles: Vec<Tile<'_>> = choices.iter().map(|(_, tile)| *tile).collect();
+    if let Some(i) = sources::tiles(ui, rect, &tiles, "No video source", theme) {
+        out.actions.push(match choices[i].0 {
+            "test" => MainInputAction::SetVideo(VideoSource::Camera {
+                device: "test".to_string(),
+            }),
+            key => choose_video(view, key),
+        });
+    }
+}
+
+/// The analyzer with nothing to hear: the sounds there are to choose from. The video's own is
+/// among them only while there is a video.
+fn no_audio(
+    ui: &Ui,
+    view: &MainInputView<'_>,
+    rect: eframe::egui::Rect,
+    theme: &Theme,
+    out: &mut MainInputOutput,
+) {
+    use sources::{Glyph, Tile};
+    let mut choices = vec![
+        (
+            Some(AudioSource::system()),
+            Tile {
+                glyph: Glyph::Speaker,
+                label: "System",
+                says: "What you hear: any app playing on this computer",
+            },
+        ),
+        (
+            Some(AudioSource::Live {
+                device: crate::audio::Device::Default,
+            }),
+            Tile {
+                glyph: Glyph::Microphone,
+                label: "Microphone",
+                says: "The microphone or line in",
+            },
+        ),
+    ];
+    if view.input.video != VideoSource::None {
+        choices.push((
+            Some(AudioSource::Video),
+            Tile {
+                glyph: Glyph::Soundtrack,
+                label: "Video",
+                says: "The video source's own sound",
+            },
+        ));
+    }
+    choices.push((
+        None,
+        Tile {
+            glyph: Glyph::Note,
+            label: "Sound file",
+            says: "A sound, looping",
+        },
+    ));
+    let tiles: Vec<Tile<'_>> = choices.iter().map(|(_, tile)| *tile).collect();
+    if let Some(i) = sources::tiles(ui, rect, &tiles, "No audio source", theme) {
+        out.actions.push(match choices.swap_remove(i).0 {
+            Some(source) => MainInputAction::SetAudio(source),
+            None => open_file(view, true),
+        });
+    }
 }
 
 fn status_line(ui: &mut Ui, text: &str, theme: &Theme) {
@@ -734,13 +841,10 @@ fn analyzer(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut Main
     ui.painter()
         .rect_filled(rect, theme::RADIUS_SM, theme.bg_sunken());
     let Some(scope) = &view.scope else {
-        ui.painter().text(
-            rect.center(),
-            eframe::egui::Align2::CENTER_CENTER,
-            "No audio source",
-            FontId::proportional(theme::FONT_TINY),
-            theme.text_muted(),
-        );
+        // A source still opening has no scope yet, and its status line says so.
+        if view.input.audio == AudioSource::None {
+            no_audio(ui, view, rect, theme, out);
+        }
         return;
     };
     let inner = rect.shrink(2.0);

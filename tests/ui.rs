@@ -6114,6 +6114,42 @@ fn clicking_a_nodes_body_selects_it() {
     );
 }
 
+/// With no source, the Main Input's empty picture and empty analyzer offer them, and a click on
+/// one chooses it. They go once there is a source, and Video is a sound only with a video.
+#[test]
+fn an_empty_main_input_offers_its_sources() {
+    let mut h = harness();
+    h.step();
+    h.get_by_label("Show Main Input").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("No video source").is_some());
+    assert!(h.query_by_label_contains("No audio source").is_some());
+    for tile in ["Camera", "Screen", "Video file", "NDI®", "Test pattern"] {
+        let name = format!("choose {tile}");
+        assert!(h.query_by_label(&name).is_some(), "{name} is not offered");
+    }
+    assert!(
+        h.query_by_label("choose Video").is_none(),
+        "a video's sound with no video"
+    );
+    h.snapshot("main_input_empty");
+
+    h.get_by_label("choose NDI®").click();
+    h.run_steps(3);
+    assert!(
+        h.query_by_label_contains("No video source").is_none(),
+        "the tile did not choose its source"
+    );
+    assert!(
+        h.query_by_label("choose Camera").is_none(),
+        "the tiles stayed up over a source"
+    );
+    h.get_by_label("choose Video").click();
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("No audio source").is_none());
+    assert!(h.query_by_label("choose Microphone").is_none());
+}
+
 /// Two nodes laid over each other: a press on the part of one that shows brings it in front,
 /// where it answers for the ground they share, and it stays there until the other is pressed,
 /// a click on the background included.

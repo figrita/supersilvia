@@ -3859,8 +3859,8 @@ size; everything under it is the text face, a row's label in the secondary ink.
 `panel::row` puts every label in a column `LABEL_WIDTH` wide and every row at an `s-number`'s
 height, so the controls of a panel start at one x and a select and a number keep one rhythm.
 
-**An empty picture says so inside its box**, in the muted ink — *No video source*, *No Output
-assigned* — rather than on a line of its own under the black, which would be a second row
+**An empty picture says so inside its box**, in the muted ink — *No Output
+assigned*, and *No video source* under [the sources it offers](#the-main-input-panel) — rather than on a line of its own under the black, which would be a second row
 saying what the first one shows. The box keeps its size either way, so nothing moves when a
 source comes or goes.
 
@@ -3952,8 +3952,7 @@ The left panel is silvia's Main Input, drawn by `ui/maininput.rs` over
 the whole rig, read by any number of `maininput` nodes.
 
 **Video** is *None*, *Camera*, *Screen or window*, *Syphon* on a Mac or *Spout* on Windows, *NDI®* or *Video file*, with a 16:9 picture
-under it — a slot the panel reserves and `App` fills, exactly as a deck's is, reading *No video
-source* while the source is *None* — and, while there is a source, a line saying what is
+under it — a slot the panel reserves and `App` fills, exactly as a deck's is — and, while there is a source, a line saying what is
 actually happening: `camera, 640x480`, `preparing clip… 40%`, `waiting for the
 screen picker…`, `camera, no frame yet`. A source that has delivered nothing for ten seconds
 since it opened, a clip's transcode and the picker's wait not counted, reads `not responding`
@@ -3971,6 +3970,16 @@ the network by the name NDI gives each,
 `MACHINE (Stream)` — nothing is chosen with the source, since the network is listed only from
 then on — and a **Transparent** tick ([media.md](media.md#ndi)); where the NDI runtime is
 missing, the panel says so under the menu.
+
+**With no source, the empty picture offers them** (`ui::sources`): Camera, Screen, Video file,
+Syphon or Spout where there is one, NDI and Test pattern, each a line drawing over its name and
+each a click from running, as the select above would start it. The line at the foot reads *No
+video source*, and what a source is while the pointer is on it. The empty Analyzer offers
+sounds the same way: System, Microphone, Sound file, and Video while there is a video source.
+They are gone the moment there is a source. The test pattern is among them because it needs no
+hardware, so it is the first thing to try on a machine with nothing plugged in. Whether there is
+a source is asked of the choice and never of the frame, since the synth holds a black frame
+while there is none.
 
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
 source*, any named capture device the machine has, or a sound file. *Video source* is the
