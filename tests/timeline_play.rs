@@ -1,0 +1,551 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 1: a timeline playing. Its clips are real files, converted and decoded as in the app;
+//! what is held is the frame of the file each frame of the timeline shows, when a decoder is
+//! opened and closed, and the samples of its sound.
+//!
+//! One at a time, since every file being made listens to the one mix the process has.
+
+mod common;
+
+use common::{add_on, picture_on};
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use supersilvia::audio::Monitor;
+use supersilvia::audio::monitor::Listening;
+use supersilvia::audio::tape::{Stereo, Takes, Tape};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceKind};
+use supersilvia::maininput::AudioSource;
+use supersilvia::timeline::edit::{Change, Edit, cutting};
+use supersilvia::timeline::words::Words;
+use supersilvia::timeline::{Clip, ClipId, Layers, Picture, RowId, RowKind, Source, Timeline};
+use supersilvia::transport::Command as Transport;
+use supersilvia::ui::maininput::MainInputAction;
+use supersilvia::video::clip::{Codec, poster_path};
+use supersilvia::{App, Command};
+
+const RATE: usize = 48_000;
+const FRAME: f64 = 1.0 / 30.0;
+
+/// A timeline in front, in a project of its own.
+struct Show {
+    app: App,
+    node: NodeId,
+    root: PathBuf,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Drop for Show {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Show {
+    fn new(name: &str) -> Self {
+        static ONE: Mutex<()> = Mutex::new(());
+        let alone = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let root = std::env::temp_dir().join(format!("supersilvia-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut app = App::headless();
+        app.new_project(root.clone());
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().expect("a new tab shows");
+        let (node, _) = app.graph().timeline_on(on).expect("born holding one");
+        let mut show = Self {
+            app,
+            node,
+            root,
+            _alone: alone,
+        };
+        // It has the playhead from the first tick it is on screen for.
+        show.tick(0.0);
+        show
+    }
+
+    fn timeline(&self) -> Arc<Timeline> {
+        let node = self.app.graph().get(self.node).unwrap();
+        Arc::clone(node.timeline().unwrap())
+    }
+
+    fn edit(&mut self, changes: Vec<Change>) {
+        let (node, edit) = (self.node, Edit::new("Edit", changes));
+        self.app
+            .apply(Command::EditTimeline { node, edit })
+            .unwrap();
+    }
+
+    /// Put clips on the first row of their kind.
+    fn put(&mut self, clips: Vec<Clip>) {
+        let timeline = self.timeline();
+        let row = |kind| timeline.rows.iter().find(|r| r.kind == kind).unwrap().id;
+        let puts = clips.into_iter().map(|clip| Change::Put {
+            row: row(clip.source.kind()),
+            clip,
+        });
+        self.edit(puts.collect());
+    }
+
+    fn tick(&mut self, dt: f64) {
+        self.app.push_inputs();
+        self.app.publish_plan();
+        self.app.tick(dt as f32);
+    }
+
+    /// Put the playhead at the middle of a frame.
+    fn seek(&mut self, frame: i64) {
+        let at = (frame as f64 + 0.5) * FRAME;
+        self.app.transport(Transport::Seek(at));
+    }
+
+    /// Tick where it stands until `done`.
+    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            self.tick(0.0);
+            if done(self) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "{what}: {}", self.report());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn report(&self) -> String {
+        self.app.cpu_report(self.node)
+    }
+
+    fn layers(&self) -> Arc<Layers> {
+        let synth = self.app.ticked().expect("inline");
+        synth.layers(self.node).cloned().unwrap_or_default()
+    }
+
+    /// The slot each picture on screen is in, back first.
+    fn slots(&self) -> Vec<&'static str> {
+        let layers = self.layers();
+        let slot = |picture| match picture {
+            Picture::Source(port) => port.key,
+            Picture::Output(_) => "output",
+        };
+        layers.layers.iter().map(|l| slot(l.shot.picture)).collect()
+    }
+
+    /// What is open: each slot, its file, and the frame of it that is in.
+    fn open(&self) -> Vec<(String, String, Option<u64>)> {
+        let report = self.report();
+        let open = report.split("debug ").nth(1).unwrap_or_default();
+        let open = open.trim_start_matches("Some(\"").trim_end_matches("\")");
+        let slots = open.split(", ").filter(|s| s.starts_with("clip"));
+        slots
+            .map(|slot| {
+                let mut words = slot.split(' ');
+                let mut next = || words.next().unwrap_or_default().to_string();
+                (next(), next(), next().parse().ok())
+            })
+            .collect()
+    }
+
+    /// The frame of its file the picture at the back is.
+    fn shows(&self) -> Option<u64> {
+        let slot = *self.slots().first()?;
+        self.open().into_iter().find(|(s, _, _)| s == slot)?.2
+    }
+
+    /// A video of 60 frames at 30, and what a clip of it plays.
+    fn video(&self, name: &str) -> Option<Source> {
+        let Some(codec) = Codec::probe() else {
+            eprintln!("no hardware codec pair here; skipping");
+            return None;
+        };
+        let path = self.root.join(format!("assets/{name}.mp4"));
+        let description = format!(
+            "videotestsrc num-buffers=60 ! video/x-raw,width=320,height=240,framerate=30/1 \
+             ! videoconvert ! {} ! mp4mux ! filesink location=\"{}\"",
+            codec.encode_chain(),
+            path.display()
+        );
+        let pipeline = gst::parse::launch(&description).unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        let end = pipeline.bus().unwrap().timed_pop_filtered(
+            gst::ClockTime::from_seconds(30),
+            &[gst::MessageType::Eos, gst::MessageType::Error],
+        );
+        pipeline.set_state(gst::State::Null).unwrap();
+        assert!(matches!(end.unwrap().view(), gst::MessageView::Eos(_)));
+        Some(Source::Video(format!("assets/{name}.mp4")))
+    }
+
+    /// A sound whose sample `i` is what `sample` says it is, and what a clip of it plays.
+    fn sound(&self, name: &str, seconds: usize, sample: impl Fn(usize) -> [i16; 2]) -> Source {
+        let data: Vec<u8> = (0..RATE * seconds)
+            .flat_map(sample)
+            .flat_map(i16::to_le_bytes)
+            .collect();
+        wav(&self.root.join(format!("assets/{name}.wav")), &data);
+        Source::Sound(format!("assets/{name}.wav"))
+    }
+
+    /// Play the timeline from its start in ticks of a sixtieth, and what a file of it hears in
+    /// `seconds`.
+    fn heard(&mut self, takes: Takes, seconds: f64) -> Vec<Stereo> {
+        self.app.transport(Transport::Seek(0.0));
+        self.tick(0.0);
+        let start = self.app.clock().elapsed();
+        let tape: Listening = Monitor::shared().listen(Tape::new(takes, start, 0.0));
+        self.app.transport(Transport::Play);
+        for _ in 0..(seconds * 60.0).round() as usize {
+            self.tick(1.0 / 60.0);
+        }
+        self.app.transport(Transport::Pause);
+        tape.take(start + seconds - 0.01)
+    }
+}
+
+fn wav(path: &Path, data: &[u8]) {
+    let size = data.len() as u32;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + size).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    wav.extend((RATE as u32).to_le_bytes());
+    wav.extend((RATE as u32 * 4).to_le_bytes());
+    wav.extend(b"\x04\0\x10\0data");
+    wav.extend(size.to_le_bytes());
+    wav.extend(data);
+    std::fs::write(path, wav).unwrap();
+}
+
+fn clip(id: u32, source: &Source, start: i64, length: i64) -> Clip {
+    Clip::new(ClipId(id), source.clone(), start, length)
+}
+
+/// The same with the frame of its file it starts on, and its speed.
+fn piece(clip: Clip, from: f64, speed: f64) -> Clip {
+    Clip {
+        from: from * FRAME,
+        speed,
+        ..clip
+    }
+}
+
+/// **Every frame of the timeline shows its own frame of the file**, forward, backward, held and
+/// at twice the speed, wherever the playhead is put and in whatever order.
+#[test]
+fn every_frame_shows_its_own_frame_of_the_file() {
+    let mut show = Show::new("tl-frames");
+    let Some(video) = show.video("a") else { return };
+    show.put(vec![
+        piece(clip(10, &video, 0, 6), 5.0, 1.0),
+        piece(clip(11, &video, 6, 6), 20.0, -1.0),
+        piece(clip(12, &video, 12, 4), 33.0, 0.0),
+        piece(clip(13, &video, 16, 6), 40.0, 2.0),
+        // Past the end of the file, its last frame is held.
+        piece(clip(14, &video, 24, 4), 58.0, 1.0),
+    ]);
+    let want: Vec<Option<u64>> = [
+        vec![5, 6, 7, 8, 9, 10],
+        vec![20, 19, 18, 17, 16, 15],
+        vec![33, 33, 33, 33],
+        vec![40, 42, 44, 46, 48, 50],
+        vec![99, 99],
+        vec![58, 59, 59, 59],
+    ]
+    .concat()
+    .into_iter()
+    .map(|n| (n != 99).then_some(n))
+    .collect();
+    let order = (0..28).chain([20, 3, 14, 27, 9, 25, 0]);
+    for frame in order {
+        show.seek(frame);
+        let want = want[frame as usize];
+        show.until("the frame", |s| s.shows() == want);
+    }
+    // And played, a frame a tick, with a moment for the decoder.
+    show.seek(0);
+    show.until("the first", |s| s.shows() == Some(5));
+    show.app.transport(Transport::Play);
+    for frame in 1..28 {
+        show.tick(FRAME);
+        show.app.transport(Transport::Pause);
+        let want = want[frame];
+        show.until("the frame played to", |s| s.shows() == want);
+        show.app.transport(Transport::Play);
+    }
+}
+
+/// A clip is open before it is on, on its first frame, and closed once it is behind.
+#[test]
+fn the_next_clip_is_open_before_its_cut_and_closed_after() {
+    let mut show = Show::new("tl-ahead");
+    let Some(first) = show.video("a") else { return };
+    let second = show.video("b").unwrap();
+    show.put(vec![
+        clip(10, &first, 0, 60),
+        piece(clip(11, &second, 60, 60), 7.0, 1.0),
+    ]);
+    let files = |s: &Show| -> Vec<String> { s.open().into_iter().map(|o| o.1).collect() };
+    show.seek(10);
+    show.until("the first", |s| s.shows() == Some(10));
+    // Both are converted by then, and the second is not wanted yet.
+    show.until("the second converted", |s| {
+        !s.report().contains("Preparing")
+    });
+    for _ in 0..20 {
+        show.tick(0.0);
+    }
+    assert_eq!(files(&show), ["assets/a.mp4"]);
+    show.seek(35);
+    show.until("the second open on its first frame", |s| {
+        s.open()
+            .iter()
+            .any(|o| o.1 == "assets/b.mp4" && o.2 == Some(7))
+    });
+    assert_eq!(show.slots().len(), 1, "and not on screen");
+    // Its frame is in its slot already, so the cut shows it on its own tick.
+    let slot = show.open().into_iter().find(|o| o.1 == "assets/b.mp4");
+    let slot = slot.unwrap().0;
+    show.seek(60);
+    show.tick(0.0);
+    assert_eq!(show.slots(), [slot.as_str()]);
+    show.until("the first closed", |s| files(s) == ["assets/b.mp4"]);
+}
+
+/// Cut in two and left where it was, a clip plays through the cut on one decoder; and two clips
+/// of one file on screen at once have one each.
+#[test]
+fn a_decoder_plays_through_a_cut_that_shows_no_cut() {
+    let mut show = Show::new("tl-through");
+    let Some(video) = show.video("a") else { return };
+    show.put(vec![clip(10, &video, 0, 60)]);
+    let cut = cutting(&show.timeline(), &[ClipId(10)].into(), 20);
+    show.edit(cut);
+    assert_eq!(show.timeline().clips().count(), 2);
+    show.seek(19);
+    show.until("the frame before", |s| s.shows() == Some(19));
+    let slot = show.slots();
+    show.seek(20);
+    show.until("the frame after", |s| s.shows() == Some(20));
+    assert_eq!(show.slots(), slot);
+    assert_eq!(show.open().len(), 1);
+
+    let mut row = supersilvia::timeline::Row::new(RowId(50), RowKind::Picture);
+    row.clips = vec![piece(clip(51, &video, 0, 60), 3.0, 1.0)];
+    show.edit(vec![Change::AddRow { row, at: 0 }]);
+    show.until("both", |s| {
+        let mut at: Vec<_> = s.open().into_iter().map(|o| o.2).collect();
+        at.sort_unstable();
+        at == [Some(20), Some(23)]
+    });
+    assert_eq!(show.slots().len(), 2);
+}
+
+/// Dragged across cuts between files, the picture is always something: what was there stays until
+/// what is wanted is in.
+#[test]
+fn a_scrub_never_shows_a_hole() {
+    let mut show = Show::new("tl-scrub");
+    let Some(first) = show.video("a") else { return };
+    let second = show.video("b").unwrap();
+    show.put(vec![clip(10, &first, 0, 50), clip(11, &second, 50, 50)]);
+    show.until("both converted", |s| {
+        s.shows() == Some(0) && !s.report().contains("Preparing")
+    });
+    for frame in [90, 10, 70, 95, 3, 49, 50, 20] {
+        show.seek(frame);
+        for _ in 0..5 {
+            show.tick(0.0);
+            assert_eq!(show.slots().len(), 1, "at frame {frame}");
+            std::thread::sleep(Duration::from_millis(3));
+        }
+    }
+}
+
+/// Until a video is converted the picture the project keeps of it stands in.
+#[test]
+fn a_poster_stands_in_until_a_clip_is_converted() {
+    let mut show = Show::new("tl-poster");
+    let Some(video) = show.video("a") else { return };
+    let cache = show.app.project().cache_dir();
+    let poster = poster_path(&cache, &show.root.join("assets/a.mp4")).unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    let image = supersilvia::video::png::Image::new(64, 36);
+    supersilvia::video::png::write(&poster, &image).unwrap();
+    show.put(vec![clip(10, &video, 0, 60)]);
+    let node = show.node;
+    let width = move |s: &Show| {
+        let slot = *s.slots().first()?;
+        Some(s.app.frame(PortRef::new(node, slot))?.width)
+    };
+    show.until("the poster", |s| width(s) == Some(64));
+    show.until("the clip", |s| width(s) == Some(320));
+}
+
+/// What is not there shows nothing, is said, and holds up nothing else.
+#[test]
+fn a_missing_file_and_a_patch_that_is_gone_are_said() {
+    let mut show = Show::new("tl-missing");
+    if show.video("a").is_none() {
+        return;
+    }
+    let gone = |file: &str| format!("assets/{file}");
+    show.put(vec![
+        clip(10, &Source::Video(gone("lost.mp4")), 0, 30),
+        clip(11, &Source::Output(NodeId(900)), 30, 30),
+        clip(12, &Source::Sound(gone("lost.wav")), 0, 30),
+    ]);
+    show.until("said", |s| {
+        s.report().contains("lost.mp4: cannot be found, and 1 more")
+    });
+    assert!(show.slots().is_empty());
+    show.seek(40);
+    show.until("the patch", |s| s.report().contains("and 2 more"));
+    assert!(show.slots().is_empty());
+}
+
+/// Patches are warmed up before their clips, while it plays.
+#[test]
+fn a_patch_is_warming_before_its_clip() {
+    let mut show = Show::new("tl-warming");
+    let on = show.app.graph().default_workspace();
+    let patch = picture_on(&mut show.app, on);
+    show.put(vec![clip(10, &Source::Output(patch), 60, 30)]);
+    show.seek(35);
+    show.tick(0.0);
+    assert_eq!(show.layers().warming, [], "it stands still");
+    show.app.transport(Transport::Play);
+    show.tick(0.001);
+    assert_eq!(show.layers().warming, [patch]);
+    assert!(show.slots().is_empty());
+    show.seek(60);
+    show.tick(0.001);
+    assert_eq!(show.slots(), ["output"]);
+    assert_eq!(show.layers().warming, []);
+}
+
+/// Words are drawn for the clip that shows them, each in turn, and the next clip's are ready
+/// before it.
+#[test]
+fn words_are_shown_in_their_turn() {
+    let mut show = Show::new("tl-words");
+    let words = |text: &str| {
+        let mut words = Words::new(text);
+        words.style.lit = Some(supersilvia::timeline::words::Ink([255, 0, 0, 255]));
+        Source::Text(words)
+    };
+    show.put(vec![
+        clip(10, &words("one two"), 0, 40),
+        clip(11, &words("three"), 40, 40),
+    ]);
+    let node = show.node;
+    let picture = move |s: &Show, slot: &str| {
+        let key = supersilvia::graph::PortRef::new(node, slot_key(slot));
+        s.app.frame(key).cloned()
+    };
+    show.seek(5);
+    show.until("the first word", |s| s.slots().len() == 1);
+    let slot = show.slots()[0];
+    let first = picture(&show, slot).expect("drawn");
+    show.seek(30);
+    show.until("the second word lit", |s| {
+        picture(s, slot).is_some_and(|p| p.width == first.width && p != first)
+    });
+    assert_eq!(show.slots(), [slot]);
+    show.until("the next clip's", |s| {
+        let open = s.open();
+        open.len() == 2 && open.iter().all(|o| picture(s, &o.0).is_some())
+    });
+    show.seek(45);
+    show.tick(0.0);
+    assert_eq!(show.slots().len(), 1);
+    assert_ne!(show.slots(), [slot], "in the slot that was waiting");
+}
+
+fn slot_key(slot: &str) -> &'static str {
+    Box::leak(slot.to_string().into_boxed_str())
+}
+
+/// Sample `i` of the test's sound: its own number, as far as 16 bits go, and quiet enough that
+/// nothing holds it under full.
+fn counted(i: usize) -> [i16; 2] {
+    let n = (i % 8000) as i16;
+    [n, -n]
+}
+
+/// **A cut is no cut in the sound**: a clip in two pieces plays every sample of the file, once.
+#[test]
+fn the_sound_is_sample_for_sample_across_a_cut() {
+    let mut show = Show::new("tl-samples");
+    let sound = show.sound("count", 3, counted);
+    show.put(vec![piece(clip(10, &sound, 0, 60), 3.0, 1.0)]);
+    let cut = cutting(&show.timeline(), &[ClipId(10)].into(), 25);
+    show.edit(cut);
+    show.until("read", |s| !s.report().contains("Reading"));
+    let heard = show.heard(Takes::Timeline(show.node), 1.5);
+    assert!(heard.len() > RATE);
+    // It starts from a stop, so its first two milliseconds rise from nothing.
+    for (i, got) in heard.iter().enumerate().skip(96) {
+        // 3 frames into the file is sample 4800.
+        let want = counted(4800 + i).map(|s| f32::from(s) / 32_768.0);
+        assert_eq!(*got, want, "sample {i}");
+    }
+}
+
+/// A timeline that stands still is silent, and so is one nobody sees.
+#[test]
+fn a_timeline_is_heard_where_it_is_seen() {
+    let mut show = Show::new("tl-heard");
+    let sound = show.sound("loud", 3, |_| [8000, 8000]);
+    show.put(vec![clip(10, &sound, 0, 60)]);
+    show.until("read", |s| !s.report().contains("Reading"));
+    let loudest = |heard: &[Stereo]| heard.iter().fold(0.0f32, |most, s| most.max(s[0]));
+    let heard = show.heard(Takes::Heard, 0.5);
+    assert!((loudest(&heard) - 8000.0 / 32_768.0).abs() < 1e-4);
+    let start = show.app.clock().elapsed();
+    show.tick(0.1);
+    let tape = Monitor::shared().listen(Tape::new(Takes::Heard, start + 0.1, 0.0));
+    for _ in 0..10 {
+        show.tick(0.02);
+    }
+    assert_eq!(loudest(&tape.take(start + 0.3)), 0.0, "paused");
+}
+
+/// **A patch hears the soundtrack**: the Main Input reads the mix of the timeline in front.
+#[test]
+fn the_main_input_hears_the_timeline() {
+    let mut show = Show::new("tl-reacts");
+    // A second of silence, and then a low tone.
+    let sound = show.sound("tone", 3, |i| {
+        let t = i as f64 / RATE as f64;
+        let swing = (t * 80.0 * std::f64::consts::TAU).sin();
+        [if i < RATE {
+            0
+        } else {
+            (swing * 20_000.0) as i16
+        }; 2]
+    });
+    show.put(vec![clip(10, &sound, 0, 90)]);
+    let on = show.app.graph().default_workspace();
+    let input = add_on(&mut show.app, "maininput", on);
+    show.app
+        .handle_main_input(MainInputAction::SetAudio(AudioSource::Timeline));
+    show.until("read", |s| !s.report().contains("Reading"));
+    let bass = |s: &Show| s.app.uniform(PortRef::new(input, "bass")).unwrap_or(-1.0);
+    show.app.transport(Transport::Play);
+    for _ in 0..50 {
+        show.tick(1.0 / 60.0);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(bass(&show) < 0.01, "silence: {}", bass(&show));
+    for _ in 0..50 {
+        show.tick(1.0 / 60.0);
+    }
+    assert!(bass(&show) > 0.3, "the tone: {}", bass(&show));
+    // The same place is the same sound, however it was reached, for the picture under it.
+    show.app.transport(Transport::Seek(0.5));
+    show.tick(1.0 / 60.0);
+    assert!(bass(&show) < 0.01, "back in the silence");
+}

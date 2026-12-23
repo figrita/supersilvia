@@ -4129,9 +4129,10 @@ top of the canvas says what letting go would do, as they do for [a file held ove
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
 
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
-source*, any named capture device the machine has, or a sound file. *Video source* is the
+source*, *Timeline*, any named capture device the machine has, or a sound file. *Video source* is the
 soundtrack of whatever the video source is, so it follows a clip changed under it and is
-silent over a camera or a screen. Monitors in that list are marked `↺`. Under it, while there
+silent over a camera or a screen. *Timeline* is the sound of the timeline in front, or of the one
+that is out ([media.md](media.md#the-main-input)). Monitors in that list are marked `↺`. Under it, while there
 is a source, its line — with the file's own button above it where that is what plays — and then **Gain** and **Monitor** as `s-number`s.
 
 **A file is picked the way a node's file button picks one.** Choosing *File* or *Sound

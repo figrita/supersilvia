@@ -175,12 +175,28 @@ const AGAIN: Duration = Duration::from_secs(2);
 /// The files a timeline's sounds are read from, each decoded once, off the thread.
 #[derive(Default)]
 pub struct Tracks {
-    held: BTreeMap<String, Loading>,
+    held: BTreeMap<String, Held>,
     of: Option<Arc<Timeline>>,
     cache: PathBuf,
     /// How many had landed at the last look.
     landed: usize,
-    looked: Option<Instant>,
+}
+
+struct Held {
+    track: Loading,
+    since: Instant,
+    /// Why it could not be read, kept while it is tried again.
+    fault: Option<String>,
+}
+
+impl Held {
+    fn new(track: Loading) -> Self {
+        Self {
+            track,
+            since: Instant::now(),
+            fault: None,
+        }
+    }
 }
 
 impl Tracks {
@@ -192,54 +208,64 @@ impl Tracks {
         resolve: &dyn Fn(&str) -> PathBuf,
         cache: &Path,
     ) -> bool {
-        let new = (self.of.as_ref()).is_none_or(|of| !Arc::ptr_eq(of, timeline));
-        if self.cache != cache {
+        let moved = self.cache != cache;
+        if moved {
             self.held.clear();
             cache.clone_into(&mut self.cache);
         }
-        // One that failed may be there by now: a drive plugged in, a file put back.
-        if self.looked.is_none_or(|at| at.elapsed() > AGAIN) {
-            self.looked = Some(Instant::now());
-            self.held.retain(|_, t| !matches!(t.landed(), Some(Err(_))));
+        let new = moved || (self.of.as_ref()).is_none_or(|of| !Arc::ptr_eq(of, timeline));
+        let start = |file: &str| Loading::start(resolve(file), cache.to_path_buf());
+        if new {
+            let sounds = timeline.rows.iter().filter(|r| r.kind == RowKind::Sound);
+            let clips = sounds.flat_map(|row| &row.clips);
+            let files: BTreeSet<&str> = clips.filter_map(|c| c.source.asset()).collect();
+            self.held.retain(|file, _| files.contains(file.as_str()));
+            for file in files {
+                if !self.held.contains_key(file) {
+                    self.held.insert(file.to_owned(), Held::new(start(file)));
+                }
+            }
+            self.of = Some(Arc::clone(timeline));
         }
-        let sounds = timeline.rows.iter().filter(|r| r.kind == RowKind::Sound);
-        let files: BTreeSet<&str> = sounds
-            .flat_map(|row| &row.clips)
-            .filter_map(|c| c.source.asset())
-            .collect();
-        self.held.retain(|file, _| files.contains(file.as_str()));
-        for file in files {
-            if !self.held.contains_key(file) {
-                let track = Loading::start(resolve(file), cache.to_path_buf());
-                self.held.insert(file.to_owned(), track);
+        for (file, held) in &mut self.held {
+            match held.track.landed() {
+                Some(Ok(_)) => held.fault = None,
+                Some(Err(e)) => {
+                    held.fault = Some(e.clone());
+                    // It may be there by now: a drive plugged in, a file put back.
+                    if held.since.elapsed() > AGAIN {
+                        (held.track, held.since) = (start(file), Instant::now());
+                    }
+                }
+                None => {}
             }
         }
-        self.of = Some(Arc::clone(timeline));
-        let landed = self.held.values().filter(|t| t.landed().is_some()).count();
+        let landed = |held: &&Held| matches!(held.track.landed(), Some(Ok(_)));
+        let landed = self.held.values().filter(landed).count();
         new | (std::mem::replace(&mut self.landed, landed) != landed)
     }
 
     /// `file`'s samples, once they are here.
     pub fn get(&self, file: &str) -> Option<&Track> {
-        self.held.get(file)?.landed()?.as_deref().ok()
+        self.held.get(file)?.track.landed()?.as_deref().ok()
     }
 
-    /// Whether a file is still being decoded, and so is silent for now.
+    /// Whether a file is still being decoded, and so is silent for now. One that could not be
+    /// read before is not waited for again.
     pub fn loading(&self) -> bool {
-        self.held.values().any(|t| t.landed().is_none())
+        let loading = |held: &Held| held.track.landed().is_none() && held.fault.is_none();
+        self.held.values().any(loading)
     }
 
-    /// Whether there is anything to play, now or soon.
+    /// Whether there is nothing to play.
     pub fn is_empty(&self) -> bool {
         self.held.is_empty()
     }
 
     /// The files that could not be read, and why.
     pub fn faults(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.held.iter().filter_map(|(file, track)| {
-            let why = track.landed()?.as_ref().err()?;
-            Some((file.as_str(), why.as_str()))
-        })
+        let held = self.held.iter();
+        held.filter_map(|(file, held)| Some((file.as_str(), held.fault.as_deref()?)))
     }
 }
 
@@ -753,7 +779,9 @@ mod tests {
     impl Show {
         fn new(timeline: Timeline, track: Track) -> Self {
             let mut tracks = Tracks::default();
-            tracks.held.insert("a".into(), Loading::ready(track));
+            tracks
+                .held
+                .insert("a".into(), Held::new(Loading::ready(track)));
             Self {
                 timeline,
                 tracks,
@@ -876,7 +904,7 @@ mod tests {
         let mut tracks = Tracks::default();
         tracks
             .held
-            .insert("a".into(), Loading::ready(counted(SECOND)));
+            .insert("a".into(), Held::new(Loading::ready(counted(SECOND))));
         let mut ear = Ear::default();
         // How many samples each read is analyzed from.
         let mut hear = |at: f64| {

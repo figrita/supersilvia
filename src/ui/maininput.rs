@@ -702,6 +702,7 @@ fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
                     "Microphone or line in",
                 );
                 ui.selectable_value(&mut chosen, AudioSource::Video, "Video source");
+                ui.selectable_value(&mut chosen, AudioSource::Timeline, "Timeline");
                 // A rule only between two groups that both have something in them: with no device
                 // found, the kinds of source run straight on into the two actions.
                 let named = view.devices.iter().filter(|d| !d.device.is_system());
@@ -847,6 +848,7 @@ fn audio_label(source: &AudioSource, devices: &[device::Listed]) -> String {
     match source {
         AudioSource::None => "None".to_string(),
         AudioSource::Video => "Video source".to_string(),
+        AudioSource::Timeline => "Timeline".to_string(),
         AudioSource::File { .. } => "Sound file".to_string(),
         AudioSource::Live { device } if device.is_system() => {
             "System audio (what you hear)".to_string()
