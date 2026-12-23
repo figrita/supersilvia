@@ -28,8 +28,8 @@ pub static DEF: NodeDef = NodeDef {
     category: Category::Source,
     icon: "🎛",
     label: "Main Input",
-    tooltip: "The source chosen in the Main Input panel: a camera, a screen, a clip, the \
-              microphone or the system audio. Every one of these reads the same one. Waveform and \
+    tooltip: "The source chosen in the Main Input panel: a camera, a screen, a clip, a \
+              picture, the microphone or the system audio. Every one of these reads the same one. Waveform and \
               Raw Spectrum are the sound itself as lists, for formulas and for drawing it.",
     // No `monitor` of its own: the panel has one, and one input heard through one slider is
     // the point. So not `audio_inputs!`, which would add a second.

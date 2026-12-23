@@ -6165,7 +6165,7 @@ fn an_empty_main_input_offers_its_sources() {
     h.run_steps(3);
     assert!(h.query_by_label_contains("No video source").is_some());
     assert!(h.query_by_label_contains("No audio source").is_some());
-    for tile in ["Camera", "Screen", "Video file", "NDI®", "Test pattern"] {
+    for tile in ["Camera", "Screen", "File", "NDI®", "Test pattern"] {
         let name = format!("choose {tile}");
         assert!(h.query_by_label(&name).is_some(), "{name} is not offered");
     }
@@ -10064,6 +10064,16 @@ fn a_file_carried_onto_the_sources_is_what_the_main_input_plays() {
         VideoSource::File {
             asset: asset("clip.webm")
         }
+    );
+    carry(&mut h, "logo.png", sources);
+    release_at(&mut h, sources);
+    h.run_steps(2);
+    assert_eq!(
+        h.state().project().main_input().video,
+        VideoSource::File {
+            asset: asset("logo.png")
+        },
+        "a picture is shown as a clip is"
     );
     assert_eq!(h.state().graph().len(), nodes);
     std::fs::remove_dir_all(&dir).ok();
@@ -14412,7 +14422,7 @@ fn the_main_inputs_video_file_offers_the_projects_own_clips() {
     }
     h.step();
     h.step();
-    // Then choose *Video file* in its first select.
+    // Then choose *File* in its first select.
     h.get_all_by_role(egui::accesskit::Role::ComboBox)
         .next()
         .expect("the video source select")
@@ -14420,7 +14430,7 @@ fn the_main_inputs_video_file_offers_the_projects_own_clips() {
     // Two frames: the first time a popup appears egui runs a sizing pass.
     h.step();
     h.step();
-    h.get_by_label("Video file").click();
+    h.get_by_label("File").click();
     h.step();
     h.step();
 

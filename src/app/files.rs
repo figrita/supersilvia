@@ -72,7 +72,7 @@ impl FileAsk {
                 let accepts = if *audio {
                     crate::nodes::Accepts::AUDIO
                 } else {
-                    crate::nodes::Accepts::VIDEO
+                    crate::nodes::Accepts::CLIP_OR_IMAGE
                 };
                 Pick::File(accepts.label, accepts.extensions)
             }

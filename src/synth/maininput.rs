@@ -26,13 +26,15 @@ use crate::nodes::Frame;
 use crate::platform::screen;
 use crate::video::silence::Silence;
 use crate::video::steady::Steady;
+use crate::video::stills::Stills;
 use crate::video::{Camera, Source, clip};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Instant;
 
-/// A clip on its way to being played: transcoded if the cache has no entry, then opened.
+/// A file on its way to being shown: a clip transcoded if the cache has no entry, then opened,
+/// and a picture or a GIF decoded.
 #[derive(Default)]
 enum Picture {
     /// Nothing to show. Black.
@@ -40,6 +42,7 @@ enum Picture {
     Idle,
     Transcoding(clip::Transcode),
     Playing(Box<clip::Player>),
+    Stills(Stills),
 }
 
 /// A soundtrack on its way to being readable.
@@ -310,9 +313,10 @@ impl Live {
         self.driven = t;
     }
 
-    /// Is the clip's picture not yet the frame its position names: what a render holds for.
+    /// Is the file's picture not yet the frame its position names: what a render holds for.
     pub fn waiting(&self) -> bool {
-        self.clip_asked.is_some() && self.clip_asked != self.clip_delivered
+        matches!(&self.picture, Picture::Stills(stills) if stills.decoding())
+            || self.clip_asked.is_some() && self.clip_asked != self.clip_delivered
     }
 
     /// Where the played file is, in seconds.
@@ -367,6 +371,9 @@ impl Live {
             // desktop's picker up, every time, so you are never silently handed last week's.
             VideoSource::Screen => {
                 self.cast = Some(Cast::Asking(screen::ask()));
+            }
+            VideoSource::File { asset } if VideoSource::is_picture(asset) => {
+                self.picture = Picture::Stills(Stills::open(resolve(asset)));
             }
             VideoSource::File { asset } => self.open_clip(&resolve(asset), cache),
             VideoSource::Syphon {
@@ -455,7 +462,9 @@ impl Live {
             AudioSource::File { asset } => self.decode(&resolve(asset), cache),
             // The video source's soundtrack: a clip's, or an NDI source's own sound.
             AudioSource::Video => match video {
-                VideoSource::File { asset } => self.decode(&resolve(asset), cache),
+                VideoSource::File { asset } if !VideoSource::is_picture(asset) => {
+                    self.decode(&resolve(asset), cache);
+                }
                 VideoSource::Ndi { source, .. } if !source.is_empty() => {
                     match Capture::open_ndi(source) {
                         Ok(capture) => {
@@ -568,6 +577,17 @@ impl Live {
             }
         }
 
+        // Read at the position, as a clip is, so a render's frame `i / fps` is one frame.
+        if let Picture::Stills(stills) = &mut self.picture {
+            stills.poll();
+            if let Some(frame) = stills.frame(stills.index_at(self.position.phase())) {
+                self.frame = Some(Arc::clone(frame));
+            }
+            if let Some(e) = stills.error() {
+                self.error = Some(e.to_string());
+            }
+        }
+
         if let Some(camera) = &mut self.camera {
             let before = camera.error().map(str::to_string);
             if let Some(frame) = camera.latest(Instant::now()) {
@@ -609,13 +629,13 @@ impl Live {
     }
 
     /// Whether the video source has gone silent: a frame delivered starts the count again,
-    /// and so does a clip transcoding or the screen picker waiting on a hand, since neither
+    /// and so does a clip transcoding, a picture decoding or the screen picker waiting on a hand, since neither
     /// owes a frame yet.
     fn listen(&mut self, now: Instant) {
         let Some(silence) = &mut self.silence else {
             return;
         };
-        let waiting = matches!(self.picture, Picture::Transcoding(_))
+        let waiting = matches!(self.picture, Picture::Transcoding(_) | Picture::Stills(_))
             || matches!(self.cast, Some(Cast::Asking(_)));
         let fresh = self
             .frame
@@ -712,6 +732,11 @@ impl Live {
         if let Picture::Transcoding(job) = &self.picture {
             return format!("preparing clip… {:.0}%", job.progress() * 100.0);
         }
+        if let Picture::Stills(stills) = &self.picture
+            && let Some(status) = stills.status()
+        {
+            return status;
+        }
         if let Some(Cast::Asking(_)) = &self.cast {
             return "waiting for the screen picker…".to_string();
         }
@@ -740,7 +765,7 @@ impl Live {
                     .to_string();
             }
             VideoSource::Ndi { source, .. } => source.clone(),
-            VideoSource::File { .. } => "clip".to_string(),
+            VideoSource::File { asset } => VideoSource::kind_of(asset).to_string(),
             VideoSource::Camera { device } if device.is_empty() => "camera".to_string(),
             VideoSource::Camera { device } if device == "test" => "test pattern".to_string(),
             // A camera's ID is its name where the ID is one a person never reads.

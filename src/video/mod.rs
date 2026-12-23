@@ -58,6 +58,7 @@ pub mod preview;
 pub mod record;
 pub mod silence;
 pub mod steady;
+pub mod stills;
 pub mod syphon;
 pub mod text;
 mod unfinished;

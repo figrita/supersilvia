@@ -96,9 +96,9 @@ impl App {
         let kind = file.kind();
         if let Some(rect) = sources.filter(|r| r.contains(at)) {
             return match kind {
-                Kind::Clip => Some((Lands::Video, rect)),
+                Kind::Clip | Kind::Picture => Some((Lands::Video, rect)),
                 Kind::Sound => Some((Lands::Audio, rect)),
-                Kind::Picture | Kind::Other => None,
+                Kind::Other => None,
             };
         }
         let workspace = self.active_workspace().filter(|_| !self.show.hidden)?;
@@ -131,7 +131,7 @@ impl App {
                 let label = (self.doc.graph().get(id)).map_or("this", |n| n.def.label);
                 format!("{name}: play it on this {label} node")
             }
-            Lands::Video => format!("{name}: play it as the Main Input's video"),
+            Lands::Video => format!("{name}: show it on the Main Input"),
             Lands::Audio => format!("{name}: play it as the Main Input's sound"),
         }
     }

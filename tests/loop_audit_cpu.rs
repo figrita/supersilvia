@@ -1292,7 +1292,14 @@ fn the_loop_arithmetic_does_not_overflow() {
 // ------------------------------------------------------------------------ clips and GIFs
 
 /// A GIF of three frames held 0.1, 0.2 and 0.4 s: 0.7 s a play, and no frame twice.
+/// Written once: the tests run beside each other, and one writing it again under another's
+/// decode hands that one half a file.
 fn gif() -> std::path::PathBuf {
+    static WRITTEN: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    WRITTEN.get_or_init(write_gif).clone()
+}
+
+fn write_gif() -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("ssv-loop-audit-cpu-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("three.gif");
@@ -1383,6 +1390,59 @@ fn a_gif_comes_back_every_play() {
         "gif on a master's Cycles",
     ));
     check(&failures);
+}
+
+/// **The Main Input plays a GIF by its own delays**, and a render finds each frame by the time
+/// it asks for: nothing is waited for once it has decoded, and a time asked for twice is one
+/// frame. It has no soundtrack, and is not a source that has stopped.
+#[test]
+fn the_main_input_plays_a_gif_at_its_position() {
+    use supersilvia::maininput::{AudioSource, MainInput, VideoSource};
+    use supersilvia::nodes::Pixels;
+    use supersilvia::synth::maininput::Live;
+    let want = MainInput {
+        video: VideoSource::File {
+            asset: gif().display().to_string(),
+        },
+        audio: AudioSource::Video,
+        ..MainInput::default()
+    };
+    let mut live = Live::default();
+    let at = |live: &mut Live, t: f64| {
+        live.drive(Some(t));
+        let resolve = |r: &str| std::path::PathBuf::from(r);
+        let time = supersilvia::transport::Time::default();
+        live.reconcile(&want, &resolve, &std::env::temp_dir(), &time);
+    };
+    at(&mut live, 0.0);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while live.waiting() {
+        at(&mut live, 0.0);
+        assert!(std::time::Instant::now() < deadline, "it never decoded");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let mut channel = |t: f64| {
+        at(&mut live, t);
+        assert!(!live.waiting());
+        let frame = live.frame().expect("a picture");
+        assert_eq!((frame.width, frame.height), (4, 2));
+        let Pixels::Bytes(bytes) = &frame.pixels else {
+            panic!("a picture is bytes")
+        };
+        (0..3).max_by_key(|&c| bytes[c]).unwrap()
+    };
+    for (t, expected) in [
+        (0.05, 0),
+        (0.2, 1),
+        (0.5, 2),
+        (0.75, 0),
+        (-0.1, 2),
+        (0.2, 1),
+    ] {
+        assert_eq!(channel(t), expected, "{t} s");
+    }
+    assert!(!live.hears());
+    assert_eq!(live.video_status(&want.video), "picture, 4x2");
 }
 
 /// **A clip on its own clock closes where `chain::closes_alone` says**: a 0.7 s GIF at

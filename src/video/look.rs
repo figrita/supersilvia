@@ -158,4 +158,15 @@ mod tests {
         assert!(bars(&[0.5]).rgba.iter().any(|b| *b > 0));
         assert!(bars(&[]).rgba.iter().any(|b| *b > 0));
     }
+
+    /// The Main Input shows every clip and every picture there is, and nothing else.
+    #[test]
+    fn the_main_inputs_files_are_the_clips_and_the_pictures() {
+        let either: Vec<_> = [Kind::Clip, Kind::Picture]
+            .iter()
+            .flat_map(|kind| kind.accepts().extensions)
+            .collect();
+        let shown: Vec<_> = Accepts::CLIP_OR_IMAGE.extensions.iter().collect();
+        assert_eq!(shown, either);
+    }
 }

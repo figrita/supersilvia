@@ -4002,7 +4002,7 @@ The left panel is silvia's Main Input, drawn by `ui/maininput.rs` over
 [the Main Input](media.md#the-main-input): one **video source** and one **audio source** for
 the whole rig, read by any number of `maininput` nodes.
 
-**Video** is *None*, *Camera*, *Screen or window*, *Syphon* on a Mac or *Spout* on Windows, *NDI®* or *Video file*, with a 16:9 picture
+**Video** is *None*, *Camera*, *Screen or window*, *Syphon* on a Mac or *Spout* on Windows, *NDI®* or *File* — a clip, a picture or a GIF — with a 16:9 picture
 under it — a slot the panel reserves and `App` fills, exactly as a deck's is — and, while there is a source, one line between them, cut short where it runs out, saying what is
 actually happening: `camera, 640x480`, `preparing clip… 40%`, `waiting for the
 screen picker…`, `camera, no frame yet`. A source that has delivered nothing for ten seconds
@@ -4022,7 +4022,7 @@ the network by the name NDI gives each,
 then on — and a **Transparent** tick ([media.md](media.md#ndi)); where the NDI runtime is
 missing, the panel says so under the menu.
 
-**With no source, the empty picture offers them** (`ui::sources`): Camera, Screen, Video file,
+**With no source, the empty picture offers them** (`ui::sources`): Camera, Screen, File,
 Syphon or Spout where there is one, NDI and Test pattern, each a line drawing over its name and
 each a click from running, as the select above would start it. The line at the foot reads *No
 video source*, and what a source is while the pointer is on it. The empty Analyzer offers
@@ -4050,7 +4050,7 @@ import, removal or look at the project tab found, and never reads the folder its
 | --- | --- |
 | the canvas | a new node playing it, its corner under the pointer: Video for a clip, Image/GIF for a picture. The node and its file are one undo step (`Command::AddPlaying`) |
 | a node that plays its kind | that node plays it instead. A node that does not is only in the way of the canvas |
-| the sources above the tiles | the Main Input plays it: a clip is its video, a sound its audio. Not an edit, as nothing on the panel is |
+| the sources above the tiles | the Main Input plays it: a clip, a picture or a GIF is its video, a sound its audio. Not an edit, as nothing on the panel is |
 
 While it is held its picture is at the pointer, what would take it is outlined, and a line at the
 top of the canvas says what letting go would do, as they do for [a file held over the
@@ -4062,9 +4062,9 @@ soundtrack of whatever the video source is, so it follows a clip changed under i
 silent over a camera or a screen. Monitors in that list are marked `↺`. Under it, while there
 is a source, its line — with the file's own button above it where that is what plays — and then **Gain** and **Monitor** as `s-number`s.
 
-**A file is picked the way a node's file button picks one.** Choosing *Video file* or *Sound
+**A file is picked the way a node's file button picks one.** Choosing *File* or *Sound
 file…*, or clicking the file's own button, puts up the same picker a `video` node's button
-opens — the project's clips or sounds as cards with their posters, and *Import a file…* as the
+opens — the project's clips and pictures, or its sounds, as cards with their posters, and *Import a file…* as the
 last entry — so a clip already in `assets/` is a click and not a walk through a dialog to a
 folder the project owns. Where the project has nothing of that kind yet the dialog opens
 directly. Which picker is up is `App`'s (`main_input_picker`), like the popup open on the

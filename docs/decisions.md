@@ -2960,8 +2960,7 @@ formats, PNG, JPEG, WebP and GIF, which are what `imagegif` takes; its other def
 EXR, TIFF, BMP and the rest, and rayon — opened nothing here and were 1.5 MB of the binary.
 
 **Rejected: a GIF decoder of our own.** LZW, the frame disposal rules and a canvas to
-composite onto, for a format the crate in the lock already reads — and `nodes/` would then
-hold a decoder rather than a node.
+composite onto, for a format the crate in the lock already reads.
 
 ### Shader links go to threads of ours, not to the synth's
 

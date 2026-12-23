@@ -21,7 +21,7 @@ One video source and one audio source, chosen in the left panel and read by any 
 camera, the open capture, the held portal session, which are the synth's for the reason every
 open device is. The panel that draws it is `app/maininput.rs`.
 
-**The choice is saved with the project, as silvia's is**, and Open brings back a clip, a Syphon
+**The choice is saved with the project, as silvia's is**, and Open brings back a file, a Syphon
 server, an NDI® source, a sound file and the tuning through `MainInput::restored`. A camera, a capture device
 and a screen come back as *None* and the monitor off, so a project opens having opened no
 device; a Syphon server or an NDI source is another app's picture, which switches nothing on, so it is taken up
@@ -68,6 +68,12 @@ where live play had it once the render hands the clock back. The render also wai
 clip's frame, as it waits for a `video`'s: [Video files](#video-files). A device — a microphone, the
 loopback, a camera — has no `t` to be read at and hands back whatever it has, which is what
 the Output's `!` says about it.
+
+**A picture or a GIF is a file too**, shown through the decoder [an Image/GIF node](#images-and-gifs)
+has (`video::stills`) rather than a transcode, so it needs no encoder and keeps its
+transparency. A still holds; a GIF plays by its own delays at the same `position`, so a render
+finds the same frame for the same time, and waits for the decode as it waits for a clip's frame.
+It has no soundtrack, so *Video source* says so and is silent.
 
 ### Audio inputs by name
 
@@ -1030,7 +1036,8 @@ band is under and through the same [`nodes::Region::Preview`](ui.md#preview-and-
 region — a fixed 16:9 box of the body's width, letterboxed. It is the node whose entire
 content is one still picture, so a row of them reads as a contact sheet the way silvia's does.
 
-**The decode is on a worker and the tick polls it.** A file is read the moment the option
+**The decode is on a worker and the tick polls it** (`video::stills`, which the Main Input shows
+its pictures through as well). A file is read the moment the option
 points at one: a thread opens it, decodes it, and sends the frames back through an
 `mpsc::channel` the tick drains with `try_recv`, exactly as a transcode's result arrives.
 **Each frame is premultiplied there**, once, since a PNG's and a GIF's pixels are straight and

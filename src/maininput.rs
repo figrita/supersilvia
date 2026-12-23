@@ -43,7 +43,7 @@ pub enum VideoSource {
     /// Nothing. The node publishes black, and no device is open.
     #[default]
     None,
-    /// A clip in the project's assets, played at speed one and looped.
+    /// A clip, a picture or a GIF in the project's assets, played at speed one and looped.
     ///
     /// Deliberately without a transport: a source a whole rig reads wants to be *running*,
     /// and everything a performance does to a clip — speed, scrubbing, a position from a
@@ -83,6 +83,22 @@ pub enum VideoSource {
         #[serde(default)]
         transparent: bool,
     },
+}
+
+impl VideoSource {
+    /// Whether a file is a picture, still or moving, rather than a clip.
+    pub fn is_picture(file: &str) -> bool {
+        crate::nodes::Accepts::IMAGE.matches(file)
+    }
+
+    /// What a file is called where the panel says what is playing.
+    pub fn kind_of(file: &str) -> &'static str {
+        if Self::is_picture(file) {
+            "picture"
+        } else {
+            "clip"
+        }
+    }
 }
 
 /// What the Main Input listens to.
@@ -191,7 +207,7 @@ impl MainInput {
 
     /// The Main Input as Open brings it back from the file: silvia's `deserialize`.
     ///
-    /// A clip, a Syphon server, an NDI source, a sound file, the video source's sound, the gain,
+    /// A file, a Syphon server, an NDI source, a sound file, the video source's sound, the gain,
     /// the band tuning and the thresholds are kept. A camera, a capture device and a screen are
     /// **None**, because opening one is a device switched on or a picker put up that nobody
     /// asked for tonight; a Syphon server or an NDI source is another app's picture, which
@@ -228,7 +244,7 @@ impl MainInput {
     pub fn summary(&self) -> String {
         let video = match &self.video {
             VideoSource::None => "no video",
-            VideoSource::File { .. } => "clip",
+            VideoSource::File { asset } => VideoSource::kind_of(asset),
             VideoSource::Camera { .. } => "camera",
             VideoSource::Screen => "screen",
             VideoSource::Syphon { .. } => "syphon",

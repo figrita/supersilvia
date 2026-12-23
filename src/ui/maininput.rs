@@ -55,11 +55,11 @@ pub enum MainInputAction {
         band: usize,
         level: f32,
     },
-    /// Open a file dialog for a clip, or for a sound.
+    /// Open a file dialog for a clip or a picture, or for a sound.
     PickFile {
         audio: bool,
     },
-    /// Put the project's own media up, for a clip or for a sound — the same picker a
+    /// Put the project's own media up, for the picture or for the sound — the same picker a
     /// `video` node's file button opens, with the dialog as its last entry.
     OpenPicker {
         audio: bool,
@@ -115,7 +115,7 @@ pub struct MainInputView<'a> {
     pub folds: MainInputFolds,
     /// Whether the project's media is listed under the sources.
     pub lists_media: bool,
-    /// Every file in `assets/`, for the picker; the panel filters them to clips or sounds.
+    /// Every file in `assets/`, for the picker; the panel filters them to what each source plays.
     pub assets: &'a [crate::project::AssetInfo],
     /// Each asset's poster, by reference, as `App` has decoded them so far.
     pub posters: &'a std::collections::HashMap<String, Option<eframe::egui::TextureHandle>>,
@@ -154,7 +154,7 @@ const VIDEO_CHOICES: [(&str, &str); 6] = [
     ("screen", "Screen or window"),
     ("syphon", crate::platform::syphon::NAME),
     ("ndi", "NDI®"),
-    ("file", "Video file"),
+    ("file", "File"),
 ];
 
 /// Draw the panel. `search` is what the media is narrowed to.
@@ -290,7 +290,7 @@ fn choose_video(view: &MainInputView<'_>, key: &str) -> MainInputAction {
             transparent: false,
         },
         // A file source with no file is nothing to show, so the picker opens with it — or the
-        // dialog, where the project has no clip to offer yet.
+        // dialog, where the project has none to offer yet.
         _ => return open_file(view, false),
     })
 }
@@ -583,7 +583,12 @@ fn no_video(
             "Screen",
             "A screen or a window, picked on your desktop",
         ),
-        ("file", Glyph::Clip, "Video file", "A clip, looping"),
+        (
+            "file",
+            Glyph::Clip,
+            "File",
+            "A clip, a picture or a GIF, looping",
+        ),
         (
             "syphon",
             Glyph::App,
@@ -779,7 +784,7 @@ fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     );
 }
 
-/// What the project offers for one of the two files: its clips, or its sounds.
+/// What the project offers for one of the two files: its clips and pictures, or its sounds.
 fn offered<'a>(
     view: &MainInputView<'a>,
     audio: bool,
@@ -787,7 +792,7 @@ fn offered<'a>(
     let accepts = if audio {
         crate::nodes::Accepts::AUDIO
     } else {
-        crate::nodes::Accepts::VIDEO
+        crate::nodes::Accepts::CLIP_OR_IMAGE
     };
     view.assets.iter().filter(move |a| accepts.matches(&a.name))
 }
