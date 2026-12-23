@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What a file looks like on a card: a small picture of it, and how long it plays.
+//! What a file is before anything plays it: a small picture of it for a card, and how long, how
+//! large and how fast it is.
 //!
 //! A clip's picture is one frame of it, a picture's is itself made small, and a sound's is the
 //! shape of its loudness, white on nothing so it is drawn in whatever color the theme says.
 //! Each is written into the project's `cache/` the first time and read back after that.
 
 use super::png::Image;
-use super::{clip, file, png};
+use super::{clip, file, png, stills};
 use crate::nodes::Accepts;
+use crate::timeline::Shape;
+use std::collections::HashMap;
 use std::path::Path;
 
 /// What a file is, by its extension, which is all its name tells without opening it.
@@ -51,45 +54,53 @@ impl Kind {
     }
 }
 
-/// A file's picture, where there is one of it, and its length in seconds, where it has one.
-#[derive(Debug, Default)]
-pub struct Look {
-    pub image: Option<Image>,
-    pub seconds: Option<f64>,
-}
+/// What is known of each file that has been measured, by its reference: its shape, or why it
+/// cannot be read.
+pub type Shapes = HashMap<String, Result<Shape, String>>;
 
 /// The shape a sound's picture is drawn in: a bar every [`STEP`] pixels, [`BAR`] wide.
 const SOUND: (u32, u32) = (clip::POSTER_WIDTH, 180);
 const STEP: u32 = 4;
 const BAR: u32 = 2;
 
-impl Look {
-    /// Look at `path`, which is a `kind`, keeping its picture in `cache`. Blocks for as long as
-    /// decoding takes: **call this on a worker.**
-    pub fn at(cache: &Path, path: &Path, kind: Kind) -> Self {
-        let kept = clip::poster_path(cache, path);
-        let image = kept.as_deref().and_then(|kept| {
-            if kept.is_file() {
-                return png::read(kept).ok();
-            }
-            let made = match kind {
-                Kind::Picture => picture(path, kept),
-                Kind::Clip => clip::write_poster(path, kept).and_then(|()| png::read(kept)),
-                Kind::Sound => crate::audio::track::peaks(path)
-                    .map(|peaks| bars(&peaks))
-                    .and_then(|image| png::write(kept, &image).map(|()| image)),
-                Kind::Model | Kind::Other => return None,
-            };
-            made.inspect_err(|e| log::debug!("no picture of {}: {e}", path.display()))
-                .ok()
-        });
-        Self {
-            image,
-            seconds: matches!(kind, Kind::Clip | Kind::Sound)
-                .then(|| file::seconds(path))
-                .flatten(),
-        }
+/// How long, how large and how fast the file at `path` is, which is a `kind`, or why it cannot be
+/// read. `None` for a kind that neither plays nor shows. Blocks for as long as opening it takes,
+/// and for a GIF as decoding it does: **call this on a worker.**
+pub fn shape(path: &Path, kind: Kind) -> Option<Result<Shape, String>> {
+    match kind {
+        Kind::Clip => Some(file::shape(path)),
+        // The picture in a sound's file is its cover.
+        Kind::Sound => Some(file::shape(path).map(|shape| Shape {
+            size: None,
+            fps: None,
+            ..shape
+        })),
+        Kind::Picture => Some(stills::measure(path).map(|(size, seconds)| Shape {
+            seconds,
+            size: Some(size),
+            ..Shape::default()
+        })),
+        Kind::Model | Kind::Other => None,
     }
+}
+
+/// A small picture of the file at `path`, which is a `kind`, where there is one of it, kept in
+/// `cache`. Blocks for as long as decoding takes: **call this on a worker.**
+pub fn poster(cache: &Path, path: &Path, kind: Kind) -> Option<Image> {
+    let kept = clip::poster_path(cache, path)?;
+    if kept.is_file() {
+        return png::read(&kept).ok();
+    }
+    let made = match kind {
+        Kind::Picture => picture(path, &kept),
+        Kind::Clip => clip::write_poster(path, &kept).and_then(|()| png::read(&kept)),
+        Kind::Sound => crate::audio::track::peaks(path)
+            .map(|peaks| bars(&peaks))
+            .and_then(|image| png::write(&kept, &image).map(|()| image)),
+        Kind::Model | Kind::Other => return None,
+    };
+    made.inspect_err(|e| log::debug!("no picture of {}: {e}", path.display()))
+        .ok()
 }
 
 /// A picture no wider than a poster, kept where making it small was work.

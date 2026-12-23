@@ -27,6 +27,7 @@ it happens:
 | a dropped frame — every target held | the previous published frame |
 | a frame still on the GPU | the newest one that has finished |
 | an Output with nothing connected | black — *deliberately*, it is genuinely off |
+| a timeline before the compositor's pipelines have linked, once a run | nothing of it, as an Output before its first program |
 | an Output claimed by a mixer deck | its own targets, untouched: a claim allocates nothing |
 | an Output going idle | the last frame it drew, for as long as it is idle |
 | an idle Output drawing again — its tab shown, a deck, a window | the last frame it drew, then the next tick's |
@@ -306,6 +307,43 @@ An Output on a deck with nothing plugged in publishes black, as any unplugged Ou
 so unplugging the live deck's input blacks the projector. That is the DJ pulling the record
 off, and it is deliberate; the mixer holds nothing on an Output's behalf.
 
+## A timeline's picture
+
+A timeline is an Output whose frame is laid together from clips. [`composite.rs`](../src/render/composite.rs)
+draws it from the job's `Layers`, into its `OutputRenderer`'s own ring. Everything after the
+draw is an Output's: publishing, windows, decks, Snap, sends, recording, the render and the GPU
+timer.
+
+**It is drawn after every other Output of the tick**, whatever the job's order, so each clip is
+the frame its Output has just drawn, live and in a render. An Output that samples a timeline's
+`frame` therefore reads the last tick's. A timeline never reads a timeline. A
+picture that is not there is left out, and where it is one half of a transition the other half
+is shown whole. A frame with no layers is transparent.
+
+**A frame is a walk over the layers, back first, in runs.** A run is one render pass. A new one
+starts where a layer has to read what is beneath it. A run leaves everything in the target, so
+the walk can stop between two.
+
+**Normal, Add, Screen and Exclusion are blended by the GPU.** On premultiplied colors each is
+exact with fixed factors at any alpha. Multiply, Overlay, Soft Light, Hard Light and Difference
+are not. The part of the frame such a layer covers is copied first, and the shader blends with
+the copy, through the functions Layer Blend compiles. All timelines share one copy, as large as
+the largest of them.
+
+**A transition places both pictures and then crosses them over the frame**, by the mixer's own
+ways across: `cross.wgsl` is compiled into both. Each clip keeps its own blend mode, and the
+way across is between the two results.
+
+**Edges cover the part of a pixel they cover.** A picture at the size it is drawn is its own
+texels to the bit, as a Video node draws it. One drawn smaller is averaged: up to 16 by 16
+linear samples a pixel, a texel and a third apart. No texture has mips, because a clip's changes
+every frame. `Shot::half` gives a picture's size in the frame, to the compositor and to the
+handles over the viewer.
+
+**The pipelines link once, on a thread of their own**, when the first job with a timeline
+arrives, whether or not it is drawn. Until then the timeline is an Output whose program is
+linking. An edit to a timeline compiles nothing.
+
 ## Draws and skips
 
 Every Output in the [draw set](#which-outputs-draw) is asked to draw each tick. Before any of
@@ -353,6 +391,9 @@ whole loop after everything feeding it and before everything it feeds (see
 [architecture.md](architecture.md#delayed-ports-and-feedback)), so a read sees last tick's frame
 only inside a loop, where the delay is the point. Nothing the tick draws is dropped, so the
 order decides nothing about what is drawn.
+
+**Timelines come after the plan's other Outputs**, wherever the plan has them, so a clip is
+always this tick's frame ([a timeline's picture](#a-timelines-picture)).
 
 **A measurement orders nothing.** A measurement samples whatever its chain reads, another
 Output's frame among it, but it runs in its workspace's pass, and every pass is drawn [in the
@@ -413,6 +454,7 @@ by. The decision and what it rejected is in
 | Syphon sent transparent | the blit over nothing | none; premultiplied |
 | NDI sent transparent | `Viewer::show_straight` | unpremultiplied |
 | The Main Mixer | its crossfade | none; a lerp is exact on premultiplied decks |
+| A timeline | its layers' blending | none; the modes the shader blends unpremultiply inside |
 
 **Linear filtering is why.** A sampler averages texels before the shader sees them, so a
 straight texture's transparent texels lend their color to every edge; premultiplied, they lend
@@ -1092,7 +1134,10 @@ not delivered holds the frame: only what waits ticks again, with the transport w
 it sees no advance and asks for the same frame, and nothing else takes a second step. A
 simulation's passes wait with it, handed over in the job that draws the frame, so a world steps
 on that frame's picture and not on the clip's last. The frame is drawn once every clip has the
-frame it asked for, or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. Live play
+frame it asked for, or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. **What takes
+as long as it takes has no such limit** (`CpuNode::preparing`): a timeline that is still converting a
+clip or decoding a sound holds the film until it is done or has failed. The first frame is ticked once
+more, from scratch, after a hold like that. Live play
 never waits; it shows what the decoder has. The Main Input's clip and sound file are driven to
 each frame's time with the clock, so an audio-reactive patch renders against the file —
 [media.md](media.md#the-main-input).

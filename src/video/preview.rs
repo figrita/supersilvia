@@ -396,8 +396,7 @@ fn hearing(speaker: &Arc<Out>) -> Option<gst::Bin> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::video::look::Kind;
-    use crate::video::look::Look;
+    use crate::video::look::{self, Kind};
 
     /// One second of a tone: mono, sixteen bits, 8 kHz.
     fn tone(path: &Path) {
@@ -434,9 +433,10 @@ mod tests {
         let path = dir.join("tone.wav");
         tone(&path);
 
-        let look = Look::at(&dir.join("cache"), &path, Kind::Sound);
-        assert!(look.seconds.is_some_and(|s| (s - 1.0).abs() < 0.05));
-        let image = look.image.expect("the shape of a sound");
+        let shape = look::shape(&path, Kind::Sound).unwrap().unwrap();
+        assert!(shape.seconds.is_some_and(|s| (s - 1.0).abs() < 0.05));
+        let image = look::poster(&dir.join("cache"), &path, Kind::Sound);
+        let image = image.expect("the shape of a sound");
         assert!(image.rgba.iter().any(|b| *b > 0));
 
         let preview = Preview::open(path, || {});

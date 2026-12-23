@@ -834,17 +834,9 @@ impl Synth {
                 f32::INFINITY
             }
         };
-        let (plan, decks) = (&self.plan, &self.decks);
-        let on_air = |id: NodeId| {
-            let out = |why| matches!(why, Why::Deck | Why::Window | Why::Sent | Why::Capture);
-            decks.0 == Some(id)
-                || decks.1 == Some(id)
-                || plan
-                    .outputs
-                    .iter()
-                    .any(|o| o.node == id && o.mode.why().is_some_and(out))
-        };
-        self.heads.tick(&self.graph, &mut self.transport, on_air);
+        let on_air = self.shown_timelines();
+        self.heads
+            .tick(&self.graph, &mut self.transport, |id| on_air.contains(&id));
         let decks = self.tick(limit);
         self.claim_decks(&decks);
         for claim in decks {
@@ -897,6 +889,14 @@ impl Synth {
             .filter(|(id, (_, state))| self.awake.contains(id) && state.waiting())
             .map(|(id, _)| *id)
             .collect()
+    }
+
+    /// Whether anything waits for longer than a decoder takes to a frame: see
+    /// [`crate::nodes::CpuNode::preparing`].
+    pub(super) fn preparing(&self) -> bool {
+        let mut nodes = self.cpu.iter();
+        let node = nodes.any(|(id, (_, state))| self.awake.contains(id) && state.preparing());
+        node || self.main_input.preparing()
     }
 
     /// A tick of `only` these nodes where it names some, every node where it is `None`: what
@@ -1036,6 +1036,7 @@ impl Synth {
                     self.paces.remove(&id);
                 }
             }
+            let cue = node.timeline().map(|_| self.cue(id));
             let mut ctx = TickContext::new(
                 graph,
                 &mut self.uniforms,
@@ -1078,9 +1079,8 @@ impl Synth {
             ctx.time = own.unwrap_or(now);
             ctx.dt = ctx.time.step(limit);
             let mut ctx = ctx.running_free(id, free);
-            if node.timeline().is_some() {
-                let rendering = self.offline.as_ref().map(offline::Render::output);
-                ctx = ctx.headed(self.heads.head(id, &self.transport, rendering));
+            if let Some(cue) = cue {
+                ctx = ctx.cued(cue);
             }
             state.1.tick(id, &mut ctx);
             if let Some(started) = started {
@@ -1638,14 +1638,14 @@ impl Synth {
                 Mode::Idle | Mode::Draw { .. } if !drawing.contains(&o.node) => OutputMode::Idle,
                 Mode::Idle | Mode::Draw { .. } => OutputMode::Draw,
             };
+            let scale = match supersampled {
+                Some((node, scale)) if node == o.node => scale,
+                _ => 1,
+            };
             outputs.push(OutputJob {
                 node: o.node,
-                resolution: match supersampled {
-                    Some((node, scale)) if node == o.node => {
-                        (o.resolution.0 * scale, o.resolution.1 * scale)
-                    }
-                    _ => o.resolution,
-                },
+                resolution: (o.resolution.0 * scale, o.resolution.1 * scale),
+                scale,
                 // One-shot: taken out of the plan on the tick it is sent. Not to a suspended
                 // Output, a render's hold included, whose source the renderer ignores: it
                 // waits in the plan for the first job that is not.
@@ -2289,6 +2289,11 @@ impl Synth {
     }
 
     // ------------------------------------------------------------ test accessors
+
+    /// What a timeline laid together on the last tick, for tests.
+    pub fn layers(&self, node: NodeId) -> Option<&Arc<crate::timeline::Layers>> {
+        self.cpu.get(&node)?.1.layers()
+    }
 
     /// Everything one CPU node reports, for diagnostics. The same line the Status box
     /// gathers, asked for one node at a time.

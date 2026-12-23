@@ -13,7 +13,7 @@
 
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-    fitted_speed, words::Style,
+    fitted_speed, ways::Enter, ways::Way, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -574,14 +574,14 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 right.length = clip.end() - at;
                 right.start = at;
                 right.retime_keys(|key| key - (at - clip.start));
-                right.fade.0 = 0;
+                (right.fade.0, right.comes) = (0, Way::default());
                 right.fit_fades(End::Finish);
                 right
             };
             let up_to_there = |clip: &Clip| {
                 let mut left = clip.clone();
                 left.length = at - clip.start;
-                left.fade.1 = 0;
+                (left.fade.1, left.goes) = (0, Way::default());
                 left.fit_fades(End::Start);
                 left
             };
@@ -608,7 +608,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 right.link = clip
                     .link
                     .map(|link| *links.entry(link).or_insert_with(&mut fresh));
-                right.enter = crate::mixer::Method::default();
+                right.enter = Enter::default();
                 changes.push(put(up_to_there(clip)));
                 changes.push(put(right));
             }

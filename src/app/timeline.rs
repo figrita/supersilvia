@@ -2,17 +2,38 @@
 
 //! The timeline tab, answered: what it is drawn from, and what it asked for.
 
+mod arrivals;
+mod shelf;
+
 use super::App;
-use crate::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use super::render::Outcome;
+use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::{Shape, Source};
-use crate::ui::timeline::{Desk, Film, Media, State, View};
+use crate::timeline::{Frames, Shape, Source};
+use crate::ui::timeline::{Desk, Ended, Film, Media, State, View};
+use eframe::egui::Rect;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// How each timeline is being looked at, while the project is open.
 pub(super) type Desks = HashMap<NodeId, Desk>;
+
+/// What the timelines have beside their desks: what is known of the files on them, what is on
+/// its way onto one, and what was let go of over the window this frame.
+#[derive(Default)]
+pub(super) struct Backstage {
+    pub(super) shelf: shelf::Shelf,
+    pub(super) arrivals: arrivals::Arrivals,
+    /// Files let go of over the window while this timeline was in front, and where its rows say
+    /// that was, once they have been drawn.
+    held: Option<(NodeId, Vec<PathBuf>)>,
+    dropped: Vec<(Vec<PathBuf>, Frames, usize)>,
+    /// Where the rows are, on a frame that has drawn them: they show what is in the hand
+    /// themselves.
+    pub(super) rows: Option<Rect>,
+}
 
 /// What the project knows of its media, as the rows ask for it.
 struct Known<'a> {
@@ -34,31 +55,62 @@ impl Media for Known<'_> {
     }
 
     fn shape(&self, source: &Source) -> Option<Shape> {
-        let _ = source;
-        None
+        let Some(file) = source.asset() else {
+            return self.app.patch_shape(source);
+        };
+        self.app.media.shapes().get(file)?.as_ref().ok().copied()
     }
 
     fn state(&self, source: &Source) -> State {
-        let there = match source {
-            Source::Output(node) => self.app.doc.graph().get(*node).is_some(),
-            Source::Text(_) => true,
-            Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
-                self.app.project.resolve(file).exists()
-            }
-        };
-        if there { State::Ready } else { State::Missing }
+        match source {
+            Source::Output(node) if self.app.doc.graph().get(*node).is_none() => State::Missing,
+            // What is heard of a video is its own sound, which is not converted.
+            Source::Sound(file) => match self.app.backstage.shelf.state(file) {
+                State::Preparing(_) => State::Ready,
+                state => state,
+            },
+            Source::Video(file) | Source::Picture(file) => self.app.backstage.shelf.state(file),
+            Source::Output(_) | Source::Text(_) => State::Ready,
+        }
     }
 
-    fn film(&self, _source: &Source) -> Option<Film> {
-        None
+    fn film(&self, source: &Source) -> Option<Film> {
+        let seen = matches!(source, Source::Video(_) | Source::Picture(_));
+        self.app
+            .backstage
+            .shelf
+            .film(source.asset().filter(|_| seen)?)
     }
 
-    fn wave(&self, _source: &Source) -> Option<Arc<Wave>> {
-        None
+    fn wave(&self, source: &Source) -> Option<Arc<Wave>> {
+        self.app.backstage.shelf.wave(source.asset()?)
     }
 }
 
 impl App {
+    /// Keep up with the media on the timelines that are open, and measure the project's files,
+    /// those first. Once a frame, whatever it is drawing; it never waits.
+    pub(super) fn keep_media(&mut self, ctx: &eframe::egui::Context) {
+        let front = self.active_workspace();
+        let open = self.project.session().open.iter().copied();
+        let open: Vec<WorkspaceId> = (front.into_iter())
+            .chain(open.filter(|id| Some(*id) != front))
+            .collect();
+        let busy = self.rendering();
+        self.backstage.shelf.keep(
+            ctx,
+            (self.doc.graph(), &open),
+            (&self.project, self.media.shapes()),
+            busy,
+        );
+        let arriving = self.backstage.arrivals.files().map(str::to_owned);
+        let first: Vec<String> = arriving
+            .chain(self.backstage.shelf.present().cloned())
+            .collect();
+        self.media.measure(ctx, &self.project, &first);
+        self.put_arrivals_down();
+    }
+
     /// The timeline on screen, where opening its tab may take the show's playhead: not while
     /// anything but the timeline itself is going out, in a window, over the network or into a
     /// file.
@@ -75,33 +127,6 @@ impl App {
         (!windows && !sent && !mix && !recorded).then_some(id)
     }
 
-    /// Whether the tab showing is a timeline's, which has rows where another has a canvas: the
-    /// keys, the menu's zoom and what is dropped are its own there.
-    pub(super) fn shows_timeline(&self) -> bool {
-        self.active_kind() == Some(WorkspaceKind::Timeline)
-    }
-
-    /// The desk of the timeline showing.
-    fn desk_showing(&self) -> Option<(NodeId, &Desk)> {
-        let (id, _) = self.doc.graph().timeline_on(self.active_workspace()?)?;
-        Some((id, self.desks.get(&id)?))
-    }
-
-    /// Whether files let go of here are for the timeline's rows, which place them themselves.
-    pub(super) fn rows_take(&self, ctx: &eframe::egui::Context) -> bool {
-        let at = ctx.input(|i| i.pointer.latest_pos());
-        let desk = self.desk_showing();
-        desk.is_some_and(|(_, desk)| at.is_some_and(|at| desk.takes(at)))
-    }
-
-    /// The View menu's zoom, and its keys, on the timeline showing.
-    pub(super) fn zoom_timeline(&mut self, step: crate::ui::menu::Zoom) {
-        let showing = self.desk_showing().map(|(id, _)| id);
-        if let Some(desk) = showing.and_then(|id| self.desks.get_mut(&id)) {
-            desk.zoom(step);
-        }
-    }
-
     /// Draw the timeline of this workspace where it is one, and answer it. False where it is
     /// not.
     pub(super) fn show_timeline(&mut self, ui: &mut eframe::egui::Ui, on: WorkspaceId) -> bool {
@@ -110,8 +135,9 @@ impl App {
         };
         let timeline = Arc::clone(timeline);
         let mut desk = self.desks.remove(&node).unwrap_or_default();
-        let readouts = self.output_readouts();
-        let readout = readouts.get(&node).cloned().unwrap_or_default();
+        let reading = self.canvas_reading(on);
+        let frame = self.canvas_frame(on, &reading, None);
+        let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
         let head = self.link.snapshot().heads.get(&node).copied();
         let view = View {
             graph: self.doc.graph(),
@@ -122,18 +148,55 @@ impl App {
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
             readout: &readout,
-            render: self.render_view(),
+            render: reading.render,
             popped: self.wall.open(),
+            frame: &frame,
+            ended: self.render_ended(node),
         };
-        let out = crate::ui::timeline::show(ui, &mut desk, &view);
+        // To the tab's own edges: each part of it has margins of its own.
+        let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
+        let whole = eframe::egui::UiBuilder::new().max_rect(ui.max_rect() + margin);
+        let shown = ui.scope_builder(whole, |ui| crate::ui::timeline::show(ui, &mut desk, &view));
+        let out = shown.inner;
         self.desks.insert(node, desk);
+        (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
         for command in out.transport {
-            self.link.send(crate::synth::Msg::Head(node, command));
+            self.timeline_transport(node, command);
         }
         if let Some(line) = out.said {
             self.say(line);
         }
+        if let Some(file) = out.reveal {
+            if file.is_dir() {
+                crate::platform::files::reveal(file);
+            } else {
+                crate::platform::files::reveal_file(file);
+            }
+        }
         self.apply_canvas(ui, out.effects);
         true
+    }
+
+    /// How this timeline is being looked at: what is selected, and what its panel is for.
+    pub fn desk_mut(&mut self, timeline: NodeId) -> &mut Desk {
+        self.desks.entry(timeline).or_default()
+    }
+
+    /// Play, stop or move this timeline's own playhead.
+    pub fn timeline_transport(&mut self, timeline: NodeId, command: crate::transport::Command) {
+        let command = crate::synth::Msg::Head(timeline, command);
+        self.link.send(command);
+    }
+
+    /// How the last render ended, where it was of this timeline.
+    fn render_ended(&self, node: NodeId) -> Option<Ended<'_>> {
+        if self.media.render_output() != Some(node) {
+            return None;
+        }
+        Some(match self.render_outcome()? {
+            Outcome::Done { destination, .. } => Ended::Made(destination),
+            Outcome::Canceled => Ended::Canceled,
+            Outcome::Failed(why) => Ended::Failed(why),
+        })
     }
 }

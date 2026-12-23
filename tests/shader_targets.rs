@@ -1090,18 +1090,21 @@ fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
 
 /// Every render stage the renderer writes for itself rather than compiling from a graph: the
 /// conversion pass a CPU node's planes go through, the carry a resize scales the old frame
-/// with, the pass every picture read draws, the mix and the viewer's blit. Each reaches Metal,
-/// Vulkan and Direct3D 12 and has the vertex and fragment entry points its pipeline names, and none
-/// samples with implicit derivatives. `SHADER_TARGETS_DUMP` writes them beside the rest.
+/// with, the pass every picture read draws, the mix, a timeline's layer and the viewer's blit.
+/// Each reaches Metal, Vulkan and Direct3D 12 and has the vertex and fragment entry points its
+/// pipeline names, and none samples with implicit derivatives. `SHADER_TARGETS_DUMP` writes
+/// them beside the rest.
 #[test]
 fn every_renderer_stage_reaches_msl_spirv_and_hlsl() {
-    use supersilvia::render::{mixer, readback, shared, sources, viewer};
+    use supersilvia::render::{composite, mixer, readback, shared, sources, viewer};
 
+    let timeline = composite::composite_wgsl();
     let stages = [
         ("stage_convert", sources::CONVERT),
         ("stage_carry", shared::CARRY),
         ("stage_picture", readback::PICTURE),
         ("stage_mix", mixer::MIX),
+        ("stage_timeline", &timeline),
         ("stage_blit", viewer::BLIT),
     ];
     let dir = dump_dir();

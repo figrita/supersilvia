@@ -155,10 +155,6 @@ impl Lay {
         self.lanes.x_range().contains(self.x(frame))
     }
 
-    pub fn lane(&self, id: RowId) -> Option<&Lane> {
-        self.rows.iter().find(|lane| lane.id == id)
-    }
-
     /// The row at this height.
     pub fn lane_at(&self, y: f32) -> Option<&Lane> {
         self.rows.iter().find(|l| l.rect.y_range().contains(y))

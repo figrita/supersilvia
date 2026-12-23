@@ -40,8 +40,6 @@ pub(super) struct Rows {
     /// What the pointer is over and could take hold of.
     hot: Option<Spot>,
     seen: Option<Seen>,
-    /// Where the clips were last drawn.
-    lanes: Option<Rect>,
     /// Whether there was a clip.
     filled: Option<bool>,
     asked: Option<Asked>,
@@ -126,11 +124,6 @@ impl Desk {
         self.rows.zoom = Some(step);
     }
 
-    /// Whether a file let go of here is the rows' to place.
-    pub fn takes(&self, at: eframe::egui::Pos2) -> bool {
-        self.rows.lanes.is_some_and(|lanes| lanes.contains(at))
-    }
-
     /// How many clips the last pass drew.
     #[doc(hidden)]
     pub fn drawn(&self) -> usize {
@@ -171,7 +164,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     (lay.first, lay.scale) = (sight.first, sight.scale);
     lay.middle = lay.lanes.min.y + sight.middle(view.timeline);
     lay.seat(view.timeline);
-    desk.rows.lanes = Some(lay.lanes);
 
     let mut acts = Acts { desk, view, out };
     keys::answer(ui, &mut acts);
@@ -323,7 +315,7 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
         && let Some(Spot::Body(id)) = spot
         && let Some(clip) = timeline.clip(id)
     {
-        acts.open_patch(&clip.source);
+        acts.open_patch(clip);
     }
 }
 

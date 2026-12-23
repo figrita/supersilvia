@@ -9,23 +9,22 @@
 //! canvas's own here. What it remembers between frames and is no part of the document, the
 //! selection and where the rows are scrolled to, is a [`Desk`].
 
-// Until the rows and the panel are in: every part of this is theirs.
-#![allow(dead_code)]
-
 mod rows;
 mod side;
 mod viewer;
 
 use crate::command::Command;
-use crate::graph::{Graph, NodeId};
+use crate::graph::{Graph, NodeId, PortRef};
 use crate::timeline::edit::Edit;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, Frames, Head, Shape, Source, Timeline};
+use crate::ui::canvas::{NodeLayout, Transform};
+use crate::ui::context::NodeCtx;
 use crate::ui::maininput::Carried;
 use crate::ui::theme::Theme;
-use crate::ui::{Effects, OutputReadout, RenderView};
+use crate::ui::{CanvasFrame, Effects, OutputReadout, RenderView};
 use eframe::egui::{self, Rect, TextureId, Ui, Vec2, vec2};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 /// What the tab is drawn from.
@@ -44,6 +43,19 @@ pub struct View<'a> {
     pub render: Option<RenderView>,
     /// The pictures in windows of their own.
     pub popped: &'a [crate::render::picture::Popped],
+    /// What an Output's own rows are drawn from, so the panel's are those rows.
+    pub frame: &'a CanvasFrame<'a>,
+    /// How the last render of this timeline ended, until another starts.
+    pub ended: Option<Ended<'a>>,
+}
+
+/// How a render ended.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ended<'a> {
+    /// The file it made, or the folder of a sequence.
+    Made(&'a std::path::Path),
+    Canceled,
+    Failed(&'a str),
 }
 
 /// What the rows know of what is on them and cannot read from the clips.
@@ -111,7 +123,7 @@ pub struct Desk {
     pub picture: bool,
     /// Whether an edge being dragged catches on others.
     pub catching: bool,
-    /// **Export…** was pressed, and what it opens is up.
+    /// Whether the panel is making a file: Export….
     pub exporting: bool,
     rows: rows::Rows,
     viewer: viewer::Viewer,
@@ -166,8 +178,12 @@ pub struct Drawn {
     /// Files let go of over the rows from outside, and where: a frame, and a row counted from
     /// the middle ([`crate::timeline::edit::placing`]).
     pub dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    /// Where the rows are, which show what is in the hand themselves.
+    pub rows: Option<Rect>,
     /// A line for the status bar.
     pub said: Option<String>,
+    /// A file to show in the file manager.
+    pub reveal: Option<std::path::PathBuf>,
 }
 
 impl Drawn {
@@ -219,26 +235,102 @@ const LEAST: (f32, f32) = (140.0, 120.0);
 /// The width of the panel at the right of the picture.
 const SIDE: f32 = 300.0;
 
+/// How tall the line between the picture and the rows is to a hand.
+const SEAM: f32 = 8.0;
+
 /// Draw the tab in the whole of `ui`.
 pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     let mut out = Drawn::default();
     desk.keep(view.timeline);
+    desk.follow();
+    // What makes a file is beside the picture.
+    desk.picture |= desk.exporting;
     let whole = ui.available_rect_before_wrap();
-    let room = whole.height();
-    let above = if desk.picture {
-        (room * desk.split).clamp(LEAST.0.min(room), (room - LEAST.1).max(LEAST.0.min(room)))
-    } else {
-        0.0
-    };
-    let (top, bottom) = whole.split_top_bottom_at_y(whole.min.y + above);
+    let (top, bottom) = whole.split_top_bottom_at_y(whole.min.y + desk.above(whole.height()));
     if desk.picture {
         let (left, right) = top.split_left_right_at_x((top.max.x - SIDE).max(top.center().x));
         part(ui, left, |ui| viewer::show(ui, desk, view, &mut out));
         part(ui, right, |ui| side::show(ui, desk, view, &mut out));
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
+    seam(ui, desk, whole, bottom.min.y, view.theme);
+    out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
     out
+}
+
+impl Desk {
+    /// How much of a tab `room` tall the picture has.
+    fn above(&self, room: f32) -> f32 {
+        let least = LEAST.0.min(room);
+        if self.picture {
+            (room * self.split).clamp(least, (room - LEAST.1).max(least))
+        } else {
+            0.0
+        }
+    }
+}
+
+/// The line between the picture and the rows, at `y`: a drag moves it, one to the top puts the
+/// picture away and one back down brings it out, and a double-click puts it where it began.
+/// Drawn after both, so the hand on it is its own.
+fn seam(ui: &mut Ui, desk: &mut Desk, whole: Rect, y: f32, theme: &Theme) {
+    // With the picture away the line is the tab's own top edge, and the hand has all of it under
+    // that.
+    let middle = y.max(whole.min.y + SEAM * 0.5);
+    let strip = Rect::from_x_y_ranges(whole.x_range(), middle - SEAM * 0.5..=middle + SEAM * 0.5);
+    let seam = ui.interact(strip, ui.id().with("seam"), egui::Sense::click_and_drag());
+    crate::ui::accessible(&seam, egui::WidgetType::Slider, "picture height");
+    crate::ui::cursor(&seam, egui::CursorIcon::ResizeVertical);
+    let held = seam.hovered() || seam.dragged();
+    let ink = if held {
+        theme.border_strong()
+    } else {
+        theme.edge()
+    };
+    let line = egui::Stroke::new(if held { 2.0 } else { 1.0 }, ink);
+    ui.painter().hline(whole.x_range(), y, line);
+    if seam.double_clicked() {
+        let new = Desk::default();
+        (desk.split, desk.picture) = (new.split, new.picture);
+    } else if let Some(at) = seam.interact_pointer_pos().filter(|_| seam.dragged()) {
+        let above = at.y - whole.min.y;
+        desk.picture = above > LEAST.0 * 0.5;
+        if desk.picture {
+            desk.split = above / whole.height().max(1.0);
+        } else {
+            desk.exporting = false;
+        }
+    }
+}
+
+/// The timeline's node as an Output's own rows are drawn from, its body `layout` with its corner
+/// at `origin`.
+fn node_ctx<'a>(
+    view: &View<'a>,
+    layout: NodeLayout<'a>,
+    (origin, zoom): (egui::Pos2, f32),
+    fires: &'a HashMap<PortRef, f32>,
+) -> Option<NodeCtx<'a>> {
+    Some(NodeCtx {
+        frame: view.frame,
+        id: view.node,
+        node: view.graph.get(view.node)?,
+        layout,
+        t: Transform {
+            zoom,
+            ..Transform::default()
+        },
+        origin,
+        selected: false,
+        fires,
+    })
+}
+
+/// The frame of `clip` nearest the playhead: what its numbers are read at and set on.
+fn nearest(clip: &Clip, view: &View<'_>) -> Frames {
+    let head = view.timeline.fps.frame(view.head.at);
+    head.clamp(clip.start, clip.end() - 1)
 }
 
 /// Draw one part of the tab in its own rect, and nothing of it outside.

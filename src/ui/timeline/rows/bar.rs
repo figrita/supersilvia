@@ -54,6 +54,8 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     };
     if switch(&mut right, Icon::Above, does, shown).clicked() {
         acts.desk.picture = !shown;
+        // What makes a file is beside the picture, and goes with it.
+        acts.desk.exporting &= !shown;
     }
     if wide >= LEAST {
         right.add_space(8.0);
@@ -111,7 +113,10 @@ fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
     let first = widest(&"0".repeat(room), &font);
     let height = ui.spacing().interact_size.y;
     let (rect, response) = ui.allocate_exact_size(vec2(first, height), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("Time {now}")));
+    response.widget_info(|| {
+        let said = format!("Time {now} of {long}");
+        WidgetInfo::labeled(WidgetType::Label, true, said)
+    });
     ui.painter().text(
         rect.left_center(),
         eframe::egui::Align2::LEFT_CENTER,
@@ -123,9 +128,7 @@ fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
         return;
     }
     let of = format!("/ {long}");
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(widest(&of, &small), height), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, format!("Length {long}")));
+    let (_, rect) = ui.allocate_space(vec2(widest(&of, &small), height));
     ui.painter().text(
         rect.left_center(),
         eframe::egui::Align2::LEFT_CENTER,

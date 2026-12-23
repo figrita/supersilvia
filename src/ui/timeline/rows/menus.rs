@@ -114,14 +114,11 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
-    if clip.source.output().is_some() {
+    if let Some(patch) = clip.patch() {
         ui.separator();
-        let source = clip.source.clone();
-        let there = source
-            .output()
-            .is_some_and(|n| acts.view.graph.get(n).is_some());
+        let there = acts.view.graph.get(patch).is_some();
         if entry(ui, "Open patch", None, there) {
-            acts.open_patch(&source);
+            acts.open_patch(clip);
         }
     }
 }

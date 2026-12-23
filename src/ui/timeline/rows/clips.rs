@@ -324,7 +324,7 @@ impl Drawing<'_, '_> {
         if state == State::Missing {
             lead(Icon::Warning, 12.0, theme.danger());
         } else {
-            if matches!(clip.source, Source::Output(_)) {
+            if clip.patch().is_some() {
                 lead(Icon::Patch, 10.0, ink);
             }
             if clip.link.is_some() {

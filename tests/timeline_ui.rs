@@ -13,7 +13,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{Change, Edit};
@@ -23,10 +23,10 @@ use supersilvia::timeline::{
     Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use supersilvia::transport;
-use supersilvia::ui::OutputReadout;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, Media, State, View};
+use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
 
 const A: &str = "assets/a.mp4";
@@ -272,6 +272,8 @@ impl Stage {
             readout: &OutputReadout::default(),
             render: None,
             popped: &[],
+            frame: &unread(self.app.graph(), &self.theme),
+            ended: None,
         };
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
         self.waiting.extend(out.transport);
@@ -295,6 +297,60 @@ impl Stage {
         if ui.ctx().input(|i| i.pointer.any_released()) {
             self.app.end_gesture();
         }
+    }
+}
+
+/// What the panel beside the picture is drawn from, with nothing in it: no picture and no panel
+/// is up here.
+fn unread<'a>(graph: &'a Graph, theme: &'a Theme) -> CanvasFrame<'a> {
+    fn none<T: Default>() -> &'static T {
+        Box::leak(Box::default())
+    }
+    CanvasFrame {
+        graph,
+        workspace: graph.default_workspace(),
+        notes: none(),
+        scopes: none(),
+        playheads: none(),
+        traces: none(),
+        captions: none(),
+        curves: none(),
+        pucks: none(),
+        gears: none(),
+        gear_captions: none(),
+        uniforms: Uniforms::of(none()),
+        thumbs: none(),
+        tabs: none(),
+        assets: &[],
+        posters: none(),
+        theme,
+        project_background: false,
+        cleared: false,
+        costs: none(),
+        readouts: none(),
+        bindings: none(),
+        learning: None,
+        ghosts: &[],
+        sampling: none(),
+        faults: none(),
+        live: none(),
+        popped: &[],
+        render: None,
+        clipboard: false,
+        window_open: false,
+        main_input_unset: false,
+        mixer: None,
+        nodes_menu_open: false,
+        prefs: CanvasPrefs {
+            lock_cursor: false,
+            scroll_x_inverted: false,
+            port_hover_highlight: false,
+            cable_droop: false,
+            phi_cables: false,
+            node_shadow: false,
+            minimap: false,
+            zoom: (1.0, 1.0),
+        },
     }
 }
 

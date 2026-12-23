@@ -19,6 +19,10 @@ impl crate::App {
             let want = self.project.main_input();
             crate::audio::Scope::new(&live.analysis, want.bands, want.levels, live.sample_rate)
         });
+        let onto = (self.timeline_here()).map(|(_, name)| crate::ui::maininput::Onto {
+            name,
+            patches: self.patches(),
+        });
         crate::ui::maininput::MainInputView {
             input: self.project.main_input(),
             video_status: &live.video_status,
@@ -41,11 +45,16 @@ impl crate::App {
             ndi_missing: crate::video::ndi::missing(),
             scope,
             has_picture: live.has_picture,
-            folds: self.prefs.get().main_input_folds,
+            folds: if onto.is_some() {
+                self.prefs.get().timeline_input_folds
+            } else {
+                self.prefs.get().main_input_folds
+            },
             lists_media: self.active_workspace().is_some(),
+            onto,
             assets: self.media.assets(),
             posters: self.media.asset_thumbnails(),
-            seconds: self.media.seconds(),
+            shapes: self.media.shapes(),
             picker: self.main_input_picker,
         }
     }
@@ -79,7 +88,16 @@ impl crate::App {
             // The desktop's own picker again. Nothing is resumed: no restore token is kept.
             A::ChooseScreenAgain => self.link.send(crate::synth::Msg::ReopenVideo),
             A::RefreshDevices => self.link.send(crate::synth::Msg::ForgetDevices),
+            A::SetFolds(folds) if self.timeline_here().is_some() => {
+                self.prefs.set_timeline_input_folds(folds);
+            }
             A::SetFolds(folds) => self.prefs.set_main_input_folds(folds),
+            A::AddToTimeline(source) => self.add_to_timeline(source),
+            A::GoToPatch(node) => {
+                if let Some(workspace) = self.home_of(node) {
+                    self.navigate_to(workspace, node);
+                }
+            }
             A::ImportMedia => self.ask_for_file(crate::app::files::FileAsk::ImportAsset),
             A::OpenMedia(reference) => {
                 self.activate(crate::project::Active::Project);

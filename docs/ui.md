@@ -843,6 +843,7 @@ the same thing.
 | `output_resolution` | the width and height a new Output is made at, `[1920, 1080]`. Absent is the Output's own, 1280x720. An Output's own size is saved with it |
 | `zoom_min`, `zoom_max` | how far the canvas zooms out and in, as a scale: 0.25 and 3.0 by default, the first held to 0.05–1 and the second to 1–8 whatever the file says |
 | `main_input_collapsed`, `mixer_collapsed` | the Main Input panel folded to the left edge and the Main Mixer to the right, each to its spine. The Main Input starts folded and the Mixer open |
+| `timeline_mixer_collapsed` | the same for the Main Mixer while a timeline is in front, which keeps its own answer. On |
 | `main_input_folds` | which of [the Main Input panel](#the-main-input-panel)'s sections are folded. None |
 | `main_input_width`, `mixer_width` | the width each panel's edge was last dragged to. Absent is the panel's own, 300 and 380 — see [the two side panels](#the-two-side-panels) |
 | `tick_rate` | how often the synth ticks: the editor's display, 60 or 30 — see [below](#the-preferences-window) |
@@ -3990,7 +3991,9 @@ source comes or goes.
 Each fold is a preference, not project data: whether you can see a panel is about the editor
 in front of you, and a project carried to a smaller screen should not unfold two panels on it.
 The Main Input starts **folded** where the Mixer starts open, because a new project has no
-source chosen and an empty panel is not worth three hundred points of canvas.
+source chosen and an empty panel is not worth three hundred points of canvas. **The Main Mixer has
+two answers**: a timeline in front folds it, since the editor wants the width, and unfolding it
+there is kept for timelines alone. A patch finds it as it was.
 
 **A folded panel is not resizable.** `exact_size` pins the width a panel may take but leaves
 it resizable, which is egui's default — so a spine's edge lights under the pointer and offers
@@ -4129,9 +4132,10 @@ top of the canvas says what letting go would do, as they do for [a file held ove
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
 
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
-source*, any named capture device the machine has, or a sound file. *Video source* is the
+source*, *Timeline*, any named capture device the machine has, or a sound file. *Video source* is the
 soundtrack of whatever the video source is, so it follows a clip changed under it and is
-silent over a camera or a screen. Monitors in that list are marked `↺`. Under it, while there
+silent over a camera or a screen. *Timeline* is the sound of the timeline in front, or of the one
+that is out ([media.md](media.md#the-main-input)). Monitors in that list are marked `↺`. Under it, while there
 is a source, its line — with the file's own button above it where that is what plays — and then **Gain** and **Monitor** as `s-number`s.
 
 **A file is picked the way a node's file button picks one.** Choosing *File* or *Sound
@@ -4174,6 +4178,48 @@ select, whose `OptionDef::devices` says so and whose list sends the same request
 `Effects::look_for_devices`. The NDI and Syphon or Spout menus have none: their sources are listed
 continuously, and nothing asked again would come sooner. The Syphon servers are handed in too, from a listing read at
 most twice a second, and the NDI sources, from the provider's listing, while the source is *NDI*.
+
+## A timeline's picture and its panel
+
+A timeline's tab is its picture and a panel over its rows. **The line between them is dragged**:
+to the top puts the picture away, from there back down brings it out, and a double-click puts it
+where it began. How a timeline is being looked at is `ui::timeline::Desk`, session state and
+neither saved nor undone.
+
+**The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with
+its size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click
+chooses the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
+away. One clip chosen and under the playhead has handles on it, where `timeline::Shot` puts it: a
+corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and
+the middle catch on the frame's, with a line where they do, a corner on the picture's whole size
+and the stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at
+*Crop* the corners and the sides cut instead. A handle that would be off the tab waits at its
+edge. Each drag is worked out from the timeline it began on and is one step; `Escape` before
+letting go puts it back and leaves none.
+
+**The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
+
+- **Clips.** Place, Crop, Look, Sound, Time and, where one overlaps the clip before it, Transition,
+  each a heading that folds. Several clips are set at once, and a row where they differ shows a
+  dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
+  right-click on a number is its default. *In* and *Out* are how a picture comes and goes
+  (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
+  it half a second. Beside the speed of a clip with sound is *Keep pitch*, which is the sound's
+  with either of a linked pair chosen. **The diamond at the end of a number is its keys**: hollow
+  with none, half full where it moves with no key at the playhead, full on one. A click adds or
+  takes the key, a right-click says how the number leaves it, and the arrows either side go to the
+  ones before and after. A number is read and set at the playhead, or with the playhead outside
+  the clip, at the end nearest it.
+- **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
+  what draws them on a node.
+- **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
+  video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
+  the timeline's own frame too, which is a step to undo; the row under them says what the frame
+  was, with a button that puts it back. Everything a preset sets is changed by hand below it.
+  *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
+  in the format and the sound at its bit rate. The button is [the Render
+  button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
+  The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
 
 ## Project to background, `H` and `F`
 

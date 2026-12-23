@@ -84,6 +84,10 @@ pub struct NumberSpec {
     /// either: the node runs once per item. The control says `×n` in place of its digits, as
     /// the list's own row does, and draws no fill.
     pub list: Option<usize>,
+    /// Several things are set here at once and they do not agree, so there is no one value to
+    /// show: the control says [`MIXED`] in place of its digits and draws no fill. A gesture
+    /// sets them all, going on from `value`, which is one of theirs.
+    pub mixed: bool,
     /// The thumbnail of the port a varying value arrives from, where it has one: painted
     /// across the trough in place of [`VARYING`], which stays the accessible name. Read only
     /// while `varying`.
@@ -102,6 +106,9 @@ pub struct NumberSpec {
 /// The rate's own name, and the word the port under the cable wears: the dot beside such a
 /// control reads *varying number input*.
 pub const VARYING: &str = "varying";
+
+/// What a control over several things says where its number would go, while they differ.
+pub const MIXED: &str = "—";
 
 /// What a gesture on the control asked for. One per frame: a control cannot be scrubbed and
 /// reset in the same one.
@@ -163,7 +170,7 @@ impl NumberSpec {
         // A value that varies has no position on the track. Leaving the stale number's fill
         // there would be the control lying a second time, under a word saying it is not a
         // number.
-        if self.varying || self.list.is_some() {
+        if self.varying || self.mixed || self.list.is_some() {
             return 0.0;
         }
         self.fraction_of(self.value)
@@ -263,6 +270,9 @@ impl NumberSpec {
     fn with_unit(&self) -> String {
         if self.varying {
             return VARYING.to_string();
+        }
+        if self.mixed {
+            return MIXED.to_string();
         }
         if let Some(n) = self.list {
             return format!("×{n}");
@@ -923,7 +933,7 @@ pub fn scrub(
             && !inc_rect.contains(pos)
         {
             let next = spec.at_fraction((pos.x - trough.left()) / trough.width());
-            if next != spec.value {
+            if next != spec.value || spec.mixed {
                 return Some(NumberAction::Set(next));
             }
         }
@@ -1045,7 +1055,13 @@ pub fn scrub(
         // focus is asked for. Requesting it here names an id no widget has yet, which
         // AccessKit reports as a focused node missing from the tree.
         ui.data_mut(|d| {
-            d.insert_temp(edit_id, spec.text());
+            // Empty where there is no one value, and an empty field sets nothing.
+            let text = if spec.mixed {
+                String::new()
+            } else {
+                spec.text()
+            };
+            d.insert_temp(edit_id, text);
             d.insert_temp(edit_id.with("fresh"), true);
         });
         return None;
@@ -1551,6 +1567,9 @@ fn hover_text(label: &impl std::fmt::Display, spec: &NumberSpec) -> String {
     if let Some(n) = spec.list {
         return format!("{label}: a list of {n} arrives here, and the node runs once per item");
     }
+    if spec.mixed {
+        return format!("{label}: these differ, and a change here sets them all");
+    }
     format!(
         "{label} {} ({} to {}, step {})",
         spec.with_unit(),
@@ -1577,6 +1596,7 @@ mod tests {
             log,
             varying: false,
             list: None,
+            mixed: false,
             picture: None,
             learning: false,
             ghost: None,
@@ -1589,6 +1609,7 @@ mod tests {
         NumberSpec {
             varying: true,
             list: None,
+            mixed: false,
             ..spec(value)
         }
     }
@@ -1609,6 +1630,22 @@ mod tests {
         assert!(
             (spec(32.0).fraction() - 0.5).abs() < 0.02,
             "the same spec unfed"
+        );
+    }
+
+    /// Several values that differ are no one number: a dash, on an empty track.
+    #[test]
+    fn values_that_differ_are_a_dash() {
+        let differing = NumberSpec {
+            mixed: true,
+            unit: "Hz",
+            ..spec(32.0)
+        };
+        assert_eq!(differing.with_unit(), MIXED);
+        assert_eq!(differing.fraction(), 0.0);
+        assert_eq!(
+            differing.value, 32.0,
+            "a scrub starts from the first of them"
         );
     }
 

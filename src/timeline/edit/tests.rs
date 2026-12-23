@@ -433,6 +433,9 @@ fn a_picture_is_as_large_as_its_fit_and_scale_make_it() {
     assert_eq!(half(Fit::Inside, 1.0, square, wide), [1.0, 1.0]);
     assert_eq!(half(Fit::Fill, 1.0, square, wide), [2.0, 2.0]);
     assert_eq!(half(Fit::Inside, 0.5, wide, wide), [1.0, 0.5]);
+    // 16:9 but for a rounding: 1079.16 of the frame's 1080 rows.
+    let hd = half(Fit::Inside, 1.0, (854, 480), (1920, 1080));
+    assert_eq!(hd, [16.0 / 9.0, 1.0]);
     let own = half(Fit::Own, 2.0, (240, 480), wide);
     assert_eq!(own, [0.5, 1.0]);
 }
