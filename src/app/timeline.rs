@@ -4,6 +4,8 @@
 
 mod arrivals;
 mod shelf;
+#[cfg(test)]
+mod tests;
 
 use super::App;
 use crate::graph::{NodeId, WorkspaceId};

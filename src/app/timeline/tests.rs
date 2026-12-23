@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Media on its way onto a timeline and what is known of it there, on an app with no window:
+//! the frame is [`App::land_on_timeline`] and [`App::keep_media`], which is all of it that this
+//! is about.
+
+use super::arrivals::refusal;
+use crate::app::App;
+use crate::command::Command;
+use crate::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use crate::timeline::edit::{Edit, placing};
+use crate::timeline::{Clip, RowKind, Shape, Source, Timeline};
+use crate::ui::timeline::{Media as _, State};
+use crate::video::clip::{self, Codec, Settings, Transcode};
+use eframe::egui;
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// A project in a folder of its own with a timeline in front, and a folder beside it for files
+/// that are not in it yet.
+struct Bench {
+    app: App,
+    ctx: egui::Context,
+    dir: PathBuf,
+    node: NodeId,
+    on: WorkspaceId,
+}
+
+impl Bench {
+    fn new(name: &str) -> Self {
+        let name = format!("supersilvia-on-timeline-{}-{name}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        let mut app = App::headless();
+        app.new_project(dir.join("project"));
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let (node, _) = app.graph().timeline_on(on).unwrap();
+        app.end_gesture();
+        Self {
+            app,
+            ctx: egui::Context::default(),
+            dir,
+            node,
+            on,
+        }
+    }
+
+    /// Where a file that is not in the project is.
+    fn outside(&self, name: &str) -> PathBuf {
+        self.dir.join("elsewhere").join(name)
+    }
+
+    fn frame(&mut self) {
+        self.app.land_on_timeline();
+        self.app.keep_media(&self.ctx);
+    }
+
+    /// Draw frames until this is so.
+    fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !so(self) {
+            assert!(Instant::now() < deadline, "never {what}");
+            self.frame();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn timeline(&self) -> &Timeline {
+        let node = self.app.graph().get(self.node).unwrap();
+        node.timeline().unwrap()
+    }
+
+    fn clips(&self, kind: RowKind) -> Vec<&Clip> {
+        let rows = self.timeline().rows.iter().filter(|r| r.kind == kind);
+        rows.flat_map(|r| &r.clips).collect()
+    }
+
+    /// Put files of the project on at the start, as they would be placed.
+    fn place(&mut self, sources: &[Source]) {
+        let media: Vec<_> = (sources.iter().cloned())
+            .map(|source| (source, Shape::default()))
+            .collect();
+        let (changes, _) = placing(self.timeline(), &media, 0, 0);
+        let edit = Command::EditTimeline {
+            node: self.node,
+            edit: Edit::new("Add clips", changes),
+        };
+        self.app.apply(edit).unwrap();
+        self.app.end_gesture();
+    }
+
+    fn import(&mut self, name: &str) -> String {
+        let path = self.outside(name);
+        self.app.import_asset(&path).unwrap()
+    }
+
+    fn state(&self, source: &Source) -> State {
+        super::Known { app: &self.app }.state(source)
+    }
+
+    fn cached(&self) -> usize {
+        let cache = self.app.project().cache_dir();
+        std::fs::read_dir(cache).map_or(0, Iterator::count)
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.dir).ok();
+    }
+}
+
+/// A silent mono WAV this many seconds long.
+fn wav(path: &Path, seconds: u32) {
+    let data = seconds * 48_000 * 2;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + data).to_le_bytes());
+    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    bytes.extend(48_000_u32.to_le_bytes());
+    bytes.extend(96_000_u32.to_le_bytes());
+    bytes.extend(b"\x02\0\x10\0data");
+    bytes.extend(data.to_le_bytes());
+    bytes.resize(bytes.len() + data as usize, 0);
+    std::fs::write(path, bytes).unwrap();
+}
+
+fn picture(path: &Path) {
+    image::RgbaImage::from_pixel(80, 40, image::Rgba([200, 30, 30, 255]))
+        .save(path)
+        .unwrap();
+}
+
+/// A silent clip of two seconds at 25 frames a second, this large.
+fn film(path: &Path, (width, height): (u32, u32)) {
+    gst::init().unwrap();
+    let pipeline = gst::parse::launch(&format!(
+        "videotestsrc num-buffers=50 ! video/x-raw,width={width},height={height},framerate=25/1 \
+         ! jpegenc ! matroskamux ! filesink location=\"{}\"",
+        path.display()
+    ))
+    .unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let ends = [gst::MessageType::Eos, gst::MessageType::Error];
+    let bus = pipeline.bus().unwrap();
+    let end = bus.timed_pop_filtered(gst::ClockTime::from_seconds(60), &ends);
+    pipeline.set_state(gst::State::Null).unwrap();
+    let end = end.expect("made in time");
+    assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
+}
+
+/// **Files let go of over the rows are clips where the rows say**, one after another, as one
+/// step, and they are what is selected. The name of the step counts them.
+#[test]
+fn files_from_outside_go_where_they_are_let_go_in_one_step() {
+    let mut b = Bench::new("drop");
+    let files = [("one.wav", 1), ("two.wav", 2)].map(|(name, seconds)| {
+        let path = b.outside(name);
+        wav(&path, seconds);
+        path
+    });
+    let undo = b.app.undo_len();
+    b.app.hold_for_timeline(b.node, files.to_vec());
+    b.app.backstage.dropped = vec![(files.to_vec(), 48, 0)];
+    b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
+
+    let clips = b.clips(RowKind::Sound);
+    let is: Vec<_> = (clips.iter())
+        .map(|c| (c.source.asset().unwrap(), c.start, c.length))
+        .collect();
+    // Thirty frames a second.
+    let one = ("assets/one.wav", 48, 30);
+    assert_eq!(is, [one, ("assets/two.wav", 78, 60)]);
+    assert_eq!(b.app.undo_len(), undo + 1);
+    let selected = &b.app.desks[&b.node].selected;
+    assert!(selected.len() == 2 && clips.iter().all(|c| selected.contains(&c.id)));
+    assert!(b.app.undo());
+    assert!(b.timeline().clips().next().is_none(), "one undo is both");
+    assert!(b.app.project().resolve("assets/one.wav").is_file());
+
+    // With no place given, it is the playhead's, which is at the start.
+    b.app.hold_for_timeline(b.node, vec![files[1].clone()]);
+    b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
+    assert_eq!(b.clips(RowKind::Sound)[0].start, 0);
+}
+
+/// **The first video sets the frame and the rate**, which waits for the file to be measured: no
+/// frame before it is has a clip on it.
+#[test]
+fn the_first_video_gives_a_timeline_its_frame_and_its_rate() {
+    let mut b = Bench::new("first");
+    let path = b.outside("first.mkv");
+    film(&path, (320, 180));
+    b.app.hold_for_timeline(b.node, vec![path.clone()]);
+    b.app.backstage.dropped = vec![(vec![path], 0, 0)];
+    let new = Timeline::default();
+    assert_ne!((new.frame, new.fps.rate()), ((320, 180), 25.0));
+    let put = |b: &Bench| b.timeline().clips().next().is_some();
+    b.until("put down", |b| {
+        assert!(put(b) || b.timeline().frame == new.frame);
+        put(b)
+    });
+    let timeline = b.timeline();
+    assert_eq!((timeline.frame, timeline.fps.rate()), ((320, 180), 25.0));
+    assert_eq!(b.clips(RowKind::Picture)[0].length, 50);
+    assert!(b.app.undo());
+    assert_eq!((b.timeline().frame, b.timeline().fps), (new.frame, new.fps));
+}
+
+/// What a timeline does not take is said, and what was let go of with it still goes on.
+#[test]
+fn what_no_row_holds_is_refused_in_words() {
+    let mut b = Bench::new("refused");
+    let folder = b.outside("holiday");
+    std::fs::create_dir_all(&folder).unwrap();
+    let notes = b.outside("notes.txt");
+    std::fs::write(&notes, "milk").unwrap();
+    let logo = b.outside("logo.png");
+    picture(&logo);
+    assert_eq!(
+        refusal(&folder).unwrap(),
+        "holiday is a folder: drop the files in it instead"
+    );
+    assert_eq!(
+        refusal(&notes).unwrap(),
+        "notes.txt does not go on a timeline, which takes videos, pictures and sounds"
+    );
+    assert_eq!(refusal(&logo), None);
+
+    // The rows name what they take; the rest is still this drop's.
+    let files = vec![folder, notes, logo.clone()];
+    b.app.hold_for_timeline(b.node, files);
+    b.app.backstage.dropped = vec![(vec![logo], 10, 0)];
+    b.frame();
+    let said = b.app.file_status().to_owned();
+    assert!(said.contains("holiday is a folder"), "{said}");
+    assert!(said.contains("notes.txt does not go"), "{said}");
+    b.until("put down", |b| !b.clips(RowKind::Picture).is_empty());
+    assert_eq!(b.clips(RowKind::Picture)[0].start, 10);
+    assert!(!b.app.project().resolve("assets/notes.txt").exists());
+
+    // A file that says it is a video and is none has nothing to put down.
+    let words = b.outside("words.mp4");
+    std::fs::write(&words, "not a video").unwrap();
+    let clips = b.timeline().clips().count();
+    b.app.hold_for_timeline(b.node, vec![words]);
+    b.until("said", |b| b.app.file_status().contains("words.mp4"));
+    b.frame();
+    assert_eq!(b.timeline().clips().count(), clips);
+    assert!(
+        b.app.backstage.arrivals.files().next().is_none(),
+        "none waits"
+    );
+}
+
+/// **A file has its pictures and its loudness while a timeline it is on is open**, and is not
+/// made again when the tab is opened again. One on no timeline has neither.
+#[test]
+fn a_file_is_drawn_from_while_its_timeline_is_open() {
+    let mut b = Bench::new("open");
+    picture(&b.outside("logo.png"));
+    picture(&b.outside("spare.png"));
+    wav(&b.outside("loop.wav"), 1);
+    let [logo, _, sound] = ["logo.png", "spare.png", "loop.wav"].map(|name| b.import(name));
+    b.place(&[Source::Picture(logo.clone()), Source::Sound(sound.clone())]);
+    let known = |b: &Bench| {
+        let known = super::Known { app: &b.app };
+        let film = known.film(&Source::Picture(logo.clone()));
+        film.zip(known.wave(&Source::Sound(sound.clone())))
+    };
+    b.until("drawn from", |b| known(b).is_some());
+    let (film, wave) = known(&b).unwrap();
+    assert_eq!((film.grid, film.count, film.aspect), ((1, 1), 1, 2.0));
+    assert_eq!(wave.peaks.len(), 100);
+    // The still, the soundtrack, and how loud that is: nothing of the one nobody placed.
+    assert_eq!(b.cached(), 3);
+
+    b.app.close_workspace(b.on);
+    b.frame();
+    assert!(known(&b).is_none(), "nothing is held for a closed tab");
+    b.app.open_workspace(b.on);
+    b.until("drawn from again", |b| known(b).is_some());
+    assert_eq!(b.cached(), 3);
+}
+
+/// What was made of a file follows it to another name, and is gone with it.
+#[test]
+fn what_is_made_of_a_file_follows_its_name_and_goes_with_it() {
+    let mut b = Bench::new("names");
+    picture(&b.outside("logo.png"));
+    let logo = b.import("logo.png");
+    b.place(&[Source::Picture(logo.clone())]);
+    let film = |b: &Bench, file: &str| {
+        let known = super::Known { app: &b.app };
+        known.film(&Source::Picture(file.to_owned()))
+    };
+    b.until("drawn from", |b| film(b, &logo).is_some());
+    let was = film(&b, &logo).unwrap().texture;
+
+    b.app.rename_file(&logo, "mark");
+    let mark = "assets/mark.png";
+    assert_eq!(b.clips(RowKind::Picture)[0].source.asset(), Some(mark));
+    b.frame();
+    assert_eq!(film(&b, mark).map(|f| f.texture), Some(was), "the same one");
+    assert_eq!(b.state(&Source::Picture(mark.to_owned())), State::Ready);
+
+    b.app.remove_file(mark);
+    assert_eq!(b.cached(), 1, "a file on a timeline is in use");
+    let taken = b.clips(RowKind::Picture)[0].id;
+    let edit = Command::EditTimeline {
+        node: b.node,
+        edit: Edit::new("Remove", vec![crate::timeline::edit::Change::Take(taken)]),
+    };
+    b.app.apply(edit).unwrap();
+    b.app.remove_file(mark);
+    assert_eq!(b.cached(), 0);
+}
+
+/// A file that is not where the project says is missing, until it is there again.
+#[test]
+fn a_file_that_is_gone_is_missing_until_it_is_back() {
+    let mut b = Bench::new("missing");
+    picture(&b.outside("logo.png"));
+    let logo = Source::Picture(b.import("logo.png"));
+    b.place(std::slice::from_ref(&logo));
+    let path = b.app.project().resolve("assets/logo.png");
+    let away = b.outside("away.png");
+    std::fs::rename(&path, &away).unwrap();
+    b.until("missing", |b| b.state(&logo) == State::Missing);
+    std::fs::rename(&away, &path).unwrap();
+    b.until("back", |b| b.state(&logo) == State::Ready);
+
+    // A patch is missing once its Output is gone.
+    let gone = Source::Output(NodeId(9999));
+    assert_eq!(b.state(&gone), State::Missing);
+}
+
+/// **A clip says how far its conversion is, whoever asked for it**: here nobody does until this
+/// does, and what the timeline waits for is what a Video node would have made.
+#[test]
+fn a_video_is_being_prepared_until_it_is_converted() {
+    let Some(codec) = Codec::probe() else {
+        eprintln!("no hardware codec pair here; skipping");
+        return;
+    };
+    let mut b = Bench::new("converted");
+    film(&b.outside("clip.mkv"), (1280, 720));
+    let file = b.import("clip.mkv");
+    let video = Source::Video(file.clone());
+    b.place(std::slice::from_ref(&video));
+    b.until("looked for", |b| b.state(&video) == State::Preparing(None));
+    let sound = Source::Sound(file.clone());
+    assert_eq!(b.state(&sound), State::Ready, "a sound is not converted");
+
+    let source = b.app.project().resolve(&file);
+    let settings = Settings {
+        short_side: 1080,
+        codec,
+    };
+    let cache = b.app.project().cache_dir();
+    let copy = clip::cache_path(&cache, &source, settings).unwrap();
+    let job = Transcode::start(source, copy.clone(), settings);
+    b.frame();
+    let State::Preparing(Some(far)) = b.state(&video) else {
+        panic!("{:?} while it is converted", b.state(&video));
+    };
+    assert!((0.0..=1.0).contains(&far), "{far}");
+    b.until("ready", |b| b.state(&video) == State::Ready);
+    assert!(job.result().unwrap().is_ok() && copy.is_file());
+}
+
+/// Every Output is offered under its workspace's name, a second one on a workspace counted, and
+/// a timeline is not.
+#[test]
+fn the_patches_are_every_output_that_is_no_timeline() {
+    let mut b = Bench::new("patches");
+    let first = b.app.graph().default_workspace();
+    for _ in 0..2 {
+        let add = Command::AddNode {
+            slug: "output",
+            at: emath::Pos2::ZERO,
+            workspace: first,
+        };
+        b.app.apply(add).unwrap();
+    }
+    b.app.add_workspace(WorkspaceKind::Timeline);
+    let is: Vec<_> = b.app.patches().iter().map(|p| p.name.clone()).collect();
+    assert_eq!(is, ["Workspace 1", "Workspace 1 · 2"]);
+
+    let patch = b.app.patches()[0].node;
+    let size = Command::SetOption {
+        node: patch,
+        key: "resolution",
+        value: "640x480".to_owned(),
+    };
+    b.app.apply(size).unwrap();
+    let shape = b.app.patch_shape(&Source::Output(patch)).unwrap();
+    assert_eq!((shape.size, shape.seconds), (Some((640, 480)), None));
+
+    // At the playhead of the one in front, as a clip of a patch.
+    let (node, _) = b.app.timeline_here().unwrap();
+    assert_ne!(node, b.node);
+    b.app.add_to_timeline(Source::Output(patch));
+    b.frame();
+    let timeline = b.app.graph().get(node).unwrap().timeline().unwrap();
+    let clips: Vec<_> = timeline.clips().map(|c| (&c.source, c.start)).collect();
+    assert_eq!(clips, [(&Source::Output(patch), 0)]);
+}
