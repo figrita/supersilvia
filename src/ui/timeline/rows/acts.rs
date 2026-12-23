@@ -420,6 +420,19 @@ impl Acts<'_, '_> {
         }
     }
 
+    /// Ask for a patch of a clip, which the app makes: it is a workspace as well as an edit.
+    pub fn make_patch(&mut self, clip: ClipId) {
+        self.out.patch = Some(clip);
+    }
+
+    /// Show the selected clips as they are again.
+    pub fn take_patch_off(&mut self) {
+        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
+            clip.through = None;
+        });
+        self.edit(Edit::new("Take patch off", changes));
+    }
+
     /// Show the patch that draws a clip, on its own workspace.
     pub fn open_patch(&mut self, clip: &Clip) {
         let patch = clip

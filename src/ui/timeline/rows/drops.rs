@@ -7,6 +7,7 @@
 //! place alone: a line on the frame, on the row.
 
 use super::acts::Acts;
+use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
 use crate::timeline::{ClipId, Frames, RowKind, Source, Timeline};
@@ -32,6 +33,9 @@ fn pointer(ui: &Ui, lay: &Lay) -> Option<Pos2> {
 pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
     let source = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
+    if let Some(over) = onto_clip(ui, lay, acts, &source, at) {
+        return Some(over);
+    }
     let timeline = acts.view.timeline;
     let shape = acts.view.media.shape(&source).unwrap_or_default();
     let level = lay.level(source.kind(), at.y);
@@ -72,6 +76,41 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         then,
         ghosts,
         caught,
+    })
+}
+
+/// A patch with a clip in it, held on one that can be shown through it: it goes on that clip and
+/// is no clip of its own. At a clip's ends it is one, between that clip and the next.
+fn onto_clip(
+    ui: &Ui,
+    lay: &Lay,
+    acts: &mut Acts<'_, '_>,
+    source: &Source,
+    at: Pos2,
+) -> Option<Over> {
+    let timeline = acts.view.timeline;
+    let patch = source.output()?;
+    let spot = clips::spot(lay, timeline, &BTreeSet::new(), at)?;
+    if matches!(spot, Spot::End(..)) || !acts.view.graph.takes_a_clip(patch) {
+        return None;
+    }
+    let clip = timeline.clip(spot.clip())?;
+    if !clip.source.is_patchable() {
+        return None;
+    }
+    let on = BTreeSet::from([clip.id]);
+    let changes = edit::setting(timeline, &on, |clip| clip.through = Some(patch));
+    let then = timeline.apply(&changes).ok()?;
+    if ui.input(|i| i.pointer.any_released()) {
+        DragAndDrop::take_payload::<CarriedPatch>(ui.ctx());
+        let edit = Edit::new("Put patch on clip", changes);
+        acts.out.edit(acts.view.node, edit);
+        acts.desk.selected.clone_from(&on);
+    }
+    Some(Over {
+        then,
+        ghosts: on,
+        caught: None,
     })
 }
 

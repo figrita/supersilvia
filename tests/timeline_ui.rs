@@ -184,6 +184,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    make_patch: Option<ClipId>,
     /// A payload to put in the hand on the next pass.
     carry: Option<Source>,
     /// The playhead does not answer: what it is asked waits here.
@@ -220,6 +221,7 @@ impl Stage {
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
+            make_patch: None,
             carry: None,
             slow: false,
             waiting: Vec::new(),
@@ -295,6 +297,7 @@ impl Stage {
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
+        self.make_patch = out.patch.or(self.make_patch);
         if ui.ctx().input(|i| i.pointer.any_released()) {
             self.app.end_gesture();
         }
@@ -1165,6 +1168,138 @@ fn a_patch_is_carried_too_and_opens_from_its_clip() {
     double_click(&mut h, clip);
     let first = h.state().app.graph().default_workspace();
     assert_eq!(h.state().navigate, Some((first, patch)));
+}
+
+/// Every clip's id and the Output it is shown through.
+fn through(h: &Tab<'_>) -> Vec<(u32, Option<NodeId>)> {
+    let clips = h.state().timeline().clips();
+    let mut all: Vec<_> = clips.map(|c| (c.id.0, c.through)).collect();
+    all.sort_by_key(|(id, _)| *id);
+    all
+}
+
+/// Three clips, on 10 to 70, 100 to 160 and 170 to 230, the first two shown through the patch.
+fn patched<'a>() -> Tab<'a> {
+    tab(|stage| {
+        let mut one = clip(10, video(A), 10, 60);
+        let mut two = clip(11, video(B), 100, 60);
+        (one.through, two.through) = (Some(stage.patch), Some(stage.patch));
+        put(stage, vec![one, two, clip(12, video(A), 170, 60)]);
+    })
+}
+
+#[test]
+fn a_clip_says_the_patch_it_is_shown_through() {
+    let mut h = patched();
+    let patch = h.state().patch;
+    let workspace = h.state().app.graph().default_workspace();
+    for name in ["a.mp4 · Tunnel, Picture 1", "b.mp4 · Tunnel, Picture 1"] {
+        assert!(h.query_by_label_contains(name).is_some(), "{name}");
+    }
+    let clip = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, clip);
+    assert!(h.query_by_label("Make a patch of it").is_none());
+    choose(&mut h, "Open its patch");
+    assert_eq!(h.state_mut().navigate.take(), Some((workspace, patch)));
+    double_click(&mut h, clip);
+    assert_eq!(h.state().navigate, Some((workspace, patch)));
+}
+
+#[test]
+fn a_patch_is_taken_off_a_clip() {
+    let mut h = patched();
+    let patch = Some(h.state().patch);
+    let was = places(&h);
+    let clip = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, clip);
+    choose(&mut h, "Take its patch off");
+    assert_eq!(through(&h), [(10, None), (11, patch), (12, None)]);
+    assert_eq!(places(&h), was);
+    undo(&mut h, "Take patch off");
+    // Every clip that is selected, as the menu's other entries do.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    right_click(&mut h, clip);
+    choose(&mut h, "Take their patches off");
+    assert_eq!(through(&h), [(10, None), (11, None), (12, None)]);
+    undo(&mut h, "Take patch off");
+}
+
+#[test]
+fn a_patch_is_made_of_a_clip_with_a_picture_of_its_own() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        let tunnel = clip(20, Source::Output(stage.patch), 100, 60);
+        put(stage, vec![tunnel]);
+    });
+    let clip = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, clip);
+    choose(&mut h, "Make a patch of it");
+    assert_eq!(h.state().make_patch, Some(ClipId(10)));
+    assert_eq!(steps(&h), 0, "the app makes it");
+    for (frame, row) in [(40.0, "Sound 1"), (130.0, "Picture 1")] {
+        let clip = at(&h, frame, row);
+        right_click(&mut h, clip);
+        assert!(h.query_by_label("Make a patch of it").is_none(), "{row}");
+        bare(&mut h, Key::Escape);
+    }
+}
+
+/// Take a patch in the hand and hold it at `to`.
+fn carry(h: &mut Tab<'_>, patch: NodeId, to: Pos2) {
+    h.hover_at(to);
+    h.step();
+    button(h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(Source::Output(patch));
+    h.run_steps(2);
+}
+
+#[test]
+fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
+    let mut h = two();
+    let patch = h.state().patch;
+    let to = at(&h, 40.0, "Picture 1");
+    carry(&mut h, patch, to);
+    let_go(&mut h, to);
+    assert_eq!(through(&h).len(), 3);
+    assert!(through(&h).iter().all(|(_, through)| through.is_none()));
+    undo(&mut h, "Add clip");
+}
+
+#[test]
+#[ignore = "no node gives a timeline's clip yet"]
+fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
+    let mut h = tab(|stage| {
+        let add = Command::AddNode {
+            slug: "clip",
+            at: Pos2::ZERO,
+            workspace: stage.app.graph().default_workspace(),
+        };
+        stage.app.apply(add).unwrap();
+        let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)];
+        put(stage, clips.to_vec());
+        put(stage, vec![clip(12, Source::Sound(A.into()), 10, 60)]);
+    });
+    let patch = h.state().patch;
+    let was = places(&h);
+    let to = at(&h, 40.0, "Picture 1");
+    carry(&mut h, patch, to);
+    // Shown as it will be, with nothing done yet.
+    assert!(h.query_by_label_contains("a.mp4 · Tunnel").is_some());
+    assert_eq!(steps(&h), 0);
+    let_go(&mut h, to);
+    assert_eq!(through(&h), [(10, Some(patch)), (11, None), (12, None)]);
+    assert_eq!(places(&h), was, "nothing is placed");
+    assert_eq!(selected(&h), [10]);
+    undo(&mut h, "Put patch on clip");
+    // At an end it is a clip beside that one, and over a sound it is one too.
+    let count = was.len();
+    for (frame, row) in [(69.0, "Picture 1"), (40.0, "Sound 1")] {
+        let to = at(&h, frame, row);
+        carry(&mut h, patch, to);
+        let_go(&mut h, to);
+        assert_eq!(places(&h).len(), count + 1, "{row}");
+        undo(&mut h, "Add clip");
+    }
 }
 
 #[test]

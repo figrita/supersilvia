@@ -218,6 +218,12 @@ impl Source {
     pub fn is_timed(&self) -> bool {
         matches!(self, Self::Video(_) | Self::Sound(_))
     }
+
+    /// Whether a clip of it can be shown through a patch ([`Clip::through`]): it has a picture,
+    /// and is not a patch's own.
+    pub fn is_patchable(&self) -> bool {
+        self.kind() == RowKind::Picture && self.output().is_none()
+    }
 }
 
 /// How a picture fills the frame before its own Scale.
@@ -855,7 +861,7 @@ impl Clip {
             0.0
         };
         self.speed = fitted_speed(self.speed);
-        if self.source.output().is_some() || self.source.kind() == RowKind::Sound {
+        if !self.source.is_patchable() {
             self.through = None;
         }
         self.fit_fades(End::Start);

@@ -114,11 +114,40 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
-    if let Some(patch) = clip.patch() {
+    patch(ui, acts, clip);
+}
+
+/// The patch a clip is, or is shown through, or the one that could be made of it.
+fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
+    let open = acts.open();
+    let there = |id| acts.view.graph.get(id).is_some();
+    if let Some(id) = clip.through {
         ui.separator();
-        let there = acts.view.graph.get(patch).is_some();
-        if entry(ui, "Open patch", None, there) {
+        if entry(ui, "Open its patch", None, there(id)) {
             acts.open_patch(clip);
+        }
+        let timeline = acts.view.timeline;
+        let chosen = timeline
+            .clips()
+            .filter(|c| acts.desk.selected.contains(&c.id));
+        let several = chosen.filter(|c| c.through.is_some()).count() > 1;
+        let off = if several {
+            "Take their patches off"
+        } else {
+            "Take its patch off"
+        };
+        if entry(ui, off, None, open) {
+            acts.take_patch_off();
+        }
+    } else if let Some(id) = clip.source.output() {
+        ui.separator();
+        if entry(ui, "Open patch", None, there(id)) {
+            acts.open_patch(clip);
+        }
+    } else if clip.source.is_patchable() {
+        ui.separator();
+        if entry(ui, "Make a patch of it", None, open) {
+            acts.make_patch(clip.id);
         }
     }
 }
