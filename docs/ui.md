@@ -1210,8 +1210,9 @@ alternatives that lost are in
 
 **Linear constrains navigation, not authorship.** Nodes are freely draggable, after an
 auto-arrange exactly as before one. The only constraint is the y clamp, which keeps a node
-inside the strip's height; a node taller than the viewport is pinned to the top margin rather
-than pushed off it. Making position derived data would be a cleaner model and a worse
+inside the strip's height, 8 points off its top and its foot (`layout::VERTICAL_MARGIN`): room
+for the node's outline and shadow and no more, because height is what a strip is short of. A
+node taller than the viewport is pinned to the top margin rather than pushed off it. Making position derived data would be a cleaner model and a worse
 instrument — the person who moves a node two rows up because *that* is the pair worth reading
 together is doing something the ranker cannot.
 
@@ -1566,7 +1567,7 @@ than as an absent measurement.
   `wheel` has from `contains_pointer` — so over the tab bar, a side panel, the Status box,
   Preferences, the MIDI window or a popup no port or cable lights, and a cable let go there
   lands on nothing. And a port under a body painted after its own node's is under that body:
-  nodes are painted in the order they are laid out, and a cable let go on a body that covers a
+  nodes are painted back to front, the last pressed in front, and a cable let go on a body that covers a
   port lands on nothing, as it would anywhere else on that body.
 - **Double-click a cable to delete it.** silvia deletes on a single click, and it is the one
   place worth diverging: a cable is targeted by *proximity*, cables leaving one output run
@@ -1625,6 +1626,15 @@ Session state, not document data: it is not in the saved file and not undoable, 
 
 **A selection is shown by the nodes it lights, and nothing else.** No count stands on the
 canvas; the selection's own right-click menu is headed with how many it holds.
+
+**The node last pressed is in front.** A press anywhere on a node, a control or a port of it
+included, brings it in front of every other, and so does being selected any other way: a band,
+a paste, a node just added. It stays there until another comes forward, whether or not it is
+still selected. Several selected at once come forward together and keep the order they had
+among themselves. What has never been brought forward is behind, in id order. The hover, the
+drop of a cable and the press read the same order the nodes are painted in
+(`canvas::Layouts::paint_order`), so what is on top is what answers. `CanvasState::front` is
+session state, as the selection is.
 
 **The band selects while it is dragged, not on release.** Each frame recomputes the answer
 from the selection the band started with, unioned with what it now touches, so shrinking it

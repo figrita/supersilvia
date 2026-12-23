@@ -330,6 +330,13 @@ pub struct CanvasState {
     /// Session state, not document data: it is not in the project and not undoable, which
     /// is why `ui/` may write it directly where it may not write the graph.
     selected: std::collections::BTreeSet<NodeId>,
+    /// The nodes brought forward, the frontmost last: a node comes to the front when it is
+    /// pressed or selected and stays until another does. One in no list is behind these, in id
+    /// order. Session state, as the selection is.
+    front: Vec<NodeId>,
+    /// The selection as [`Self::bring_selection_forward`] last saw it, so only a node that has
+    /// just joined it comes forward.
+    selection_seen: std::collections::BTreeSet<NodeId>,
     /// A rubber band in progress: where it started, in **world** units so it survives a pan
     /// mid-drag, and the selection it started from.
     ///
@@ -677,6 +684,29 @@ impl CanvasState {
         self.selected = ids.iter().copied().collect();
     }
 
+    /// Bring these in front of every other node, keeping the order they had among themselves.
+    fn bring_forward(&mut self, ids: &[NodeId]) {
+        let mut ids = ids.to_vec();
+        ids.sort_by_key(|id| (self.front.iter().position(|f| f == id), *id));
+        self.front.retain(|id| !ids.contains(id));
+        self.front.extend(ids);
+    }
+
+    /// Bring forward what has been selected since this was last asked, however it was: a click,
+    /// a band, a new node, a paste.
+    fn bring_selection_forward(&mut self) {
+        if self.selected == self.selection_seen {
+            return;
+        }
+        let new: Vec<NodeId> = self
+            .selected
+            .difference(&self.selection_seen)
+            .copied()
+            .collect();
+        self.bring_forward(&new);
+        self.selection_seen.clone_from(&self.selected);
+    }
+
     /// Drop these from the selection, for a command that removed them.
     pub fn deselect(&mut self, ids: &[NodeId]) {
         self.selected.retain(|id| !ids.contains(id));
@@ -699,6 +729,7 @@ impl CanvasState {
     /// popup left open would go on editing whatever now holds the id it captured.
     pub fn forget_graph_refs(&mut self, graph: &Graph) {
         self.selected.retain(|id| graph.get(*id).is_some());
+        self.front.retain(|id| graph.get(*id).is_some());
         self.open = None;
         self.bridging = None;
     }
@@ -721,6 +752,9 @@ const RAIL_HEIGHT: f32 = 120.0;
 /// Space kept clear above and below a node in the strip. The same margin the arrange uses,
 /// so a hand-placed node sits in the band an arranged one would.
 const STRIP_MARGIN: f32 = layout::VERTICAL_MARGIN;
+
+/// Space kept clear around what a frame puts in view, and past each end of a strip.
+const FRAME_MARGIN: f32 = layout::HORIZONTAL_MARGIN;
 
 /// How close to the edge of the canvas the pointer has to be, in screen points, for a node
 /// drag to start creeping the view that way.
@@ -1179,8 +1213,17 @@ pub fn show(ui: &mut Ui, state: &mut CanvasState, frame: &CanvasFrame<'_>) -> Ef
     layouts.lay_out(frame.graph, frame.workspace);
 
     let view = view(ui, state, frame, &layouts, &mut fx);
+    state.bring_selection_forward();
     let mut pass = Pass::new(ui, state, frame, view, &layouts);
     pass.hover.insert = insert_target(state, &pass);
+    // A press anywhere on a node, its controls and ports included, brings it to the front on
+    // the next frame.
+    if ui.input(|i| i.pointer.any_pressed())
+        && let Some(node) = pass.under_pointer()
+    {
+        state.bring_forward(&[node]);
+        ui.ctx().request_repaint();
+    }
     let drawn = cables(state, &pass);
 
     // A click that opens a popup is the same click the dismissal check would see, so
@@ -1482,8 +1525,9 @@ struct Pass<'a> {
     layouts: &'a canvas::Layouts,
     /// Every port on screen, each node's the span its layout says, in the layout's order.
     slots: Vec<PortSlot>,
-    /// Every node's body on screen, in the layout's order, which is the order they are
-    /// painted in: what [`node_widget::port_at`] asks whether a port is covered.
+    /// Which of `layouts` is painted when, back to front: [`canvas::Layouts::paint_order`].
+    order: Vec<usize>,
+    /// Every node's body on screen, in the order they are painted in: what [`node_widget::port_at`] asks whether a port is covered.
     bodies: Vec<(NodeId, Rect)>,
     /// Which data inputs already have something plugged in.
     fed: std::collections::HashSet<PortRef>,
@@ -1524,8 +1568,10 @@ impl<'a> Pass<'a> {
                 ..*s
             })
             .collect();
-        let bodies = layouts
+        let order = layouts.paint_order(&state.front);
+        let bodies = order
             .iter()
+            .map(|i| layouts.get(*i))
             .map(|l| (l.id, t.to_screen_rect(origin, l.rect)))
             .collect();
         // Which data inputs already have something plugged in. Asked once per port per frame.
@@ -1569,6 +1615,7 @@ impl<'a> Pass<'a> {
             view,
             layouts,
             slots,
+            order,
             bodies,
             fed,
             from_elsewhere,
@@ -1586,6 +1633,24 @@ impl<'a> Pass<'a> {
     /// One port's place on screen.
     fn find(&self, port: PortRef) -> Option<PortSlot> {
         self.layouts.slot(port).map(|i| self.slots[i])
+    }
+
+    /// The node the pointer is on: the one whose port it is on, else the frontmost whose body
+    /// holds it.
+    fn under_pointer(&self) -> Option<NodeId> {
+        let p = self.on_canvas?;
+        self.hover
+            .port
+            .map(|port| port.node)
+            .or_else(|| self.body_at(p))
+    }
+
+    /// The frontmost node whose body holds a point.
+    fn body_at(&self, p: Pos2) -> Option<NodeId> {
+        self.bodies
+            .iter()
+            .rfind(|(_, r)| r.contains(p))
+            .map(|(id, _)| *id)
     }
 
     /// The one hit test the canvas makes of its own: what the pointer is on.
@@ -1827,7 +1892,7 @@ fn nodes(
     fx: &mut Effects,
     open: &mut Option<OpenControl>,
 ) {
-    for layout in pass.layouts.iter() {
+    for layout in pass.order.iter().map(|i| pass.layouts.get(*i)) {
         let id = layout.id;
         let Some(node) = pass.frame.graph.get(id) else {
             continue;
@@ -2931,7 +2996,7 @@ fn keys(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effects) {
             .filter_map(|id| pass.layouts.find(*id).map(|l| l.rect))
             .reduce(Rect::union)
     {
-        let world = world.expand(STRIP_MARGIN);
+        let world = world.expand(FRAME_MARGIN);
         state.pan_target = Some(framed(
             world,
             rect,
@@ -3188,7 +3253,7 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
     let mut landed = false;
     let mut missed = false;
     if let Some(p) = pass.on_canvas {
-        let over = pass.bodies.iter().find(|(_, r)| r.contains(p));
+        let over = pass.body_at(p);
         if let Some(target) = near(&|s| legal(graph, reach, src, s.port), p)
             && let Some((from, to)) = orient(graph, src, target.port)
         {
@@ -3214,7 +3279,7 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
         } else if near(&|_| true, p).is_none() {
             match over {
                 None => loose_cable(state, pass, src, p),
-                Some((node, _)) => missed = *node != src.node,
+                Some(node) => missed = node != src.node,
             }
         }
     }
@@ -3582,16 +3647,12 @@ fn scroll_the_strip(
     }
 }
 
-/// The world rectangle one workspace occupies, with the strip's margin around it.
+/// The world rectangle one workspace occupies, with a frame's margin around it.
 ///
-/// `None` for an empty workspace: there is nothing to clamp against.
+/// `None` for an empty workspace: there is nothing to frame.
 pub fn content_bounds(layouts: &canvas::Layouts) -> Option<Rect> {
-    let mut bounds: Option<Rect> = None;
-    for laid in layouts.iter() {
-        let r = laid.rect;
-        bounds = Some(bounds.map_or(r, |b: Rect| b.union(r)));
-    }
-    bounds.map(|b| b.expand(STRIP_MARGIN))
+    let bounds = layouts.iter().map(|l| l.rect).reduce(Rect::union)?;
+    Some(bounds.expand(FRAME_MARGIN))
 }
 
 /// The world rectangle a linear workspace's strip covers: its content, out to a whole
@@ -3614,15 +3675,15 @@ pub fn content_bounds(layouts: &canvas::Layouts) -> Option<Rect> {
 /// draws is `CanvasState::bounds`, which eases toward this — that ease is what makes a strip
 /// that trims itself bearable, and it is also the only room a drag at the edge is given.
 pub fn strip_bounds(layouts: &canvas::Layouts, rect: Rect) -> Option<Rect> {
-    content_bounds(layouts).map(|b| {
-        Rect::from_min_max(
-            Pos2::new(b.min.x, b.min.y.min(0.0)),
-            Pos2::new(
-                b.max.x.max(b.min.x + rect.width()),
-                b.max.y.max(rect.height()),
-            ),
-        )
-    })
+    let content = layouts.iter().map(|l| l.rect).reduce(Rect::union)?;
+    let b = content.expand2(vec2(FRAME_MARGIN, STRIP_MARGIN));
+    Some(Rect::from_min_max(
+        Pos2::new(b.min.x, b.min.y.min(0.0)),
+        Pos2::new(
+            b.max.x.max(b.min.x + rect.width()),
+            b.max.y.max(rect.height()),
+        ),
+    ))
 }
 
 /// How far the view moves this frame with the pointer held near an edge of the canvas.

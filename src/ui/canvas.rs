@@ -1236,10 +1236,26 @@ impl Layouts {
 
     /// One node's layout, where it is on this workspace.
     pub fn find(&self, id: NodeId) -> Option<NodeLayout<'_>> {
-        self.nodes
-            .binary_search_by_key(&id, |l| l.id)
-            .ok()
-            .map(|i| self.get(i))
+        self.position(id).map(|i| self.get(i))
+    }
+
+    /// Where a node is in the order they were laid out, where it is on this workspace.
+    fn position(&self, id: NodeId) -> Option<usize> {
+        self.nodes.binary_search_by_key(&id, |l| l.id).ok()
+    }
+
+    /// Every node's index in the order they are painted, back to front: the ones never
+    /// brought forward in id order, then `front`, whose last is the frontmost.
+    pub fn paint_order(&self, front: &[NodeId]) -> Vec<usize> {
+        let mut raised = vec![false; self.nodes.len()];
+        let front: Vec<usize> = front.iter().filter_map(|id| self.position(*id)).collect();
+        for i in &front {
+            raised[*i] = true;
+        }
+        (0..self.nodes.len())
+            .filter(|i| !raised[*i])
+            .chain(front.iter().copied())
+            .collect()
     }
 
     /// Every port's dot on the workspace, in world units: each node's own `NodeLayout::ports`,

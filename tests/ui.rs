@@ -6114,6 +6114,92 @@ fn clicking_a_nodes_body_selects_it() {
     );
 }
 
+/// Two nodes laid over each other: a press on the part of one that shows brings it in front,
+/// where it answers for the ground they share, and it stays there until the other is pressed,
+/// a click on the background included.
+#[test]
+fn the_node_last_pressed_is_in_front() {
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    add_node(&mut h, ADD_CHECKERBOARD);
+    let ids: Vec<_> = h.state().graph().iter().map(|(id, _)| id).collect();
+    let (older, newer) = (ids[0], ids[1]);
+    let at = Pos2::new(100.0, 60.0);
+    let moves = vec![(older, at), (newer, at + egui::vec2(100.0, 0.0))];
+    h.state_mut().apply(Command::MoveNodes { moves }).unwrap();
+    h.run_steps(2);
+
+    // Both headers are at one height, and the older one's right half is under the newer.
+    let origin = h.state().canvas_origin();
+    let on = |h: &Harness<'_, App>, x: f32| {
+        let world = at + egui::vec2(x, 10.0);
+        h.state().canvas_transform().to_screen(origin, world)
+    };
+    let click = |h: &mut Harness<'_, App>, x: f32| {
+        let p = on(h, x);
+        click_with(h, p, egui::Modifiers::NONE);
+        h.run_steps(2);
+        h.state().canvas_selection()
+    };
+    let (only_older, both, only_newer) = (50.0, 125.0, 200.0);
+    assert_eq!(
+        click(&mut h, both),
+        vec![newer],
+        "the newer starts in front"
+    );
+    assert_eq!(click(&mut h, only_older), vec![older]);
+    assert_eq!(
+        click(&mut h, both),
+        vec![older],
+        "a press brought it forward"
+    );
+    let below = on(&h, only_older) + egui::vec2(0.0, 400.0);
+    click_with(&mut h, below, egui::Modifiers::NONE);
+    h.run_steps(2);
+    assert!(h.state().canvas_selection().is_empty());
+    assert_eq!(
+        click(&mut h, both),
+        vec![older],
+        "it stays forward unselected"
+    );
+    assert_eq!(click(&mut h, only_newer), vec![newer]);
+    assert_eq!(click(&mut h, both), vec![newer]);
+}
+
+/// A node dragged against the top or the foot of a strip stops 8 points short of it.
+#[test]
+fn a_node_is_dragged_almost_to_the_strips_edges() {
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    let id = h.state().graph().iter().map(|(id, _)| id).next().unwrap();
+    let workspace = h.state().graph().default_workspace();
+    let mode = supersilvia::graph::LayoutMode::Linear;
+    h.state_mut()
+        .apply(Command::SetLayout { workspace, mode })
+        .unwrap();
+    h.run_steps(2);
+    let height = laid_out(&h, id).find(id).unwrap().height;
+    for (by, up) in [(-2000.0, true), (2000.0, false)] {
+        let from = body_at(&h, id);
+        drag_with(
+            &mut h,
+            from,
+            from + egui::vec2(0.0, by),
+            egui::Modifiers::NONE,
+        );
+        h.run_steps(2);
+        let y = h.state().graph().get(id).unwrap().pos.y;
+        let gap = if up {
+            y
+        } else {
+            h.state().canvas_height() - y - height
+        };
+        assert!((gap - 8.0).abs() < 0.5, "{gap} points left, up: {up}");
+    }
+}
+
 /// Dragging a node by its body moves it, as dragging the header does.
 #[test]
 fn dragging_a_nodes_body_moves_it() {

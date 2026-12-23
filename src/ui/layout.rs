@@ -15,8 +15,9 @@ use crate::ui::canvas;
 use emath::Pos2;
 use std::collections::HashMap;
 
-/// Space above the first node in a column and below the last.
-pub const VERTICAL_MARGIN: f32 = 50.0;
+/// Space above the first node in a column, and above and below a node dragged against a strip's
+/// edge: enough for its outline and its shadow, since a strip's height is all the room it has.
+pub const VERTICAL_MARGIN: f32 = 8.0;
 /// Space either side of a column, so a column's pitch is this twice plus its widest node.
 pub const HORIZONTAL_MARGIN: f32 = 50.0;
 /// A column packs no tighter than this between nodes, and spreads no wider.
