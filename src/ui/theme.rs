@@ -346,11 +346,25 @@ impl Theme {
     /// Words that go somewhere: [`Self::primary`], lifted in a look whose main color is too
     /// dark to read as text on a panel.
     pub fn link(&self) -> Color32 {
-        let mut ink = self.main;
-        while ink.l < 1.0 && contrast(ink.color(), self.bg_primary()) < LINK_CONTRAST {
-            ink.l += 0.01;
+        lifted(self.main, self.bg_primary())
+    }
+
+    /// A word of a formula by what it is, on [`Self::well`]. What comes in by a port has the
+    /// port's color, so the text and the cables name the same thing the same way.
+    pub fn formula(&self, ink: crate::formula::Ink) -> Color32 {
+        use crate::formula::Ink;
+        match ink {
+            Ink::Plain => self.text_secondary(),
+            Ink::Own => self.text_primary(),
+            Ink::Remark => self.text_muted(),
+            Ink::Given => lifted(self.number, self.well()),
+            Ink::Picture => lifted(self.color, self.well()),
+            Ink::Function => lifted(self.main, self.well()),
+            Ink::Number => {
+                let Hsl { h, .. } = self.main;
+                lifted(Hsl::new(h + 30.0, self.sat(0.50), 0.55), self.well())
+            }
         }
-        ink.color()
     }
     pub fn accent(&self) -> Color32 {
         Hsl::new(self.main.h + 30.0, self.sat(0.50), 0.55).color()
@@ -576,6 +590,14 @@ const FAR_CONTRAST: f32 = 4.8;
 
 /// What [`Theme::link`] reaches on a panel: the least WCAG asks of small text.
 const LINK_CONTRAST: f32 = 4.5;
+
+/// `ink`, made as much lighter as it takes to read on `ground`.
+fn lifted(mut ink: Hsl, ground: Color32) -> Color32 {
+    while ink.l < 1.0 && contrast(ink.color(), ground) < LINK_CONTRAST {
+        ink.l += 0.01;
+    }
+    ink.color()
+}
 
 /// The WCAG contrast ratio of two opaque colors, 1 to 21.
 pub fn contrast(a: Color32, b: Color32) -> f32 {
@@ -1056,6 +1078,28 @@ mod tests {
             assert!(ratio >= LINK_CONTRAST, "{}: {ratio}", preset.key);
             if contrast(t.primary(), t.bg_primary()) >= LINK_CONTRAST {
                 assert_eq!(t.link(), t.primary(), "{}", preset.key);
+            }
+        }
+    }
+
+    /// Every word of a formula reads in its box in every look.
+    #[test]
+    fn a_formula_reads_in_its_box_in_every_preset() {
+        use crate::formula::Ink;
+        for preset in &PRESETS {
+            let t = preset.theme;
+            for (ink, least) in [
+                (Ink::Plain, LINK_CONTRAST),
+                (Ink::Number, LINK_CONTRAST),
+                (Ink::Given, LINK_CONTRAST),
+                (Ink::Picture, LINK_CONTRAST),
+                (Ink::Function, LINK_CONTRAST),
+                (Ink::Own, LINK_CONTRAST),
+                // A remark is quieter than what runs.
+                (Ink::Remark, 3.0),
+            ] {
+                let ratio = contrast(t.formula(ink), t.well());
+                assert!(ratio >= least, "{} {ink:?}: {ratio}", preset.key);
             }
         }
     }

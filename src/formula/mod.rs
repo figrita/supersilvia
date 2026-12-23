@@ -14,12 +14,14 @@
 //! on every node, and what a formula gives is a function of what is cabled in. `before` carries
 //! a value from one item of a list to the next within a frame, which is a function of the list.
 
+mod hint;
 mod noise;
 mod parse;
 mod program;
 mod text;
 pub mod words;
 
+pub use hint::{Hint, Ink, Span, hint, spans};
 pub use parse::parse;
 pub use program::{Edge, Grain, NOISE_UTILS, OUTS, Program, Shader, UTILS};
 pub use text::Formula;

@@ -410,7 +410,8 @@ numbers in brackets are a color, as `rgb` of them is. A color has `.r`, `.g`, `.
 and `.a`. The names that hold something from the start are `a` to `d`, `x` and `y` in worldspace,
 `radius`, `angle` (radians, 0 to `tau`, anticlockwise from the right), `pi`, `tau`, and in the
 Formula node `item` and `items`. Angles in functions are radians. `formula::words` is the list of
-functions, which the node's Functions button shows; a test compiles every entry as it is written.
+functions, which the node's Functions button shows with a few whole formulas to start from
+(`words::RECIPES`); a test compiles every one as it is written.
 
 **No answer is 0**, on both sides alike: dividing by less than 10⁻⁹, a remainder over less than
 10⁻⁵, the root or logarithm of a negative, a negative to a fraction, zero to a negative. Nothing

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::words::FUNCTIONS;
 use super::*;
 
 fn number(text: &str) -> f64 {
@@ -288,13 +287,126 @@ fn px1_can_be_a_name_of_ones_own() {
 
 #[test]
 fn every_function_listed_works_as_written() {
-    for entry in FUNCTIONS.iter().chain(words::NAMES) {
+    for entry in words::GROUPS.iter().flat_map(|g| g.entries) {
         let dialect = entry.only.unwrap_or(Dialect::Number);
         for name in entry.names {
             let text = entry.usage.replacen(entry.names[0], name, 1);
             parse(&text, dialect).unwrap_or_else(|f| panic!("{text}: {f:?}"));
         }
     }
+}
+
+#[test]
+fn every_recipe_works_as_written() {
+    for recipe in words::RECIPES {
+        parse(recipe.text, recipe.dialect).unwrap_or_else(|f| panic!("{}: {f:?}", recipe.name));
+    }
+}
+
+#[test]
+fn a_function_is_put_in_without_what_its_usage_does_around_it() {
+    let call = |name: &str| words::function(name).unwrap().call(name);
+    assert_eq!(call("turn"), "turn((x, y), a)");
+    assert_eq!(call("rotate"), "rotate((x, y), a)");
+    assert_eq!(call("before"), "before(r, 0)");
+    assert_eq!(call("lerp"), "lerp(a, b, 0.5)");
+    let turn = call("turn");
+    let parts: Vec<&str> = words::parts(&turn).into_iter().map(|p| &turn[p]).collect();
+    assert_eq!(parts, ["(x, y)", " a"]);
+}
+
+/// The text of each stretch that has an ink of its own.
+fn inked(text: &str, dialect: Dialect) -> Vec<(&str, Ink)> {
+    let spans = spans(text, dialect);
+    let mut at = 0;
+    for span in &spans {
+        assert_eq!(span.start, at, "no letter is left out");
+        at = span.end;
+    }
+    assert_eq!(at, text.len());
+    spans
+        .iter()
+        .filter(|s| s.ink != Ink::Plain)
+        .map(|s| (&text[s.start..s.end], s.ink))
+        .collect()
+}
+
+#[test]
+fn each_word_of_a_formula_is_colored_by_what_it_is() {
+    assert_eq!(
+        inked(
+            "wave = 2 * sin(a) // up\npic1(x, wave) @ wrod",
+            Dialect::Color
+        ),
+        [
+            ("wave", Ink::Own),
+            ("2", Ink::Number),
+            ("sin", Ink::Function),
+            ("a", Ink::Given),
+            ("// up", Ink::Remark),
+            ("pic1", Ink::Picture),
+            ("x", Ink::Given),
+            ("wave", Ink::Own),
+        ]
+    );
+    // A loop's own counter, a name taken over, and a word the other node has.
+    assert_eq!(
+        inked("sum(i, 1, 2, i)", Dialect::Number)[1],
+        ("i", Ink::Own)
+    );
+    assert_eq!(inked("RADIUS = 1", Dialect::Number)[0].1, Ink::Own);
+    assert_eq!(inked("pic1", Dialect::Number), []);
+    // Half typed, it is colored as far as it goes.
+    assert_eq!(inked("sin(", Dialect::Number), [("sin", Ink::Function)]);
+}
+
+#[test]
+fn what_is_typed_can_be_finished() {
+    let names = |text: &str, dialect| match hint(text, text.len(), dialect) {
+        Some(Hint::Finish { names, start, end }) => {
+            assert_eq!(end, text.len());
+            assert!(names.iter().all(|n| n.starts_with(&text[start..end])));
+            names
+        }
+        _ => Vec::new(),
+    };
+    assert_eq!(names("a + smo", Dialect::Number), ["smoothstep"]);
+    assert_eq!(names("ripple = 1\nri", Dialect::Number), ["ripple"]);
+    assert_eq!(
+        names("pic", Dialect::Color),
+        ["pic1", "pic2", "pic3", "pic4"]
+    );
+    assert_eq!(names("pic", Dialect::Number), [""; 0]);
+    assert_eq!(
+        names("s", Dialect::Number),
+        [""; 0],
+        "one letter says little"
+    );
+    assert_eq!(names("sin", Dialect::Number), [""; 0], "it is whole");
+    assert_eq!(names("// smo", Dialect::Number), [""; 0]);
+}
+
+#[test]
+fn a_function_says_what_it_takes_and_where_the_caret_is_in_it() {
+    let takes = |text: &str| {
+        let caret = text.find('|').unwrap();
+        let text = text.replace('|', "");
+        match hint(&text, caret, Dialect::Number) {
+            Some(Hint::Takes { usage, part, .. }) => Some((usage, part)),
+            _ => None,
+        }
+    };
+    let at = |usage: &str, part| Some((usage.to_string(), part));
+    assert_eq!(takes("smoothstep|"), at("smoothstep(0, 1, a)", None));
+    assert_eq!(takes("smoothstep(|"), at("smoothstep(0, 1, a)", Some(0)));
+    assert_eq!(
+        takes("smoothstep(0, 1, |)"),
+        at("smoothstep(0, 1, a)", Some(2))
+    );
+    assert_eq!(takes("turn((x, |y), a)"), at("turn((x, y), a)", Some(0)));
+    assert_eq!(takes("mix(sin(a), |"), at("mix(a, b, 0.5)", Some(1)));
+    assert_eq!(takes("sin(a)|"), None);
+    assert_eq!(takes("(x, |"), None);
 }
 
 #[test]

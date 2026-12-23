@@ -26,8 +26,8 @@
 //! `TextEdit` lays its text out the same way, so typing and reading break alike and the caret
 //! sits on the rows drawn.
 //!
-//! [`code`] is the same box for a formula: monospace, a line under the part that is wrong, and
-//! what is typed handed over when the typing pauses rather than on every key.
+//! A formula's box is the same one in the monospace face, each word in the color of what it is
+//! and a line under the part that is wrong: [`crate::ui::formula`].
 
 use crate::ui::theme::{self, Theme};
 
@@ -43,8 +43,8 @@ const PAD_X: f32 = 10.0;
 /// single row instead, so it has no use for this.
 const PAD_Y: f32 = 8.0;
 use eframe::egui::{
-    Color32, Context, FontFamily, FontId, Frame, Galley, Margin, Rect, TextEdit, Ui,
-    text::LayoutJob,
+    Color32, Context, FontFamily, FontId, Frame, Galley, Id, Margin, Rect, TextEdit, Ui,
+    text::{ByteIndex, LayoutJob, LayoutSection, TextFormat},
 };
 use std::sync::Arc;
 
@@ -60,7 +60,8 @@ fn pad_x(zoom: f32) -> i8 {
     points((PAD_X * zoom).floor())
 }
 
-/// The text of a box of lines `width` points wide: [`wrapped`] inside its padding, as
+/// The text of a box of lines `width` points wide, each stretch of it ending and colored as
+/// `inks` says: [`wrapped`] inside its padding, as
 /// `TextEdit`'s own layouter lays out a multi-line field, with trailing spaces kept and each
 /// row a row of the font plus `spacing` tall. The box's width in world units is rounded down
 /// to a whole unit past a float's error, so a width that comes back from the screen a little
@@ -71,7 +72,7 @@ fn box_galley(
     family: &FontFamily,
     width: f32,
     zoom: f32,
-    color: Color32,
+    inks: &[(usize, Color32)],
     spacing: f32,
 ) -> Arc<Galley> {
     let world = (width / zoom + 1e-3).floor() - 2.0 * PAD_X;
@@ -81,9 +82,12 @@ fn box_galley(
         FontId::new(theme::FONT_TINY, family.clone()),
         world,
         zoom,
-        |text, font, wrap| {
+        |text, from, font, wrap| {
             let line_height = ctx.fonts_mut(|f| f.row_height(&font)) + spacing;
-            let mut job = LayoutJob::simple(text.to_owned(), font, color, wrap);
+            let mut job = LayoutJob::simple(text.to_owned(), font.clone(), Color32::WHITE, wrap);
+            if !text.is_empty() {
+                job.sections = inked(inks, from..from + text.len(), &font);
+            }
             job.keep_trailing_whitespace = true;
             for section in &mut job.sections {
                 section.format.line_height = Some(line_height);
@@ -93,6 +97,29 @@ fn box_galley(
     )
 }
 
+/// The sections of the bytes `line` of a text whose stretches end and are colored as `inks`
+/// says.
+fn inked(
+    inks: &[(usize, Color32)],
+    line: std::ops::Range<usize>,
+    font: &FontId,
+) -> Vec<LayoutSection> {
+    let mut start = line.start;
+    let mut sections = Vec::new();
+    for &(end, ink) in inks {
+        let end = end.min(line.end);
+        if end > start {
+            sections.push(LayoutSection {
+                leading_space: 0.0,
+                byte_range: ByteIndex(start - line.start)..ByteIndex(end - line.start),
+                format: TextFormat::simple(font.clone(), ink),
+            });
+            start = end;
+        }
+    }
+    sections
+}
+
 /// How much narrower than its room [`wrapped`] breaks a text's lines at zoom 1, in world units,
 /// beyond the half step [`theme::font_scale`] can enlarge it by: room for egui snapping each
 /// glyph to its pixel grid, at zoom 1 and again at the zoom's own size.
@@ -100,7 +127,8 @@ const SNAP_SLACK: f32 = 1.0;
 
 /// Canvas text in the face and size of `base` at `zoom`, in a room `world` units wide, broken into the same
 /// lines at every zoom: the lines it breaks into at zoom 1, each laid out alone at this zoom's
-/// size. `job` lays a text out in a font at a wrap width.
+/// size. `job` lays out a part of the text, given the byte it starts at, in a font at a wrap
+/// width.
 ///
 /// The lines break at the room over half a step of the font ladder, less [`SNAP_SLACK`], in
 /// whole units since egui rounds a wrap width to one; so at any zoom no line is wider than
@@ -111,33 +139,37 @@ pub fn wrapped(
     base: FontId,
     world: f32,
     zoom: f32,
-    job: impl Fn(&str, FontId, f32) -> LayoutJob,
+    job: impl Fn(&str, usize, FontId, f32) -> LayoutJob,
 ) -> Arc<Galley> {
     let layout = |job: LayoutJob| ctx.fonts_mut(|f| f.layout_job(job));
     let half_step = (0.5 / theme::FONT_STEPS).exp2();
     let wrap = (world / half_step - SNAP_SLACK).floor().max(0.0);
-    let lines = layout(job(text, base.clone(), wrap));
+    let lines = layout(job(text, 0, base.clone(), wrap));
     let scale = theme::font_scale(zoom);
     if scale == 1.0 {
         return lines;
     }
     let font = FontId::new(base.size * scale, base.family);
     let mut chars = text.chars();
+    let mut at = 0;
     let rows: Vec<Arc<Galley>> = lines
         .rows
         .iter()
         .map(|row| {
             let line: String = chars.by_ref().take(row.row.glyphs.len()).collect();
+            let from = at;
+            at += line.len();
             if row.ends_with_newline {
                 chars.next();
+                at += 1;
             }
-            layout(job(&line, font.clone(), f32::INFINITY))
+            layout(job(&line, from, font.clone(), f32::INFINITY))
         })
         .collect();
     // `concat` joins galleys as paragraphs, so it ends each one's last row with a newline; a
     // line here ends with one only where the text has one.
     let mut galley = Galley::concat(
-        Arc::new(job(text, font, wrap * scale)),
+        Arc::new(job(text, 0, font, wrap * scale)),
         &rows,
         ctx.pixels_per_point(),
     );
@@ -158,12 +190,17 @@ pub struct Field<'a> {
     pub valid: bool,
     /// The floor under an empty box, in lines.
     pub rows: u8,
-    /// Set in the monospace face, as code is.
-    pub mono: bool,
+    /// The words are a formula for this node: monospace, and colored by what each one is.
+    pub formula: Option<crate::formula::Dialect>,
     /// The words are somebody else's: shown dimmed, scrolled, and never typed into.
     pub read_only: bool,
     /// The bytes of `value` that are wrong, underlined while the field holds that very text.
     pub wrong: Option<(usize, usize)>,
+}
+
+/// The box called `name`, which its focus, its caret and what is typed in it are kept under.
+pub fn field_id(ui: &Ui, name: &impl crate::ui::Name) -> Id {
+    ui.id().with(("text", name))
 }
 
 /// Draw the field and return what it holds on the frame a keystroke changes it.
@@ -183,15 +220,17 @@ pub fn edit(
         placeholder,
         valid,
         rows,
-        mono,
+        formula,
         read_only,
         wrong,
     } = field;
     // A box that turns read-only is another box, so the one being typed into loses the keyboard
     // and its draft goes with it.
-    let id = ui
-        .id()
-        .with((if read_only { "arriving" } else { "text" }, &name));
+    let id = if read_only {
+        ui.id().with(("arriving", &name))
+    } else {
+        field_id(ui, &name)
+    };
     // While focused the field owns its own draft, so a keystroke this frame is never
     // overwritten by the value last frame's command bus wrote back before this one lands.
     // Unfocused, it always shows the node's own value, which is what lets an external change
@@ -211,7 +250,7 @@ pub fn edit(
     };
     crate::ui::surface::recessed(ui.painter(), rect, theme::RADIUS_SM, theme.well(), border);
 
-    let family = if mono {
+    let family = if formula.is_some() {
         FontFamily::Monospace
     } else {
         FontFamily::Proportional
@@ -243,13 +282,20 @@ pub fn edit(
     let width = rect.width();
     let hint = font.clone();
     let mut layouter = |ui: &Ui, text: &dyn eframe::egui::TextBuffer, _offered: f32| {
+        let inks: Vec<(usize, Color32)> = match formula {
+            Some(dialect) => crate::formula::spans(text.as_str(), dialect)
+                .into_iter()
+                .map(|span| (span.end, theme.formula(span.ink)))
+                .collect(),
+            None => vec![(usize::MAX, color)],
+        };
         box_galley(
             ui.ctx(),
             text.as_str(),
             &family,
             width,
             zoom,
-            color,
+            &inks,
             spacing,
         )
     };
@@ -320,48 +366,6 @@ pub fn edit(
     Edited {
         text: changed.then_some(draft),
     }
-}
-
-/// How long typing has to rest before [`code`] hands over what was typed, in seconds: under it
-/// nobody has stopped, and a shader linked for half a word is linked for nothing.
-pub const PAUSE: f64 = 0.35;
-
-/// A box of code, and what it holds once the typing pauses, the box is left, or a shortcut is
-/// about to act on the document.
-///
-/// Until then the box holds a draft nothing else has heard of, so a formula half typed is
-/// neither a mistake nor a shader.
-pub fn code(
-    ui: &mut Ui,
-    rect: Rect,
-    name: impl crate::ui::Name,
-    field: Field<'_>,
-    theme: &Theme,
-    zoom: f32,
-) -> Edited {
-    let id = ui.id().with(("code", &name));
-    let field_id = ui.id().with(("text", &name));
-    let now = ui.input(|i| i.time);
-    if let Some(typed) = edit(ui, rect, name, field, theme, zoom).text {
-        ui.data_mut(|d| d.insert_temp(id, (typed, now)));
-    }
-    let Some((typed, since)) = ui.data(|d| d.get_temp::<(String, f64)>(id)) else {
-        return Edited { text: None };
-    };
-    let left = since + PAUSE - now;
-    let shortcut = ui.input(|i| {
-        i.modifiers.command
-            && i.events
-                .iter()
-                .any(|e| matches!(e, eframe::egui::Event::Key { pressed: true, .. }))
-    });
-    if left > 0.0 && !shortcut && ui.memory(|m| m.has_focus(field_id)) {
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs_f64(left));
-        return Edited { text: None };
-    }
-    ui.data_mut(|d| d.remove::<(String, f64)>(id));
-    Edited { text: Some(typed) }
 }
 
 /// A line under the bytes `span` of `text`, as it lies in `galley` at `at`: one a row, and at
@@ -688,7 +692,7 @@ mod tests {
             &FontFamily::Proportional,
             width * zoom,
             zoom,
-            Color32::WHITE,
+            &[(usize::MAX, Color32::WHITE)],
             0.0,
         );
         let rows: Vec<usize> = galley
@@ -784,7 +788,7 @@ mod tests {
                     &FontFamily::Proportional,
                     width,
                     1.0,
-                    Color32::WHITE,
+                    &[(usize::MAX, Color32::WHITE)],
                     spacing,
                 );
                 let needs = galley.size().y;

@@ -15,6 +15,7 @@ pub mod color;
 pub mod context;
 pub mod emoji;
 pub mod far;
+pub mod formula;
 pub mod history;
 pub mod icon;
 pub mod keycap;
@@ -289,7 +290,7 @@ pub enum OpenControl {
         at: Pos2,
         width: f32,
     },
-    /// The list of what a formula can use, `node_widget::functions_popup`.
+    /// The card of what a formula can use, `formula::card`.
     Functions {
         node: NodeId,
         key: &'static str,
@@ -2644,12 +2645,18 @@ fn popups(
         }
         Some(OpenControl::Functions { node, key, at }) => {
             let at = t.to_screen(origin, at);
-            let dialect = graph
+            let found = graph
                 .get(node)
-                .and_then(|n| n.def.value(key))
-                .and_then(crate::nodes::ValueDef::dialect);
-            match dialect {
-                Some(dialect) => (false, node_widget::functions_popup(ui, at, dialect, theme)),
+                .and_then(|n| Some((n, n.def.value(key)?.dialect()?)));
+            match found {
+                Some((n, dialect)) => {
+                    let left = t.to_screen(origin, n.pos).x;
+                    let right = left + canvas::node_width(n) * t.zoom;
+                    let across = eframe::egui::Rangef::new(left, right);
+                    let to = formula::Place { node, key };
+                    let away = formula::card(ui, at, across, to, dialect, theme);
+                    (false, away)
+                }
                 None => (true, false),
             }
         }

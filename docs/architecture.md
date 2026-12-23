@@ -1423,7 +1423,7 @@ a `Code` option changes the WGSL and that nothing else does.
 **`SetFormula` asks the code.** The numbers in a formula are uniforms, so an edit that changes
 only those, a remark or a name marks nothing; one that changes a sign or a function marks the
 Outputs downstream. It arrives when the typing pauses rather than on every key
-(`ui::text::code`), and a formula with a mistake in it changes nothing that runs
+(`ui::formula`), and a formula with a mistake in it changes nothing that runs
 ([nodes.md](nodes.md#formulas)).
 
 **A measurement adds no clause.** No Output compiles a measurement — a tap cabled into one

@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use super::program::{Edge, Fold, Grain, OUTS, One, Op, Program, Reg, Routine, Step, Two, prune};
-use super::words::{self, FUNCTIONS};
+use super::words;
 use super::{
     Dialect, Fault, MAX_CARRIED, MAX_DEPTH, MAX_LOOPS, MAX_NUMBERS, MAX_READS, MAX_STEPS, MAX_TEXT,
     MAX_TURNS, MAX_WORK,
@@ -45,7 +45,7 @@ struct Token {
 
 const SIGNS: &[&str] = &[
     "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", "&&", "||", "+", "-", "*", "/", "^", "%", "(",
-    ")", ",", "=", "<", ">", "!", ".", "?", ":",
+    ")", ",", "=", "<", ">", "!", ".", "?", ":", ";",
 ];
 
 /// What part of the text a value came from.
@@ -89,85 +89,92 @@ fn fault(text: &str, (start, end): Span, says: impl Into<String>) -> Fault {
     }
 }
 
+/// One stretch of a formula's text, as it is written. [`tokens`] makes sense of them and the
+/// box they are typed in colors them, so the two never read a word differently.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Piece {
+    Space,
+    /// A new line.
+    Line,
+    Remark,
+    Number,
+    Name,
+    Sign(&'static str),
+    /// A letter that means nothing here.
+    Strange,
+}
+
+/// What `rest` begins with and how many bytes of it that is, or `None` at its end.
+pub(super) fn piece(rest: &str) -> Option<(Piece, usize)> {
+    let ch = rest.chars().next()?;
+    Some(if ch == '\n' {
+        (Piece::Line, 1)
+    } else if ch.is_whitespace() {
+        (Piece::Space, ch.len_utf8())
+    } else if rest.starts_with("//") || ch == '#' {
+        (Piece::Remark, rest.find('\n').unwrap_or(rest.len()))
+    } else if ch.is_ascii_digit()
+        || (ch == '.' && rest[1..].starts_with(|c: char| c.is_ascii_digit()))
+    {
+        (Piece::Number, number_length(rest))
+    } else if ch.is_ascii_alphabetic() || ch == '_' {
+        let length = rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        (Piece::Name, length)
+    } else {
+        // What a word processor or a web page turns these into.
+        match ch {
+            '\u{d7}' | '\u{b7}' => (Piece::Sign("*"), ch.len_utf8()),
+            '\u{f7}' => (Piece::Sign("/"), ch.len_utf8()),
+            '\u{2212}' | '\u{2013}' => (Piece::Sign("-"), ch.len_utf8()),
+            '\u{2264}' => (Piece::Sign("<="), ch.len_utf8()),
+            '\u{2265}' => (Piece::Sign(">="), ch.len_utf8()),
+            _ => match SIGNS.iter().find(|s| rest.starts_with(**s)) {
+                Some(sign) => (Piece::Sign(sign), sign.len()),
+                None => (Piece::Strange, ch.len_utf8()),
+            },
+        }
+    })
+}
+
 fn tokens(text: &str) -> Out<Vec<Token>> {
     let mut out: Vec<Token> = Vec::new();
     // Inside brackets a new line is a space, so a long part can be laid out over several.
     let mut open = 0_usize;
-    let mut at = 0;
-    while let Some(ch) = text[at..].chars().next() {
-        let start = at;
-        let rest = &text[at..];
-        if ch == ';' || (ch == '\n' && open == 0) {
-            at += 1;
-            out.push(Token {
-                tok: Tok::End,
-                start,
-                end: at,
-            });
-        } else if ch.is_whitespace() {
-            at += ch.len_utf8();
-        } else if rest.starts_with("//") || ch == '#' {
-            at += rest.find('\n').unwrap_or(rest.len());
-        } else if ch.is_ascii_digit()
-            || (ch == '.' && rest[1..].starts_with(|c: char| c.is_ascii_digit()))
-        {
-            at += number_length(rest);
-            let value: f64 = text[start..at]
-                .parse()
-                .map_err(|_| fault(text, (start, at), "This number cannot be read"))?;
-            if value > 1e9 {
-                return Err(fault(
-                    text,
-                    (start, at),
-                    "Too large: numbers go up to 1000000000",
-                ));
-            }
-            out.push(Token {
-                tok: Tok::Number(value),
-                start,
-                end: at,
-            });
-        } else if ch.is_ascii_alphabetic() || ch == '_' {
-            at += rest
-                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-                .unwrap_or(rest.len());
-            out.push(Token {
-                tok: Tok::Name(text[start..at].to_ascii_lowercase()),
-                start,
-                end: at,
-            });
-        } else {
-            // What a word processor or a web page turns these into.
-            let (sign, length) = match ch {
-                '\u{d7}' | '\u{b7}' => ("*", ch.len_utf8()),
-                '\u{f7}' => ("/", ch.len_utf8()),
-                '\u{2212}' | '\u{2013}' => ("-", ch.len_utf8()),
-                '\u{2264}' => ("<=", ch.len_utf8()),
-                '\u{2265}' => (">=", ch.len_utf8()),
-                _ => {
-                    let Some(sign) = SIGNS.iter().find(|s| rest.starts_with(**s)) else {
-                        let end = start + ch.len_utf8();
-                        return Err(fault(
-                            text,
-                            (start, end),
-                            format!("{ch} means nothing here"),
-                        ));
-                    };
-                    (*sign, sign.len())
+    let mut end = 0;
+    while let Some((piece, length)) = piece(&text[end..]) {
+        let start = end;
+        end += length;
+        let tok = match piece {
+            Piece::Space | Piece::Remark => continue,
+            Piece::Line if open > 0 => continue,
+            Piece::Line | Piece::Sign(";") => Tok::End,
+            Piece::Number => {
+                let value: f64 = text[start..end]
+                    .parse()
+                    .map_err(|_| fault(text, (start, end), "This number cannot be read"))?;
+                if value > 1e9 {
+                    let says = "Too large: numbers go up to 1000000000";
+                    return Err(fault(text, (start, end), says));
                 }
-            };
-            at += length;
-            match sign {
-                "(" => open += 1,
-                ")" => open = open.saturating_sub(1),
-                _ => {}
+                Tok::Number(value)
             }
-            out.push(Token {
-                tok: Tok::Sign(sign),
-                start,
-                end: at,
-            });
-        }
+            Piece::Name => Tok::Name(text[start..end].to_ascii_lowercase()),
+            Piece::Sign(sign) => {
+                match sign {
+                    "(" => open += 1,
+                    ")" => open = open.saturating_sub(1),
+                    _ => {}
+                }
+                Tok::Sign(sign)
+            }
+            Piece::Strange => {
+                let says = format!("{} means nothing here", &text[start..end]);
+                return Err(fault(text, (start, end), says));
+            }
+        };
+        out.push(Token { tok, start, end });
     }
     Ok(out)
 }
@@ -1691,22 +1698,15 @@ impl<'a> Parser<'a> {
 }
 
 fn is_function(name: &str) -> bool {
-    FUNCTIONS.iter().any(|e| e.names.contains(&name))
+    words::function(name).is_some()
 }
 
 fn known_functions(dialect: Dialect) -> impl Iterator<Item = &'static str> {
-    FUNCTIONS
-        .iter()
-        .chain(words::NAMES)
-        .filter(move |e| e.is_for(dialect))
-        .flat_map(|e| e.names.iter().copied())
+    words::entries(dialect).flat_map(|e| e.names.iter().copied())
 }
 
 fn usage(name: &str) -> &'static str {
-    FUNCTIONS
-        .iter()
-        .find(|e| e.names.contains(&name))
-        .map_or("", |e| e.usage)
+    words::function(name).map_or("", |e| e.usage)
 }
 
 /// Which picture `pic2` and `pixel2` read, from 0, and how.

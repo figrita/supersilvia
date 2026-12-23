@@ -2148,15 +2148,33 @@ once and read the same wherever on the node the pointer landed.
   text to be measured. Its text breaks into the same lines at every zoom, with the box's right
   edge about 1% of its room and a point clear of the longest line ([Cost](#cost)).
 
-  **A formula's box holds a draft** (`ui::text::code`): what is typed goes to the document 0.35 s
+  **A formula's box holds a draft** (`ui::formula`): what is typed goes to the document 0.35 s
   after the last key, when the box is left, or when a shortcut is pressed, as one
   `Command::SetFormula`, and the pauses of one edit coalesce into one undo step. Under the box is
   a **foot** two lines tall, `canvas::FORMULA_FOOT`, that is there whether or not it has anything
-  to say, so a mistake moves nothing. It says what is wrong in red, with the line's number where
+  to say, so nothing moves. It says what is wrong in red, with the line's number where
   there is more than one, whole on hover; the part it is about is underlined in the box, whose
   border is the danger color. The node wears the fault mark and is in [the problems list](#problems), so
-  the mistake can be found zoomed out or from another workspace. At its right end the **Functions** button opens the list of what a
-  formula can use, with how each is written, from `formula::words`.
+  the mistake can be found zoomed out or from another workspace.
+
+  **Each word has the color of what it is** (`formula::spans`, `Theme::formula`): what is cabled in
+  has its port's, so numbers and places are the number port's and `pic1` is the color port's;
+  functions are the look's main color, typed numbers its accent, a name the formula makes is
+  white and a remark is gray. A word that means nothing stays as gray as a sign. The colors
+  are made lighter where a look's own would not read in the box.
+
+  **What is at the caret is helped along** in the foot's first line (`formula::hint`). Two letters
+  of a name list the names they begin, the formula's own first, and `Tab` finishes the first of
+  them; with no word to finish, `Tab` leaves the box as it leaves any other. Inside a function's
+  brackets the line is how that function is written, with the part the caret is in lit, and what it
+  does. What is wrong then has the second line.
+
+  At the foot's right end the **Functions** button opens a **card** (`ui::formula::card`) of
+  everything the node's formula can use, from `formula::words`, grouped and all of it at once. A
+  click puts one in at the caret with its first part selected, so the next letters replace it and
+  another click goes inside it; after a value with nothing between, it is added. The strip along
+  the bottom says what the one under the pointer does. Under the groups are whole formulas to
+  start from, which take the place of what is there. The card stays until a click elsewhere.
 
 - **Collapsed, a node is its header and nothing else.** `canvas::rows` yields nothing, so the
   body and the port bands follow from that one early return. The height has exactly one term

@@ -2790,7 +2790,7 @@ fn setting_row(
 }
 
 /// The font of a node's rows.
-fn tiny(zoom: f32) -> FontId {
+pub fn tiny(zoom: f32) -> FontId {
     FontId::proportional(crate::ui::theme::font_size(
         crate::ui::theme::FONT_TINY,
         zoom,
@@ -3360,7 +3360,7 @@ fn option_row(
             placeholder,
             valid: opt.validate.is_none_or(|v| v(value)),
             rows: 1,
-            mono: false,
+            formula: None,
             read_only: false,
             wrong: None,
         };
@@ -3542,7 +3542,7 @@ fn value_rows(
         match value_def.kind {
             nodes::ValueKind::Text { .. } => text_box(ui, cx, fx, band, value_def, None),
             nodes::ValueKind::Formula { rows, .. } => {
-                formula_row(ui, cx, fx, open, band, value_def.key, rows);
+                crate::ui::formula::row(ui, cx, fx, open, band, value_def.key, rows);
             }
             // Drawn in a region, which has no row to find here — see `widgets::curve`,
             // `widgets::steps`, `widgets::paint` and `widgets::bars`.
@@ -3587,7 +3587,7 @@ fn text_box(
         // The box's lines, which is what makes it a box rather than a row; its height is the
         // layout's, and what does not fit scrolls.
         rows,
-        mono: false,
+        formula: None,
         read_only: arriving.is_some(),
         wrong: None,
     };
@@ -3617,174 +3617,6 @@ fn text_inputs(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) {
         text_box(ui, cx, fx, band, &cx.node.def.values[value], arriving);
     }
 }
-
-/// A formula: its box, and the foot under it that says what is wrong and opens the list of
-/// functions. The foot is there whether or not it has anything to say, so a mistake moves
-/// nothing.
-fn formula_row(
-    ui: &mut Ui,
-    cx: &NodeCtx<'_>,
-    fx: &mut Effects,
-    open: &mut Option<crate::ui::OpenControl>,
-    band: Rect,
-    key: &'static str,
-    rows: u8,
-) {
-    use crate::ui::{OpenControl, text};
-    let (theme, zoom) = (cx.theme(), cx.zoom());
-    let Some(formula) = cx
-        .node
-        .values
-        .get(key)
-        .and_then(crate::graph::Value::formula)
-    else {
-        return;
-    };
-    let fault = formula.fault();
-    let foot = canvas::FORMULA_FOOT * zoom;
-    let (box_rect, foot) = band.split_top_bottom_at_y(band.max.y - foot);
-    let field = text::Field {
-        value: formula.text(),
-        placeholder: "",
-        valid: fault.is_none(),
-        rows,
-        mono: true,
-        read_only: false,
-        wrong: fault.map(|f| (f.start, f.end)).filter(|_| !formula.waits()),
-    };
-    let edited = text::code(ui, box_rect, cx.control(key), field, theme, zoom);
-    if let Some(text) = edited.text {
-        fx.commands.push(crate::command::Command::SetFormula {
-            node: cx.id,
-            key,
-            text,
-        });
-    }
-
-    let foot = foot.with_min_y(foot.min.y + FORMULA_GAP * zoom);
-    let (says, button) = foot.split_left_right_at_x(foot.max.x - FUNCTIONS_WIDTH * zoom);
-    let button = button.with_max_y(button.min.y + canvas::SELECT_HEIGHT * zoom);
-    let response = ui.interact(button, ui.id().with(("functions", cx.id)), Sense::click());
-    crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
-    crate::ui::accessible(
-        &response,
-        WidgetType::Button,
-        format_args!("{} functions", cx.control(key)),
-    );
-    let is_open = matches!(*open, Some(OpenControl::Functions { node, .. }) if node == cx.id);
-    crate::ui::field(
-        ui.painter(),
-        button,
-        if response.hovered() || is_open {
-            theme.bg_hover()
-        } else {
-            theme.bg_interactive()
-        },
-        None,
-        theme.edge(),
-    );
-    let font = tiny(zoom);
-    ui.painter().text(
-        button.center(),
-        eframe::egui::Align2::CENTER_CENTER,
-        "Functions",
-        font.clone(),
-        theme.text_primary(),
-    );
-    let response = hover_with(response, || "Everything a formula can use".to_string());
-    if response.clicked() {
-        *open = (!is_open).then(|| OpenControl::Functions {
-            node: cx.id,
-            key,
-            at: cx.world(button.left_bottom()),
-        });
-    }
-
-    let Some(fault) = fault else {
-        return;
-    };
-    let line = if formula.text().trim().contains('\n') && !formula.waits() {
-        format!("Line {}: {}", fault.line, fault.says)
-    } else {
-        fault.says.clone()
-    };
-    let says = says.with_max_x(says.max.x - FORMULA_GAP * zoom);
-    let mut job =
-        eframe::egui::text::LayoutJob::simple(line.clone(), font, theme.danger(), says.width());
-    job.wrap.max_rows = 2;
-    let galley = ui.ctx().fonts_mut(|f| f.layout_job(job));
-    ui.painter()
-        .with_clip_rect(says.intersect(ui.clip_rect()))
-        .galley(says.min, galley, theme.danger());
-    let response = ui.interact(says, ui.id().with(("formula-says", cx.id)), Sense::hover());
-    crate::ui::accessible(
-        &response,
-        WidgetType::Label,
-        format_args!("{} says {line}", cx.control(key)),
-    );
-    hover_with(response, || line);
-}
-
-/// Between a formula's box and its foot, and between what the foot says and its button.
-const FORMULA_GAP: f32 = 4.0;
-/// The Functions button's width.
-const FUNCTIONS_WIDTH: f32 = 60.0;
-
-/// The list a formula's Functions button opens: every name and function its node has, how it is
-/// written and what it gives. True once a click landed away from it.
-pub fn functions_popup(
-    ui: &mut Ui,
-    at: Pos2,
-    dialect: crate::formula::Dialect,
-    theme: &crate::ui::theme::Theme,
-) -> bool {
-    use crate::formula::words::{FUNCTIONS, NAMES};
-    let shown =
-        crate::ui::popup::Popup::new(ui.id().with("functions"), at).show(ui.ctx(), theme, |ui| {
-            let tiny = crate::ui::theme::FONT_TINY;
-            let words = |text: &str, ink| {
-                eframe::egui::RichText::new(text)
-                    .color(ink)
-                    .font(FontId::proportional(tiny))
-            };
-            ui.label(words(
-                "r = length(x, y) names a value for the lines after it. The last line is the \
-                 result.\n+ - * / ^ %   < > == and or not   // a remark",
-                theme.text_muted(),
-            ));
-            eframe::egui::ScrollArea::vertical()
-                .max_height(FUNCTIONS_HEIGHT)
-                .show(ui, |ui| {
-                    eframe::egui::Grid::new("functions")
-                        .num_columns(2)
-                        .spacing(vec2(12.0, 3.0))
-                        .show(ui, |ui| {
-                            for entry in NAMES.iter().chain(FUNCTIONS) {
-                                if !entry.is_for(dialect) {
-                                    continue;
-                                }
-                                // A name is listed with its fellows, a function as it is used.
-                                let usage = if entry.usage.contains('(') {
-                                    entry.usage.to_string()
-                                } else {
-                                    entry.names.join(" ")
-                                };
-                                ui.label(
-                                    eframe::egui::RichText::new(usage)
-                                        .color(theme.text_primary())
-                                        .font(FontId::monospace(tiny)),
-                                );
-                                ui.label(words(entry.about, theme.text_muted()));
-                                ui.end_row();
-                            }
-                        });
-                });
-        });
-    shown.clicked_away
-}
-
-/// How much of the list shows at once; the rest scrolls.
-const FUNCTIONS_HEIGHT: f32 = 320.0;
 
 /// The row of ticks, every one the node declares side by side — silvia's
 /// `.audio-visibility-toggles`, where an option that is only ever yes or no costs a share of
@@ -4507,7 +4339,7 @@ pub fn tag(
         FontId::proportional(theme::FONT_TINY),
         room,
         zoom,
-        |text, font, wrap| {
+        |text, _, font, wrap| {
             eframe::egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, wrap)
         },
     );

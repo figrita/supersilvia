@@ -2031,7 +2031,50 @@ fn a_formula_applies_when_the_typing_rests_and_a_mistake_moves_nothing() {
     assert_eq!(text(&h), "a + b");
 }
 
-/// The list of what a formula can use hangs from the node, and goes with a click elsewhere.
+/// The word at the caret is finished with Tab, and what a function takes is under the box while
+/// the caret is in it. With no word to finish, Tab leaves the box as it leaves any other.
+#[test]
+fn a_formula_is_helped_along_as_it_is_typed() {
+    let mut h = wide_harness();
+    h.step();
+    add_node(&mut h, ("Math", "add formula"));
+    let tall = node_height(&h, h.state().graph().iter().next().expect("one node").0);
+    let id = h.state().graph().iter().next().expect("one node").0;
+    type_formula(&mut h, "formula1.formula a", "a * smo");
+    assert!(h.query_by_label_contains("hint Tab  smoothstep").is_some());
+    h.key_press(egui::Key::Tab);
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("formula1.formula a * smoothstep(")
+            .is_some()
+    );
+    assert!(
+        h.query_by_label_contains("hint smoothstep(0, 1, a)")
+            .is_some()
+    );
+    h.snapshot("formula_hint");
+    h.input_mut()
+        .events
+        .push(egui::Event::Text("0, 1, x)".to_string()));
+    h.run_steps(4);
+    assert!(h.query_by_label_contains(" hint ").is_none());
+    assert_eq!(node_height(&h, id), tall);
+    let node = h.state().graph().get(id).expect("the node");
+    assert_eq!(
+        node.formula().expect("its formula").text(),
+        "a * smoothstep(0, 1, x)"
+    );
+    h.key_press(egui::Key::Tab);
+    h.run_steps(2);
+    let node = h.state().graph().get(id).expect("the node");
+    assert_eq!(
+        node.formula().expect("its formula").text(),
+        "a * smoothstep(0, 1, x)"
+    );
+    assert!(h.query_by_label_contains(" hint ").is_none());
+}
+
+/// The card of what a formula can use hangs from the node, and goes with a click elsewhere.
 #[test]
 fn a_formulas_functions_are_a_click_away() {
     let mut h = wide_harness();
@@ -2042,9 +2085,30 @@ fn a_formulas_functions_are_a_click_away() {
     assert!(h.state().open_control().is_some());
     assert!(h.query_by_label("smoothstep(0, 1, a)").is_some());
     h.snapshot("formula_functions");
+
+    // One is put in after what is there, and the next inside it.
+    let id = h.state().graph().iter().next().expect("one node").0;
+    let text = |h: &Harness<'_, App>| {
+        let node = h.state().graph().get(id).expect("the node");
+        node.formula().expect("its formula").text().to_string()
+    };
+    let before = text(&h);
+    h.get_by_label("abs(a)").click();
+    h.run_steps(4);
+    assert_eq!(text(&h), format!("{before} + abs(a)"));
+    h.get_by_label("floor(a)").click();
+    h.run_steps(4);
+    assert_eq!(text(&h), format!("{before} + abs(floor(a))"));
+    assert!(h.state().open_control().is_some(), "it stays for the next");
+    h.get_by_label("start from Mosaic").click();
+    h.run_steps(4);
+    assert!(text(&h).starts_with("size = 0.1\n"));
+    assert!(h.state().problems().is_empty());
     h.get_by_label("colorformula1.formula functions").click();
     h.run_steps(2);
     assert!(h.state().open_control().is_none());
+    h.state_mut().undo();
+    assert_eq!(text(&h), format!("{before} + abs(floor(a))"));
 }
 
 /// A note is the one node a hand can drag wider, and the width it is dragged to is the
