@@ -16,6 +16,7 @@
 pub mod curve;
 pub mod edit;
 pub mod wave;
+pub mod words;
 
 use crate::graph::NodeId;
 use crate::mixer::Method;
@@ -23,6 +24,7 @@ use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use words::{Style, Words};
 
 /// A count of the timeline's frames.
 pub type Frames = i64;
@@ -173,6 +175,8 @@ pub enum Source {
     Sound(String),
     /// A patch, live: its Output.
     Output(NodeId),
+    /// Words.
+    Text(Words),
 }
 
 impl Source {
@@ -180,14 +184,14 @@ impl Source {
     pub fn asset(&self) -> Option<&str> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) => None,
+            Self::Output(_) | Self::Text(_) => None,
         }
     }
 
     pub fn asset_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) => None,
+            Self::Output(_) | Self::Text(_) => None,
         }
     }
 
@@ -223,15 +227,29 @@ pub enum Fit {
     Inside,
     /// All of the frame covered.
     Fill,
+    /// A pixel of it to a pixel of the frame. What words are, being drawn for the frame.
+    Own,
 }
 
 impl Fit {
-    pub const ALL: [Self; 2] = [Self::Inside, Self::Fill];
+    pub const ALL: [Self; 3] = [Self::Inside, Self::Fill, Self::Own];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Inside => "Fit inside",
             Self::Fill => "Fill the frame",
+            Self::Own => "Its own size",
+        }
+    }
+
+    /// How many of the frame's pixels a pixel of a picture covers, each way.
+    pub fn times(self, picture: (u32, u32), frame: (u32, u32)) -> f64 {
+        let across = f64::from(frame.0) / f64::from(picture.0.max(1));
+        let down = f64::from(frame.1) / f64::from(picture.1.max(1));
+        match self {
+            Self::Inside => across.min(down),
+            Self::Fill => across.max(down),
+            Self::Own => 1.0,
         }
     }
 }
@@ -588,6 +606,9 @@ pub struct Row {
     /// Not shown, or not heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// The look of every text clip on it, where it is a row of captions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<Style>,
     /// An edit here moves what comes after it. Nothing sets it yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ripple: bool,
@@ -610,6 +631,7 @@ impl Row {
             name: String::new(),
             clips: Vec::new(),
             off: false,
+            captions: None,
             ripple: false,
         }
     }
@@ -794,6 +816,9 @@ impl Clip {
         };
         self.speed = fitted_speed(self.speed);
         self.fit_fades(End::Start);
+        if let Source::Text(words) = &mut self.source {
+            words.style.settle();
+        }
         self.knobs.retain(|knob, _| !self.curves.contains_key(knob));
         for (knob, value) in std::mem::take(&mut self.knobs) {
             self.set(knob, value);
@@ -1028,6 +1053,18 @@ pub struct Shot {
     pub opacity: f32,
 }
 
+impl Shot {
+    /// Half its width and half its height in the frame, the frame being 2 tall: all of the
+    /// picture, before its crop and its turn. What draws it and the handles round it both ask
+    /// here, so they agree.
+    pub fn half(&self, picture: (u32, u32), frame: (u32, u32)) -> [f32; 2] {
+        // In doubles, so a picture that fills the frame comes to its edges exactly.
+        let times = self.fit.times(picture, frame) * f64::from(self.scale);
+        let half = |side: u32| (f64::from(side) * times / f64::from(frame.1.max(1))) as f32;
+        [half(picture.0), half(picture.1)]
+    }
+}
+
 /// Where a layer's texture is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picture {
@@ -1044,7 +1081,10 @@ impl Timeline {
         let faded = clip.faded((frame - clip.start) as f64 + 0.5);
         Shot {
             picture,
-            fit: clip.fit,
+            fit: match clip.source {
+                Source::Text(_) => Fit::Own,
+                _ => clip.fit,
+            },
             at: [knob(Knob::X), knob(Knob::Y)],
             scale: knob(Knob::Scale),
             turn: knob(Knob::Turn),

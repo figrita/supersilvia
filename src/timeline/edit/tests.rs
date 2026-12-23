@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
-use crate::timeline::{Blend, Knob, Layer, Picture, Showing};
+use crate::graph::NodeId;
+use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
 
 const A: &str = "assets/a.mp4";
 
@@ -416,6 +417,24 @@ fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let moved = moving(&timeline, &ids, id, 7, 0);
     let moved = timeline.apply(&moved).unwrap();
     assert_eq!(at(&moved, 42), (0.5, 2.0));
+}
+
+#[test]
+fn a_picture_is_as_large_as_its_fit_and_scale_make_it() {
+    let clip = Clip::new(ClipId(1), Source::Picture("assets/a.png".into()), 0, 10);
+    let picture = Picture::Output(NodeId(1));
+    let half = |fit, scale, size, frame| {
+        let mut clip = clip.clone();
+        clip.fit = fit;
+        clip.set(Knob::Scale, scale);
+        Timeline::shot(&clip, 0, picture).half(size, frame)
+    };
+    let (wide, square) = ((1920, 960), (500, 500));
+    assert_eq!(half(Fit::Inside, 1.0, square, wide), [1.0, 1.0]);
+    assert_eq!(half(Fit::Fill, 1.0, square, wide), [2.0, 2.0]);
+    assert_eq!(half(Fit::Inside, 0.5, wide, wide), [1.0, 0.5]);
+    let own = half(Fit::Own, 2.0, (240, 480), wide);
+    assert_eq!(own, [0.5, 1.0]);
 }
 
 #[test]

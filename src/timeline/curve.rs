@@ -137,7 +137,7 @@ impl Curve {
         match self.0.binary_search_by_key(&at, |key| key.at) {
             Ok(i) => self.0[i].value = value,
             Err(i) => {
-                let beside = i.checked_sub(1).unwrap_or(0);
+                let beside = i.saturating_sub(1);
                 let ease = self.0.get(beside).map_or(Ease::default(), |key| key.ease);
                 self.0.insert(i, Key { at, value, ease });
             }

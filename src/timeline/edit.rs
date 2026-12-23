@@ -13,7 +13,7 @@
 
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-    fitted_speed,
+    fitted_speed, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,6 +39,8 @@ pub enum Change {
         name: String,
         off: bool,
     },
+    /// The look of a row of captions, or none for a row that is not one.
+    Captions(RowId, Option<Style>),
     MoveRow {
         id: RowId,
         to: usize,
@@ -120,7 +122,9 @@ impl Timeline {
                 }
             }
             Change::AddRow { row, at } => {
-                self.used = self.used.max(row.id.0);
+                let clips = row.clips.iter();
+                let named = clips.map(|c| c.id.0.max(c.link.unwrap_or(0)));
+                self.used = named.chain([self.used, row.id.0]).max().unwrap_or(0);
                 self.rows.insert((*at).min(self.rows.len()), row.clone());
             }
             Change::RemoveRow(id) => {
@@ -131,6 +135,11 @@ impl Timeline {
                 let row = self.row_mut(*id)?;
                 row.name.clone_from(name);
                 row.off = *off;
+            }
+            Change::Captions(id, style) => {
+                let row = self.row_mut(*id)?;
+                row.captions.clone_from(style);
+                row.captions.iter_mut().for_each(Style::settle);
             }
             Change::MoveRow { id, to } => {
                 let from = self.rows.iter().position(|row| row.id == *id);
