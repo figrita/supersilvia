@@ -1,0 +1,505 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Words on the picture: what a text clip says and how it is set, and captions read from and
+//! written to the files other programs keep them in.
+//!
+//! A text clip is drawn on a picture of the timeline's own shape, its words in the middle, and
+//! placed by the same numbers as any picture. **Captions are text clips on one row that is set as
+//! one**: [`Row::captions`](super::Row::captions) holds the style and the clips hold the words, so
+//! changing the look of one line changes them all.
+
+use super::edit::{Change, STILL};
+use super::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
+
+/// A color with its alpha, straight, 0 to 255. Saved as `#rrggbbaa`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Ink(pub [u8; 4]);
+
+impl From<Ink> for String {
+    fn from(ink: Ink) -> Self {
+        let [r, g, b, a] = ink.0;
+        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+    }
+}
+
+impl TryFrom<String> for Ink {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let bytes = text.strip_prefix('#').filter(|t| t.len() == 8);
+        let value = bytes.and_then(|t| u32::from_str_radix(t, 16).ok());
+        let value = value.ok_or_else(|| format!("{text:?} is not a color"))?;
+        Ok(Self(value.to_be_bytes()))
+    }
+}
+
+/// How heavy the letters are: what every family has or can be made to have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Weight {
+    Light,
+    Normal,
+    #[default]
+    Bold,
+}
+
+impl Weight {
+    pub const ALL: [Self; 3] = [Self::Light, Self::Normal, Self::Bold];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Light => "Light",
+            Self::Normal => "Normal",
+            Self::Bold => "Bold",
+        }
+    }
+}
+
+/// Which side the lines are even on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Align {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+impl Align {
+    pub const ALL: [Self; 3] = [Self::Left, Self::Center, Self::Right];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Left => "Left",
+            Self::Center => "Center",
+            Self::Right => "Right",
+        }
+    }
+}
+
+/// How words are set.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Style {
+    /// A family as the machine's font list names it. One that is not there falls back.
+    pub font: String,
+    #[serde(default)]
+    pub weight: Weight,
+    /// How tall the letters are set, in lines of a frame 1080 lines tall, whatever the frame is.
+    pub size: u32,
+    #[serde(default)]
+    pub align: Align,
+    pub ink: Ink,
+    /// A line round every letter, this wide on the same terms as the size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline: Option<(u32, Ink)>,
+    /// A panel behind the words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ground: Option<Ink>,
+    /// What a word is lit in as its turn comes, each for its share of the clip by its length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lit: Option<Ink>,
+}
+
+/// The sizes words are set at.
+pub const SIZES: (u32, u32) = (8, 800);
+
+/// The widest an outline is.
+pub const OUTLINE: u32 = 60;
+
+const WHITE: Ink = Ink([255, 255, 255, 255]);
+const BLACK: Ink = Ink([0, 0, 0, 255]);
+
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            font: "Sans".into(),
+            weight: Weight::Bold,
+            size: 96,
+            align: Align::Center,
+            ink: WHITE,
+            outline: None,
+            ground: None,
+            lit: None,
+        }
+    }
+}
+
+impl Style {
+    /// The styles that come with it, by what a menu calls them.
+    pub fn ready() -> Vec<(&'static str, Self)> {
+        let small = Self {
+            size: 64,
+            ..Self::default()
+        };
+        vec![
+            ("Plain", Self::default()),
+            (
+                "Outlined",
+                Self {
+                    outline: Some((6, BLACK)),
+                    ..Self::default()
+                },
+            ),
+            (
+                "On a panel",
+                Self {
+                    ground: Some(Ink([0, 0, 0, 178])),
+                    ..small.clone()
+                },
+            ),
+            (
+                "Dark on light",
+                Self {
+                    ink: BLACK,
+                    ground: Some(WHITE),
+                    ..small.clone()
+                },
+            ),
+            (
+                "Word by word",
+                Self {
+                    size: 88,
+                    outline: Some((6, BLACK)),
+                    lit: Some(Ink([255, 214, 10, 255])),
+                    ..Self::default()
+                },
+            ),
+            (
+                "Title",
+                Self {
+                    size: 180,
+                    ..Self::default()
+                },
+            ),
+        ]
+    }
+
+    /// What a new row of captions is set in.
+    pub fn captions() -> Self {
+        Self {
+            size: 56,
+            outline: Some((5, BLACK)),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn settle(&mut self) {
+        self.size = self.size.clamp(SIZES.0, SIZES.1);
+        if let Some((wide, _)) = &mut self.outline {
+            *wide = (*wide).clamp(1, OUTLINE);
+        }
+    }
+}
+
+/// What a text clip is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct Words {
+    pub text: String,
+    /// Its own look. On a row of captions the row's is used.
+    #[serde(default)]
+    pub style: Style,
+}
+
+impl Words {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            style: Style::default(),
+        }
+    }
+
+    /// What it is called: its first words, on one line.
+    pub fn name(&self) -> String {
+        let words: Vec<&str> = self.text.split_whitespace().take(8).collect();
+        if words.is_empty() {
+            "Text".to_owned()
+        } else {
+            words.join(" ")
+        }
+    }
+
+    /// Which of its words is lit this far through, 0 to 1: each has its turn, longer for a longer
+    /// one. `None` where it has none.
+    pub fn turn(&self, through: f64) -> Option<usize> {
+        // A word takes the time of a letter more than it has, which is the gap after it.
+        let long = |word: &str| word.chars().count() as f64 + 1.0;
+        let all: f64 = self.text.split_whitespace().map(long).sum();
+        let mut left = through.clamp(0.0, 1.0) * all;
+        let mut last = None;
+        for (i, word) in self.text.split_whitespace().enumerate() {
+            last = Some(i);
+            left -= long(word);
+            if left < 0.0 {
+                break;
+            }
+        }
+        last
+    }
+}
+
+/// A line of captions: when it comes and goes, in seconds, and what it says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Caption {
+    pub from: f64,
+    pub to: f64,
+    pub text: String,
+}
+
+/// The captions in the text of a `.srt` or a `.vtt` file, in order. What is not a caption is
+/// passed over, and so are the marks a player would draw as italics.
+pub fn read(text: &str) -> Vec<Caption> {
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let mut out = Vec::new();
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        let Some((from, to)) = line.split_once("-->") else {
+            continue;
+        };
+        // A `.vtt` line may say where it goes after its end.
+        let to = to.split_whitespace().next().unwrap_or("");
+        let (Some(from), Some(to)) = (seconds(from), seconds(to)) else {
+            continue;
+        };
+        let mut said = Vec::new();
+        while let Some(line) = lines.next_if(|l| !l.trim().is_empty()) {
+            said.push(plain(line));
+        }
+        let text = said.join("\n").trim().to_owned();
+        if to > from && !text.is_empty() {
+            out.push(Caption { from, to, text });
+        }
+    }
+    out.sort_by(|a, b| a.from.total_cmp(&b.from));
+    out
+}
+
+/// `01:02:03,450`, `02:03.45` or `3.4` in seconds.
+fn seconds(text: &str) -> Option<f64> {
+    let mut all = 0.0;
+    for part in text.trim().replace(',', ".").split(':') {
+        let part: f64 = part.trim().parse().ok()?;
+        all = all * 60.0 + part;
+    }
+    (all.is_finite() && all >= 0.0).then_some(all)
+}
+
+/// A line without its `<i>` and `{\an8}`.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line.trim();
+    while let Some(at) = rest.find(['<', '{']) {
+        let after = &rest[at + 1..];
+        let (close, tag) = if rest[at..].starts_with('<') {
+            let named = |c: char| c.is_alphabetic() || c == '/';
+            ('>', after.starts_with(named))
+        } else {
+            ('}', after.starts_with('\\'))
+        };
+        let end = rest[at..].find(close).filter(|_| tag);
+        out.push_str(&rest[..at]);
+        let next = end.map_or(at + 1, |end| at + end + 1);
+        if end.is_none() {
+            out.push_str(&rest[at..next]);
+        }
+        rest = &rest[next..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `captions` as a `.srt` file.
+pub fn written(captions: &[Caption]) -> String {
+    let time = |seconds: f64| {
+        let ms = (seconds.max(0.0) * 1000.0).round() as u64;
+        let (s, ms) = (ms / 1000, ms % 1000);
+        format!("{:02}:{:02}:{:02},{ms:03}", s / 3600, s / 60 % 60, s % 60)
+    };
+    let mut out = String::new();
+    for (i, caption) in captions.iter().enumerate() {
+        // A blank line would end it early.
+        let said = caption.text.lines().filter(|l| !l.trim().is_empty());
+        let text = said.collect::<Vec<_>>().join("\n");
+        let (from, to) = (time(caption.from), time(caption.to));
+        let _ = write!(out, "{}\n{from} --> {to}\n{text}\n\n", i + 1);
+    }
+    out
+}
+
+impl Timeline {
+    /// How the words of a clip are set: as its row's captions are, or as its own say.
+    pub fn style_of<'a>(row: &'a Row, words: &'a Words) -> &'a Style {
+        row.captions.as_ref().unwrap_or(&words.style)
+    }
+
+    /// What a row of captions says, in seconds from the timeline's start.
+    pub fn captions(&self, row: RowId) -> Vec<Caption> {
+        let clips = self.row(row).map_or(&[][..], |row| &row.clips[..]);
+        clips
+            .iter()
+            .filter_map(|clip| {
+                let Source::Text(words) = &clip.source else {
+                    return None;
+                };
+                Some(Caption {
+                    from: self.fps.seconds(clip.start),
+                    to: self.fps.seconds(clip.end()),
+                    text: words.text.clone(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// A new row of captions in front of every other, set as captions are, and what it is called.
+///
+/// A line that begins before the one before it has ended cuts it short, since one row says one
+/// thing at a time.
+pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, RowId) {
+    let mut next = timeline.next();
+    let mut fresh = || {
+        next += 1;
+        next - 1
+    };
+    let mut row = Row::new(RowId(fresh()), RowKind::Picture);
+    row.captions = Some(Style::captions());
+    row.name = "Captions".into();
+    let at = |seconds: f64| timeline.fps.nearest(seconds);
+    for caption in captions {
+        let start = at(caption.from);
+        match row.clips.last_mut() {
+            Some(last) if last.start >= start => continue,
+            Some(last) => last.length = last.length.min(start - last.start),
+            None => {}
+        }
+        let words = Source::Text(Words::new(caption.text.clone()));
+        let clip = Clip::new(ClipId(fresh()), words, start, at(caption.to) - start);
+        row.clips.push(clip);
+    }
+    let id = row.id;
+    (vec![Change::AddRow { row, at: 0 }], id)
+}
+
+/// One more line on a row of captions, at `at`, as long as there is room for up to a still's
+/// length. Nothing where there is no room at all.
+pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, ClipId)> {
+    let held = timeline.row(row)?;
+    let free = held.clips.iter().find(|c| c.end() > at);
+    let room = match free {
+        Some(clip) if clip.start <= at => return None,
+        Some(clip) => clip.start - at,
+        None => Frames::MAX,
+    };
+    let still = timeline.fps.nearest(STILL / 2.0);
+    let id = ClipId(timeline.next());
+    let words = Source::Text(Words::new(text));
+    let clip = Clip::new(id, words, at, still.min(room));
+    Some((Change::Put { row, clip }, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SRT: &str = "\u{feff}1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Hello</i> there\r\nyou\r\n\r\n\
+                       2\r\n00:01:02,040 --> 00:01:04,000\r\n{\\an8}2 < 3 {really}\r\n\r\n";
+
+    #[test]
+    fn a_file_of_captions_is_read_and_written_the_same() {
+        let read_once = read(SRT);
+        assert_eq!(
+            read_once,
+            [
+                Caption {
+                    from: 1.0,
+                    to: 2.5,
+                    text: "Hello there\nyou".into()
+                },
+                Caption {
+                    from: 62.04,
+                    to: 64.0,
+                    text: "2 < 3 {really}".into()
+                },
+            ]
+        );
+        assert_eq!(read(&written(&read_once)), read_once);
+        assert!(
+            written(&read_once).starts_with(
+                "1\n00:00:01,000 --> 00:00:02,500\nHello there\nyou\n\n2\n00:01:02,040"
+            )
+        );
+    }
+
+    #[test]
+    fn a_web_file_is_read_too_and_nonsense_is_not() {
+        let text = "WEBVTT\n\nNOTE x\n\n00:03.500 --> 00:04.000 align:left\nyes\n\n\
+                    00:09.000 --> 00:08.000\nbackwards\n\nabc --> def\nno\n";
+        let said: Vec<_> = read(text).into_iter().map(|c| (c.from, c.text)).collect();
+        assert_eq!(said, [(3.5, "yes".to_owned())]);
+        assert!(read("").is_empty());
+    }
+
+    /// `to be or` is 3, 3 and 3 of 9 parts, and `a longest` 2 and 8 of 10.
+    #[test]
+    fn each_word_has_its_turn_by_its_length() {
+        let words = Words::new("to be\nor");
+        let turns = [0.0, 0.32, 0.34, 0.66, 0.67, 1.0].map(|t| words.turn(t));
+        assert_eq!(
+            turns,
+            [Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)]
+        );
+        let words = Words::new("a longest");
+        assert_eq!([0.19, 0.21].map(|t| words.turn(t)), [Some(0), Some(1)]);
+        assert_eq!(Words::new("  ").turn(0.5), None);
+    }
+
+    #[test]
+    fn captions_become_a_row_set_as_one() {
+        let timeline = Timeline::default();
+        let line = |from, to, text: &str| Caption {
+            from,
+            to,
+            text: text.into(),
+        };
+        let said = [
+            line(1.0, 3.0, "one"),
+            line(2.0, 4.0, "two"),
+            line(6.0, 7.0, "three"),
+        ];
+        let (changes, row) = captioning(&timeline, &said);
+        let timeline = timeline.apply(&changes).unwrap();
+        assert_eq!(timeline.rows[0].id, row, "in front");
+        let clips = &timeline.rows[0].clips;
+        let at: Vec<_> = clips.iter().map(|c| (c.start, c.end())).collect();
+        assert_eq!(at, [(30, 60), (60, 120), (180, 210)]);
+        assert_eq!(timeline.captions(row)[1], line(2.0, 4.0, "two"));
+
+        // Another line fits between, no longer than the gap, and not on top of one.
+        let (more, _) = saying(&timeline, row, 150, "between").unwrap();
+        let with = timeline.apply(&[more]).unwrap();
+        assert_eq!(
+            (with.rows[0].clips[2].start, with.rows[0].clips[2].end()),
+            (150, 180)
+        );
+        assert!(saying(&timeline, row, 61, "over").is_none());
+        // The style is the row's.
+        let Source::Text(words) = &clips[0].source else {
+            panic!("words");
+        };
+        assert_eq!(
+            Timeline::style_of(&timeline.rows[0], words),
+            &Style::captions()
+        );
+    }
+
+    #[test]
+    fn a_style_is_saved_as_a_person_would_write_it() {
+        let style = Style::ready().pop().unwrap().1;
+        let text = serde_json::to_string(&style).unwrap();
+        assert!(text.contains("\"#ffffffff\""), "{text}");
+        assert_eq!(serde_json::from_str::<Style>(&text).unwrap(), style);
+        assert!(Ink::try_from("#12".to_owned()).is_err());
+    }
+}

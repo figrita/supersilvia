@@ -29,6 +29,7 @@ impl Media for Known<'_> {
             Source::Output(node) => (self.app.home_of(*node))
                 .and_then(|w| self.app.doc.graph().workspace(w))
                 .map_or_else(|| "a patch".to_owned(), |w| w.name.clone()),
+            Source::Text(words) => words.name(),
         }
     }
 
@@ -40,6 +41,7 @@ impl Media for Known<'_> {
     fn state(&self, source: &Source) -> State {
         let there = match source {
             Source::Output(node) => self.app.doc.graph().get(*node).is_some(),
+            Source::Text(_) => true,
             Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
                 self.app.project.resolve(file).exists()
             }

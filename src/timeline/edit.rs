@@ -13,7 +13,7 @@
 
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-    fitted_speed,
+    fitted_speed, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,6 +39,8 @@ pub enum Change {
         name: String,
         off: bool,
     },
+    /// The look of a row of captions, or none for a row that is not one.
+    Captions(RowId, Option<Style>),
     MoveRow {
         id: RowId,
         to: usize,
@@ -120,7 +122,9 @@ impl Timeline {
                 }
             }
             Change::AddRow { row, at } => {
-                self.used = self.used.max(row.id.0);
+                let clips = row.clips.iter();
+                let named = clips.map(|c| c.id.0.max(c.link.unwrap_or(0)));
+                self.used = named.chain([self.used, row.id.0]).max().unwrap_or(0);
                 self.rows.insert((*at).min(self.rows.len()), row.clone());
             }
             Change::RemoveRow(id) => {
@@ -131,6 +135,11 @@ impl Timeline {
                 let row = self.row_mut(*id)?;
                 row.name.clone_from(name);
                 row.off = *off;
+            }
+            Change::Captions(id, style) => {
+                let row = self.row_mut(*id)?;
+                row.captions.clone_from(style);
+                row.captions.iter_mut().for_each(Style::settle);
             }
             Change::MoveRow { id, to } => {
                 let from = self.rows.iter().position(|row| row.id == *id);
@@ -175,6 +184,7 @@ impl Timeline {
             let (mut start, mut end, mut before) = (-1, 0, 0);
             for clip in &mut row.clips {
                 let last = to(clip.end());
+                clip.retime_keys(to);
                 clip.start = to(clip.start).max(start + 1).max(before);
                 clip.length = last.max(clip.start + 1).max(end + 1) - clip.start;
                 clip.fade = (to(clip.fade.0), to(clip.fade.1));
@@ -396,6 +406,7 @@ pub fn trimming(
                 clip.from = clip.second_at(clip.start + by, timeline.fps);
                 clip.start += by;
                 clip.length -= by;
+                clip.retime_keys(|at| at - by);
             }
             End::Finish => clip.length += by,
         }
@@ -449,6 +460,7 @@ pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<
         let was = std::mem::replace(&mut clip.length, length) as f64;
         let share = |f: Frames| (f as f64 * length as f64 / was).round() as Frames;
         clip.fade = (share(clip.fade.0), share(clip.fade.1));
+        clip.retime_keys(share);
         clip.fit_fades(End::Start);
         stretched.push((kind, level, clip));
     }
@@ -489,6 +501,7 @@ pub fn speeding(
                     (clip.length - 1) as f64 * more + 1.0
                 };
                 clip.length = ((length + 1e-6).floor() as Frames).clamp(1, clip.length + room);
+                clip.retime_keys(|at| (at as f64 * more).round() as Frames);
             }
             clip.speed = speed;
             let longest = longest(&clip, timeline.fps, shape(&clip.source).seconds);
@@ -560,6 +573,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 right.from = clip.second_at(at, timeline.fps);
                 right.length = clip.end() - at;
                 right.start = at;
+                right.retime_keys(|key| key - (at - clip.start));
                 right.fade.0 = 0;
                 right.fit_fades(End::Finish);
                 right

@@ -13,14 +13,18 @@
 //! **A row holds one clip at a time, except where two neighbors overlap, and the overlap is the
 //! transition.** What a row may hold is [`Row::check`], and every edit keeps it.
 
+pub mod curve;
 pub mod edit;
 pub mod wave;
+pub mod words;
 
 use crate::graph::NodeId;
 use crate::mixer::Method;
 use crate::nodes::Control;
+use curve::{Curve, Ease, Key};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use words::{Style, Words};
 
 /// A count of the timeline's frames.
 pub type Frames = i64;
@@ -171,6 +175,8 @@ pub enum Source {
     Sound(String),
     /// A patch, live: its Output.
     Output(NodeId),
+    /// Words.
+    Text(Words),
 }
 
 impl Source {
@@ -178,14 +184,14 @@ impl Source {
     pub fn asset(&self) -> Option<&str> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) => None,
+            Self::Output(_) | Self::Text(_) => None,
         }
     }
 
     pub fn asset_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) => None,
+            Self::Output(_) | Self::Text(_) => None,
         }
     }
 
@@ -221,15 +227,29 @@ pub enum Fit {
     Inside,
     /// All of the frame covered.
     Fill,
+    /// A pixel of it to a pixel of the frame. What words are, being drawn for the frame.
+    Own,
 }
 
 impl Fit {
-    pub const ALL: [Self; 2] = [Self::Inside, Self::Fill];
+    pub const ALL: [Self; 3] = [Self::Inside, Self::Fill, Self::Own];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Inside => "Fit inside",
             Self::Fill => "Fill the frame",
+            Self::Own => "Its own size",
+        }
+    }
+
+    /// How many of the frame's pixels a pixel of a picture covers, each way.
+    pub fn times(self, picture: (u32, u32), frame: (u32, u32)) -> f64 {
+        let across = f64::from(frame.0) / f64::from(picture.0.max(1));
+        let down = f64::from(frame.1) / f64::from(picture.1.max(1));
+        match self {
+            Self::Inside => across.min(down),
+            Self::Fill => across.max(down),
+            Self::Own => 1.0,
         }
     }
 }
@@ -419,6 +439,9 @@ pub struct Clip {
     /// What has been set away from its default, and nothing else.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub knobs: BTreeMap<Knob, f32>,
+    /// What moves, and how. A number here is not in `knobs`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub curves: BTreeMap<Knob, Curve>,
 }
 
 // `serde` hands a predicate a reference.
@@ -457,6 +480,7 @@ impl Clip {
             blend: Blend::default(),
             mirror: false,
             knobs: BTreeMap::new(),
+            curves: BTreeMap::new(),
         }
     }
 
@@ -476,13 +500,64 @@ impl Clip {
         self.from + fps.seconds(frame - self.start) * self.speed
     }
 
-    /// What `knob` is at on `frame`. The frame, because a number on a clip can move.
-    pub fn knob(&self, knob: Knob, _frame: Frames) -> f32 {
-        self.knobs.get(&knob).copied().unwrap_or(knob.default())
+    /// What `knob` is at on `frame` of the timeline.
+    pub fn knob(&self, knob: Knob, frame: Frames) -> f32 {
+        self.knob_at(knob, (frame - self.start) as f64)
     }
 
-    /// Put `knob` at `value`, inside its range. Its default is kept as nothing.
+    /// What `knob` is at `into` frames after its start: a sound asks at each of its samples.
+    pub fn knob_at(&self, knob: Knob, into: f64) -> f32 {
+        match self.curves.get(&knob) {
+            Some(curve) => curve.at(into),
+            None => self.knobs.get(&knob).copied().unwrap_or(knob.default()),
+        }
+    }
+
+    /// Put `knob` at `value` on `frame`, as turning it with the playhead there does: a key
+    /// where it moves, and all through the clip where it does not.
+    pub fn turn(&mut self, knob: Knob, frame: Frames, value: f32) {
+        match self.curves.get_mut(&knob) {
+            Some(curve) => curve.put(frame - self.start, knob.fitted(value)),
+            None => self.set(knob, value),
+        }
+    }
+
+    /// Give `knob` a key on `frame`, at what it is there.
+    pub fn key(&mut self, knob: Knob, frame: Frames) {
+        let (at, value) = (frame - self.start, self.knob(knob, frame));
+        self.knobs.remove(&knob);
+        let ease = Ease::default();
+        let curve = self.curves.entry(knob);
+        let curve = curve.or_insert_with(|| Curve::new(Key { at, value, ease }));
+        curve.put(at, value);
+    }
+
+    /// Take `knob`'s key on `frame` away. Without its last it holds still, where that key had
+    /// it.
+    pub fn unkey(&mut self, knob: Knob, frame: Frames) {
+        let at = frame - self.start;
+        let Some(curve) = self.curves.get_mut(&knob) else {
+            return;
+        };
+        if !curve.take(at)
+            && let Some(last) = curve.key(at)
+        {
+            let value = last.value;
+            self.set(knob, value);
+        }
+    }
+
+    /// Every key at another place in the clip.
+    fn retime_keys(&mut self, to: impl Fn(Frames) -> Frames) {
+        for curve in self.curves.values_mut() {
+            curve.retime(&to);
+        }
+    }
+
+    /// Put `knob` at `value` all through the clip, inside its range. Its default is kept as
+    /// nothing.
     pub fn set(&mut self, knob: Knob, value: f32) {
+        self.curves.remove(&knob);
         let value = knob.fitted(value);
         if (value - knob.default()).abs() < f32::EPSILON {
             self.knobs.remove(&knob);
@@ -531,6 +606,9 @@ pub struct Row {
     /// Not shown, or not heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// The look of every text clip on it, where it is a row of captions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<Style>,
     /// An edit here moves what comes after it. Nothing sets it yet.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ripple: bool,
@@ -553,6 +631,7 @@ impl Row {
             name: String::new(),
             clips: Vec::new(),
             off: false,
+            captions: None,
             ripple: false,
         }
     }
@@ -737,8 +816,15 @@ impl Clip {
         };
         self.speed = fitted_speed(self.speed);
         self.fit_fades(End::Start);
+        if let Source::Text(words) = &mut self.source {
+            words.style.settle();
+        }
+        self.knobs.retain(|knob, _| !self.curves.contains_key(knob));
         for (knob, value) in std::mem::take(&mut self.knobs) {
             self.set(knob, value);
+        }
+        for (knob, curve) in &mut self.curves {
+            curve.fit(|value| knob.fitted(value));
         }
     }
 }
@@ -967,6 +1053,18 @@ pub struct Shot {
     pub opacity: f32,
 }
 
+impl Shot {
+    /// Half its width and half its height in the frame, the frame being 2 tall: all of the
+    /// picture, before its crop and its turn. What draws it and the handles round it both ask
+    /// here, so they agree.
+    pub fn half(&self, picture: (u32, u32), frame: (u32, u32)) -> [f32; 2] {
+        // In doubles, so a picture that fills the frame comes to its edges exactly.
+        let times = self.fit.times(picture, frame) * f64::from(self.scale);
+        let half = |side: u32| (f64::from(side) * times / f64::from(frame.1.max(1))) as f32;
+        [half(picture.0), half(picture.1)]
+    }
+}
+
 /// Where a layer's texture is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picture {
@@ -983,7 +1081,10 @@ impl Timeline {
         let faded = clip.faded((frame - clip.start) as f64 + 0.5);
         Shot {
             picture,
-            fit: clip.fit,
+            fit: match clip.source {
+                Source::Text(_) => Fit::Own,
+                _ => clip.fit,
+            },
             at: [knob(Knob::X), knob(Knob::Y)],
             scale: knob(Knob::Scale),
             turn: knob(Knob::Turn),

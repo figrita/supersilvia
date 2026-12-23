@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
-use crate::timeline::{Blend, Knob, Layer, Picture, Showing};
+use crate::graph::NodeId;
+use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
 
 const A: &str = "assets/a.mp4";
 
@@ -367,6 +368,91 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
     let bad = text.replace(r#""start":80"#, r#""start":0"#);
     assert_ne!(bad, text);
     assert!(serde_json::from_str::<Timeline>(&bad).is_err());
+}
+
+/// A number that moves is where it was on every frame, whatever is done to the clip's ends.
+#[test]
+fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
+    let (timeline, ids) = with(&[(10, 60)]);
+    let ids = BTreeSet::from([ids[0]]);
+    let keyed = setting(&timeline, &ids, |clip| {
+        clip.key(Knob::Opacity, 20);
+        clip.turn(Knob::Opacity, 20, 0.0);
+        clip.turn(Knob::Opacity, 50, 1.0);
+        clip.set(Knob::Scale, 2.0);
+    });
+    let timeline = timeline.apply(&keyed).unwrap();
+    let at = |timeline: &Timeline, frame| {
+        let clip = timeline.clips().find(|c| c.holds(frame)).unwrap();
+        (
+            clip.knob(Knob::Opacity, frame),
+            clip.knob(Knob::Scale, frame),
+        )
+    };
+    assert_eq!(at(&timeline, 10), (0.0, 2.0));
+    assert_eq!(at(&timeline, 35), (0.5, 2.0), "half way, smoothly");
+    assert_eq!(at(&timeline, 69), (1.0, 2.0));
+
+    let cut = timeline.apply(&cutting(&timeline, &ids, 35)).unwrap();
+    assert_eq!(cut.clips().count(), 2);
+    let id = *ids.first().unwrap();
+    let trimmed = trimming(&timeline, id, End::Start, 30, ten);
+    let trimmed = timeline.apply(&trimmed).unwrap();
+    for frame in 10..70 {
+        assert_eq!(at(&cut, frame), at(&timeline, frame), "{frame}");
+        if frame >= 30 {
+            assert_eq!(at(&trimmed, frame), at(&timeline, frame), "{frame}");
+        }
+    }
+    // And back out: the keys before its start were kept.
+    let out = trimming(&trimmed, id, End::Start, 10, ten);
+    let out = trimmed.apply(&out).unwrap();
+    let curves = |t: &Timeline| t.clip(id).map(|c| c.curves.clone());
+    assert_eq!(curves(&out), curves(&timeline));
+
+    // Twice as long, it takes twice as long to come in; moved, it takes its keys along.
+    let long = stretching(&timeline, id, End::Finish, 130);
+    let long = timeline.apply(&long).unwrap();
+    assert_eq!(at(&long, 10 + 2 * 25), (0.5, 2.0));
+    let moved = moving(&timeline, &ids, id, 7, 0);
+    let moved = timeline.apply(&moved).unwrap();
+    assert_eq!(at(&moved, 42), (0.5, 2.0));
+}
+
+#[test]
+fn a_picture_is_as_large_as_its_fit_and_scale_make_it() {
+    let clip = Clip::new(ClipId(1), Source::Picture("assets/a.png".into()), 0, 10);
+    let picture = Picture::Output(NodeId(1));
+    let half = |fit, scale, size, frame| {
+        let mut clip = clip.clone();
+        clip.fit = fit;
+        clip.set(Knob::Scale, scale);
+        Timeline::shot(&clip, 0, picture).half(size, frame)
+    };
+    let (wide, square) = ((1920, 960), (500, 500));
+    assert_eq!(half(Fit::Inside, 1.0, square, wide), [1.0, 1.0]);
+    assert_eq!(half(Fit::Fill, 1.0, square, wide), [2.0, 2.0]);
+    assert_eq!(half(Fit::Inside, 0.5, wide, wide), [1.0, 0.5]);
+    let own = half(Fit::Own, 2.0, (240, 480), wide);
+    assert_eq!(own, [0.5, 1.0]);
+}
+
+#[test]
+fn turning_a_number_makes_a_key_only_where_it_moves() {
+    let mut clip = Clip::new(ClipId(1), Source::Video(A.into()), 100, 50);
+    clip.turn(Knob::X, 110, 0.5);
+    assert_eq!((clip.knob(Knob::X, 100), clip.curves.len()), (0.5, 0));
+    clip.key(Knob::X, 110);
+    assert!(clip.knobs.is_empty(), "one place for it");
+    clip.turn(Knob::X, 120, 9.0);
+    assert_eq!(clip.curves[&Knob::X].keys().len(), 2);
+    assert_eq!(clip.knob(Knob::X, 149), 4.0, "inside its range");
+    clip.unkey(Knob::X, 115);
+    assert_eq!(clip.curves[&Knob::X].keys().len(), 2, "no key there");
+    clip.unkey(Knob::X, 110);
+    clip.unkey(Knob::X, 120);
+    assert!(clip.curves.is_empty());
+    assert_eq!(clip.knob(Knob::X, 100), 4.0, "still, where the last had it");
 }
 
 #[test]
