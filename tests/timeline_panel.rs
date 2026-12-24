@@ -2592,6 +2592,62 @@ fn what_to_keep_clear_is_shown_over_the_frame() {
     assert!(!on(&tab));
 }
 
+/// The scopes are shown when they are asked for, beside the frame or over its foot, and the frame is
+/// where it was. What is under them is not in the hand.
+#[test]
+fn the_levels_are_shown_beside_the_frame_or_over_its_foot() {
+    const ALL: [&str; 4] = ["Waveform", "Parade", "Vectorscope", "Histogram"];
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 90);
+    tab.edit(vec![Change::Put { row: ROW, clip }]);
+    tab.select(&[10]);
+    let shown = |tab: &Tab<'_>| ALL.map(|name| tab.h.query_by_label(name).is_some());
+    let steps = tab.h.state().undo_len();
+    assert_eq!(shown(&tab), [false; 4]);
+    assert!(tab.h.query_by_label("levels of the picture").is_none());
+    let marked = |tab: &Tab<'_>| tab.h.get_by_label_contains("fullscreen ").rect();
+    let mark = marked(&tab);
+    tab.h.get_by_label("Scopes").click();
+    tab.h.run_steps(2);
+
+    // There is too little beside a wide frame here.
+    assert_eq!(shown(&tab), [true; 4]);
+    let (frame, plate) = (tab.frame(), tab.rect("levels of the picture"));
+    assert!(frame.expand(1.0).contains_rect(plate), "{plate} in {frame}");
+    assert!(plate.height() < frame.height() * 0.4, "{plate} in {frame}");
+    assert_eq!(marked(&tab), mark);
+    for name in ALL {
+        assert!(plate.contains_rect(tab.rect(name)), "{name}");
+    }
+    tab.snapshot("timeline_scopes_wide");
+    let place = |tab: &Tab<'_>| [Knob::X, Knob::Y].map(|knob| tab.clip(10).knob(knob, 0));
+    let was = place(&tab);
+    let on = plate.center();
+    tab.drag(on, &[on - vec2(30.0, 60.0), on - vec2(60.0, 120.0)]);
+    assert_eq!(place(&tab), was);
+
+    // One alone, and all of them again.
+    tab.h.get_by_label("Parade").click();
+    tab.h.run_steps(2);
+    assert_eq!(shown(&tab), [false, true, false, false]);
+    assert!(tab.rect("levels of the picture").width() < frame.width() * 0.5);
+    tab.h.get_by_label("Parade").click();
+    tab.h.run_steps(2);
+    assert_eq!(shown(&tab), [true; 4]);
+
+    tab.edit(vec![Change::Frame(1080, 1920)]);
+    tab.h.run_steps(2);
+    let (frame, plate) = (tab.frame(), tab.rect("levels of the picture"));
+    assert!(plate.min.x > frame.max.x && plate.height() <= frame.height() + 1.0);
+    tab.snapshot("timeline_scopes_upright");
+
+    tab.h.get_by_label("Scopes").click();
+    tab.h.run_steps(2);
+    assert_eq!(shown(&tab), [false; 4]);
+    // The change of the frame's shape is the only step.
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+}
+
 /// **A picture is set moving from a row of pictures**, by keys like any others, and one step takes
 /// them off.
 #[test]

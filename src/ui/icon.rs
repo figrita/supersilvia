@@ -80,6 +80,8 @@ pub enum Icon {
     Above,
     /// What to keep clear of the edges: a frame in a frame.
     Safe,
+    /// The levels of a picture: a histogram.
+    Scopes,
     /// Two that go together: two links of a chain.
     Link,
     /// Shown, and not: an eye, and one struck through.
@@ -210,6 +212,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         | Icon::Fit
         | Icon::Above
         | Icon::Safe
+        | Icon::Scopes
         | Icon::Link
         | Icon::Eye
         | Icon::EyeOff
