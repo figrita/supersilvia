@@ -28,6 +28,13 @@ pub(super) struct Viewer {
     hold: Option<Hold>,
 }
 
+impl Viewer {
+    /// Whether a clip is in the hand.
+    pub(super) fn holds(&self) -> bool {
+        self.hold.is_some()
+    }
+}
+
 /// The space round the frame, and the strip under it for its size.
 const MARGIN: f32 = 12.0;
 const FOOT: f32 = 20.0;

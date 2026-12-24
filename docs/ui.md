@@ -4422,6 +4422,15 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes with the hand. How tall it is belongs to how the timeline is looked at, as the zoom does, so
   it is in the desk (`rows::lay::Heights`) and lasts as long as the app does: it is not saved, and
   is no step to undo.
+- **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
+  back at once and as much faster; `K` stops, as `Space` does. The key of the other way is a step
+  slower, through playing. The transport has no speed, so but for playing it is the playhead asked
+  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): silent, and as
+  sharp as under a hand on the ruler, since every frame of a file is reached at one cost
+  (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops on the first
+  frame or the last of what plays, or goes round there where the timeline loops
+  (`Timeline::wound`). Whatever else moves the playhead ends it, and so does a drag. The bar's
+  button is Pause while it goes, and how fast has a place of its own after the length.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
@@ -4459,7 +4468,7 @@ two hundred of each.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `[`, `]`, `T`,
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`, `[`, `]`, `T`,
 `C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too

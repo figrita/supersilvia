@@ -47,7 +47,7 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         left.disable();
     }
     transport(&mut left, acts, wide);
-    left.add_space(10.0);
+    left.add_space(4.0);
     editing(&mut left, acts, wide);
     let mut right = child(ui, inner, Layout::right_to_left(Align::Center));
     export(&mut right, acts);
@@ -135,7 +135,7 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if button(ui, Icon::ToStart, "Go to the start", &start).clicked() {
         acts.seek(0);
     }
-    let (icon, does) = if acts.view.head.playing {
+    let (icon, does) = if acts.rate() != 0 {
         (Icon::Pause, "Pause")
     } else {
         (Icon::TriangleRight, "Play")
@@ -182,18 +182,28 @@ fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
         font,
         theme.text_primary(),
     );
-    if wide < NARROW {
-        return;
+    if wide >= NARROW {
+        let of = format!("/ {long}");
+        let (_, rect) = ui.allocate_space(vec2(widest(&of, &small), height));
+        ui.painter().text(
+            rect.left_center(),
+            eframe::egui::Align2::LEFT_CENTER,
+            &of,
+            small.clone(),
+            theme.text_muted(),
+        );
     }
-    let of = format!("/ {long}");
-    let (_, rect) = ui.allocate_space(vec2(widest(&of, &small), height));
-    ui.painter().text(
-        rect.left_center(),
-        eframe::egui::Align2::LEFT_CENTER,
-        &of,
-        small,
-        theme.text_muted(),
-    );
+    // Where it says how fast it goes, which is here and empty where it goes at once.
+    let size = vec2(widest("-8x", &small), height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let rate = acts.rate();
+    if !matches!(rate, 0 | 1) {
+        let said = format!("{rate}x");
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &said));
+        let ink = theme.text_primary();
+        let at = eframe::egui::Align2::LEFT_CENTER;
+        ui.painter().text(rect.left_center(), at, &said, small, ink);
+    }
 }
 
 fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
