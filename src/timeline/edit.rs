@@ -36,6 +36,8 @@ mod dress;
 pub use dress::dressing;
 mod lasting;
 pub use lasting::lasting;
+mod layout;
+pub use layout::{Cell, Layout, gapping, laying, layout_of, layouts, sharing};
 mod level;
 pub use level::{dipping, dips, leveling};
 mod motion;
