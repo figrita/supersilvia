@@ -240,16 +240,18 @@ fn ramped(dice: &mut Dice, timeline: &Timeline, id: ClipId) -> Vec<Change> {
         1 => Some(to),
         _ => None,
     };
-    keying(timeline, id, stays, ten, |clip| {
-        let curves = clip.curves.get_mut(&Knob::Speed);
-        match kind {
-            0 => clip.key(Knob::Speed, clip.start + on),
-            1 => curves.into_iter().for_each(|c| c.shift_key(near, to)),
-            2 => clip.turn(Knob::Speed, clip.start + near, value),
-            3 => clip.unkey(Knob::Speed, clip.start + near),
-            _ => {
-                let ease = Ease::ALL[(to % 5) as usize];
-                curves.into_iter().for_each(|c| c.ease(near, ease));
+    keying(timeline, id, stays, ten, |clip| match kind {
+        0 => clip.key(Knob::Speed, clip.start + on),
+        2 => clip.turn(Knob::Speed, clip.start + near, value),
+        3 => clip.unkey(Knob::Speed, clip.start + near),
+        _ => {
+            let Some(curve) = clip.curves.get_mut(&Knob::Speed) else {
+                return;
+            };
+            if kind == 1 {
+                curve.shift_key(near, to);
+            } else {
+                curve.ease(near, Ease::ALL[(to % 5) as usize]);
             }
         }
     })
