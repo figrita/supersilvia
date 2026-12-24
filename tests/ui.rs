@@ -4355,9 +4355,7 @@ fn right_clicking_an_input_clears_every_source_in_one_step() {
     );
 }
 
-/// A right-click on a port with nothing connected is refused by the command bus rather than
-/// answered by the canvas: nothing here has to know in advance whether there is anything to
-/// clear.
+/// A right-click on an output with nothing connected does nothing: there is nothing to clear.
 #[test]
 fn right_clicking_a_bare_port_does_nothing() {
     let mut h = harness();
@@ -4375,7 +4373,7 @@ fn right_clicking_a_bare_port_does_nothing() {
     assert_eq!(
         h.state().history().len(),
         before,
-        "a refused command leaves no undo step"
+        "nothing was cleared, so there is no undo step"
     );
 }
 

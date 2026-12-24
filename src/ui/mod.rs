@@ -62,8 +62,13 @@ use crate::command::Command;
 use crate::graph::{Graph, LayoutMode, NodeId, PortRef, PortType, WorkspaceId};
 use crate::nodes::automationrow;
 use crate::render::Fit;
+use crate::timeline::Timeline;
+use crate::timeline::tag::Of;
 use canvas::Transform;
-use eframe::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, vec2};
+use eframe::egui::{
+    Key, KeyboardShortcut, Modifiers, Popup, Pos2, Rect, Response, ScrollArea, Sense, Stroke, Ui,
+    WidgetType, vec2,
+};
 use held::{End, HeldCable, orient};
 use node_widget::{Offer, PortSlot};
 
@@ -2244,25 +2249,29 @@ fn ports(
             fx.commands.push(Command::Disconnect { to: slot.port });
         }
         // Right-click clears every connection on the port, input or output alike — one undo
-        // step, the way a group delete is. A no-op right-click on a bare port is left to the
-        // command bus to refuse; nothing here has to know in advance whether there is
-        // anything to clear.
+        // step, the way a group delete is. On an input with none it is the menu of the rows that
+        // go into it.
         //
         // Ports gathered on one point of a header share a square, and egui hands the click to
         // whichever of them registered last, which is often one with nothing on it. What the
         // hand sees there is the cables leaving the point, so the first gathered port that
         // carries one is the one cleared, and a second right-click clears the next.
-        if response.secondary_clicked() {
-            let carries = |p: PortRef| graph.connections().iter().any(|c| c.from == p || c.to == p);
-            let port = cx
-                .layout
-                .ports
-                .iter()
+        let asked = response.secondary_clicked();
+        if asked || Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response)) {
+            let carries = |p: &PortRef| {
+                let mut cables = graph.connections().iter();
+                cables.any(|c| c.from == *p || c.to == *p)
+            };
+            let gathered = cx.layout.ports.iter();
+            let port = gathered
                 .filter(|w| w.center == world.center && w.is_input == world.is_input)
                 .map(|w| w.port)
-                .find(|p| carries(*p))
-                .unwrap_or(slot.port);
-            fx.commands.push(Command::DisconnectPort(port));
+                .find(carries);
+            match port {
+                Some(port) if asked => fx.commands.push(Command::DisconnectPort(port)),
+                None if slot.is_input => rows_menu(&response, pass.frame, slot, fx),
+                _ => {}
+            }
         }
 
         // The far end of a cable that cannot be drawn, because the node at the other end is
@@ -2309,6 +2318,63 @@ fn rows_for(frame: &CanvasFrame<'_>) -> Vec<(NodeId, String)> {
         *only = only.replacen("New row", "Automate", 1);
     }
     found
+}
+
+/// The rows of a timeline that an input takes as they are, as a cable from it to their dots would
+/// land, in their order there: the end of each, and what its tag is called in a patch.
+fn rows_into(graph: &Graph, on: (NodeId, &Timeline), to: &PortSlot) -> Vec<(End, String)> {
+    let (timeline, held) = on;
+    let cable = HeldCable::new(End::Port(to.port), to.ty);
+    let numbers = graph.automation_of(timeline).map(|(id, row)| {
+        let end = End::Port(PortRef::new(id, automationrow::VALUE));
+        (end, PortType::UniformNumber, row.name.clone())
+    });
+    let clips = held.rows.iter().filter_map(|row| {
+        let (def, key) = crate::nodes::tag::of(row.kind);
+        let of = Of::Row(row.id);
+        let name = graph.name_of(held, &of)?.name;
+        Some((End::Tag { timeline, of }, def.output(key)?.ty, name))
+    });
+    let takes = |(end, ty, _): &_| cable.offered(graph, end, *ty) == Offer::Takes;
+    let rows = numbers.chain(clips).filter(takes);
+    rows.map(|(end, _, name)| (end, name)).collect()
+}
+
+/// A bare input's right-click menu: the rows that go into it, under the name of their timeline
+/// where the project has more than one. One chosen is the cable that a drag from its dot makes.
+/// There is no menu where there is no row for it.
+fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) {
+    let graph = frame.graph;
+    let timelines = graph.workspaces().iter().filter_map(|on| {
+        let (timeline, held) = graph.timeline_on(on.id)?;
+        Some((on, rows_into(graph, (timeline, held), slot)))
+    });
+    let timelines: Vec<_> = timelines.collect();
+    if timelines.iter().all(|(_, rows)| rows.is_empty()) {
+        return;
+    }
+    Popup::context_menu(port).show(|ui| {
+        ui.set_min_width(140.0);
+        let list = ScrollArea::vertical().max_height(browse::LIST_HEIGHT);
+        list.show(ui, |ui| {
+            for (on, rows) in timelines.iter().filter(|(_, rows)| !rows.is_empty()) {
+                if timelines.len() > 1 {
+                    menu::heading(ui, &on.name, frame.theme);
+                }
+                for (end, name) in rows {
+                    let entry = menu::row(ui, name, None, true);
+                    // Two automation rows may move numbers of one name.
+                    let nth = end.port().map_or(String::new(), |p| format!(" {}", p.node));
+                    let said = format!("{name}{nth} on {}", on.name);
+                    accessible(&entry, WidgetType::Button, said);
+                    if entry.clicked() {
+                        fx.commands.push(end.cable_to(slot.port));
+                        ui.close();
+                    }
+                }
+            }
+        });
+    });
 }
 
 /// Which workspace a tag names for a node that is not here, and whether it is open: the
@@ -2588,7 +2654,7 @@ fn cable_menu(
     asked: Option<crate::graph::Connection>,
     fx: &mut Effects,
 ) {
-    use eframe::egui::{Popup, SetOpenCommand};
+    use eframe::egui::SetOpenCommand;
     state.cable_menu = asked.or(state.cable_menu);
     let Some(cable) = state.cable_menu else {
         return;

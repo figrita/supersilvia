@@ -36,7 +36,7 @@ use eframe::egui::{
 /// Panel width: the longest label, and the search with its checkbox beside it.
 pub const WIDTH: f32 = 260.0;
 /// How much list is shown before it scrolls.
-const LIST_HEIGHT: f32 = 300.0;
+pub(super) const LIST_HEIGHT: f32 = 300.0;
 /// One row, here and in the Nodes menu and the conversion menu: an 18-point icon with a little
 /// air over and under it.
 pub const ROW_HEIGHT: f32 = 22.0;

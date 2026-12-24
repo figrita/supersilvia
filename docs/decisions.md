@@ -3993,10 +3993,11 @@ the same information silvia's `Ctrl` + hover bought, shown on the wires themselv
 than only implied by the cursor. It does not gate the double-click: a port can carry several
 cables, and lighting all of them up must not make all of them one double-click from gone.
 
-**A no-op right-click is left to the command bus.** The port does not check first whether it
-has anything to clear; `DisconnectPort` is refused like any other command naming nothing to
-do, and a refused command never reaches the undo history. Checking in the canvas would only
-duplicate what `Graph::disconnect_port` already has to decide.
+**An input with no cable lists the rows of the timelines that go into it.** There is nothing on it to
+clear, so the gesture is free there, and a row's dot is on another tab: without the menu a row of clips
+goes in only by a drag from one tab to the other. It has rows alone. A project has far more clips than
+rows, and a clip is found by looking at it on its timeline. It offers no conversion, as a row's own
+cable does not.
 ---
 
 ### A port row paints the declared label, and keeps the key as the machine name

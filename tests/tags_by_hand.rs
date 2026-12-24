@@ -8,10 +8,11 @@ mod common;
 mod window;
 
 use common::add_on;
-use eframe::egui::{Key, PointerButton, Pos2, Shape, vec2};
-use egui_kittest::kittest::Queryable as _;
+use eframe::egui::accesskit::Role;
+use eframe::egui::{Key, PointerButton, Popup, Pos2, Shape, vec2};
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use supersilvia::Command;
-use supersilvia::graph::{NodeId, PortRef, WorkspaceId};
+use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId};
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
@@ -358,4 +359,157 @@ fn a_click_on_a_tag_goes_to_what_it_is_of() {
     assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
     let row = tab.h.state().graph().tags_of(tab.node).next().unwrap().0;
     assert_eq!(tab.h.state().canvas_throbbing(), Some(row));
+}
+
+/// Every row of the menu that is open, top to bottom, as it is called in the tree.
+fn offered(tab: &Tab<'_>) -> Vec<String> {
+    let rows = tab.h.query_all_by_label_contains(" on Timeline ");
+    let rows = rows.filter(|row| row.accesskit_node().role() == Role::Button);
+    let mut rows: Vec<_> = rows
+        .map(|row| (row.rect().min.y, row.accesskit_node().label().unwrap()))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, name)| name).collect()
+}
+
+impl Tab<'_> {
+    /// Right-click this port of the patch, and read the menu.
+    fn asked(&mut self, port: &str) -> Vec<String> {
+        let at = self.named(port);
+        self.click_with(PointerButton::Secondary, at);
+        self.h.run_steps(3);
+        offered(self)
+    }
+}
+
+/// **A right-click on a bare input lists the rows that go into it**, front first, and one chosen is
+/// the cable a drag makes, in one step: on a strip, on a canvas and on a folded node, where it is
+/// the input the pointer names. Where there is a cable it takes that off.
+#[test]
+fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
+    let mut tab = Tab::new();
+    let row = Row::new(RowId(9), RowKind::Picture);
+    tab.edit(vec![Change::AddRow { row, at: 0 }]);
+    let workspace = tab.patch;
+    let node = add_on(tab.h.state_mut(), "checkerboard", workspace);
+    let moves = vec![(node, Pos2::new(300.0, 400.0))];
+    tab.h
+        .state_mut()
+        .apply(Command::MoveNodes { moves })
+        .unwrap();
+    tab.show(workspace);
+    let (input, to) = (
+        format!("checkerboard{node}.color2 ("),
+        PortRef::new(node, "color2"),
+    );
+    let rows = ["Picture 2 on Timeline 1", "Picture 1 on Timeline 1"];
+    let laid = |mode| Command::SetLayout { workspace, mode };
+    let folded = Command::SetCollapsed {
+        nodes: vec![node],
+        collapsed: true,
+    };
+    for way in [laid(LayoutMode::Linear), laid(LayoutMode::Canvas), folded] {
+        // The way it is already is refused.
+        let _ = tab.h.state_mut().apply(way);
+        tab.h.state_mut().end_gesture();
+        tab.h.run_steps(30);
+        let steps = tab.steps();
+        assert_eq!(tab.asked(&input), rows);
+        let row = tab.named(rows[1]);
+        tab.click(row);
+        let graph = tab.h.state().graph();
+        let from = graph.get(graph.source_of(to).unwrap().node).unwrap();
+        assert_eq!(from.tag(), Some(&Of::Row(PICTURES)));
+        assert_eq!((tab.steps(), offered(&tab).len()), (steps + 1, 0));
+        tab.undo();
+        assert_eq!(tab.h.state().graph().source_of(to), None);
+        assert_eq!(tab.steps(), steps);
+    }
+
+    let other = PortRef::new(node, "color1");
+    tab.tag(Of::Row(PICTURES), other);
+    assert!(tab.asked(&input).is_empty());
+    assert_eq!(tab.h.state().graph().source_of(other), None);
+}
+
+/// A number's are the automation rows and the sounds, as their tags are called, and an automation
+/// row chosen is its own cable.
+#[test]
+fn a_bare_numbers_rows_are_automation_and_sounds() {
+    let mut tab = Tab::new();
+    let (timeline, on) = (tab.node, tab.patch);
+    let app = tab.h.state_mut();
+    let mosaic = add_on(app, "mosaic", on);
+    let (to, at) = (PortRef::new(mosaic, "cellSize"), 0);
+    app.apply(Command::Automate { to, timeline, at }).unwrap();
+    app.end_gesture();
+    let from = app.graph().source_of(to).unwrap();
+    tab.show(on);
+    let steps = tab.steps();
+    let automation = format!("Cell Freq {} on Timeline 1", from.node);
+    let rows = tab.asked(&format!("mosaic{mosaic}.randomness ("));
+    assert_eq!(rows[..2], [&automation, "Sound 1 · Volume on Timeline 1"]);
+    assert!(tab.drawn("Cell Freq").is_some() && tab.drawn("Sound 1 · Volume").is_some());
+    let row = tab.named(&automation);
+    tab.click(row);
+    let to = PortRef::new(mosaic, "randomness");
+    assert_eq!(tab.h.state().graph().source_of(to), Some(from));
+    assert_eq!(tab.steps(), steps + 1);
+    tab.undo();
+    assert_eq!(tab.h.state().graph().source_of(to), None);
+}
+
+/// With a second timeline each has its name over its rows, and with one there is none.
+#[test]
+fn the_rows_of_two_timelines_are_under_their_names() {
+    let mut tab = Tab::new();
+    let input = format!("output{}.input (", tab.output);
+    // One is on its tab.
+    let names = |tab: &Tab<'_>, name: &str| {
+        let shapes = tab.h.output().shapes.iter();
+        let texts = shapes.filter(|shape| match &shape.shape {
+            Shape::Text(text) => text.galley.text() == name,
+            _ => false,
+        });
+        texts.count()
+    };
+    tab.show(tab.patch);
+    let tabs = names(&tab, "Timeline 1");
+    assert_eq!(tab.asked(&input), ["Picture 1 on Timeline 1"]);
+    assert_eq!(names(&tab, "Timeline 1"), tabs);
+    tab.press(Key::Escape);
+
+    window::add_timeline(tab.h.state_mut());
+    tab.show(tab.patch);
+    let tabs = [names(&tab, "Timeline 1"), names(&tab, "Timeline 2")];
+    let rows = ["Picture 1 on Timeline 1", "Picture 1 on Timeline 2"];
+    assert_eq!(tab.asked(&input), rows);
+    let now = [names(&tab, "Timeline 1"), names(&tab, "Timeline 2")];
+    assert_eq!(now, tabs.map(|n| n + 1));
+}
+
+/// Where no row goes into it, or there is no timeline, and on an output, nothing opens.
+#[test]
+fn a_port_that_no_row_goes_into_has_no_menu() {
+    let mut tab = Tab::new();
+    let (timeline, on) = (tab.on, tab.patch);
+    let adsr = add_on(tab.h.state_mut(), "adsr", on);
+    let output = tab.output;
+    tab.show(on);
+    let steps = tab.steps();
+    let open = |tab: &Tab<'_>| Popup::is_any_open(&tab.h.ctx);
+    for port in [
+        format!("adsr{adsr}.gate ("),
+        format!("output{output}.frame ("),
+    ] {
+        assert!(tab.asked(&port).is_empty() && !open(&tab), "{port}");
+    }
+    let input = format!("output{output}.input (");
+    assert!(!tab.asked(&input).is_empty() && open(&tab));
+    tab.press(Key::Escape);
+    let gone = Command::RemoveWorkspace(timeline);
+    tab.h.state_mut().apply(gone).unwrap();
+    tab.h.run_steps(3);
+    assert!(tab.asked(&input).is_empty() && !open(&tab));
+    assert_eq!(tab.steps(), steps + 1);
 }
