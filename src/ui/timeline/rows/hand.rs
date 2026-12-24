@@ -630,12 +630,10 @@ impl Hand {
                 changes.push(Change::Range(then.range));
             }
             self.sent |= !changes.is_empty();
-            let edit = Edit::live(name, changes);
-            let edit = if rippling {
-                edit.by(&self.ids).along(keys)
-            } else {
-                edit
-            };
+            let mut edit = Edit::live(name, changes);
+            if rippling {
+                edit = edit.by(&self.ids).along(keys);
+            }
             acts.out.edit(acts.view.node, edit);
         }
         self.then = Some(Arc::new(then));
@@ -872,18 +870,17 @@ impl Hand {
         let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
         let to = (at + by).clamp(0, last);
         let shape = |s: &_| acts.view.shape(s);
-        let shift = |clip: &mut Clip| {
-            for curve in clip.curves.values_mut() {
-                curve.shift_key(at, to);
-            }
-        };
         let of = edit::Paces {
             ids: &BTreeSet::from([id]),
             head: start + to,
             keys: edit::Keys::Held,
         };
         let mut keys = self.rippling.clone();
-        let set = |clip: &mut Clip, _| shift(clip);
+        let set = |clip: &mut Clip, _| {
+            for curve in clip.curves.values_mut() {
+                curve.shift_key(at, to);
+            }
+        };
         let then = edit::pacing_all(&self.began, of, keys.as_mut(), shape, set);
         // One of its speed makes the clip shorter as it goes, and stays where that would end
         // before it.
