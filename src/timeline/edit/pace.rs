@@ -27,8 +27,6 @@ pub enum Keys {
     Follow,
     /// The same, but for the one on the playhead's frame, which a hand has there.
     Held,
-    /// Where they are put.
-    Put,
 }
 
 /// Clips whose speed is changed together.
@@ -44,7 +42,7 @@ pub struct Paces<'a> {
 
 /// What clips that are linked go at the speed of: the first of them that plays, a picture before
 /// its sound.
-pub(super) fn lead<'a>(timeline: &'a Timeline, linked: &BTreeSet<ClipId>) -> Option<&'a Clip> {
+fn lead<'a>(timeline: &'a Timeline, linked: &BTreeSet<ClipId>) -> Option<&'a Clip> {
     let mut here = timeline.clips().filter(|c| linked.contains(&c.id));
     here.find(|c| c.source.is_timed() && c.speed != 0.0)
 }
@@ -69,12 +67,9 @@ pub fn pacing_all(
             continue;
         };
         let into = of.head.clamp(clip.start, clip.end() - 1) - clip.start;
+        let stays = (of.keys == Keys::Held).then_some(into);
         let set = |clip: &mut Clip| set(clip, into);
-        let paced = |timeline: &Timeline| match of.keys {
-            Keys::Follow => keying(timeline, clip.id, None, &shape, set),
-            Keys::Held => keying(timeline, clip.id, Some(into), &shape, set),
-            Keys::Put => pacing(timeline, clip.id, &shape, set),
-        };
+        let paced = |timeline: &Timeline| keying(timeline, clip.id, stays, &shape, set);
         let changes = if of.rippling {
             ripple::resizing(&then, clip.id, paced)
         } else {
@@ -85,26 +80,6 @@ pub fn pacing_all(
         }
     }
     then
-}
-
-/// A clip as `set` leaves it, where that puts, takes or moves a key or turns a number. Where its
-/// speed is one of them it is as long as [`pacing`] makes it, and **a key of its speed stays on
-/// what it was put on in the source**: what a clip slows down for is still that when the way
-/// there takes longer. Only the one that a hand puts on the frame `stays` of the clip is there.
-pub fn keying(
-    timeline: &Timeline,
-    id: ClipId,
-    stays: Option<Frames>,
-    shape: impl Fn(&Source) -> Shape,
-    set: impl FnOnce(&mut Clip),
-) -> Vec<Change> {
-    pacing(timeline, id, shape, |clip| {
-        let was = clip.ramp().cloned();
-        set(clip);
-        if let (Some(ramp), Some(was)) = (clip.curves.get_mut(&Knob::Speed), was) {
-            ramp.follow(&was, stays);
-        }
-    })
 }
 
 /// How far into `now` what `was` played `into` frames after its start is, where the two play one
@@ -125,7 +100,12 @@ fn paced(clip: &Clip, to: &Clip) -> Clip {
     paced
 }
 
-/// A clip as `set` leaves it, and what is linked to it as fast on each frame, playing the part of
+/// A clip as `set` leaves it, where that puts, takes or moves a key or turns a number. **A key of
+/// its speed stays on what it was put on in the source**: what a clip slows down for is still that
+/// when the way there takes longer. Only the one that a hand puts on the frame `stays` of the clip
+/// is there.
+///
+/// Where its speed is changed, what is linked to it is as fast on each frame, playing the part of
 /// the source it played. It is as long as that takes, in its place: a slower one ends where the
 /// next begins, and a faster one is no faster than has the part last through the transition it
 /// comes in by. The other way round, it plays the same part from its end. Its other keys stay on
@@ -133,9 +113,10 @@ fn paced(clip: &Clip, to: &Clip) -> Clip {
 ///
 /// Its length is whole frames, so a part of one is lost each time: a drag through many speeds
 /// asks it of the timeline the drag began on.
-fn pacing(
+pub fn keying(
     timeline: &Timeline,
     id: ClipId,
+    stays: Option<Frames>,
     shape: impl Fn(&Source) -> Shape,
     set: impl FnOnce(&mut Clip),
 ) -> Vec<Change> {
@@ -143,7 +124,11 @@ fn pacing(
     let Some(mut to) = timeline.clip(id).cloned() else {
         return Vec::new();
     };
+    let speeds = to.ramp().cloned();
     set(&mut to);
+    if let (Some(ramp), Some(was)) = (to.curves.get_mut(&Knob::Speed), speeds) {
+        ramp.follow(&was, stays);
+    }
     to.settle();
     let clips = lifted(timeline, &timeline.linked(id));
     if (clips.iter()).all(|(_, _, clip)| paced(clip, &to) == *clip) {
@@ -307,7 +292,7 @@ mod tests {
     fn a_cut_and_a_trim_leave_every_frame_on_the_picture_it_had() {
         for speed in [1.0, -1.0] {
             let (timeline, id, sound) = ramped(&SLOW);
-            let changes = pacing(&timeline, id, ten, |c| c.speed = speed);
+            let changes = keying(&timeline, id, None, ten, |c| c.speed = speed);
             let timeline = timeline.apply(&changes).unwrap();
             let was = seconds(&timeline, id);
             let same = |now: &[(Frames, f64)]| {
@@ -358,7 +343,10 @@ mod tests {
     #[test]
     fn a_key_put_at_a_plain_speed_changes_nothing_that_is_seen() {
         let (timeline, ids) = with(&[(10, 77)]);
-        let timeline = after(&timeline, &pacing(&timeline, ids[0], ten, even(1.0 / 3.0)));
+        let timeline = after(
+            &timeline,
+            &keying(&timeline, ids[0], None, ten, even(1.0 / 3.0)),
+        );
         assert_eq!(timeline.clip(ids[0]).unwrap().length, 231);
         let key = |c: &mut Clip| c.key(Knob::Speed, 50);
         let keyed = after(&timeline, &keying(&timeline, ids[0], Some(40), ten, key));
@@ -437,10 +425,10 @@ mod tests {
             c.curves
                 .insert(Knob::Speed, curve(&[(0, 0.5, Ease::Smooth)]));
         };
-        let now = after(&timeline, &pacing(&timeline, ids[0], ten, slow));
+        let now = after(&timeline, &keying(&timeline, ids[0], None, ten, slow));
         assert_eq!(now.clip(ids[0]).unwrap().end(), 40);
         // A plain speed again: it is 20 frames at 1, and no more of the part comes back.
-        let now = after(&now, &pacing(&now, ids[0], ten, even(1.0)));
+        let now = after(&now, &keying(&now, ids[0], None, ten, even(1.0)));
         assert_eq!(now.clip(ids[0]).unwrap().length, 20);
     }
 
@@ -453,7 +441,7 @@ mod tests {
             let keys = curve(&[(0, 16.0, Ease::Hold), (5, 8.0, Ease::Hold)]);
             c.curves.insert(Knob::Speed, keys);
         };
-        let now = after(&timeline, &pacing(&timeline, ids[1], ten, fast));
+        let now = after(&timeline, &keying(&timeline, ids[1], None, ten, fast));
         let clip = now.clip(ids[1]).unwrap();
         assert_eq!((clip.length, clip.from), (11, 1.0));
         assert!((clip.second_at(clip.end(), now.fps) - 2.0).abs() < 1e-6);
@@ -473,7 +461,7 @@ mod tests {
         let (timeline, id, sound) = ramped(&SLOW);
         let turned = |timeline: &Timeline| {
             let flip = |c: &mut Clip| c.speed = -c.speed;
-            after(timeline, &pacing(timeline, id, ten, flip))
+            after(timeline, &keying(timeline, id, None, ten, flip))
         };
         let back = turned(&timeline);
         let (was, now) = (seconds(&timeline, id), seconds(&back, id));
@@ -489,7 +477,7 @@ mod tests {
             c.speed = 0.0;
             c.key(Knob::Speed, 20);
         };
-        let held = after(&timeline, &pacing(&timeline, id, ten, hold));
+        let held = after(&timeline, &keying(&timeline, id, None, ten, hold));
         let clip = held.clip(id).unwrap();
         assert!(clip.ramp().is_none() && clip.speed == 0.0);
         assert_eq!(clip.length, 100);

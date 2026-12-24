@@ -112,10 +112,6 @@ pub(super) fn show(
         out.edit(view.node, now(NAME, &|c| c.set(Knob::Speed, to)));
     }
 
-    if let Some(ramp) = super::ramp::show(ui, rows, side, view, timed) {
-        out.edit(view.node, speeds::ramping(view, of(head), ramp));
-    }
-
     // Held is neither way, and is not a speed a hand scrubs to.
     let going = timed.same(|c| {
         if c.speed == 0.0 {

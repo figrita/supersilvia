@@ -4451,16 +4451,6 @@ kept while the app runs; until then the tiles are there and empty.
   ([media.md](media.md#a-timelines-sound)). It is for every sound that is chosen, stays in the
   pieces of a clip that is cut, and goes to other clips with *Paste attributes*. The wave on the
   row is of the recording.
-- **Ramp** (`side/ramp.rs`, `edit::Ramp`), under the speeds, is a speed that moves in one choice:
-  *Slow in the middle*, *Fast in the middle*, *Slow down* and *Speed up*, [tiles](#tiles) of the line
-  each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, from fast to a
-  quarter of that, over the whole of the clip. **The clip stays on its frames and plays the part it
-  played**: the keys come to the speed it had all in all, so nothing after it moves and no gap opens,
-  and *Even* is that speed again however many were chosen before. A clip near the fastest or the
-  slowest there is gets a flatter one. A sound that is linked is in step on every frame, and where it
-  goes on past its picture it is at the speed there was. The row says *Keys* where the keys are no
-  ramp's, and where a trim has left only a part of a ramp: choosing the ramp again spreads it over
-  the clip as it is.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
   or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
   clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
