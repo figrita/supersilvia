@@ -101,6 +101,7 @@ impl Timeline {
         for change in changes {
             out.change(change)?;
         }
+        out.order();
         out.check()?;
         Ok(out)
     }
@@ -111,10 +112,9 @@ impl Timeline {
                 self.take(clip.id);
                 self.used = self.used.max(clip.id.0).max(clip.link.unwrap_or(0));
                 let row = self.row_mut(*row)?;
-                let at = row.clips.partition_point(|c| c.start < clip.start);
                 let mut clip = clip.clone();
                 clip.settle();
-                row.clips.insert(at, clip);
+                row.clips.push(clip);
             }
             Change::Take(id) => {
                 if !self.take(*id) {
@@ -149,7 +149,10 @@ impl Timeline {
                 self.rows.insert((*to).min(self.rows.len()), row);
             }
             Change::Frame(w, h) => self.frame = (*w, *h),
-            Change::Fps(fps) => self.retime(*fps),
+            Change::Fps(fps) => {
+                self.order();
+                self.retime(*fps);
+            }
             Change::Marks(marks) => {
                 self.marks.clone_from(marks);
                 self.settle();
@@ -168,13 +171,20 @@ impl Timeline {
         row.ok_or(Fault::NoSuchRow(id))
     }
 
+    /// Take a clip off its row, which leaves the row out of order.
     fn take(&mut self, id: ClipId) -> bool {
-        let count = |rows: &[Row]| rows.iter().map(|r| r.clips.len()).sum::<usize>();
-        let before = count(&self.rows);
+        self.rows.iter_mut().any(|row| {
+            let at = row.clips.iter().position(|c| c.id == id);
+            at.map(|at| row.clips.swap_remove(at)).is_some()
+        })
+    }
+
+    /// Every row in order again: once for all that an edit put down and took, since an edit may
+    /// name every line of a film.
+    fn order(&mut self) {
         for row in &mut self.rows {
-            row.clips.retain(|c| c.id != id);
+            row.clips.sort_by_key(|clip| clip.start);
         }
-        count(&self.rows) < before
     }
 
     /// Every place in `fps` that was one at the rate before, to the nearest frame. Clips that
