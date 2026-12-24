@@ -86,10 +86,10 @@ impl Levels {
         }
     }
 
-    /// The level that is a voice and not the room. Never near the voice's own, which a sound with
-    /// no pauses is all at.
-    fn line(&self, amount: f32) -> f32 {
-        (self.room + 4.0 + 12.0 * amount).min(self.voice - 10.0)
+    /// The level that is a voice and not the room: just over the room, since a word may begin
+    /// softly. Never near the voice's own, which a sound with no pauses is all at.
+    fn line(&self) -> f32 {
+        (self.room + 6.0).min(self.voice - 10.0)
     }
 
     /// How open the gate is over level `at`, from 0 to 1.
@@ -109,7 +109,7 @@ impl Levels {
 
     /// How loud the gate leaves each of `len` samples from `at`.
     fn gate(&self, amount: f32, at: i64, len: usize) -> Vec<f32> {
-        let line = self.line(amount);
+        let line = self.line();
         let loud = |k| 10f32.powf(-DEEP * amount * (1.0 - self.open(k, line)) / 20.0);
         let each = EACH as i64;
         // Between the middles of two levels it goes from one to the other.
@@ -257,7 +257,7 @@ mod tests {
     }
 
     /// The room is at -43 dB, a hundredth over the root of two, and a word at -15. Half cleaned
-    /// the line is 10 dB over the room and it is turned down by 18, to 0.126 of what it is.
+    /// the room is turned down by 18, to 0.126 of what it is.
     #[test]
     fn the_room_is_turned_down_between_the_words() {
         let track = words();
@@ -283,6 +283,25 @@ mod tests {
         let gate = levels.gate(1.0, 0, 4 * SECOND);
         let steepest = gate.windows(2).map(|w| (w[1] - w[0]).abs());
         assert!(steepest.fold(0.0, f32::max) < 0.002);
+    }
+
+    /// A tenth of a second at a sixth of the word it leads into, 12 dB over the room: no more of it
+    /// is lost the more the voice is cleaned.
+    #[test]
+    fn a_word_that_begins_softly_is_whole() {
+        let (room, word) = (tone(1000.0, 0.01), tone(300.0, 1.0));
+        let track = track(2 * SECOND, move |n| {
+            let loud = match n * 10 / SECOND {
+                0..=9 => 0.0,
+                10 => 0.04,
+                _ => 0.25,
+            };
+            room(n) + word(n) * loud
+        });
+        let levels = Levels::of(&track);
+        let gate = levels.gate(1.0, SECOND as i64, SECOND);
+        assert!(gate.iter().all(|loud| *loud == 1.0));
+        assert!(levels.gate(1.0, 0, SECOND / 2).iter().all(|g| *g < 0.016));
     }
 
     /// Music, a noise and silence have no room between words.
