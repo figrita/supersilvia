@@ -602,14 +602,18 @@ fn drag(ui: &Ui, desk: &mut Desk, view: &View<'_>, (now, on): (Frames, Rect), ou
     let Some(mut hold) = desk.viewer.hold.take() else {
         return;
     };
+    let (at, down, released, free) = ui.input(|i| {
+        let (at, down) = (i.pointer.latest_pos(), i.pointer.primary_down());
+        (at, down, i.pointer.primary_released(), i.modifiers.shift)
+    });
+    if !down && !released {
+        // Let go of where this was not on screen, as on another tab.
+        return;
+    }
     if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         out.effects.cancel_timeline = Some(view.node);
         return;
     }
-    let (at, down, free) = ui.input(|i| {
-        let at = i.pointer.latest_pos();
-        (at, i.pointer.primary_down(), i.modifiers.shift)
-    });
     let began = Arc::clone(&hold.began);
     let clip = began.clip(hold.id).filter(|c| c.holds(now));
     let clip = clip.and_then(|c| Some((c, Lying::of(c, now, view, on)?)));
