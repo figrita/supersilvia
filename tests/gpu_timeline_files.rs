@@ -21,8 +21,10 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::tape::Takes;
 use supersilvia::clock::Warmup;
 use supersilvia::graph::{NodeId, WorkspaceKind};
+use supersilvia::mixer::Channel;
 use supersilvia::project::Active;
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Fps, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::video::clip::Codec;
@@ -932,4 +934,60 @@ fn forty_clips_over_each_other_show_the_one_on_top() {
     }
     let want: Vec<u32> = (1..=40).rev().collect();
     assert_eq!(show.numbers("forty")[1..], want);
+}
+
+/// A film of clips at all speeds, sounds that overlap and keep their pitch, words and a GIF is the
+/// same twice, to the byte, with the timeline scrubbed and played in between and on a deck.
+#[test]
+fn a_film_is_the_same_however_it_was_played_before() {
+    let Some(mut show) = Show::new("tl-same") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    numbered(&path, &show.codec, &even(90, 30, 1), "30/1", "mp4mux");
+    wav(
+        &show.asset("a.wav"),
+        (0..3 * RATE).map(|i| note(i, 300.0, 0.7)),
+    );
+    let mut clips = Vec::new();
+    for (k, speed) in [1.0, -1.0, 0.37, 2.5, 1.0].into_iter().enumerate() {
+        let (id, start) = (10 + k as u32, k as i64 * 12);
+        let mut seen = clip(id, &video("a.mp4"), start, 12);
+        let mut heard = clip(id + 10, &sound("a.wav"), start, 14);
+        (seen.from, seen.speed) = (1.3, speed);
+        (heard.from, heard.speed) = (1.3, speed);
+        heard.length = if k == 4 { 12 } else { 14 };
+        clips.extend([seen, heard]);
+    }
+    show.put(clips);
+    let words = Source::Text(Words::new("one two three"));
+    let (row, over) = (RowId(90), Row::new(RowId(90), RowKind::Picture));
+    show.edit(vec![
+        Change::AddRow { row: over, at: 0 },
+        Change::Put {
+            row,
+            clip: clip(50, &words, 5, 40),
+        },
+    ]);
+    let made = |show: &mut Show, name: &str| {
+        let frames: Vec<Vec<u8>> = show.frames(name).into_iter().map(|f| f.rgba).collect();
+        (frames, show.sound(&format!("{name}.mp4")))
+    };
+    let first = made(&mut show, "first");
+    assert_eq!(first.0.len(), 60);
+    for i in 0..150 {
+        if i % 3 == 0 && i < 90 {
+            let at = f64::from(i * 7 % 60) / 30.0;
+            show.app.transport(Transport::Seek(at));
+        }
+        show.tick();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    show.app.show_on(Channel::A, show.node);
+    let second = made(&mut show, "second");
+    for (i, (one, two)) in first.0.iter().zip(&second.0).enumerate() {
+        assert!(one == two, "frame {i}");
+    }
+    assert_eq!(first.0.len(), second.0.len());
+    assert!(first.1 == second.1, "the sound");
 }
