@@ -45,6 +45,8 @@ const SONG: &str = "assets/song.wav";
 struct Made {
     film: Option<egui::TextureHandle>,
     wave: Arc<Wave>,
+    /// The effects that have had a picture.
+    pictured: Vec<ClipId>,
 }
 
 /// A strip of eight by four pictures: a sun going down over hills.
@@ -137,6 +139,10 @@ impl Media for Made {
         Vec::new()
     }
 
+    fn pictured(&self, _: NodeId, clip: ClipId) -> bool {
+        self.pictured.contains(&clip)
+    }
+
     fn film(&self, source: &Source) -> Option<Film> {
         let film = self.film.as_ref()?;
         let state = self.state(source);
@@ -166,6 +172,8 @@ struct Stage {
     head: Head,
     loud: Loud,
     theme: Theme,
+    /// The pictures the last pass left room for: the node, and the clip where it is of one.
+    pictures: Vec<(NodeId, Option<ClipId>)>,
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
@@ -214,6 +222,7 @@ impl Stage {
             head: Head::default(),
             loud: Loud::default(),
             theme: Theme::default(),
+            pictures: Vec::new(),
             navigate: None,
             dropped: Vec::new(),
             landed: Vec::new(),
@@ -303,6 +312,8 @@ impl Stage {
                 }
             }
         }
+        let pictures = out.effects.thumbnails.iter();
+        self.pictures = pictures.map(|t| (t.node, t.clip)).collect();
         for command in out.effects.commands {
             self.app.apply(command).unwrap();
         }
@@ -3901,6 +3912,45 @@ fn a_timeline_looks_like_this() {
         stage.loud.hear(&[[0.62, 0.35]], 0.0);
     });
     h.snapshot("timeline_rows");
+}
+
+/// An effect's clip has the icon of what it does in its middle until it has had a picture, and then
+/// that picture, which is this clip's and no other's. Any other patch has its live one.
+#[test]
+fn an_effect_has_its_icon_until_it_has_a_picture() {
+    let mut h = picture(vec2(900.0, 260.0), Theme::default(), |stage| {
+        let on = stage.app.graph().default_workspace();
+        let own = Source::Output(stage.patch);
+        put(
+            stage,
+            vec![
+                clip(10, own.clone(), 0, 60),
+                clip(11, own.clone(), 70, 8),
+                clip(12, own, 90, 90),
+            ],
+        );
+        for slug in ["lens", "blur"] {
+            let at = Pos2::ZERO;
+            let add = Command::AddNode {
+                slug,
+                at,
+                workspace: on,
+            };
+            stage.app.apply(add).unwrap();
+        }
+    });
+    assert_eq!(h.state().pictures, []);
+    h.snapshot("timeline_effects");
+    let (node, patch) = (h.state().node, h.state().patch);
+    h.state_mut().media.pictured = vec![ClipId(12)];
+    h.run_steps(2);
+    assert_eq!(h.state().pictures, [(node, Some(ClipId(12)))]);
+    let lens = |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "lens").then_some(id);
+    let lens = h.state().app.graph().iter().find_map(lens).unwrap();
+    let app = &mut h.state_mut().app;
+    app.apply(Command::RemoveNodes(vec![lens])).unwrap();
+    h.run_steps(2);
+    assert_eq!(h.state().pictures, [(patch, None), (patch, None)]);
 }
 
 /// What is on a locked row is seen as it is, chosen or not, under faint lines.

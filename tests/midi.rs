@@ -949,6 +949,43 @@ fn a_note_flips_blackout_and_a_cc_holds_freeze_and_neither_is_an_edit() {
     assert_eq!(app.undo_len(), before, "played, not edited");
 }
 
+/// **A CC on the Master is black at 0 and the whole mix at 127**, on the tick it arrives; a hand
+/// on it is later and wins; its binding is saved, where it stands is not, and none of it is an
+/// edit.
+#[test]
+fn a_cc_drives_the_master() {
+    let root = std::env::temp_dir().join(format!("ssw-midi-master-{}", std::process::id()));
+    std::fs::remove_dir_all(&root).ok();
+    let mut app = App::headless();
+    app.new_project(root.clone());
+    let before = app.undo_len();
+    app.learn_midi(Target::Master);
+    send(&mut app, cc(0, 7, 90));
+    assert_eq!(app.mixer().master, 1.0, "learning is not also a move");
+    send(&mut app, cc(0, 7, 0));
+    assert_eq!(app.mixer().master, 0.0);
+    assert_eq!(app.build_frame_job().mixer.master, 0.0, "drawn black");
+    send(&mut app, cc(0, 7, 127));
+    assert_eq!(app.mixer().master, 1.0);
+    send(&mut app, cc(0, 7, 0));
+
+    app.set_master(0.5);
+    app.tick(FRAME);
+    app.tick(FRAME);
+    assert_eq!(app.mixer().master, 0.5, "the hand's stands");
+    assert_eq!(app.build_frame_job().mixer.master, 0.5);
+    assert_eq!(app.undo_len(), before, "played, not edited");
+
+    app.save_project().unwrap();
+    let text = std::fs::read_to_string(root.join("project.ssp")).expect("the manifest");
+    assert!(text.contains(r#""mixer": "master""#), "{text}");
+    app.open_project(root.clone());
+    assert_eq!(app.mixer().master, 1.0, "the mix as it is");
+    let bound = Trigger::Control { channel: 0, cc: 7 };
+    assert_eq!(app.midi_trigger_of(Target::Master), Some(bound));
+    std::fs::remove_dir_all(&root).ok();
+}
+
 /// A hand on Blackout is later than a note's flip the synth made before it saw the press,
 /// and the hand wins — the rule the fade keeps.
 #[test]

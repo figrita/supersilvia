@@ -376,6 +376,7 @@ pub fn picture(
     let (rect, slot) = screen(ui, theme);
     let thumbnail = shown.map(|(node, port)| Thumbnail {
         port,
+        clip: None,
         node,
         rect,
         slot,
@@ -416,6 +417,8 @@ pub enum Scrubbed {
     Set(f32),
     /// `Alt` + click: bind it to the next MIDI message.
     Learn,
+    /// A right-click.
+    Ask,
 }
 
 /// A panel's own number in `rect`: the `s-number` every control gets, with no range of its
@@ -434,29 +437,6 @@ pub fn number(
     learning: bool,
 ) -> Option<Scrubbed> {
     let spec = spec(value, default, range, learning);
-    scrubbed(ui, rect, name, &spec, theme, lock_cursor)
-}
-
-/// [`number`] as a fader, [`number::FADER_HEIGHT`] tall, whose drag puts the cap under the
-/// pointer: the Main Mixer's crossfade between the two decks named at its `ends`. It wears the ghost mark where a bound fader is out of soft takeover's pick-up.
-#[allow(clippy::too_many_arguments)]
-pub fn fader(
-    ui: &mut Ui,
-    rect: Rect,
-    name: &str,
-    ends: (&'static str, &'static str),
-    (value, default): (f32, f32),
-    range: ControlRange,
-    theme: &Theme,
-    lock_cursor: bool,
-    learning: bool,
-    ghost: Option<f32>,
-) -> Option<Scrubbed> {
-    let spec = NumberSpec {
-        fader: Some(ends),
-        ghost,
-        ..spec(value, default, range, learning)
-    };
     scrubbed(ui, rect, name, &spec, theme, lock_cursor)
 }
 
@@ -481,7 +461,7 @@ pub(super) fn spec(value: f32, default: f32, range: ControlRange, learning: bool
 }
 
 /// Draw the control and read what was done to it as the panels do.
-fn scrubbed(
+pub(super) fn scrubbed(
     ui: &mut Ui,
     rect: Rect,
     name: &str,
@@ -493,6 +473,7 @@ fn scrubbed(
         NumberAction::Set(v) | NumberAction::Cancel(v) => Some(Scrubbed::Set(v)),
         NumberAction::ResetAll => Some(Scrubbed::Set(spec.default)),
         NumberAction::Learn => Some(Scrubbed::Learn),
-        NumberAction::SetStep(_) | NumberAction::OpenRange => None,
+        NumberAction::OpenRange => Some(Scrubbed::Ask),
+        NumberAction::SetStep(_) => None,
     }
 }

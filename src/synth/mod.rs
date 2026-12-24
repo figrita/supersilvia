@@ -79,6 +79,7 @@ use crate::nodes::{
     CpuNode, Event, Frame, MainInputFeed, NodeNote, Simulation, TickContext, alpha,
 };
 use crate::project::AssetPaths;
+use crate::render::takes::Take;
 use crate::render::{
     FrameJob, Gpu, InletJob, Live, OutputJob, OutputMode, PassJob, ProbeJob, Published, Renderer,
     SimJob, SourceJob, UniformValue,
@@ -111,6 +112,8 @@ pub struct Synth {
     /// graph arrives copies it — pointer bumps, and the one node written — and the rest
     /// write that copy in place, because nothing else holds it.
     graph: Arc<Graph>,
+    /// The clips on its timelines that are an Output's own.
+    clips: Arc<HashSet<Take>>,
     /// The numbers typed in its formulas, and in the formulas of shaders still drawing.
     formulas: formulas::Formulas,
     /// How many graphs have been handed over: the same number over a frame is a frame that
@@ -257,6 +260,8 @@ pub struct Synth {
     /// plan says is measured against what the last one said, and unchanged there means the
     /// editor has not seen the write yet, so the knob's value stands.
     midi_balance: Option<RigWrite<f32>>,
+    /// The Master, by the same rule.
+    midi_master: Option<RigWrite<f32>>,
     /// Blackout and Freeze, where a bound note or CC has switched them and the editor has not
     /// answered for it: the fade's rule, for the mixer's two presses.
     midi_blackout: Option<RigWrite<bool>>,
@@ -265,6 +270,8 @@ pub struct Synth {
     /// [`Msg::Fade`], or where a bound fader has since put the fade.
     balance: f32,
     method: crate::mixer::Method,
+    /// How bright the mix goes out, by the same two. See [`crate::mixer::Mixer::master`].
+    master: f32,
     /// Blackout and Freeze as the mix is drawn: the editor's last [`Msg::Fade`], or where a
     /// bound note has since switched them. See [`crate::mixer::Mixer::blackout`].
     blackout: bool,
@@ -360,7 +367,7 @@ use crate::audio::Scope;
 /// editor fits the command to the new range, publishes a value that is therefore not
 /// `published`, the entry is retired, and the next tick adopts the editor's — the document
 /// and the tick agree on the fitted value rather than on the one the old range scaled.
-/// [`MidiWrite`] for the mixer's controls — the fade, Blackout, Freeze — whose values are
+/// [`MidiWrite`] for the mixer's controls — the fade, the Master, Blackout, Freeze — whose values are
 /// plain values on the mix rather than controls on the graph.
 #[derive(Clone, Copy)]
 struct RigWrite<T> {
@@ -443,6 +450,20 @@ impl Setting {
     }
 }
 
+/// Every clip on a timeline of `graph` that is an Output's own.
+fn own_clips(graph: &Graph) -> HashSet<Take> {
+    let timelines = graph.iter().filter_map(|(id, n)| Some((id, n.timeline()?)));
+    let clips = timelines.flat_map(|(id, held)| held.clips().map(move |clip| (id, clip)));
+    let own = clips.filter_map(|(timeline, clip)| {
+        Some(Take {
+            output: clip.source.output()?,
+            timeline,
+            clip: clip.id,
+        })
+    });
+    own.collect()
+}
+
 /// Put `value` on `port`'s node.
 fn put(graph: &mut Graph, port: PortRef, value: Written) {
     let Some(node) = graph.get_mut(port.node) else {
@@ -462,6 +483,7 @@ impl Default for Synth {
     fn default() -> Self {
         Self {
             graph: Arc::default(),
+            clips: Arc::default(),
             formulas: formulas::Formulas::default(),
             generation: 0,
             project: 0,
@@ -504,9 +526,11 @@ impl Default for Synth {
             midi_learning: false,
             midi_owned: HashMap::new(),
             midi_balance: None,
+            midi_master: None,
             midi_blackout: None,
             midi_freeze: None,
             balance: crate::render::MixerJob::default().balance,
+            master: crate::render::MixerJob::default().master,
             method: crate::mixer::Method::default(),
             blackout: false,
             freeze: false,
@@ -574,6 +598,7 @@ impl Synth {
                     true
                 });
                 self.graph = graph;
+                self.clips = Arc::new(own_clips(&self.graph));
                 self.formulas.take(&self.graph);
                 self.generation += 1;
             }
@@ -668,6 +693,7 @@ impl Synth {
             Msg::Fade {
                 balance,
                 method,
+                master,
                 blackout,
                 freeze,
                 hands,
@@ -676,13 +702,19 @@ impl Synth {
                 // A fade a knob moved survives a fade sent before the editor saw the move, by
                 // the rule the controls above keep: measured against what the **last** one
                 // said. Changed there means the editor has answered — by reconciling the
-                // write, or by a hand on the fade, which is later and wins. Blackout and
-                // Freeze keep the same rule, each on its own.
+                // write, or by a hand on the fade, which is later and wins. The Master,
+                // Blackout and Freeze keep the same rule, each on its own.
                 RigWrite::adopt(
                     &mut self.midi_balance,
                     balance,
                     hands.balance,
                     &mut self.balance,
+                );
+                RigWrite::adopt(
+                    &mut self.midi_master,
+                    master,
+                    hands.master,
+                    &mut self.master,
                 );
                 RigWrite::adopt(
                     &mut self.midi_blackout,
@@ -1262,9 +1294,10 @@ impl Synth {
                 (crate::midi::Kind::Control { value, .. }, Target::Port(target)) if !quiet => {
                     self.midi_control(target, value);
                 }
-                (crate::midi::Kind::Control { value, .. }, Target::Balance) if !quiet => {
-                    self.midi_balance(value);
-                }
+                (
+                    crate::midi::Kind::Control { value, .. },
+                    target @ (Target::Balance | Target::Master),
+                ) if !quiet => self.midi_fader(target, value),
                 // A press of the mixer's: a CC holds it on at 64 and up, which is a toggle
                 // button's 127 and 0 and a momentary one's hold; a note-on flips it.
                 (crate::midi::Kind::Control { value, .. }, target) if !quiet => {
@@ -1281,7 +1314,7 @@ impl Synth {
                 (crate::midi::Kind::Note { on: false, .. }, Target::Port(target)) => {
                     self.midi_note(target, held, false);
                 }
-                // A note on the fade is the plausible mistake a CC on a button is, and it
+                // A note on the fade or the Master is the plausible mistake a CC on a button is, and it
                 // does the same thing: nothing, with its row still in the window.
                 (crate::midi::Kind::Control { .. } | crate::midi::Kind::Note { .. }, _) => {}
             }
@@ -1342,7 +1375,7 @@ impl Synth {
         let (held, current) = match target {
             Target::Blackout => (&mut self.midi_blackout, &mut self.blackout),
             Target::Freeze => (&mut self.midi_freeze, &mut self.freeze),
-            Target::Port(_) | Target::Balance => return,
+            Target::Port(_) | Target::Balance | Target::Master => return,
         };
         let value = to(*current);
         RigWrite::write(held, current, value);
@@ -1396,15 +1429,25 @@ impl Synth {
         }
     }
 
-    /// One CC on the fade: −1 at 0, +1 at 127, written onto the fade this thread renders
-    /// with, so the mix moves on the tick the fader did. It rides out on the snapshot for
-    /// the editor to write into the mixer — not through the bus, because [moving the fade
-    /// is playing, not editing](crate::mixer::Mixer) and never enters the undo history.
-    fn midi_balance(&mut self, value: u8) {
-        let at = |code: u8| -1.0 + 2.0 * f32::from(code) / 127.0;
-        if self.takes_over(Target::Balance, value, self.balance, at) {
-            RigWrite::write(&mut self.midi_balance, &mut self.balance, at(value));
+    /// One CC on the fade or the Master: its low end at 0 and its high end at 127, written onto
+    /// what this thread renders with, so the mix moves on the tick the fader did. It rides out
+    /// on the snapshot for the editor to write into the mixer — not through the bus, because
+    /// [moving the fade is playing, not editing](crate::mixer::Mixer) and never enters the undo
+    /// history.
+    fn midi_fader(&mut self, target: Target, value: u8) {
+        let (range, current) = match target {
+            Target::Master => (crate::mixer::MASTER, self.master),
+            _ => (crate::mixer::BALANCE, self.balance),
+        };
+        let at = |code: u8| range.min + f32::from(code) / 127.0 * (range.max - range.min);
+        if !self.takes_over(target, value, current, at) {
+            return;
         }
+        let (held, current) = match target {
+            Target::Master => (&mut self.midi_master, &mut self.master),
+            _ => (&mut self.midi_balance, &mut self.balance),
+        };
+        RigWrite::write(held, current, at(value));
     }
 
     /// Write one number control or `Runtime` option from this thread, and arrange for the
@@ -1819,12 +1862,14 @@ impl Synth {
                 balance: self.balance,
                 method: self.method,
                 resolution: self.plan.mixer.resolution,
+                master: self.master,
                 blackout: self.blackout,
                 freeze: self.freeze,
             },
             sources,
             sims,
             asks: self.plan.asks.clone(),
+            clips: Arc::clone(&self.clips),
         }
     }
 
@@ -2190,6 +2235,7 @@ impl Synth {
         out.midi_writes
             .sort_by_key(|w| (w.target.node, w.target.key));
         out.midi_balance = self.midi_balance.map(|w| w.value);
+        out.midi_master = self.midi_master.map(|w| w.value);
         out.midi_blackout = self.midi_blackout.map(|w| w.value);
         out.midi_freeze = self.midi_freeze.map(|w| w.value);
         out.midi_ghosts.clear();

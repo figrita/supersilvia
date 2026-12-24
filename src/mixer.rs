@@ -14,7 +14,7 @@
 //! Pure: what the mixer *is* lives here, and `render/mixer.rs` is what draws it. The decks, the
 //! fade and the method are saved with the project and the rest is not: see [`Mixer`].
 
-use crate::graph::{Graph, NodeId};
+use crate::graph::{ControlRange, Graph, NodeId};
 use serde::{Deserialize, Serialize};
 
 /// One of the two decks.
@@ -142,12 +142,29 @@ pub fn smallest_display(displays: &[(u32, u32)]) -> Option<(u32, u32)> {
 /// synth: what lets a hand's move win over a knob's or a note's write the editor had not seen,
 /// even where the hand put the control back where the write found it — which, for a press,
 /// is every time.
+// One of each, and each read alone.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Hands {
     pub balance: bool,
+    pub master: bool,
     pub blackout: bool,
     pub freeze: bool,
 }
+
+/// The fade's ends: −1 is deck A alone, +1 is deck B alone.
+pub const BALANCE: ControlRange = ControlRange {
+    min: -1.0,
+    max: 1.0,
+    step: 0.01,
+};
+
+/// The Master's ends: 0 is black, 1 is the mix as it is.
+pub const MASTER: ControlRange = ControlRange {
+    min: 0.0,
+    max: 1.0,
+    step: 0.01,
+};
 
 /// What the mixer is set to.
 ///
@@ -181,6 +198,11 @@ pub struct Mixer {
     /// also not remembered.
     #[serde(skip)]
     pub background: bool,
+    /// **The Master**: how bright the mix is as it goes out, wherever it is shown, from 0,
+    /// which is black, to 1, which is the mix as it is. It is over Freeze and under Blackout.
+    /// Playing, not editing, and never saved.
+    #[serde(skip)]
+    pub master: f32,
     /// **Blackout**: the mix is black until it is pressed again, wherever the mix is shown —
     /// the panel, the canvas behind the graph, a picture window, NDI and Syphon. The decks go
     /// on drawing under it, so letting go shows the mix as it stands and not as it was.
@@ -203,6 +225,7 @@ impl Default for Mixer {
             method: Method::Blend,
             resolution: Resolution::Display,
             background: false,
+            master: MASTER.max,
             blackout: false,
             freeze: false,
         }
@@ -256,9 +279,17 @@ impl Mixer {
 
     pub fn set_balance(&mut self, balance: f32) {
         self.balance = if balance.is_finite() {
-            balance.clamp(-1.0, 1.0)
+            balance.clamp(BALANCE.min, BALANCE.max)
         } else {
-            -1.0
+            BALANCE.min
+        };
+    }
+
+    pub fn set_master(&mut self, master: f32) {
+        self.master = if master.is_finite() {
+            master.clamp(MASTER.min, MASTER.max)
+        } else {
+            MASTER.max
         };
     }
 
@@ -315,6 +346,15 @@ mod tests {
             0.0,
             "a NaN fade is deck A, not a black frame"
         );
+    }
+
+    #[test]
+    fn the_master_is_between_black_and_the_mix() {
+        let mut m = Mixer::default();
+        for (to, stands) in [(0.4, 0.4), (-1.0, 0.0), (3.0, 1.0), (f32::NAN, 1.0)] {
+            m.set_master(to);
+            assert_eq!(m.master, stands, "{to}");
+        }
     }
 
     /// Deck A is free where nothing on it or behind it is on show.
@@ -420,6 +460,7 @@ mod tests {
         assert_eq!(m.resolution, Resolution::Display);
         assert!(!m.background, "the canvas is not covered until a hand asks");
         assert!(!m.blackout && !m.freeze, "the show is not held at launch");
+        assert_eq!(m.master, 1.0, "nor held down");
         assert_eq!(m.claimed().count(), 0);
     }
 
@@ -429,17 +470,19 @@ mod tests {
     fn projecting_to_the_background_is_not_saved() {
         let m = Mixer {
             background: true,
+            master: 0.25,
             blackout: true,
             freeze: true,
             ..Mixer::default()
         };
         let json = serde_json::to_string(&m).expect("serializes");
-        for field in ["background", "blackout", "freeze"] {
+        for field in ["background", "master", "blackout", "freeze"] {
             assert!(!json.contains(field), "{field} is not written: {json}");
         }
         let back: Mixer = serde_json::from_str(&json).expect("reads back");
         assert!(!back.background, "and it comes back off");
         assert!(!back.blackout && !back.freeze, "and so do the holds");
+        assert_eq!(back.master, 1.0, "and the mix at its own brightness");
     }
 
     #[test]

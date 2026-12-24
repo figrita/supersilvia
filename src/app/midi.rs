@@ -75,8 +75,8 @@ pub(super) struct MidiDesk {
     barrier: HashMap<PortRef, u64>,
     /// The control waiting for the next message, while a hand is learning one.
     learning: Option<Target>,
-    /// The `seq` of the fade a hand's own move of a mixer control went out on — the fade,
-    /// Blackout, Freeze — barring a write the synth made before it saw the move. `barrier`,
+    /// The `seq` of the fade a hand's own move of a mixer control went out on — the fade, the
+    /// Master, Blackout, Freeze — barring a write the synth made before it saw the move. `barrier`,
     /// for the controls that are not ports.
     rig_barrier: HashMap<Target, u64>,
     /// When a bound control was last moved, so it can let go of its undo step on silence
@@ -163,8 +163,9 @@ impl MidiDesk {
         // landing one is not a command: the mixer is written directly, as the panel's own
         // drag and presses write it.
         let fade_seq = snapshot.fade_seq;
-        let (balance, blackout, freeze) = (
+        let (balance, master, blackout, freeze) = (
             snapshot.midi_balance,
+            snapshot.midi_master,
             snapshot.midi_blackout,
             snapshot.midi_freeze,
         );
@@ -174,6 +175,11 @@ impl MidiDesk {
             && mixer.balance != balance
         {
             mixer.set_balance(balance);
+        }
+        if let Some(master) = master
+            && self.passed(Target::Master, fade_seq)
+        {
+            mixer.set_master(master);
         }
         if let Some(on) = blackout
             && self.passed(Target::Blackout, fade_seq)

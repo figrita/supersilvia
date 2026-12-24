@@ -5380,9 +5380,10 @@ Objective-C shim built by a build script, which is a second language.
 ### A project remembers what is on its decks
 
 **Chosen.** Save writes which Output is on each deck, where the fade is and which crossfade
-method, in `project.ssp`, and Open puts them back. Blackout, Freeze, the mix's resolution and
-*Project to background* are **not written**: each is at its default whenever a project opens.
-Nor is where the mix goes — its picture window, its NDI and Syphon marks — which is this run's.
+method, in `project.ssp`, and Open puts them back. The Master, Blackout, Freeze, the mix's
+resolution and *Project to background* are **not written**: each is at its default whenever a
+project opens. Nor is where the mix goes — its picture window, its NDI and Syphon marks — which
+is this run's.
 
 **What is on the decks is part of a set.** A project saved with a picture playing and opened on
 black looks broken, and says nothing about why. Against it stands that the mixer is a hand on
@@ -5398,8 +5399,8 @@ stop meaning that work can be lost. The decks are written by whichever save come
 autosave's included, and a project closed without one opens with the decks of the last. That is
 the rule the tabs, the MIDI map and the Main Input keep.
 
-**Blackout and Freeze are a moment's.** Either saved would open a project on a black or a still
-picture whose cause is a press somebody made last week.
+**The Master, Blackout and Freeze are a moment's.** Any of them saved would open a project on a
+dark or a still picture whose cause is something somebody did last week.
 
 **The resolution is the display's.** *Match display*, the default, is the size of the display
 plugged in; a size written on one computer would be the wrong one on the next.
@@ -5426,11 +5427,11 @@ resume the same window with no dialog; it is thrown away, and the portal is aske
 nothing (`PersistMode::DoNot`). Choosing *Screen or window* and being silently handed last
 week's window, with no say in it, is exactly the surprise this decision is about.
 
-### The fade, Blackout and Freeze are the rig controls the MIDI map can address
+### The fade, the Master, Blackout and Freeze are the rig controls the MIDI map can address
 
 **Chosen.** A binding's target is `midi::Target`: a port on a node, or one of the Main
-Mixer's three show controls — `Balance`, the A / B fade, and `Blackout` and `Freeze`, the two
-presses under it. Nothing else of the rig — the Main Input's gain and thresholds, the
+Mixer's four show controls — `Balance`, the A / B fade, `Master`, the brightness of the mix, and
+`Blackout` and `Freeze`, the two presses under them. Nothing else of the rig — the Main Input's gain and thresholds, the
 crossfade method, the resolution, the deck claims — has an address.
 
 **Rejected: a `PortRef` target.** A number control is keyed by its input port and an action
@@ -5444,10 +5445,10 @@ control's name: two maps drift, the window would have two tables, and learning w
 paths. One enum with an arm per mixer control costs a `match` at each place a target is read
 and buys one table, one gesture and one file row shape.
 
-**Why only these three.** Which deck is on air is already a button on the Output, so a note
+**Why only these four.** Which deck is on air is already a button on the Output, so a note
 reaches it through `show_a` and `show_b`. The method and the resolution are pickers nobody
-turns mid-set. The Main Input's tuning is set once for the room. The fade is the one thing on
-either panel a hand rides during a set, and Blackout and Freeze are what it reaches for when
+turns mid-set. The Main Input's tuning is set once for the room. The fade and the Master are what
+a hand rides during a set, and Blackout and Freeze are what it reaches for when
 the set goes wrong — under a pad, since a mouse is the slowest way to the panel. The enum can
 grow an arm the day another proves it.
 
@@ -5459,17 +5460,17 @@ flash. Rejected: a CC flipping on any value above zero, which a momentary button
 twice per press.
 
 **The bindings persist and a held press does not.** The map is project data — a binding names
-this project's controls — so `{"mixer": "balance"}`, `"blackout"` and `"freeze"` ride in
-`project.ssp` beside the port rows. Where the fade *is* rides there too, and whether a press
-holds [does not](#a-project-remembers-what-is-on-its-decks): a set opens with the fader bound to
-CC 1, the fade where it was saved and nothing held.
+this project's controls — so `{"mixer": "balance"}`, `"master"`, `"blackout"` and `"freeze"` ride in
+`project.ssp` beside the port rows. Where the fade *is* rides there too; where the Master is and
+whether a press holds [do not](#a-project-remembers-what-is-on-its-decks): a set opens with the
+fader bound to CC 1, the fade where it was saved, the mix at its full brightness and nothing held.
 
 **It is written where a control write is written, without the bus.** The synth moves the plan's
 balance on the tick the CC arrives, keeps it across a plan built before the editor saw it, and
 lets a hand's later move win — the three rules every control write already keeps, with the
 plan generation standing in for the graph generation. The editor lands it with
 `Mixer::set_balance` rather than a `Command`, because moving the fade never was an edit.
-Blackout and Freeze are written the same way. A hand's move is said to the synth as well as
+The Master, Blackout and Freeze are written the same way. A hand's move is said to the synth as well as
 sent, `mixer::Hands` on `Msg::Fade`, because "the editor's value differs from the one the
 write found" is how the synth tells an answer from a stale fade, and a hand pressing a press
 back puts it exactly where the write found it.
@@ -5491,12 +5492,16 @@ that blacked the projector and left the stream showing the patch would be a pres
 could trust. An Output's own picture, its window and its Send rows are not touched: they are
 an Output, not the show, and a performer watching one while the room is black is the point.
 
+**The Master is the mix's in the same way, over Freeze and under Blackout**, so a frozen frame can
+be faded out. It is the brightness of the picture and not its alpha: at 0 the mix is opaque black,
+since a way out that carries alpha would otherwise show what is behind it.
+
 **Blackout keeps drawing the mix underneath; Freeze does not.** Letting Blackout go shows the
 mix as it stands on the next frame rather than the one from before the black. Freeze has
 nothing to draw: the frame it holds is the one it shows.
 
 **Not saved and not an edit**, by [the decision above](#a-project-remembers-what-is-on-its-decks);
-both start off at launch and on Open and New.
+both start off, and the Master at 1, at launch and on Open and New.
 
 ### Quit, Open and New ask while the show is going out
 
@@ -6932,12 +6937,14 @@ sound and picture have one time and there is nothing to keep in sync; a render h
 code, its clock stepped. A device's sound is dated by its arrival, and its drift is taken up 60 ms
 at a time. See [media.md](media.md#monitoring).
 
-**Chosen: a Sound select, on the Main Input.** *Main Input*, *What you hear* or *None*. The Main
-Input is what the show is played to, and it is most often turned down in the monitor because the
-room is already playing it, so a file that had only what is turned up would come out silent for
-the commonest show there is. **Rejected: both at once**, the Main Input and everything turned up:
-where the Main Input is the system's own sound, whatever is turned up is in it already, and would
-be there twice. **Rejected: a level.** The Main Input's is the room's or the file's, and an editor
+**Chosen: a Sound select, on *None*.** *None*, *Main Input* or *What you hear*. An Output's file
+is its picture, and has a sound when one is asked for; a timeline's has the timeline's, since a
+film has its sound. The Main Input is a choice beside *What you hear* because the show is played
+to it and it is most often turned down in the monitor, the room already playing it: a file with
+only what is turned up would be silent for the commonest show there is. **Rejected: the Main
+Input unless told otherwise**: a loop made to be looked at came out with whatever was playing.
+**Rejected: both at once**, the Main Input and everything turned up: where the Main Input is the
+system's own sound, whatever is turned up is in it already, and would be there twice. **Rejected: a level.** The Main Input's is the room's or the file's, and an editor
 has a fader.
 
 ### The Status box is a terminal pane with a verdict first, and waiting is what the CPU clock did not see

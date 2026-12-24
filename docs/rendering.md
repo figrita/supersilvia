@@ -303,6 +303,14 @@ shown again is newer than the black to an outlet that sends only newer frames �
 allocates anything when it is pressed: the texel is the mixer's from the start, and the ring
 is the ring. See [decisions.md](decisions.md#blackout-and-freeze-are-the-mixs-and-every-way-out-shows-them).
 
+**The Master is there too** (`MixerJob::master`): under 1 the mix is drawn into a texture of its
+own that no viewer reads, and from there into the ring, faded toward opaque black in all four
+channels, which is the *Simple mix* with an empty deck. It is even in the values as they are kept,
+as that crossfade is. At 1 the mix goes straight into the ring and there is no second pass. The mix
+as it was is kept beside the ring because Freeze draws no new one: a frozen frame is drawn again
+from it when the Master moves, and is itself again at 1. A frame frozen at 1 is copied there on the
+first move.
+
 An Output on a deck with nothing plugged in publishes black, as any unplugged Output does,
 so unplugging the live deck's input blacks the projector. That is the DJ pulling the record
 off, and it is deliberate; the mixer holds nothing on an Output's behalf.
@@ -372,6 +380,15 @@ Everything else that remembers is one for the patch and is of the clip in front:
 measurement, a node on the CPU, another Output in a loop. The rest of the picture is still each
 clip's own. Where the clip reaches the Output through those alone every take would be the same
 picture, so none are drawn (`OutputRenderer::splits`), and all show the one in front.
+
+**The clip of an Output with a Lens keeps its last picture, for its row** (`render/last.rs`). Every
+frame in a ring says which clip it is of, so the last one drawn for a clip is that clip's picture, and
+costs nothing for as long as the Output draws nothing after it. An Output that goes on to another
+clip, or draws while none of its clips is on the frame, first leaves a copy of that frame behind, 160
+pixels tall at the most, and so does a take that ends. That is one small blit as the playhead leaves
+a clip, and none while it is away. The editor finds them by timeline and clip in `Published::clips`.
+Every edit tells the renderer which clips there are (`FrameJob::clips`), and the pictures of the
+others go.
 
 **A clip that changes what is beneath it is shown instead of that**, and not over it, as far as its
 box, its edge and its opacity cover a pixel (`onto` in `composite.wgsl`). Laid over it, a blurred title
@@ -1172,8 +1189,9 @@ counts in hundredths of a second, so frame `i` is held from `round(100 i ÷ fps)
 `round(100 (i + 1) ÷ fps)` hundredths and a loop lasts its length to the hundredth; a browser
 holds any frame under two hundredths for ten, so a GIF plays as rendered at 50 fps and under.
 
-**A video has the sound that plays while it is on screen**, unless its **Sound** says *None*. A
-tick at `T` plays each source from where the last tick left it, so what is heard under a frame is
+**A video has the sound its Sound asks for, as it plays while the picture is on screen.** An
+Output asks for *None* unless told otherwise, and a timeline for its own. A tick at `T` plays
+each source from where the last tick left it, so what is heard under a frame is
 known once the next one is stepped to: the sound of the last frame is had by one tick past it
 that draws nothing. Every source is driven to the frame's own time, so the sound is exact at any
 frame rate, and the first sample is the first kept frame's. A device says nothing in a render,
@@ -1300,10 +1318,10 @@ counted as nothing. A first slot with nothing before it is black. So the file is
 show was — sixty seconds of performance is sixty seconds of film, to the nearest frame — and the
 row's **dropped** count is exactly the frames in the file that are a repeat it did not mean.
 
-**It has the show's sound**, unless its Record section's **Sound** says *None*: the Main Input's,
-or everything that is turned up, taken off [the mix](media.md#monitoring) by a tape that starts
-on the first slot. A sound is on the moment it was heard, which is the moment its picture was
-drawn. The tape is read 150 ms behind the clock, the time a device's block has to arrive, and a
+**It has the show's sound where its Record section's Sound asks for one**, which is *None* unless
+told otherwise: the Main Input's, or everything that is turned up, taken off [the
+mix](media.md#monitoring) by a tape that starts on the first slot. A sound is on the moment it
+was heard, which is the moment its picture was drawn. The tape is read 150 ms behind the clock, the time a device's block has to arrive, and a
 stop waits as long. Sound is handed to the writer beside the pictures and is never refused: a
 repeated frame hides a missing picture, and nothing hides a missing sound.
 

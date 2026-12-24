@@ -837,7 +837,8 @@ impl eframe::App for App {
         for action in mixer_actions {
             match action {
                 crate::ui::mixer::MixerAction::SetBalance(v) => self.set_balance(v),
-                // The fade, Blackout and Freeze learn as a node's control does: the next
+                crate::ui::mixer::MixerAction::SetMaster(v) => self.set_master(v),
+                // The fade, the Master, Blackout and Freeze learn as a node's control does: the next
                 // message binds to it, and it wears the learning ring until one does.
                 crate::ui::mixer::MixerAction::LearnMidi(target) => self.learn_midi(target),
                 crate::ui::mixer::MixerAction::SetBlackout(on) => self.set_blackout(on),
@@ -1589,20 +1590,16 @@ impl App {
         let Some(viewer) = &self.viewer else {
             return;
         };
-        self.offer(ui, thumb.rect, thumb.fit, |p| {
-            p.picture(thumb.node, thumb.port)
-        });
-        ui.painter().set(
-            thumb.slot,
-            viewer.node_callback(
-                self.link.published(),
-                thumb.rect,
-                thumb.node,
-                thumb.port,
-                thumb.fit,
-                thumb.corners,
-            ),
-        );
+        let (node, rect, fit, corners) = (thumb.node, thumb.rect, thumb.fit, thumb.corners);
+        let published = self.link.published();
+        let callback = if let Some(clip) = thumb.clip {
+            self.offer(ui, rect, fit, |p| p.clips.get(&(node, clip)).cloned());
+            viewer.clip_callback(published, rect, (node, clip), fit, corners)
+        } else {
+            self.offer(ui, rect, fit, |p| p.picture(node, thumb.port));
+            viewer.node_callback(published, rect, node, thumb.port, fit, corners)
+        };
+        ui.painter().set(thumb.slot, callback);
     }
 
     /// Where the pointer is over one of the editor's own picture surfaces, for the graph.

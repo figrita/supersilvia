@@ -270,6 +270,7 @@ fn picture(ui: &Ui, view: &View<'_>, on: Rect, out: &mut Drawn) {
     out.effects.thumbnails.push(Thumbnail {
         node: view.node,
         port: None,
+        clip: None,
         rect: on,
         slot: painter.add(Shape::Noop),
         fit: Fit::Letterbox,

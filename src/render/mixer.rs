@@ -24,11 +24,16 @@
 //! black texel at the mix's size in its place while the mix goes on being drawn underneath, so
 //! letting go shows the mix as it stands — or the frozen frame, where Freeze is still held.
 //!
+//! **So is the Master**, the brightness the mix goes out at. Under 1 the mix is drawn into a
+//! texture of its own, no viewer's, and from there into the ring at that brightness, so a frozen
+//! frame gets darker and lighter with the Master as a running one does and is itself again at 1.
+//! At 1 there is no second pass.
+//!
 //! **Alpha.** The decks are premultiplied, as every Output's frame is, and so is the mix: the
 //! crossfade lerps all four channels, which is exact on premultiplied colors, and every wipe
 //! shows one deck or the other whole. The two luma wipes weigh deck A's premultiplied rgb,
 //! which is its luma over black, as a viewer shows it. An empty deck and Blackout are opaque
-//! black.
+//! black, and so is the mix with the Master at 0: it is a fade to that, of all four channels.
 //!
 //! **A claim allocates nothing**: the tick's bind group names the deck's latest view, or the
 //! shared black texel for an empty deck. The fragment builds its `uv` from
@@ -43,6 +48,7 @@ use super::shared::{self, Shared};
 use super::{Picture, Texture};
 use crate::compile::wgsl::Sampler;
 use crate::graph::NodeId;
+use crate::mixer::Method;
 
 /// What the mixer should draw this frame: the two decks and the fade between them.
 ///
@@ -53,8 +59,10 @@ pub struct MixerJob {
     pub a: Option<NodeId>,
     pub b: Option<NodeId>,
     pub balance: f32,
-    pub method: crate::mixer::Method,
+    pub method: Method,
     pub resolution: (u32, u32),
+    /// How bright the mix goes out: [`crate::mixer::Mixer::master`].
+    pub master: f32,
     /// Show black in place of the mix: [`crate::mixer::Mixer::blackout`].
     pub blackout: bool,
     /// Draw no new mix, so the last one goes on being shown: [`crate::mixer::Mixer::freeze`].
@@ -67,8 +75,9 @@ impl Default for MixerJob {
             a: None,
             b: None,
             balance: -1.0,
-            method: crate::mixer::Method::Blend,
+            method: Method::Blend,
             resolution: crate::nodes::output::DEFAULT_RESOLUTION,
+            master: crate::mixer::MASTER.max,
             blackout: false,
             freeze: false,
         }
@@ -89,7 +98,8 @@ struct Mix {
     aspect_a: f32,
     aspect_b: f32,
     method: i32,
-    pad: vec2f,
+    master: f32,
+    pad: f32,
 }
 @group(0) @binding(0) var<uniform> m: Mix;
 @group(0) @binding(1) var deck_sampler: sampler;
@@ -108,7 +118,10 @@ fn mix_odd(x: f32) -> bool {
 
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
-    let uv = frag_coord.xy / m.resolution;
+    return mix(vec4f(0.0, 0.0, 0.0, 1.0), crossed(frag_coord.xy / m.resolution), m.master);
+}
+
+fn crossed(uv: vec2f) -> vec4f {
     let viewport_aspect = m.resolution.x / m.resolution.y;
     let uv_a = vec2f((uv.x - 0.5) * (viewport_aspect / m.aspect_a) + 0.5, uv.y);
     let uv_b = vec2f((uv.x - 0.5) * (viewport_aspect / m.aspect_b) + 0.5, uv.y);
@@ -149,6 +162,29 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
 /// The size of `Mix` in [`MIX`], in bytes.
 const BLOCK: u64 = 32;
 
+/// One draw of [`MIX`] but its size: what it crosses, how, and how bright.
+struct Cross<'a> {
+    a: Option<(&'a wgpu::TextureView, f32)>,
+    b: Option<(&'a wgpu::TextureView, f32)>,
+    balance: f32,
+    method: Method,
+    master: f32,
+}
+
+impl<'a> Cross<'a> {
+    /// One picture as it is, at this brightness.
+    fn only(texture: &wgpu::Texture, view: &'a wgpu::TextureView, master: f32) -> Self {
+        let aspect = texture.width() as f32 / texture.height().max(1) as f32;
+        Self {
+            a: Some((view, aspect)),
+            b: None,
+            balance: -1.0,
+            method: Method::Blend,
+            master,
+        }
+    }
+}
+
 /// A deck's picture this tick: an Output's latest frame and its size.
 pub struct Deck<'a> {
     pub view: &'a wgpu::TextureView,
@@ -163,14 +199,91 @@ impl<'a> Deck<'a> {
     }
 }
 
-/// The mix and its ring.
-pub struct Mixer {
+/// What [`MIX`] is drawn with.
+struct Stage {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
-    /// The one draw's uniform block, rewritten on the tick it draws.
-    block: wgpu::Buffer,
+    /// The uniform blocks of a tick's draws, the mix's and the Master's, rewritten on the tick
+    /// they draw.
+    blocks: [wgpu::Buffer; 2],
+}
+
+impl Stage {
+    /// Record one draw of [`MIX`] over the whole of `target`, which is `size`: the first or the
+    /// second of its tick.
+    #[allow(clippy::too_many_arguments)]
+    fn pass(
+        &self,
+        gpu: &Gpu,
+        shared: &Shared,
+        recording: &mut Recording,
+        nth: usize,
+        cross: &Cross<'_>,
+        target: &wgpu::TextureView,
+        (width, height): (u32, u32),
+    ) {
+        let aspect = |d: Option<(&wgpu::TextureView, f32)>| d.map_or(1.0, |(_, aspect)| aspect);
+        let mut bytes = [0u8; BLOCK as usize];
+        let words: [[u8; 4]; 7] = [
+            (width as f32).to_le_bytes(),
+            (height as f32).to_le_bytes(),
+            cross.balance.clamp(-1.0, 1.0).to_le_bytes(),
+            aspect(cross.a).to_le_bytes(),
+            aspect(cross.b).to_le_bytes(),
+            cross.method.index().to_le_bytes(),
+            cross.master.to_le_bytes(),
+        ];
+        for (at, word) in words.iter().enumerate() {
+            bytes[at * 4..at * 4 + 4].copy_from_slice(word);
+        }
+        let block = &self.blocks[nth];
+        gpu.queue().write_buffer(block, 0, &bytes);
+        let view_a = cross.a.map_or(shared.black(), |(view, _)| view);
+        let view_b = cross.b.map_or(shared.black(), |(view, _)| view);
+        let group = gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mix"),
+            layout: &self.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: block.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(shared.sampler(Sampler::MirrorLinear)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(view_a),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(view_b),
+                },
+            ],
+        });
+        let mut pass = shared::begin(
+            recording.encoder(),
+            target,
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            "mix",
+        );
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+/// The mix and its ring.
+pub struct Mixer {
+    stage: Stage,
     /// Made on the first tick.
     ring: Option<Ring>,
+    /// The Master the latest mix in the ring was drawn at.
+    master: f32,
+    /// That mix as it is with the Master at 1. Made the first time the Master is under 1, and
+    /// read only where `master` is.
+    under: Option<Texture>,
     /// Mixes not drawn because every target was held or on the GPU, since the run began.
     dropped: u64,
     /// The latest mix is of two empty decks, so another of them would be the same black.
@@ -234,11 +347,13 @@ impl Mixer {
             Format::Byte.texture_format(),
             "mix",
         );
-        let block = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("mix"),
-            size: BLOCK,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let blocks = ["mix", "master"].map(|label| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: BLOCK,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
         let black = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("blackout"),
@@ -269,10 +384,14 @@ impl Mixer {
         );
         let view = black.create_view(&wgpu::TextureViewDescriptor::default());
         Self {
-            pipeline,
-            layout,
-            block,
+            stage: Stage {
+                pipeline,
+                layout,
+                blocks,
+            },
             ring: None,
+            master: crate::mixer::MASTER.max,
+            under: None,
             dropped: 0,
             blank: false,
             black: Texture::new(black, view),
@@ -328,8 +447,8 @@ impl Mixer {
     }
 
     /// Record this tick's mix of `a` and `b` into `recording`, where there is a target free.
-    /// An empty deck is black. Under Freeze nothing is drawn, and the newest finished mix
-    /// goes on being the one shown.
+    /// An empty deck is black. Under Freeze only the Master draws, where it has moved, and
+    /// otherwise the newest finished mix goes on being the one shown.
     pub fn draw(
         &mut self,
         gpu: &Gpu,
@@ -339,7 +458,7 @@ impl Mixer {
         a: Option<Deck<'_>>,
         b: Option<Deck<'_>>,
     ) {
-        if job.freeze {
+        if job.freeze && job.master == self.master {
             return;
         }
         let Some(ring) = &mut self.ring else {
@@ -347,7 +466,7 @@ impl Mixer {
         };
         let (a, b) = (a.map(Deck::split), b.map(Deck::split));
         let blank = a.is_none() && b.is_none();
-        if blank && self.blank {
+        if blank && self.blank && !job.freeze {
             return;
         }
         let Some(slot) = ring.free_slot(gpu, gpu.completed()) else {
@@ -355,58 +474,49 @@ impl Mixer {
             self.blank = false;
             return;
         };
-        let (width, height) = ring.size();
-        let aspect = |d: Option<(&wgpu::TextureView, f32)>| d.map_or(1.0, |(_, aspect)| aspect);
-        let mut block = [0u8; BLOCK as usize];
-        let words: [[u8; 4]; 6] = [
-            (width as f32).to_le_bytes(),
-            (height as f32).to_le_bytes(),
-            job.balance.clamp(-1.0, 1.0).to_le_bytes(),
-            aspect(a).to_le_bytes(),
-            aspect(b).to_le_bytes(),
-            job.method.index().to_le_bytes(),
-        ];
-        for (at, word) in words.iter().enumerate() {
-            block[at * 4..at * 4 + 4].copy_from_slice(word);
+        let ring = &*ring;
+        let (to, latest) = (&ring.slot(slot).view, ring.latest());
+        let (size, full) = (ring.size(), crate::mixer::MASTER.max);
+        // The mix as it is: of the decks, or the frozen one. A frozen one that the Master has
+        // been under is in `under` already.
+        let mix = if !job.freeze {
+            Some(Cross {
+                a,
+                b,
+                balance: job.balance,
+                method: job.method,
+                master: full,
+            })
+        } else if self.master == full {
+            Some(Cross::only(&latest.texture, &latest.view, full))
+        } else {
+            None
+        };
+        match mix {
+            Some(mix) if job.master == full => {
+                self.stage.pass(gpu, shared, recording, 0, &mix, to, size);
+            }
+            mix => {
+                let fits = |t: &Texture| (t.texture.width(), t.texture.height()) == size;
+                let under = self.under.take();
+                let under = under.filter(|under| mix.is_none() || fits(under));
+                let under = under.unwrap_or_else(|| target(gpu, size));
+                if let Some(mix) = mix {
+                    self.stage
+                        .pass(gpu, shared, recording, 0, &mix, &under.view, size);
+                }
+                let dim = Cross::only(&under.texture, &under.view, job.master);
+                self.stage.pass(gpu, shared, recording, 1, &dim, to, size);
+                self.under = Some(under);
+            }
         }
-        gpu.queue().write_buffer(&self.block, 0, &block);
-        let view_a = a.map_or(shared.black(), |(view, _)| view);
-        let view_b = b.map_or(shared.black(), |(view, _)| view);
-        let group = gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("mix"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.block.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(shared.sampler(Sampler::MirrorLinear)),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(view_a),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::TextureView(view_b),
-                },
-            ],
-        });
-        {
-            let mut pass = shared::begin(
-                recording.encoder(),
-                &ring.slot(slot).view,
-                wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                "mix",
-            );
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
+        if let Some(ring) = &mut self.ring {
+            ring.commit(slot);
         }
-        ring.commit(slot);
-        self.blank = blank;
+        self.master = job.master;
+        if !job.freeze {
+            self.blank = blank;
+        }
     }
 
     /// What was recorded since the last submission went in `ticket`'s.
@@ -473,4 +583,24 @@ impl Mixer {
     pub fn dropped(&self) -> u64 {
         self.dropped
     }
+}
+
+/// What the mix is drawn into on its way through the Master.
+fn target(gpu: &Gpu, (width, height): (u32, u32)) -> Texture {
+    let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+        label: Some("mix before the Master"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: Format::Byte.texture_format(),
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    Texture::new(texture, view)
 }

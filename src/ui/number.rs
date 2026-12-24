@@ -54,16 +54,24 @@ const STEP_FLOOR: f32 = 0.001;
 /// something a drag can grab.
 const VALUE_PAD: f32 = 4.0;
 
+/// A control long enough to be aimed at: a drag puts it where the pointer is, so the hand and
+/// what it moves travel together.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fader {
+    /// Between two ends, by the letter each has: a cap on a groove ([`fader_chrome`]).
+    Between(&'static str, &'static str),
+    /// Up from nothing: the bar every number is, filled to the pointer.
+    Level,
+}
+
 // What a control is told about itself, each read alone.
 #[allow(clippy::struct_excessive_bools)]
 pub struct NumberSpec {
     /// What a person calls this control, for its tooltip. Empty where the name it is found by
     /// is one a person reads already.
     pub label: &'static str,
-    /// A fader rather than a scrub, with what stands at its two ends: a cap on a groove
-    /// ([`fader_chrome`]), and a drag puts the cap where the pointer is, so the hand and the cap
-    /// travel together. For a control long enough to be aimed at.
-    pub fader: Option<(&'static str, &'static str)>,
+    /// A fader rather than a scrub.
+    pub fader: Option<Fader>,
     pub value: f32,
     /// What the definition says this control is when nothing has been dialed: `D`.
     pub default: f32,
@@ -404,8 +412,8 @@ fn chrome(
     typing: bool,
     zoom: f32,
 ) -> Chrome {
-    if let Some(ends) = spec.fader {
-        return fader_chrome(ui, rect, spec, ends, typing, theme);
+    if let Some(Fader::Between(low, high)) = spec.fader {
+        return fader_chrome(ui, rect, spec, (low, high), typing, theme);
     }
     let radius = CornerRadius::same(theme::RADIUS_SM);
     let painter = ui.painter();
@@ -547,6 +555,14 @@ fn chrome(
         inc_rect,
         field: trough,
     }
+}
+
+/// What a right-click opens at `at` where a control's ends are not a hand's to set: its
+/// default, and whether it was chosen.
+pub fn default_menu(ui: &Ui, at: Pos2, theme: &Theme) -> crate::ui::popup::Shown<bool> {
+    crate::ui::popup::Popup::new(ui.id().with("number menu"), at).show(ui.ctx(), theme, |ui| {
+        ui.selectable_label(false, "Default").clicked()
+    })
 }
 
 /// How tall a fader is.
@@ -822,7 +838,8 @@ pub fn scrub(
     // there is no separate fit to fall out of step and clip the unit off, as silvia's does.
     // A varying value's picture says what the word would, so the word is left off it, and a
     // fader's cap says it against its ticks; the hover says it in digits.
-    let shown = if spec.fader.is_some() || spec.varying && spec.picture.is_some() {
+    let capped = matches!(spec.fader, Some(Fader::Between(..)));
+    let shown = if capped || spec.varying && spec.picture.is_some() {
         String::new()
     } else {
         spec.with_unit()
@@ -1248,7 +1265,7 @@ fn typed_entry(
     };
 
     let field = chrome(ui, rect, spec, theme, true, true, zoom).field;
-    if spec.fader.is_some() {
+    if matches!(spec.fader, Some(Fader::Between(..))) {
         // A recess of its own over the groove, since a fader has no digits to edit in place.
         ui.painter()
             .rect_filled(field, theme::RADIUS_SM, theme.well());

@@ -26,6 +26,7 @@
 use super::gpu::Gpu;
 use super::lease::Lease;
 use super::shared::{self, Shared};
+use super::takes::Take;
 
 /// Maximum slots: latest, shown, one to draw, and two held by slower viewers.
 pub const RING: usize = 5;
@@ -74,6 +75,8 @@ pub struct Slot {
     drawn: u64,
     /// The synth tick that drew this frame.
     tick: u64,
+    /// The clip this frame is of.
+    pub clip: Option<Take>,
 }
 
 pub struct Ring {
@@ -85,6 +88,8 @@ pub struct Ring {
     /// Frames drawn into this ring, counting every clear and carry as one.
     count: u64,
     tick: u64,
+    /// The clip the next frame drawn is of.
+    clip: Option<Take>,
 }
 
 impl Ring {
@@ -105,6 +110,7 @@ impl Ring {
             height,
             count: 0,
             tick: 0,
+            clip: None,
         };
         ring.slots.push(new_slot(gpu, width, height, format));
         shared::clear(encoder, &ring.slots[0].view, format.blank());
@@ -114,6 +120,15 @@ impl Ring {
 
     pub fn set_tick(&mut self, tick: u64) {
         self.tick = tick;
+    }
+
+    /// Say which clip the frames drawn from now on are of.
+    pub fn set_clip(&mut self, clip: Option<Take>) {
+        self.clip = clip;
+    }
+
+    pub fn clip(&self) -> Option<Take> {
+        self.clip
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -238,10 +253,15 @@ impl Ring {
     /// Slot `i` has been drawn: it becomes the latest, unfinished until its submission is
     /// made and has finished.
     pub fn commit(&mut self, i: usize) {
+        self.commit_of(i, self.clip);
+    }
+
+    fn commit_of(&mut self, i: usize, clip: Option<Take>) {
         self.count += 1;
         let s = &mut self.slots[i];
         s.drawn = self.count;
         s.tick = self.tick;
+        s.clip = clip;
         s.serial = None;
         s.done = false;
     }
@@ -270,7 +290,7 @@ impl Ring {
             latest
         };
         shared::clear(encoder, &self.slots[i].view, self.format.blank());
-        self.commit(i);
+        self.commit_of(i, None);
         true
     }
 
@@ -309,8 +329,9 @@ impl Ring {
             (width, height),
             self.format,
         );
+        let clip = self.latest().clip;
         self.slots.push(slot);
-        self.commit(self.slots.len() - 1);
+        self.commit_of(self.slots.len() - 1, clip);
         true
     }
 
@@ -350,15 +371,15 @@ impl Ring {
         kept
     }
 
-    /// Make a frame [`Ring::keep`] copied the latest again, at its own size, which the ring
-    /// draws at from here, and say whether it did. Copied, not scaled: the frame feedback
+    /// Make a frame [`Ring::keep`] copied, of `clip`, the latest again, at its own size, which the
+    /// ring draws at from here, and say whether it did. Copied, not scaled: the frame feedback
     /// reads next is the one kept, to the bit. A ring with no slot free for it and its latest
     /// held by a viewer says no, and the next call asks again.
     pub fn put_back(
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
-        kept: &wgpu::Texture,
+        (kept, clip): (&wgpu::Texture, Option<Take>),
         completed: u64,
     ) -> bool {
         (self.width, self.height) = (kept.width(), kept.height());
@@ -378,7 +399,7 @@ impl Ring {
             self.slots[i].texture.as_image_copy(),
             kept.size(),
         );
-        self.commit(i);
+        self.commit_of(i, clip);
         true
     }
 
@@ -465,5 +486,6 @@ fn new_slot(gpu: &Gpu, width: u32, height: u32, format: Format) -> Slot {
         done: false,
         drawn: 0,
         tick: 0,
+        clip: None,
     }
 }

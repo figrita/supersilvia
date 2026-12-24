@@ -3344,9 +3344,9 @@ agent-driven layer reach every control and no cable, and
 
 An Output carries its render on itself, in silvia's offline output's shape merged onto the one
 node, under a **Render** heading that folds it, closed on a new Output: **Save as** — a PNG
-sequence, a video file or an animated GIF — **Sound**, what a video file has in it: the *Main Input*, *What
-you hear* or *None*, and *video only* in the select's place for the other two — **FPS**, **Duration** in seconds,
-**Supersampling**, **Before start** — black, the first frame held, or the patch running — for
+sequence, a video file or an animated GIF — **Sound**, what a video file has in it: *None* on
+a new Output, the *Main Input* or *What you hear*, and *video only* in the select's place for the
+other two — **FPS**, **Duration** in seconds, **Supersampling**, **Before start** — black, the first frame held, or the patch running — for
 **Warm-up** frames, and one button (`nodes::output::RENDER_SETTINGS`). (The option's key stays `offline`, silvia's own name
 for the section and what every saved file holds; the heading reads what is under it.) The
 numbers are hidden controls of the node, so they are document data, undoable and saved; the
@@ -3413,9 +3413,9 @@ other two; not `record`, which is the Record button's name.) Under it, three row
   from the Render section's FPS, so a film rendered at one rate and a set recorded at another
   are each set once. It is read once, at Record, so it goes inert while this Output records,
   and while any render runs, as every Render number does.
-- **Sound**, what the recording listens to, apart from the render's (`recordSound`): the *Main
-  Input* as it comes in, whatever its Monitor is at, on a new Output; *What you hear*, everything
-  that is turned up; or *None*. Read once, at Record.
+- **Sound**, what the recording listens to, apart from the render's (`recordSound`): *None* on a
+  new Output; the *Main Input* as it comes in, whatever its Monitor is at; or *What you hear*,
+  everything that is turned up. Read once, at Record.
 - **The Record row**, which records the Output live, to a video in `recordings/` — or the
   folder Preferences ▸ Files names — while the show plays — the [live recording](rendering.md#live-recording). It is a way out's row in
   shape and size: a dot and one line, and one button at its right. The heading over it is its
@@ -3565,14 +3565,14 @@ Render section's own numbers are not: the Output lists them as `NodeDef::unbinda
 about its Frame History, which is `midi-disabled` for the reason a control nobody turns
 mid-set does not want a knob. The Main Input's controls and the
 Main Mixer's method and resolution are the rig's rather than a node's ports and have no
-address either. **The fade, Blackout and Freeze have one**: the crossfade is the one control
+address either. **The fade, the Master, Blackout and Freeze have one**: the two are the controls
 a VJ would most want on a fader, and the two presses are what a hand reaches for when the set
-goes wrong, so `Alt` + click on the **A / B balance**, **Blackout** or **Freeze** binds it
-exactly as a node's control does. Each wears the same dot — after the fade's caption, `A / B
+goes wrong, so `Alt` + click on the **A / B balance**, the **Master**, **Blackout** or **Freeze**
+binds it exactly as a node's control does. Each wears the same dot — after the fade's caption, `A / B
 balance bound to CC 1 ch 1`, and on a press's top-left corner, `Blackout bound to Note C2
 ch 10` — and its row in the window names *Main Mixer*, a link that unfolds the panel, and the
 control, with the `✕` that forgets it. The binding is saved with the project as the others
-are, and so is where the fade is; whether a press holds [is
+are, and so is where the fade is; where the Master is and whether a press holds [are
 not](decisions.md#a-project-remembers-what-is-on-its-decks). See [media.md](media.md#the-map).
 
 **A fader out of pick-up wears a ghost.** With [soft takeover](#the-preferences-window) on, a
@@ -4131,7 +4131,8 @@ id used both ways comes back from its folded turn remembering the spine's width.
 
 The right panel is silvia's Main Mixer, drawn by `ui/mixer.rs` over
 [the mixer](rendering.md#the-mixer), and it reads downwards as a show does: what the audience
-sees, the two decks it is made of, the hand's fade between them, then the settings. **All of it is
+sees, the two decks it is made of, the hand's fade between them, what holds the whole of it, then
+the settings. **All of it is
 on screen in a window 720 points tall** at the panel's own 380 points of width; a shorter window
 or a wider panel scrolls.
 
@@ -4157,10 +4158,16 @@ as long as the panel and is aimed at. The tree names it `A / B balance`, from �
 click binds it to a MIDI knob, see [the MIDI window](#the-midi-window), and a binding's dot stands
 on its corner.
 
-**Blackout and Freeze are two presses side by side under the fade**, each half the panel and
+**The Master is how bright the mix goes out**, a bar under the fade, as full as the mix is bright:
+1 is the picture as it is and 0 is black, wherever the mix is shown, as for Blackout below. It is an
+`s-number` as long as the panel, so its drag is a fader's: the bar is filled to where the pointer is.
+A right-click opens its default. It is 1 at every launch and on every Open and New, and not saved.
+
+**Blackout and Freeze are two presses side by side under the Master**, each half the panel and
 an `s-number`'s height. **Blackout** takes the mix to black until it is pressed again;
 **Freeze** shows the mix's last frame again and again until it is pressed again, while the
-decks go on underneath. Both held is black, and letting Blackout go shows the frozen frame.
+decks go on underneath. Both held is black, and letting Blackout go shows the frozen frame. The
+Master takes a frozen frame down and up as it does a running one.
 Each holds **wherever the mix is shown** — this panel's preview, the mix behind the canvas, a
 picture window of the mix, NDI and Syphon or Spout — because the audience sees the show through any of
 them ([rendering.md](rendering.md#the-mixer)). A held press is lit, with a `●` before
@@ -4590,9 +4597,10 @@ Its name, with [its patch](#patches-and-effects) after it; a file's pictures alo
 (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it, on a curve that lifts
 what is quiet); its fades as the slopes they are; its speed where that is not 1; and a chain
 where it is linked. Files, patches, words and sounds each have a color of the theme's, and a patch
-its live picture at its beginning. A selected clip has an outline and its keys along its foot, one
-diamond for every frame with a key on it. A file being converted has a bar along its foot and can be
-edited meanwhile, and one that is gone says so in words.
+its live picture at its beginning, [an effect's being its own](#patches-and-effects). A selected
+clip has an outline and its keys along its foot, one diamond for every frame with a key on it. A
+file being converted has a bar along its foot and can be edited meanwhile, and one that is gone
+says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
 strip is one mesh and a wave another, and a Volume with keys has only as many points as look round
@@ -4655,7 +4663,13 @@ does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to 
 
 **A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
 clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
-patch is, and has no picture.
+patch is.
+
+**An effect's clip has the picture it last had.** What an effect is made of is there only while the
+playhead is on its clip, so its picture lives then and stays as it was from then on. Clips that share
+a patch have one each ([rendering.md](rendering.md#a-timelines-picture)). Until it has had one, the
+icon of the node its patch is named after is in the middle of it, faint, on the clip's own ground
+(`timeline::icon_of`). The pictures are not saved.
 
 **A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
 nodes of a patch made from the timeline are side by side, each clear of the next.
@@ -4984,8 +4998,8 @@ observe what the editor is doing at all.
 
 **There is no projector.** The mix is a picture like any other and wears the same pair of
 marks, drawn in the Main Mixer panel's **Window** row, where they can be named in words. *Open projector*, View ▸ Projector and the projector's own kind of
-window are gone; what they did is the mix's pop-out. **A window of the mix shows Blackout and
-Freeze** as every other way the mix is shown does — see [the Main Mixer
+window are gone; what they did is the mix's pop-out. **A window of the mix shows the Master,
+Blackout and Freeze** as every other way the mix is shown does — see [the Main Mixer
 panel](#the-main-mixer-panel). While any picture window is open, Quit, Open and New ask
 first ([the confirm](#the-menu-bar)); `Escape` closing one does not.
 
@@ -5228,7 +5242,7 @@ that has the runtime, and it sends nothing here.
 `node_widget::ndi_mark`, named *send the mix over NDI* — sends the mix as `supersilvia Mix`,
 opaque, lit while it does. Session state, **not saved**, as the Syphon mark is. Where the
 runtime is missing, its hover says so and a click does nothing. What it sends is the mix as
-the audience sees it, Blackout and Freeze included, and the Syphon mark's is the same; while
+the audience sees it, the Master, Blackout and Freeze included, and the Syphon mark's is the same; while
 either sends, Quit, Open and New ask first.
 
 **Receiving** is the Main Input's *NDI* source and the **NDI** node, each with a menu of the

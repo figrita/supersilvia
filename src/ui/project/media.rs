@@ -534,6 +534,7 @@ pub(in crate::ui) fn patch(
     let live = crate::ui::Thumbnail {
         node,
         port: None,
+        clip: None,
         rect: screen,
         slot,
         fit: crate::render::viewer::Fit::Letterbox,

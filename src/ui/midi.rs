@@ -232,7 +232,7 @@ fn mappings(ui: &mut Ui, view: &MidiView<'_>, theme: &Theme, actions: &mut Vec<M
                             }
                             ui.label(RichText::new(port.key).color(theme.text_secondary()));
                         }
-                        Target::Balance | Target::Blackout | Target::Freeze => {
+                        Target::Balance | Target::Master | Target::Blackout | Target::Freeze => {
                             if ui.link(MIXER).clicked() {
                                 actions.push(MidiAction::ShowMixer);
                             }
@@ -335,13 +335,14 @@ const MIXER: &str = "\u{1f39a} Main Mixer";
 /// A mixer control as the panel names it.
 fn mixer_control(target: Target) -> &'static str {
     match target {
+        Target::Master => "Master",
         Target::Blackout => "Blackout",
         Target::Freeze => "Freeze",
         Target::Port(_) | Target::Balance => "A / B balance",
     }
 }
 
-/// A control as a person reads it: the node, then the port's own label; or the mixer's fade.
+/// A control as a person reads it: the node, then the port's own label; or the mixer's own.
 fn control_name(graph: &Graph, target: Target) -> String {
     match target {
         Target::Port(port) => {
@@ -351,7 +352,7 @@ fn control_name(graph: &Graph, target: Target) -> String {
                 .map_or(port.key, |i| i.label);
             format!("{} {label}", node_name(graph, port.node))
         }
-        Target::Balance | Target::Blackout | Target::Freeze => {
+        Target::Balance | Target::Master | Target::Blackout | Target::Freeze => {
             format!("{MIXER} {}", mixer_control(target))
         }
     }

@@ -15,7 +15,7 @@
 //! The target is a [`Target`]: almost always a [`PortRef`], since a number control is keyed by
 //! its node and key — a port's, or a hidden one a region draws, which has the same address
 //! and no port — and an action input *is* a port, so one address covers all three. What is
-//! not on a node is the Main Mixer's three show controls — the fade, Blackout and Freeze, the
+//! not on a node is the Main Mixer's show controls — the fade, the Master, Blackout and Freeze, the
 //! rig's rather than a node's and the things a VJ most wants under a hand — so the target is
 //! an enum with an arm for each rather than a second map kept in step with the first.
 
@@ -27,10 +27,12 @@ use std::collections::BTreeMap;
 pub enum Target {
     /// A number control or an action input on a node, a port's or one a region draws.
     Port(PortRef),
-    /// The Main Mixer's A / B balance, −1 to +1. The rig's rather than the patch's, and the
-    /// one control there that answers to a knob: which deck is on air is a button on the
-    /// Output, and the method and resolution are nothing a hand turns mid-set.
+    /// The Main Mixer's A / B balance, −1 to +1. The rig's rather than the patch's: which deck
+    /// is on air is a button on the Output, and the method and resolution are nothing a hand
+    /// turns mid-set.
     Balance,
+    /// The Main Mixer's Master, the brightness of the mix, 0 to 1.
+    Master,
     /// The Main Mixer's Blackout: the mix black until it is pressed again. A note toggles it;
     /// a CC holds it on at 64 and above.
     Blackout,
@@ -44,7 +46,7 @@ impl Target {
     pub fn port(self) -> Option<PortRef> {
         match self {
             Self::Port(p) => Some(p),
-            Self::Balance | Self::Blackout | Self::Freeze => None,
+            Self::Balance | Self::Master | Self::Blackout | Self::Freeze => None,
         }
     }
 
@@ -59,6 +61,7 @@ impl Target {
         match self {
             Self::Port(_) => None,
             Self::Balance => Some(BALANCE),
+            Self::Master => Some(MASTER),
             Self::Blackout => Some(BLACKOUT),
             Self::Freeze => Some(FREEZE),
         }
@@ -66,13 +69,13 @@ impl Target {
 
     /// Whether `graph` has this control and MIDI may drive it: the node, and a bindable input
     /// under the key — a port, or a number the node draws in a region of its own
-    /// (`NodeDef::bindable`). The fade is always there.
+    /// (`NodeDef::bindable`). The mixer's are always there.
     pub fn is_in(self, graph: &crate::graph::Graph) -> bool {
         match self {
             Self::Port(p) => graph
                 .get(p.node)
                 .is_some_and(|n| n.def.bindable(p.key).is_some()),
-            Self::Balance | Self::Blackout | Self::Freeze => true,
+            Self::Balance | Self::Master | Self::Blackout | Self::Freeze => true,
         }
     }
 }
@@ -192,7 +195,7 @@ impl Bindings {
     /// The map as the project file writes it: a port's key is a definition's
     /// `&'static str`, which no file can hold, so it goes out as a string and comes back
     /// through the node's own port list — the same trip a cable makes. A mixer control goes
-    /// out by name — `{"mixer": "balance"}`, `"blackout"`, `"freeze"` — rather than an id,
+    /// out by name — `{"mixer": "balance"}`, `"master"`, `"blackout"`, `"freeze"` — rather than an id,
     /// since it is nothing the graph holds.
     pub fn saved(&self) -> Vec<Saved> {
         self.0
@@ -204,9 +207,11 @@ impl Bindings {
                         node: p.node,
                         key: p.key.to_string(),
                     }),
-                    Target::Balance | Target::Blackout | Target::Freeze => SavedTarget::Mixer {
-                        mixer: b.target.mixer_name().unwrap_or(BALANCE).to_string(),
-                    },
+                    Target::Balance | Target::Master | Target::Blackout | Target::Freeze => {
+                        SavedTarget::Mixer {
+                            mixer: b.target.mixer_name().unwrap_or(BALANCE).to_string(),
+                        }
+                    }
                 },
             })
             .collect()
@@ -231,10 +236,14 @@ impl Bindings {
                     map.bind_unchecked(row.trigger, PortRef::new(target.node, key));
                 }
                 SavedTarget::Mixer { mixer } => {
-                    if let Some(target) = [Target::Balance, Target::Blackout, Target::Freeze]
-                        .into_iter()
-                        .find(|t| t.mixer_name() == Some(mixer.as_str()))
-                    {
+                    let mut targets = [
+                        Target::Balance,
+                        Target::Master,
+                        Target::Blackout,
+                        Target::Freeze,
+                    ]
+                    .into_iter();
+                    if let Some(target) = targets.find(|t| t.mixer_name() == Some(mixer.as_str())) {
                         map.bind_unchecked(row.trigger, target);
                     }
                 }
@@ -281,6 +290,7 @@ pub enum SavedTarget {
 
 /// The mixer's controls' names in the file.
 const BALANCE: &str = "balance";
+const MASTER: &str = "master";
 const BLACKOUT: &str = "blackout";
 const FREEZE: &str = "freeze";
 
@@ -308,6 +318,7 @@ mod tests {
         let mut map = Bindings::default();
         map.bind(Trigger::Control { channel: 0, cc: 1 }, Target::Balance);
         map.bind(Trigger::Control { channel: 0, cc: 2 }, port(1, "frequency"));
+        map.bind(Trigger::Control { channel: 0, cc: 3 }, Target::Master);
         map.bind(
             Trigger::Note {
                 channel: 0,
@@ -324,6 +335,7 @@ mod tests {
         );
         let json = serde_json::to_string(&map.saved()).expect("serializes");
         assert!(json.contains(r#"{"mixer":"balance"}"#), "{json}");
+        assert!(json.contains(r#"{"mixer":"master"}"#), "{json}");
         assert!(json.contains(r#"{"mixer":"blackout"}"#), "{json}");
         assert!(json.contains(r#"{"mixer":"freeze"}"#), "{json}");
         assert!(json.contains(r#"{"node":1,"key":"frequency"}"#), "{json}");
@@ -344,8 +356,12 @@ mod tests {
             })
         );
         assert_eq!(
+            back.trigger_of(Target::Master),
+            Some(Trigger::Control { channel: 0, cc: 3 })
+        );
+        assert_eq!(
             back.len(),
-            3,
+            4,
             "the port row named a node the graph does not have"
         );
 

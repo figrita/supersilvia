@@ -152,6 +152,7 @@ pub fn slot(
     crate::ui::Thumbnail {
         node,
         port: picture.port(),
+        clip: None,
         rect,
         slot: painter.add(eframe::egui::Shape::Noop),
         fit,

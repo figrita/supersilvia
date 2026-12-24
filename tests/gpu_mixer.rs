@@ -213,8 +213,7 @@ fn mix_job(balance: f32, method: Method, resolution: (u32, u32)) -> MixerJob {
         balance,
         method,
         resolution,
-        blackout: false,
-        freeze: false,
+        ..MixerJob::default()
     }
 }
 
@@ -390,8 +389,7 @@ fn a_claim_reallocates_nothing_and_the_mix_follows_the_deck() {
             balance: -1.0,
             method: Method::Blend,
             resolution,
-            blackout: false,
-            freeze: false,
+            ..MixerJob::default()
         },
         ..tick(0.0, outputs)
     };
@@ -1184,4 +1182,75 @@ fn freeze_holds_the_last_mix_and_blackout_shows_black_at_its_size() {
         BLUE,
         "both let go: the mix as it is now"
     );
+}
+
+/// **The Master is in the mix, before every viewer**, as Blackout is: a fade of all of it to
+/// opaque black, even in the picture's own values. It is over Freeze, so a frozen frame gets
+/// darker and lighter with it and is itself again at 1, to the byte, at a new size too.
+#[test]
+fn the_master_fades_the_mix_and_a_frozen_frame_to_black() {
+    let mut bench = Bench::new();
+    let half = wgpu::TextureFormat::Rgba16Float;
+    let glass = wgpu::Color {
+        r: 0.4,
+        g: 0.2,
+        b: 0.0,
+        a: 0.5,
+    };
+    let (_a, glass) = cleared(&bench.gpu, (64, 32), half, glass);
+    let (_b, white) = cleared(&bench.gpu, (64, 32), half, color(WHITE));
+    let deck = |view| {
+        Some(Deck {
+            view,
+            width: 64,
+            height: 32,
+        })
+    };
+    let job = |balance, master, freeze| MixerJob {
+        master,
+        freeze,
+        ..mix_job(balance, Method::HorizontalWipe, (64, 32))
+    };
+    let at = |bytes: &[u8], x: usize| -> [u8; 4] {
+        let at = (16 * 64 + x) * 4;
+        bytes[at..at + 4].try_into().expect("a texel")
+    };
+    let close = |got: [u8; 4], want: [u8; 4]| {
+        let near = got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1);
+        assert!(near, "{got:?}, not {want:?}");
+    };
+
+    // White wiped in over the left half of the glass.
+    let whole = bench.mix(&job(0.0, 1.0, false), deck(&glass), deck(&white));
+    close(at(&whole, 8), [255; 4]);
+    close(at(&whole, 56), [102, 51, 0, 128]);
+    let half = bench.mix(&job(0.0, 0.5, false), deck(&glass), deck(&white));
+    close(at(&half, 8), [128, 128, 128, 255]);
+    close(at(&half, 56), [51, 26, 0, 191]);
+    let dark = bench.mix(&job(0.0, 0.0, false), deck(&glass), deck(&white));
+    assert_eq!(at(&dark, 8), [0, 0, 0, 255]);
+    assert_eq!(at(&dark, 56), [0, 0, 0, 255], "black, and not clear");
+
+    // Frozen while it is dark, with the decks gone on to all white: what comes up is the frame
+    // that was frozen.
+    let before = shown_mix(&mut bench).drawn_tick;
+    let up = bench.mix(&job(1.0, 1.0, true), deck(&glass), deck(&white));
+    assert_eq!(up, whole, "itself again");
+    let up = shown_mix(&mut bench).drawn_tick;
+    assert!(up > before, "newer, so an outlet sends it");
+    bench.mix(&job(1.0, 1.0, true), deck(&glass), deck(&white));
+    assert_eq!(shown_mix(&mut bench).drawn_tick, up, "and drawn once");
+
+    // Frozen at 1, then taken down and up: the same, and at a new size as well.
+    let whole = bench.mix(&job(0.0, 1.0, false), deck(&glass), deck(&white));
+    bench.mix(&job(1.0, 1.0, true), deck(&glass), deck(&white));
+    let down = bench.mix(&job(1.0, 0.5, true), deck(&glass), deck(&white));
+    assert_eq!(down, half);
+    let larger = MixerJob {
+        resolution: (128, 64),
+        ..job(1.0, 0.0, true)
+    };
+    bench.mix(&larger, deck(&glass), deck(&white));
+    let up = bench.mix(&job(1.0, 1.0, true), deck(&glass), deck(&white));
+    assert_eq!(up, whole);
 }

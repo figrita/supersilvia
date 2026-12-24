@@ -6,7 +6,7 @@
 //! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
 //! and a wave another.
 
-use super::super::{Film, State, View, speeds};
+use super::super::{Film, State, View, icon_of, speeds};
 use super::lay::{Lane, Lay};
 use super::time;
 use crate::graph::NodeId;
@@ -14,9 +14,9 @@ use crate::render::viewer::{Corners, Fit};
 use crate::timeline::curve::Curve;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, End, Fps, Frames, Knob, Row, RowKind, Source, Timeline};
-use crate::ui::Thumbnail;
 use crate::ui::icon::{self, Icon};
 use crate::ui::theme::{self, Hsl, Theme};
+use crate::ui::{Thumbnail, emoji};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
     Color32, CornerRadius, Galley, Mesh, Painter, Pos2, Rangef, Rect, Shape, Stroke, StrokeKind,
@@ -30,6 +30,9 @@ const NAME: f32 = 14.0;
 
 /// The size the names are set in, and the words of a text clip.
 const SMALL: f32 = 10.5;
+
+/// How large the icon on an effect with no picture is at the most.
+const SIGN: f32 = 24.0;
 
 /// The least width a clip's keys are shown at, and how far they are from its foot.
 const KEYED: f32 = 40.0;
@@ -440,11 +443,15 @@ impl Drawing<'_, '_> {
                 let fps = self.timeline.fps;
                 painter.add(wave_strip(self.lay, clip, &wave, inner, fps, look.wave));
             }
-            // What an effect is made of is there only while the playhead is on it.
-            if let Source::Output(node) = clip.source
-                && !self.view.is_effect(clip)
-            {
-                thumbnail = self.patch(painter, below, node);
+            if let Source::Output(node) = clip.source {
+                let on = self.view.node;
+                if !self.view.is_effect(clip) {
+                    thumbnail = self.patch(painter, below, (node, None));
+                } else if self.view.media.pictured(on, clip.id) {
+                    thumbnail = self.patch(painter, below, (on, Some(clip.id)));
+                } else {
+                    self.sign(painter, below, (clip, node));
+                }
             }
             self.volume(painter, clip, whole);
         }
@@ -555,8 +562,24 @@ impl Drawing<'_, '_> {
         painter.galley(at, name, ink);
     }
 
-    /// The patch's own picture as it is now, at the start of what is seen of its clip.
-    fn patch(&self, painter: &Painter, below: Rect, node: NodeId) -> Option<Thumbnail> {
+    /// The icon of what an effect does, in the middle of its clip.
+    fn sign(&self, painter: &Painter, below: Rect, (clip, output): (&Clip, NodeId)) {
+        let size = (below.height() - 8.0).min(SIGN);
+        if size >= 10.0 && below.width() >= size + 4.0 {
+            let ink = self.view.theme.text_primary().gamma_multiply(0.5);
+            let icon = icon_of(self.view.graph, output, &self.view.media.name(&clip.source));
+            emoji::paint(painter, below.center(), size, icon, ink);
+        }
+    }
+
+    /// A patch's picture as it is now, or that of one clip of it on this timeline, at the start of
+    /// the clip.
+    fn patch(
+        &self,
+        painter: &Painter,
+        below: Rect,
+        (node, clip): (NodeId, Option<ClipId>),
+    ) -> Option<Thumbnail> {
         let (w, h) = self.timeline.frame;
         let below = below.shrink2(vec2(2.0, 1.5));
         let wide = below.height() * w as f32 / h.max(1) as f32;
@@ -572,6 +595,7 @@ impl Drawing<'_, '_> {
         Some(Thumbnail {
             node,
             port: None,
+            clip,
             rect,
             slot,
             fit: Fit::Cover,

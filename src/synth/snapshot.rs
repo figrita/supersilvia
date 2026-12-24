@@ -233,6 +233,8 @@ pub struct Snapshot {
     /// has not caught up. Republished every tick until a fade the editor sends says it has,
     /// exactly as a control write is; `None` once it lands or when no fader has moved.
     pub midi_balance: Option<f32>,
+    /// The same, for the Master.
+    pub midi_master: Option<f32>,
     /// Where a bound note or CC has switched Blackout and Freeze, while the editor's mixer has
     /// not caught up: the fade's rule, for the mixer's two presses.
     pub midi_blackout: Option<bool>,

@@ -654,12 +654,13 @@ impl SynthLink {
         self.sources_sent
     }
 
-    /// Send the next fade whatever it says, saying a hand moved `target` — the fade,
-    /// Blackout or Freeze: its MIDI barrier waits on a fade even where the move left the
+    /// Send the next fade whatever it says, saying a hand moved `target` — the fade, the
+    /// Master, Blackout or Freeze: its MIDI barrier waits on a fade even where the move left the
     /// value unchanged, and the synth takes the hand's value over a write it made before.
     pub(in crate::app) fn touch(&mut self, target: crate::midi::Target) {
         match target {
             crate::midi::Target::Balance => self.hands.balance = true,
+            crate::midi::Target::Master => self.hands.master = true,
             crate::midi::Target::Blackout => self.hands.blackout = true,
             crate::midi::Target::Freeze => self.hands.freeze = true,
             crate::midi::Target::Port(_) => {}
@@ -671,12 +672,12 @@ impl SynthLink {
         self.fade_seq
     }
 
-    /// Hand the synth the fade, the crossfade method, Blackout and Freeze where any changed,
-    /// or where a hand moved one at all. On their own rather than in the plan, because a fade
+    /// Hand the synth the fade, the crossfade method, the Master, Blackout and Freeze where any
+    /// changed, or where a hand moved one at all. On their own rather than in the plan, because a fade
     /// moves them every frame and nothing a plan works out reads them.
     fn push_fade(&mut self, from: &Session<'_>) {
         let m = from.mixer;
-        let fade = (m.balance, m.method, m.blackout, m.freeze);
+        let fade = (m.balance, m.method, m.master, m.blackout, m.freeze);
         if self.hands == crate::mixer::Hands::default() && self.fade_sent == Some(fade) {
             return;
         }
@@ -684,8 +685,9 @@ impl SynthLink {
         self.synth.send(Msg::Fade {
             balance: fade.0,
             method: fade.1,
-            blackout: fade.2,
-            freeze: fade.3,
+            master: fade.2,
+            blackout: fade.3,
+            freeze: fade.4,
             hands: self.hands,
             seq: self.fade_seq,
         });

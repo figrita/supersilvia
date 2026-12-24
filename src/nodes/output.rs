@@ -51,19 +51,19 @@ pub const RECORD_SOUND: &str = "recordSound";
 
 /// What a file may listen to.
 const SOUNDS: &[(&str, &str)] = &[
+    ("none", "None"),
     ("main", "Main Input"),
     ("heard", "What you hear"),
-    ("none", "None"),
 ];
 
 /// What the option `key` of the Output `id` listens to, [`SOUND`] or [`RECORD_SOUND`]; `None`
 /// for a file with no sound.
 pub fn sound_of(id: crate::graph::NodeId, node: &crate::graph::Node, key: &str) -> Option<Takes> {
     match node.option(key) {
-        "none" => None,
+        "main" => Some(Takes::Main),
         "heard" => Some(Takes::Heard),
         super::timeline::SOUND => Some(Takes::Timeline(id)),
-        _ => Some(Takes::Main),
+        _ => None,
     }
 }
 
@@ -758,9 +758,10 @@ pub fn record_hover(error: Option<&str>) -> String {
         || {
             "Records this Output's picture to a video as the show plays — in recordings/, \
              or the Recordings folder chosen for every project — at the FPS above and the \
-             Output's resolution, until Stop. Picture only. A frame the show did not draw \
-             in time repeats the one before and counts as dropped. No render runs beside it."
-                .to_string()
+             Output's resolution, with the Sound above, until Stop. A frame the show did not \
+             draw in time repeats the one before and counts as dropped. No render runs beside \
+             it."
+            .to_string()
         },
         str::to_string,
     )
@@ -886,6 +887,26 @@ mod tests {
             assert_eq!(parse_resolution(rubbish), None);
             assert_eq!(read_resolution(rubbish), DEFAULT_RESOLUTION);
         }
+    }
+
+    /// An Output's files have no sound until one is chosen; a timeline's have its own.
+    #[test]
+    fn a_file_of_an_output_has_no_sound_unless_asked() {
+        let new = |slug| {
+            let mut g = crate::graph::Graph::new();
+            let id = crate::nodes::add_to_graph(&mut g, slug, emath::Pos2::ZERO)
+                .expect("in the registry");
+            [SOUND, RECORD_SOUND].map(|key| sound_of(id, g.get(id).unwrap(), key))
+        };
+        assert_eq!(new("output"), [None, None]);
+        assert!(matches!(
+            new("timeline"),
+            [Some(Takes::Timeline(_)), Some(Takes::Timeline(_))]
+        ));
+        let (g, id) = with(&[(SOUND, "main"), (RECORD_SOUND, "heard")]);
+        let node = g.get(id).unwrap();
+        assert_eq!(sound_of(id, node, SOUND), Some(Takes::Main));
+        assert_eq!(sound_of(id, node, RECORD_SOUND), Some(Takes::Heard));
     }
 
     #[test]

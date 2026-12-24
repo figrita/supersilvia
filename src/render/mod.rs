@@ -40,6 +40,7 @@ pub mod composite;
 pub mod dmabuf;
 pub mod eyedropper;
 pub mod gpu;
+pub mod last;
 pub mod lease;
 pub mod link;
 pub mod mixer;
@@ -341,6 +342,8 @@ pub struct FrameJob {
     /// Every port a timeline gives a picture, whether or not an Output reads it: transparent until
     /// it has one.
     pub asks: Asks,
+    /// Every clip there is on a timeline that is an Output's own: [`last`].
+    pub clips: Arc<HashSet<Take>>,
 }
 
 /// A texture a published picture names, and the view a viewer samples it through.
@@ -388,6 +391,9 @@ pub struct Published {
     pub tick: u64,
     pub outputs: HashMap<NodeId, Picture>,
     pub sources: HashMap<PortRef, Picture>,
+    /// By its timeline, each clip's own picture where its patch is made of what is beneath it: as
+    /// it is, or as it last was.
+    pub clips: HashMap<(NodeId, ClipId), Picture>,
     pub mixer: Option<Picture>,
     pub holds: Vec<Lease>,
     pub imports: Vec<dmabuf::Held>,
@@ -440,6 +446,7 @@ pub struct Renderer {
     /// [`Self::restore_live`].
     putting_back: bool,
     composer: composite::Composer,
+    last: last::Last,
     mixer: mixer::Mixer,
     pub mixer_error: Option<String>,
     stamps: timing::Stamps,
@@ -478,6 +485,7 @@ impl Renderer {
             keeping: false,
             putting_back: false,
             composer: composite::Composer::new(&gpu),
+            last: last::Last::default(),
             mixer: mixer::Mixer::new(&gpu),
             mixer_error: None,
             stamps: timing::Stamps::new(&gpu),
@@ -580,7 +588,7 @@ impl Renderer {
             .map(|(id, o)| (*id, o.latest().view.clone()))
             .collect();
 
-        let dealt = self.deal(job, &offsets);
+        let dealt = self.deal(job, &offsets, next.recording.encoder());
         self.plan_timelines(job, &textures, &offsets, &dealt);
         let takes = dealt.takes.keys().filter_map(|take| {
             let picture = self.outputs.get(&take.output)?.takes().last(*take)?;
@@ -818,9 +826,21 @@ impl Renderer {
     /// which is of the clip in front: the one its job names, or the first timeline's frontmost
     /// where it reads no clip and only what is beneath one. `placed` is every Output that draws, and one that rests goes on showing the
     /// takes it has.
-    fn deal(&mut self, job: &FrameJob, placed: &HashMap<NodeId, uniforms::Placed>) -> Dealt {
+    ///
+    /// The last picture of each clip that was drawn apart and is not now is recorded into
+    /// `encoder`.
+    fn deal(
+        &mut self,
+        job: &FrameJob,
+        placed: &HashMap<NodeId, uniforms::Placed>,
+        encoder: &mut wgpu::CommandEncoder,
+    ) -> Dealt {
+        self.last.set(&job.clips);
         for output in self.outputs.values_mut() {
-            output.takes_mut().begin();
+            for (of, frame) in output.takes_mut().begin() {
+                let on = (&self.gpu, &self.shared);
+                self.last.keep(on, encoder, of, &frame);
+            }
         }
         // Each Output's clips, back first in each timeline.
         let mut apart: BTreeMap<NodeId, Vec<(Take, Option<PortRef>)>> = BTreeMap::new();
@@ -829,7 +849,8 @@ impl Renderer {
                 let Layered::Output(output) = picture else {
                     continue;
                 };
-                let Some(drawn) = self.outputs.get(&output).filter(|o| o.splits()) else {
+                let drawn = self.outputs.get(&output);
+                let Some(drawn) = drawn.filter(|o| o.splits() || o.is_over()) else {
                     continue;
                 };
                 let mut feeds = layers.feeds.iter();
@@ -858,6 +879,13 @@ impl Renderer {
             if let Some(front) = front {
                 dealt.fronts.insert(output, clips.remove(front).0);
             }
+            if !self
+                .outputs
+                .get(&output)
+                .is_some_and(OutputRenderer::splits)
+            {
+                continue;
+            }
             clips.truncate(takes::MOST - 1);
             if !placed.contains_key(&output)
                 && let Some(output) = self.outputs.get_mut(&output)
@@ -865,6 +893,10 @@ impl Renderer {
                 clips.retain(|(take, _)| output.takes_mut().show(*take).is_some());
             }
             dealt.takes.extend(clips);
+        }
+        for (id, output) in &mut self.outputs {
+            let of = dealt.fronts.get(id).copied();
+            output.set_clip(of.filter(|of| self.last.has(*of)));
         }
         dealt
     }
@@ -977,6 +1009,10 @@ impl Renderer {
         ) else {
             return;
         };
+        if let Some(of) = renderer.leaves() {
+            let (on, encoder) = ((&self.gpu, &self.shared), flow.next.recording.encoder());
+            self.last.keep(on, encoder, of, &renderer.latest().view);
+        }
         let timestamps = self.stamps.span(node, renderer.timer().id());
         let own = flow.own.get(&node);
         let latest = own.and_then(|own| flow.latest.insert(node, own.clone()));
@@ -1481,6 +1517,9 @@ impl Renderer {
             tick: self.tick,
             ..Published::default()
         };
+        let named = |of: Take| (of.timeline, of.clip);
+        let kept = self.last.pictures();
+        (out.clips).extend(kept.map(|(of, picture)| (named(of), picture.clone())));
         for (id, o) in &self.outputs {
             if !o.has_program() {
                 continue;
@@ -1489,17 +1528,16 @@ impl Renderer {
                 continue;
             };
             out.holds.push(lease);
-            out.outputs.insert(
-                *id,
-                Picture {
-                    texture: Texture::new(slot.texture.clone(), slot.view.clone()),
-                    width: slot.width,
-                    height: slot.height,
-                    flip: false,
-                    sampler: Sampler::MirrorLinear,
-                    drawn_tick: o.shown_tick(),
-                },
-            );
+            let picture = Picture {
+                drawn_tick: o.shown_tick(),
+                ..last::picture(&slot.view)
+            };
+            if let Some(of) = slot.clip.filter(|of| self.last.has(*of)) {
+                out.clips.insert(named(of), picture.clone());
+            }
+            out.outputs.insert(*id, picture);
+            let takes = o.takes().shown().filter(|(of, _)| self.last.has(*of));
+            (out.clips).extend(takes.map(|(of, view)| (named(of), last::picture(view))));
         }
         self.sources.publish(&mut out);
         self.sims.publish(&mut out);
@@ -1517,6 +1555,7 @@ impl Renderer {
         self.sims.forget();
         self.inlets.clear();
         self.composer.forget();
+        self.last.forget();
         self.errors.clear();
     }
 
