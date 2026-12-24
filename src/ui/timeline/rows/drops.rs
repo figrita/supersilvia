@@ -9,10 +9,9 @@
 //! theirs is the place alone: a line on the frame, on the row. Rippling, what is after them is drawn
 //! where it goes, with a line at the cut they go in at.
 //!
-//! With `Alt` held a file is for the clip it is over, which plays it instead and says so.
+//! With `Alt` held it is for the clip it is over, which plays it instead and says so.
 
 use super::acts::Acts;
-use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::ripple::Along;
 use crate::timeline::edit::{self, Edit};
@@ -27,7 +26,7 @@ pub(super) struct Over {
     pub then: Timeline,
     pub ghosts: BTreeSet<ClipId>,
     pub caught: Option<Frames>,
-    /// The clip that would play the file instead of its own.
+    /// The clip that would play this instead of its own.
     pub replaced: Option<ClipId>,
 }
 
@@ -61,13 +60,10 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let media = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
     // One of them can be for a clip that is there.
-    if let [(source, known)] = &media[..] {
-        if let Some(over) = onto_clip(ui, lay, acts, source, at) {
-            return Some(over);
-        }
-        if let Some(clip) = replaced(ui, lay, acts.view.timeline, source, at) {
-            return Some(replace(ui, acts, (source, *known), clip));
-        }
+    if let [(source, known)] = &media[..]
+        && let Some(clip) = replaced(ui, lay, acts.view.timeline, source, at)
+    {
+        return Some(replace(ui, acts, (source, *known), clip));
     }
     let timeline = acts.view.timeline;
     let level = lay.level(media.first()?.0.kind(), at.y);
@@ -133,9 +129,9 @@ fn ripples(along: Option<&Along>) -> bool {
     along.is_some_and(|along| along.stays_for.is_none())
 }
 
-/// The clip a file held here is for, with `Alt` held: one on a row that takes it.
+/// The clip that what is held here is for, with `Alt` held: one on a row that takes it.
 fn replaced(ui: &Ui, lay: &Lay, timeline: &Timeline, source: &Source, at: Pos2) -> Option<ClipId> {
-    if source.asset().is_none() || !ui.input(|i| i.modifiers.alt) {
+    if !ui.input(|i| i.modifiers.alt) {
         return None;
     }
     let clip = lay.clip_at(timeline, at)?;
@@ -143,7 +139,7 @@ fn replaced(ui: &Ui, lay: &Lay, timeline: &Timeline, source: &Source, at: Pos2) 
     row.takes(source).then_some(clip.id)
 }
 
-/// A file held on a clip that is to play it. One that is no change there, or is too short for the
+/// What is held on a clip that is to play it. One that is no change there, or is too short for the
 /// transition the clip is in, is not taken.
 fn replace(
     ui: &Ui,
@@ -181,7 +177,7 @@ fn replace(
     }
 }
 
-/// Mark the clip that would play the file held over it, and say so by the hand.
+/// Mark the clip that would play what is held over it, and say so by the hand.
 pub(super) fn says_replace(ui: &Ui, lay: &Lay, view: &View<'_>, timeline: &Timeline, id: ClipId) {
     let Some((row, clip)) = timeline.find(id) else {
         return;
@@ -202,42 +198,6 @@ pub(super) fn says_replace(ui: &Ui, lay: &Lay, view: &View<'_>, timeline: &Timel
     if let Some(at) = pointer(ui, lay) {
         super::pill(ui, lay, theme, at, "Replace");
     }
-}
-
-/// A patch that reads this timeline, held on a clip that can be shown through it: it goes on that
-/// clip and is no clip of its own. At a clip's ends it is one, between that clip and the next.
-fn onto_clip(
-    ui: &Ui,
-    lay: &Lay,
-    acts: &mut Acts<'_, '_>,
-    source: &Source,
-    at: Pos2,
-) -> Option<Over> {
-    let timeline = acts.view.timeline;
-    let patch = source.output()?;
-    let spot = clips::spot(lay, timeline, &BTreeSet::new(), at)?;
-    if matches!(spot, Spot::End(..)) || !acts.view.reads_a_tag_here(patch) {
-        return None;
-    }
-    let clip = timeline.clip(spot.clip())?;
-    if !clip.source.is_patchable() || timeline.is_locked(clip.id) {
-        return None;
-    }
-    let on = BTreeSet::from([clip.id]);
-    let changes = edit::setting(timeline, &on, |clip| clip.through = Some(patch));
-    let then = timeline.apply(&changes).ok()?;
-    if ui.input(|i| i.pointer.any_released()) {
-        put_down(ui.ctx());
-        let edit = Edit::new("Put patch on clip", changes);
-        acts.out.edit(acts.view.node, edit);
-        acts.desk.selected.clone_from(&on);
-    }
-    Some(Over {
-        then,
-        ghosts: on,
-        caught: None,
-        replaced: None,
-    })
 }
 
 /// Files from outside the window: said where they would land, and handed on when they do. The clip

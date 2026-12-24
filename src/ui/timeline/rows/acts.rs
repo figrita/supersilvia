@@ -596,22 +596,10 @@ impl Acts<'_, '_> {
         self.desk.rows.soloed.insert(kind, Soloed { row: id, was });
     }
 
-    /// Ask for a patch of a clip, which the app makes: it is a workspace as well as an edit.
-    pub fn make_patch(&mut self, clip: ClipId) {
-        self.out.patch = Some(clip);
-    }
-
-    /// Show the selected clips as they are again.
-    pub fn take_patch_off(&mut self) {
-        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
-            clip.through = None;
-        });
-        self.edit(Edit::new("Take patch off", changes));
-    }
-
-    /// Show the patch that draws a clip, on its own workspace.
+    /// Show the patch that a clip is, on its own workspace.
     pub fn open_patch(&mut self, clip: &Clip) {
-        let on = clip.patch().and_then(|id| self.view.graph.patch_of(id));
+        let on = clip.source.output();
+        let on = on.and_then(|id| self.view.graph.patch_of(id));
         self.out.open = on.or(self.out.open);
     }
 }

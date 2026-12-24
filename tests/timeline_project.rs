@@ -10,11 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::project;
-use supersilvia::timeline::edit::{
-    Edit, cutting, fading, moving, placing, removing, setting, trimming,
-};
+use supersilvia::timeline::edit::{Edit, cutting, fading, moving, placing, removing, trimming};
 use supersilvia::timeline::words::{Ink, Words};
-use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
+use supersilvia::timeline::{End, Shape, Source, Timeline};
 use supersilvia::{App, Command};
 
 /// A folder of this test's own, empty.
@@ -116,7 +114,10 @@ fn an_unfinished_save_comes_back_with_its_timeline() {
         .unwrap();
     let back = only_timeline(&app);
     assert_eq!(back.clips().count(), was.clips().count());
-    let patches: Vec<NodeId> = back.clips().filter_map(Clip::patch).collect();
+    let patches: Vec<NodeId> = back
+        .clips()
+        .filter_map(|clip| clip.source.output())
+        .collect();
     assert_eq!(patches, [patch]);
     for file in back.assets() {
         assert!(app.project().resolve(file).is_file(), "{file}");
@@ -154,7 +155,7 @@ fn a_clip_whose_patch_is_gone_never_shows_another() {
     app.open_project(friday);
     let named: Vec<NodeId> = only_timeline(&app)
         .clips()
-        .filter_map(Clip::patch)
+        .filter_map(|clip| clip.source.output())
         .collect();
     assert_eq!(named, [patch]);
     app.add_workspace(WorkspaceKind::Video);
@@ -181,7 +182,7 @@ fn a_timeline_out_of_another_project_names_no_patch_here() {
     std::fs::copy(at(&base.join("friday")), at(&other)).unwrap();
     app.open_project(other);
     let named: Vec<NodeId> = (only_timeline(&app).clips())
-        .filter_map(Clip::patch)
+        .filter_map(|clip| clip.source.output())
         .collect();
     let [named] = named[..] else {
         panic!("{named:?}")
@@ -322,19 +323,12 @@ fn undo_goes_back_through_two_timelines_step_by_step() {
     }
 }
 
-/// A patch taken away, with its workspace or alone, leaves the clips that show it and the ones
-/// that go through it as they were, in the file as well. Nothing made later is shown in its
-/// place, and undo brings it back onto them.
+/// A patch taken away, with its workspace or alone, leaves the clips that show it as they were, in
+/// the file as well. Nothing made later is shown in its place, and undo brings it back onto them.
 #[test]
 fn a_patch_taken_away_leaves_its_clips_waiting_for_it() {
     let base = dir("gone");
     let (mut app, patch, _, node) = cut_in(&base);
-    let logo = timeline(&app, node).clips().next().unwrap().id;
-    let through = setting(timeline(&app, node), &[logo].into(), |c| {
-        c.through = Some(patch);
-    });
-    let edit = Edit::new("Through", through);
-    app.apply(Command::EditTimeline { node, edit }).unwrap();
     let was = Arc::clone(timeline(&app, node));
     let first = app.graph().default_workspace();
     let home = app.graph().get(patch).unwrap().workspaces.clone();

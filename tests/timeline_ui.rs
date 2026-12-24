@@ -136,10 +136,6 @@ impl Media for Made {
         }
     }
 
-    fn patches(&self) -> Vec<(NodeId, String)> {
-        Vec::new()
-    }
-
     fn pictured(&self, _: NodeId, clip: ClipId) -> bool {
         self.pictured.contains(&clip)
     }
@@ -181,7 +177,6 @@ struct Stage {
     open: Option<WorkspaceId>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     landed: Vec<(Vec<Source>, LetGo)>,
-    make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
     /// What it had the status line say.
@@ -238,7 +233,6 @@ impl Stage {
             open: None,
             dropped: Vec::new(),
             landed: Vec::new(),
-            make_patch: None,
             copied: None,
             captions: None,
             said: None,
@@ -338,7 +332,6 @@ impl Stage {
         self.open = out.open.or(self.open);
         self.dropped.extend(out.dropped);
         self.landed.extend(out.landed);
-        self.make_patch = out.patch.or(self.make_patch);
         self.copied = out.copied.or(self.copied.take());
         self.captions = out.captions.or(self.captions);
         self.said = out.said.or(self.said.take());
@@ -1864,81 +1857,6 @@ fn the_first_drop_on_a_timeline_begins_it() {
     assert_eq!(h.state().dropped, [(vec![file], LetGo::At(0, 0))]);
 }
 
-/// Every clip's id and the Output it is shown through.
-fn through(h: &Tab<'_>) -> Vec<(u32, Option<NodeId>)> {
-    let clips = h.state().timeline().clips();
-    let mut all: Vec<_> = clips.map(|c| (c.id.0, c.through)).collect();
-    all.sort_by_key(|(id, _)| *id);
-    all
-}
-
-/// Three clips, on 10 to 70, 100 to 160 and 170 to 230, the first two shown through the patch.
-fn patched<'a>() -> Tab<'a> {
-    tab(|stage| {
-        let mut one = clip(10, video(A), 10, 60);
-        let mut two = clip(11, video(B), 100, 60);
-        (one.through, two.through) = (Some(stage.patch), Some(stage.patch));
-        put(stage, vec![one, two, clip(12, video(A), 170, 60)]);
-    })
-}
-
-#[test]
-fn a_clip_says_the_patch_it_is_shown_through() {
-    let mut h = patched();
-    let workspace = h.state().app.graph().default_workspace();
-    for name in ["a.mp4 · Tunnel, Picture 1", "b.mp4 · Tunnel, Picture 1"] {
-        assert!(h.query_by_label_contains(name).is_some(), "{name}");
-    }
-    let clip = at(&h, 40.0, "Picture 1");
-    right_click(&mut h, clip);
-    assert!(h.query_by_label("Make a patch of it").is_none());
-    choose(&mut h, "Open its patch");
-    assert_eq!(h.state_mut().open.take(), Some(workspace));
-    double_click(&mut h, clip);
-    assert_eq!(h.state().open, Some(workspace));
-}
-
-#[test]
-fn a_patch_is_taken_off_a_clip() {
-    let mut h = patched();
-    taller(&mut h);
-    let patch = Some(h.state().patch);
-    let was = places(&h);
-    let clip = at(&h, 40.0, "Picture 1");
-    right_click(&mut h, clip);
-    choose(&mut h, "Take its patch off");
-    assert_eq!(through(&h), [(10, None), (11, patch), (12, None)]);
-    assert_eq!(places(&h), was);
-    undo(&mut h, "Take patch off");
-    // Every clip that is selected, as the menu's other entries do.
-    key(&mut h, Modifiers::COMMAND, Key::A);
-    right_click(&mut h, clip);
-    choose(&mut h, "Take their patches off");
-    assert_eq!(through(&h), [(10, None), (11, None), (12, None)]);
-    undo(&mut h, "Take patch off");
-}
-
-#[test]
-fn a_patch_is_made_of_a_clip_with_a_picture_of_its_own() {
-    let mut h = tab(|stage| {
-        pair(stage);
-        let tunnel = clip(20, Source::Output(stage.patch), 100, 60);
-        put(stage, vec![tunnel]);
-    });
-    taller(&mut h);
-    let clip = at(&h, 40.0, "Picture 1");
-    right_click(&mut h, clip);
-    choose(&mut h, "Make a patch of it");
-    assert_eq!(h.state().make_patch, Some(ClipId(10)));
-    assert_eq!(steps(&h), 0, "the app makes it");
-    for (frame, row) in [(40.0, "Sound 1"), (130.0, "Picture 1")] {
-        let clip = at(&h, frame, row);
-        right_click(&mut h, clip);
-        assert!(h.query_by_label("Make a patch of it").is_none(), "{row}");
-        bare(&mut h, Key::Escape);
-    }
-}
-
 /// Take a file or a patch in the hand and hold it at `to`.
 fn carry(h: &mut Tab<'_>, source: Source, to: Pos2) {
     h.hover_at(to);
@@ -1949,77 +1867,81 @@ fn carry(h: &mut Tab<'_>, source: Source, to: Pos2) {
     h.run_steps(2);
 }
 
+/// **A patch is let go of on a clip as a file is**: it is a clip of its own beside that one, whether it
+/// reads this timeline or nothing of it, and opened from there.
 #[test]
-fn a_patch_that_reads_nothing_here_is_a_clip_of_its_own() {
-    let mut h = two();
-    let patch = h.state().patch;
-    let to = at(&h, 40.0, "Picture 1");
-    carry(&mut h, Source::Output(patch), to);
-    let_go(&mut h, to);
-    assert_eq!(through(&h).len(), 3);
-    assert!(through(&h).iter().all(|(_, through)| through.is_none()));
-    undo(&mut h, "Add clip");
-}
-
-#[test]
-fn a_patch_that_reads_the_timeline_goes_on_the_clip_it_is_let_go_of_over() {
-    let mut h = tab(|stage| {
-        let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)];
-        put(stage, clips.to_vec());
-        let into = PortRef::new(stage.patch, "input");
-        stage.tag(Of::clip(ClipId(11)), into);
-        put(stage, vec![clip(12, Source::Sound(A.into()), 10, 60)]);
-    });
-    let patch = h.state().patch;
-    let was = places(&h);
-    let to = at(&h, 40.0, "Picture 1");
-    carry(&mut h, Source::Output(patch), to);
-    // Shown as it will be, with nothing done yet.
-    assert!(h.query_by_label_contains("a.mp4 · Tunnel").is_some());
-    assert_eq!(steps(&h), 0);
-    let_go(&mut h, to);
-    assert_eq!(through(&h), [(10, Some(patch)), (11, None), (12, None)]);
-    assert_eq!(places(&h), was, "nothing is placed");
-    assert_eq!(selected(&h), [10]);
-    undo(&mut h, "Put patch on clip");
-    // At an end it is a clip beside that one, and over a sound it is one too.
-    let count = was.len();
-    for (frame, row) in [(69.0, "Picture 1"), (40.0, "Sound 1")] {
-        let to = at(&h, frame, row);
-        carry(&mut h, Source::Output(patch), to);
-        let_go(&mut h, to);
-        assert_eq!(places(&h).len(), count + 1, "{row}");
-        undo(&mut h, "Add clip");
+fn a_patch_let_go_of_on_a_clip_is_a_clip_of_its_own() {
+    for reads in [false, true] {
+        let mut h = tab(|stage| {
+            let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)];
+            put(stage, clips.to_vec());
+            if reads {
+                let into = PortRef::new(stage.patch, "input");
+                stage.tag(Of::clip(ClipId(10)), into);
+            }
+        });
+        let was = places(&h);
+        let to = at(&h, 40.0, "Picture 1");
+        let mut put_down = Vec::new();
+        for source in [video(B), Source::Output(h.state().patch)] {
+            carry(&mut h, source.clone(), to);
+            let_go(&mut h, to);
+            let now = places(&h);
+            let pictures = now.iter().filter(|(row, ..)| row.starts_with("Picture"));
+            assert_eq!(pictures.count(), 3, "{source:?}");
+            assert!(was.iter().all(|clip| now.contains(clip)), "{source:?}");
+            let id = *h.state().desk.selected.first().unwrap();
+            let clip = h.state().timeline().clip(id).unwrap();
+            assert_eq!(clip.source, source);
+            put_down.push(clip.start);
+            if source.output().is_some() {
+                let clip = h.get_by_label_contains("Tunnel, Picture").rect().center();
+                right_click(&mut h, clip);
+                choose(&mut h, "Open patch");
+                let on = h.state().app.graph().default_workspace();
+                assert_eq!(h.state_mut().open.take(), Some(on));
+                double_click(&mut h, clip);
+                assert_eq!(h.state().open, Some(on));
+            }
+            undo(&mut h, "Add clip");
+        }
+        assert_eq!(put_down[0], put_down[1], "where a file goes");
     }
 }
 
-/// **With `Alt` held a file is for the clip it is over**: that plays it from its beginning, and
-/// nothing else about it is another.
+/// **With `Alt` held what is in the hand is for the clip it is over**, a file or a patch: that plays it
+/// from its beginning, and nothing else about it is another.
 #[test]
-fn a_file_held_with_alt_takes_a_clips_place() {
+fn what_is_held_with_alt_takes_a_clips_place() {
     let mut h = tab(|stage| {
         let mut one = clip(10, video(A), 10, 60);
-        (one.from, one.fade, one.through) = (2.0, (5, 6), Some(stage.patch));
+        (one.from, one.fade) = (2.0, (5, 6));
         one.knobs.insert(Knob::Opacity, 0.5);
         put(stage, vec![one, clip(11, video(B), 100, 60)]);
     });
     let was = h.state().timeline().clip(ClipId(10)).unwrap().clone();
     let to = at(&h, 40.0, "Picture 1");
-    hold(&mut h, Modifiers::ALT);
-    carry(&mut h, video(B), to);
-    let shown = h.query_by_label_contains("b.mp4 · Tunnel, Picture 1, 00:00:10");
-    assert!(shown.is_some(), "drawn as it will be");
-    assert_eq!(steps(&h), 0);
-    h.snapshot("timeline_rows_replace");
-    let_go(&mut h, to);
-    let now = Clip {
-        source: video(B),
-        from: 0.0,
-        ..was
-    };
-    assert_eq!(h.state().timeline().clip(ClipId(10)), Some(&now));
-    assert_eq!(selected(&h), [10]);
-    undo(&mut h, "Replace clip");
+    let patch = Source::Output(h.state().patch);
+    for (source, name) in [(video(B), "b.mp4"), (patch, "Tunnel")] {
+        hold(&mut h, Modifiers::ALT);
+        carry(&mut h, source.clone(), to);
+        let will_be = format!("{name}, Picture 1, 00:00:10");
+        let shown = h.query_by_label_contains(&will_be);
+        assert!(shown.is_some(), "drawn as it will be");
+        assert_eq!(steps(&h), 0);
+        if name == "b.mp4" {
+            h.snapshot("timeline_rows_replace");
+        }
+        let_go(&mut h, to);
+        let now = Clip {
+            source,
+            from: 0.0,
+            ..was.clone()
+        };
+        assert_eq!(h.state().timeline().clip(ClipId(10)), Some(&now));
+        assert_eq!(selected(&h), [10]);
+        undo(&mut h, "Replace clip");
+    }
 
     // A sound over a picture, and any file with no `Alt`, is a clip of its own.
     let sound = Source::Sound("assets/rain.wav".into());
@@ -2508,7 +2430,7 @@ fn what_is_on_a_locked_row_is_chosen_and_not_changed() {
     taller(&mut h);
     let body = at(&h, 40.0, "Picture 1");
     right_click(&mut h, body);
-    for entry in ["Turn off E", "Reverse", "Unlink", "Make a patch of it"] {
+    for entry in ["Turn off E", "Reverse", "Unlink"] {
         assert!(is_off(&h, entry), "{entry}");
     }
     assert!(!is_off(&h, "Select from here on"));
@@ -4228,7 +4150,7 @@ fn a_timeline_is_wound_in_the_app() {
     assert!(!w.there("2x") && !at.playing);
 }
 
-/// Space plays the timeline from a patch made of one of its clips, and is no key of any other.
+/// Space plays the timeline from a patch that one of its clips goes into, and is no key of any other.
 #[test]
 fn space_plays_a_timeline_from_its_patch() {
     let mut w = Whole::new("patch");
@@ -4244,7 +4166,12 @@ fn space_plays_a_timeline_from_its_patch() {
     };
     let (node, first) = (w.node, w.h.state().graph().default_workspace());
     plays(&mut w, false);
-    w.h.state_mut().make_patch_of(node, ClipId(10));
+    let app = w.h.state_mut();
+    app.add_workspace(WorkspaceKind::Video);
+    let output = app.graph().shown_output(app.active_workspace().unwrap());
+    let to = PortRef::new(output.unwrap(), "input");
+    let (timeline, of) = (node, Of::clip(ClipId(10)));
+    app.apply(Command::Tag { timeline, of, to }).unwrap();
     w.h.run_steps(3);
     w.press(Key::Space);
     plays(&mut w, true);
@@ -4434,9 +4361,16 @@ fn export_says_what_a_film_goes_without() {
         name: String::new(),
         off: true,
     });
+    let row = Of::Row(timeline.outward(RowKind::Picture)[0].id);
     h.state_mut().edit(changes.into());
     h.run_steps(2);
     assert_eq!(said(&h, "ithout"), None);
+    // A row that is off goes into a patch, and what that gives is without them.
+    let to = PortRef::new(h.state().patch, "input");
+    h.state_mut().tag(row, to);
+    h.run_steps(2);
+    assert_eq!(said(&h, "ithout").as_deref(), Some(before));
+    assert!(h.state_mut().app.undo());
 
     // A film says it too, and one with everything in it does not.
     let film = std::path::PathBuf::from("renders/Film-001.mp4");

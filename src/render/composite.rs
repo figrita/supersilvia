@@ -15,11 +15,6 @@
 //! **The picture of a tag is laid as a timeline's is**, of the clips it has and over nothing, into a
 //! target of its own that lasts while each tick draws it. One with nothing on it is no draw.
 //!
-//! **A clip shown through an Output is a layer of that Output's whole frame** over the whole of this
-//! one, at the clip's opacity and by its mode: what places the clip was done in the tag its patch
-//! reads. An Output of another shape is as tall as the frame and not stretched, so what it drew at
-//! a place is at that place here.
-//!
 //! **Most layers need no copy.** On premultiplied colors Normal, Add, Screen and Exclusion are
 //! each `fg · f + bg · g` with factors the GPU's own blending has, whatever either alpha is; the
 //! other five are not, and [`Blend::Multiply`] only over an opaque ground. Over nothing every mode
@@ -54,8 +49,8 @@ use super::ring::Format;
 use super::shared::{self, Shared};
 use super::uniforms::Growing;
 use crate::compile::wgsl::{self, Sampler};
-use crate::graph::{NodeId, PortRef};
-use crate::timeline::{Blend, Fit, Layer, Shot};
+use crate::graph::NodeId;
+use crate::timeline::{Blend, Fit, Layer, Picture, Shot};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -124,40 +119,6 @@ pub struct Stamped {
     pub end: Option<u32>,
 }
 
-/// The texture a layer shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Shown {
-    Source(PortRef),
-    /// An Output's own frame.
-    Output(NodeId),
-}
-
-/// A picture a layer shows, as the renderer knows it.
-#[derive(Debug, Clone, Copy)]
-pub struct Seen {
-    pub shown: Shown,
-    pub size: (u32, u32),
-    /// Its first row is its top.
-    pub flip: bool,
-    /// It is of the whole frame, wherever its clip is.
-    pub whole: bool,
-}
-
-/// A frame that is laid together.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Film {
-    Timeline(NodeId),
-    Tag(TagView),
-}
-
-/// A tag's picture, by its port, as what reads it has it: as its timeline shows those clips, or as
-/// an Output that is on some of them does ([`crate::timeline::before_patch`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct TagView {
-    pub port: PortRef,
-    pub before: Option<NodeId>,
-}
-
 enum Stage {
     /// No job has had a timeline in it.
     Unasked,
@@ -196,7 +157,7 @@ const FIXED: [(Blend, wgpu::BlendFactor, wgpu::BlendFactor); 4] = {
 
 /// A layer ready to draw.
 struct Drawn {
-    pictures: [Option<Shown>; 2],
+    pictures: [Option<Picture>; 2],
     /// Where its block is in the tick's buffer.
     block: u32,
     /// The part of the frame it touches: left, bottom, width and height.
@@ -269,9 +230,9 @@ pub struct Composer {
     stage: Stage,
     /// Every layer's block of the tick, of every frame's.
     blocks: Growing,
-    /// Each frame laid together this tick.
-    frames: HashMap<Film, Walk>,
-    tags: HashMap<TagView, Tagged>,
+    /// Each frame laid together this tick, by the timeline's node or the tag's.
+    frames: HashMap<NodeId, Walk>,
+    tags: HashMap<NodeId, Tagged>,
     groups: Vec<Group>,
     /// The size a copy of what is beneath is made at.
     largest: (u32, u32),
@@ -343,42 +304,42 @@ impl Composer {
         self.largest = (0, 0);
     }
 
-    /// Work out one frame. `seen` says what a clip shows, or nothing for one that has nothing there,
-    /// which is left out: the other half of a cross-fade is then shown whole.
+    /// Work out one frame, a timeline's or a tag's. `size` says how large a picture is, or nothing for
+    /// one that is not there, which is left out: the other half of a cross-fade is then shown whole.
     pub fn plan(
         &mut self,
-        film: Film,
+        node: NodeId,
         frame: Frame,
         layers: &[Layer],
-        seen: impl Fn(&Shot) -> Option<Seen>,
+        size: impl Fn(Picture) -> Option<(u32, u32)>,
     ) {
         let mut walk = Walk::new(layers.len());
         for layer in layers {
             let back = walk.is_empty();
-            if let Some((mut drawn, numbers)) = laid(layer, frame, back, &seen) {
+            if let Some((mut drawn, numbers)) = laid(layer, frame, back, &size) {
                 drawn.block = self.blocks.aligned() as u32;
                 self.blocks.bytes.extend(&numbers);
                 walk.lay(drawn);
             }
         }
-        self.frames.insert(film, walk);
+        self.frames.insert(node, walk);
         let (width, height) = frame.size;
         self.largest = (self.largest.0.max(width), self.largest.1.max(height));
     }
 
     /// Take a frame to draw it.
-    pub fn take(&mut self, film: Film) -> Option<Walk> {
-        self.frames.remove(&film)
+    pub fn take(&mut self, node: NodeId) -> Option<Walk> {
+        self.frames.remove(&node)
     }
 
     /// The target of a tag's picture of `size`, made where there is none.
-    pub fn target(&mut self, gpu: &Gpu, of: TagView, size: (u32, u32)) -> wgpu::TextureView {
+    pub fn target(&mut self, gpu: &Gpu, tag: NodeId, size: (u32, u32)) -> wgpu::TextureView {
         let new = || Tagged {
             size,
             view: target(gpu, "tag", size),
             used: true,
         };
-        let held = self.tags.entry(of).or_insert_with(new);
+        let held = self.tags.entry(tag).or_insert_with(new);
         if held.size != size {
             *held = new();
         }
@@ -485,8 +446,8 @@ impl Composer {
         let [first, second] = layer.pictures.map(|picture| {
             picture
                 .and_then(|picture| match picture {
-                    Shown::Source(port) => sampled.textures.get(&port),
-                    Shown::Output(node) => sampled.latest.get(&node),
+                    Picture::Source(port) => sampled.textures.get(&port),
+                    Picture::Output(node) => sampled.latest.get(&node),
                 })
                 .unwrap_or(shared.black())
         });
@@ -678,7 +639,7 @@ fn bound(
 
 /// A picture of a layer.
 struct Half {
-    shown: Shown,
+    picture: Picture,
     placed: Placed,
     blend: u32,
 }
@@ -689,15 +650,14 @@ fn laid(
     layer: &Layer,
     frame: Frame,
     back: bool,
-    seen: &impl Fn(&Shot) -> Option<Seen>,
+    size: &impl Fn(Picture) -> Option<(u32, u32)>,
 ) -> Option<(Drawn, [u8; BLOCK])> {
     let of = |shot: &Shot, blend: Blend| {
-        let picture = seen(shot)?;
-        let all = picture.whole.then(|| whole(shot, picture.size, frame));
-        let shot = all.as_ref().unwrap_or(shot);
+        // A clip's own frame has its top first.
+        let flip = matches!(shot.picture, Picture::Source(_));
         Some(Half {
-            shown: picture.shown,
-            placed: place(shot, picture.size, picture.flip, frame),
+            picture: shot.picture,
+            placed: place(shot, size(shot.picture)?, flip, frame),
             blend: blend.index(),
         })
     };
@@ -746,7 +706,7 @@ fn laid(
     put(rest + 12, &blends[1].to_ne_bytes());
     put(rest + 16, &amount.to_ne_bytes());
     let drawn = Drawn {
-        pictures: [Some(first.shown), second.map(|s| s.shown)],
+        pictures: [Some(first.picture), second.map(|s| s.picture)],
         block: 0,
         part: [part[0], part[1], part[2] - part[0], part[3] - part[1]],
         fixed: mode.and_then(|mode| FIXED.iter().position(|(b, _, _)| b.index() == mode)),
@@ -838,27 +798,6 @@ fn sides(shot: &Shot, texels: (u32, u32), frame: Frame) -> ([f64; 2], [f64; 2]) 
         }
     });
     (whole, middle)
-}
-
-/// `shot` with nothing of its own but its opacity: a picture of `texels` as tall as `frame` and in
-/// its middle.
-fn whole(shot: &Shot, texels: (u32, u32), frame: Frame) -> Shot {
-    let own = frame.own();
-    let wider = u64::from(texels.0) * u64::from(own.1) > u64::from(own.0) * u64::from(texels.1);
-    Shot {
-        picture: shot.picture,
-        through: shot.through,
-        fine: 1.0,
-        fit: if wider { Fit::Fill } else { Fit::Inside },
-        at: [0.0; 2],
-        scale: 1.0,
-        turn: 0.0,
-        crop: [0.0; 4],
-        round: 0.0,
-        feather: 0.0,
-        mirror: false,
-        opacity: shot.opacity,
-    }
 }
 
 /// Where `shot`'s picture of `texels` goes in `frame`, its first row its top where `flip` says
@@ -957,12 +896,10 @@ fn touched(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::Picture;
 
     fn shot() -> Shot {
         Shot {
             picture: Picture::Output(NodeId(1)),
-            through: None,
             fine: 1.0,
             fit: Fit::Inside,
             at: [0.0, 0.0],
@@ -1087,33 +1024,5 @@ mod tests {
             walk.lay(layer(fixed));
         }
         assert_eq!(runs(&walk), [(0, 2), (2, 4), (4, 5), (5, 6)]);
-    }
-
-    /// Two units tall wherever its clip is, and as wide as its own shape says.
-    #[test]
-    fn a_whole_picture_is_as_tall_as_the_frame_and_in_its_middle() {
-        let frame = Frame {
-            size: (400, 200),
-            scale: 1,
-        };
-        let away = Shot {
-            at: [1.0, 0.5],
-            scale: 0.5,
-            turn: 0.25,
-            crop: [0.1; 4],
-            mirror: true,
-            opacity: 0.5,
-            ..shot()
-        };
-        let at = |texels| {
-            let placed = place(&whole(&away, texels, frame), texels, false, frame);
-            assert_eq!(placed.opacity, 0.5);
-            placed.touches
-        };
-        assert_eq!(at((400, 200)), Some([0, 0, 400, 200]));
-        assert_eq!(at((1920, 960)), Some([0, 0, 400, 200]));
-        assert_eq!(at((100, 100)), Some([100, 0, 300, 200]), "a square one");
-        let wide = place(&whole(&away, (300, 100), frame), (300, 100), false, frame);
-        assert_eq!(wide.keep, [-300.0, -100.0, 300.0, 100.0], "past the sides");
     }
 }

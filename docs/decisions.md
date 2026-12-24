@@ -6280,17 +6280,27 @@ editor's text draws as its parts.
 
 ### What is on a timeline goes into a patch by a cable
 
-**Chosen.** A row of a timeline, or a clip of it, is a port that a cable leaves, and an Output is what
-a clip is or is shown through. A patch that changes a clip has that clip cabled into it, and one that
-changes a whole row has the row. It is on a workspace of its own, a graph like any other
-([nodes.md](nodes.md#tags)).
+**Chosen.** A row of a timeline, or a clip of it, is a port that a cable leaves, and what a patch makes
+of it comes back as a clip that is the patch's Output. A patch that changes a clip has that clip cabled
+into it, and one that changes a whole row has the row. It is on a workspace of its own, a graph like any
+other ([nodes.md](nodes.md#tags)). What is switched off is not seen in the film and its own cable still
+carries it, so what is treated is switched off, and the patch is laid over it.
+
+**What lost: a clip shown through an Output.** The clip had a patch set on it, and the film had the
+patch's Output in its place. The clip went into the patch and the patch sat on the clip, a circle that
+needed a rule nobody could see: that Output read the row without itself, and everything else read
+it as it was shown. It was also a second way for a patch to be on a timeline, so one let go of over a
+clip did not do what a file does there. A patch over a clip that is off takes one more step, and all of
+it is on the rows to be seen.
+
+**What lost: an Output's cable let go of on a timeline.** What goes on the rows is carried there from
+Media, and a patch is in it as a file is.
 
 **What lost: a node that is "the clip", and one that is "what is beneath the clip"** (*Clip* and
 *Lens*). What each showed depended on who was asking: two clips on one Output were two pictures, so the
 Output was drawn once for each, and what it remembered was split between them. The picture beneath a
 clip is there only in the middle of laying the frame, so the patch had to be drawn there. A tag is one
-picture a tick whoever reads it, but for the Outputs on its own clips, and a patch can have as many as
-it wants, of any timeline.
+picture a tick whoever reads it, and a patch can have as many as it wants, of any timeline.
 
 **What lost: a list of nodes on a clip, one after the other.** It is a second place to put nodes together in, with less
 than the first has.

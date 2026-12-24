@@ -5,6 +5,7 @@ use super::super::{Edit, cutting, linking};
 use super::*;
 use crate::timeline::Knob;
 use crate::timeline::curve::Curve;
+use crate::timeline::tag::Of;
 
 const B: &str = "assets/b.mp4";
 
@@ -205,13 +206,19 @@ fn a_clip_that_is_off_keeps_its_place_and_is_in_no_film() {
     };
     let one = turned(&timeline, &ids[..1]);
     assert_eq!(places(&one), places(&timeline));
-    let left: Vec<ClipId> = one.filmed().iter().map(|c| c.id).collect();
+    let left: Vec<ClipId> = one.filmed(&[]).iter().map(|c| c.id).collect();
     assert_eq!(left, ids[1..], "without the first and its sound");
+    let own = [&Of::clip(ids[0])];
+    assert_eq!(
+        one.filmed(&own).len(),
+        2,
+        "but in a patch it is cabled into"
+    );
     let kept = serde_json::to_string(&one).unwrap();
     assert_eq!(serde_json::from_str::<Timeline>(&kept).unwrap(), one);
     assert_eq!(turned(&one, &ids[..1]), timeline);
     let all = turned(&one, &ids);
-    assert!(all.filmed().is_empty());
+    assert!(all.filmed(&[]).is_empty());
     assert_eq!(turned(&all, &ids), timeline);
     // A song ends with the last picture that is on.
     let (timeline, ids) = with(&[(0, 60), (60, 60)]);
@@ -319,7 +326,6 @@ fn another_file_plays_from_its_start_with_what_was_set() {
         clip.key(Knob::Scale, 10);
         clip.turn(Knob::Scale, 30, 2.0);
         (clip.fade, clip.speed) = ((8, 0), 2.0);
-        clip.through = Some(crate::graph::NodeId(5));
     });
     let timeline = timeline.apply(&changes).unwrap();
     let was = timeline.clip(ids[0]).unwrap();
@@ -343,13 +349,11 @@ fn another_file_plays_from_its_start_with_what_was_set() {
         put(&Source::Picture("assets/still.png".into()), None).length,
         60
     );
-    // A sound is not for a picture row, nor a patch a file.
-    for source in [
-        Source::Sound(B.into()),
-        Source::Output(crate::graph::NodeId(1)),
-    ] {
-        assert_eq!(&put(&source, Some(10.0)), was, "{source:?}");
-    }
+    // A patch has no end either.
+    like.source = Source::Output(crate::graph::NodeId(1));
+    assert_eq!(put(&like.source, None), like);
+    // A sound is not for a picture row.
+    assert_eq!(&put(&Source::Sound(B.into()), Some(10.0)), was);
     // The second is under the first for ten frames, and one of five has no place there.
     let short = Shape {
         seconds: Some(5.0 / 30.0),

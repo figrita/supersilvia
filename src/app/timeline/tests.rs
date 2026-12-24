@@ -698,10 +698,16 @@ fn a_patch_in_front_is_of_its_timeline() {
     let (first, on) = (b.app.graph().default_workspace(), b.on);
     b.place(&[Source::Text(Words::new("a word"))]);
     let clip = b.timeline().clips().next().unwrap().id;
-    b.app.make_patch_of(b.node, clip);
+    b.app.add_workspace(WorkspaceKind::Video);
     let patch = b.app.active_workspace().unwrap();
-    assert_ne!(patch, on);
-    let through = b.timeline().clip(clip).unwrap().through.unwrap();
+    let nodes = b.app.graph().on_workspace(patch);
+    let output = nodes.into_iter().find(|(_, n)| n.def.is_output).unwrap().0;
+    let of_clip = Command::Tag {
+        timeline: b.node,
+        of: Of::clip(clip),
+        to: PortRef::new(output, "input"),
+    };
+    b.app.apply(of_clip).unwrap();
     let front = |b: &mut Bench, on: WorkspaceId| {
         b.app.open_workspace(on);
         b.app.face();
@@ -715,7 +721,7 @@ fn a_patch_in_front_is_of_its_timeline() {
     b.app.add_workspace(WorkspaceKind::Timeline);
     let other_on = b.app.active_workspace().unwrap();
     let (other, _) = b.app.graph().timeline_on(other_on).unwrap();
-    b.app.add_to_timeline(vec![Source::Output(through)]);
+    b.app.add_to_timeline(vec![Source::Output(output)]);
     b.frame();
     assert_eq!(front(&mut b, other_on), Some(other));
     assert_eq!(front(&mut b, patch), Some(b.node));
@@ -728,7 +734,7 @@ fn a_patch_in_front_is_of_its_timeline() {
     };
     b.app.apply(add).unwrap();
     let blend = b.app.graph().iter().map(|(id, _)| id).max().unwrap();
-    let source = b.app.graph().source_of(PortRef::new(through, "input"));
+    let source = b.app.graph().source_of(PortRef::new(output, "input"));
     let row = b.app.graph().timeline_on(other_on).unwrap().1.rows[0].id;
     let cable = |from, to, key| Command::Connect {
         from,
@@ -742,7 +748,7 @@ fn a_patch_in_front_is_of_its_timeline() {
     for command in [
         cable(source.unwrap(), blend, "foreground"),
         tag,
-        cable(PortRef::new(blend, "output"), through, "input"),
+        cable(PortRef::new(blend, "output"), output, "input"),
     ] {
         b.app.apply(command).unwrap();
     }
@@ -788,68 +794,4 @@ fn a_file_of_captions_is_a_row_and_a_row_is_a_file() {
     std::fs::write(&file, "not captions").unwrap();
     b.app.read_captions(b.node, &file);
     assert_eq!(b.app.undo_len(), undo + 1);
-}
-
-/// **A patch of a clip is one step**: a workspace called what the clip is, holding an Output as
-/// large as the timeline's picture with the clip cabled into it, open, and the clip shown through
-/// it. Undone, the clip is bare and the workspace is gone.
-#[test]
-fn a_patch_is_made_of_a_clip_in_one_step() {
-    let mut b = Bench::new("patch");
-    picture(&b.outside("logo.png"));
-    let file = b.import("logo.png");
-    b.place(&[Source::Picture(file), Source::Text(Words::new("Hello"))]);
-    b.until("measured", |b| {
-        b.app.media.shapes().contains_key("assets/logo.png")
-    });
-    let clips: Vec<ClipId> = b.clips(RowKind::Picture).iter().map(|c| c.id).collect();
-    let before = b.timeline().clone();
-    let (undo, spaces) = (b.app.undo_len(), b.app.graph().workspaces().len());
-
-    b.app.make_patch_of(b.node, clips[0]);
-    assert_eq!(b.app.undo_len(), undo + 1);
-    let made = b.app.graph().workspaces().last().unwrap().clone();
-    assert_eq!(made.name, "logo");
-    assert_eq!(b.app.active_workspace(), Some(made.id));
-    let on: Vec<_> = b.app.graph().on_workspace(made.id).collect();
-    let slugs: Vec<_> = on.iter().map(|(_, n)| n.def.slug).collect();
-    assert_eq!(slugs, ["output"]);
-    let (output, node) = on[0];
-    assert_eq!(crate::nodes::output::resolution_of(node), (1920, 1080));
-    let from = b.app.graph().source_of(PortRef::new(output, "input"));
-    let tag = b.app.graph().get(from.unwrap().node).unwrap().tag();
-    assert_eq!(tag, Some(&Of::clip(clips[0])));
-    let clip = b.timeline().clip(clips[0]).unwrap();
-    assert_eq!((clip.through, clip.patch()), (Some(output), Some(output)));
-    assert_eq!(b.timeline().clip(clips[1]).unwrap().through, None);
-
-    // A second patch of one name is counted.
-    b.app.make_patch_of(b.node, clips[1]);
-    b.app.make_patch_of(b.node, clips[0]);
-    let all = b.app.graph().workspaces().iter();
-    let names: Vec<_> = all.map(|w| w.name.clone()).collect();
-    assert_eq!(names[spaces..], ["logo", "Hello", "logo 2"]);
-
-    for _ in 0..3 {
-        assert!(b.app.undo());
-    }
-    assert_eq!(*b.timeline(), before);
-    assert_eq!(b.app.graph().workspaces().len(), spaces);
-}
-
-/// No patch is made of a clip on a locked row.
-#[test]
-fn a_clip_on_a_locked_row_is_not_patched() {
-    let mut b = Bench::new("locked");
-    picture(&b.outside("still.png"));
-    let still = Source::Picture(b.import("still.png"));
-    b.place(&[still]);
-    b.until("measured", |b| b.app.media.shapes().len() == 1);
-    let id = b.clips(RowKind::Picture)[0].id;
-    let row = b.timeline().find(id).unwrap().0.id;
-    b.edit(vec![Change::Lock(row, true)]);
-    let before = b.timeline().clone();
-    let undo = b.app.undo_len();
-    b.app.make_patch_of(b.node, id);
-    assert_eq!((b.timeline(), b.app.undo_len()), (&before, undo));
 }

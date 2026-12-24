@@ -11098,6 +11098,34 @@ fn dragging_a_node_onto_a_tab_shows_it_there() {
     assert!(h.query_by_label("checkerboard1").is_some());
 }
 
+/// A node held over a canvas's tab lights it. A timeline has nowhere to show one, so its tab stays
+/// as it is, and one let go of there is on the workspaces it was on.
+#[test]
+fn a_node_lights_the_tabs_that_can_show_it() {
+    let mut h = wide_harness();
+    h.step();
+    add_node(&mut h, ADD_CHECKERBOARD);
+    let id = h.state().graph().iter().map(|(id, _)| id).next().unwrap();
+    add_empty_workspace(&mut h);
+    add_empty_workspace_of(&mut h, supersilvia::graph::WorkspaceKind::Timeline);
+    click_tab(&mut h, "tab Workspace 1");
+    let before = h.state().graph().get(id).unwrap().workspaces.clone();
+
+    let from = header_at(&h, id);
+    press_at(&mut h, from);
+    for (tab, lights) in [("tab Workspace 2", true), ("tab Workspace 3", false)] {
+        let tab = h.get_by_label(tab).rect();
+        move_to(&mut h, tab.center());
+        h.step();
+        let rects = painted_rects(&h);
+        let mut lit = rects.iter().filter(|r| r.stroke.width > 0.0);
+        assert_eq!(lit.any(|r| r.rect == tab), lights);
+    }
+    let timeline = h.get_by_label("tab Workspace 3").rect().center();
+    release_at(&mut h, timeline);
+    assert_eq!(h.state().graph().get(id).unwrap().workspaces, before);
+}
+
 /// Dropping on the project tab does nothing: a node cannot be shown on it.
 #[test]
 fn dropping_a_node_on_the_project_tab_does_nothing() {

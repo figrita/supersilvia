@@ -1292,15 +1292,15 @@ A row of a timeline, or some of its clips, goes into a patch by a cable from its
 says which (`timeline::tag::Of`) and has one port ([nodes.md](nodes.md#tags)). It is made with its
 first cable and goes with its last, or with its row. A clip's tag stays while it has a cable, also
 with no clip left, and is transparent then: a clip that is cut out and pasted back is in it again. A
-clip made from one in a tag is in that tag too, and so is one that is put through the patch the tag
-goes into.
+clip made from one in a tag is in that tag too.
 
 **A tag of pictures is those clips alone at the playhead**: placed, cropped, faded and cross-faded
-over nothing, at the size of the timeline's frame. A row that is off is left out of the film and
-**still goes into patches**, so it can be there for a patch alone. A clip that is off is left out of
-both. Where nothing is on, the tag is transparent. The timeline's node gives the layers
-(`Layers::tags`), only of the tags something draws from, and opens the files of a row that is off only
-for those. [rendering.md](rendering.md#a-timelines-picture) has how they are drawn.
+over nothing, at the size of the timeline's frame. **What is off is left out of the film and still goes
+into patches by its own cable**, so it can be there for a patch alone: a row that is off is in its tag,
+and a clip that is off is in a tag of clips and not in its row's (`Of::holds`). Where nothing is on, the
+tag is transparent. The timeline's node gives the layers (`Layers::tags`), only of the tags something
+draws from, and opens the files of what is off only for those.
+[rendering.md](rendering.md#a-timelines-picture) has how they are drawn.
 
 **A tag of sounds is a number: how loud those are at the playhead** (`Tracks::loud`), with their
 Volume, their fades and what they cross into, 0 to 1 on the scale of [Audio In](#the-sound-as-numbers)'s

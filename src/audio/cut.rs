@@ -35,7 +35,7 @@ use super::track::{
     ASLEEP, CONTINUOUS, Listener, Loading, RATE, Read, SLOWEST, Track, between, joined, middle,
 };
 use crate::timeline::tag::Of;
-use crate::timeline::{Clip, ClipId, Fps, Head, Knob, Row, RowKind, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Head, Knob, RowKind, Timeline};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -61,8 +61,8 @@ pub struct Stretch {
 /// and volume, with its fades. A clip `track` has nothing for is silent, and one `grains` has
 /// nothing for goes as tape. Those come with the sample of the timeline they begin on.
 ///
-/// Of a tag's `of`, it is what that is of alone, whether its row is on or off, and as if there were
-/// nothing beside it.
+/// Of a tag's `of`, it is what that is of alone ([`Of::holds`]), and as if there were nothing beside
+/// it.
 ///
 /// The sum is not held under full: what it goes out through does that, once, over everything
 /// that is heard with it.
@@ -76,9 +76,8 @@ pub fn mix<'a>(
     let mut out = vec![[0.0; 2]; stretch.len];
     let low = stretch.from as f64;
     let high = low + stretch.len.saturating_sub(1) as f64;
-    let sounds = |row: &&Row| row.kind == RowKind::Sound && (of.is_some() || !row.off);
-    for row in timeline.rows.iter().filter(sounds) {
-        let on = |clip: &&Clip| !clip.off && of.is_none_or(|of| of.holds(row, clip));
+    for row in timeline.rows.iter().filter(|r| r.kind == RowKind::Sound) {
+        let on = |clip: &&Clip| of.map_or(!row.off && !clip.off, |of| of.holds(row, clip));
         let edges = |clip: &Clip| edges(clip, timeline.fps);
         let first = row.clips.partition_point(|c| edges(c).1 <= low);
         for i in first..row.clips.len() {
@@ -930,6 +929,12 @@ mod tests {
         timeline.rows[2].off = false;
         timeline.rows[2].clips[0].off = true;
         assert_eq!(all(&timeline, &ones, 100, 1), [[0.25; 2]]);
+        // It is heard in a tag of its own all the same, and not in its row's.
+        let stretch = Stretch { from: 100, len: 1 };
+        let tagged = |of| mix(&timeline, Some(&of), stretch, |_| Some(&ones), |_| None);
+        assert_eq!(tagged(Of::clip(ClipId(51))), [[0.25; 2]]);
+        assert_eq!(tagged(Of::Row(timeline.rows[2].id)), [[0.0; 2]]);
+        assert_eq!(tagged(Of::Row(timeline.rows[1].id)), [[0.25; 2]]);
     }
 
     /// Where two cross and one of them is off, the other is as loud as it is all the way.

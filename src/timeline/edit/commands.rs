@@ -337,18 +337,19 @@ pub(super) fn frozen(
     Some((halves, row.id, still))
 }
 
-/// A clip playing another file from its beginning, where it is and as long as it was, or as long
-/// as the file. What is set on it stays: its numbers and their keys, its fades and transitions,
-/// its patch. The sound linked to a video that is the video's own is the new one's, where that
-/// has any. Nothing where the row does not take the file.
+/// A clip playing another file or patch from its beginning, where it is and as long as it was, or as
+/// long as the file. What is set on it stays: its numbers and their keys, its fades and
+/// transitions. The sound linked to a video that is the video's own is the new one's, where that
+/// has any. Nothing where the row does not take it.
 pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
     let Some((row, clip)) = timeline.find(id) else {
         return Vec::new();
     };
-    let Some(file) = source.asset().filter(|_| row.takes(source)) else {
+    if !row.takes(source) {
         return Vec::new();
-    };
+    }
+    let file = source.asset().unwrap_or_default();
     let long = shape.seconds.filter(|_| source.is_timed());
     let long = long.map_or(Frames::MAX, |s| whole(timeline.fps.frames(s)).max(1));
     let (was, fps) = (clip.start, timeline.fps);

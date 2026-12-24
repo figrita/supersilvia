@@ -6,14 +6,14 @@ mod arrivals;
 mod captions;
 mod copied;
 mod facing;
-mod patching;
 mod shelf;
 #[cfg(test)]
 mod tests;
 
 use super::App;
 use super::render::Outcome;
-use crate::graph::{NodeId, WorkspaceId};
+use crate::command::Command;
+use crate::graph::{NodeId, PortRef, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
@@ -100,11 +100,6 @@ impl Media for Known<'_> {
     fn pictured(&self, timeline: NodeId, clip: ClipId) -> bool {
         let published = self.app.link.published();
         published.clips.contains_key(&(timeline, clip))
-    }
-
-    fn patches(&self) -> Vec<(NodeId, String)> {
-        let patches = self.app.patches().into_iter();
-        patches.map(|p| (p.node, p.name)).collect()
     }
 }
 
@@ -212,9 +207,6 @@ impl App {
         if let Some(file) = out.captions {
             self.ask_captions(node, file);
         }
-        if let Some(clip) = out.patch {
-            self.make_patch_of(node, clip);
-        }
         if let Some(file) = out.reveal {
             if file.is_dir() {
                 crate::platform::files::reveal(file);
@@ -238,6 +230,19 @@ impl App {
     pub fn timeline_transport(&mut self, timeline: NodeId, command: crate::transport::Command) {
         let command = crate::synth::Msg::Head(timeline, command);
         self.link.send(command);
+    }
+
+    /// Have this number of a patch move along a timeline, from where it stands at the playhead
+    /// there.
+    pub fn automate(&mut self, to: PortRef, timeline: NodeId) {
+        let Some(held) = self.doc.graph().get(timeline).and_then(|n| n.timeline()) else {
+            return;
+        };
+        let head = self.link.snapshot().heads.get(&timeline);
+        let at = held.fps.frame(head.map_or(0.0, |head| head.at));
+        if let Err(e) = self.apply(Command::Automate { to, timeline, at }) {
+            self.fail(format!("no row was made: {e}"));
+        }
     }
 
     /// How large the words on this timeline's frame are drawn, by their clip, and how much larger

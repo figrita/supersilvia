@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::project;
-use supersilvia::timeline::edit::{Edit, placing, setting};
+use supersilvia::timeline::edit::{Change, Edit, placing};
 use supersilvia::timeline::tag::Of;
-use supersilvia::timeline::{Clip, Shape, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, Row, RowId, RowKind, Shape, Source, Timeline};
 use supersilvia::workspace::{self, WorkspaceFile};
 use supersilvia::{App, Command};
 
@@ -51,8 +51,8 @@ struct Film {
 }
 
 /// Five tabs, in this order: *Unused*, which nothing plays and one cable leaves for *Lights*;
-/// *Lights*, a picture two clips play; *Film*, the timeline; *Glass*, which a still is shown
-/// through, with a node of *Lights* on it too and a cable from another of them.
+/// *Lights*, a picture two clips play; *Film*, the timeline; *Glass*, a clip over a still that goes
+/// into it, with a node of *Lights* on it too and a cable from another of them.
 fn film(base: &Path) -> Film {
     let mut app = App::headless();
     app.new_project(base.join("friday"));
@@ -107,15 +107,14 @@ fn film(base: &Path) -> Film {
     let edit = Edit::new("Add clips", changes);
     app.apply(Command::EditTimeline { node, edit }).unwrap();
     let is = Arc::clone(app.graph().get(node).unwrap().timeline().unwrap());
-    let logo = is
-        .clips()
-        .find(|c| matches!(c.source, Source::Picture(_)))
-        .unwrap()
-        .id;
-    let edit = Edit::new(
-        "Through",
-        setting(&is, &[logo].into(), |c| c.through = Some(pane)),
-    );
+    let still = |c: &&Clip| matches!(c.source, Source::Picture(_));
+    let still = is.clips().find(still).unwrap();
+    let logo = still.id;
+    let mut row = Row::new(RowId(is.next()), RowKind::Picture);
+    let mut over = still.clone();
+    (over.id, over.source) = (ClipId(is.next() + 1), Source::Output(pane));
+    row.clips.push(over);
+    let edit = Edit::new("Over", vec![Change::AddRow { row, at: 0 }]);
     app.apply(Command::EditTimeline { node, edit }).unwrap();
     let tag = Command::Tag {
         timeline: node,
@@ -153,7 +152,7 @@ fn played(app: &App, on: WorkspaceId) -> Vec<Option<String>> {
     let mut clips: Vec<&Clip> = timeline(app, on).clips().collect();
     clips.sort_by_key(|c| (matches!(c.source, Source::Sound(_)), c.start));
     let name = |c: &&Clip| {
-        let on = app.graph().patch_of(c.patch()?)?;
+        let on = app.graph().patch_of(c.source.output()?)?;
         Some(app.graph().workspace(on)?.name.clone())
     };
     clips.iter().map(name).collect()
@@ -204,7 +203,7 @@ fn a_timeline_leaves_with_the_patches_it_plays_and_arrives_with_them() {
     let light = || Some("Lights".to_owned());
     assert_eq!(
         played(&app, on),
-        [light(), Some("Glass".to_owned()), light(), None]
+        [light(), Some("Glass".to_owned()), None, light(), None]
     );
     // The one node that was on both is one node on both.
     let shared = |w: &BTreeSet<WorkspaceId>| w.len() > 1;

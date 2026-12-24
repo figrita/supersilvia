@@ -9,14 +9,16 @@ mod window;
 
 use common::add_on;
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Key, PointerButton, Popup, Pos2, Shape, vec2};
+use eframe::egui::{Key, PointerButton, Popup, Pos2, Rect, Shape, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use supersilvia::Command;
-use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId};
+use supersilvia::command::Seed;
+use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Row, RowId, RowKind, Source};
+use supersilvia::ui::canvas::Layouts;
 use window::Window;
 
 const PICTURES: RowId = RowId(1);
@@ -281,6 +283,52 @@ fn a_clip_goes_into_a_patch_over_its_tab() {
     assert!(!tab.h.state().holds_cable());
     assert_eq!(*tab.timeline(), was);
     assert_eq!(tab.steps(), steps);
+}
+
+/// **A canvas nobody has looked at opens with all of it in sight**, by two clicks on a clip of its
+/// Output, and again where it was left, whatever was put in it meanwhile.
+#[test]
+fn a_patch_opens_where_it_was_left() {
+    let mut tab = Tab::new();
+    let app = tab.h.state_mut();
+    let workspace = Command::AddWorkspace {
+        name: "Night".to_owned(),
+        kind: WorkspaceKind::Video,
+        layout: LayoutMode::default(),
+        seed: Seed::Empty,
+    };
+    app.apply(workspace).unwrap();
+    let night = app.graph().workspaces().last().unwrap().id;
+    let nodes = [("output", 2000.0), ("blur", 0.0)].map(|(slug, across)| {
+        let node = add_on(app, slug, night);
+        let moves = vec![(node, Pos2::new(across, across / 4.0))];
+        app.apply(Command::MoveNodes { moves }).unwrap();
+        node
+    });
+    let clip = Clip::new(ClipId(12), Source::Output(nodes[0]), 200, 90);
+    let row = PICTURES;
+    tab.edit(vec![Change::Put { row, clip }]);
+    let clip = tab.place("Picture 1", 245);
+    let open = |tab: &mut Tab<'_>| {
+        tab.show(tab.on);
+        tab.double_click(clip);
+        assert_eq!(tab.h.state().active_workspace(), Some(night));
+        tab.h.state().canvas_transform()
+    };
+    let left = open(&mut tab);
+    let app = tab.h.state();
+    let canvas = Rect::from_min_size(Pos2::ZERO, vec2(app.canvas_width(), app.canvas_height()));
+    let mut layouts = Layouts::default();
+    layouts.lay_out(app.graph(), night);
+    for node in nodes {
+        let seen = left.to_screen_rect(Pos2::ZERO, layouts.find(node).unwrap().rect);
+        assert!(canvas.contains_rect(seen), "{seen:?} is off {canvas:?}");
+    }
+    let more = add_on(tab.h.state_mut(), "blur", night);
+    let moves = vec![(more, Pos2::new(-4000.0, 0.0))];
+    let app = tab.h.state_mut();
+    app.apply(Command::MoveNodes { moves }).unwrap();
+    assert_eq!(open(&mut tab), left);
 }
 
 /// Over its own tab a clip is a clip, and a locked one, which no hand moves, goes into a patch.

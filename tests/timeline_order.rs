@@ -6,19 +6,15 @@
 mod common;
 
 use common::{add_on, connect, picture_on};
-use std::collections::HashSet;
-use std::time::{Duration, Instant};
 use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use supersilvia::render::composite::TagView;
 use supersilvia::render::{FrameJob, TagJob};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::tag::Of;
-use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Frames, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::{App, Command};
 
-/// Two rows of a timeline, and patches that are clips on them or that clips are shown through.
+/// Two rows of a timeline, and patches that are clips on them.
 struct Film {
     app: App,
     timeline: NodeId,
@@ -83,23 +79,6 @@ impl Film {
         self.edit(vec![Change::Put { row, clip }]);
     }
 
-    /// A clip of a word, shown through an Output.
-    fn word(&mut self, row: RowId, from: Frames, to: Frames, through: NodeId) {
-        self.clips += 1;
-        let said = Source::Text(Words::new("a word"));
-        let mut clip = Clip::new(ClipId(self.clips), said, from, to - from);
-        clip.through = Some(through);
-        self.edit(vec![Change::Put { row, clip }]);
-    }
-
-    /// A patch that inverts what `from` is: an Output.
-    fn invert(&mut self) -> (NodeId, NodeId) {
-        let tab = self.tab;
-        let [invert, output] = ["invert", "output"].map(|slug| add_on(&mut self.app, slug, tab));
-        connect(&mut self.app, (invert, "output"), (output, "input"));
-        (invert, output)
-    }
-
     fn tag(&mut self, of: Of, to: NodeId) -> PortRef {
         let timeline = self.timeline;
         let to = PortRef::new(to, "input");
@@ -109,10 +88,16 @@ impl Film {
         cables.find(|c| c.to == to).unwrap().from
     }
 
-    /// An inverted row, as an Output.
+    /// An Output of a tag, inverted.
+    fn inverted_of(&mut self, of: Of) -> (PortRef, NodeId) {
+        let tab = self.tab;
+        let [invert, output] = ["invert", "output"].map(|slug| add_on(&mut self.app, slug, tab));
+        connect(&mut self.app, (invert, "output"), (output, "input"));
+        (self.tag(of, invert), output)
+    }
+
     fn inverted(&mut self, row: RowId) -> (PortRef, NodeId) {
-        let (invert, output) = self.invert();
-        (self.tag(Of::Row(row), invert), output)
+        self.inverted_of(Of::Row(row))
     }
 
     fn tick(&mut self) {
@@ -149,11 +134,9 @@ fn among(job: &FrameJob, these: &[NodeId]) -> Vec<NodeId> {
     drawn.filter(|node| these.contains(node)).collect()
 }
 
-fn tag(job: &FrameJob, port: PortRef, before: Option<NodeId>) -> &TagJob {
-    let view = TagView { port, before };
-    let found = job.tags.iter().find(|tag| tag.view == view);
-    let views: Vec<_> = job.tags.iter().map(|tag| tag.view).collect();
-    found.unwrap_or_else(|| panic!("no {view:?} among {views:?}"))
+fn tag(job: &FrameJob, port: PortRef) -> &TagJob {
+    let found = job.tags.iter().find(|tag| tag.port == port);
+    found.unwrap_or_else(|| panic!("no {port:?} among {} tags", job.tags.len()))
 }
 
 /// What reads a row's tag has the clips on that row and frame, and draws after the Outputs on them.
@@ -171,21 +154,20 @@ fn a_patch_in_front_has_the_clips_its_tag_has_on_the_frame() {
     let all = [ground, other, patch, film.timeline];
     let job = film.at(tab, 10);
     assert_eq!(among(&job, &all), [ground, patch]);
-    assert_eq!(tag(&job, port, None).layers.len(), 1);
+    assert_eq!(tag(&job, port).layers.len(), 1);
     let job = film.at(tab, 45);
     assert_eq!(among(&job, &all), [patch]);
-    assert_eq!(tag(&job, port, None).layers, [], "off the clip");
+    assert_eq!(tag(&job, port).layers, [], "off the clip");
     // With the timeline in front it is drawn for nothing: no clip has it and none of it is seen.
     let job = film.shown(10);
     assert_eq!(among(&job, &all), [other, ground, film.timeline]);
-    let views: Vec<_> = job.tags.iter().map(|tag| tag.view).collect();
-    assert_eq!(views, [], "a tag nobody reads this tick");
+    assert!(job.tags.is_empty(), "a tag nobody reads this tick");
 }
 
-/// A row that is off is out of the film and still goes into a patch, and a clip that is off does
-/// not.
+/// **What is off is out of the film, and its own cable carries it still**: a row's its clips that are
+/// on, and a clip's the clip.
 #[test]
-fn a_row_that_is_off_still_goes_into_a_patch() {
+fn what_is_off_still_goes_into_a_patch() {
     let mut film = Film::new();
     let ground = film.clip(BACK, 0, 30);
     let (port, patch) = film.inverted(BACK);
@@ -198,7 +180,7 @@ fn a_row_that_is_off_still_goes_into_a_patch() {
     let job = film.shown(10);
     let all = [ground, patch, film.timeline];
     assert_eq!(among(&job, &all), all);
-    assert_eq!(tag(&job, port, None).layers.len(), 1);
+    assert_eq!(tag(&job, port).layers.len(), 1);
     let film_layers = job.outputs.iter().find_map(|o| o.layers.clone()).unwrap();
     assert_eq!(film_layers.layers.len(), 1, "of the film's own");
 
@@ -208,7 +190,18 @@ fn a_row_that_is_off_still_goes_into_a_patch() {
     film.edit(vec![Change::Put { row, clip: off }]);
     let job = film.shown(10);
     assert_eq!(among(&job, &all), [patch, film.timeline]);
-    assert_eq!(tag(&job, port, None).layers, []);
+    assert_eq!(tag(&job, port).layers, []);
+
+    let clip = film.held().row(BACK).unwrap().clips[0].id;
+    let (port, own) = film.inverted_of(Of::clip(clip));
+    film.put(FRONT, 30, 60, own);
+    let mut stays = film.held().clip(clip).unwrap().clone();
+    stays.length = 60;
+    film.edit(vec![Change::Put { row, clip: stays }]);
+    let job = film.shown(40);
+    let all = [ground, patch, own, film.timeline];
+    assert_eq!(among(&job, &all), [ground, own, film.timeline]);
+    assert_eq!(tag(&job, port).layers.len(), 1);
 }
 
 /// Two patches, each on a clip of the row the other reads: whichever is on the frame draws first,
@@ -251,39 +244,28 @@ fn what_is_on_a_tag_draws_before_what_reads_it() {
     assert_eq!(among(&film.shown(10), &all), all);
 }
 
-/// An Output on a clip of the tag it reads has that tag with every clip as it is, and one through
-/// two Outputs does too. What else reads the tag has it as it is shown.
+/// **A tag is one picture for all that read it.** An Output that is a clip on the row it reads is a
+/// loop, as any Output that reads itself is: it stands while the playhead does. What else reads the
+/// row is none.
 #[test]
-fn an_output_on_a_clip_of_its_tag_has_the_tag_without_itself() {
+fn every_reader_of_a_row_has_the_same_of_it() {
     let mut film = Film::new();
-    let (port, first) = film.inverted(BACK);
-    // The second goes on from the first, and is what the clip is shown through.
-    let (invert, second) = film.invert();
-    connect(&mut film.app, (first, "frame"), (invert, "input"));
-    film.word(BACK, 0, 30, second);
-    let (_, reader) = film.inverted(BACK);
+    let (port, itself) = film.inverted(BACK);
+    film.put(BACK, 0, 30, itself);
+    let (same, reader) = film.inverted(BACK);
+    assert_eq!(same, port);
     film.put(FRONT, 0, 30, reader);
 
-    // Its words are drawn on a thread of their own.
-    let deadline = Instant::now() + Duration::from_secs(60);
-    let job = loop {
-        let job = film.shown(10);
-        let there = job.tags.iter().any(|tag| !tag.layers.is_empty());
-        if there {
-            break job;
-        }
-        assert!(Instant::now() < deadline, "the words never came");
-        std::thread::sleep(Duration::from_millis(2));
-    };
-    let all = [first, second, reader, film.timeline];
+    let all = [itself, reader, film.timeline];
+    let job = film.shown(10);
     assert_eq!(among(&job, &all), all);
-    let through = |before| tag(&job, port, before).layers[0].shot.through;
-    assert_eq!(through(Some(second)), None);
-    assert_eq!(through(None), Some(second));
-    let of = |node| job.outputs.iter().find(|o| o.node == node).unwrap();
-    assert_eq!(of(first).tags[0].before, Some(second));
-    assert_eq!(of(reader).tags[0].before, None);
-    // No loop, so it all draws while the playhead stands.
+    assert_eq!(job.tags.len(), 1);
+    assert_eq!(tag(&job, port).layers[0].shot.output(), Some(itself));
+    for node in [itself, reader] {
+        let of = job.outputs.iter().find(|o| o.node == node).unwrap();
+        assert_eq!(of.tags, [port]);
+    }
     film.tick();
-    assert!(film.app.synth_drawing().is_superset(&HashSet::from(all)));
+    let still = film.app.synth_drawing();
+    assert!(!still.contains(&itself) && still.contains(&reader));
 }

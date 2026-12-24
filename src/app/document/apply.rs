@@ -14,11 +14,10 @@ use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::library::Starter;
 use crate::nodes::{Control, ValueKind, automationrow};
 use crate::project::Project;
+use crate::timeline::Frames;
 use crate::timeline::automation::{Automation, Automations, retimed};
 use crate::timeline::curve::{Curve, Ease, Key};
-use crate::timeline::edit::{Change, setting};
-use crate::timeline::tag::Of;
-use crate::timeline::{ClipId, Frames, RowKind};
+use crate::timeline::edit::Change;
 use emath::Pos2;
 use std::collections::HashMap;
 
@@ -699,10 +698,6 @@ impl Document {
                 layout,
                 seed,
             } => {
-                if let Seed::Clip { timeline, clip, .. } = seed {
-                    self.patchable(timeline, clip)?;
-                }
-                let asis = std::sync::Arc::clone(&self.graph);
                 let id = self.graph_mut().add_workspace(name.clone(), kind);
                 self.graph_mut().set_layout(id, layout);
                 // A workspace is a view: no node moved, so no shader changed — unless it was
@@ -712,17 +707,6 @@ impl Document {
                     Seed::Starter { width } => {
                         let starter = crate::nodes::library::starter(kind);
                         self.seed_workspace(&mut out, id, starter, width, env);
-                    }
-                    Seed::Clip {
-                        timeline,
-                        clip,
-                        size,
-                    } => {
-                        if let Err(why) = self.seed_clip(&mut out, id, (timeline, clip, size), env)
-                        {
-                            self.graph = asis;
-                            return Err(why);
-                        }
                     }
                 }
             }
@@ -1360,53 +1344,6 @@ impl Document {
         let from = PortRef::new(id, automationrow::VALUE);
         graph.connect(from, to).map_err(CommandError::Refused)?;
         Ok(graph)
-    }
-
-    /// Whether a patch can be made of this clip: it is there and on no locked row, has a picture,
-    /// and is not a patch already.
-    fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
-        let node = self.graph.get(timeline);
-        let held = node.ok_or(CommandError::NoSuchNode(timeline))?.timeline();
-        if held.is_some_and(|t| t.is_locked(clip)) {
-            return Err(CommandError::Failed("its row is locked".into()));
-        }
-        let clip = held.and_then(|t| t.clip(clip));
-        let of = clip.map(|c| (&c.source, c.source.kind()));
-        match of {
-            Some((source, RowKind::Picture)) if source.output().is_none() => Ok(()),
-            Some(_) => Err(CommandError::Failed("it has no picture of its own".into())),
-            None => Err(CommandError::Failed("that clip is gone".into())),
-        }
-    }
-
-    /// Fill a brand-new workspace with a patch of a clip: an Output, with room on its left for what
-    /// goes between it and the clip's tag, which is cabled into it, and the clip shown through it.
-    fn seed_clip(
-        &mut self,
-        out: &mut Applied,
-        workspace: WorkspaceId,
-        (timeline, clip, size): (NodeId, ClipId, (u32, u32)),
-        env: &Env<'_>,
-    ) -> Result<(), CommandError> {
-        use crate::nodes::output::DEF;
-        use crate::ui::canvas::NODE_WIDTH;
-        use crate::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
-        let at = Pos2::new(NODE_WIDTH + 3.0 * HORIZONTAL_MARGIN, VERTICAL_MARGIN);
-        let output = add_node(self.graph_mut(), DEF.slug, at, workspace, env);
-        let output = output.ok_or(CommandError::NoSuchNodeKind(DEF.slug))?;
-        if let Some(node) = self.graph_mut().get_mut(output) {
-            crate::nodes::output::resize(node, size);
-        }
-        let to = PortRef::new(output, "input");
-        let graph = self.tagged(timeline, &Of::clip(clip), to, env)?;
-        self.graph = graph.into();
-        self.mark(out, output);
-        let held = self.graph.get(timeline).and_then(|n| n.timeline());
-        let held = held.ok_or(CommandError::NoSuchNode(timeline))?;
-        let on = std::collections::BTreeSet::from([clip]);
-        let changes = setting(held, &on, |clip| clip.through = Some(output));
-        self.edit_timeline(timeline, &changes)?;
-        Ok(())
     }
 }
 

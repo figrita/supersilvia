@@ -10,11 +10,17 @@ use std::collections::BTreeSet;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Of {
-    /// Whatever is on this row.
+    /// Whatever is on this row and is not off. The row itself can be.
     Row(RowId),
-    /// These clips, on whichever rows they are: one, and every clip made from it. Some or all may
-    /// be gone, and one that is made from those again is another of them.
+    /// These clips, on whichever rows they are and off or not: one, and every clip made from it.
+    /// Some or all may be gone, and one that is made from those again is another of them.
     Clips(BTreeSet<ClipId>),
+}
+
+/// Whether a film has this clip, on this row, in it: it is on, of a row that is, or it is in one of
+/// `tags`, which go into patches.
+pub fn seen(tags: &[&Of], row: &Row, clip: &Clip) -> bool {
+    !row.off && !clip.off || tags.iter().any(|of| of.holds(row, clip))
 }
 
 impl Of {
@@ -22,10 +28,10 @@ impl Of {
         Self::Clips(BTreeSet::from([id]))
     }
 
-    /// Whether it is of this clip, on this row.
+    /// Whether this clip, on this row, is seen or heard in it.
     pub fn holds(&self, row: &Row, clip: &Clip) -> bool {
         match self {
-            Self::Row(id) => row.id == *id,
+            Self::Row(id) => row.id == *id && !clip.off,
             Self::Clips(ids) => ids.contains(&clip.id),
         }
     }
@@ -112,6 +118,24 @@ mod tests {
             assert_eq!(Of::Row(row.id).kind(&film), Some(row.kind));
         }
         assert_eq!(Of::Row(RowId(99)).kind(&film), None);
+    }
+
+    /// What is off is out of the film: a clip that is stays in a tag of its own, and a row in its.
+    #[test]
+    fn a_clip_that_is_off_is_in_its_own_tag_and_not_in_its_rows() {
+        let mut film = film();
+        let at = film.rows.iter().position(|row| row.clips.len() == 2);
+        let row = &mut film.rows[at.unwrap()];
+        row.off = true;
+        row.clips[1].off = true;
+        let held = |of: Of| {
+            let held = row.clips.iter().filter(|clip| of.holds(row, clip));
+            held.map(|clip| clip.id.0).collect::<Vec<_>>()
+        };
+        assert_eq!(held(Of::Row(row.id)), [10]);
+        assert_eq!(held(clips(&[10, 11])), [10, 11]);
+        assert_eq!(held(clips(&[11])), [11]);
+        assert!(held(Of::Row(RowId(99))).is_empty());
     }
 
     #[test]

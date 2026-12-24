@@ -36,7 +36,7 @@ use crate::nodes::output::{
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::Loud;
-use crate::timeline::{Clip, Layer, Layers, Picture, Shot, Source, Timeline};
+use crate::timeline::{Clip, Layer, Layers, Picture, Source, Timeline};
 use near::{Near, Place, Want};
 use pictures::{Folder, Pictures, State};
 use std::collections::BTreeSet;
@@ -133,8 +133,8 @@ impl Player {
             .collect()
     }
 
-    /// Keep what a film of `timeline` turns out to go without.
-    fn note_missing(&mut self, timeline: &Timeline) {
+    /// Keep what a film of `timeline` turns out to go without, with these tags of it read.
+    fn note_missing(&mut self, timeline: &Timeline, tags: &[(PortRef, Of)]) {
         const PATCH: &str = "a patch";
         let faults = self.pictures.faults().chain(self.sounds.faults());
         let lost: BTreeSet<&str> = (faults.map(|(file, _)| file))
@@ -144,7 +144,8 @@ impl Player {
             return;
         }
         let mut without: Vec<String> = Vec::new();
-        for clip in timeline.filmed() {
+        let tags: Vec<&Of> = tags.iter().map(|(_, of)| of).collect();
+        for clip in timeline.filmed(&tags) {
             let (name, lost) = match clip.source.asset() {
                 Some(file) => (named(file), lost.contains(file)),
                 None => (PATCH, self.gone && clip.source.output().is_some()),
@@ -223,10 +224,10 @@ impl CpuNode for Player {
             .map(|(port, of)| (port, self.sounds.loud_of(&timeline, of, cue.head.at)))
             .collect();
 
-        let is_gone = |clip: &Clip| clip.patch().is_some_and(|output| !exists(output));
+        let is_gone = |clip: &Clip| clip.source.output().is_some_and(|output| !exists(output));
         self.gone = near.showing.iter().any(|want| is_gone(want.clip));
         if cue.rendering {
-            self.note_missing(&timeline);
+            self.note_missing(&timeline, &cue.tags);
         }
         let picture = |clip: &Clip| match &clip.source {
             Source::Output(node) => exists(*node).then_some(Picture::Output(*node)),
@@ -237,15 +238,10 @@ impl CpuNode for Player {
         };
         let layers = |of: Option<&Of>| {
             let mut layers = timeline.layers(frame, of, picture);
-            let settle = |clip, shot: &mut Shot| {
-                shot.fine = self.pictures.fine(clip);
-                // One whose patch is gone is shown as it is.
-                shot.through = shot.through.filter(|output| exists(*output));
-            };
             for layer in &mut layers {
-                settle(layer.clip, &mut layer.shot);
+                layer.shot.fine = self.pictures.fine(layer.clip);
                 if let Some(over) = &mut layer.over {
-                    settle(over.clip, &mut over.shot);
+                    over.shot.fine = self.pictures.fine(over.clip);
                 }
             }
             layers

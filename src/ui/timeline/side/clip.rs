@@ -105,7 +105,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !pictures.is_empty() {
             place(ui, rows, desk, &pictures, one, out);
         }
-        super::patch::show(ui, rows, &mut desk.side, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, &sounds, Knob::Volume, out);
         }

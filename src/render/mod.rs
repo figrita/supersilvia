@@ -78,8 +78,7 @@ pub use viewer::Fit;
 use crate::compile::Shader;
 use crate::compile::wgsl::Sampler;
 use crate::graph::{NodeId, PortRef, WorkspaceId};
-use crate::timeline::{ClipId, Layer, Layers, Picture as Layered, Shot};
-use composite::{Film, TagView};
+use crate::timeline::{ClipId, Layer, Layers, Picture as Layered};
 use last::OutputClip;
 use output::Sampled;
 use queue::{Recording, Throttle};
@@ -141,8 +140,6 @@ struct Flow {
     textures: HashMap<PortRef, wgpu::TextureView>,
     /// Every Output's newest frame, this tick's once it is drawn.
     latest: HashMap<NodeId, wgpu::TextureView>,
-    /// The picture of each tag laid together so far.
-    tags: HashMap<TagView, wgpu::TextureView>,
 }
 
 /// The timelines drawn this tick, each with its layers and its own Output.
@@ -236,7 +233,7 @@ pub struct OutputJob {
     /// How many tap slots the module writes.
     pub taps: usize,
     /// The tags it samples, each laid together before it draws.
-    pub tags: Vec<TagView>,
+    pub tags: Vec<PortRef>,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
     /// A timeline's picture this tick, laid together after every other Output has drawn rather
@@ -287,7 +284,7 @@ pub struct PassJob {
 
 /// The picture of a tag this tick.
 pub struct TagJob {
-    pub view: TagView,
+    pub port: PortRef,
     pub resolution: (u32, u32),
     /// Back first.
     pub layers: Vec<Layer>,
@@ -302,8 +299,6 @@ pub struct FrameJob {
     pub outputs: Vec<OutputJob>,
     /// The tags drawn this tick.
     pub tags: Vec<TagJob>,
-    /// The tags that the passes and the inlets sample.
-    pub beside: Vec<TagView>,
     /// Drawn after every Output, for those that draw this tick.
     pub probes: Vec<ProbeJob>,
     /// Drawn after every Output and before the probes, for those whose `draws` says so.
@@ -559,7 +554,6 @@ impl Renderer {
             offsets,
             textures,
             latest,
-            tags: HashMap::new(),
         };
         let completed = self.gpu.completed();
         for out in &job.outputs {
@@ -575,7 +569,8 @@ impl Renderer {
                 }
                 OutputMode::Draw if out.layers.is_some() || renderer.is_waiting() => {}
                 OutputMode::Draw => {
-                    self.give_tags(job, &out.tags, &mut flow);
+                    let read = |tag: &&TagJob| out.tags.contains(&tag.port);
+                    self.give_tags(job.tags.iter().filter(read), &mut flow);
                     self.draw_output(out.node, &mut flow);
                 }
             }
@@ -584,7 +579,8 @@ impl Renderer {
         for timeline in drawn.filter(|o| o.layers.is_some()) {
             self.draw_timeline(timeline.node, &mut flow);
         }
-        self.give_tags(job, &job.beside, &mut flow);
+        // The others, which the passes and the inlets sample.
+        self.give_tags(&job.tags, &mut flow);
         let Flow {
             mut next,
             mut last,
@@ -777,9 +773,6 @@ impl Renderer {
     /// Work out every frame that is laid together this tick, the drawing timelines' and the tags',
     /// from this tick's `textures` and the frames of the Outputs with a program, and put their
     /// numbers up. A layer that names a timeline has nothing there.
-    ///
-    /// A clip is shown as it is while the Output it goes through has no program yet, so one on
-    /// screen does not blink when a patch is made of it.
     fn plan_films(&mut self, job: &FrameJob, textures: &HashMap<PortRef, wgpu::TextureView>) {
         let Self {
             gpu,
@@ -788,35 +781,15 @@ impl Renderer {
             ..
         } = self;
         composer.begin();
-        let of = |output: NodeId, whole: bool| {
-            let shown = outputs.get(&output);
-            let shown = shown.filter(|o| o.has_program() && !o.is_laid())?;
-            Some(composite::Seen {
-                shown: composite::Shown::Output(output),
-                size: shown.size(),
-                flip: false,
-                whole,
-            })
-        };
-        let seen = |shot: &Shot| {
-            let linked = |id: &NodeId| {
-                let output = outputs.get(id);
-                output.is_some_and(|o| o.has_program() || !o.is_linking())
-            };
-            if let Some(output) = shot.through.filter(linked) {
-                return of(output, true);
+        let size = |picture| match picture {
+            Layered::Output(output) => {
+                let output = outputs.get(&output);
+                let output = output.filter(|o| o.has_program() && !o.is_laid());
+                output.map(OutputRenderer::size)
             }
-            match shot.picture {
-                Layered::Output(output) => of(output, false),
-                Layered::Source(port) => {
-                    let texture = textures.get(&port)?.texture();
-                    Some(composite::Seen {
-                        shown: composite::Shown::Source(port),
-                        size: (texture.width(), texture.height()),
-                        flip: true,
-                        whole: false,
-                    })
-                }
+            Layered::Source(port) => {
+                let texture = textures.get(&port)?.texture();
+                Some((texture.width(), texture.height()))
             }
         };
         for (out, layers, renderer) in timelines(outputs, job) {
@@ -824,14 +797,14 @@ impl Renderer {
                 size: renderer.size(),
                 scale: out.scale,
             };
-            composer.plan(Film::Timeline(out.node), frame, &layers.layers, seen);
+            composer.plan(out.node, frame, &layers.layers, size);
         }
         for tag in &job.tags {
             let frame = composite::Frame {
                 size: tag.resolution,
                 scale: 1,
             };
-            composer.plan(Film::Tag(tag.view), frame, &tag.layers, seen);
+            composer.plan(tag.port.node, frame, &tag.layers, size);
         }
         composer.upload(gpu);
     }
@@ -849,30 +822,23 @@ impl Renderer {
         }
     }
 
-    /// Put each of these tags on its port as this view of it is, laid together now where nothing has
-    /// read it yet. It is transparent until the [`composite`] pipelines are there.
-    fn give_tags(&mut self, job: &FrameJob, tags: &[TagView], flow: &mut Flow) {
-        for view in tags {
-            let drawn = flow.tags.get(view).cloned();
-            let picture = drawn.unwrap_or_else(|| {
-                let of = job.tags.iter().find(|tag| tag.view == *view);
-                let walk = self.composer.take(Film::Tag(*view));
-                let ready = self.composer.is_ready();
-                let of = of.zip(walk.filter(|walk| ready && !walk.is_empty()));
-                let Some((tag, walk)) = of else {
-                    return self.shared.clear().clone();
-                };
-                let picture = self.composer.target(&self.gpu, *view, tag.resolution);
-                let target = composite::Target {
-                    texture: picture.texture().clone(),
-                    view: picture.clone(),
-                    timestamps: None,
-                };
-                self.lay(&target, &walk, flow);
-                picture
-            });
-            flow.tags.insert(*view, picture.clone());
-            flow.textures.insert(view.port, picture);
+    /// Lay together each of these tags that has something on it and has not been, and put it on its
+    /// port. None is until the [`composite`] pipelines are there, and what reads it has nothing.
+    fn give_tags<'a>(&mut self, tags: impl IntoIterator<Item = &'a TagJob>, flow: &mut Flow) {
+        for tag in tags {
+            let walk = self.composer.take(tag.port.node);
+            let ready = self.composer.is_ready();
+            let Some(walk) = walk.filter(|walk| ready && !walk.is_empty()) else {
+                continue;
+            };
+            let picture = (self.composer).target(&self.gpu, tag.port.node, tag.resolution);
+            let target = composite::Target {
+                texture: picture.texture().clone(),
+                view: picture.clone(),
+                timestamps: None,
+            };
+            self.lay(&target, &walk, flow);
+            flow.textures.insert(tag.port, picture);
         }
     }
 
@@ -925,7 +891,7 @@ impl Renderer {
 
     /// Record a timeline's frame.
     fn draw_timeline(&mut self, node: NodeId, flow: &mut Flow) {
-        let Some(walk) = self.composer.take(Film::Timeline(node)) else {
+        let Some(walk) = self.composer.take(node) else {
             return;
         };
         let cost = self.cost(node);

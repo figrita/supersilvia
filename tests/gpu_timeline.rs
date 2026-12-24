@@ -21,13 +21,13 @@ use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::tape::Takes;
 use supersilvia::clock::Warmup;
-use supersilvia::command::Seed;
-use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, Value, WorkspaceKind};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, Value, WorkspaceId, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
 use supersilvia::nodes::automationrow;
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{Clip, ClipId, RowId, RowKind, Source};
+use supersilvia::timeline::{Clip, ClipId, Frames, Row, RowId, RowKind, Source};
 use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::video::clip::Codec;
 use supersilvia::{App, Command};
@@ -113,6 +113,43 @@ impl Project {
             root,
             _alone: alone,
         })
+    }
+
+    fn edit(&mut self, changes: Vec<Change>) {
+        let (node, edit) = (self.timeline, Edit::new("Edit", changes));
+        self.app
+            .apply(Command::EditTimeline { node, edit })
+            .unwrap();
+    }
+
+    /// Cable this into a patch of its own, and lay the patch's Output over everything, from this
+    /// frame and as long as said, on the row `row`: its workspace and the Output.
+    fn patch(
+        &mut self,
+        of: Of,
+        (start, length): (Frames, Frames),
+        row: u32,
+    ) -> (WorkspaceId, NodeId) {
+        let app = &mut self.app;
+        let on = app.active_workspace().unwrap();
+        app.add_workspace(WorkspaceKind::Video);
+        let tab = app.active_workspace().unwrap();
+        let output = app.graph().shown_output(tab).unwrap();
+        app.open_workspace(on);
+        let (width, height) = app.graph().timeline_on(on).unwrap().1.frame;
+        let size = Command::SetOption {
+            node: output,
+            key: "resolution",
+            value: format!("{width}x{height}"),
+        };
+        app.apply(size).unwrap();
+        let (timeline, to) = (self.timeline, PortRef::new(output, "input"));
+        app.apply(Command::Tag { timeline, of, to }).unwrap();
+        let clip = Clip::new(ClipId(row + 100), Source::Output(output), start, length);
+        let mut row = Row::new(RowId(row), RowKind::Picture);
+        row.clips.push(clip);
+        self.edit(vec![Change::AddRow { row, at: 0 }]);
+        (tab, output)
     }
 
     /// Play it live for some ticks, which leaves everything it plays somewhere else.
@@ -220,31 +257,23 @@ fn a_timeline_renders_the_same_from_cold_and_from_anywhere() {
     }
 }
 
-/// **A film is the same with a patch made of each of its clips**, to a rounding: a video of another
-/// shape than the frame, there and back across a cut, and words. And it is the same film twice.
+/// **A film is the same by way of patches**, to a rounding: each row of pictures switched off and
+/// cabled into one, and that laid over as one long clip. The cuts of a video of another shape than
+/// the frame, there and back, a patch and words all come through. And it is the same film twice.
 #[test]
-fn a_film_is_the_same_with_patches_made_of_its_clips() {
+fn a_film_is_the_same_by_way_of_patches() {
     let Some(mut project) = Project::cold("tl-patched") else {
         return;
     };
-    let node = project.timeline;
-    let edit = Edit::new("Edit", vec![Change::Frame(160, 90)]);
-    let framed = Command::EditTimeline { node, edit };
-    project.app.apply(framed).unwrap();
+    project.edit(vec![Change::Frame(160, 90)]);
     let bare = project.pictures("bare");
-    for clip in [100, 101, 103] {
-        let seed = Seed::Clip {
-            timeline: node,
-            clip: ClipId(clip),
-            size: (160, 90),
-        };
-        let patch = Command::AddWorkspace {
-            name: format!("Patch {clip}"),
-            kind: WorkspaceKind::Video,
-            layout: LayoutMode::Canvas,
-            seed,
-        };
-        project.app.apply(patch).unwrap();
+    let held = project.app.graph().get(project.timeline).unwrap();
+    let rows = held.timeline().unwrap().outward(RowKind::Picture);
+    let rows: Vec<RowId> = rows.iter().map(|row| row.id).collect();
+    for (id, over) in rows.into_iter().zip(300..) {
+        project.patch(Of::Row(id), (0, 30), over);
+        let (name, off) = (String::new(), true);
+        project.edit(vec![Change::SetRow { id, name, off }]);
     }
     let patched = project.pictures("patched");
     for (i, (bare, patched)) in bare.iter().zip(&patched).enumerate() {
@@ -314,7 +343,7 @@ fn a_row_moves_its_number_in_a_film_as_its_keys_have_it() {
 }
 
 /// **A timeline exported and imported is the same film**, to the byte and to the sample: a patch it
-/// plays, a patch a clip is shown through, a video there and back, words over them and two notes, in
+/// plays, one a clip of its own goes into, a video there and back, words over them and two notes, in
 /// a project where every node has another number and nothing has been played.
 #[test]
 fn a_timeline_is_the_same_film_in_another_project() {
@@ -323,23 +352,9 @@ fn a_timeline_is_the_same_film_in_another_project() {
     };
     let on = project.app.active_workspace().unwrap();
     let plain = project.pictures("plain");
-    let seed = Seed::Clip {
-        timeline: project.timeline,
-        clip: ClipId(100),
-        size: (160, 120),
-    };
-    let glass = Command::AddWorkspace {
-        name: "Glass".to_owned(),
-        kind: WorkspaceKind::Video,
-        layout: LayoutMode::Canvas,
-        seed,
-    };
-    project.app.apply(glass).unwrap();
+    let (glass, output) = project.patch(Of::clip(ClipId(100)), (0, 8), 300);
     let app = &mut project.app;
-    let glass = app.graph().workspaces().iter().find(|w| w.name == "Glass");
-    let glass = glass.unwrap().id;
     // What the patch does is seen: it turns its clip over.
-    let output = app.graph().shown_output(glass).unwrap();
     let clip = app.graph().source_of(PortRef::new(output, "input"));
     let clip = clip.unwrap();
     let invert = add_on(app, "invert", glass);

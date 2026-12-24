@@ -8,7 +8,7 @@ use super::{Named, Rename, keys};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{are_off, ending, freezing, from_on};
-use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
+use crate::timeline::{ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use crate::ui::timeline::CaptionFile;
@@ -157,39 +157,12 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if long && entry(ui, "End with the pictures", None, open) {
         acts.end_with_pictures();
     }
-    patch(ui, acts, clip);
-}
-
-/// The patch a clip is, or is shown through, or the one that could be made of it.
-fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
-    let open = acts.open() && !acts.view.timeline.is_locked(clip.id);
-    let there = |id| acts.view.graph.get(id).is_some();
-    if clip.source.kind() == RowKind::Picture {
+    if let Some(output) = clip.source.output() {
         ui.separator();
-    }
-    if let Some(id) = clip.through {
-        if entry(ui, "Open its patch", None, there(id)) {
+        let there = acts.view.graph.get(output).is_some();
+        if entry(ui, "Open patch", None, there) {
             acts.open_patch(clip);
         }
-        let timeline = acts.view.timeline;
-        let chosen = timeline
-            .clips()
-            .filter(|c| acts.desk.selected.contains(&c.id));
-        let several = chosen.filter(|c| c.through.is_some()).count() > 1;
-        let off = if several {
-            "Take their patches off"
-        } else {
-            "Take its patch off"
-        };
-        if entry(ui, off, None, open) {
-            acts.take_patch_off();
-        }
-    } else if let Some(id) = clip.source.output() {
-        if entry(ui, "Open patch", None, there(id)) {
-            acts.open_patch(clip);
-        }
-    } else if clip.source.is_patchable() && entry(ui, "Make a patch of it", None, open) {
-        acts.make_patch(clip.id);
     }
 }
 

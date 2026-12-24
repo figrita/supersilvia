@@ -62,11 +62,6 @@ pub(super) struct Paste {
     lost: bool,
 }
 
-/// `1 patch`, `3 patches`.
-fn counted(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
-}
-
 impl App {
     /// What was copied, as this timeline of the project that is open can paste it.
     pub(super) fn clipboard(&self, node: NodeId) -> Clipboard<'_> {
@@ -98,26 +93,21 @@ impl App {
         };
         let source = Project::new(copied.from.clone());
         let mut clips = copied.abroad.clone();
-        let (mut patches, mut bare, mut files) = (0, 0, BTreeSet::new());
+        let (mut patches, mut files) = (0, BTreeSet::new());
         clips.keep(|clip| {
             if matches!(clip.source, Source::Output(_)) {
                 patches += 1;
                 return false;
             }
-            bare += usize::from(clip.through.take().is_some());
             files.extend(clip.source.asset().map(str::to_owned));
             true
         });
         let mut left = Vec::new();
         if patches > 0 {
-            let patches = counted(patches, "patch", "patches");
+            let word = if patches == 1 { "patch" } else { "patches" };
             left.push(format!(
-                "{patches} left out: a patch stays in its own project"
+                "{patches} {word} left out: a patch stays in its own project"
             ));
-        }
-        if bare > 0 {
-            let bare = counted(bare, "clip is", "clips are");
-            left.push(format!("{bare} without the patch of the other project"));
         }
         let (linked, files): (Vec<_>, Vec<_>) = files
             .into_iter()
