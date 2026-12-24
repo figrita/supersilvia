@@ -280,6 +280,11 @@ pub const TABLE: &[Group] = &[
                 "Only that row of its kind; again, the others as they were",
             ),
             gesture(
+                Modifiers::NONE,
+                "drag the line under a row's name",
+                "Make the row taller or shorter; double-click puts it back",
+            ),
+            gesture(
                 Modifiers::ALT,
                 "drop a file on a clip",
                 "Replace: the clip plays that file, with all that is set on it",

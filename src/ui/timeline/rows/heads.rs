@@ -5,7 +5,7 @@
 use super::acts::Acts;
 use super::clips::cut_off;
 use super::hand::{Grab, Hand};
-use super::lay::{Lane, Lay};
+use super::lay::{Lane, Lay, height};
 use super::menus;
 use super::ruler::{pressed, take};
 use super::{Named, Rename, rename_field};
@@ -14,11 +14,14 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::shortcuts::Keys;
 use crate::ui::theme;
 use eframe::egui::{
-    CursorIcon, Modifiers, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    CursorIcon, Modifiers, Rangef, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 
 /// The room for the switch at the right of a name.
 const SWITCH: f32 = 26.0;
+
+/// How far from the line under a row it is taken hold of.
+const EDGE: f32 = 3.0;
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -42,6 +45,18 @@ pub(super) fn show(
         let rect = Rect::from_x_y_ranges(lay.heads.x_range(), lane.rect.y_range());
         if rect.intersects(lay.heads) {
             head(&mut inner, lay, acts, timeline, (lane, rect));
+        }
+    }
+    // Over the heads, so the half of each that is on the next one is its own.
+    for lane in &lay.rows {
+        if let Some(row) = timeline.row(lane.id) {
+            foot(
+                &mut inner,
+                lay,
+                acts,
+                (row, &timeline.row_name(row.id)),
+                lane,
+            );
         }
     }
     if let Some((x, line)) = hand.and_then(|hand| landing(lay, timeline, hand)) {
@@ -115,18 +130,55 @@ fn head(
     if response.double_clicked() && acts.open() {
         acts.desk.rows.rename = Some(Rename::new(named, name));
         acts.desk.rows.hand = None;
-    } else if let Some(at) = pressed(ui, &response, acts).filter(|at| !switch.contains(*at)) {
+    } else if let Some(at) = pressed(ui, &response, acts)
+        .filter(|at| !switch.contains(*at) && !lay.rows.iter().any(|l| edge(l).contains(at.y)))
+    {
         let id = row.id;
         take(acts, lay, Grab::Row { id, to: None }, at);
     }
     menus::row(&response, row, acts);
 }
 
+/// Where a hand has the line under a row.
+fn edge(lane: &Lane) -> Rangef {
+    Rangef::new(lane.rect.max.y - EDGE, lane.rect.max.y + EDGE)
+}
+
+/// The line under a row, which makes it taller or shorter. A double-click puts it back.
+fn foot(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), lane: &Lane) {
+    let strip = Rect::from_x_y_ranges(lay.heads.x_range(), edge(lane));
+    if !strip.intersects(lay.heads) {
+        return;
+    }
+    let id = ui.id().with(("row foot", row.id));
+    let response = ui.interact(strip, id, Sense::click_and_drag());
+    let called = format!("Height of {name}");
+    crate::ui::accessible(&response, WidgetType::Slider, &called);
+    crate::ui::cursor(&response, CursorIcon::ResizeVertical);
+    let held = matches!(
+        &acts.desk.rows.hand,
+        Some(hand) if matches!(hand.grab, Grab::Height { id, .. } if id == row.id)
+    );
+    if held || (response.hovered() && acts.desk.rows.hand.is_none()) {
+        let line = Stroke::new(2.0, acts.view.theme.border_strong());
+        ui.painter()
+            .hline(strip.x_range(), lane.rect.max.y - 0.5, line);
+    }
+    if response.double_clicked() {
+        acts.desk.rows.raise(row, height(row));
+        acts.desk.rows.hand = None;
+    } else if let Some(at) = pressed(ui, &response, acts) {
+        let (id, was) = (row.id, lay.heights.of(row));
+        take(acts, lay, Grab::Height { id, was }, at);
+    }
+}
+
 /// The switch that turns a row off: an eye, or a loudspeaker.
 fn turn(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
     let theme = acts.view.theme;
     let (id, off) = (row.id, row.off);
-    let square = Rect::from_center_size(rect.center(), vec2(22.0, 22.0));
+    let side = 22.0_f32.min(rect.height() - 2.0);
+    let square = Rect::from_center_size(rect.center(), vec2(side, side));
     let response = ui.interact(square, ui.id().with(("row switch", id)), Sense::click());
     let (icon, does) = match (row.kind == RowKind::Sound, off) {
         (false, false) => (Icon::Eye, "Hide"),
@@ -171,12 +223,12 @@ fn turn(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: R
 
 /// The line where a row in the hand would go: along the top of the one it would be over, or the
 /// foot of the last.
-fn landing(lay: &Lay, timeline: &Timeline, hand: &Hand) -> Option<(eframe::egui::Rangef, f32)> {
+fn landing(lay: &Lay, timeline: &Timeline, hand: &Hand) -> Option<(Rangef, f32)> {
     let Grab::Row { id, to: Some(to) } = hand.grab else {
         return None;
     };
     let from = timeline.rows.iter().position(|r| r.id == id)?;
-    let x = eframe::egui::Rangef::new(lay.heads.min.x, lay.lanes.max.x);
+    let x = Rangef::new(lay.heads.min.x, lay.lanes.max.x);
     if from == to || !hand.moved {
         return None;
     }

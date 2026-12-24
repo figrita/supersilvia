@@ -22,7 +22,7 @@ mod time;
 mod verbs;
 
 use super::{Desk, Drawn, View};
-use crate::timeline::{Frames, RowId, RowKind, Source, Timeline};
+use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
 use acts::Acts;
@@ -32,7 +32,7 @@ use eframe::egui::{
     WidgetInfo, WidgetType, pos2, vec2,
 };
 use hand::Hand;
-use lay::{Lay, MIDDLE, Seen, Sight};
+use lay::{Heights, Lay, MIDDLE, Seen, Sight};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub use verbs::{Clips, Reach, Verb};
 
@@ -55,6 +55,8 @@ pub(super) struct Rows {
     playhead: Playhead,
     menu: Option<menus::Target>,
     rename: Option<Rename>,
+    /// How tall the rows are that are not as they come.
+    heights: Heights,
     /// The row of each kind that was last put on alone.
     soloed: HashMap<RowKind, Soloed>,
     /// How many clips the last pass drew.
@@ -143,6 +145,16 @@ impl Rows {
         self.asked = Some(Asked { to, was });
     }
 
+    /// Make a row this tall. Its top stays where it is and what is under it makes room, so its
+    /// foot goes with a hand.
+    fn raise(&mut self, row: &Row, to: f32) {
+        let was = self.heights.of(row);
+        self.heights.set(row, to);
+        if let Some(seen) = self.seen.as_mut().filter(|_| row.kind == RowKind::Picture) {
+            seen.taller(self.heights.of(row) - was);
+        }
+    }
+
     fn is_renaming(&self, what: Named) -> bool {
         self.rename.as_ref().is_some_and(|r| r.of == what)
     }
@@ -181,7 +193,8 @@ impl Desk {
         let least = -f64::from(lay::LEAD / sight.scale);
         // Past the last clip as well: there is somewhere to drag it.
         sight.first = (sight.first - f64::from(by.x / sight.scale)).max(least.min(sight.first));
-        sight.creep(lay.lanes.height(), timeline, -by.y);
+        let stack = self.rows.heights.stack(timeline);
+        sight.creep(lay.lanes.height(), stack, -by.y);
         self.look(sight);
     }
 }
@@ -193,8 +206,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     look(ui, desk, view, &lay, &lanes);
     let sight = desk.sight();
     (lay.first, lay.scale) = (sight.first, sight.scale);
-    lay.middle = lay.lanes.min.y + sight.middle(view.timeline);
-    lay.seat(view.timeline);
+    stand(&mut lay, desk, view.timeline);
 
     let mut acts = Acts { desk, view, out };
     verbs::answer(ui.ctx(), &mut acts);
@@ -202,6 +214,9 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     hand::press(ui, &lanes, &lay, &mut acts);
     clicks(&lanes, &lay, &mut acts);
     let hand = hand::follow(ui, &lay, &mut acts);
+    if hand.as_ref().is_some_and(Hand::raises) {
+        stand(&mut lay, acts.desk, view.timeline);
+    }
     let over = drops::inside(ui, &lay, &mut acts);
     // Drawn as it will be: the document hears of it at the end of this pass.
     let then = hand.as_ref().and_then(|h| h.then.clone());
@@ -243,6 +258,13 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     }
 }
 
+/// Put every row where it is, as tall as it is.
+fn stand(lay: &mut Lay, desk: &Desk, timeline: &Timeline) {
+    lay.heights = desk.rows.heights.clone();
+    lay.middle = lay.lanes.min.y + desk.sight().middle(lay.heights.stack(timeline));
+    lay.seat(timeline);
+}
+
 /// Where the rows are looked at from: all of them the first time, then what the wheel, a pinch,
 /// a middle drag and the playhead do.
 fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) {
@@ -260,7 +282,8 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
     let held = desk.rows.hand.as_ref().is_some_and(Hand::holds_rows)
         || eframe::egui::DragAndDrop::has_any_payload(ui.ctx());
     let room = lay.lanes.height();
-    sight.settle(room, timeline, &mut desk.rows.seen, held);
+    let stack = desk.rows.heights.stack(timeline);
+    sight.settle(room, stack, &mut desk.rows.seen, held);
 
     let place = desk.rows.place(view);
     let shows = |sight: &Sight| {
@@ -310,13 +333,13 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
             sight.zoom(lay.lanes, timeline, x.max(lay.lanes.min.x), zoom);
         } else if scroll != Vec2::ZERO {
             sight.slide(lay.lanes, timeline, -scroll.x);
-            sight.scroll(room, timeline, -scroll.y);
+            sight.scroll(room, stack, -scroll.y);
         }
     }
     if lanes.dragged_by(PointerButton::Middle) {
         let by = lanes.drag_delta();
         sight.slide(lay.lanes, timeline, -by.x);
-        sight.scroll(room, timeline, -by.y);
+        sight.scroll(room, stack, -by.y);
         ui.ctx().set_cursor_icon(eframe::egui::CursorIcon::Grabbing);
     }
     desk.rows.playhead.in_sight = shows(&sight);
