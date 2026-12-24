@@ -1047,6 +1047,14 @@ its picture has silence before it, a hole in a recording is silent for as long a
 encoder put before the first sample is left out. A sound within 40 ms of its times is left alone,
 since containers round them, and times that start over in the middle go on from where they were.
 
+**An MP3 and an AAC are heard where they were made, not where they are decoded** (`audio/lead.rs`).
+Both begin with samples that are not in the sound: 1105 of an MP3, 23 ms at 48 kHz, and at least a
+frame of 1024 of an AAC. Where the file's first packet is before its start, as an MP4's edit list has
+it, the file has said so and is believed; anywhere else those samples are taken off. Two decoders are out by
+an amount of their own, which is put right first: FAAD is a frame early, and FDK's 15 ms late. A
+click is then on its sample as it is in a WAV. An AAC whose encoder began with two frames, as FDK's
+does, and whose file does not say so is still one frame late.
+
 **Only the sound is decoded.** `decodebin` is told to leave the picture as it is in the file, so a
 track costs reading the file: two minutes of 1080p take 0.13 seconds, where decoding the pictures to
 throw them away took 6.7, and a hundred clips let go of at once take 96 MB and not 1.5 GB. What
