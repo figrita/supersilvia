@@ -825,53 +825,56 @@ fn look(name: &str) -> Style {
     look.expect("a look").style.clone()
 }
 
-/// **A click on a tile is the look**, for every text chosen and in one step. Texts in two looks
-/// have none marked, and neither has one with anything of its look changed by hand. The side the
-/// lines are even on is the words' own.
+/// **A click on a tile is the look**, for every text chosen and in one step. How large the words
+/// are and which side their lines are even on stay as they were. Texts in two looks have none
+/// marked, and neither has one with anything of its look changed by hand.
 #[test]
 fn a_click_on_a_tile_puts_a_look_on() {
-    let left = Style {
+    let title = Style {
         align: Align::Left,
+        size: 210,
         ..look("Label")
     };
-    let mut tab = two_texts(&left, &look("Yellow"));
+    let mut tab = two_texts(&title, &look("Yellow"));
     assert_eq!(marked(&tab), [""; 0]);
     wear(&mut tab, "Sticker");
     assert_eq!(marked(&tab), ["Sticker"]);
     assert_eq!(style(&tab, 11), look("Sticker"));
     let kept = Style {
         align: Align::Left,
+        size: 210,
         ..look("Sticker")
     };
     assert_eq!(style(&tab, 10), kept);
     assert!(tab.h.state_mut().undo());
     tab.h.run_steps(2);
-    assert_eq!((style(&tab, 10), style(&tab, 11)), (left, look("Yellow")));
+    assert_eq!((style(&tab, 10), style(&tab, 11)), (title, look("Yellow")));
 
     tab.select(&[11]);
     assert_eq!(marked(&tab), ["Yellow"]);
     tab.letters();
+    type_into(&mut tab, "text size ", "40");
+    assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
     tab.h.get_by_label("text outline").click();
     tab.h.run_steps(2);
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
 }
 
-/// A look is put on a row of captions, all of it, and they stay as large as they were.
+/// A look is put on a row of captions, all of it.
 #[test]
-fn a_look_leaves_captions_their_size() {
+fn a_look_is_the_whole_rows() {
     let mut tab = captioned();
     let captions = |tab: &Tab<'_>| {
         let mut rows = tab.timeline().rows.iter();
         rows.find_map(|row| row.captions.clone()).expect("a row")
     };
-    let was = captions(&tab).size;
+    assert_eq!(captions(&tab).size, 72);
     for name in ["Red label", "Outline"] {
         wear(&mut tab, name);
         assert_eq!(marked(&tab), [name]);
-        assert_eq!(captions(&tab).size, was);
+        let size = 72;
+        assert_eq!(captions(&tab), Style { size, ..look(name) });
     }
-    // As heavy a line for the size as on words of the look's own.
-    assert_eq!(captions(&tab).outline, look("Outline").outline);
 }
 
 /// What is new is in a look already, and its tile says which.

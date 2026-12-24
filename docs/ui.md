@@ -4265,17 +4265,17 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, the colors, the outline, the shadow, the panel and the
-size, and leaves which side the lines are even on. **New words are Clean and new captions are Subtitle**, both
-of which are read over any picture. **Captions keep the row's size**, so a look fits between
-the lines before it and after. The tile of the look in use is marked. None is where texts have
-different ones, or where anything a look sets was changed by hand under **Letters**, which is folded
-until it is opened, so the lines of a row of captions are in sight under the tiles.
+where they are captions. It sets the face, the colors, the outline, the shadow and the panel. **A
+look never changes how large the words are**, a title or a line of captions, nor which side their
+lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
+read over any picture. The tile of the look in use is marked. None is where texts have different
+ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
+is opened, so the lines of a row of captions are in sight under the tiles.
 
-**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows what
-the click does, on a ground from dark to light, since words are seen over both. The letters are drawn on a
-thread, pixel for pixel at the screen's own scale, the first time a text is selected, and kept while
-the app runs; until then the tiles are there and empty.
+**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
+what the click does, on a ground from dark to light, since words are seen over both. The letters are
+drawn on a thread, pixel for pixel at the screen's own scale, the first time a text is selected, and
+kept while the app runs; until then the tiles are there and empty.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 

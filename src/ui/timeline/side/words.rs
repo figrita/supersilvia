@@ -149,11 +149,6 @@ fn typed(
 
 /// `to` done to the style of every one of these clips, on the row where a row has it.
 fn restyle(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style)) -> Vec<Change> {
-    wearing(view, texts, |style, _| to(style))
-}
-
-/// [`restyle`], `to` told whether the style is a row of captions'.
-fn wearing(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style, bool)) -> Vec<Change> {
     let (mut own, mut changes) = (BTreeSet::new(), Vec::new());
     let mut rows: BTreeSet<RowId> = BTreeSet::new();
     for clip in &texts.clips {
@@ -163,7 +158,7 @@ fn wearing(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style, bool)) -> V
         if let Some(style) = &row.captions {
             if rows.insert(row.id) {
                 let mut style = style.clone();
-                to(&mut style, true);
+                to(&mut style);
                 changes.push(Change::Captions(row.id, Some(style)));
             }
         } else {
@@ -172,7 +167,7 @@ fn wearing(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style, bool)) -> V
     }
     changes.extend(setting(view.timeline, &own, |c| {
         if let Source::Text(words) = &mut c.source {
-            to(&mut words.style, false);
+            to(&mut words.style);
         }
     }));
     changes
@@ -343,10 +338,8 @@ fn letters(
 fn looks(ui: &mut Ui, view: &View<'_>, texts: &Set<'_>, out: &mut Drawn) {
     let ready = Ready::ready();
     let worn = |clip: &&Clip| {
-        let (row, _) = view.timeline.find(clip.id)?;
         let style = style_of(view.timeline, clip)?;
-        let captions = row.captions.is_some();
-        ready.iter().position(|r| r.on(style, captions) == *style)
+        ready.iter().position(|r| r.on(style) == *style)
     };
     let mut all = texts.clips.iter().map(worn);
     let first = all.next().flatten();
@@ -381,9 +374,7 @@ fn looks(ui: &mut Ui, view: &View<'_>, texts: &Set<'_>, out: &mut Drawn) {
         );
     });
     if let Some(i) = picked {
-        let changes = wearing(view, texts, |style, captions| {
-            *style = ready[i].on(style, captions);
-        });
+        let changes = restyle(view, texts, |style| *style = ready[i].on(style));
         out.edit(view.node, Edit::new("Change the look of text", changes));
     }
 }
