@@ -4289,6 +4289,22 @@ picture, so no window, file or deck has it, and it is session state as the rest 
   ones before and after. A number is read and set at the playhead, or with the playhead outside
   the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
+  *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
+  it has. One of them puts a key
+  on the clip's first frame and one on its last (`edit::animating`), slow at both ends, on those of
+  X, Y and Scale that move. That is all there is of it, so they are changed and taken off like any
+  keys. A pan is the way the view goes, and the picture itself goes the other way. A zoom is a
+  fifth larger at its near end; a pan is 18% of the frame. **No side that was out of the frame
+  comes into it**, whatever its Fit, crop and turn: a pan stays the size it is where the picture
+  has enough over, and comes a fifth nearer where it has not. A side that was seen is seen.
+  *Zoom & pan* is in to the top right, out from the top left, in to the bottom left and out from
+  the bottom right, by the clip's place on its row, so it is the same each time. Another choice
+  takes the place of the last, and *None* takes the keys off and leaves the picture where it was
+  before them, or, of keys made by hand, where they had it at the clip's middle. The row says
+  *Keys* where they are nobody's motion. **A clip trimmed keeps its keys where they were**, as it keeps
+  all of them: a shorter one is cut off in the middle of the movement and a longer one stands still
+  at its end. Its keys are then no motion's, and choosing one spreads it over the clip as it is.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,

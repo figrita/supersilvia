@@ -306,7 +306,7 @@ over the same stretch again and again to choose the best of them.
 
 **A clip's own numbers have keyframes**, and those are first. Beside each number of the clip panel is
 a diamond: it puts a key at the playhead, and from then on turning the number there puts another. The
-curve moves with its clip and is cut with it.
+curve moves with its clip and is cut with it. A slow zoom or pan is one click, and is keys too.
 
 How the timeline moves a knob in a patch is open, and waits for the editor to have been used. What
 follows is the shape agreed before there was one.

@@ -31,6 +31,8 @@ mod dress;
 pub use dress::dressing;
 mod level;
 pub use level::{dipping, dips, leveling};
+mod motion;
+pub use motion::{Motion, animating, motion_of};
 mod voice;
 pub use voice::voicing;
 

@@ -8,6 +8,7 @@
 
 mod clip;
 mod effects;
+mod motion;
 mod output;
 mod paint;
 mod words;
@@ -26,7 +27,7 @@ use crate::ui::number::{self, NumberAction, NumberSpec};
 use crate::ui::theme::{self, Theme};
 use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
-    Align2, CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2, vec2,
+    Align2, CursorIcon, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -306,7 +307,7 @@ impl Rows<'_> {
     fn list(
         self,
         ui: &mut Ui,
-        (band, room): (Rect, f32),
+        place: (Rect, f32),
         label: &'static str,
         side: &mut Side,
         choices: &[&str],
@@ -314,6 +315,29 @@ impl Rows<'_> {
     ) -> Option<usize> {
         let shown = chosen.and_then(|i| choices.get(i).copied());
         let shown = shown.unwrap_or(number::MIXED);
+        let button = self.opener(ui, place, label, side, shown);
+        if side.list != Some(label) {
+            return None;
+        }
+        let pairs: Vec<(&str, &str)> = choices.iter().map(|c| (*c, *c)).collect();
+        let (at, wide) = (button.rect.left_bottom(), button.rect.width());
+        let picked = node_widget::select_popup(ui, at, wide, shown, &pairs, false, self.theme);
+        if picked.dismissed && !button.clicked() {
+            side.list = None;
+        }
+        let picked = picked.chosen?;
+        choices.iter().position(|c| *c == picked)
+    }
+
+    /// The button that opens a list or shuts it, saying what is chosen.
+    fn opener(
+        self,
+        ui: &mut Ui,
+        (band, room): (Rect, f32),
+        label: &'static str,
+        side: &mut Side,
+        shown: &str,
+    ) -> Response {
         let open = side.list == Some(label);
         let select = Select {
             value: shown,
@@ -332,17 +356,7 @@ impl Rows<'_> {
         if button.clicked() {
             side.list = (!open).then_some(label);
         }
-        if side.list != Some(label) {
-            return None;
-        }
-        let pairs: Vec<(&str, &str)> = choices.iter().map(|c| (*c, *c)).collect();
-        let (at, wide) = (button.rect.left_bottom(), button.rect.width());
-        let picked = node_widget::select_popup(ui, at, wide, shown, &pairs, false, self.theme);
-        if picked.dismissed && !button.clicked() {
-            side.list = None;
-        }
-        let picked = picked.chosen?;
-        choices.iter().position(|c| *c == picked)
+        button
     }
 
     /// Two buttons' worth of a row: what the word says is done at its far end.
