@@ -86,6 +86,11 @@ pub(super) enum Grab {
         id: RowId,
         to: Option<usize>,
     },
+    /// The foot of a row, which was this tall.
+    Height {
+        id: RowId,
+        was: f32,
+    },
     /// The mark that was on this frame.
     Mark {
         at: Frames,
@@ -225,7 +230,15 @@ impl Hand {
 
     /// Whether the rows may be drawn past their ends while it is there.
     pub fn holds_rows(&self) -> bool {
-        matches!(self.grab, Grab::Clips { .. } | Grab::Box { .. })
+        matches!(
+            self.grab,
+            Grab::Clips { .. } | Grab::Box { .. } | Grab::Height { .. }
+        )
+    }
+
+    /// Whether it is making a row taller or shorter.
+    pub fn raises(&self) -> bool {
+        matches!(self.grab, Grab::Height { .. } | Grab::Spent)
     }
 
     fn cursor(&self) -> Option<CursorIcon> {
@@ -236,7 +249,7 @@ impl Hand {
             Grab::End { stretch: true, .. } | Grab::Roll { .. } => CursorIcon::ResizeColumn,
             Grab::End { .. } => over(&self.began, self.spot()?, Modifiers::NONE),
             Grab::Mark { .. } | Grab::Fade { .. } | Grab::Key { .. } => CursorIcon::PointingHand,
-            Grab::Volume { .. } => CursorIcon::ResizeVertical,
+            Grab::Volume { .. } | Grab::Height { .. } => CursorIcon::ResizeVertical,
             Grab::Slip { .. } | Grab::Range { .. } | Grab::Scrub { .. } => {
                 CursorIcon::ResizeHorizontal
             }
@@ -356,7 +369,7 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
         hand.at = at;
     }
     let slop = match hand.grab {
-        Grab::Volume { .. } => LINE_SLOP,
+        Grab::Volume { .. } | Grab::Height { .. } => LINE_SLOP,
         _ => SLOP,
     };
     if !hand.moved && hand.at.distance(hand.press) > slop {
@@ -400,6 +413,16 @@ impl Hand {
         if std::mem::take(&mut self.sent) {
             acts.out.effects.cancel_timeline = Some(acts.view.node);
         }
+        self.raise(acts, 0.0);
+    }
+
+    /// The row it has the foot of, `by` points taller than it was.
+    fn raise(&self, acts: &mut Acts<'_, '_>, by: f32) {
+        if let Grab::Height { id, was } = self.grab
+            && let Some(row) = acts.view.timeline.row(id)
+        {
+            acts.desk.rows.raise(row, was + by);
+        }
     }
 
     fn drag(&mut self, lay: &Lay, acts: &mut Acts<'_, '_>, held: Modifiers) {
@@ -428,6 +451,7 @@ impl Hand {
                 let to = place_of(lay, acts.view.timeline, id, self.at.y);
                 self.grab = Grab::Row { id, to };
             }
+            Grab::Height { .. } => self.raise(acts, self.at.y - self.press.y),
             Grab::Mark { at } => self.move_mark(lay, acts, at, by, catching),
             Grab::Range { end } => self.move_range(lay, acts, end, by, catching),
             Grab::Scrub { .. } => {
@@ -744,7 +768,11 @@ impl Hand {
     /// Scroll toward an edge the hand is held near. Not where the press was as near: a clip taken
     /// there and moved a little is not on its way out.
     fn creep(&self, ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
-        if matches!(self.grab, Grab::Row { .. } | Grab::Spent) || !self.moved {
+        let still = matches!(
+            self.grab,
+            Grab::Row { .. } | Grab::Height { .. } | Grab::Spent
+        );
+        if still || !self.moved {
             return;
         }
         let mut by = crate::ui::edge_creep(self.at, lay.lanes, crate::ui::frame_dt(ui));

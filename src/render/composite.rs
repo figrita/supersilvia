@@ -1060,7 +1060,8 @@ fn sides(shot: &Shot, texels: (u32, u32), frame: Frame) -> ([f64; 2], [f64; 2]) 
     // is where the picture is in the middle of one as large as the frame, which is what a patch
     // made of words draws.
     let odd = [texels.0 ^ own.0, texels.1 ^ own.1].map(|odd| f64::from(odd & 1));
-    let half = 0.5 * f64::from(frame.scale.max(1)) * f64::from(shot.scale);
+    let shown = f64::from(shot.scale) / f64::from(shot.fine);
+    let half = 0.5 * f64::from(frame.scale.max(1)) * shown;
     let off = [
         if shot.mirror { -half } else { half } * odd[0],
         half * odd[1],
@@ -1250,6 +1251,7 @@ mod tests {
     fn shot() -> Shot {
         Shot {
             picture: Picture::Output(NodeId(1)),
+            fine: 1.0,
             fit: Fit::Inside,
             at: [0.0, 0.0],
             scale: 1.0,

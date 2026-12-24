@@ -638,6 +638,10 @@ fn a_timeline_is_heard_where_it_is_seen() {
     let loudest = |heard: &[Stereo]| heard.iter().fold(0.0f32, |most, s| most.max(s[0]));
     let heard = show.heard(Takes::Heard, 0.5);
     assert!((loudest(&heard) - 8000.0 / 32_768.0).abs() < 1e-4);
+    // Its meter is at the same, and falls once it is paused.
+    let node = show.node;
+    let level = |show: &Show| show.app.snapshot().loud[&node].sides[1];
+    assert!((level(&show) - 8000.0 / 32_768.0).abs() < 0.02);
     let start = show.app.clock().elapsed();
     show.tick(0.1);
     let tape = Monitor::shared().listen(Tape::new(Takes::Heard, start + 0.1, 0.0));
@@ -645,6 +649,8 @@ fn a_timeline_is_heard_where_it_is_seen() {
         show.tick(0.02);
     }
     assert_eq!(loudest(&tape.take(start + 0.3)), 0.0, "paused");
+    let fallen = level(&show);
+    assert!(fallen > 0.0 && fallen < 0.18, "{fallen}");
 }
 
 /// On a deck, behind another tab, it has the deck's share of the fade, and none on neither.

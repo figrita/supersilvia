@@ -284,6 +284,7 @@ impl Bench {
 fn shot(picture: Picture) -> Shot {
     Shot {
         picture,
+        fine: 1.0,
         fit: Fit::Inside,
         at: [0.0, 0.0],
         scale: 1.0,

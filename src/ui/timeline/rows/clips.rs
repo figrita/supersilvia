@@ -37,6 +37,9 @@ const SMALL: f32 = 10.5;
 const KEYED: f32 = 40.0;
 const KEY_UP: f32 = 7.0;
 
+/// The least room under a name for a picture or a wave to be drawn there.
+const DEEP: f32 = 8.0;
+
 /// How far from the middle of a fade's handle a name keeps.
 const GRIP: f32 = 7.0;
 
@@ -243,6 +246,11 @@ fn look(theme: &Theme, source: &Source) -> Look {
     }
 }
 
+/// What a wave is drawn in.
+pub(super) fn wave_ink(theme: &Theme) -> Color32 {
+    look(theme, &Source::Sound(String::new())).wave
+}
+
 /// A premultiplied color as it is over an empty row.
 fn seen_through(theme: &Theme, [r, g, b, a]: [u8; 4]) -> Color32 {
     let row = theme.bg_sunken();
@@ -388,11 +396,13 @@ impl Drawing<'_, '_> {
             };
             painter.rect_filled(name, top, strip);
             let inner = below.with_max_y(rect.max.y - 1.0);
-            if let Some(film) = media.film(&clip.source) {
+            let deep = inner.height() >= DEEP;
+            if let Some(film) = media.film(&clip.source).filter(|_| deep) {
                 let inner = inner.shrink2(vec2(1.0, 0.0));
                 painter.add(film_strip(self.lay, clip, &film, inner, self.timeline.fps));
             }
             if clip.source.kind() == RowKind::Sound
+                && deep
                 && let Some(wave) = media.wave(&clip.source)
             {
                 let inner = inner.shrink2(vec2(0.0, 2.0));

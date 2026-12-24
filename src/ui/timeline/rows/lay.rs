@@ -10,6 +10,7 @@ use super::time;
 use super::verbs::Reach;
 use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
 use eframe::egui::{Pos2, Rect};
+use std::collections::HashMap;
 
 /// The bar over the ruler, the ruler, and the strip under it the marks are in.
 pub(super) const BAR: f32 = 32.0;
@@ -42,7 +43,10 @@ const EMPTY: f64 = 60.0;
 /// The least one shows with the first clips on it, in seconds.
 const BEGUN: f64 = 10.0;
 
-/// How tall this row is.
+/// The least a row is, which has the name of a clip on it, and the most.
+const HEIGHTS: (f32, f32) = (20.0, 240.0);
+
+/// How tall this row is until a hand says otherwise.
 pub(super) fn height(row: &Row) -> f32 {
     match row.kind {
         RowKind::Picture if row.captions.is_some() => CAPTIONS,
@@ -51,10 +55,49 @@ pub(super) fn height(row: &Row) -> f32 {
     }
 }
 
-/// How tall the rows of one kind are together.
-fn tall(timeline: &Timeline, kind: RowKind) -> f32 {
-    let rows = timeline.rows.iter().filter(|r| r.kind == kind);
-    rows.map(height).sum()
+/// How tall the rows are that a hand has made taller or shorter. Every other is as tall as its
+/// kind is.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Heights(HashMap<RowId, f32>);
+
+impl Heights {
+    pub fn of(&self, row: &Row) -> f32 {
+        self.0.get(&row.id).copied().unwrap_or_else(|| height(row))
+    }
+
+    pub fn set(&mut self, row: &Row, tall: f32) {
+        let tall = tall.round().clamp(HEIGHTS.0, HEIGHTS.1);
+        if (tall - height(row)).abs() < 0.5 {
+            self.0.remove(&row.id);
+        } else {
+            self.0.insert(row.id, tall);
+        }
+    }
+
+    pub fn stack(&self, timeline: &Timeline) -> Stack {
+        let tall = |kind| {
+            let rows = timeline.rows.iter().filter(|r| r.kind == kind);
+            rows.map(|row| self.of(row)).sum()
+        };
+        Stack {
+            pictures: tall(RowKind::Picture),
+            sounds: tall(RowKind::Sound),
+        }
+    }
+}
+
+/// How tall the rows of each kind are together.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Stack {
+    pictures: f32,
+    sounds: f32,
+}
+
+impl Stack {
+    /// With the room round them.
+    fn all(self) -> f32 {
+        self.pictures + self.sounds + MIDDLE + 2.0 * AIR
+    }
 }
 
 /// One row on screen.
@@ -80,6 +123,7 @@ pub(super) struct Lay {
     pub scale: f32,
     /// Where the pictures end.
     pub middle: f32,
+    pub heights: Heights,
     /// Every row, down the screen.
     pub rows: Vec<Lane>,
 }
@@ -99,6 +143,7 @@ impl Lay {
             first: 0.0,
             scale: 1.0,
             middle: lanes.min.y,
+            heights: Heights::default(),
             rows: Vec::new(),
         }
     }
@@ -106,7 +151,7 @@ impl Lay {
     /// Put every row of `timeline` at its place about the middle.
     pub fn seat(&mut self, timeline: &Timeline) {
         let count = |kind| timeline.rows.iter().filter(|r| r.kind == kind).count();
-        let mut y = self.middle - tall(timeline, RowKind::Picture);
+        let mut y = self.middle - self.heights.stack(timeline).pictures;
         let (mut pictures, mut sounds) = (count(RowKind::Picture), 0);
         self.rows.clear();
         for row in &timeline.rows {
@@ -123,7 +168,7 @@ impl Lay {
                     sounds - 1
                 }
             };
-            let bottom = y + height(row);
+            let bottom = y + self.heights.of(row);
             self.rows.push(Lane {
                 id: row.id,
                 kind: row.kind,
@@ -231,6 +276,13 @@ pub(super) struct Seen {
     room: f32,
 }
 
+impl Seen {
+    /// A row of pictures is `by` points taller, and it is what is under it that makes room.
+    pub fn taller(&mut self, by: f32) {
+        self.pictures += by;
+    }
+}
+
 impl Sight {
     /// All of `timeline`, from its start.
     pub fn whole(lanes: Rect, timeline: &Timeline) -> Self {
@@ -304,23 +356,17 @@ impl Sight {
         self.first = (self.first + f64::from(by / self.scale)).clamp(least, most);
     }
 
-    /// How tall the rows and the room round them are.
-    fn all(timeline: &Timeline) -> f32 {
-        let rows = tall(timeline, RowKind::Picture) + tall(timeline, RowKind::Sound);
-        rows + MIDDLE + 2.0 * AIR
-    }
-
     /// `by` points down the rows, as far as there are any out of sight.
-    pub fn scroll(&mut self, room: f32, timeline: &Timeline, by: f32) {
-        let over = (Self::all(timeline) - room).max(0.0);
+    pub fn scroll(&mut self, room: f32, stack: Stack, by: f32) {
+        let over = (stack.all() - room).max(0.0);
         if over > 0.0 {
             self.down = (self.down + by).clamp(0.0, over);
         }
     }
 
     /// The same under a hand at an edge, which may be on its way to a row there is not yet.
-    pub fn creep(&mut self, room: f32, timeline: &Timeline, by: f32) {
-        let over = Self::all(timeline) - room;
+    pub fn creep(&mut self, room: f32, stack: Stack, by: f32) {
+        let over = stack.all() - room;
         let (least, most) = (over.min(0.0) - AIR, over.max(0.0) + AIR);
         let to = (self.down + by).clamp(least, most);
         // Never back the other way, where it is already further.
@@ -339,16 +385,15 @@ impl Sight {
     }
 
     /// Where the middle is, from the top of the rows' room.
-    pub fn middle(&self, timeline: &Timeline) -> f32 {
-        AIR + tall(timeline, RowKind::Picture) - self.down
+    pub fn middle(&self, stack: Stack) -> f32 {
+        AIR + stack.pictures - self.down
     }
 
     /// Keep the rows where they were through a row more or fewer, and in the middle of a room
     /// that has changed. Rows that fit float in it; ones that do not come to its ends and no
     /// further. `held` while a hand is on them, when nothing is pulled back.
-    pub fn settle(&mut self, room: f32, timeline: &Timeline, seen: &mut Option<Seen>, held: bool) {
-        let pictures = tall(timeline, RowKind::Picture);
-        let all = Self::all(timeline);
+    pub fn settle(&mut self, room: f32, stack: Stack, seen: &mut Option<Seen>, held: bool) {
+        let (pictures, all) = (stack.pictures, stack.all());
         match seen {
             None => self.down = ((all - room) * 0.5).min(0.0),
             Some(seen) => {
@@ -447,17 +492,22 @@ mod tests {
         let mut timeline = Timeline::default();
         let mut sight = Sight::whole(Lay::new(room()).lanes, &timeline);
         let mut seen = None;
-        sight.settle(300.0, &timeline, &mut seen, false);
-        let middle = sight.middle(&timeline);
+        let stack = |timeline: &Timeline| Heights::default().stack(timeline);
+        sight.settle(300.0, stack(&timeline), &mut seen, false);
+        let middle = sight.middle(stack(&timeline));
         // 30 + 56 + 6 + 42 + 30 is 164 of 300, so 68 is over them.
         assert_eq!(middle, 68.0 + 30.0 + 56.0);
         timeline
             .rows
             .insert(0, Row::new(RowId(9), RowKind::Picture));
-        sight.settle(300.0, &timeline, &mut seen, false);
-        assert_eq!(sight.middle(&timeline), middle);
-        sight.settle(600.0, &timeline, &mut seen, false);
-        assert_eq!(sight.middle(&timeline), middle * 2.0, "with its room");
+        sight.settle(300.0, stack(&timeline), &mut seen, false);
+        assert_eq!(sight.middle(stack(&timeline)), middle);
+        sight.settle(600.0, stack(&timeline), &mut seen, false);
+        assert_eq!(
+            sight.middle(stack(&timeline)),
+            middle * 2.0,
+            "with its room"
+        );
     }
 
     /// The first clips have half of the width, and a short one no more than its part of ten
