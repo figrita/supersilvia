@@ -4290,16 +4290,19 @@ to the top puts the picture away, from there back down brings it out, and a doub
 where it began. How a timeline is being looked at is `ui::timeline::Desk`, session state and
 neither saved nor undone.
 
-**The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with
-its size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click
-chooses the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
+**The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with its
+size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click chooses
+the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
 away. One clip chosen and under the playhead has handles on it, where `timeline::Shot` puts it: a
-corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and
-the middle catch on the frame's, with a line where they do, a corner on the picture's whole size
-and the stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at
-*Crop* the corners and the sides cut instead. A handle that would be off the tab waits at its
-edge. Each drag is worked out from the timeline it began on and is one step; `Escape` before
-letting go puts it back and leaves none.
+corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and the
+middle catch on the frame's, with a line where they do, a corner on the picture's whole size and the
+stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at *Crop* the
+corners and the sides cut instead. A drag inside then slides the picture under its cut, which stays
+where it is (`viewer::slid`): it stops where the picture runs out, so no empty edge comes in, and it
+catches where as much is cut from one side as from the other. One with nothing cut from it has
+nothing to slide, and is moved. The numbers of either are set as a row sets them, with a key where
+they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
+the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
@@ -4389,7 +4392,10 @@ kept while the app runs; until then the tiles are there and empty.
   becomes *Fit inside*. **Gap** is there while a clip is in a third, a half or a quarter: how many
   pixels of the frame are between the cells, half on either side of each line and none at the
   frame's own edge. It is read from where the pictures are, like the layout is. Words have no layout
-  and an adjustment has none, and either is left where it is.
+  and an adjustment has none, and either is left where it is. **After a layout is chosen the handles
+  follow the clip** (`viewer::Handles`): they are at *Crop* for one that has anything cut from it,
+  so what a cell shows of it is dragged into place there, and at *Move* for any other, so words put
+  over it are still moved and scaled. A click on *Handles* is for every clip again.
 - **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
   *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
   it has. One of them puts a key
