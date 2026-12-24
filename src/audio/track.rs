@@ -435,6 +435,7 @@ fn pull(
              ! appsink name=sink sync=false max-buffers=64"
         ),
     )?;
+    super::lead::settle(&pipeline);
     only_sound(&pipeline);
     let sink = pipeline
         .by_name("sink")

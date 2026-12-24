@@ -423,8 +423,29 @@ impl Timeline {
     }
 }
 
-/// How far under the middle of the frame captions are, the frame being 2 tall.
-const LOW: f32 = -0.76;
+/// How far under the middle of a frame captions are, the frame being 2 tall. On an upright one it
+/// is higher: the foot of it is where a phone's apps put what they have to say themselves.
+fn low((wide, tall): (u32, u32)) -> f32 {
+    if tall > wide { -0.16 } else { -0.76 }
+}
+
+/// The changes that make `frame` the timeline's, with the captions where they are on one of its
+/// shape. A line that was put somewhere by a hand stays there.
+pub fn framing(timeline: &Timeline, frame: (u32, u32)) -> Vec<Change> {
+    let (from, to) = (low(timeline.frame), low(frame));
+    let mut changes = vec![Change::Frame(frame.0, frame.1)];
+    if from != to {
+        let said = timeline.rows.iter().filter(|row| row.captions.is_some());
+        let lines = said.flat_map(|row| row.clips.iter().map(|clip| (row.id, clip)));
+        let there = lines.filter(|(_, clip)| clip.knobs.get(&Knob::Y) == Some(&from));
+        changes.extend(there.map(|(row, clip)| {
+            let mut clip = clip.clone();
+            clip.set(Knob::Y, to);
+            Change::Put { row, clip }
+        }));
+    }
+    changes
+}
 
 /// A new row of captions in front of every other, set as captions are, and what it is called.
 ///
@@ -455,23 +476,33 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
         }
         let words = Source::Text(Words::new(caption.text.clone()));
         let mut clip = Clip::new(ClipId(fresh()), words, start, length);
-        clip.set(Knob::Y, LOW);
+        clip.set(Knob::Y, low(timeline.frame));
         row.clips.push(clip);
     }
     let id = row.id;
     (vec![Change::AddRow { row, at: 0 }], id)
 }
 
-/// One more line on a row of captions, at `at`, as long as there is room for up to a still's
-/// length, and where the one before it is on the frame. Nothing where there is no room at all.
-pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, ClipId)> {
+/// The least a line is made for, in seconds: a gap with less room is not one to put it in.
+const LINE: f64 = 0.3;
+
+/// One more line on a row of captions, as long as there is room for up to half a still's length,
+/// and where the one before it is on the frame. It begins at `at`, or after the line that is said
+/// there, so that lines added one by one follow one another.
+pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, Clip)> {
     let held = timeline.row(row)?;
-    let free = held.clips.iter().find(|c| c.end() > at);
-    let room = match free {
-        Some(clip) if clip.start <= at => return None,
-        Some(clip) => clip.start - at,
-        None => Frames::MAX,
-    };
+    let least = timeline.fps.nearest(LINE).max(1);
+    let (mut at, mut room) = (at, Frames::MAX);
+    for clip in &held.clips {
+        if clip.end() <= at {
+            continue;
+        }
+        if clip.start - at >= least {
+            room = clip.start - at;
+            break;
+        }
+        at = clip.end();
+    }
     let still = timeline.fps.nearest(STILL / 2.0);
     let id = ClipId(timeline.next());
     let words = Source::Text(Words::new(text));
@@ -479,9 +510,13 @@ pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option
     let before = held.clips.iter().rev().find(|c| c.start < at);
     match before.or(held.clips.first()) {
         Some(like) => clip.knobs.clone_from(&like.knobs),
-        None => clip.set(Knob::Y, LOW),
+        None => clip.set(Knob::Y, low(timeline.frame)),
     }
-    Some((Change::Put { row, clip }, id))
+    let put = Change::Put {
+        row,
+        clip: clip.clone(),
+    };
+    Some((put, clip))
 }
 
 #[cfg(test)]
@@ -624,14 +659,18 @@ mod tests {
         assert_eq!(at, [(30, 60), (60, 120), (180, 210)]);
         assert_eq!(timeline.captions(row)[1], line(2.0, 4.0, "two"));
 
-        // Another line fits between, no longer than the gap, and not on top of one.
+        // Another line fits between, no longer than the gap.
         let (more, _) = saying(&timeline, row, 150, "between").unwrap();
         let with = timeline.apply(&[more]).unwrap();
         assert_eq!(
             (with.rows[0].clips[2].start, with.rows[0].clips[2].end()),
             (150, 180)
         );
-        assert!(saying(&timeline, row, 61, "over").is_none());
+        // Where one is said it follows that one, past a gap too short to be read in.
+        let start = |timeline: &Timeline, at| saying(timeline, row, at, "next").unwrap().1.start;
+        assert_eq!(start(&timeline, 61), 120);
+        assert_eq!(start(&timeline, 175), 210);
+        assert_eq!(start(&with, 160), 210);
         // The style is the row's.
         let Source::Text(words) = &clips[0].source else {
             panic!("words");
@@ -640,6 +679,37 @@ mod tests {
             Timeline::style_of(&timeline.rows[0], words),
             &Style::captions()
         );
+    }
+
+    #[test]
+    fn captions_are_clear_of_a_phones_own_words() {
+        let said = [Caption {
+            from: 0.0,
+            to: 1.0,
+            text: "one".into(),
+        }];
+        let timeline = Timeline::default();
+        let (changes, row) = captioning(&timeline, &said);
+        let mut timeline = timeline.apply(&changes).unwrap();
+        let (more, by_hand) = saying(&timeline, row, 60, "put higher").unwrap();
+        timeline = timeline.apply(&[more]).unwrap();
+        let mut higher = by_hand;
+        higher.set(Knob::Y, 0.5);
+        let put = Change::Put { row, clip: higher };
+        timeline = timeline.apply(&[put]).unwrap();
+        let heights = |timeline: &Timeline| {
+            let clips = timeline.clips().map(|c| c.knob(Knob::Y, c.start));
+            clips.collect::<Vec<_>>()
+        };
+        assert_eq!(heights(&timeline), [-0.76, 0.5]);
+        let upright = timeline.apply(&framing(&timeline, (1080, 1920))).unwrap();
+        assert_eq!(upright.frame, (1080, 1920));
+        assert_eq!(heights(&upright), [-0.16, 0.5]);
+        let square = timeline.apply(&framing(&timeline, (720, 720))).unwrap();
+        assert_eq!(heights(&square), [-0.76, 0.5]);
+        // Back again is as it was.
+        let back = upright.apply(&framing(&upright, timeline.frame)).unwrap();
+        assert_eq!(back, timeline);
     }
 
     #[test]

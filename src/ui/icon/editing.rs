@@ -84,6 +84,12 @@ pub(super) fn paint(painter: &Painter, grid: &Grid, s: f32, icon: Icon, stroke: 
             block(painter, frame.with_max_y(c.y + stroke.width * 0.5), color);
             painter.rect_stroke(frame, 1, stroke, StrokeKind::Inside);
         }
+        Icon::Safe => {
+            for half in [0.4, 0.2] {
+                let frame = Rect::from_center_size(c, Vec2::splat(2.0 * grid.whole(half * s)));
+                painter.rect_stroke(frame, 1, stroke, StrokeKind::Inside);
+            }
+        }
         Icon::Link => {
             for way in [-1.0, 1.0] {
                 let link = Rect::from_center_size(at(0.17 * way, 0.0), vec2(0.5 * s, 0.32 * s));

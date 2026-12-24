@@ -159,13 +159,18 @@ impl Show {
 
     /// A video of 60 frames at 30, and what a clip of it plays.
     fn video(&self, name: &str) -> Option<Source> {
+        self.filmed(name, 60, (320, 240))
+    }
+
+    /// The same of so many frames, this large.
+    fn filmed(&self, name: &str, frames: u32, (w, h): (u32, u32)) -> Option<Source> {
         let Some(codec) = Codec::probe() else {
             eprintln!("no hardware codec pair here; skipping");
             return None;
         };
         let path = self.root.join(format!("assets/{name}.mp4"));
         let description = format!(
-            "videotestsrc num-buffers=60 ! video/x-raw,width=320,height=240,framerate=30/1 \
+            "videotestsrc num-buffers={frames} ! video/x-raw,width={w},height={h},framerate=30/1 \
              ! videoconvert ! {} ! mp4mux ! filesink location=\"{}\"",
             codec.encode_chain(),
             path.display()
@@ -363,6 +368,49 @@ fn a_scrub_never_shows_a_hole() {
             assert_eq!(show.slots().len(), 1, "at frame {frame}");
             std::thread::sleep(Duration::from_millis(3));
         }
+    }
+}
+
+/// How far behind the playhead the picture is when it is moved sixty times a second, in as long as
+/// that takes: by a hand, which is `0x`, and at the rates of the keys. Run it by its name, with
+/// `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn how_well_the_picture_keeps_up() {
+    let mut show = Show::new("tl-wound");
+    let Some(film) = show.filmed("film", 1200, (1920, 1080)) else {
+        return;
+    };
+    show.put(vec![clip(10, &film, 0, 1200)]);
+    show.until("converted", |s| {
+        s.shows() == Some(0) && !s.report().contains("Preparing")
+    });
+    for rate in [0, 1, 2, 4, 8, -1, -2, -4] {
+        let place = |t: f64| match rate {
+            // A hand, back and forth over two hundred frames, about as fast as twice.
+            0 => 600.0 + 100.0 * (t * 0.6).sin(),
+            rate => 600.0 + f64::from(rate) * 30.0 * t,
+        };
+        show.seek(600);
+        show.until("there", |s| s.shows() == Some(600));
+        let (from, mut behind, mut seen) = (Instant::now(), Vec::new(), Vec::new());
+        for pass in 1..=140_u32 {
+            let next = Duration::from_secs_f64(f64::from(pass) / 60.0);
+            std::thread::sleep(next.saturating_sub(from.elapsed()));
+            let want = place(from.elapsed().as_secs_f64()).floor() as i64;
+            show.seek(want);
+            show.tick(0.0);
+            let shown = show.shows().expect("a picture") as i64;
+            behind.push((want - shown).abs());
+            seen.push(shown);
+        }
+        seen.dedup();
+        behind.sort_unstable();
+        let (middle, most) = (behind[70], behind[139]);
+        let rate = seen.len() as f64 / from.elapsed().as_secs_f64();
+        println!(
+            "{rate}x: {middle} frames behind, {most} at the most, {rate:.0} pictures a second"
+        );
     }
 }
 

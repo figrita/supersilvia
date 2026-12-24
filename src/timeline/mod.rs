@@ -342,13 +342,17 @@ pub enum Knob {
     Right,
     Top,
     Bottom,
+    /// The radius of the corners of what the crop leaves, 1 being half its shorter side.
+    Round,
+    /// How wide its edge fades, inward, as a share of its shorter side: half is to the middle.
+    Soft,
     /// How loud, 1 as it came.
     Volume,
 }
 
 impl Knob {
     /// What a picture has, in the order they are drawn.
-    pub const PICTURE: [Self; 9] = [
+    pub const PICTURE: [Self; 11] = [
         Self::X,
         Self::Y,
         Self::Scale,
@@ -358,6 +362,8 @@ impl Knob {
         Self::Right,
         Self::Top,
         Self::Bottom,
+        Self::Round,
+        Self::Soft,
     ];
     /// What a sound has.
     pub const SOUND: [Self; 1] = [Self::Volume];
@@ -373,6 +379,8 @@ impl Knob {
             Self::Right => "Crop right",
             Self::Top => "Crop top",
             Self::Bottom => "Crop bottom",
+            Self::Round => "Round",
+            Self::Soft => "Soft",
             Self::Volume => "Volume",
         }
     }
@@ -386,6 +394,8 @@ impl Knob {
             Self::Left | Self::Right | Self::Top | Self::Bottom => {
                 Control::num(0.0, 0.0, 1.0, 0.001, "")
             }
+            Self::Round => Control::num(0.0, 0.0, 1.0, 0.01, ""),
+            Self::Soft => Control::num(0.0, 0.0, 0.5, 0.01, ""),
             Self::Volume => Control::num(1.0, 0.0, 4.0, 0.01, "x"),
         }
     }
@@ -1053,6 +1063,51 @@ impl Timeline {
         (from.clamp(0, end), to.clamp(0, end))
     }
 
+    /// The frames that play: its span, or all of it where the range has no clip in it.
+    pub fn plays(&self) -> (Frames, Frames) {
+        let (from, to) = self.span();
+        if from < to {
+            (from, to)
+        } else {
+            (0, self.end())
+        }
+    }
+
+    /// Where a playhead at `at` is `by` frames on, or back below nothing, and whether it goes on
+    /// from there: round where the timeline loops, and stopped on the last frame or the first of
+    /// what plays where it does not. From past an end of the range it goes to the end of
+    /// everything, as playing does.
+    pub fn wound(&self, at: f64, by: f64) -> (f64, bool) {
+        let (first, last) = self.plays();
+        let to = at + by;
+        let inside = if by >= 0.0 {
+            at < last as f64
+        } else {
+            at >= first as f64
+        };
+        let (first, last) = if inside {
+            (first, last)
+        } else {
+            (0, self.end())
+        };
+        let (from, end) = (first as f64, last as f64);
+        let round = self.looping && inside && end > from;
+        if by >= 0.0 && to >= end {
+            if round {
+                return (from + (to - end) % (end - from), true);
+            }
+            return ((last - 1).max(first) as f64, false);
+        }
+        if by < 0.0 && to < from {
+            if round {
+                let to = end - (from - to) % (end - from);
+                return (to.min(end - 1e-3), true);
+            }
+            return (from, false);
+        }
+        (to, true)
+    }
+
     /// The rows of one kind, nearest the middle first: the picture at the back, or the first
     /// sound.
     pub fn outward(&self, kind: RowKind) -> Vec<&Row> {
@@ -1256,6 +1311,10 @@ pub struct Shot {
     /// Cut from the left, the right, the top and the bottom, each a share of the picture. The
     /// sides are the picture's own, and cutting them moves nothing that is left.
     pub crop: [f32; 4],
+    /// The radius of the corners of what the cut leaves, 1 being half its shorter side.
+    pub round: f32,
+    /// How wide its edge fades, inward, as a share of its shorter side.
+    pub soft: f32,
     /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
     pub opacity: f32,
@@ -1309,6 +1368,8 @@ impl Shot {
             scale: times,
             turn,
             crop: [0.0; 4],
+            round: 0.0,
+            soft: 0.0,
             mirror: false,
             ..self.clone()
         })
@@ -1347,6 +1408,11 @@ impl Timeline {
     /// in or goes adds to it.
     pub fn shot(clip: &Clip, frame: Frames, picture: Picture) -> Shot {
         let knob = |k| clip.knob(k, frame);
+        // Words have no edge of their own to shape.
+        let edge = |k| {
+            let words = matches!(clip.source, Source::Text(_));
+            if words { 0.0 } else { knob(k) }
+        };
         Shot {
             picture,
             fine: 1.0,
@@ -1366,6 +1432,8 @@ impl Timeline {
                 knob(Knob::Top),
                 knob(Knob::Bottom),
             ],
+            round: edge(Knob::Round),
+            soft: edge(Knob::Soft),
             mirror: clip.mirror,
             opacity: knob(Knob::Opacity),
             moved: Moved::default(),

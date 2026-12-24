@@ -42,10 +42,14 @@
 //! together in the layer's own shader, before its opacity, its mode and the way across. What is
 //! behind is drawn just before the run its layer is in ([`backdrop`]).
 //!
+//! **A clip's edge is shaped in the layer's shader**: how much of a pixel is inside a box with round
+//! corners, by the distance to it, and how far in it is where the edge fades. It is what the
+//! picture covers, before what fills the frame behind it, its opacity, its mode and the way across.
+//!
 //! **A plain layer has pipelines of its own**, from the same shader told that each picture is one
-//! sample at a pixel with nothing behind it ([`Placed::plain`]). A video at its own size is that,
-//! and so is a cross-fade of two. It is half of what any other layer costs the GPU, and a
-//! cross-fade under a quarter.
+//! sample at a pixel with nothing behind it and a square hard edge ([`Placed::plain`]). A video at its own size is that,
+//! and so is a cross-fade of two. Either takes the GPU about half as long as it does with the rest
+//! of the shader there.
 //!
 //! **The pipelines are few and made once**, on a thread, on the first tick a job has a timeline
 //! in it, open or not. A project with none makes none. Until they are there a timeline is an
@@ -72,10 +76,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 const ONTO_ENTRY: &str = "fs_onto";
 
 /// The size of `Layer` in `composite.wgsl`, in bytes.
-const BLOCK: usize = 416;
+const BLOCK: usize = 480;
 
 /// The size of `Shot` in it.
-const SHOT: usize = 96;
+const SHOT: usize = 112;
 
 /// The size of `Beneath` in it.
 const BENEATH: usize = 32;
@@ -1042,14 +1046,18 @@ struct Placed {
     opacity: f32,
     sharp: f32,
     zoom: f32,
+    /// The radius of its corners and how wide its edge fades, in pixels.
+    edge: [f32; 2],
     /// The pixels it is on, from the low corner to past the high one. None where it is on none.
     touches: Option<[u32; 4]>,
 }
 
 impl Placed {
-    /// It is one sample at a pixel, and no larger inside its own sides.
+    /// It is one sample at a pixel, no larger inside its own sides, and square and hard at its
+    /// edge.
     fn plain(&self) -> bool {
-        self.taps == 1 && self.sharp <= 1.0 && self.zoom.to_bits() == 1.0f32.to_bits()
+        let hard = self.edge.iter().all(|by| *by <= 0.0);
+        hard && self.taps == 1 && self.sharp <= 1.0 && self.zoom.to_bits() == 1.0f32.to_bits()
     }
 
     /// It as the shader reads it.
@@ -1070,6 +1078,8 @@ impl Placed {
         words[84..88].copy_from_slice(&self.opacity.to_ne_bytes());
         words[88..92].copy_from_slice(&self.sharp.to_ne_bytes());
         words[92..96].copy_from_slice(&self.zoom.to_ne_bytes());
+        words[96..100].copy_from_slice(&self.edge[0].to_ne_bytes());
+        words[100..104].copy_from_slice(&self.edge[1].to_ne_bytes());
         words
     }
 }
@@ -1223,6 +1233,12 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
         [x, y, x + width, y + height]
     };
 
+    let shorter = (to[0] - from[0]).min(to[1] - from[1]).max(0.0);
+    // An edge that fades is at least as round as it is wide: along a sharp corner two fades would
+    // meet in a crease.
+    let soft = f64::from(shot.soft).clamp(0.0, 0.5) * shorter;
+    let round = (f64::from(shot.round).clamp(0.0, 1.0) * 0.5 * shorter).max(soft);
+
     let seen =
         shot.opacity > 0.0 && zoom > 0.0 && whole[0] > 0.0 && from[0] < to[0] && from[1] < to[1];
     Placed {
@@ -1244,6 +1260,7 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
         opacity: shot.opacity.clamp(0.0, 1.0),
         sharp: sharp as f32,
         zoom: zoom as f32,
+        edge: [round as f32, soft as f32],
         touches: seen
             .then(|| touched([from, to], [cos, sin], center, (within, frame.size)))
             .flatten(),
@@ -1294,6 +1311,8 @@ mod tests {
             scale: 1.0,
             turn: 0.0,
             crop: [0.0; 4],
+            round: 0.0,
+            soft: 0.0,
             mirror: false,
             opacity: 1.0,
             moved: Moved::default(),

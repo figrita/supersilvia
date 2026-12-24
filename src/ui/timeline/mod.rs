@@ -393,7 +393,7 @@ fn seam(ui: &mut Ui, desk: &mut Desk, whole: Rect, y: f32, theme: &Theme) {
     };
     let line = egui::Stroke::new(if held { 2.0 } else { 1.0 }, ink);
     ui.painter().hline(whole.x_range(), y, line);
-    if seam.double_clicked() {
+    if crate::ui::clicked_twice(&seam) {
         let new = Desk::default();
         (desk.split, desk.picture) = (new.split, new.picture);
     } else if let Some(at) = seam.interact_pointer_pos().filter(|_| seam.dragged()) {
