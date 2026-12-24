@@ -38,9 +38,9 @@ use crate::nodes::{Frame, Pixels};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
-use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::ops::Range;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 /// Everything a rendering depends on. A tick builds one and compares it with the last, so a
@@ -358,62 +358,58 @@ fn largest<T>(
     }
 }
 
-/// How tall a line of each font is set, by its description, once it has been asked.
-static LINES: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
-
-/// How tall a line is, or the one line and the two it is the difference of.
-enum Line {
-    Known(u32),
-    Asked(Pipeline, Pipeline),
+/// Words on a sheet tall enough for all of them, and where they are set on it.
+pub(super) struct Sheet {
+    pub frame: Frame,
+    /// The rows each line takes, the space over and under its letters with them: a font's own
+    /// height, whichever letters are in it, and the tallest one's where there are several. Lines
+    /// that begin and end where the one over them does are one with it.
+    pub lines: Vec<Range<u32>>,
 }
 
-/// The words of `spec` on a sheet tall enough for all of them, `down` from its top, and how far
-/// down their lines are set: a font's own height to each, whichever letters are in it.
-pub(super) fn sheet(spec: &Spec, down: u32) -> Result<(Frame, u32), String> {
+/// The words of `spec` on a sheet, `down` from its top.
+///
+/// `textoverlay` says where the lowest letter ends and no more. So where the lines are is drawn
+/// too, beside the words: the same words unseen, on a ground as pango sets one. It is cut where the
+/// lowest letter ends as well, which is that of one more line, with no ground.
+pub(super) fn sheet(spec: &Spec, down: u32) -> Result<Sheet, String> {
     let mut sheet = Spec {
         baseline: "top",
         ..spec.clone()
     };
-    // `textoverlay` says where the lowest letter ends. What a line takes is what one more adds.
-    let lines = || LINES.lock().unwrap_or_else(PoisonError::into_inner);
-    let font = spec.font_desc();
-    let known = lines().get(&font).copied();
-    let ruled = |text: &str| {
-        Pipeline::play(
-            &Spec {
-                text: text.into(),
-                width: spec.size * 2,
-                height: spec.size * 4,
-                ..sheet.clone()
-            },
-            (0, 0),
-        )
-    };
-    let line = match known {
-        Some(line) => Line::Known(line),
-        // Drawn beside the words.
-        None => Line::Asked(ruled("x")?, ruled("x\nx")?),
-    };
-    let (frame, tall) = loop {
+    let grounds = format!(
+        "<span fgalpha=\"1\"><span background=\"#ffffff\">{}</span>\n.</span>",
+        literal(&spec.text)
+    );
+    loop {
         let pipeline = Pipeline::play(&sheet, (0, down))?;
+        let set = Pipeline::start(&sheet, &grounds, (0, down))?;
         let frame = pipeline.frame()?;
-        let tall = pipeline.extent().1;
-        if tall + 2 * down < sheet.height || sheet.height * 3 > TALLEST {
-            break (frame, tall);
+        if pipeline.extent().1 + 2 * down < sheet.height || sheet.height * 3 > TALLEST {
+            let lines = lines(&set.frame()?);
+            return Ok(Sheet { frame, lines });
         }
         sheet.height *= 3;
-    };
-    let line = match line {
-        Line::Known(line) => line,
-        Line::Asked(one, two) => {
-            one.frame()?;
-            two.frame()?;
-            let line = two.extent().1.saturating_sub(one.extent().1).max(1);
-            lines().insert(font, line);
-            line
+    }
+}
+
+/// The rows of a sheet of grounds that begin and end in the same place, together.
+fn lines(grounds: &Frame) -> Vec<Range<u32>> {
+    let mut lines: Vec<([usize; 2], Range<u32>)> = Vec::new();
+    let bytes = grounds.bytes().unwrap_or_default();
+    for (row, y) in bytes.chunks_exact(grounds.width as usize * 4).zip(0..) {
+        let texels = row.as_chunks::<4>().0;
+        let on = |t: &[u8; 4]| t[3] > 127;
+        let (Some(first), Some(last)) = (texels.iter().position(on), texels.iter().rposition(on))
+        else {
+            continue;
+        };
+        match lines.last_mut() {
+            Some((sides, rows)) if *sides == [first, last] && rows.end == y => rows.end += 1,
+            _ => lines.push(([first, last], y..y + 1)),
         }
-    };
-    Ok((frame, tall.div_ceil(line) * line))
+    }
+    lines.into_iter().map(|(_, rows)| rows).collect()
 }
 
 /// The pipeline that draws one string, stopped when dropped.
@@ -427,6 +423,15 @@ impl Pipeline {
     /// Start drawing `spec`, its words `padding` in from the edges they are against, across and
     /// down.
     fn play(spec: &Spec, padding: (u32, u32)) -> Result<Self, String> {
+        let markup = match spec.ink.and_then(|ink| ink.lit) {
+            Some((word, ink)) => lit_markup(&spec.text, word, ink),
+            None => literal(&spec.text).into(),
+        };
+        Self::start(spec, &markup, padding)
+    }
+
+    /// Start drawing this markup in place of the words of `spec`.
+    fn start(spec: &Spec, markup: &str, padding: (u32, u32)) -> Result<Self, String> {
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
 
         // A black frame of the asked-for size, the string composited onto it, and the sink
@@ -452,10 +457,7 @@ impl Pipeline {
             .map_err(|_| "not a pipeline".to_string())?;
 
         let words = pipeline.by_name("words").ok_or("no textoverlay")?;
-        match spec.ink.and_then(|ink| ink.lit) {
-            Some((word, ink)) => words.set_property("text", lit_markup(&spec.text, word, ink)),
-            None => words.set_property("text", literal(&spec.text)),
-        }
+        words.set_property("text", markup);
         words.set_property("font-desc", spec.font_desc());
         // The size is in the font description and must stay there: `auto-resize` would scale
         // it by the frame's own height against a 640x480 reference, so the same Size would

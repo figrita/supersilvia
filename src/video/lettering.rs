@@ -166,13 +166,17 @@ impl Lettering {
                     .map(|(word, ink)| (word, rgb(ink.0))),
             }),
         };
-        let (sheet, tall) = text::sheet(&spec, size)?;
+        let text::Sheet {
+            frame: sheet,
+            lines,
+        } = text::sheet(&spec, size)?;
         let bytes = sheet.bytes().ok_or("text: no picture")?;
         let Some([left, right, top, bottom]) = covered(bytes, sheet.width) else {
             return Ok(Frame::solid(1, 1, [0; 4]));
         };
         // As tall as the lines are set, and over that where a letter is.
-        let (top, bottom) = (top.min(size), bottom.max((size + tall).min(sheet.height)));
+        let last = lines.last().map_or(bottom, |rows| rows.end);
+        let (top, bottom) = (top.min(size), bottom.max(last));
 
         let share = |hundredths: u32| size as f32 * hundredths as f32 / 100.0;
         let outline = style.outline.map(|(wide, ink)| (share(wide), ink));
@@ -494,6 +498,22 @@ mod tests {
         }
         on_the_whole(&words, &middled(&words, (4, 2)), (-2, -1));
         on_the_whole(&words, &middled(&words, (3, 9)), (-2, 2));
+    }
+
+    /// Letters of another script are from another font, whose lines may be taller. They have as
+    /// much room under them in their picture as over them, on one line as on three.
+    #[test]
+    fn words_of_any_script_are_in_the_middle_of_their_lines() {
+        for text in ["待って", "待って\n待って\n待って", "최고의 순간"] {
+            let frame = drawn(&lettering(text, Style::plain()));
+            let bytes = frame.bytes().expect("bytes");
+            let [_, _, top, bottom] = covered(bytes, frame.width).expect("letters");
+            let under = frame.height - bottom;
+            assert!(
+                top.abs_diff(under) < 96 / 6,
+                "{text}: {top} over, {under} under"
+            );
+        }
     }
 
     #[test]
