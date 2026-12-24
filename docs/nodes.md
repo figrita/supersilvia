@@ -1373,9 +1373,9 @@ Perlin's `value`, to what those words mean, on the GPU.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `chromakey` |
+| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
-| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula` |
+| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula`, `chromakey` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
 | `Tap` | `tap`, `sample` |
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
@@ -1729,27 +1729,41 @@ It is a node beside `contrast`, `levels`, `saturate`, `vibrance` and `colorshift
 their code. Those map every channel by itself, or stop at a full saturation, and clip, which is right
 for a patch that wants exactly one of them and is what goes wrong with five in a row.
 
-`chromakey` sits with the color maps by that same test: its answer is a function of the two
-texels under the fragment, its own picture's and its Background's. The distance is the chroma
-difference in YCbCr divided by the Key Color's own chroma, plus a fifth of the luminance
-difference, so 0 is the Key Color and 1 is about as far from it as gray is. One `smoothstep`
-about Threshold is the key. Three things follow from measuring by the key's own strength:
+`chromakey` keys a soft edge as the mixture it is. Motion, hair and the lens make pixels that are
+a share `a` of the person and the rest of the screen, and the node works out `a`, takes the
+screen's share out of the color, and lays what is left over the Background at `a`. For that it
+has to know the screen's own color at that place, which is darker in a corner and duller in a
+shadow, so it reads the picture at the fragment and at eight places around it, a tenth of the
+frame's height away, and takes the mean of what is near the Key Color. Inside a person, where
+no reading is the screen, the Key Color stands in. It is an `Effect` for that, and nine samples of
+everything upstream.
 
-- **One Threshold and Softness fit every green.** A pure green, a camera's and a dull one are
-  each as far from a person. The defaults, 0.7 and 0.1, keep skin, hair and gray, white and black
-  cloth whole under all of them, and picking the screen's own green needs nothing else touched.
-- **A color past the key in its own hue is the key**, since more light on a screen makes the same
-  green stronger. The default Key Color, `#38b048`, is a camera's green, and cuts a pure one too.
-- **A gray key is measured by a chroma of 0.1**, and has no hue for anything to be past in.
+How far a color is from the screen is the larger of two measures. Both are 0 at the screen and 1
+about as far from it as gray is, so one Threshold and Softness fit every green, and picking the
+screen's own needs nothing else touched:
 
-Spill Suppression works on all that is kept, since the light a screen throws lies on skin and
-cloth the key keeps in full. It takes the screen's channel down toward a limit halfway between
-the mean of the other two and the larger of them: the mean alone turns yellow orange, the larger
-alone leaves a green rim on skin. It pulls for a green or a blue key only, because that is what
-the pull means. Its default is 0.75, and 0 leaves a green shirt as it is.
+- **Four fifths of its distance**, the difference of the two in YCbCr divided by the screen's own
+  chroma, plus a fifth of the difference in luminance. What lies on past the screen in its own hue
+  is left out, since more light on a screen makes the same green stronger. The default Key Color,
+  `#38b048`, is a camera's green, and cuts a pure one too. This keeps a lime or a teal shirt, and
+  is all a red or a gray key is measured by. A gray key has a chroma of 0.1 to be divided by.
+- **What is missing of the screen's lead**, for a green or a blue key. The lead is how far the
+  screen's channel is above a limit halfway between the mean of the other two and the larger of
+  them. It mixes as light does, so half of a gray jacket before a screen has half its lead.
 
-The key and the pull both read the picture's own color, unpremultiplied, and what is kept — the
-picture with its alpha times the key — is laid over the Background by Porter–Duff over. The
+**Threshold** is the distance from which on a color is whole, 0.75, and **Softness** is how much
+of the way there the edge takes, 0.9, as a straight line. At 0.75 a gray jacket with a quarter of
+the screen's light on it is still solid. An edge of a person who leans from the screen's hue, as
+skin does from green, is whole from a little over half its share on, which leaves it slightly wide.
+
+**Spill Suppression** works on all that is kept, since the light a screen throws lies on skin and
+cloth the key keeps in full. What lead is left is the screen's light, and as much of the screen's
+color is taken off as makes it. A limit of the mean alone turns yellow orange, and of the larger
+alone leaves a green rim on skin. Its default is 1, all of the light. Lower keeps more of a teal
+or a lime shirt's own color, and 0 leaves what is kept as it is.
+
+The measures read the picture's own color, unpremultiplied, and what is kept, scaled by the
+picture's alpha, is laid over the Background by Porter–Duff over. The
 Background is clear until one is chosen, so the node cuts a hole; with one, it shows through a
 transparent picture as it does through a keyed color. It publishes the key as `mask`, 1 where the
 picture stays, so Mix and Layer Blend can do the stacking.
