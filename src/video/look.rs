@@ -69,6 +69,39 @@ impl Kind {
 /// cannot be read.
 pub type Shapes = HashMap<String, Result<Shape, String>>;
 
+/// The pictures phones and browsers make that nothing here reads, by their endings.
+const UNREAD: [(&str, &str); 4] = [
+    ("heic", "HEIC"),
+    ("heif", "HEIC"),
+    ("hif", "HEIC"),
+    ("avif", "AVIF"),
+];
+
+/// What to say of `files` that are pictures nothing here reads, and what to do about them. `None`
+/// where none is.
+pub fn unread(files: &[String]) -> Option<String> {
+    let unread = files.iter().filter_map(|file| {
+        let (_, ending) = file.rsplit_once('.')?;
+        let known = UNREAD.iter().find(|(e, _)| ending.eq_ignore_ascii_case(e));
+        known.map(|(_, kind)| (file, *kind))
+    });
+    let unread: Vec<_> = unread.collect();
+    match unread[..] {
+        [] => None,
+        [(file, kind)] => Some(format!(
+            "{file} was not added: {kind} pictures can't be read here. Export it as a JPEG."
+        )),
+        [(_, kind), ..] => {
+            let both = unread.iter().any(|(_, other)| *other != kind);
+            let kind = if both { "HEIC and AVIF" } else { kind };
+            Some(format!(
+                "{} files were not added: {kind} pictures can't be read here. Export them as JPEGs.",
+                unread.len()
+            ))
+        }
+    }
+}
+
 /// The shape a sound's picture is drawn in, which is a look's too.
 const CARD: (u32, u32) = looks::CARD;
 /// It is a bar every [`STEP`] pixels, [`BAR`] wide.
@@ -79,18 +112,30 @@ const BAR: u32 = 2;
 /// read. `None` for a kind that neither plays nor shows. Blocks for as long as opening it takes,
 /// and for a GIF as decoding it does: **call this on a worker.**
 pub fn shape(path: &Path, kind: Kind) -> Option<Result<Shape, String>> {
+    measured(path, kind).map(|measured| measured.map(|(shape, _)| shape))
+}
+
+/// [`shape`], and with it why a clip's picture is not seen, where it has one that no decoder here
+/// reads: it is a sound here then.
+pub fn measured(path: &Path, kind: Kind) -> Option<Result<(Shape, Option<String>), String>> {
     match kind {
         Kind::Clip => Some(file::shape(path)),
         // The picture in a sound's file is its cover.
-        Kind::Sound => Some(file::shape(path).map(|shape| Shape {
-            size: None,
-            fps: None,
-            ..shape
+        Kind::Sound => Some(file::shape(path).map(|(shape, _)| {
+            let heard = Shape {
+                size: None,
+                fps: None,
+                ..shape
+            };
+            (heard, None)
         })),
-        Kind::Picture => Some(stills::measure(path).map(|(size, seconds)| Shape {
-            seconds,
-            size: Some(size),
-            ..Shape::default()
+        Kind::Picture => Some(stills::measure(path).map(|(size, seconds)| {
+            let shape = Shape {
+                seconds,
+                size: Some(size),
+                ..Shape::default()
+            };
+            (shape, None)
         })),
         Kind::Model | Kind::Look | Kind::Other => None,
     }
@@ -165,6 +210,26 @@ fn bars(peaks: &[f32]) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What is said of pictures nothing here reads: of one by its name, of more by how many.
+    #[test]
+    fn what_cannot_be_read_says_what_to_do() {
+        let said =
+            |files: &[&str]| unread(&files.iter().map(|f| (*f).to_owned()).collect::<Vec<_>>());
+        assert_eq!(said(&["a.jpg", "b.mp4", "heic"]), None);
+        assert_eq!(
+            said(&["a.jpg", "New picture.avif"]).unwrap(),
+            "New picture.avif was not added: AVIF pictures can't be read here. Export it as a JPEG."
+        );
+        assert_eq!(
+            said(&["1.heic", "2.HEIF", "3.png"]).unwrap(),
+            "2 files were not added: HEIC pictures can't be read here. Export them as JPEGs."
+        );
+        assert_eq!(
+            said(&["1.heic", "2.avif"]).unwrap(),
+            "2 files were not added: HEIC and AVIF pictures can't be read here. Export them as JPEGs."
+        );
+    }
 
     #[test]
     fn a_sounds_picture_is_tall_where_it_is_loud() {

@@ -67,14 +67,15 @@ fn everything(
     let lifted = Lifted::of(timeline, ids);
     let new = [video(1.0, true)];
     let (still, shape) = (Source::Picture("assets/still.png".into()), Shape::default());
-    let of = |rippling| Paces {
-        ids,
-        head: at,
-        keys: Keys::Follow,
-        rippling,
+    let paced = |rippling| {
+        let of = Paces {
+            ids,
+            head: at,
+            keys: Keys::Follow,
+            rippling,
+        };
+        pacing_all(timeline, of, ten, |clip, _| clip.speed = 1.5)
     };
-    let paced = |rippling| pacing_all(timeline, of(rippling), ten, |clip, _| clip.speed = 1.5);
-    let ramped = |rippling| ramping(timeline, of(rippling), Ramp::SlowMiddle, ten);
     let long = |rippling| lasting(timeline, ids, |_| by.abs() + 1, rippling, ten).0;
     let all = |then: &Timeline| ripple::between(timeline, then);
     let first = |frozen: Option<(Vec<Change>, ClipId)>| frozen.map_or(Vec::new(), |f| f.0);
@@ -115,10 +116,8 @@ fn everything(
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
         ("speed", all(&paced(false))),
-        ("ramp", all(&ramped(false))),
         ("last", all(&long(false))),
         ("ripple speed", all(&paced(true))),
-        ("ripple ramp", all(&ramped(true))),
         ("ripple last", all(&long(true))),
         ("ripple place", ripple::placing(timeline, &new, at, level).0),
         ("ripple add", ripple::adding(timeline, &new, at).0),

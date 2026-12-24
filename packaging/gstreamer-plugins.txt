@@ -44,6 +44,7 @@ videoscale              videoconvertscale
 # a clip on an even rate and the right way up (video/clip.rs)
 videorate               videorate
 videoflip               videofilter
+deinterlace             deinterlace
 audioconvert            audioconvert
 audioresample           audioresample
 # the Test source and the Text node (video/mod.rs, video/text.rs)
@@ -65,7 +66,9 @@ av1parse                videoparsersbad
 # the containers Accepts::VIDEO and Accepts::AUDIO name, and what they hold
 matroskademux           matroska
 avidemux                avi
+flvdemux                flv
 tsdemux                 mpegtsdemux
+mpegpsdemux             mpegpsdemux
 oggdemux                ogg
 asfdemux                asf
 wavparse                wavparse

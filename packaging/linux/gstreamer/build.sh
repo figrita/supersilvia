@@ -108,10 +108,10 @@ case ${1:?usage: build.sh <step>} in
       ogg=enabled opus=enabled vorbis=enabled pango=enabled drm=enabled orc=enabled tools=enabled
     ;;
   plugins)
-    gst_module gst-plugins-good audioparsers=enabled avi=enabled flac=enabled id3demux=enabled isomp4=enabled \
+    gst_module gst-plugins-good audioparsers=enabled avi=enabled deinterlace=enabled flac=enabled flv=enabled id3demux=enabled isomp4=enabled \
       jpeg=enabled matroska=enabled mpg123=enabled png=enabled pulse=enabled videofilter=enabled vpx=enabled \
       wavparse=enabled v4l2=enabled v4l2-gudev=enabled orc=enabled asm=enabled
-    gst_module gst-plugins-bad aiff=enabled codecalpha=enabled jpegformat=enabled mpegtsdemux=enabled videoparsers=enabled drm=enabled udev=enabled \
+    gst_module gst-plugins-bad aiff=enabled codecalpha=enabled jpegformat=enabled mpegdemux=enabled mpegtsdemux=enabled videoparsers=enabled drm=enabled udev=enabled \
       va=enabled nvcodec=enabled orc=enabled
     gst_module gst-plugins-ugly asfdemux=enabled orc=enabled
     enter gst-libav

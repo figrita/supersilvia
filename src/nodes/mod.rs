@@ -1178,15 +1178,18 @@ impl Accepts {
     /// transcode has no clip to make of one, and [`IMAGE`](Self::IMAGE)'s node plays it.
     pub const VIDEO: Self = Self {
         label: "Video",
-        extensions: &["mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "ts"],
+        extensions: &[
+            "mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "ts", "mpg", "mpeg", "3gp",
+            "flv",
+        ],
     };
 
     /// What the Main Input panel will play as its picture: a clip, or a picture.
     pub const CLIP_OR_IMAGE: Self = Self {
         label: "Video, image or GIF",
         extensions: &[
-            "mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "ts", "png", "jpg", "jpeg", "gif",
-            "webp",
+            "mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "ts", "mpg", "mpeg", "3gp",
+            "flv", "png", "jpg", "jpeg", "gif", "webp",
         ],
     };
 
