@@ -20,7 +20,7 @@ use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::effects::Chains;
 use crate::timeline::edit::{Edit, Lifted};
-use crate::timeline::wave::Wave;
+use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
@@ -38,6 +38,8 @@ pub struct View<'a> {
     pub node: NodeId,
     pub timeline: &'a Arc<Timeline>,
     pub head: Head,
+    /// How loud it is.
+    pub loud: Loud,
     pub media: &'a dyn Media,
     /// What is in the patches its clips are shown through.
     pub chains: &'a Chains,

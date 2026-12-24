@@ -20,7 +20,7 @@ use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
 use supersilvia::timeline::paint::Paint;
-use supersilvia::timeline::wave::Wave;
+use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
@@ -187,6 +187,7 @@ struct Stage {
     desk: Desk,
     media: Made,
     head: Head,
+    loud: Loud,
     theme: Theme,
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
@@ -229,6 +230,7 @@ impl Stage {
             desk,
             media: Made::default(),
             head: Head::default(),
+            loud: Loud::default(),
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
@@ -291,6 +293,7 @@ impl Stage {
             node: self.node,
             timeline: &timeline,
             head: self.head,
+            loud: self.loud,
             media: &self.media,
             chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
@@ -2659,8 +2662,26 @@ fn picture<'a>(size: Vec2, theme: Theme, set: impl FnOnce(&mut Stage)) -> Tab<'a
 
 #[test]
 fn a_timeline_looks_like_this() {
-    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), rich);
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), |stage| {
+        rich(stage);
+        stage.loud.hear(&[[0.62, 0.35]], 0.0);
+    });
     h.snapshot("timeline_rows");
+}
+
+/// The meter has its place with nothing to hear, and says where it is too loud.
+#[test]
+fn a_meter_says_that_it_is_too_loud() {
+    let mut h = tab(pair);
+    h.set_size(vec2(1280.0, 420.0));
+    h.run_steps(3);
+    let place = h.get_by_label("Level").rect();
+    h.state_mut().loud.hear(&[[0.9, 1.3]], 0.0);
+    h.step();
+    assert_eq!(h.get_by_label("Level, too loud").rect(), place);
+    h.state_mut().loud.hear(&[], 5.0);
+    h.step();
+    h.get_by_label("Level");
 }
 
 #[test]

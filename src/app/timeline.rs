@@ -156,11 +156,13 @@ impl App {
         let frame = self.canvas_frame(on, &reading, None);
         let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
         let head = self.link.snapshot().heads.get(&node).copied();
+        let loud = self.link.snapshot().loud.get(&node).copied();
         let view = View {
             graph: self.doc.graph(),
             node,
             timeline: &timeline,
             head: head.unwrap_or_default(),
+            loud: loud.unwrap_or_default(),
             media: &Known { app: self },
             chains: &chains,
             lettered: &self.lettered(node, &timeline),

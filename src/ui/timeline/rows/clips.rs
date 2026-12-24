@@ -243,6 +243,11 @@ fn look(theme: &Theme, source: &Source) -> Look {
     }
 }
 
+/// What a wave is drawn in.
+pub(super) fn wave_ink(theme: &Theme) -> Color32 {
+    look(theme, &Source::Sound(String::new())).wave
+}
+
 /// A premultiplied color as it is over an empty row.
 fn seen_through(theme: &Theme, [r, g, b, a]: [u8; 4]) -> Color32 {
     let row = theme.bg_sunken();
