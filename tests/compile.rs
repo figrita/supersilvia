@@ -776,7 +776,7 @@ fn every_wgsl_node_compiles_connected_and_unconnected() {
     // publishes.
     let groups = [
         (Category::Generate, 24),
-        (Category::Color, 22),
+        (Category::Color, 23),
         (Category::Transform, 24),
         (Category::Effect, 23),
         (Category::Convert, 15),

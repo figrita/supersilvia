@@ -6,7 +6,7 @@
 mod common;
 
 use common::picture_on;
-use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -261,7 +261,10 @@ impl Tab<'_> {
         self.h.input_mut().events.push(Event::PointerGone);
         self.h.run_steps(4);
         let image = self.h.render().expect("a renderer");
-        let part = Rect::from_min_max(from.min, pos2(from.max.x.max(to.max.x), to.min.y));
+        // As large wherever it begins between two pixels.
+        let wide = from.max.x.max(to.max.x) - from.min.x;
+        let size = vec2(wide, to.min.y - from.min.y).round();
+        let part = Rect::from_min_size(from.min.round(), size);
         let part = egui::ColorImage::from_rgba_unmultiplied(
             [image.width() as usize, image.height() as usize],
             &image,
@@ -321,9 +324,9 @@ fn the_search_holds_effects_and_is_put_away() {
 
 /// The list of effects starts with the color looks, which "filter" finds before anything else.
 #[test]
-fn a_color_look_is_the_first_effect_offered() {
+fn the_colors_are_the_first_effects_offered() {
     let mut tab = Tab::new();
-    let first = |tab: &Tab<'_>| {
+    let offered = |tab: &Tab<'_>| {
         let offered = tab.h.query_all_by_label_contains("add ");
         let rows = offered.filter_map(|n| {
             let name = n.accesskit_node().label()?;
@@ -331,10 +334,13 @@ fn a_color_look_is_the_first_effect_offered() {
             nodes::find(kind)?;
             Some((n.rect().min.y, kind.to_owned()))
         });
-        rows.min_by(|a, b| a.0.total_cmp(&b.0)).map(|row| row.1)
+        let mut rows: Vec<_> = rows.collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.into_iter().map(|row| row.1).collect::<Vec<_>>()
     };
+    let first = |tab: &Tab<'_>| offered(tab).into_iter().next();
     tab.click("add an effect");
-    assert_eq!(first(&tab).as_deref(), Some("lut"));
+    assert_eq!(offered(&tab)[..2], ["lut", "coloradjust"]);
     assert!(tab.there("add bloom"), "the rest are under it, by name");
     for word in ["filter", "Look", "lut", "vintage"] {
         tab.type_text(word);
@@ -342,6 +348,38 @@ fn a_color_look_is_the_first_effect_offered() {
         tab.key(Key::Escape);
         tab.click("add an effect");
     }
+    for word in ["brightness", "correction", "white balance"] {
+        tab.type_text(word);
+        assert_eq!(first(&tab).as_deref(), Some("coloradjust"), "{word}");
+        tab.key(Key::Escape);
+        tab.click("add an effect");
+    }
+}
+
+/// Color Adjust has its numbers under two headings in the panel as on a canvas, and each folds
+/// its own.
+#[test]
+fn a_color_adjust_folds_its_light_and_its_color() {
+    let mut tab = Tab::new();
+    tab.add("coloradjust");
+    let [("coloradjust", id)] = tab.effects(10)[..] else {
+        panic!("{:?}", tab.effects(10));
+    };
+    let name = |key: &str| format!("coloradjust{id}.{key}");
+    let there = |tab: &Tab<'_>| {
+        ["exposure ", "blacks ", "temperature "]
+            .map(|key| tab.h.query_by_label_contains(&name(key)).is_some())
+    };
+    assert_eq!(there(&tab), [true; 3]);
+    tab.set(&name("exposure "), "1.5");
+    let node = tab.h.state().graph().get(id).unwrap();
+    assert_eq!(node.controls["exposure"], ControlValue::Float(1.5));
+    tab.click(&name("light"));
+    assert_eq!(there(&tab), [false, false, true]);
+    tab.click(&name("color"));
+    assert_eq!(there(&tab), [false; 3]);
+    tab.click(&name("light"));
+    assert_eq!(there(&tab), [true, true, false]);
 }
 
 /// The panel's effects are the patch's own nodes: in picture order, each turned there and taken

@@ -1,0 +1,212 @@
+---
+source: tests/compile.rs
+expression: wgsl
+---
+
+struct Uniforms {
+    u_resolution: vec2f,
+    u_time: f32,
+    u_control_checkerboard3_color1: vec4f,
+    u_control_checkerboard3_color2: vec4f,
+    u_control_checkerboard3_frequency: f32,
+    u_control_vignette10_radius: f32,
+    u_control_vignette10_softness: f32,
+    u_control_vignette11_radius: f32,
+    u_control_vignette11_softness: f32,
+    u_control_vignette12_radius: f32,
+    u_control_vignette12_softness: f32,
+    u_control_vignette13_radius: f32,
+    u_control_vignette13_softness: f32,
+    u_control_vignette4_radius: f32,
+    u_control_vignette4_softness: f32,
+    u_control_vignette5_radius: f32,
+    u_control_vignette5_softness: f32,
+    u_control_vignette6_radius: f32,
+    u_control_vignette6_softness: f32,
+    u_control_vignette7_radius: f32,
+    u_control_vignette7_softness: f32,
+    u_control_vignette8_radius: f32,
+    u_control_vignette8_softness: f32,
+    u_control_vignette9_radius: f32,
+    u_control_vignette9_softness: f32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+// A value a gain of `most` has lifted, brought under white: straight up to a knee, then bent so
+// that `most` is white. What was over white before the gain stays over it.
+fn adjust_rolled(v: f32, most: f32, least: f32) -> f32 {
+    if (most <= 1.0) { return v; }
+    if (v > most) { return 1.0 + v - most; }
+    let knee = max(least, 2.5 - 1.5 * most);
+    let over = max(v - knee, 0.0);
+    let bend = 1.0 / max(1.0 - knee, 1e-6) - 1.0 / max(most - knee, 1e-6);
+    return v - over + over / (1.0 + over * bend);
+}
+// A color whose darkest channel becomes `low` and whose lightest `high`, the third as far between
+// them as it was.
+fn adjust_between(c: vec3f, low: f32, high: f32) -> vec3f {
+    let lo = min(c.r, min(c.g, c.b));
+    let hi = max(c.r, max(c.g, c.b));
+    return low + (c - lo) * ((high - low) / max(hi - lo, 1e-5));
+}
+// Exposure in stops, and the balance of the light with a gray as light as it was.
+fn adjust_light(c: vec3f, exposure: f32, temperature: f32, tint: f32) -> vec3f {
+    let stops = temperature * vec3f(0.30, 0.02, -0.55) + tint * vec3f(0.14, -0.26, 0.14);
+    let balance = exp2(stops / 2.2);
+    let gain = balance * exp2(exposure / 2.2) / dot(balance, vec3f(0.2126, 0.7152, 0.0722));
+    let lit = c * gain;
+    let most = max(gain.r, max(gain.g, gain.b));
+    return adjust_between(
+        lit,
+        adjust_rolled(min(lit.r, min(lit.g, lit.b)), most, 0.6),
+        adjust_rolled(max(lit.r, max(lit.g, lit.b)), most, 0.6),
+    );
+}
+// The tones, by the lightest channel, each of them the most at its own end of the ramp.
+fn adjust_tones(c: vec3f, highlights: f32, shadows: f32, whites: f32, blacks: f32) -> vec3f {
+    let was = max(c.r, max(c.g, c.b));
+    var t = was * exp2(shadows * 1.2 * pow(1.0 - saturate(was), 3.0));
+    if (highlights < 0.0) {
+        t += highlights * 0.15 * smoothstep(0.2, 0.9, t);
+    } else {
+        t = 1.0 - (1.0 - t) * exp2(-highlights * pow(saturate(t), 3.0));
+    }
+    let top = saturate(t);
+    if (whites < 0.0) {
+        t += whites * 0.2 * top * top * top;
+    } else {
+        t = adjust_rolled(t + whites * 0.3 * top * top, 1.0 + whites * 0.3, 0.75);
+    }
+    // Blacks up is a light over all of the picture, the most where it is dark.
+    let foot = blacks * 0.13 * pow(1.0 - saturate(t), 3.0);
+    if (foot < 0.0) { t = max(t + foot, min(t, 0.0)); }
+    return c * select(1.0, t / max(was, 1e-5), was > 1e-5) + max(foot, 0.0);
+}
+fn adjust_curve(v: f32, contrast: f32) -> f32 {
+    let x = saturate(v);
+    let bend = select(0.4 * (x - 0.5), 0.8 * x * (1.0 - x) * (2.0 * x - 1.0), contrast > 0.0);
+    return v + contrast * bend;
+}
+// Contrast about the middle. Up, half of it is in the light alone: all of it in the channels makes
+// every color stronger, and skin orange.
+fn adjust_contrast(c: vec3f, contrast: f32) -> vec3f {
+    let lo = min(c.r, min(c.g, c.b));
+    let hi = max(c.r, max(c.g, c.b));
+    let high = adjust_curve(hi, contrast);
+    let channels = adjust_between(c, adjust_curve(lo, contrast), high);
+    let light = c * select(1.0, high / max(hi, 1e-5), hi > 1e-5);
+    return mix(channels, light, select(0.0, 0.5, contrast > 0.0));
+}
+// More color as more dye makes it, the lightest channel held, and less of it toward the gray that
+// is as light. A strong color is given the least, so none is ever full.
+fn adjust_color(c: vec3f, amount: f32, vibrance: f32) -> vec3f {
+    let hi = max(c.r, max(c.g, c.b));
+    let apart = hi - min(c.r, min(c.g, c.b));
+    let had = apart / max(hi, 1e-5);
+    // 1 from red to yellow, where skin is, and 0 from green round to magenta.
+    let warm = saturate((c.r - c.b) / max(apart, 1e-5));
+    var more = 1.0 + max(vibrance, 0.0) * (1.0 - had) * (1.0 - 0.6 * warm);
+    more *= 1.0 + max(amount, 0.0) * (1.0 - had * more);
+    let dyed = hi - (hi - c) * more;
+    let less = (1.0 + min(amount, 0.0)) * (1.0 + min(vibrance, 0.0) * (0.4 + 0.3 * had));
+    let gray = dot(dyed, vec3f(0.2126, 0.7152, 0.0722));
+    return gray + (dyed - gray) * less;
+}
+
+fn checkerboard3_output(uv: vec2f) -> vec4f {
+    let frequency = u.u_control_checkerboard3_frequency;
+    let scaled_uv = uv * (frequency / 2.0);
+    let grid = floor(scaled_uv);
+    let checker = floor_mod(grid.x + grid.y, 2.0);
+    let c1 = u.u_control_checkerboard3_color1;
+    let c2 = u.u_control_checkerboard3_color2;
+    return mix(c1, c2, checker);
+}
+
+fn vignette4_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette4_radius;
+    let softness = max(u.u_control_vignette4_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette5_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette5_radius;
+    let softness = max(u.u_control_vignette5_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette6_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette6_radius;
+    let softness = max(u.u_control_vignette6_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette7_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette7_radius;
+    let softness = max(u.u_control_vignette7_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette8_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette8_radius;
+    let softness = max(u.u_control_vignette8_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette9_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette9_radius;
+    let softness = max(u.u_control_vignette9_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette10_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette10_radius;
+    let softness = max(u.u_control_vignette10_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette11_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette11_radius;
+    let softness = max(u.u_control_vignette11_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette12_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette12_radius;
+    let softness = max(u.u_control_vignette12_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn vignette13_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette13_radius;
+    let softness = max(u.u_control_vignette13_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
+}
+
+fn coloradjust1_output(uv: vec2f) -> vec4f {
+    let color = unpremultiply(checkerboard3_output(uv));
+    let exposure = clamp(vignette4_mask(uv), -16.0, 16.0);
+    var c = adjust_light(color.rgb, exposure, clamp(vignette10_mask(uv), -1.0, 1.0), clamp(vignette11_mask(uv), -1.0, 1.0));
+    c = adjust_tones(c, clamp(vignette6_mask(uv), -1.0, 1.0), clamp(vignette7_mask(uv), -1.0, 1.0), clamp(vignette8_mask(uv), -1.0, 1.0), clamp(vignette9_mask(uv), -1.0, 1.0));
+    c = adjust_contrast(c, clamp(vignette5_mask(uv), -1.0, 1.0));
+    c = adjust_color(c, clamp(vignette12_mask(uv), -1.0, 1.0), clamp(vignette13_mask(uv), -1.0, 1.0));
+    return premultiply(vec4f(c, color.a));
+}
+
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let screenUV = frag_coord.xy / u.u_resolution;
+    let aspectRatio = u.u_resolution.x / u.u_resolution.y;
+    let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
+    return coloradjust1_output(uv);
+}
