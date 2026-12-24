@@ -22,12 +22,15 @@ use supersilvia::audio::tape::Takes;
 use supersilvia::clock::Warmup;
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Channel;
+use supersilvia::nodes::{Layout, Matte, Pixels};
 use supersilvia::timeline::curve::{Curve, Ease, Key};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Fps, Knob, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::video::clip::Codec;
+use supersilvia::video::look::{self, Kind};
+use supersilvia::video::strip;
 use supersilvia::{App, Command};
 
 const RATE: usize = 48_000;
@@ -1166,4 +1169,194 @@ fn a_film_is_the_same_however_it_was_played_before() {
     }
     assert_eq!(first.0.len(), second.0.len());
     assert!(first.1 == second.1, "the sound");
+}
+
+/// A video that can be seen through: red with a hard edge, blue from clear to solid down the
+/// picture, and a yellow disc, over nothing. Every clear pixel is green, which is never to be seen.
+fn seen_through((width, height): (u32, u32), (x, y): (u32, u32)) -> [u8; 4] {
+    let part = width / 4;
+    let (from_middle, down) = (x.abs_diff(part * 7 / 2), y.abs_diff(height / 2));
+    match x {
+        x if (part + 1..part * 2 - 9).contains(&x) => [255, 0, 0, 255],
+        x if (part * 2..part * 3 - 7).contains(&x) => [0, 0, 255, (y * 255 / (height - 1)) as u8],
+        _ if from_middle.pow(2) + down.pow(2) < (part * 2 / 5).pow(2) => [255, 255, 0, 255],
+        _ => [0, 255, 0, 0],
+    }
+}
+
+/// Ten frames of it, uncompressed, in a Matroska file.
+fn clear_film(path: &Path, size: (u32, u32)) {
+    let pipeline = gst::parse::launch(&format!(
+        "appsrc name=src format=time caps=video/x-raw,format=RGBA,width={},height={},framerate=30/1 \
+         ! videoconvert ! video/x-raw,format=AYUV ! matroskamux ! filesink location=\"{}\"",
+        size.0,
+        size.1,
+        path.display()
+    ))
+    .unwrap();
+    let bin = pipeline.clone().downcast::<gst::Pipeline>().unwrap();
+    let src = bin.by_name("src").unwrap();
+    let src = src.downcast::<gst_app::AppSrc>().unwrap();
+    src.set_max_bytes(0);
+    let bytes: Vec<u8> = (0..size.0 * size.1)
+        .flat_map(|p| seen_through(size, (p % size.0, p / size.0)))
+        .collect();
+    for i in 0..10u64 {
+        let mut buffer = gst::Buffer::from_slice(bytes.clone());
+        let at = |i: u64| gst::ClockTime::from_nseconds(i * 1_000_000_000 / 30);
+        let reference = buffer.get_mut().unwrap();
+        reference.set_pts(at(i));
+        reference.set_duration(at(i + 1) - at(i));
+        src.push_buffer(buffer).unwrap();
+    }
+    src.end_of_stream().unwrap();
+    ended(&pipeline);
+}
+
+/// How far a picture of it is from what it should be over `under`: the mean of all, and what part
+/// of its pixels is more than a tenth off.
+fn off(size: (u32, u32), rgba: &[u8], under: [u8; 3]) -> (f64, f64) {
+    let over = |pixel: [u8; 4]| {
+        let a = f64::from(pixel[3]) / 255.0;
+        let mix = |c: usize| f64::from(pixel[c]) * a + f64::from(under[c]) * (1.0 - a);
+        [mix(0), mix(1), mix(2)]
+    };
+    let far: Vec<f64> = (0..)
+        .zip(rgba.as_chunks::<4>().0)
+        .map(|(p, got)| {
+            let want = over(seen_through(size, (p % size.0, p / size.0)));
+            let off = over(*got).into_iter().zip(want);
+            off.map(|(got, want)| (got - want).abs())
+                .fold(0.0, f64::max)
+        })
+        .collect();
+    let mean = far.iter().sum::<f64>() / far.len() as f64;
+    let count = far.iter().filter(|off| **off > 25.5).count();
+    (mean, count as f64 / far.len() as f64)
+}
+
+/// The most of a color that is not there, over black, among the red and the blue shape's pixels and
+/// all those about them: what a rim would be.
+fn rim(size: (u32, u32), rgba: &[u8]) -> u8 {
+    let part = size.0 / 4;
+    let of = |p: u32, [r, g, b, _]: [u8; 4]| match p % size.0 {
+        x if x < part * 2 - 4 => g.max(b),
+        x if (part * 2 - 4..part * 3 - 3).contains(&x) => r.max(g),
+        _ => b,
+    };
+    let each = (0..).zip(rgba.as_chunks::<4>().0);
+    each.map(|(p, pixel)| of(p, *pixel)).max().unwrap()
+}
+
+/// It is as clear on a timeline and in an export as in its file, whichever way up it is, played
+/// either way or held, and over black, white or a strong color has no rim of anything else.
+#[test]
+fn a_video_that_is_seen_through_stays_so() {
+    let Some(mut show) = Show::new("tl-clear-video") else {
+        return;
+    };
+    for (name, size) in [("wide.mkv", (320, 240)), ("tall.mkv", (240, 320))] {
+        clear_film(&show.asset(name), size);
+        show.edit(vec![Change::Frame(size.0, size.1)]);
+        let clips = [1.0, -1.0, 0.0].into_iter().zip(0..).map(|(speed, k)| {
+            let mut it = clip(10 + k as u32, &video(name), k * 2, 2);
+            (it.from, it.speed) = (0.2, speed);
+            it
+        });
+        show.put(clips.collect());
+        for (i, frame) in show.frames(name).iter().enumerate() {
+            assert_eq!((frame.width, frame.height), size);
+            let rim = rim(size, &frame.rgba);
+            assert!(
+                rim < 20,
+                "{name}, frame {i}: {rim} of a color that is not there"
+            );
+            for under in [[0; 3], [255; 3], [0, 255, 0], [255, 0, 255]] {
+                let (mean, far) = off(size, &frame.rgba, under);
+                // The encoder's own loss, which is on the very edge of the matte.
+                assert!(
+                    mean < 2.5 && far < 0.01,
+                    "{name}, frame {i}, over {under:?}: {mean:.2} on average, {far:.4} far off"
+                );
+            }
+        }
+    }
+}
+
+/// Its card and the pictures along its row are as clear as it is, the latter made with its converted
+/// copy at hand, and a Video node hands its matte on with it.
+#[test]
+fn what_shows_a_video_that_is_seen_through_shows_it_so() {
+    let Some(mut show) = Show::new("tl-clear-card") else {
+        return;
+    };
+    let (path, size) = (show.asset("wide.mkv"), (320, 240));
+    clear_film(&path, size);
+    let video = show.app.apply(Command::AddNode {
+        slug: "video",
+        at: eframe::egui::Pos2::ZERO,
+        workspace: show.app.graph().default_workspace(),
+    });
+    video.unwrap();
+    let nodes = show.app.graph().iter();
+    let node = { nodes }.map(|(id, _)| id).max().unwrap();
+    show.app
+        .apply(Command::SetOption {
+            node,
+            key: "file",
+            value: path.display().to_string(),
+        })
+        .unwrap();
+    let port = supersilvia::graph::PortRef::new(node, "frame");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let frame = loop {
+        show.app.tick(1.0 / 60.0);
+        if let Some(frame) = show.app.frame(port)
+            && frame.width > 2
+        {
+            break Arc::clone(frame);
+        }
+        assert!(Instant::now() < deadline, "no frame within a minute");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!((frame.width, frame.height), size);
+    let Pixels::Mapped(mapped) = &frame.pixels else {
+        panic!("its bytes: {:?}", frame.pixels);
+    };
+    assert_eq!(mapped.layout, Layout::Nv12AndMatte(Matte::Under));
+
+    let cache = show.root.join("cache");
+    let copy = std::fs::read_dir(&cache)
+        .unwrap()
+        .map(|e| e.unwrap().path());
+    let copy = { copy }.find(|p| p.extension().is_some_and(|e| e == "mp4"));
+    let shape = look::shape(&path, Kind::Clip).unwrap().unwrap();
+    assert_eq!(shape.size, Some(size));
+    let strip = strip::at(
+        &cache,
+        &path,
+        (Kind::Clip, &shape),
+        copy.as_deref(),
+        &|| false,
+    );
+    let card = look::poster(&cache, &path, Kind::Clip).unwrap();
+    for (what, image, (width, height)) in [
+        ("the strip", &strip.unwrap().1, (85, 64)),
+        ("the card", &card, (card.width, card.height)),
+    ] {
+        // The middle of the red shape, of the blue one a quarter down, and of nothing.
+        for ((x, y), want) in [
+            ((118, 120), [255, 0, 0, 255]),
+            ((196, 60), [0, 0, 255, 64]),
+            ((40, 120), [0, 255, 0, 0]),
+        ] {
+            let at = (y * height / 240 * image.width + x * width / 320) as usize;
+            let got = image.rgba.as_chunks::<4>().0[at];
+            let near = got
+                .iter()
+                .zip(want)
+                .all(|(got, want)| got.abs_diff(want) < 12);
+            assert!(near, "{what} at {x}, {y} is {got:?} and not {want:?}");
+        }
+    }
 }

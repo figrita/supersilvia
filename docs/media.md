@@ -910,6 +910,22 @@ believed. The element works on the processor, on a quarter of its cores and four
 somebody is editing meanwhile. A 1080p frame is 9 ms of one core and a 4K one, which it halves as it
 goes, 10. `tests/colors.rs` holds the five ways a file is read to the same patches.
 
+**And one that can be seen through stays so** (`video/matte.rs`). No hardware encoder takes an alpha
+channel, so the copy of a file with one is a frame of twice the pixels: the picture, and 16 pixels
+away from it its alpha as a gray one. It is encoded, sought and played backwards as any other, and
+the two never part. The alpha goes under a picture that is as wide as it is tall or wider and beside
+one that is taller, which keeps the frame within the 4096 an encoder takes, and the copy's comment
+says which. `nodes::Matte` is the one place that knows where each lies: the copy is written by it,
+its size is read by it, and the renderer's conversion pass puts the two together by it. The colors
+are straight in the copy and [premultiplied](rendering.md#alpha) by that pass. A clear pixel is given the
+color of the seen ones nearest to it before anything is scaled, so that the halved chroma has no
+black or other color to smear into an edge. Such a copy is delivered as bytes everywhere: a 1080p
+frame is there 8 ms after it is asked for. Making one costs about 40 ms a frame more, once.
+
+A WebM of VP8 or VP9 and a MOV of PNG are such files, and so is any other whose decoder hands on an
+alpha channel. One that is solid all through is too, since only decoding all of it would tell. HDR
+with an alpha channel loses it.
+
 **A frame that is not there is answered once.** The original is played as it is for a poster, and
 it can still be uneven. A seek that lands on another frame is tried again, and when two agree the
 nearest frame stands for the one asked for, under its number, so a render does not wait for it
@@ -1535,8 +1551,8 @@ line for a 16:9 clip and never over 2048 pixels a side. There is one for every s
 and past that they are spread along the file: two hours is a picture every 24 seconds. One shorter
 than 48 seconds has 48, or all of its own frames where those are fewer, so that looking along it is
 smooth. A still has one and a GIF eight. It is made out of the converted copy where there is one, by going to each
-moment, since every frame there is a keyframe; out of the file itself it is played through and what
-falls between is dropped. The decoder is held to two threads.
+moment, since every frame there is a keyframe; out of the file itself, as for one that can be seen
+through, it is played through and what falls between is dropped. The decoder is held to two threads.
 
 **A frame that cannot be read off the GPU is passed over for the next one.** A driver now and then
 hands one on that fails to map, and a scaler that is given it shows the last picture again.

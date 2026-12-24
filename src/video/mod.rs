@@ -57,6 +57,7 @@ pub mod hardware;
 pub mod lettering;
 pub mod look;
 pub mod looks;
+mod matte;
 pub mod ndi;
 pub mod png;
 pub mod preview;

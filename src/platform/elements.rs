@@ -83,6 +83,8 @@ pub const FORMATS: &[Element] = &[
     el("vorbisdec", BASE),
     el("tsdemux", BAD),
     el("aiffparse", BAD),
+    el("vp8alphadecodebin", BAD),
+    el("vp9alphadecodebin", BAD),
     el("asfdemux", UGLY),
     el("avdec_mpeg4", LIBAV),
     el("avdec_mpeg2video", LIBAV),

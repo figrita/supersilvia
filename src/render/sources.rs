@@ -117,7 +117,8 @@ impl SourceJob {
 /// interleaved chroma plane, the two packed 4:2:2 orders whose texel is a pair of pixels, an
 /// RGB quad whose fourth byte is padding, an RGB quad whose fourth byte is premultiplied alpha
 /// — a surface copied as it lies, alpha and all — and one whose fourth byte is straight alpha,
-/// premultiplied as it is drawn. `flip` reads the planes bottom row first, for a
+/// premultiplied as it is drawn, and a luma plane and its chroma that hold the picture and, `away`
+/// from it, its alpha as luma. `flip` reads the planes bottom row first, for a
 /// surface laid out that way, so the target is always top row first. Luma and packed texels are read by
 /// `textureLoad`; chroma is sampled linearly between its texels, which is the upsampling, with
 /// an explicit level as every stage the renderer writes.
@@ -132,6 +133,7 @@ struct Convert {
     arrangement: u32,
     subsample: vec2f,
     flip: u32,
+    away: vec2u,
 }
 @group(0) @binding(4) var<uniform> c: Convert;
 
@@ -157,7 +159,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         return vec4f(straight.rgb * straight.a, straight.a);
     }
     var yuv: vec3f;
-    if c.arrangement >= 2u {
+    if c.arrangement == 2u || c.arrangement == 3u {
         let pair = textureLoad(plane0, vec2i(p.x / 2, p.y), 0);
         let odd = (p.x & 1) == 1;
         if c.arrangement == 2u {
@@ -175,14 +177,22 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         }
         yuv = vec3f(y, uv);
     }
-    return vec4f(clamp(c.matrix * (yuv - c.offset), vec3f(0.0), vec3f(1.0)), 1.0);
+    let rgb = clamp(c.matrix * (yuv - c.offset), vec3f(0.0), vec3f(1.0));
+    if c.arrangement == 7u {
+        let luma = textureLoad(plane0, p + vec2i(c.away), 0).r;
+        let seen = c.matrix[0].x * (luma - c.offset.x);
+        // An encoder leaves nothing and all a step or two off, which they are not to be.
+        let alpha = clamp((seen - 2.0 / 255.0) * (255.0 / 251.0), 0.0, 1.0);
+        return vec4f(rgb * alpha, alpha);
+    }
+    return vec4f(rgb, 1.0);
 }
 ";
 
 /// The size of [`CONVERT`]'s uniform struct: a `mat3x3f` of three padded columns, a `vec3f`
-/// and a `u32` in its last four bytes, a `vec2f`, a `u32`, rounded up to the struct's
-/// alignment.
-const CONVERT_BLOCK: u64 = 80;
+/// and a `u32` in its last four bytes, a `vec2f`, a `u32`, a `vec2u` on its own alignment,
+/// rounded up to the struct's.
+const CONVERT_BLOCK: u64 = 96;
 
 /// What a source's texture is made with: sampled, written by `write_texture` or the conversion
 /// pass, and read back by a test.
@@ -410,7 +420,13 @@ impl Sources {
                                 source,
                                 planes.into_iter().map(Plane::from).collect(),
                                 (frame.width, frame.height),
-                                &convert_block(t.layout, t.yuv, t.bottom_first, false),
+                                &convert_block(
+                                    (frame.width, frame.height),
+                                    t.layout,
+                                    t.yuv,
+                                    t.bottom_first,
+                                    false,
+                                ),
                             );
                             recording.encoder().transition_resources(
                                 std::iter::empty(),
@@ -452,6 +468,7 @@ impl Sources {
                     } else {
                         let bottom_first = s.redrawn.is_some_and(|r| r.bottom_first);
                         let block = convert_block(
+                            size,
                             s.mapped.layout,
                             s.mapped.yuv,
                             bottom_first,
@@ -487,7 +504,13 @@ impl Sources {
                                     source,
                                     vec![Plane::whole(texture)],
                                     (frame.width, frame.height),
-                                    &convert_block(Layout::Rgbx, any, false, false),
+                                    &convert_block(
+                                        (frame.width, frame.height),
+                                        Layout::Rgbx,
+                                        any,
+                                        false,
+                                        false,
+                                    ),
                                 )
                             } else {
                                 let view =
@@ -705,6 +728,7 @@ fn layout_code(layout: Layout, straight_alpha: bool) -> u32 {
         Layout::Nv12 => 1,
         Layout::Yuy2 => 2,
         Layout::Uyvy => 3,
+        Layout::Nv12AndMatte(_) => 7,
         Layout::Rgbx | Layout::Bgrx => 4,
         Layout::Rgba | Layout::Bgra if straight_alpha => 6,
         Layout::Rgba | Layout::Bgra => 5,
@@ -908,7 +932,7 @@ impl Convert {
                     shared,
                     recording,
                     source,
-                    &convert_block(m.layout, m.yuv, false, m.straight_alpha),
+                    &convert_block(size, m.layout, m.yuv, false, m.straight_alpha),
                 );
                 old
             }
@@ -1011,8 +1035,9 @@ impl Convert {
 /// [`CONVERT`]'s uniform struct for a frame of `layout` and `yuv`: `rgb = matrix * (yuv -
 /// offset)`, the matrix's columns each padded to sixteen bytes, the planes read bottom row
 /// first where `bottom_first` says so, and an RGB quad's alpha premultiplied where
-/// `straight_alpha` says it is straight.
+/// `straight_alpha` says it is straight. `size` is the picture's, which says where its matte is.
 fn convert_block(
+    size: (u32, u32),
     layout: Layout,
     yuv: Yuv,
     bottom_first: bool,
@@ -1020,7 +1045,7 @@ fn convert_block(
 ) -> [u8; CONVERT_BLOCK as usize] {
     let (matrix, offset) = coefficients(yuv);
     let subsample = match layout {
-        Layout::I420 | Layout::Nv12 => [0.5f32, 0.5],
+        Layout::I420 | Layout::Nv12 | Layout::Nv12AndMatte(_) => [0.5f32, 0.5],
         Layout::Y42b => [0.5, 1.0],
         _ => [1.0, 1.0],
     };
@@ -1038,6 +1063,11 @@ fn convert_block(
     put(68, subsample[1]);
     block[60..64].copy_from_slice(&layout_code(layout, straight_alpha).to_le_bytes());
     block[72..76].copy_from_slice(&u32::from(bottom_first).to_le_bytes());
+    if let Layout::Nv12AndMatte(matte) = layout {
+        let (across, down) = matte.away(size);
+        block[80..84].copy_from_slice(&across.to_le_bytes());
+        block[84..88].copy_from_slice(&down.to_le_bytes());
+    }
     block
 }
 

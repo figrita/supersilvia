@@ -19,7 +19,7 @@
 
 use crate::nodes::{Frame, Layout, Mapped, Pixels, Planes, Yuv, YuvMatrix};
 use crate::video::file;
-use crate::video::{Delivery, locate, propose_video_meta, sink_chain};
+use crate::video::{Delivery, locate, matte, propose_video_meta, sink_chain};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -298,7 +298,7 @@ pub struct Settings {
 
 /// How a clip is prepared, beyond its settings: an entry made another way is another entry, and
 /// goes once this one is made ([`clear_older`]).
-const RECIPE: &str = "even upright square bt709, each held, by the shorter side";
+const RECIPE: &str = "even upright square bt709 and its matte, each held, by the shorter side";
 
 /// Where an FNV-1a hash begins.
 const FNV: u64 = 0xcbf2_9ce4_8422_2325;
@@ -731,6 +731,13 @@ fn run_transcode(
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
     let partial = job.partial.clone();
+    let seen_through = probed.is_seen_through();
+    // One with an alpha channel is RGB until its matte is laid beside it.
+    let (scaled, pinned, laid) = if seen_through {
+        ("video/x-raw,format=RGBA ! ", "", matte::chain()?)
+    } else {
+        ("", ",colorimetry=bt709", String::new())
+    };
 
     // The hardware encoder, with every frame a keyframe. Constant-quantizer rate control
     // is what an intra-only cache wants: the same quality on every frame, no bit budget
@@ -740,11 +747,10 @@ fn run_transcode(
         source,
         "decodebin",
         &format!(
-            "dec. ! queue ! {}videoconvert ! videoscale add-borders=false \
-             ! video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1,\
-             colorimetry=bt709 \
+            "dec. ! queue ! {}videoconvert ! {scaled}videoscale name=scale add-borders=false \
+             ! video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1{pinned} \
              ! videorate name=even ! video/x-raw,framerate={}/{} \
-             ! queue ! {} ! mp4mux ! filesink name=out",
+             ! queue ! {laid}{} ! mp4mux name=mux ! filesink name=out",
             probed.standing(width.min(height)),
             rate.numer(),
             rate.denom(),
@@ -754,6 +760,14 @@ fn run_transcode(
     crate::folder::clear_the_way(&partial);
     locate(&pipeline, "out", &partial)?;
     sink_other_streams(&pipeline, "dec");
+    if seen_through {
+        if let Some(pad) = pipeline.by_name("scale").and_then(|e| e.static_pad("sink")) {
+            matte::fill(&pad);
+        }
+        if let Some(muxer) = pipeline.by_name("mux") {
+            matte::mark(&muxer, (width, height));
+        }
+    }
     crate::platform::video::settle_before_eos(&pipeline);
     if let Some(pad) = pipeline.by_name("even").and_then(|e| e.static_pad("sink")) {
         let (one, second) = (rate.denom().unsigned_abs(), rate.numer().unsigned_abs());
@@ -963,6 +977,10 @@ impl Player {
         if info.frames == 0 {
             return Err(format!("{}: no frames", path.display()));
         }
+        let delivery = match probed.matte {
+            Some(_) => Delivery::Bytes,
+            None => delivery,
+        };
         // `sync=false`: frames come when asked, not when their timestamp says. One buffer
         // and no dropping: the pipeline decodes exactly one frame ahead and then waits for
         // the worker to take it, so a flush seek never has a queue of stale frames to drain.
@@ -1016,8 +1034,15 @@ impl Player {
             std::thread::Builder::new()
                 .name("clip".into())
                 .spawn(move || {
+                    let read = |sample: &gst::Sample| {
+                        let frame = frame_from(sample, delivery)?;
+                        match probed.matte {
+                            Some(way) => matte::read(frame, way),
+                            None => Ok(frame),
+                        }
+                    };
                     serve(
-                        &pipeline, &sink, delivery, info, &wanted, &stop, input, &error, &gone,
+                        &pipeline, &sink, read, info, &wanted, &stop, input, &error, &gone,
                     );
                 })
                 .map_err(|e| e.to_string())?
@@ -1171,13 +1196,13 @@ pub(super) fn start(pipeline: &gst::Pipeline) -> Result<(), String> {
     }
 }
 
-/// The worker: deliver whatever frame is wanted, by the cheapest route, as `delivery` makes
-/// frames of the samples.
+/// The worker: deliver whatever frame is wanted, by the cheapest route, as `read` makes frames
+/// of the samples.
 #[allow(clippy::too_many_arguments)]
 fn serve(
     pipeline: &gst::Pipeline,
     sink: &gst_app::AppSink,
-    delivery: Delivery,
+    read: impl Fn(&gst::Sample) -> Result<Frame, String>,
     info: ClipInfo,
     wanted: &AtomicU64,
     stop: &AtomicBool,
@@ -1243,7 +1268,7 @@ fn serve(
                 break;
             };
             let index = info.index_of(source_time(&sample));
-            match frame_from(&sample, delivery) {
+            match read(&sample) {
                 Ok(frame) => got = Some((index, frame)),
                 Err(e) => {
                     set_error(error, e);

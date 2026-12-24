@@ -140,7 +140,7 @@ pub use area::{Buttons, Dial, Globe, Heading, Part, Picture, Popout, Region, Sec
 pub use bridge::{Bridge, bridges, can_bridge, can_bridge_within};
 pub use cpu::{
     Assets, CpuDef, CpuNode, D3d12Plane, D3d12Texture, DmaBuf, Frame, IoSurface, Layout,
-    MainInputFeed, Mapped, NodeNote, Pixels, Planes, Redrawn, TickContext, Yuv, YuvMatrix,
+    MainInputFeed, Mapped, Matte, NodeNote, Pixels, Planes, Redrawn, TickContext, Yuv, YuvMatrix,
 };
 pub use sim::{Domain, Inlet, InletReads, Kernel, Layer, Pass, Simulation, Texel};
 
