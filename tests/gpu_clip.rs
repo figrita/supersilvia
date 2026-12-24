@@ -258,6 +258,10 @@ impl Scene {
 
     /// A film of the whole timeline from its start, each frame's texels top row first.
     fn film(&mut self, name: &str, frames: u32) -> Vec<Vec<Texel>> {
+        self.film_of(self.timeline, name, frames)
+    }
+
+    fn film_of(&mut self, output: NodeId, name: &str, frames: u32) -> Vec<Vec<Texel>> {
         let destination = self.root.join(name);
         let settings = RenderSettings {
             fps: 10.0,
@@ -268,7 +272,7 @@ impl Scene {
             sound: None,
             destination: destination.clone(),
         };
-        self.app.start_render(self.timeline, &settings).unwrap();
+        self.app.start_render(output, &settings).unwrap();
         self.until("the film", |scene| !scene.app.rendering());
         let outcome = self.app.render_outcome();
         assert!(matches!(outcome, Some(Outcome::Done { .. })), "{outcome:?}");
@@ -563,6 +567,40 @@ fn a_film_through_a_patch_that_remembers_is_the_same_twice() {
             assert!(!off, "frame {i}: {got:?} and not {want:?}");
         }
     }
+}
+
+/// **A film of a patch by itself plays its timeline from the start with it**, wherever that was
+/// left: the clip on its own frames and the nearest one off them, and what is beneath it on those
+/// alone. The timeline is where it was afterwards.
+#[test]
+fn a_film_of_the_patch_plays_its_timeline_with_it() {
+    let mut scene = Scene::new("clip-patch-film");
+    let (four, blue) = (scene.gif(), scene.solid("blue", BLUE));
+    scene.over(vec![clip(2, &blue, 0, 20)]);
+    scene.over(vec![clip(1, &four, 3, 4)]);
+    let patch = scene.patch(1, (64, 36));
+    let first = scene.app.graph().default_workspace();
+    scene.show(patch.tab);
+    scene.seek(5);
+    scene.shows(patch.output, "before", &[((32, 18), FOUR[2])]);
+    scene.show(first);
+    scene.tick(0.0);
+    let film = scene.film_of(patch.output, "clip", 9);
+    for (i, frame) in film.iter().enumerate() {
+        let want = FOUR[i.saturating_sub(3).min(3)];
+        assert!(close(frame[64 * 18 + 32], want), "frame {i}");
+    }
+    let lens = add_on(&mut scene.app, "lens", patch.tab);
+    connect(&mut scene.app, (lens, "frame"), (patch.output, "input"));
+    let film = scene.film_of(patch.output, "lens", 9);
+    for (i, frame) in film.iter().enumerate() {
+        let want = if (3..7).contains(&i) { BLUE } else { CLEAR };
+        assert!(close(frame[64 * 18 + 32], want), "frame {i} beneath");
+    }
+    let clip = patch.clip.node;
+    connect(&mut scene.app, (clip, "frame"), (patch.output, "input"));
+    scene.show(patch.tab);
+    scene.shows(patch.output, "after", &[((32, 18), FOUR[2])]);
 }
 
 /// **What measures a Clip measures it as it is on that frame**: a patch of the mean color of its

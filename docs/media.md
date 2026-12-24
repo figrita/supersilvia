@@ -864,7 +864,10 @@ asked for by its number is then a frame the file does not have. So the frames' t
 first, undecoded and up to 20,000 of them, a count rather than a time so that a clip has one rate
 on every machine. Where they keep the rate the file names, that is the rate. Otherwise it is the
 finest step they are laid on (`file::cadence`), at most 240 a second, and `videorate` repeats a
-frame where there is a gap: every source frame has a place, and none is skipped. A phone also
+frame where there is a gap: every source frame has a place, and none is skipped. A frame stays
+until the next one's time (`clip::hold`), as it does in the file: left to itself `videorate` shows
+the nearer of the two, and a slide that stands for a minute would go after half of it. Pixels that
+are not square, as DV's and many cameras' are not, are made square. A phone also
 films upright by storing the picture on its side with a tag, which `videoflip` turns by. The size
 cap is on the shorter side of the picture as it stands, so an upright 1080x1920 clip is prepared
 at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the
@@ -1031,6 +1034,15 @@ like. Giving the cache an
 audio track instead would mean re-encoding a soundtrack lossily on top of the source, to be
 decoded again for every reader.
 
+**A sample's place in the track is its time in the file**, not its turn: a sound that starts after
+its picture has silence before it, a hole in a recording is silent for as long as it lasts, and what an
+encoder put before the first sample is left out. A sound within 40 ms of its times is left alone,
+since containers round them, and times that start over in the middle go on from where they were.
+
+**Only the sound is decoded.** `decodebin` is told to leave the picture as it is in the file, so a
+track costs reading the file: two minutes of 1080p take 0.13 seconds, where decoding the pictures to
+throw them away took 6.7, and a hundred clips let go of at once take 96 MB and not 1.5 GB.
+
 The decode writes into a temporary named for itself and renames it over the track once whole,
 so a `video` node and the Main Input decoding one clip at once both get the whole track. A
 file with no audio stream ends the decode as soon as `decodebin` has exposed its last pad, as
@@ -1152,7 +1164,7 @@ shows nothing, and the node says which.
 
 **Words are drawn as they come** (`video/lettering.rs`), on a worker, at most three at once: the
 picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
-picture until the new one is in.
+picture until the new one is in, and one drawn ahead is not shown before its word's turn.
 
 **A clip shown through a patch is played as any is**, and its picture goes to the patch
 (`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
@@ -1162,6 +1174,11 @@ that clip's first frame until the cut.
 **A render holds each frame until all of it is there**: the exact frame of every clip, every
 conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
 Outputs start from black. So it is the same film twice.
+
+**A copy that will not open, or stops giving frames, is opened again, and then made again once**
+(`Film::lose`). A machine that went off while one was written can leave one that is not whole, and a
+render would wait five seconds for each of its frames and draw none of them. One that is no better
+after that is an error the node names, and is tried again every few seconds.
 
 **The patches on clips that begin within a second run before their cut** (`Layers::warming`), the
 way the playhead goes, so one with memory has some when it is seen. A render runs those of its

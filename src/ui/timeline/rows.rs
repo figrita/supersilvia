@@ -51,9 +51,7 @@ pub(super) struct Rows {
     zoom: Option<menu::Zoom>,
     /// What the Edit menu has asked for.
     verbs: Vec<Verb>,
-    /// It was playing, and the playhead was in sight.
-    playing: bool,
-    in_sight: bool,
+    playhead: Playhead,
     menu: Option<menus::Target>,
     rename: Option<Rename>,
     /// How many clips the last pass drew.
@@ -61,6 +59,13 @@ pub(super) struct Rows {
     /// A box or a popup had the keyboard when the last pass ended, so the `Escape` that took it
     /// away is not the rows' as well.
     keyboard_elsewhere: bool,
+}
+
+/// The playhead as the last pass left it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Playhead {
+    playing: bool,
+    in_sight: bool,
 }
 
 impl Rows {
@@ -270,12 +275,12 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
     }
     // Playing, the view goes with the playhead a page at a time: when it goes out of sight by
     // itself, and not when the rows were scrolled away from it.
-    let started = view.head.playing && !desk.rows.playing;
-    let left = desk.rows.in_sight && !shows(&sight);
+    let started = view.head.playing && !desk.rows.playhead.playing;
+    let left = desk.rows.playhead.in_sight && !shows(&sight);
     if view.head.playing && desk.rows.hand.is_none() && !shows(&sight) && (started || left) {
         sight.first = place - f64::from(lay::LEAD / sight.scale);
     }
-    desk.rows.playing = view.head.playing;
+    desk.rows.playhead.playing = view.head.playing;
 
     let whole = lay.heads.union(lay.lanes).union(lay.ruler);
     if ui.rect_contains_pointer(whole) {
@@ -297,7 +302,7 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
         sight.scroll(room, timeline, -by.y);
         ui.ctx().set_cursor_icon(eframe::egui::CursorIcon::Grabbing);
     }
-    desk.rows.in_sight = shows(&sight);
+    desk.rows.playhead.in_sight = shows(&sight);
     desk.look(sight);
 }
 

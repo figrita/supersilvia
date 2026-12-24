@@ -6,6 +6,7 @@
 
 use super::arrivals::refusal;
 use crate::app::App;
+use crate::app::render::{Format, RenderSettings};
 use crate::command::Command;
 use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use crate::timeline::edit::{Edit, placing};
@@ -210,6 +211,31 @@ fn the_first_video_gives_a_timeline_its_frame_and_its_rate() {
     assert_eq!((b.timeline().frame, b.timeline().fps), (new.frame, new.fps));
 }
 
+/// A file that gets here while a render reads the timeline goes on it once the render is over.
+#[test]
+fn what_arrives_during_a_render_waits_for_its_end() {
+    let mut b = Bench::new("render");
+    picture(&b.outside("logo.png"));
+    let logo = Source::Picture(b.import("logo.png"));
+    b.place(std::slice::from_ref(&logo));
+    b.app.add_to_timeline(logo);
+    let settings = RenderSettings {
+        format: Format::PngSequence,
+        ..b.app.render_settings_of(b.node).unwrap()
+    };
+    b.app.start_render(b.node, &settings).unwrap();
+    let known = |b: &Bench| b.app.media.shapes().contains_key("assets/logo.png");
+    b.until("measured", known);
+    b.frame();
+    assert!(b.app.rendering());
+    assert_eq!(b.clips(RowKind::Picture).len(), 1);
+    b.app.cancel_render();
+    while b.app.rendering() {
+        b.app.tick(0.02);
+    }
+    b.until("put down", |b| b.clips(RowKind::Picture).len() == 2);
+}
+
 /// What a timeline does not take is said, and what was let go of with it still goes on.
 #[test]
 fn what_no_row_holds_is_refused_in_words() {
@@ -336,6 +362,8 @@ fn a_file_that_is_gone_is_missing_until_it_is_back() {
     // A patch is missing once its Output is gone.
     let gone = Source::Output(NodeId(9999));
     assert_eq!(b.state(&gone), State::Missing);
+    // Nor is a timeline a patch, itself least of all.
+    assert_eq!(b.state(&Source::Output(b.node)), State::Missing);
 }
 
 /// **A clip says how far its conversion is, whoever asked for it**: here nobody does until this
@@ -489,6 +517,9 @@ fn a_file_of_captions_is_a_row_and_a_row_is_a_file() {
     b.app.write_captions(b.node, row.id, to.clone());
     let written = std::fs::read_to_string(to.with_extension("srt")).unwrap();
     assert_eq!(written, said);
+    // Whatever it is asked to be called, it is a `.srt`.
+    b.app.write_captions(b.node, row.id, b.outside("web.vtt"));
+    assert!(b.outside("web.vtt.srt").is_file());
 
     // Nothing is put down for a file with nothing in it to say.
     std::fs::write(&file, "not captions").unwrap();

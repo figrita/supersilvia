@@ -15,7 +15,7 @@ mod viewer;
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
-use crate::timeline::edit::Edit;
+use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
@@ -226,6 +226,12 @@ impl Drawn {
         let at = timeline.fps.seconds(frame.max(0));
         self.transport.push(crate::transport::Command::Seek(at));
     }
+}
+
+/// Forget the clips last copied: they are of the files and the patches of the project they are
+/// from.
+pub(crate) fn forget_copied(ctx: &egui::Context) {
+    ctx.data_mut(egui::util::IdTypeMap::remove_by_type::<Arc<Lifted>>);
 }
 
 /// A patch in the hand, by its Output, as [`Carried`] is a file.

@@ -7,7 +7,7 @@
 //! before the new start below zero: out of sight, and still what the number comes from. Drawing
 //! the start out again brings them back.
 
-use super::Frames;
+use super::{FURTHEST, Frames};
 use serde::{Deserialize, Serialize};
 
 /// How a number leaves a key on its way to the next.
@@ -84,7 +84,8 @@ impl TryFrom<Vec<Key>> for Curve {
     type Error = &'static str;
 
     fn try_from(mut keys: Vec<Key>) -> Result<Self, Self::Error> {
-        keys.retain(|key| key.value.is_finite());
+        let near = -FURTHEST..=FURTHEST;
+        keys.retain(|key| key.value.is_finite() && near.contains(&key.at));
         keys.sort_by_key(|key| key.at);
         keys.dedup_by_key(|key| key.at);
         if keys.is_empty() {

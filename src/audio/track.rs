@@ -187,14 +187,17 @@ impl Track {
         );
 
         // Ends at EOS, or at the first error, which leaves no track behind.
-        if let Err(e) = pull(path, (RATE, 2), |bytes| out.write_all(bytes).is_ok()) {
-            drop(out);
+        let unwritten = |e: std::io::Error| format!("{}: {e}", partial.display());
+        let written = pull(path, (RATE, 2), |bytes| {
+            out.write_all(bytes).map_err(unwritten)
+        })
+        .and_then(|()| out.flush().map_err(unwritten));
+        // Without another try at what could not be written.
+        drop(out.into_parts());
+        if let Err(e) = written {
             let _ = std::fs::remove_file(&partial);
             return Err(e);
         }
-        out.flush()
-            .map_err(|e| format!("{}: {e}", partial.display()))?;
-        drop(out);
 
         // Renamed only once whole, so an interrupted decode never leaves a short track that
         // the next launch would trust.
@@ -327,12 +330,100 @@ pub(super) fn middle(s: Stereo) -> f32 {
     f32::midpoint(s[0], s[1])
 }
 
-/// Decode the sound of `path` to `i16`, `channels` of it at `rate`, handing `take` each piece as it comes
-/// until it says to stop. A file with no sound hands over nothing.
+/// How far a sound may be from the times its file gives it before it is put back on them, in
+/// seconds. A container rounds a time, and a decoder's is a guess between two.
+const STRAY: f64 = 0.04;
+
+/// How far back a sound may go on from and still be one that runs a little long, in seconds. One
+/// that goes back farther has started its times over.
+const BACK: f64 = 1.0;
+
+/// The longest hole in a sound that is left as silence, in seconds. Past it the times are wrong.
+const HOLE: f64 = 4.0 * 3600.0;
+
+/// Where a sound's pieces go by the times its file gives them: a sound that starts after its
+/// picture starts that late, and what is missing in the middle is silent and moves nothing after
+/// it.
+struct Laid {
+    rate: f64,
+    /// Samples so far.
+    len: i64,
+    /// What the file's times are out by, once they have started over.
+    off: i64,
+}
+
+impl Laid {
+    fn new(rate: u32) -> Self {
+        Self {
+            rate: f64::from(rate),
+            len: 0,
+            off: 0,
+        }
+    }
+
+    /// How many samples of silence go before the next `len`, which the file has at `at` seconds,
+    /// and how many of them come too late and are left out.
+    fn next(&mut self, at: Option<f64>, len: usize) -> (usize, usize) {
+        let len = i64::try_from(len).unwrap_or(0);
+        let far = |seconds: f64| (seconds * self.rate) as i64;
+        let due = at.map(|at| (at * self.rate).round() as i64 + self.off);
+        let mut away = due.map_or(0, |due| due - self.len);
+        if self.len > 0 && away.abs() <= far(STRAY) {
+            away = 0;
+        } else if away > far(HOLE) || (self.len > 0 && away < -far(BACK)) {
+            self.off -= away;
+            away = 0;
+        }
+        let late = (-away).clamp(0, len);
+        self.len += away.max(0) + len - late;
+        let count = |samples: i64| usize::try_from(samples).unwrap_or(0);
+        (count(away), count(late))
+    }
+}
+
+/// When a decoded piece plays, in seconds of its file, which may be before its start: an encoder
+/// begins with some samples of its own, and the file says where the sound does.
+fn plays_at(sample: &gst::Sample) -> Option<f64> {
+    let pts = sample.buffer()?.pts()?;
+    let segment = sample.segment()?.downcast_ref::<gst::ClockTime>()?;
+    Some(match segment.to_running_time_full(pts)? {
+        gst::Signed::Positive(at) => at.nseconds() as f64 / 1e9,
+        gst::Signed::Negative(at) => at.nseconds() as f64 / -1e9,
+    })
+}
+
+/// Have `pipeline`'s `decodebin` decode no pictures: one leaves it as it is in the file. A film
+/// is then read for its sound as fast as the disk gives it.
+fn only_sound(pipeline: &gst::Pipeline) {
+    let Some(dec) = pipeline.by_name("dec") else {
+        return;
+    };
+    let holds = gst::ElementFactory::factories_with_type(
+        gst::ElementFactoryType::DEMUXER,
+        gst::Rank::MARGINAL,
+    );
+    dec.connect("autoplug-continue", false, move |args| {
+        let caps = args.get(2).and_then(|v| v.get::<gst::Caps>().ok())?;
+        let picture = caps.structure(0).is_some_and(|s| {
+            let name = s.name();
+            name.starts_with("video/") || name.starts_with("image/")
+        });
+        // A file's own type is named as a picture's is.
+        let picture = picture && !holds.iter().any(|f| f.can_sink_any_caps(&caps));
+        Some((!picture).to_value())
+    });
+}
+
+/// Decode the sound of `path` to `i16`, `channels` of it at `rate`, handing `take` each piece as
+/// it comes, from the start of the file with silence where there is none. A file with no sound
+/// hands over nothing.
+///
+/// # Errors
+/// It could not be decoded, or what `take` says.
 fn pull(
     path: &Path,
     (rate, channels): (u32, usize),
-    mut take: impl FnMut(&[u8]) -> bool,
+    mut take: impl FnMut(&[u8]) -> Result<(), String>,
 ) -> Result<(), String> {
     let each = channels * SAMPLE_BYTES;
     let pipeline = file::launch(
@@ -344,6 +435,7 @@ fn pull(
              ! appsink name=sink sync=false max-buffers=0"
         ),
     )?;
+    only_sound(&pipeline);
     let sink = pipeline
         .by_name("sink")
         .ok_or("no appsink")?
@@ -359,7 +451,7 @@ fn pull(
         .set_state(gst::State::Playing)
         .map_err(|e| format!("decode audio: {e}"))?;
 
-    let mut wrote = 0usize;
+    let mut laid = Laid::new(rate);
     let mut trouble = file::Trouble::new(path);
     let mut failed = None;
     while failed.is_none() {
@@ -372,7 +464,7 @@ fn pull(
         let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_mseconds(100)) else {
             if sink.is_eos() {
                 // Nothing heard, for want of a decoder, is not a file with no sound.
-                if wrote == 0 {
+                if laid.len == 0 {
                     failed = bus
                         .iter()
                         .find_map(|m| trouble.heard(&m))
@@ -392,10 +484,17 @@ fn pull(
         // does not quietly depend on the machine.
         let bytes = map.as_slice();
         let whole = bytes.len() - bytes.len() % each;
-        if !take(&bytes[..whole]) {
-            break;
+        let (silence, late) = laid.next(plays_at(&sample), whole / each);
+        let quiet = vec![0; silence.min(rate as usize) * each];
+        let mut left = silence * each;
+        while left > 0 && failed.is_none() {
+            let some = left.min(quiet.len());
+            failed = take(&quiet[..some]).err();
+            left -= some;
         }
-        wrote += whole / each;
+        if failed.is_none() {
+            failed = take(&bytes[late * each..whole]).err();
+        }
     }
     let _ = pipeline.set_state(gst::State::Null);
     failed.map_or(Ok(()), Err)
@@ -422,7 +521,7 @@ pub fn peaks(path: &Path) -> Result<Vec<f32>, String> {
                 (loudest, heard) = (0, 0);
             }
         }
-        true
+        Ok(())
     })?;
     Ok(out)
 }
@@ -785,6 +884,45 @@ fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str, sink: &gst_app:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pieces of 480 samples at 48000 a second, each at the time the file gives it, and where each
+    /// lands: the samples of silence before it and those of it left out.
+    #[test]
+    fn a_piece_is_laid_where_its_file_has_it() {
+        let laid = |times: &[f64]| -> Vec<(usize, usize)> {
+            let mut laid = Laid::new(48_000);
+            times.iter().map(|at| laid.next(Some(*at), 480)).collect()
+        };
+        assert_eq!(laid(&[0.0, 0.01, 0.02]), [(0, 0); 3]);
+        assert_eq!(laid(&[1.5, 1.51]), [(72_000, 0), (0, 0)], "it starts late");
+        assert_eq!(
+            laid(&[-0.015, -0.005, 0.005]),
+            [(0, 480), (0, 240), (0, 0)],
+            "what is before the start is not in it"
+        );
+        assert_eq!(laid(&[0.0, 0.014, 0.017]), [(0, 0); 3], "rounded times");
+        assert_eq!(
+            laid(&[0.0, 0.11, 0.12]),
+            [(0, 0), (4800, 0), (0, 0)],
+            "a hole"
+        );
+        // 60 ms behind: it has run long, and gives that up.
+        assert_eq!(
+            laid(&[0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.01]),
+            [&[(0, 0); 7][..], &[(0, 480)]].concat()
+        );
+        // Times that start over go on from where it is, and so does what follows them.
+        let mut again = Laid::new(48_000);
+        for i in 0..200 {
+            assert_eq!(again.next(Some(f64::from(i) * 0.01), 480), (0, 0));
+        }
+        for i in 0..200 {
+            assert_eq!(again.next(Some(f64::from(i) * 0.01), 480), (0, 0));
+        }
+        assert_eq!(again.next(Some(2.1), 480), (4800, 0));
+        assert_eq!(again.next(Some(1e9), 480), (0, 0), "no such hole");
+        assert_eq!(again.next(None, 480), (0, 0));
+    }
 
     fn tone(hz: f32, seconds: f64) -> Track {
         let n = (seconds * f64::from(RATE)) as usize;

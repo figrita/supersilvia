@@ -840,7 +840,7 @@ Every user-visible mutation is a `Command` applied by `App::apply`. The UI only 
   frame, which is a full undo ring in a second of dragging.
 - **Letting go ends the gesture.** The pointer release is the boundary, so two scrubs of one
   control are two steps; without it a gesture ended only when some other command interrupted
-  it, and one undo walked back both.
+  it, and one undo walked back both. A press ends one too, which the keys may have left open.
 
 ## Undo is a snapshot, not an inverse
 
@@ -1127,6 +1127,7 @@ below. `Project::remove_asset` is **refused while anything
 uses it**, a node or the Main Input, and says what, because a node pointing at a file the
 project no longer holds is a silent break and the list of users is the answer to what to do
 about it.
+It is refused too while a workspace file that could not be read names it, or cannot be asked.
 An unreferenced one goes, and **what was derived from it goes with it**: a transcode of
 something that is gone is bytes nobody will ever ask for. Everything a source produces is
 named after that source — `clip::cache_path` carries the source key as well as the settings
@@ -1319,7 +1320,8 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   `.autosave/` is read too, and of each workspace file name the copy written last that can be
   read is taken, by its time and not its save number, since each folder counts its own. It is
   imported into a project in the projects folder called after that folder — *Untitled
-  recovered*, or *Recovered* for one in the temp folder — with the media beside it. Empty workspaces are skipped, and the folder itself is only read.
+  recovered*, or *Recovered* for one in the temp folder — with the media beside it, and every
+  node under the id it had, so a timeline plays the patches it did. Empty workspaces are skipped, and the folder itself is only read.
   The glue never reached the disk, so the problems list says that cables between workspaces,
   the MIDI map and the Main Input are not in it. **The launch does the same by itself** for
   `Untitled` in the projects folder and every `supersilvia-scratch-*` in the system temp

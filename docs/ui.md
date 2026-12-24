@@ -4251,6 +4251,9 @@ rows with their names at the left. **A picture row in front is above one behind,
 down from the middle**, so the line between the two is what stays put: a row a drag makes or takes
 away moves no other. A row of captions is lower than one of pictures, and a sound row between them.
 
+**Clips copied are pasted on any timeline of the project they are of**, and forgotten with it: in
+another, the same names are other files and other patches.
+
 **Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
 again at each moment from the timeline it began on, so what it does depends on where the hand is
 and not on how it got there, and the whole of it is one step to undo. `edit::restating` says it as
@@ -4302,13 +4305,13 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures along it (`Media::film`) or its loudness
-(`Media::wave`, as loud as its Volume makes it), its fades as the slopes they are, its speed where
-that is not 1, and a chain where it is linked. Each kind has a color of the theme's: files, patches,
-words and sounds. A patch has its own live picture at its beginning. A Volume that moves is a line
-over the wave. A selected clip has an outline and its keys along its foot, one diamond for every
-number that has a key on that frame. A file being converted has a bar along its foot and can be
-edited meanwhile, and one that is gone says so in words.
+**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures
+along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
+as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
+a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
+beginning. A Volume that moves is a line over the wave. A selected clip has an outline and its keys
+along its foot, one diamond for every number that has a key on that frame. A file being converted
+has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
 strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do.

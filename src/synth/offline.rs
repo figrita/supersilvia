@@ -609,12 +609,13 @@ impl Synth {
         let Some(r) = &self.offline else { return };
         if r.captured >= r.stepper.len() {
             let (last, heard) = (r.stepper.time_of(r.stepper.len()), r.tape.is_some());
+            let playhead = r.from + last;
             // What is heard while the last frame is on screen is what plays from it to the frame
             // that would follow, so that frame is stepped to and never drawn.
             if heard {
                 self.clock.set_elapsed(last);
-                self.transport.drive(last, last);
-                self.main_input.drive(Some(last));
+                self.transport.drive(playhead, last);
+                self.main_input.drive(Some(playhead));
                 self.tick(f32::INFINITY);
                 self.render_hear(last);
             }

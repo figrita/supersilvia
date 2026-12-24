@@ -243,6 +243,10 @@ pub(super) fn export(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Dr
     scrolled(ui, "export panel", |ui| {
         let side = &mut desk.side;
         ui.add_space(8.0);
+        if side.was == Some(view.timeline.frame) {
+            // Undone, so there is nothing to put back.
+            side.was = None;
+        }
         presets(ui, side, view, node.option("writer"), out);
         put_back(ui, side, view, out);
         ui.add_space(4.0);
