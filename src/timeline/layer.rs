@@ -38,27 +38,20 @@ pub fn covering(
 
     let there = |row: &&Row| row.clips.iter().any(|c| c.start < end && start < c.end());
     let rows = timeline.outward(RowKind::Picture);
-    let level = clicked.and_then(|id| rows.iter().position(|row| row.id == id));
-    let own = |row: &&&Row| row.captions.is_none();
-    let level = level
-        .map(|level| {
-            rows[..=level]
-                .iter()
-                .rposition(|row| own(&row))
-                .unwrap_or(0)
-        })
-        .filter(|level| rows[..*level].iter().any(&there))
-        .or_else(|| rows.iter().rposition(|row| own(&row)));
-    let behind = level.and_then(|level| rows.get(level));
-    if let Some(row) = behind.filter(|row| own(row) && !row.locked && !there(row)) {
+    let front = |rows: &[&Row]| rows.iter().rposition(|row| row.captions.is_none());
+    let clicked = clicked.and_then(|id| rows.iter().position(|row| row.id == id));
+    let level = clicked
+        .and_then(|level| front(&rows[..=level]))
+        .filter(|level| rows[..*level].iter().any(there))
+        .or_else(|| front(&rows));
+    let behind = level.map(|level| rows[level]);
+    if let Some(row) = behind.filter(|row| !row.locked && !there(row)) {
         return (vec![Change::Put { row: row.id, clip }], id);
     }
     // Pictures are listed front first, so one in front of a row takes its place.
-    let at = behind.and_then(|behind| timeline.rows.iter().position(|row| row.id == behind.id));
+    let at = level.map_or(rows.len(), |level| rows.len() - 1 - level);
     let row = Row::new(RowId(id.0 + 1), RowKind::Picture);
-    let row_id = row.id;
-    let at = at.unwrap_or(rows.len());
-    let put = Change::Put { row: row_id, clip };
+    let put = Change::Put { row: row.id, clip };
     (vec![Change::AddRow { row, at }, put], id)
 }
 

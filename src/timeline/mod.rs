@@ -1125,11 +1125,7 @@ impl Timeline {
 
     /// The clips linked to `id`, itself among them.
     pub fn linked(&self, id: ClipId) -> BTreeSet<ClipId> {
-        let link = self.clip(id).and_then(|c| c.link);
-        self.clips()
-            .filter(|c| c.id == id || (link.is_some() && c.link == link))
-            .map(|c| c.id)
-            .collect()
+        self.with_links(&BTreeSet::from([id]))
     }
 
     /// `ids`, with every clip linked to one of them.
