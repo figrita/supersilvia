@@ -137,13 +137,19 @@ impl Arrivals {
         media.filter_map(|m| m.source.as_ref()?.asset())
     }
 
-    /// The batches of which everything is here and measured, and those with nothing left.
+    /// The batches of which everything is here and measured, and those with nothing left. None goes
+    /// before one that is still being measured, so files are in the order they were added in.
     fn whole(&mut self, shapes: &Shapes) -> Vec<Batch> {
         let known = |m: &Arrival| {
             let source = m.source.as_ref();
             source.is_some_and(|s| s.asset().is_none_or(|file| shapes.contains_key(file)))
         };
-        let whole = |b: &mut Batch| b.media.iter().all(known);
+        let mut measuring = false;
+        let whole = |b: &mut Batch| {
+            let whole = b.media.iter().all(known);
+            measuring |= !whole && b.media.iter().all(|m| m.source.is_some());
+            whole && !measuring
+        };
         self.batches.extract_if(.., whole).collect()
     }
 }

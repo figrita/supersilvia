@@ -191,6 +191,30 @@ fn files_from_outside_go_where_they_are_let_go_in_one_step() {
     assert_eq!(b.clips(RowKind::Sound)[0].start, 0);
 }
 
+/// **Files are in the order they were added in**, however long each takes to be measured: the
+/// second here is measured before either is added.
+#[test]
+fn files_are_added_in_the_order_they_were_asked_for() {
+    let mut b = Bench::new("order");
+    picture(&b.outside("known.png"));
+    let known = b.import("known.png");
+    b.until("measured", |b| b.app.media.shapes().len() == 1);
+    image::RgbaImage::new(20, 20)
+        .save(b.outside("new.png"))
+        .unwrap();
+    let new = b.import("new.png");
+    for file in [&new, &known] {
+        b.app
+            .add_to_timeline(vec![(Source::Picture(file.clone()), None)]);
+    }
+    b.until("put down", |b| b.clips(RowKind::Picture).len() == 2);
+    let is: Vec<_> = (b.clips(RowKind::Picture).iter())
+        .map(|c| (c.source.asset().unwrap(), c.start))
+        .collect();
+    // Five seconds each.
+    assert_eq!(is, [(new.as_str(), 0), (known.as_str(), 150)]);
+}
+
 /// A video of a second whose picture is in a codec nobody has, and with a sound: a MOV of JPEGs
 /// whose codec is renamed.
 fn strange(path: &Path) {

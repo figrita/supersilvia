@@ -916,6 +916,8 @@ fn a_file_that_arrives_during_a_drag_is_put_down_after_it() {
     let mut w = Window::new("add-during");
     w.double_click("asset card logo.png");
     w.until("added", |w| w.clips().len() == 1);
+    // The rows look at all of the first clip once they are drawn with it.
+    w.h.run_steps(2);
     let desk = w.h.state_mut().desk_mut(w.timeline.0);
     (desk.first, desk.scale, desk.catching) = (0.0, Some(2.0), false);
     w.h.run_steps(2);
@@ -1053,7 +1055,7 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     let to = row(&w, "Sound 1", 500);
     w.drag("asset card loop.wav", to);
     w.button(to, egui::PointerButton::Primary, false);
-    w.h.run_steps(3);
+    w.until("put down", |w| w.clips().len() == 2);
     let sound = Source::Sound("assets/loop.wav".to_owned());
     let clip = w.clips().into_iter().find(|c| c.source == sound).unwrap();
     // Two seconds, which was measured before it was put down.
