@@ -5,6 +5,13 @@ fn cross_odd(x: f32) -> bool {
     return x - 2.0 * floor(x / 2.0) > 0.5;
 }
 
+// How far `uv` is from the middle of a frame of this aspect: 1 at a corner.
+fn cross_from_middle(uv: vec2f, aspect: f32) -> f32 {
+    let offset = uv - vec2f(0.5, 0.5);
+    let max_dist = sqrt(0.25 + 0.25 * aspect * aspect);
+    return length(vec2f(offset.x * aspect, offset.y)) / max_dist;
+}
+
 // Whether the pixel at `uv` of a frame of this aspect shows the second picture, `amount` of the
 // way across, for every way but the plain mix. `first` is the first picture there, premultiplied:
 // its luma over black orders the two luma fades.
@@ -14,10 +21,7 @@ fn crossed(method: i32, amount: f32, uv: vec2f, aspect: f32, first: vec4f) -> bo
     } else if (method == 2) {
         return uv.y < amount;
     } else if (method == 3) {
-        let offset = uv - vec2f(0.5, 0.5);
-        let max_dist = sqrt(0.25 + 0.25 * aspect * aspect);
-        let dist = length(vec2f(offset.x * aspect, offset.y));
-        return dist / max_dist < amount;
+        return cross_from_middle(uv, aspect) < amount;
     } else if (method == 4) {
         return dot(first.rgb, vec3f(0.299, 0.587, 0.114)) < amount;
     } else if (method == 5) {
