@@ -24,6 +24,8 @@ pub const CUT: KeyboardShortcut = bare(Key::S);
 /// The start of what is under the playhead to it, and the end.
 pub const TRIM_START: KeyboardShortcut = bare(Key::OpenBracket);
 pub const TRIM_END: KeyboardShortcut = bare(Key::CloseBracket);
+/// What comes after an edit moves with it, or not.
+pub const RIPPLE: KeyboardShortcut = bare(Key::B);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
 pub const LINE: KeyboardShortcut = bare(Key::C);
 pub const MARK: KeyboardShortcut = bare(Key::M);
@@ -43,9 +45,10 @@ pub const NUDGE_ON: KeyboardShortcut = bare(Key::Period);
 /// The same beside the playhead's own.
 pub const NUDGE_BACK_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
 pub const NUDGE_ON_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
-/// Delete, and close the gap: with the key a laptop has too.
-pub const DELETE_CLOSING: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Delete);
-pub const DELETE_CLOSING_BACK: KeyboardShortcut =
+/// Delete the other way round, which closes the gap, or leaves it where what is after goes along:
+/// with the key a laptop has too.
+pub const DELETE_OTHER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Delete);
+pub const DELETE_OTHER_BACK: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::SHIFT, Key::Backspace);
 /// The look and the sound of what was copied, on the selection. It arrives as a paste.
 pub const DRESS: KeyboardShortcut =
@@ -64,6 +67,7 @@ enum Ask {
     Stop,
     Cut,
     Trim(End),
+    Ripple,
     Text,
     Line,
     Mark,
@@ -76,14 +80,14 @@ enum Ask {
     Nudge(Frames),
     Zoom(menu::Zoom),
     Delete,
-    DeleteClosing,
+    DeleteOther,
     Duplicate,
     All,
     Clear,
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 33] = [
+const ASKS: [(KeyboardShortcut, Ask); 34] = [
     (PLAY, Ask::Play),
     (REVERSE, Ask::Faster(false)),
     (STOP, Ask::Stop),
@@ -91,6 +95,7 @@ const ASKS: [(KeyboardShortcut, Ask); 33] = [
     (CUT, Ask::Cut),
     (TRIM_START, Ask::Trim(End::Start)),
     (TRIM_END, Ask::Trim(End::Finish)),
+    (RIPPLE, Ask::Ripple),
     (TEXT, Ask::Text),
     (LINE, Ask::Line),
     (MARK, Ask::Mark),
@@ -110,8 +115,8 @@ const ASKS: [(KeyboardShortcut, Ask); 33] = [
     (CLOSER_ALT, Ask::Zoom(menu::Zoom::In)),
     (WIDER, Ask::Zoom(menu::Zoom::Out)),
     (FIT, Ask::Zoom(menu::Zoom::Actual)),
-    (DELETE_CLOSING, Ask::DeleteClosing),
-    (DELETE_CLOSING_BACK, Ask::DeleteClosing),
+    (DELETE_OTHER, Ask::DeleteOther),
+    (DELETE_OTHER_BACK, Ask::DeleteOther),
     (shared::DELETE, Ask::Delete),
     (shared::DELETE_BACK, Ask::Delete),
     (shared::DUPLICATE, Ask::Duplicate),
@@ -192,7 +197,7 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
         // Windows has that for a cut too, and it comes as one.
         if clipboard == Some(Clipboard::Cut) && shift && !command {
             clipboard = None;
-            asked.push(Ask::DeleteClosing);
+            asked.push(Ask::DeleteOther);
         }
         (asked, clipboard)
     });
@@ -218,6 +223,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Stop => acts.stop(),
         Ask::Cut => acts.cut(),
         Ask::Trim(end) => acts.trim(end),
+        Ask::Ripple => acts.ripple(),
         Ask::Text => acts.add_text(),
         Ask::Line => acts.add_line(),
         Ask::Mark => acts.mark(acts.head()),
@@ -230,7 +236,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Nudge(by) => acts.nudge(by),
         Ask::Zoom(step) => acts.desk.zoom(step),
         Ask::Delete => acts.delete(),
-        Ask::DeleteClosing => acts.delete_closing(),
+        Ask::DeleteOther => acts.delete_other(),
         Ask::Duplicate => acts.duplicate(),
         Ask::All => acts.select_all(),
         Ask::Clear => acts.desk.selected.clear(),

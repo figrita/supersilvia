@@ -97,8 +97,9 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
     }
-    if entry(ui, menu::DELETE_CLOSING, Some(&keys::DELETE_CLOSING), open) {
-        acts.delete_closing();
+    let other = menu::delete_other(acts.desk.rippling());
+    if entry(ui, other, Some(&keys::DELETE_OTHER), open) {
+        acts.delete_other();
     }
     if entry(ui, FROM_HERE, None, true) {
         acts.select_from(clip.start);

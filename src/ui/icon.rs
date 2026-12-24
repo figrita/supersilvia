@@ -70,6 +70,8 @@ pub enum Icon {
     Repeat,
     /// Catch on what is near: a magnet, its two ends up.
     Magnet,
+    /// What is after goes along: an arrow on, over two clips.
+    Ripple,
     /// Cut in two: a line down between two halves.
     Cut,
     /// The whole of it between the edges: an arrow both ways between two bars.
@@ -203,6 +205,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::ToStart
         | Icon::Repeat
         | Icon::Magnet
+        | Icon::Ripple
         | Icon::Cut
         | Icon::Fit
         | Icon::Above

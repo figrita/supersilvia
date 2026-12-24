@@ -4390,13 +4390,31 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   of them is only what a hand puts on a row there. Lines of captions stay on their row while
   pictures chosen with them go up or down, and one put where another is said is on another row of
   the same look. Taken off the captions, a line keeps the look it had.
-- **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
-  brings back what is after it on that row to meet what is before it (`edit::closing`), and
-  `Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What
-  is linked to a clip that moves goes along, so a sound stays with its picture. Where a clip on
-  another row is in the way it closes as far as there is room, and the entry is grey where that is
-  nothing. Windows has `Shift`+`Delete` for a cut and egui says it as one there, so a cut with
-  `Shift` and without `Ctrl` is this.
+- **Ripple, the switch beside the magnet, has what comes after an edit move with it**
+  (`timeline::edit::ripple`), so no edit leaves a gap or an overlap. It is off to begin with, `B`
+  turns it, and it is kept in the desk as the magnet is. With it on:
+  - A trim, by hand or by `[` and `]`, moves what is after the clip on its row by as much. A clip
+    keeps its place when its start is trimmed, and the rest of it comes up.
+  - `[` and `]` with nothing chosen are for the film alone, and not for a song that lies along it.
+    `[` takes the playhead to where its picture has gone.
+  - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
+  - What is linked to a clip that moves goes along, as when a gap is closed by hand, and rows that
+    are off go along too. A clip on another row that is linked to nothing stays. Where one is in
+    the way, a trim stops there.
+  - **Words and marks go with the picture they are over** (`ripple::held`). The film they are held to
+    is the first row out from the middle with a picture on it. A line that begins over what is
+    trimmed away begins at the cut with what is left of it, and one that was only over that goes
+    with it. One that would run onto the next ends there. So an edit of the words themselves, on any
+    row but the film's, moves nothing else.
+    Where words go with what is deleted or trimmed to the playhead, the status line says how many.
+  - What goes along with a dragged end is no place for the end to catch on.
+- **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
+  empty stretch, brings back what is after it on that row to meet what is before it
+  (`edit::closing`), and `Shift`+`Delete` takes the selection out and closes the gaps it leaves
+  (`edit::extracting`). What is linked to a clip that moves goes along, so a sound stays with its
+  picture. Where a clip on another row is in the way it closes as far as there is room, and the
+  entry is grey where that is nothing. Windows has `Shift`+`Delete` for a cut and egui says it as
+  one there, so a cut with `Shift` and without `Ctrl` is this.
 - **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
   cut there, the frame is a clip of its own between the halves, and what is after it on the row
   goes later by as much, with what is linked to it and with what that would run into on another row
@@ -4414,8 +4432,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   with nothing to hear.
 - **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
   first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
-  Play, the loop, the time, the rate, the magnet, the cut, the picture's button and **Export…**
-  always stay.
+  Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
+  **Export…** always stay.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down

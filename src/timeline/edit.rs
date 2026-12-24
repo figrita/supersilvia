@@ -5,7 +5,8 @@
 //! An [`Edit`] names every clip it changes, whole, and lands all together or not at all
 //! ([`Timeline::apply`]). What a gesture comes to is worked out here, from the timeline and the
 //! gesture alone: a drag draws what it would do from the same function that says what it did, so
-//! the two cannot differ. A row that ripples would carry the rest of its row in the same list.
+//! the two cannot differ. An edit that takes what is after it along ([`ripple`]) carries that in the
+//! same list.
 //!
 //! **A gesture asks and the row decides.** A clip goes as far as it may: a trim stops where its
 //! source runs out or a third clip begins, and a clip put where a row has no room for it goes to
@@ -15,7 +16,7 @@ use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
     fitted_speed, ways::Enter, ways::Way, words::Style,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod beat;
 pub use beat::beating;
@@ -31,6 +32,7 @@ mod dress;
 pub use dress::dressing;
 mod level;
 pub use level::{dipping, dips, leveling};
+pub mod ripple;
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +79,8 @@ pub struct Edit {
     /// One of the many a drag sends while it goes on: the ones of one name on the same clips
     /// are one step.
     pub live: bool,
+    /// The clips the hand has, where it moves others as well: they are what makes it one drag.
+    held: Option<BTreeSet<ClipId>>,
 }
 
 impl Edit {
@@ -85,6 +89,7 @@ impl Edit {
             name,
             changes,
             live: false,
+            held: None,
         }
     }
 
@@ -95,9 +100,22 @@ impl Edit {
         }
     }
 
+    /// The same, sent by a hand that has `ids` and moves whatever else has to go along.
+    #[must_use]
+    pub fn by(mut self, ids: &BTreeSet<ClipId>) -> Self {
+        self.held = Some(ids.clone());
+        self
+    }
+
     /// The clips it names.
     pub fn clips(&self) -> BTreeSet<ClipId> {
         named(&self.changes)
+    }
+
+    /// Whether it goes on with the drag that `last` was of, and so is one step with it.
+    pub fn goes_on(&self, last: &Self) -> bool {
+        let of = |edit: &Self| edit.held.clone().unwrap_or_else(|| edit.clips());
+        self.live && last.live && self.name == last.name && of(self) == of(last)
     }
 }
 
@@ -1138,10 +1156,14 @@ pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec
         let there = timeline.row(row.id);
         there.is_some_and(|r| r.kind == row.kind)
     };
-    let seat = |timeline: &Timeline, id: ClipId| {
-        let found = timeline.find(id);
-        found.map(|(row, clip)| (row.id, clip.clone()))
+    let seats = |timeline: &'_ Timeline| -> HashMap<ClipId, (RowId, Clip)> {
+        let rows = timeline.rows.iter();
+        let clips = rows.flat_map(|row| row.clips.iter().map(move |clip| (row, clip)));
+        let of = clips.filter(|(_, clip)| ids.contains(&clip.id));
+        of.map(|(row, clip)| (clip.id, (row.id, clip.clone())))
+            .collect()
     };
+    let (was, mut is) = (seats(now), seats(then));
     let mut changes = Vec::new();
     let gone = now.rows.iter().filter(|row| !has(then, row));
     changes.extend(gone.map(|row| Change::RemoveRow(row.id)));
@@ -1152,13 +1174,13 @@ pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec
         };
         changes.push(Change::AddRow { row, at });
     }
-    if changes.is_empty() && ids.iter().all(|id| seat(now, *id) == seat(then, *id)) {
+    if changes.is_empty() && was == is {
         return changes;
     }
     for id in ids {
-        match seat(then, *id) {
+        match is.remove(id) {
             Some((row, clip)) => changes.push(Change::Put { row, clip }),
-            None if now.clip(*id).is_some() => changes.push(Change::Take(*id)),
+            None if was.contains_key(id) => changes.push(Change::Take(*id)),
             None => {}
         }
     }

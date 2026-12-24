@@ -682,9 +682,6 @@ pub struct Row {
     /// The look of every text clip on it, where it is a row of captions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Style>,
-    /// An edit here moves what comes after it. Nothing sets it yet.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ripple: bool,
 }
 
 /// What a row has on one frame.
@@ -705,7 +702,6 @@ impl Row {
             clips: Vec::new(),
             off: false,
             captions: None,
-            ripple: false,
         }
     }
 

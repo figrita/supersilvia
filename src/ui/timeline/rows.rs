@@ -60,6 +60,8 @@ pub(super) struct Rows {
     playhead: Playhead,
     menu: Option<menus::Target>,
     rename: Option<Rename>,
+    /// What comes after an edit moves with it.
+    rippling: bool,
     /// How tall the rows are that are not as they come.
     heights: Heights,
     /// The row of each kind that was last put on alone.
@@ -173,6 +175,15 @@ impl Rows {
 }
 
 impl Desk {
+    /// Whether what comes after an edit moves with it: the switch beside the magnet.
+    pub fn rippling(&self) -> bool {
+        self.rows.rippling
+    }
+
+    pub fn ripple(&mut self, on: bool) {
+        self.rows.rippling = on;
+    }
+
     /// Look closer, less closely, or at all of it: the next pass does, about the playhead where
     /// it is in sight and about the middle where it is not.
     pub fn zoom(&mut self, step: menu::Zoom) {

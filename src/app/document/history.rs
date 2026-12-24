@@ -176,7 +176,7 @@ pub(super) fn joins(last: &Command, cmd: &Command) -> bool {
         (
             Command::EditTimeline { node: a, edit: x },
             Command::EditTimeline { node: b, edit: y },
-        ) => a == b && x.live && y.live && x.name == y.name && x.clips() == y.clips(),
+        ) => a == b && y.goes_on(x),
         // One control written over and over — and the range cleared beside it, so `R` is one
         // undo rather than two.
         (last, cmd) => match (control_target(last), control_target(cmd)) {

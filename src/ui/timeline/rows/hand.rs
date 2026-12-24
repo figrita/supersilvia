@@ -123,6 +123,8 @@ pub(super) struct Hand {
     pub moved: bool,
     /// An edit has been sent, and is the step on top of the ring.
     sent: bool,
+    /// What comes after what it does goes along.
+    rippling: bool,
     /// The clips every edit it sends names.
     ids: BTreeSet<ClipId>,
     /// The frame an edge of what it has caught on.
@@ -195,6 +197,7 @@ impl Hand {
             at: press,
             moved: false,
             sent: false,
+            rippling: acts.desk.rippling(),
             ids,
             caught: None,
             said: None,
@@ -477,12 +480,24 @@ impl Hand {
         if !catching {
             return (by, None);
         }
-        let mut on = edit::catches(&self.began, &self.ids, acts.head());
+        let trims = match self.grab {
+            Grab::End { id, .. } if self.rippling => Some(id),
+            _ => None,
+        };
+        // What goes along with it is no place to stop at.
+        let along = trims.map(|id| edit::ripple::going(&self.began, id));
+        let held = along
+            .as_ref()
+            .map_or_else(|| self.ids.clone(), |along| &self.ids | along);
+        let mut on = match trims {
+            Some(id) => edit::ripple::catches(&self.began, id, acts.head()),
+            None => edit::catches(&self.began, &held, acts.head()),
+        };
         if let Grab::Mark { at } = self.grab {
             // It would catch on where it was.
             on.retain(|c| *c != at || self.began.clips().any(|k| k.start == at || k.end() == at));
         }
-        let beats = super::beats::catching(lay, &self.began, &self.ids, acts.view.media);
+        let beats = super::beats::catching(lay, &self.began, &held, acts.view.media);
         super::beats::caught(edges, by, &on, &beats, lay.reach(REACH))
     }
 
@@ -494,15 +509,25 @@ impl Hand {
         if then.rows == began.rows && then.marks == began.marks && then.range == began.range {
             self.put_back(acts);
         } else {
-            let mut changes = edit::restating(now, &then, &self.ids);
-            if then.marks != now.marks {
+            let mut changes = if self.rippling {
+                edit::ripple::between(now, &then)
+            } else {
+                edit::restating(now, &then, &self.ids)
+            };
+            if then.marks != now.marks && !self.rippling {
                 changes.push(Change::Marks(then.marks.clone()));
             }
             if then.range != now.range {
                 changes.push(Change::Range(then.range));
             }
             self.sent |= !changes.is_empty();
-            acts.out.edit(acts.view.node, Edit::live(name, changes));
+            let edit = Edit::live(name, changes);
+            let edit = if self.rippling {
+                edit.by(&self.ids)
+            } else {
+                edit
+            };
+            acts.out.edit(acts.view.node, edit);
         }
         self.then = Some(Arc::new(then));
     }
@@ -569,15 +594,23 @@ impl Hand {
         };
         let (by, caught) = self.catch(lay, acts, &[was], by, catching);
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let rippling = self.rippling && !stretch;
         let changes = if stretch {
             edit::stretching(&self.began, id, end, was + by)
+        } else if rippling {
+            edit::ripple::trimming(&self.began, id, end, was + by, shape)
         } else {
             edit::trimming(&self.began, id, end, was + by, shape)
         };
         let then = self.after(&changes);
-        let is = place(&then).unwrap_or(was);
-        self.caught = caught.filter(|at| *at == is);
         let long = then.clip(id).map_or(0, |c| c.length);
+        let is = if rippling && end == End::Start {
+            // It begins where it did: what the hand has moved is how much of it there is.
+            was + self.began.clip(id).map_or(0, |c| c.length) - long
+        } else {
+            place(&then).unwrap_or(was)
+        };
+        self.caught = caught.filter(|at| *at == is);
         self.said = Some(format!(
             "{}  {}",
             time::change(is - was, then.fps),
