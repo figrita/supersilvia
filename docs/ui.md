@@ -4301,13 +4301,13 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was.
 
-**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures along it (`Media::film`) or its loudness
-(`Media::wave`, as loud as its Volume makes it), its fades as the slopes they are, its speed where
-that is not 1, and a chain where it is linked. Each kind has a color of the theme's: files, patches,
-words and sounds. A patch has its own live picture at its beginning. A Volume that moves is a line
-over the wave. A selected clip has an outline and its keys along its foot, one diamond for every
-number that has a key on that frame. A file being converted has a bar along its foot and can be
-edited meanwhile, and one that is gone says so in words.
+**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures
+along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
+as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
+a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
+beginning. A Volume that moves is a line over the wave. A selected clip has an outline and its keys
+along its foot, one diamond for every number that has a key on that frame. A file being converted
+has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
 strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do.
