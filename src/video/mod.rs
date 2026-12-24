@@ -48,6 +48,7 @@
 pub mod clip;
 pub mod cube;
 pub mod encode;
+pub mod faces;
 pub(crate) mod fault;
 pub(crate) mod file;
 pub mod gif;

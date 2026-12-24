@@ -4265,7 +4265,8 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, its weight, capitals, the colors, the outline, the shadow,
+where they are captions. It sets the face, which is one of the four that
+[come with the app](media.md#words-as-a-picture), its weight, capitals, the colors, the outline, the shadow,
 the panel and how a word is lit. **A look never changes how large the words are**, a title or a line
 of captions, nor which side their lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
 read over any picture. The tile of the look in use is marked. None is where texts have different

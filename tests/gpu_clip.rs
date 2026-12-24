@@ -466,6 +466,7 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("words", words("Gorse Hill"), (320, 180)),
         ("a word", words("ill"), (320, 180)),
         ("a smaller word", sized(72), (320, 180)),
+        ("one smaller still", sized(66), (320, 180)),
         ("two lines", words("Gorse\nHill 7"), (320, 180)),
         ("words moved", moved(words("Gorse Hill")), (320, 180)),
         ("words turned about", about, (320, 180)),

@@ -178,7 +178,7 @@ fn the_os_crates_are_named_only_in_their_backends() {
         ("fontconfig", &[LINUX]),
         ("tokio", &[LINUX]),
         ("gstreamer_allocators", &[LINUX]),
-        ("rustix", &["src/platform/unix.rs"]),
+        ("rustix", &["src/platform/unix.rs", LINUX]),
         ("rfd", &["src/platform/"]),
         ("midir", &["src/platform/midir.rs"]),
         ("windows", &[WINDOWS, RENDER]),
@@ -224,13 +224,15 @@ fn the_os_crates_are_named_only_in_their_backends() {
 /// is added to the list, and to CONTRIBUTING.md's and docs/invariants.md's.
 #[test]
 fn unsafe_is_allowed_only_where_the_rule_names() {
-    const ALLOWED: [&str; 18] = [
+    const ALLOWED: [&str; 20] = [
         "src/render/mod.rs: dmabuf",
         "src/render/picture/mod.rs: thread",
         "src/render/picture/mod.rs: wayland",
         "src/platform/linux/mod.rs: filedrop",
+        "src/platform/linux/mod.rs: fonts",
         "src/platform/linux/mod.rs: ndi",
         "src/platform/macos/mod.rs: audio",
+        "src/platform/macos/mod.rs: fonts",
         "src/platform/macos/mod.rs: gpu",
         "src/platform/macos/mod.rs: menu",
         "src/platform/macos/mod.rs: pixels",

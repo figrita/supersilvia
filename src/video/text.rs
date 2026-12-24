@@ -33,7 +33,7 @@
 //! The picture is white on black, which is silvia's: only the coverage is used, and the two
 //! colors are the patch's, mixed over it in WGSL.
 
-use super::{Delivery, propose_video_meta, sink_chain};
+use super::{Delivery, faces, propose_video_meta, sink_chain};
 use crate::nodes::{Frame, Pixels};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -462,6 +462,7 @@ impl Pipeline {
 
     /// Start drawing this markup in place of the words of `spec`.
     fn start(spec: &Spec, markup: &str, padding: (u32, u32)) -> Result<Self, String> {
+        faces::add();
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
 
         // A black frame of the asked-for size, the string composited onto it, and the sink
@@ -572,12 +573,13 @@ impl Drop for Pipeline {
     }
 }
 
-/// The families this machine can draw, as a Font menu: pango's three generic names first,
-/// then every installed family by its first name, in order.
+/// The families this machine can draw, as a Font menu: the ones that come with the app first,
+/// then pango's three generic names, then every other installed family by its first name, in order.
 ///
 /// Asked of the machine — fontconfig on Linux, AppKit's font collection on macOS — once and
 /// kept, leaked, for the life of the process: the menu is `'static` like every other
-/// option's, and a font installed while the app runs appears on the next launch. A face's other names (`Cantarell Light`,
+/// option's, and a font installed while the app runs appears on the next launch. One of the app's
+/// own is there where the machine says it has it. A face's other names (`Cantarell Light`,
 /// `CaskaydiaMono NFM`) are left off: the Weight row asks for the light or bold of a family,
 /// and pango resolves the rest.
 ///
@@ -587,16 +589,16 @@ pub fn families() -> &'static [(&'static str, &'static str)] {
     static FAMILIES: std::sync::OnceLock<Vec<(&'static str, &'static str)>> =
         std::sync::OnceLock::new();
     FAMILIES.get_or_init(|| {
+        faces::add();
         let Some(installed) = crate::platform::fonts::installed() else {
             return Vec::new();
         };
-        ["Sans", "Serif", "Monospace"]
-            .into_iter()
-            .chain(
-                installed
-                    .into_iter()
-                    .map(|f| &*Box::leak(f.into_boxed_str())),
-            )
+        let (ours, others): (Vec<_>, Vec<_>) = (installed.into_iter())
+            .map(|f| &*Box::leak(f.into_boxed_str()))
+            .partition(|f| faces::FAMILIES.contains(f));
+        let ours = (faces::FAMILIES.into_iter()).filter(|f| ours.contains(f));
+        ours.chain(["Sans", "Serif", "Monospace"])
+            .chain(others)
             .map(|f| (f, f))
             .collect()
     })
@@ -606,8 +608,8 @@ pub fn families() -> &'static [(&'static str, &'static str)] {
 mod tests {
     use super::*;
 
-    /// The menu leads with the generic names, which draw on any machine, and lists each
-    /// installed family once.
+    /// The menu leads with the faces that come with the app, then the generic names, which draw on
+    /// any machine, and lists each family once.
     #[test]
     fn the_font_menu_is_the_machines_families() {
         let menu = families();
@@ -615,17 +617,17 @@ mod tests {
             menu.len() > 3,
             "this machine lists no families of its own: {menu:?}"
         );
-        assert_eq!(
-            &menu[..3],
-            &[
-                ("Sans", "Sans"),
-                ("Serif", "Serif"),
-                ("Monospace", "Monospace")
-            ]
-        );
+        let names: Vec<&str> = menu.iter().map(|(f, _)| *f).collect();
+        let ours = names.iter().take_while(|f| faces::FAMILIES.contains(f));
+        let ours = ours.count();
+        // On Windows they are there where somebody has installed them.
+        if !cfg!(target_os = "windows") {
+            assert_eq!(names[..ours], faces::FAMILIES);
+        }
+        assert_eq!(names[ours..ours + 3], ["Sans", "Serif", "Monospace"]);
         let mut seen = std::collections::HashSet::new();
         assert!(
-            menu[3..].iter().all(|(f, _)| seen.insert(*f)),
+            menu.iter().all(|(f, _)| seen.insert(*f)),
             "a family listed twice"
         );
     }
@@ -688,6 +690,33 @@ mod tests {
         let listed = draw(family);
         let fallback = draw("No Such Family Anywhere");
         assert_ne!(listed, fallback, "{family} drew as the fallback does");
+    }
+
+    /// The app's own faces are there, in every weight they come in, whatever is installed: one that
+    /// is not would be drawn in the machine's, as the others that are not.
+    #[test]
+    fn the_faces_that_come_with_it_are_drawn() {
+        if cfg!(target_os = "windows") {
+            return;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut draw = |family: &str, weight| {
+            let spec = Spec {
+                family: family.to_string(),
+                weight,
+                ..spec("Wagon")
+            };
+            let frame = drawn(&mut Words::render(&spec));
+            let new = seen.insert(frame.bytes().expect("bytes were asked for").to_vec());
+            assert!(new, "{family} {weight} is as one before it");
+        };
+        for weight in ["Light", "Normal", "Bold", "Heavy"] {
+            draw("Red Hat Display", weight);
+        }
+        draw("Noto Sans Condensed Black", "Heavy");
+        draw("Noto Serif", "Normal");
+        draw("Noto Serif", "Bold");
+        draw("Hack", "Normal");
     }
 
     /// The frame a rendering produces, within ten seconds.

@@ -19,12 +19,11 @@
 //! buffer's `CVPixelBuffer` through applemedia's meta, and locks a pixel buffer and reads its
 //! planes; `gpu`, whose IOKit registry calls are `unsafe` by their bindings and whose
 //! property dictionary comes back untyped; `menu`, whose menu items' actions and targets are
-//! `unsafe` by their bindings and whose one Objective-C class is every entry's target; and
-//! `syphon`, whose framework classes are declared by hand and whose surfaces are taken over
-//! from `new` methods and locked to be read. Every block carries a `// SAFETY:` line. The crate root denies it
-//! everywhere else.
-//! `fonts` takes no `unsafe`: objc2's typed bindings hold it themselves. MIDI is
-//! [`crate::platform::midir`]'s, which Windows shares.
+//! `unsafe` by their bindings and whose one Objective-C class is every entry's target; `fonts`,
+//! which hands Core Text a font of the app's own; and `syphon`, whose framework classes are
+//! declared by hand and whose surfaces are taken over from `new` methods and locked to be read.
+//! Every block carries a `// SAFETY:` line. The crate root denies it everywhere else.
+//! MIDI is [`crate::platform::midir`]'s, which Windows shares.
 
 pub mod alert;
 #[allow(unsafe_code)]
@@ -33,6 +32,7 @@ pub mod check;
 pub mod console;
 pub mod dirs;
 pub mod files;
+#[allow(unsafe_code)]
 pub mod fonts;
 #[allow(unsafe_code)]
 pub mod gpu;
