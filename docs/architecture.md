@@ -1185,8 +1185,8 @@ save. One that cannot
 be found is reported and the option is left pointing at it: a `video` node with a missing file
 already shows its error.
 
-**A timeline's patches arrive before it**, each on a workspace of its own, and its clips are pointed
-at where their Outputs landed. A clip whose patch is not in the file, or is no Output of a canvas in
+**A timeline's patches arrive before it**, each on a workspace of its own with no tab, and its clips
+are pointed at where their Outputs landed. A clip whose patch is not in the file, or is no Output of a canvas in
 it, takes an id of nothing here: it shows nothing, a warning says how many do, and no patch made
 later is given that id. The same goes for a cable: one whose other end did not come is dropped, and
 never joined to the node that has that number here.
