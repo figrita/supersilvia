@@ -418,8 +418,6 @@ fn an_edit_that_is_given_no_keys_takes_nothing_along() {
     for end in [End::Start, End::Finish] {
         let plain = edit::trimming(timeline, id, end, 50, ten);
         assert_eq!(trimming(timeline, id, end, 50, None, ten), plain);
-        let plain = edit::stretching(timeline, id, end, 50, ten);
-        assert_eq!(stretching(timeline, id, end, 50, None, ten), plain);
     }
     let plain = edit::replacing(timeline, id, source, *shape);
     assert_eq!(replacing(timeline, id, (source, *shape), None), plain);
@@ -473,14 +471,6 @@ fn a_clip_of_another_length_has_the_rest_follow() {
     let lines = [(20, 80), (110, 150), (150, 170), (200, 240)];
     assert_eq!(words(&then), lines);
 
-    // By either end, which goes as far from the other.
-    for (end, to) in [(End::Finish, 150), (End::Start, 150)] {
-        let stretched = after(
-            &timeline,
-            &stretching(&timeline, shot(1), end, to, Some(&mut vec![]), ten),
-        );
-        assert_eq!(stretched, then, "{end:?}");
-    }
     let (source, shape) = video();
     let then = after(
         &timeline,
@@ -707,7 +697,7 @@ fn whatever_is_done_the_film_is_whole_and_the_rest_is_there() {
             let end = [End::Start, End::Finish][dice.roll(2) as usize];
             let at = dice.roll(timeline.end() + 20);
             let on_row = dice.roll(timeline.outward(Picture)[0].end() + 1);
-            let kind = dice.roll(10);
+            let kind = dice.roll(9);
             let shots = on(&timeline, Picture, 0).len();
             let changes = match kind {
                 0..=2 => trimming(&timeline, id, end, at, Some(&mut vec![]), ten),
@@ -722,8 +712,7 @@ fn whatever_is_done_the_film_is_whole_and_the_rest_is_there() {
                     duplicating(&timeline, &BTreeSet::from([id]), Some(&mut vec![])).0
                 }
                 7 => freezing(&timeline, id, at, Some(&mut vec![])).map_or(Vec::new(), |f| f.0),
-                8 => stretching(&timeline, id, end, at, Some(&mut vec![]), ten),
-                9 => resizing(&timeline, id, Some(&mut vec![]), |timeline| {
+                8 => resizing(&timeline, id, Some(&mut vec![]), |timeline| {
                     let speed = [0.5, 0.8, 1.25, 2.0][step % 4];
                     edit::keying(timeline, id, None, ten, even(speed))
                 }),

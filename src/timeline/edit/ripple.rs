@@ -317,22 +317,6 @@ pub fn trimming(
     trimmed.unwrap_or_else(|| super::trimming(timeline, id, end, to, shape))
 }
 
-/// One end of a clip and of what is linked to it at `to`, playing the same part of the source in
-/// that time ([`super::stretching`]).
-pub fn stretching(
-    timeline: &Timeline,
-    id: ClipId,
-    end: End,
-    to: Frames,
-    keys: Option<&mut Automations>,
-    shape: impl Fn(&Source) -> Shape,
-) -> Vec<Change> {
-    let stretched = resized(timeline, id, End::Finish, keys, |alone| {
-        super::stretching(alone, id, end, to + AHEAD, &shape)
-    });
-    stretched.unwrap_or_else(|| super::stretching(timeline, id, end, to, shape))
-}
-
 /// The clip of the film under `at` that a trim to there is of: where any of `ids` is under it, one
 /// of those. Where two cross there it is the one coming in for a start and the one going for an end.
 pub fn under(timeline: &Timeline, ids: &BTreeSet<ClipId>, end: End, at: Frames) -> Option<ClipId> {

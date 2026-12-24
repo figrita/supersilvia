@@ -93,7 +93,6 @@ fn everything(
         ("copy", copying(timeline, ids, id, by, out).0),
         ("trim", trimming(timeline, id, end, at, ten)),
         ("trim alone", trimming_alone(timeline, id, end, at, ten)),
-        ("stretch", stretching(timeline, id, end, at, ten)),
         ("slip", slipping(timeline, id, 0.3, ten)),
         ("cut", cutting(timeline, ids, at)),
         ("cut all", cutting(timeline, &BTreeSet::new(), at)),
@@ -132,10 +131,6 @@ fn everything(
         (
             "ripple trim",
             ripple::trimming(timeline, id, end, at, Some(&mut keys), ten),
-        ),
-        (
-            "ripple stretch",
-            ripple::stretching(timeline, id, end, at, Some(&mut keys), ten),
         ),
         (
             "ripple take",

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::edit::{Change, Lifted, catches, cutting, moving, placing};
-use supersilvia::timeline::edit::{keying, setting, stretching, trimming};
+use supersilvia::timeline::edit::{keying, setting, trimming};
 use supersilvia::timeline::words::{Caption, Style, captioning, written};
 use supersilvia::timeline::{End, Fps, Picture, Shape, Source, Timeline};
 
@@ -79,7 +79,6 @@ fn used(timeline: &Timeline) {
             try_out(cutting(timeline, &set, at));
             try_out(trimming(timeline, id, End::Start, at, ten));
             try_out(trimming(timeline, id, End::Finish, at, ten));
-            try_out(stretching(timeline, id, End::Finish, at, ten));
             try_out(setting(timeline, &set, |c| {
                 c.key(supersilvia::timeline::Knob::X, at);
             }));

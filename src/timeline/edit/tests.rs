@@ -4,7 +4,7 @@ use super::*;
 use crate::graph::NodeId;
 use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::words::Words;
-use crate::timeline::{Blend, Fit, Knob, Layer, Picture, SPEEDS, Showing};
+use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
 
 mod locked;
 
@@ -624,54 +624,6 @@ fn a_cut_in_a_transition_leaves_each_picture_its_own_sound() {
 }
 
 #[test]
-fn a_stretch_plays_the_same_part_in_another_time() {
-    let (timeline, ids) = with(&[(0, 60)]);
-    let after = timeline
-        .apply(&stretching(&timeline, ids[0], End::Finish, 120, ten))
-        .unwrap();
-    let clip = after.clip(ids[0]).unwrap();
-    assert_eq!(clip.length, 120);
-    assert!((clip.speed - 0.5).abs() < 1e-9);
-    assert!((clip.second_at(clip.end(), after.fps) - 3.0).abs() < 1e-9);
-}
-
-/// **A stretch stops at the fastest and the slowest a clip plays**, as a trim does where there is
-/// no more to play: every place past that is the last one that fits.
-#[test]
-fn a_stretch_stops_at_the_fastest_and_the_slowest() {
-    for (speed, end) in [
-        (1.0, End::Finish),
-        (1.0, End::Start),
-        (-1.0, End::Finish),
-        (-1.0, End::Start),
-        (3.7, End::Finish),
-    ] {
-        let (mut timeline, ids) = with(&[(4000, 60)]);
-        let quick = setting(&timeline, &set(&[ids[0].0]), |c| {
-            // Backwards there are two seconds before it.
-            c.from = if speed < 0.0 { 3.0 } else { 1.0 };
-            c.speed = speed;
-        });
-        timeline = timeline.apply(&quick).unwrap();
-        let to = |by: Frames| {
-            let changes = stretching(&timeline, ids[0], end, by, ten);
-            let clip = timeline.apply(&changes).unwrap();
-            let clip = clip.clip(ids[0]).unwrap().clone();
-            assert_eq!(clip.speed, fitted_speed(clip.speed), "{speed} {end:?}");
-            (clip.length, clip.speed.abs())
-        };
-        let (short, long) = match end {
-            End::Finish => (4001, 60_000),
-            End::Start => (4059, 0),
-        };
-        let fastest = to(short);
-        assert!(fastest.0 < 60 && fastest.1 > 0.7 * SPEEDS.1, "{fastest:?}");
-        let slowest = to(long);
-        assert!(slowest.0 > 60 && slowest.1 < 1.1 * SPEEDS.0, "{slowest:?}");
-    }
-}
-
-#[test]
 fn a_faster_clip_is_shorter_and_a_slower_one_only_as_long_as_there_is_room() {
     let (timeline, ids) = with(&[(0, 60), (60, 60), (120, 60)]);
     let fast = timeline
@@ -908,10 +860,10 @@ fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let curves = |t: &Timeline| t.clip(id).map(|c| c.curves.clone());
     assert_eq!(curves(&out), curves(&timeline));
 
-    // Twice as long, it takes twice as long to come in; moved, it takes its keys along.
-    let long = stretching(&timeline, id, End::Finish, 130, ten);
-    let long = timeline.apply(&long).unwrap();
-    assert_eq!(at(&long, 10 + 2 * 25), (0.5, 2.0));
+    // At half the speed it takes twice as long to come in; moved, it takes its keys along.
+    let slow = speeding(&timeline, id, 0.5, ten);
+    let slow = timeline.apply(&slow).unwrap();
+    assert_eq!(at(&slow, 10 + 2 * 25), (0.5, 2.0));
     let moved = moving(&timeline, &ids, id, 7, 0);
     let moved = timeline.apply(&moved).unwrap();
     assert_eq!(at(&moved, 42), (0.5, 2.0));

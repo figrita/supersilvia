@@ -757,17 +757,6 @@ fn an_end_trims_as_far_as_there_is_something_to_play() {
     assert_eq!((steps(&h), places(&h)[0].1), (0, 10));
 }
 
-#[test]
-fn an_end_with_alt_plays_the_same_part_over_another_length() {
-    let mut h = two();
-    let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
-    drag_with(&mut h, end, end - vec2(120.0, 0.0), Modifiers::ALT);
-    assert_eq!(places(&h)[0], place("Picture 1", 10, 40));
-    let speed = h.state().timeline().clip(ClipId(10)).unwrap().speed;
-    assert!((speed - 2.0).abs() < 1e-9, "{speed}");
-    undo(&mut h, "Stretch clip");
-}
-
 /// Two shots with their sounds, a second into their files, one right after the other.
 fn shots(stage: &mut Stage) {
     let shot = |id, source, start, link| Clip {
@@ -3294,7 +3283,7 @@ fn what_is_put_between_clips_makes_its_room_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
-/// A shot that is dragged leaves a gap and moves nothing else. Stretched, it does.
+/// A shot that is dragged leaves a gap and moves nothing else.
 #[test]
 fn a_shot_that_is_dragged_leaves_a_gap_while_it_ripples() {
     let mut h = rippling();
@@ -3314,11 +3303,6 @@ fn a_shot_that_is_dragged_leaves_a_gap_while_it_ripples() {
     }
     h.run_steps(2);
     assert_eq!(film(&h), began);
-
-    let end = at(&h, 119.0, "Picture 1");
-    drag_with(&mut h, end, end + vec2(-120.0, 0.0), Modifiers::ALT);
-    assert_eq!(film(&h).0[0], [(0, 60), (60, 90), (90, 150)]);
-    undo(&mut h, "Stretch clip");
 }
 
 /// A file from outside is told where it fell, and shown at the cut it will be put in at.

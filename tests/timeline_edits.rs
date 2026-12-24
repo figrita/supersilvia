@@ -11,7 +11,7 @@ use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
     Change, Lifted, closing, cutting, extracting, fading, freezing, keying, lasting, linking,
     moving, nudging, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
-    stretching, trimming, trimming_to, turning_off, unlinking,
+    trimming, trimming_to, turning_off, unlinking,
 };
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
@@ -111,8 +111,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             "move",
             moving(timeline, &some, id, near - 250, dice.roll(5) as i32 - 2),
         ),
-        6 | 7 => ("trim", trimming(timeline, id, end, at, ten)),
-        8 => ("stretch", stretching(timeline, id, end, at, ten)),
+        6..=8 => ("trim", trimming(timeline, id, end, at, ten)),
         9 => {
             let speed = dice.roll(60) as f64 / 10.0 - 3.0;
             (
@@ -309,8 +308,7 @@ fn rippled(
     let video = [(Source::Video("assets/b.mp4".into()), ten(&clip.source))];
     let keys = &mut Automations::new();
     match dice.roll(9) {
-        0 | 1 => ripple::trimming(timeline, id, end, at, Some(keys), ten),
-        2 => ripple::stretching(timeline, id, end, at, Some(keys), ten),
+        0..=2 => ripple::trimming(timeline, id, end, at, Some(keys), ten),
         3 => ripple::removing(timeline, some, Some(keys)),
         4 => ripple::closing(timeline, row.id, clip.end() + at % 9, Some(keys)),
         5 => ripple::placing(timeline, &video, (at, 0), Some(keys)).0,
@@ -454,8 +452,8 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
 
             let (was, is) = (seats(&timeline), seats(&after));
             let stays = [
-                "trim", "trim to", "stretch", "cut", "slip", "fade", "close", "nudge", "roll",
-                "freeze", "speed", "ramp", "length",
+                "trim", "trim to", "cut", "slip", "fade", "close", "nudge", "roll", "freeze",
+                "speed", "ramp", "length",
             ];
             if stays.contains(&name) {
                 for (id, row) in &was {
@@ -498,7 +496,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 }
             }
             // A drag back to where it began leaves it as it was.
-            if matches!(name, "move" | "trim" | "stretch" | "slip" | "fade") {
+            if matches!(name, "move" | "trim" | "slip" | "fade") {
                 let ids: BTreeSet<ClipId> = was.keys().copied().collect();
                 let back = after.apply(&restating(&after, &timeline, &ids)).unwrap();
                 assert_eq!(back.rows, timeline.rows, "{}: put back", at());

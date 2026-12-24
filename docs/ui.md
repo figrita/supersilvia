@@ -4397,7 +4397,6 @@ timeline refuses is not done, and the status line says why.
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
 | `Alt` + drag a clip | leave the selection where it is and take a copy of it along |
 | drag an end | trim, as far as there is something to play |
-| `Alt` + drag an end | play the same part faster or slower |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
 | `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
 | `Ctrl` + `Alt` + drag a cut, or an end that touches nothing | the same, or a trim, that leaves what is linked: a J or an L cut, with a sound on before its picture or after it |

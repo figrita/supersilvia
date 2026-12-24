@@ -284,11 +284,6 @@ pub const TABLE: &[Group] = &[
                 "Leave it and take a copy along",
             ),
             gesture(
-                Modifiers::ALT,
-                "drag an end",
-                "Play the clip faster or slower to fit",
-            ),
-            gesture(
                 Modifiers::COMMAND,
                 "drag a clip",
                 "Slip: another part of its file, and the clip where it is",
