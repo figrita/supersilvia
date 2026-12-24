@@ -35,15 +35,15 @@
                       "text": {
                         "text": "Press Space to play and to stop",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -59,15 +59,15 @@
                       "text": {
                         "text": "Drag one, or drag its end",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -83,15 +83,15 @@
                       "text": {
                         "text": "Choose how under In and Out",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -107,15 +107,15 @@
                       "text": {
                         "text": "The diamond beside a number moves it",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -131,15 +131,15 @@
                       "text": {
                         "text": "Drop one here from Media",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -151,17 +151,19 @@
                   }
                 ],
                 "captions": {
-                  "size": 56,
+                  "font": "Red Hat Display",
+                  "weight": "bold",
                   "align": "center",
                   "ink": "#ffffffff",
-                  "font": "Red Hat Display",
-                  "weight": "heavy",
-                  "capitals": true,
-                  "outline": [
-                    10,
-                    "#000000ff"
+                  "shadow": [
+                    20,
+                    "#00000080"
                   ],
-                  "lit": "#ffd60aff"
+                  "size": 56,
+                  "outline": [
+                    8,
+                    "#000000ff"
+                  ]
                 }
               },
               {
@@ -175,15 +177,15 @@
                       "text": {
                         "text": "A timeline",
                         "style": {
-                          "size": 230,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 230
                         }
                       }
                     },
@@ -205,15 +207,15 @@
                       "text": {
                         "text": "Everything is a clip",
                         "style": {
-                          "size": 150,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 150
                         }
                       }
                     },
@@ -232,16 +234,15 @@
                       "text": {
                         "text": "and out",
                         "style": {
-                          "size": 190,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Noto Sans Condensed Black",
-                          "weight": "heavy",
-                          "capitals": true,
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 190
                         }
                       }
                     },
@@ -254,7 +255,7 @@
                     "comes": "rise",
                     "goes": "slide_down",
                     "knobs": {
-                      "x": 0.74
+                      "x": 0.66
                     }
                   },
                   {
@@ -263,16 +264,15 @@
                       "text": {
                         "text": "Keys",
                         "style": {
-                          "size": 260,
-                          "align": "center",
-                          "ink": "#ffd60aff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
-                          "capitals": true,
-                          "outline": [
-                            10,
-                            "#000000ff"
-                          ]
+                          "align": "center",
+                          "ink": "#ffd60aff",
+                          "shadow": [
+                            26,
+                            "#000000b0"
+                          ],
+                          "size": 260
                         }
                       }
                     },
@@ -337,13 +337,16 @@
                       "text": {
                         "text": "Now bring a video",
                         "style": {
-                          "size": 150,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Red Hat Display",
-                          "weight": "bold",
-                          "ground": "#101014ff",
-                          "hugs": true
+                          "shadow": [
+                            26,
+                            "#000000b0"
+                          ],
+                          "size": 150,
+                          "ground": "#101014ff"
                         }
                       }
                     },
@@ -370,16 +373,15 @@
                       "text": {
                         "text": "over",
                         "style": {
-                          "size": 190,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Noto Sans Condensed Black",
-                          "weight": "heavy",
-                          "capitals": true,
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 190
                         }
                       }
                     },
@@ -392,7 +394,7 @@
                     "comes": "rise",
                     "goes": "slide_down",
                     "knobs": {
-                      "x": -0.46
+                      "x": -0.45
                     }
                   }
                 ]
@@ -428,16 +430,15 @@
                       "text": {
                         "text": "In,",
                         "style": {
-                          "size": 190,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Noto Sans Condensed Black",
-                          "weight": "heavy",
-                          "capitals": true,
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 190
                         }
                       }
                     },
@@ -450,7 +451,7 @@
                     "comes": "rise",
                     "goes": "slide_down",
                     "knobs": {
-                      "x": -1.21
+                      "x": -1.11
                     }
                   }
                 ]

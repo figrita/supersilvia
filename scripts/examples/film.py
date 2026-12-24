@@ -8,42 +8,27 @@ FPS = 30
 PLAIN = {"x": 0.0, "y": 0.0, "scale": 1.0, "turn": 0.0, "opacity": 1.0, "left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0, "round": 0.0, "soft": 0.0}
 
 
-def ink(color, alpha=1.0):
-    """`#rrggbb` with how opaque it is."""
-    return f"{color.lower()}{round(alpha * 255):02x}"
+def style(size, **more):
+    """How words are set: as a new text is, this large, and with what else is said."""
+    new = {"font": "Red Hat Display", "weight": "heavy", "align": "center", "ink": "#ffffffff", "shadow": [26, "#000000b0"]}
+    return new | {"size": size} | more
 
 
-DISPLAY = {"font": "Red Hat Display"}
-SHADOW = [26, ink("#000000", 176 / 255)]
-
-# The looks words are in here, as the app's own tiles put them on (`timeline::words::Look`), which
-# `tests/examples.rs` holds them to.
-LOOKS = {
-    "Clean": DISPLAY | {"weight": "heavy", "shadow": SHADOW},
-    "Yellow": DISPLAY | {"weight": "heavy", "capitals": True, "ink": "#ffd60aff", "outline": [10, "#000000ff"]},
-    "Word color": DISPLAY | {"weight": "heavy", "capitals": True, "outline": [10, "#000000ff"], "lit": "#ffd60aff"},
-    "Word box": DISPLAY | {"weight": "heavy", "capitals": True, "shadow": SHADOW, "lit": "#6d3bf5ff", "boxed": True},
-    "Dark label": DISPLAY | {"weight": "bold", "ground": "#101014ff", "hugs": True},
-    "Poster": {"font": "Noto Sans Condensed Black", "weight": "heavy", "capitals": True, "shadow": SHADOW},
-    "Subtitle": DISPLAY | {"weight": "bold", "outline": [8, "#000000ff"], "shadow": [20, "#00000080"]},
-}
+def captions(size):
+    """How a row of captions is set: as a new one is, this large."""
+    return style(size, weight="bold", outline=[8, "#000000ff"], shadow=[20, "#00000080"])
 
 
-def style(look="Clean", size=104, align="center"):
-    """How words are set: in one of the looks, this large and even on this side."""
-    return {"size": size, "align": align, "ink": "#ffffffff"} | LOOKS[look]
-
-
-def words(text, look="Clean", size=104):
-    return {"text": {"text": text, "style": style(look, size)}}
+def words(text, size=104, **more):
+    return {"text": {"text": text, "style": style(size, **more)}}
 
 
 def color(first, to=None, turn=None):
     """One color, or a gradient from it `to` another: down the frame, or `turn` turns
     counter-clockwise from the right."""
-    made = {"color": ink(first)}
+    made = {"color": f"{first}ff"}
     if to:
-        made["to"] = ink(to)
+        made["to"] = f"{to}ff"
     if turn is not None:
         made["turn"] = round(turn * 1000)
     return {"color": made}

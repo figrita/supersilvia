@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Something being typed where it is: the name of a row, of a mark or of a look somebody keeps, or a
-//! time.
+//! Something being typed where it is: the name of a row or of a mark, or a time.
 
+use super::Named;
 use crate::ui::{accessible, text};
 use eframe::egui::{FontId, Key, Rect, TextEdit, Ui, WidgetType, vec2};
 
-/// A name being typed, and what it is of.
+/// What is being typed, and what it is of.
 #[derive(Debug, Clone)]
-pub(super) struct Rename<T> {
-    pub of: T,
+pub(super) struct Rename {
+    pub of: Named,
     pub text: String,
     /// All of it is selected as its field is drawn first, so what is typed replaces it.
     over: bool,
@@ -18,8 +18,8 @@ pub(super) struct Rename<T> {
     unseen: u8,
 }
 
-impl<T> Rename<T> {
-    pub fn new(of: T, text: String) -> Self {
+impl Rename {
+    pub fn new(of: Named, text: String) -> Self {
         Self {
             of,
             text,
@@ -30,7 +30,7 @@ impl<T> Rename<T> {
     }
 
     /// One that is typed over.
-    pub fn over(of: T, text: String) -> Self {
+    pub fn over(of: Named, text: String) -> Self {
         Self {
             over: true,
             ..Self::new(of, text)

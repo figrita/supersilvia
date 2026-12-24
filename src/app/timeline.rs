@@ -6,7 +6,6 @@ mod arrivals;
 mod captions;
 mod copied;
 mod facing;
-mod looks;
 mod patching;
 mod shelf;
 #[cfg(test)]
@@ -18,9 +17,8 @@ use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::words::Look;
 use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, Media, State, View, Voice};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -38,7 +36,6 @@ pub(super) struct Backstage {
     pub(super) shelf: shelf::Shelf,
     pub(super) arrivals: arrivals::Arrivals,
     voices: voice::Voices,
-    looks: looks::Looks,
     facing: facing::Facing,
     /// Files let go of over the window while this timeline was in front, and where its rows say
     /// that was, once they have been drawn.
@@ -181,12 +178,6 @@ impl App {
         let timeline = (self.with_voice(node, timeline)).unwrap_or_else(|| Arc::clone(timeline));
         let (inputs, input) = self.voices_offered();
         let mut desk = self.desks.remove(&node).unwrap_or_default();
-        let mut selected = desk.selected.iter().filter_map(|id| timeline.clip(*id));
-        if selected.any(|clip| matches!(clip.source, Source::Text(_))) {
-            let looks = &mut self.backstage.looks;
-            let kept = &self.prefs.get().looks;
-            looks.keep(ui.ctx(), Look::ready().iter().chain(kept));
-        }
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
         let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
@@ -200,8 +191,6 @@ impl App {
             loud: loud.unwrap_or_default(),
             media: &Known { app: self },
             lettered: &self.lettered(node, &timeline),
-            looks: self.backstage.looks.pictures(),
-            kept: &self.prefs.get().looks,
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
             readout: &readout,
@@ -254,12 +243,6 @@ impl App {
         }
         if let Some(ask) = out.voice {
             self.answer_voice(node, ask);
-        }
-        match out.look {
-            Some(LookAsk::Keep(look)) => self.prefs.keep_look(look),
-            Some(LookAsk::Rename(from, to)) => self.prefs.rename_look(&from, &to),
-            Some(LookAsk::Remove(name)) => self.prefs.remove_look(&name),
-            None => {}
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {

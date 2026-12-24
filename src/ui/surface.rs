@@ -44,24 +44,8 @@ fn faces(color: Color32) -> (Color32, Color32) {
     (lit(color, LIFT), shaded(color, DROP))
 }
 
-/// A rounded rectangle going from `top` to `foot`.
+/// A rounded rectangle going from `top` to `foot`: one fan over its outline.
 pub fn gradient(rect: Rect, radius: CornerRadius, top: Color32, foot: Color32) -> Shape {
-    fan(rect, radius, |p| {
-        let along = (p.y - rect.min.y) / rect.height();
-        top.lerp_to_gamma(foot, along.clamp(0.0, 1.0))
-    })
-}
-
-/// A rounded rectangle going from `left` to `right`.
-pub fn across(rect: Rect, radius: CornerRadius, left: Color32, right: Color32) -> Shape {
-    fan(rect, radius, |p| {
-        let along = (p.x - rect.min.x) / rect.width();
-        left.lerp_to_gamma(right, along.clamp(0.0, 1.0))
-    })
-}
-
-/// A rounded rectangle in what `ink` says of each point of its outline: one fan over that.
-fn fan(rect: Rect, radius: CornerRadius, ink: impl Fn(Pos2) -> Color32) -> Shape {
     if !rect.is_positive() {
         return Shape::Noop;
     }
@@ -74,7 +58,8 @@ fn fan(rect: Rect, radius: CornerRadius, ink: impl Fn(Pos2) -> Color32) -> Shape
         for i in 0..=steps {
             let turn = (from + i as f32 / ARC as f32) * std::f32::consts::FRAC_PI_2;
             let p = pos2(center.x + r * turn.cos(), center.y + r * turn.sin());
-            mesh.colored_vertex(p, ink(p));
+            let along = ((p.y - rect.min.y) / rect.height()).clamp(0.0, 1.0);
+            mesh.colored_vertex(p, top.lerp_to_gamma(foot, along));
         }
     };
     corner(radius.nw, rect.left_top(), [1.0, 1.0], 2.0);

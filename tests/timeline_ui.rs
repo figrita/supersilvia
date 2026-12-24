@@ -312,8 +312,6 @@ impl Stage {
             loud: self.loud,
             media: &self.media,
             lettered: &HashMap::new(),
-            looks: &HashMap::new(),
-            kept: &[],
             theme: &self.theme,
             lock_cursor: false,
             readout: &OutputReadout::default(),

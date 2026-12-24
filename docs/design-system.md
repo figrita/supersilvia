@@ -256,12 +256,12 @@ Five faces are vendored into `assets/fonts/`:
 | | | |
 | --- | --- | --- |
 | `Inter-Regular.ttf`, `Inter-Medium.ttf` | 38 KB each | the text face, cut and given tabular digits by `scripts/text-fonts.py`. OFL |
-| `Hack-Regular.ttf` | 302 KB | the monospace face, taken whole from egui's own crate source (`epaint_default_fonts`), the one file of its four this build still needs. Words can be set in it too, so it is `video::faces`' to embed. MIT + Bitstream Vera |
+| `Hack-Regular.ttf` | 302 KB | the monospace face, taken whole from egui's own crate source (`epaint_default_fonts`), the one file of its four this build still needs. MIT + Bitstream Vera |
 | `NotoEmoji-Regular.ttf` | 869 KB | the whole face, where egui carried a subset. Icons in the library fall outside that subset. OFL |
 | `NotoSansMath-Subset.ttf` | 87 KB | Noto Sans Math cut to the symbol blocks by `scripts/subset-fonts.py`. `∿` for Sine, and `⬓` — the half-height, worldspace's length unit, on every transform control. OFL |
 
-Vendored rather than read from the system, so an icon that renders here renders everywhere. The faces in
-`assets/faces/` are for words on a picture and not the interface's
+Vendored rather than read from the system, so an icon that renders here renders everywhere. The one in
+`assets/faces/` is for words on a picture and not the interface's
 ([media.md](media.md#words-as-a-picture)).
 
 **The two symbol faces are appended as the last fallbacks, deliberately.** epaint walks a family in order and
