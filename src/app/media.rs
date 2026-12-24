@@ -48,7 +48,7 @@ const RELIST: std::time::Duration = std::time::Duration::from_secs(1);
 type Listing = (PathBuf, Vec<AssetInfo>, Vec<AssetInfo>);
 
 /// What was found out about one file, where it is one with something to find out.
-type Measured = Option<Result<Shape, String>>;
+type Measured = Option<Result<(Shape, Option<String>), String>>;
 
 #[derive(Default)]
 pub(super) struct Media {
@@ -80,6 +80,8 @@ pub(super) struct Media {
     asset_thumbnails: HashMap<String, Option<egui::TextureHandle>>,
     /// How long, how large and how fast each file is, once it has been measured.
     shapes: Shapes,
+    /// Why a clip's picture is not seen, of the measured ones that have one no decoder here reads.
+    unseen: HashMap<String, String>,
     /// Workspaces whose picture a save asked for, and the Output that will supply it.
     ///
     /// A save marks them and moves on; the renderer reads each one back a frame or two
@@ -190,6 +192,14 @@ impl Media {
         self.shapes.get(reference)?.as_ref().ok()?.seconds
     }
 
+    /// Why a file that has been measured is not all here: it cannot be read, or its picture cannot.
+    pub(super) fn trouble(&self, reference: &str) -> Option<&String> {
+        match self.shapes.get(reference)? {
+            Ok(_) => self.unseen.get(reference),
+            Err(why) => Some(why),
+        }
+    }
+
     /// Each asset's picture, where one has been made.
     pub(super) fn asset_thumbnails(&self) -> &HashMap<String, Option<egui::TextureHandle>> {
         &self.asset_thumbnails
@@ -235,7 +245,7 @@ impl Media {
     /// A file has another name, and keeps its picture.
     pub(super) fn rename_asset(&mut self, from: &str, to: &str, project: &Project) {
         let picture = self.asset_thumbnails.remove(from);
-        let shape = self.shapes.remove(from);
+        let (shape, unseen) = (self.shapes.remove(from), self.unseen.remove(from));
         for file in &mut self.made {
             if file.reference == from {
                 to.clone_into(&mut file.reference);
@@ -251,6 +261,9 @@ impl Media {
         }
         if let Some(shape) = shape {
             self.shapes.insert(to.to_owned(), shape);
+        }
+        if let Some(why) = unseen {
+            self.unseen.insert(to.to_owned(), why);
         }
     }
 
@@ -331,7 +344,13 @@ impl Media {
                 Err(TryRecvError::Disconnected) => None,
             };
             let unread = || Err(format!("{reference} could not be read"));
-            let shape = shape.unwrap_or_else(unread);
+            let shape = shape.unwrap_or_else(unread).map(|(shape, unseen)| {
+                match unseen {
+                    Some(why) => self.unseen.insert(reference.clone(), why),
+                    None => self.unseen.remove(&reference),
+                };
+                shape
+            });
             self.shapes.insert(reference, shape);
         }
         let unknown = |reference: &str, kind| {
@@ -353,7 +372,7 @@ impl Media {
         self.measuring = Some((reference, rx));
         let wake = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(look::shape(&path, kind));
+            let _ = tx.send(look::measured(&path, kind));
             wake.request_repaint();
         });
     }

@@ -293,7 +293,8 @@ a button back to them. They hold:
 - **its name**, typed over, without its ending. A name is [the file's
   everywhere](architecture.md#assets), so every node goes on playing it. A painting's is not
   editable, since its node names it.
-- what it is, its format, its size and when it came.
+- what it is, its format, its size and when it came, and why it cannot be shown where it can't,
+  which its card says too.
 - **Used by**: every node that plays it and the Main Input where it does, each going there when
   it is clicked, the way a cross-workspace tag does.
 - **Replace…** points everything in the graph that plays it at another file, as one undo step.

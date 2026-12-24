@@ -127,6 +127,7 @@ impl App {
                     .cloned()
                     .flatten(),
                 seconds: self.media.seconds(&info.reference),
+                trouble: self.media.trouble(&info.reference).cloned(),
                 painted: project::is_painting_name(&info.reference),
                 added: (info.modified)
                     .map(|at| super::ago(now.duration_since(at).unwrap_or_default()))
