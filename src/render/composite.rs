@@ -42,6 +42,11 @@
 //! together in the layer's own shader, before its opacity, its mode and the way across. What is
 //! behind is drawn just before the run its layer is in ([`backdrop`]).
 //!
+//! **A plain layer has pipelines of its own**, from the same shader told that each picture is one
+//! sample at a pixel with nothing behind it ([`Placed::plain`]). A video at its own size is that,
+//! and so is a cross-fade of two. It is half of what any other layer costs the GPU, and a
+//! cross-fade under a quarter.
+//!
 //! **The pipelines are few and made once**, on a thread, on the first tick a job has a timeline
 //! in it, open or not. A project with none makes none. Until they are there a timeline is an
 //! Output whose program is linking, so a render waits for it and nothing blank is published.
@@ -81,10 +86,13 @@ const BENEATH_ENTRY: &str = "fs_beneath";
 /// The most samples across a pixel: a picture drawn 21 times smaller than it is, still whole.
 const MOST_TAPS: i32 = 16;
 
-/// The module: the prelude, the mixer's crossings, Layer Blend's modes and the layer's stage.
-pub fn composite_wgsl() -> String {
+/// The module: the prelude, the mixer's crossings, Layer Blend's modes and the layer's stage, for
+/// any layer or for a `plain` one ([`Placed::plain`]).
+pub fn composite_wgsl(plain: bool) -> String {
+    let plain = format!("const PLAIN: bool = {plain};");
     [
         wgsl::PRELUDE,
+        &plain,
         super::mixer::CROSS,
         &crate::nodes::mix::layer_blend_wgsl(),
         include_str!("composite.wgsl"),
@@ -176,14 +184,21 @@ enum Stage {
 /// blended.
 struct Pipelines {
     layout: wgpu::BindGroupLayout,
-    /// In [`FIXED`]'s order.
-    fixed: Vec<wgpu::RenderPipeline>,
-    onto: wgpu::RenderPipeline,
+    any: Blends,
+    /// The same for a layer that is [`Placed::plain`], which cost half as much to draw.
+    plain: Blends,
     /// What draws the frame so far into a clip's own picture of it.
     beneath: wgpu::RenderPipeline,
     /// What blurs a small picture, one way and then the other.
     blur: [wgpu::RenderPipeline; 2],
     beneath_layout: wgpu::BindGroupLayout,
+}
+
+/// A pipeline for each way a layer is blended.
+struct Blends {
+    /// In [`FIXED`]'s order.
+    fixed: Vec<wgpu::RenderPipeline>,
+    onto: wgpu::RenderPipeline,
 }
 
 /// The modes the GPU's own blending is exact for, and what the color is blended by. Alpha is
@@ -207,6 +222,8 @@ struct Drawn {
     part: [u32; 4],
     /// Which of [`FIXED`] blends it, or none where the shader does.
     fixed: Option<usize>,
+    /// Each of its pictures is, and has nothing behind it.
+    plain: bool,
     /// What fills the frame behind each picture.
     behind: [Option<Behind>; 2],
 }
@@ -566,7 +583,12 @@ impl Composer {
             });
         let mut pass = shared::begin_timed(encoder, &target.view, load, "timeline", timestamps);
         for (layer, group) in layers.iter().zip(&bound) {
-            pass.set_pipeline(layer.fixed.map_or(&pipelines.onto, |i| &pipelines.fixed[i]));
+            let by = if layer.plain {
+                &pipelines.plain
+            } else {
+                &pipelines.any
+            };
+            pass.set_pipeline(layer.fixed.map_or(&by.onto, |i| &by.fixed[i]));
             pass.set_bind_group(0, &self.groups[*group].bound, &[layer.block]);
             let [x, y, width, height] = layer.part;
             pass.set_scissor_rect(x, y, width, height);
@@ -716,10 +738,13 @@ impl Pipelines {
     fn new(gpu: &Gpu) -> Result<Self, String> {
         let device = gpu.device();
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("timeline"),
-            source: wgpu::ShaderSource::Wgsl(composite_wgsl().into()),
-        });
+        let module = |plain| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("timeline"),
+                source: wgpu::ShaderSource::Wgsl(composite_wgsl(plain).into()),
+            })
+        };
+        let [any, plain] = [false, true].map(module);
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
@@ -757,7 +782,7 @@ impl Pipelines {
             entry(2, picture),
             entry(5, numbers(BENEATH)),
         ]);
-        let pipeline = |layout, fragment, blend| {
+        let pipeline = |layout, (module, fragment), blend| {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("timeline"),
                 bind_group_layouts: &[Some(layout)],
@@ -767,7 +792,7 @@ impl Pipelines {
                 label: Some("timeline"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {
-                    module: &module,
+                    module,
                     entry_point: Some(wgsl::VERTEX_ENTRY),
                     buffers: &[],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
@@ -776,7 +801,7 @@ impl Pipelines {
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
-                    module: &module,
+                    module,
                     entry_point: Some(fragment),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: Format::Half.texture_format(),
@@ -794,26 +819,30 @@ impl Pipelines {
             dst_factor,
             operation: wgpu::BlendOperation::Add,
         };
-        let fixed = FIXED
-            .iter()
-            .map(|(_, src, dst)| {
+        let blends = |module| {
+            let fixed = FIXED.iter().map(|(_, src, dst)| {
                 let blend = wgpu::BlendState {
                     color: by(*src, *dst),
                     alpha: by(wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha),
                 };
-                pipeline(&layout, wgsl::FRAGMENT_ENTRY, Some(blend))
-            })
-            .collect();
-        let onto = pipeline(&layout, ONTO_ENTRY, None);
-        let beneath = pipeline(&beneath_layout, BENEATH_ENTRY, None);
-        let blur = backdrop::BLUR_ENTRIES.map(|entry| pipeline(&beneath_layout, entry, None));
+                pipeline(&layout, (module, wgsl::FRAGMENT_ENTRY), Some(blend))
+            });
+            Blends {
+                fixed: fixed.collect(),
+                onto: pipeline(&layout, (module, ONTO_ENTRY), None),
+            }
+        };
+        let beneath = pipeline(&beneath_layout, (&any, BENEATH_ENTRY), None);
+        let blur =
+            backdrop::BLUR_ENTRIES.map(|entry| pipeline(&beneath_layout, (&any, entry), None));
+        let (any, plain) = (blends(&any), blends(&plain));
         if let Some(error) = super::adapter::block_on(scope.pop()) {
             return Err(error.to_string());
         }
         Ok(Self {
             layout,
-            fixed,
-            onto,
+            any,
+            plain,
             beneath,
             blur,
             beneath_layout,
@@ -955,9 +984,11 @@ fn laid(
     let mut block = [0u8; BLOCK];
     let mut put = |at: usize, words: &[u8]| block[at..at + words.len()].copy_from_slice(words);
     let mut backed = 0u32;
+    let mut plain = true;
     for (i, half) in halves.into_iter().enumerate() {
         let Some(half) = half else { continue };
         put(SHOT * i, &half.placed.words());
+        plain &= half.placed.plain() && half.behind.is_none();
         if let Some((placed, _)) = &half.behind {
             put(BLOCK - SHOT * (2 - i), &placed.words());
             backed |= 1 << i;
@@ -989,6 +1020,7 @@ fn laid(
         block: 0,
         part: [part[0], part[1], part[2] - part[0], part[3] - part[1]],
         fixed: mode.and_then(|mode| FIXED.iter().position(|(b, _, _)| *b == mode)),
+        plain,
         behind: [None, None],
     };
     Some((drawn, numbers))
@@ -1015,6 +1047,11 @@ struct Placed {
 }
 
 impl Placed {
+    /// It is one sample at a pixel, and no larger inside its own sides.
+    fn plain(&self) -> bool {
+        self.taps == 1 && self.sharp <= 1.0 && self.zoom.to_bits() == 1.0f32.to_bits()
+    }
+
     /// It as the shader reads it.
     fn words(&self) -> [u8; SHOT] {
         let numbers = [
@@ -1362,6 +1399,7 @@ mod tests {
             block: 0,
             part: [0; 4],
             fixed,
+            plain: true,
             behind: [None, None],
         };
         let runs = |walk: &Walk| {

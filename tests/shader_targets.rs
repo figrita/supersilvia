@@ -1099,13 +1099,14 @@ fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
 fn every_renderer_stage_reaches_msl_spirv_and_hlsl() {
     use supersilvia::render::{composite, mixer, readback, shared, sources, viewer};
 
-    let timeline = composite::composite_wgsl();
+    let [timeline, plain] = [false, true].map(composite::composite_wgsl);
     let stages = [
         ("stage_convert", sources::CONVERT),
         ("stage_carry", shared::CARRY),
         ("stage_picture", readback::PICTURE),
         ("stage_mix", mixer::MIX),
         ("stage_timeline", &timeline),
+        ("stage_timeline_plain", &plain),
         ("stage_blit", viewer::BLIT),
     ];
     let dir = dump_dir();

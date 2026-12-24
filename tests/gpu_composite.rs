@@ -772,6 +772,51 @@ fn a_turn_is_counter_clockwise() {
     near(seen.at(28, 28), CLEAR, "where its corner was");
 }
 
+/// **A plain layer is what any other pipeline draws of it**, by every mode and turned, cut and
+/// mirrored. Nothing says which pipeline draws one, so it is told apart by a second picture that
+/// is not there yet and is too large to be plain.
+#[test]
+fn a_plain_layer_is_drawn_as_any_is() {
+    let mut bench = Bench::new(&[]);
+    let noise = |width: usize, height: usize| -> Vec<Vec<[u8; 4]>> {
+        let texel = |i: usize| {
+            let [r, g, b, a] = ((i * 7919 + 1) as u32)
+                .wrapping_mul(2_654_435_761)
+                .to_ne_bytes();
+            [r.min(a), g.min(a), b.min(a), a]
+        };
+        let row = |y| (0..width).map(move |x| texel(y * width + x)).collect();
+        (0..height).map(row).collect()
+    };
+    let ground = shot(bench.publish("ground", &noise(48, 32)));
+    let picture = shot(bench.publish("picture", &noise(48, 32)));
+    let large = Shot {
+        fit: Fit::Fill,
+        ..shot(bench.publish("large", &noise(240, 160)))
+    };
+    let placed = Shot {
+        at: [0.2, -0.1],
+        turn: 0.07,
+        crop: [0.1, 0.0, 0.2, 0.05],
+        mirror: true,
+        opacity: 0.7,
+        ..picture.clone()
+    };
+    for (what, shot) in [("whole", picture), ("placed", placed)] {
+        for blend in Blend::ALL {
+            let mut any = across(shot.clone(), large.clone(), Method::Blend, 0.0);
+            any.blend = blend;
+            any.over.as_mut().unwrap().blend = blend;
+            let plain = bench.draw(
+                (48, 32),
+                vec![normal(ground.clone()), layer(shot.clone(), blend)],
+            );
+            let any = bench.draw((48, 32), vec![normal(ground.clone()), any]);
+            plain.holds(&format!("{what}, {blend:?}"), |x, y| any.at(x, y));
+        }
+    }
+}
+
 /// A mirror is left for right, and a turn is of the mirrored picture.
 #[test]
 fn a_mirror_is_left_for_right() {
