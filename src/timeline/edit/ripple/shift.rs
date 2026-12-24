@@ -15,7 +15,7 @@ use super::{along, bare, between, next_to, on_film, refitted};
 use crate::timeline::edit::commands::as_far;
 use crate::timeline::edit::{self, Change, Seated, lifted, nearest, raised};
 use crate::timeline::{Clip, ClipId, Frames, Row, Timeline};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// `ids` and what is linked to them, the first of them `by` frames along and those of `grabbed`'s
 /// kind `out` rows away from the middle, with the row they leave closed and the one they land on
@@ -75,11 +75,8 @@ fn moved(
     for (_, on, clip) in &mut clips {
         *on = levels[&clip.id];
     }
-    let held = || {
-        clips
-            .iter()
-            .filter(|(_, _, c)| home.clips.iter().any(|h| h.id == c.id))
-    };
+    let on_home: HashSet<ClipId> = home.clips.iter().map(|c| c.id).collect();
+    let held = || clips.iter().filter(|(_, _, c)| on_home.contains(&c.id));
     let from = held().map(|(_, _, c)| c.start).min()?;
     let long = held().map(|(_, _, c)| c.end()).max()? - from;
 
@@ -128,7 +125,8 @@ fn moved(
 
 /// Whether all of these are on `row`, or linked to one of them that is.
 fn is_one(row: &Row, clips: &[Seated]) -> bool {
-    let on = |c: &Clip| row.clips.iter().any(|other| other.id == c.id);
+    let ids: HashSet<ClipId> = row.clips.iter().map(|c| c.id).collect();
+    let on = |c: &Clip| ids.contains(&c.id);
     let links: BTreeSet<u32> = (clips.iter())
         .filter_map(|(_, _, c)| c.link.filter(|_| on(c)))
         .collect();

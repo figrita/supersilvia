@@ -4,8 +4,9 @@
 
 use super::super::Desk;
 use super::acts::Acts;
-use crate::timeline::Timeline;
+use crate::timeline::{Clip, ClipId, Timeline};
 use eframe::egui::Context;
+use std::collections::HashSet;
 
 /// An entry of the Edit menu while a timeline is in front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,17 +51,15 @@ pub struct Reach {
 
 impl Desk {
     pub fn clips(&self, timeline: &Timeline, copied: bool) -> Clips {
-        let mut left = self.selected.clone();
-        left.retain(|id| timeline.clip(*id).is_some());
-        let mut selected = 0;
-        while let Some(id) = left.first().copied() {
-            let pair = timeline.linked(id);
-            left.retain(|id| !pair.contains(id));
-            selected += 1;
-        }
+        // Clips that are linked are one, and one that is linked to nothing is itself.
+        let one = |clip: &Clip| clip.link.ok_or(clip.id);
+        let selected: HashSet<Result<u32, ClipId>> = (timeline.clips())
+            .filter(|clip| self.selected.contains(&clip.id))
+            .map(one)
+            .collect();
         Clips {
             any: timeline.clips().next().is_some(),
-            selected,
+            selected: selected.len(),
             copied,
             rippling: self.rippling(),
             zoom: self.rows.reach,

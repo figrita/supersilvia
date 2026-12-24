@@ -81,11 +81,9 @@ impl<'a> Set<'a> {
 }
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
-    let clips: Vec<&Clip> = desk
-        .selected
-        .iter()
-        .filter_map(|id| view.timeline.clip(*id))
-        .collect();
+    let clips = view.timeline.clips();
+    let mut clips: Vec<&Clip> = clips.filter(|c| desk.selected.contains(&c.id)).collect();
+    clips.sort_by_key(|clip| clip.id);
     let subject = desk.subject(view.timeline);
     let (name, kind) = called(subject, &clips, view);
     title(ui, &name, &kind, view.theme);
@@ -669,9 +667,11 @@ fn speed(
 /// Beside the speed, whether the sound keeps its pitch at it: the clips' own, and what is linked
 /// to a video's.
 fn pitch(ui: &mut Ui, view: &View<'_>, timed: &Set<'_>, slot: Rect, out: &mut Drawn) {
-    let sounds: Vec<&Clip> = (view.timeline.with_links(&timed.ids).iter())
-        .filter_map(|id| view.timeline.clip(*id))
-        .filter(|c| c.source.kind() == RowKind::Sound)
+    let ids = view.timeline.with_links(&timed.ids);
+    let rows = view.timeline.rows.iter();
+    let sounds = rows.filter(|row| row.kind == RowKind::Sound);
+    let sounds: Vec<&Clip> = (sounds.flat_map(|row| &row.clips))
+        .filter(|c| ids.contains(&c.id))
         .collect();
     if sounds.is_empty() {
         return;
@@ -724,13 +724,13 @@ fn transition(
     out: &mut Drawn,
 ) {
     const LASTS: &str = "Lasts";
-    let over = |c: &Clip| crossings::over(view.timeline, c);
+    let on = crossings::Meeting::on(view.timeline);
+    let over = |c: &Clip| on.over(c);
     let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
     let pictures = Set::of(clips, |c| picture(c) && over(c).is_some());
     // A video's own sound goes with it.
-    let sounds = Set::of(clips, |c| {
-        over(c).is_some() && !clips.iter().any(|c| picture(c))
-    });
+    let seen = clips.iter().any(|c| picture(c));
+    let sounds = Set::of(clips, |c| !seen && over(c).is_some());
     let meeting = if pictures.is_empty() {
         &sounds
     } else {
@@ -744,7 +744,7 @@ fn transition(
     let half = crossings::half(fps);
     if !pictures.is_empty() {
         let (labels, ways): (Vec<_>, Vec<_>) = crossings::ways().unzip();
-        let chosen = pictures.same(|c| crossings::way(view.timeline, c));
+        let chosen = pictures.same(|c| on.way(c));
         let chosen = chosen.and_then(|now| ways.iter().position(|way| *way == now));
         if let Some(i) = rows.select(ui, "Method", side, &labels, chosen) {
             let changes = crossings::entering(view, &meeting.ids, ways[i]);

@@ -4594,7 +4594,8 @@ has a bar along its foot and can be edited meanwhile, and one that is gone says 
 strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do. A
 Volume that stays is one line, and one that moves has a point at each key and between two only as
 many as look round (`rows::clips::along`): `what_a_pass_costs` in `tests/timeline_ui.rs` measures
-two hundred of each.
+two hundred of each. A clip is never looked up among all the others for each one that is selected or
+held, by an edit, the panel or the menus: `what_a_selection_costs` measures a thousand of them.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,

@@ -16,7 +16,7 @@ use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source,
     Timeline, fitted_speed, ways::Enter, ways::Way, words::Style,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod beat;
 pub use beat::beating;
@@ -27,7 +27,7 @@ pub use commands::{
     soloing, trimming_to,
 };
 mod crossing;
-pub use crossing::{before, crossing};
+pub use crossing::{crossing, meeting};
 mod dress;
 pub use dress::dressing;
 mod level;
@@ -137,29 +137,58 @@ impl Timeline {
     /// to be one a timeline may be, so two clips may trade places.
     pub fn apply(&self, changes: &[Change]) -> Result<Self, Fault> {
         let mut out = self.clone();
-        for change in changes {
-            out.change(change)?;
+        let mut left = changes;
+        while !left.is_empty() {
+            let clips = out.lift(left)?;
+            for change in &left[..clips.max(1)] {
+                out.change(change)?;
+            }
+            left = &left[clips.max(1)..];
         }
         out.order();
         out.check()?;
         Ok(out)
     }
 
+    /// Take every clip off its row that the changes from here on put down or take out, up to the
+    /// first that is of something else or of one of them again, and say how many those are. All at
+    /// once: an edit may name every clip there is. The rows are left out of order.
+    fn lift(&mut self, changes: &[Change]) -> Result<usize, Fault> {
+        let mut ids: HashSet<ClipId> = HashSet::new();
+        let fresh = changes.iter().map_while(|change| match change {
+            Change::Put { clip, .. } => ids.insert(clip.id).then_some(None),
+            Change::Take(id) => ids.insert(*id).then_some(Some(*id)),
+            _ => None,
+        });
+        let taken: Vec<Option<ClipId>> = fresh.collect();
+        if taken.is_empty() {
+            return Ok(0);
+        }
+        let mut there = HashSet::new();
+        for row in &mut self.rows {
+            row.clips.retain(|clip| {
+                let stays = !ids.contains(&clip.id);
+                if !stays {
+                    there.insert(clip.id);
+                }
+                stays
+            });
+        }
+        let missing = taken.iter().flatten().find(|id| !there.contains(id));
+        missing.map_or(Ok(taken.len()), |id| Err(Fault::NoSuchClip(*id)))
+    }
+
+    /// One change, of whose clip [`Self::lift`] has left nothing.
     fn change(&mut self, change: &Change) -> Result<(), Fault> {
         match change {
             Change::Put { row, clip } => {
-                self.take(clip.id);
                 self.used = self.used.max(clip.id.0).max(clip.link.unwrap_or(0));
                 let row = self.row_mut(*row)?;
                 let mut clip = clip.clone();
                 clip.settle();
                 row.clips.push(clip);
             }
-            Change::Take(id) => {
-                if !self.take(*id) {
-                    return Err(Fault::NoSuchClip(*id));
-                }
-            }
+            Change::Take(_) => {}
             Change::AddRow { row, at } => {
                 let clips = row.clips.iter();
                 let named = clips.map(|c| c.id.0.max(c.link.unwrap_or(0)));
@@ -208,14 +237,6 @@ impl Timeline {
     fn row_mut(&mut self, id: RowId) -> Result<&mut Row, Fault> {
         let row = self.rows.iter_mut().find(|row| row.id == id);
         row.ok_or(Fault::NoSuchRow(id))
-    }
-
-    /// Take a clip off its row, which leaves the row out of order.
-    fn take(&mut self, id: ClipId) -> bool {
-        self.rows.iter_mut().any(|row| {
-            let at = row.clips.iter().position(|c| c.id == id);
-            at.map(|at| row.clips.swap_remove(at)).is_some()
-        })
     }
 
     /// Every row in order again: once for all that an edit put down and took, since an edit may

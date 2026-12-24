@@ -15,7 +15,7 @@
 //! begins right after that, and one with no room at its place is there on another row, as one let
 //! go of there would be. Of words one that would run onto what comes next ends there.
 
-use super::{film, held, is_held_id};
+use super::{film, held, words};
 use crate::timeline::edit::{Seated, beside, lifted, seated, trimmed};
 use crate::timeline::{Clip, ClipId, End, Fps, Frames, Mark, Row, Timeline};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -188,8 +188,8 @@ pub(super) fn follow(began: &Timeline, mut then: Timeline, did: &Did) -> Timelin
     };
     let film = Film::new(row, &then, did);
     let held = &held(began) - &did.hand;
-    let (words, loose): (BTreeSet<ClipId>, BTreeSet<ClipId>) =
-        held.iter().partition(|id| is_held_id(began, **id));
+    let words = &held & &words(began);
+    let loose = &held - &words;
     let mut left = Vec::new();
     for group in groups(&film, lifted(began, &loose)) {
         left.extend(group.put(began, &mut then));

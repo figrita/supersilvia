@@ -2075,6 +2075,165 @@ fn what_a_pass_costs() {
     }
 }
 
+/// Five hundred videos on five rows, or on this many, and the sound of each linked to it.
+fn thousand(stage: &mut Stage, rows: u32) {
+    let each = 500 / rows;
+    let mut changes = Vec::new();
+    for r in 0..rows * 2 {
+        let kind = [RowKind::Sound, RowKind::Picture][usize::from(r < rows)];
+        let mut row = Row::new(RowId(100 + r), kind);
+        row.clips = (0..each)
+            .map(|i| {
+                let source = match kind {
+                    RowKind::Picture => video(A),
+                    RowKind::Sound => Source::Sound(SONG.into()),
+                };
+                let id = 1000 + r * each + i;
+                let mut clip = clip(id, source, i64::from(i) * 50, 46);
+                clip.link = Some(5000 + r % rows * each + i);
+                clip
+            })
+            .collect();
+        // The pictures among the pictures.
+        let at = if r < rows { 0 } else { usize::MAX };
+        changes.push(Change::AddRow { row, at });
+    }
+    stage.edit(changes);
+}
+
+/// **What the menus ask of a selection each frame is little**, however many clips it is of: a
+/// clip and its sound are one, and each is not looked for among all the others.
+#[test]
+fn the_menus_count_a_long_selection_at_once() {
+    let mut h = tab(|stage| thousand(stage, 5));
+    let timeline = Arc::clone(h.state().timeline());
+    let desk = &mut h.state_mut().desk;
+    desk.selected = timeline.clips().map(|c| c.id).collect();
+    let took = (0..5).map(|_| {
+        let from = Instant::now();
+        assert_eq!(desk.clips(&timeline, false).selected, 500);
+        from.elapsed()
+    });
+    let took = took.min().unwrap();
+    assert!(took < Duration::from_millis(8), "{took:?}");
+}
+
+/// What the panel takes with a thousand lines of captions selected, or as many texts of a style
+/// each. Run it in release, by its name and with `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn what_selected_words_cost() {
+    for captions in [true, false] {
+        let mut h = tab(|stage| {
+            let mut row = Row::new(RowId(100), RowKind::Picture);
+            row.captions = captions.then(Style::default);
+            row.clips = (0..1000)
+                .map(|i| {
+                    let mut words = Words::new("As it was");
+                    words.style.size = if captions { 90 } else { 80 + i % 20 };
+                    clip(1000 + i, Source::Text(words), i64::from(i) * 50, 46)
+                })
+                .collect();
+            stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        });
+        h.state_mut().desk.picture = true;
+        h.set_size(vec2(1600.0, 1600.0));
+        h.run_steps(4);
+        for many in [1, 1000] {
+            let timeline = Arc::clone(h.state().timeline());
+            let ids = timeline.clips().map(|c| c.id).take(many);
+            h.state_mut().desk.selected = ids.collect();
+            h.run_steps(3);
+            let mut took: Vec<Duration> = (0..60)
+                .map(|_| {
+                    h.step();
+                    h.state().took
+                })
+                .collect();
+            took.sort();
+            let took = took[30].as_secs_f64() * 1000.0;
+            println!("captions {captions}, {many} selected: {took:.3} ms");
+        }
+    }
+}
+
+/// What a pass takes with a thousand clips selected and in sight, resting and in the hand, and
+/// what the menus ask of them each frame. Run it in release, by its name and with `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn what_a_selection_costs() {
+    let middle = |mut all: Vec<Duration>| {
+        all.sort();
+        all[all.len() / 2].as_secs_f64() * 1000.0
+    };
+    for (rows, rippling) in [(5, false), (1, false), (1, true)] {
+        let mut h = tab(|stage| thousand(stage, rows));
+        h.set_size(vec2(1600.0, 800.0));
+        h.run_steps(4);
+        h.state_mut().desk.ripple(rippling);
+        let costs = |h: &mut Tab<'_>, what: &str, all: bool, held: bool| {
+            let timeline = Arc::clone(h.state().timeline());
+            let ids = timeline.clips().map(|c| c.id).filter(|_| all);
+            let desk = &mut h.state_mut().desk;
+            desk.selected = ids.collect();
+            // All in sight, and room beside them for the hand to go to.
+            (desk.first, desk.scale) = (0.0, Some(1000.0 / timeline.end() as f32));
+            desk.catching = true;
+            h.run_steps(2);
+            // The last of its row has room to go on, and the first has all it may trade with.
+            let clip = if rippling { 0 } else { 500 / rows - 1 };
+            let from = at(h, (clip * 50 + 23) as f32, "Picture 2");
+            h.hover_at(from);
+            h.step();
+            if held {
+                button(h, from, PointerButton::Primary, true, Modifiers::NONE);
+                h.step();
+            }
+            let (mut shown, mut whole, mut asked) = (Vec::new(), Vec::new(), Vec::new());
+            for pass in 0..60_u16 {
+                h.hover_at(from + vec2(10.0 + f32::from(pass) * 2.0, 0.0));
+                let start = Instant::now();
+                h.step();
+                whole.push(start.elapsed());
+                shown.push(h.state().took);
+                let start = Instant::now();
+                std::hint::black_box(h.state().desk.clips(&timeline, false));
+                asked.push(start.elapsed());
+            }
+            if held {
+                assert_ne!(h.state().timeline(), &timeline, "it goes along");
+                bare(h, Key::Escape);
+                button(h, from, PointerButton::Primary, false, Modifiers::NONE);
+                h.run_steps(3);
+            }
+            let (shown, whole, asked) = (middle(shown), middle(whole), middle(asked));
+            println!("{what}: {shown:.3} ms, {whole:.3} with its edit, {asked:.3} for the menus");
+        };
+        println!("{rows} rows of pictures, rippling {rippling}");
+        costs(&mut h, "none selected", false, false);
+        costs(&mut h, "all selected", true, false);
+        costs(&mut h, "one in the hand", false, true);
+        costs(&mut h, "all in the hand", true, true);
+        h.state_mut().desk.picture = true;
+        h.set_size(vec2(1600.0, 1600.0));
+        h.run_steps(4);
+        for many in [2, 1000] {
+            let timeline = Arc::clone(h.state().timeline());
+            let mut ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
+            ids.sort_by_key(|id| timeline.clip(*id).and_then(|c| c.link));
+            ids.truncate(many);
+            h.state_mut().desk.selected = ids.into_iter().collect();
+            h.run_steps(3);
+            let took = (0..60).map(|_| {
+                h.step();
+                h.state().took
+            });
+            let took = middle(took.collect());
+            println!("with the panel of {many} selected: {took:.3} ms");
+        }
+    }
+}
+
 #[test]
 fn a_row_is_named_turned_off_and_moved() {
     let mut h = tab(|stage| {

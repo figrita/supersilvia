@@ -50,6 +50,14 @@ fn is_held_id(timeline: &Timeline, id: ClipId) -> bool {
     found.is_some_and(|(row, clip)| is_held(film(timeline), row, clip))
 }
 
+/// Every clip that [`is_held`]: the words that are about a picture.
+fn words(timeline: &Timeline) -> BTreeSet<ClipId> {
+    let film = film(timeline);
+    let rows = timeline.rows.iter();
+    let clips = rows.flat_map(|row| row.clips.iter().filter(move |c| is_held(film, row, c)));
+    clips.map(|c| c.id).collect()
+}
+
 /// Every clip that is held to the film: those on other rows, but for what is linked to one of its
 /// own.
 fn held(timeline: &Timeline) -> BTreeSet<ClipId> {
@@ -351,8 +359,7 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
         };
         return between(timeline, &follow(timeline, then, &did));
     }
-    let clips = hand.iter().filter(|id| !is_held_id(timeline, **id));
-    let clips: BTreeSet<ClipId> = clips.copied().collect();
+    let clips = &hand - &words(timeline);
     let Ok(mut then) = timeline.apply(&super::removing(timeline, &hand)) else {
         return Vec::new();
     };

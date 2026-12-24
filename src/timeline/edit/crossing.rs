@@ -11,21 +11,15 @@
 
 use super::{Change, restating, source_left, trimmed};
 use crate::timeline::{Clip, ClipId, End, Frames, Row, RowKind, Shape, Source, Timeline};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-/// The clip before `id` on its row, where the two meet or cross, and how many frames they cross
-/// for: none where they only meet.
-pub fn before(timeline: &Timeline, id: ClipId) -> Option<(ClipId, Frames)> {
-    let (row, _) = timeline.find(id)?;
-    let (first, second) = pair(row, id)?;
-    Some((first.id, first.end() - second.start))
-}
-
-/// `id` and the clip before it on `row`, where they meet or cross.
-fn pair(row: &Row, id: ClipId) -> Option<(&Clip, &Clip)> {
-    let at = row.clips.iter().position(|c| c.id == id)?;
-    let (first, second) = (row.clips.get(at.checked_sub(1)?)?, &row.clips[at]);
-    (first.end() >= second.start).then_some((first, second))
+/// Every clip that meets or crosses with the one before it on its row, that one, and how many
+/// frames they cross for: none where they only meet.
+pub fn meeting(timeline: &Timeline) -> HashMap<ClipId, (ClipId, Frames)> {
+    let pairs = timeline.rows.iter().flat_map(|row| row.clips.windows(2));
+    let meet = pairs.filter(|pair| pair[0].end() >= pair[1].start);
+    meet.map(|pair| (pair[1].id, (pair[0].id, pair[0].end() - pair[1].start)))
+        .collect()
 }
 
 /// Every one of `ids` crossing with the clip it meets for `long` frames, given how many it does
@@ -40,50 +34,47 @@ pub fn crossing(
 ) -> Vec<Change> {
     let mut named = ids.clone();
     let mut after = began.clone();
+    let before = meeting(began);
     let firsts: BTreeSet<ClipId> = (ids.iter())
-        .filter_map(|id| Some(before(began, *id)?.0))
+        .filter_map(|id| Some(before.get(id)?.0))
         .collect();
     let (firsts, seconds) = (began.with_links(&firsts), began.with_links(ids));
-    let meeting: Vec<ClipId> = (began.clips())
-        .filter(|c| seconds.contains(&c.id))
-        .filter(|c| before(began, c.id).is_some_and(|(first, _)| firsts.contains(&first)))
-        .map(|c| c.id)
-        .collect();
-    for id in meeting {
-        let Some((row, _)) = after.find(id) else {
-            continue;
-        };
-        let Some((first, second)) = pair(row, id) else {
-            continue;
-        };
-        let over = first.end() - second.start;
-        let left = |clip: &Clip, end| {
-            source_left(clip, end, after.fps, shape(&clip.source).seconds).unwrap_or(Frames::MAX)
-        };
-        let left = (left(first, End::Finish), left(second, End::Start));
-        let (end, start) = around(row, id, long(over).max(0), left);
-        let put = |clip: &Clip, side, by| Change::Put {
-            row: row.id,
-            clip: trimmed(clip.clone(), side, by, after.fps),
-        };
-        let changes = [
-            put(first, End::Finish, end - first.end()),
-            put(second, End::Start, start - second.start),
-        ];
-        named.extend([first.id, second.id]);
-        if let Ok(next) = after.apply(&changes) {
-            after = next;
+    let fps = began.fps;
+    for row in &mut after.rows {
+        for at in 1..row.clips.len() {
+            let (first, second) = (&row.clips[at - 1], &row.clips[at]);
+            // Its own sound with it: both of the two are linked to the two that are asked for.
+            let meets = before.get(&second.id).is_some_and(|b| b.0 == first.id);
+            if !meets || !seconds.contains(&second.id) || !firsts.contains(&first.id) {
+                continue;
+            }
+            let over = first.end() - second.start;
+            let left = |clip: &Clip, end| {
+                source_left(clip, end, fps, shape(&clip.source).seconds).unwrap_or(Frames::MAX)
+            };
+            let left = (left(first, End::Finish), left(second, End::Start));
+            let (end, start) = around(row, at, long(over).max(0), left);
+            let mut two = [
+                trimmed(first.clone(), End::Finish, end - first.end(), fps),
+                trimmed(second.clone(), End::Start, start - second.start, fps),
+            ];
+            two.iter_mut().for_each(Clip::settle);
+            named.extend([first.id, second.id]);
+            row.clips[at - 1..=at].swap_with_slice(&mut two);
+            if row.check().is_err() {
+                row.clips[at - 1..=at].swap_with_slice(&mut two);
+            }
         }
     }
     restating(now, &after, &named)
 }
 
-/// Where the clip before `id` ends and `id` begins for the two to cross for `long` frames about
-/// the middle of where they do. `left` is how much further out the source of each goes.
+/// Where the clip before the one `at` this place on `row` ends and that one begins for the two to
+/// cross for `long` frames about the middle of where they do. `left` is how much further out the
+/// source of each goes.
 ///
 /// Neither covers the other whole, and neither reaches a third clip.
-fn around(row: &Row, id: ClipId, long: Frames, left: (Frames, Frames)) -> (Frames, Frames) {
-    let at = row.clips.iter().position(|c| c.id == id).unwrap_or(0);
+fn around(row: &Row, at: usize, long: Frames, left: (Frames, Frames)) -> (Frames, Frames) {
     let (first, second) = (&row.clips[at - 1], &row.clips[at]);
     let third = at.checked_sub(2).and_then(|i| row.clips.get(i));
     let next = row.clips.get(at + 1);
@@ -148,7 +139,7 @@ mod tests {
         // One that begins the row, and one with a gap before it, meet nothing.
         assert_eq!(crossed(&cut, &[ids[0].0], 15, 10.0), cut);
         let (apart, ids) = with(&[(0, 60), (61, 60)]);
-        assert_eq!(before(&apart, ids[1]), None);
+        assert_eq!(meeting(&apart).get(&ids[1]), None);
         assert_eq!(crossed(&apart, &[ids[1].0], 15, 10.0), apart);
     }
 

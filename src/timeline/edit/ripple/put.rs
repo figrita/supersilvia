@@ -11,10 +11,10 @@
 //! its pictures apart, nor between two parts of a clip that are linked.
 
 use super::held::{Did, follow};
-use super::{along, bare, between, film, next_to, refitted};
+use super::{along, apart, bare, between, film, next_to, refitted};
 use crate::timeline::edit::{self, Change, Lifted, Seated, beside, given, nearest, seated};
 use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// What an edit changes, and the clips it puts down.
 type Put = (Vec<Change>, Vec<ClipId>);
@@ -184,14 +184,19 @@ pub(super) fn closed(fps: Fps, clips: &[Seated], lead: (RowKind, usize)) -> Vec<
     };
     let leads = seats.iter().position(|s| (s[0].0, s[0].1) == lead);
     let row = RowId(leads.unwrap_or(0) as u32);
-    let gaps: Vec<Frames> = held.row(row).map_or(Vec::new(), |row| {
-        let ends = [0].into_iter().chain(row.clips.iter().map(Clip::end));
-        let gaps = ends.zip(&row.clips).filter(|(end, next)| *end < next.start);
-        gaps.map(|(end, _)| end).collect()
-    });
-    for at in gaps.into_iter().rev() {
-        if let Ok(then) = held.apply(&super::closing(&held, row, at)) {
-            held = then;
+    if let Some(then) = shut(&held, row) {
+        held = then;
+    } else {
+        // One by one, each as far as there is room.
+        let gaps: Vec<Frames> = held.row(row).map_or(Vec::new(), |row| {
+            let ends = [0].into_iter().chain(row.clips.iter().map(Clip::end));
+            let gaps = ends.zip(&row.clips).filter(|(end, next)| *end < next.start);
+            gaps.map(|(end, _)| end).collect()
+        });
+        for at in gaps.into_iter().rev() {
+            if let Ok(then) = held.apply(&super::closing(&held, row, at)) {
+                held = then;
+            }
         }
     }
     let seat = |row: &Row| {
@@ -204,6 +209,33 @@ pub(super) fn closed(fps: Fps, clips: &[Seated], lead: (RowKind, usize)) -> Vec<
         (row.clips.into_iter()).map(move |clip| (kind, level, clip))
     });
     clips.collect()
+}
+
+/// The timeline with every empty stretch of the film, which is `row`, closed at once. `None` where
+/// something on another row is in the way of that, or a link goes over one of them.
+fn shut(timeline: &Timeline, row: RowId) -> Option<Timeline> {
+    film(timeline).filter(|film| film.id == row)?;
+    let ground = bare(timeline);
+    // How much earlier each clip of it goes, and what is linked to it.
+    let (mut each, mut links) = (HashMap::new(), HashMap::new());
+    let (mut by, mut end) = (0, 0);
+    for clip in &ground.row(row)?.clips {
+        by += (clip.start - end).max(0);
+        end = end.max(clip.end());
+        each.insert(clip.id, by);
+        if let Some(link) = clip.link
+            && links.insert(link, by).is_some_and(|was| was != by)
+        {
+            return None;
+        }
+    }
+    let ids = ground.clips().map(|c| c.id).collect();
+    let earlier = edit::setting(&ground, &ids, |clip| {
+        let with = clip.link.and_then(|link| links.get(&link));
+        clip.start -= each.get(&clip.id).or(with).copied().unwrap_or(0);
+    });
+    let then = ground.apply(&earlier).ok()?;
+    apart(&ground, &then, false).then(|| follow(timeline, then, &Did::default()))
 }
 
 /// Copies of what was lifted, in at the cut that `at` is on or after the clip it is in, as
