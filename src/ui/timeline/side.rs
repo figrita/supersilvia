@@ -321,7 +321,7 @@ impl Rows<'_> {
             return None;
         }
         let at = slot.left_bottom();
-        let (changed, away) = color::picker(ui, at, ("clip color", row), value, self.theme);
+        let (changed, away) = color::picker(ui, at, ("clip color", row), None, value, self.theme);
         if away && !swatch.clicked() {
             side.list = None;
         }

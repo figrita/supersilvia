@@ -1705,7 +1705,7 @@ than as an absent measurement.
   | a node's header, the body around its rows, a port | open hand |
   | a node carried, the view panned, a cable in flight, a minimap or a workspace card dragged | closed hand |
   | a port a cable in flight can neither land on nor be carried to | not allowed |
-  | the drawing canvas, the XY Pad's square, the viewfinder, the color picker's square | crosshair; a closed hand while the puck is held or the viewfinder is dragged |
+  | the drawing canvas, the XY Pad's square, the viewfinder, the color picker's square, the whole window while the eyedropper is armed | crosshair; a closed hand while the puck is held or the viewfinder is dragged |
   | the audio scope's band handle, which moves both ways | move |
   | a threshold on a meter | east-west resize |
   | the color picker's two bars | north-south resize |
@@ -2938,8 +2938,8 @@ there is none ([the value on the row](#the-value-on-the-row)). Clicking
 it opens a popup — `ui::popup`, as the range editor and the select are, above every node
 however late that node was painted — holding a picker of its own: a saturation/value square,
 an upright hue bar and alpha bar beside it as tall as it is, and a column of the four channel
-numbers under an `INT`/`FLOAT` toggle for the space they are in. A hex field and a `COPY`
-button run underneath.
+numbers under an `INT`/`FLOAT` toggle for the space they are in. A hex field, the
+[eyedropper](#the-eyedropper) and a `COPY` button run underneath.
 
 **The hex field is what silvia's four HSLA sliders bought and a picker alone does not**: a
 color written down, pasted, matched to a brand, carried out of a design tool. It takes `#rgb`,
@@ -2955,6 +2955,31 @@ The picker's state is named by the control it belongs to (`ui::color::picker`'s 
 node and key on the canvas, an anchor in Preferences), not by one shared id: two different
 swatches opened one after another must not inherit each other's typed text or hue. Both are
 dropped the moment the popup is dismissed, so the next open starts on its own color.
+
+### The eyedropper
+
+**A click on a picture is a color** (`ui/eyedropper.rs`, `app/eyedropper.rs`). The pipette in the
+color popup arms it, so a node's color, a clip's and Preferences' all have it. The popup is put
+away, the pointer is a crosshair, and a tag beside it shows the color under it and says what to do.
+The next click on a picture takes the color there: an Output's or a source's on its node, the
+timeline's viewer, a deck's, the mix, in its panel or behind the canvas. A picture window is a
+window of its own, on a thread of its own, and is not one of them.
+
+- The color is the average of 5 by 5 texels of the picture itself, not of the screen, so the size
+  it is shown at has no part in it. A clear texel weighs nothing. It is read as
+  [rendering.md](rendering.md#a-color-off-a-picture) says, and lands some frames later.
+- It goes back through the popup as a color picked in its square does: the same command, one undo
+  step. The alpha stays what it was, and a clear color becomes solid.
+- `Escape` and a right click give it up, and the popup is back. A click off every picture, on a
+  clear one, or on a window over one does nothing, and it is still armed. While it is armed nothing
+  under the pointer hears a click.
+- It is given up when its popup is no longer drawn: another tab, or its node deleted.
+
+**For a clip's effect it reads the clip as it was before its effects.** What a Chroma Key leaves in
+the viewer has no screen in it, and the screen's color is what is wanted. So where the color is an
+effect's and the pointer is on a clip that has that effect, the point is taken back through the
+clip's place, turn and mirror to the picture its patch is given. An effect before the key that
+moves the picture is not taken back.
 
 ## The axes chip
 

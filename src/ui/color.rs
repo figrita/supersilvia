@@ -15,6 +15,8 @@
 //! the field was showing commits a string one frame behind the color the click just picked,
 //! putting the old color straight back. That is a picked color reverting on every click.
 
+use crate::graph::NodeId;
+use crate::ui::eyedropper;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::ecolor::{Hsva, HsvaGamma};
 use eframe::egui::emath::remap_clamp;
@@ -213,7 +215,7 @@ fn bytes(value: [f32; 4]) -> [u8; 4] {
 }
 
 /// The color egui paints and picks with.
-fn to_color32(value: [f32; 4]) -> Color32 {
+pub(super) fn to_color32(value: [f32; 4]) -> Color32 {
     let [r, g, b, a] = bytes(value);
     Color32::from_rgba_unmultiplied(r, g, b, a)
 }
@@ -541,11 +543,17 @@ fn edited(text: &str, showing: [f32; 4]) -> bool {
 /// `color_edit_button_srgba` renders a swatch button that opens a further popup of its own,
 /// so nesting it gives a swatch that appears to do nothing.
 ///
+/// `node` is the one the color is a control of, which the [eyedropper] is told: on a timeline a
+/// click for an effect's color reads the clip as it was before its effects.
+///
 /// Returns the new color when it changed, and whether the user clicked away to dismiss.
+///
+/// [eyedropper]: crate::ui::eyedropper
 pub fn picker(
     ui: &mut Ui,
     at: eframe::egui::Pos2,
     owner: impl std::hash::Hash + std::fmt::Debug,
+    node: Option<NodeId>,
     value: [f32; 4],
     theme: &Theme,
 ) -> (Option<[f32; 4]>, bool) {
@@ -556,6 +564,15 @@ pub fn picker(
     // node and its key on the canvas, an anchor in the preferences window — because the
     // picker is the same instrument wherever it is opened from.
     let popup_id = ui.id().with(("colpicker", owner));
+    match eyedropper::of(ui.ctx(), popup_id) {
+        eyedropper::For::Another => {}
+        eyedropper::For::Waiting => return (None, false),
+        // As solid as the color was, and a clear one becomes solid, or nothing would be seen.
+        eyedropper::For::Color([r, g, b]) => {
+            let alpha = if value[3] > 0.0 { value[3] } else { 1.0 };
+            return (Some([r, g, b, alpha]), false);
+        }
+    }
     let hex_id = popup_id.with("hex");
     let state_id = popup_id.with("hsva");
     let shown = crate::ui::popup::Popup::new(popup_id, at).show(ui.ctx(), theme, |ui| {
@@ -617,7 +634,7 @@ pub fn picker(
             .data_mut(|d| d.get_temp::<String>(hex_id))
             .unwrap_or_else(|| canonical.clone());
 
-        // The hex field and the clipboard beside it: copying a color out means
+        // The hex field with the eyedropper and the clipboard beside it: copying a color out means
         // copying the string, so the button belongs against the string rather
         // than up among the channel numbers, which are not what gets pasted.
         let response = ui
@@ -627,9 +644,10 @@ pub fn picker(
                     .font(FontId::proportional(theme::FONT_TINY))
                     .text_color(theme.text_primary())
                     .background_color(theme.bg_interactive())
-                    .desired_width(content - COPY - GAP)
+                    .desired_width(content - COPY - eyedropper::BUTTON - 2.0 * GAP)
                     .show(ui)
                     .response;
+                eyedropper::button(ui, popup_id, node, theme);
                 if worded(ui, "COPY", COPY, theme)
                     .on_hover_text("Copy the hex value")
                     .clicked()

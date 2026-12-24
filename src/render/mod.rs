@@ -38,6 +38,7 @@ pub mod adapter;
 pub mod composite;
 #[allow(unsafe_code)]
 pub mod dmabuf;
+pub mod eyedropper;
 pub mod gpu;
 pub mod lease;
 pub mod link;

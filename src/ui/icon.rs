@@ -82,6 +82,8 @@ pub enum Icon {
     Safe,
     /// The levels of a picture: a histogram.
     Scopes,
+    /// A color taken from a picture: a pipette.
+    Eyedropper,
     /// Two that go together: two links of a chain.
     Link,
     /// Shown, and not: an eye, and one struck through.
@@ -213,6 +215,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         | Icon::Above
         | Icon::Safe
         | Icon::Scopes
+        | Icon::Eyedropper
         | Icon::Link
         | Icon::Eye
         | Icon::EyeOff

@@ -43,6 +43,7 @@ mod carry;
 pub mod crashlog;
 mod document;
 mod edit;
+mod eyedropper;
 mod files;
 mod frame;
 pub mod gpu;
@@ -216,6 +217,7 @@ pub struct App {
     project_name_ask: Option<crate::ui::project_name::ProjectNameState>,
     /// The unsaved edits written into `.autosave/`, off the frame thread.
     autosave: autosave::Autosave,
+    dropper: eyedropper::Dropper,
     /// The window is closing and its question has been answered, so the close guard lets the
     /// next `close_requested` through.
     closing: bool,
@@ -500,6 +502,7 @@ impl App {
             dialog_answer: None,
             imports: imports::Imports::default(),
             autosave: autosave::Autosave::default(),
+            dropper: eyedropper::Dropper::default(),
             closing: false,
             title: String::new(),
             show: Show::default(),

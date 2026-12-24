@@ -458,6 +458,7 @@ impl eframe::App for App {
         self.media
             .load_one_picture(ui.ctx(), self.doc.graph(), &self.project);
 
+        self.open_eyedropper(ui.ctx());
         // `Escape` while a control waits for a MIDI message stops the wait and binds nothing.
         // Consumed before any shortcut, popup, field or scrub reads the key, so it means only
         // this on the frame it lands.
@@ -1041,6 +1042,7 @@ impl eframe::App for App {
         // After every edit this frame made.
         self.autosave_tick(ui.ctx().input(|i| i.time));
 
+        self.close_eyedropper(ui.ctx());
         if timing_paint {
             self.mark_paint(ui.ctx(), PaintMark::End);
         }
@@ -1470,6 +1472,8 @@ impl App {
         if let Some(background) = out.background
             && let Some(callback) = self.mix_cover(background.rect)
         {
+            let fit = crate::render::Fit::Cover;
+            self.offer(ui, background.rect, fit, |p| p.mixer.clone());
             ui.painter().set(background.slot, callback);
         }
         // One paint callback per picture on a node, blitting its own published frame into
@@ -1581,6 +1585,9 @@ impl App {
         let Some(viewer) = &self.viewer else {
             return;
         };
+        self.offer(ui, thumb.rect, thumb.fit, |p| {
+            p.picture(thumb.node, thumb.port)
+        });
         ui.painter().set(
             thumb.slot,
             viewer.node_callback(
@@ -1648,8 +1655,11 @@ impl App {
             crate::render::Display::Output(node) => self.link.published().picture(node, None),
             crate::render::Display::Mixer => self.link.published().mixer.clone(),
         };
-        let aspect = shown.map_or(0.0, |p| p.width as f32 / p.height.max(1) as f32);
+        let aspect = shown
+            .as_ref()
+            .map_or(0.0, |p| p.width as f32 / p.height.max(1) as f32);
         self.report_pointer(ui, crate::pointer::Surface::Preview, rect, aspect);
+        self.offer(ui, rect, crate::render::Fit::Letterbox, |_| shown);
 
         // The box's own black ground is under it, as every picture box has: the picture is
         // premultiplied and shown over black, its bars black with it.

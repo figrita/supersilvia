@@ -411,6 +411,7 @@ fn anchors(ui: &mut Ui, state: &mut PrefsState, theme: &Theme, actions: &mut Vec
             ui,
             rect.left_bottom(),
             ("prefs", anchor),
+            None,
             rgba(anchor.of(theme)),
             theme,
         );
