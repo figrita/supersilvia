@@ -11,26 +11,21 @@
 //! since a source has a rate of its own.
 //!
 //! **A row holds one clip at a time, except where two neighbors overlap, and the overlap is the
-//! transition.** What a row may hold is [`Row::check`], and every edit keeps it.
+//! cross-fade.** What a row may hold is [`Row::check`], and every edit keeps it.
 
 pub mod automation;
 pub mod curve;
 pub mod edit;
 pub mod layer;
-pub mod paint;
 pub mod wave;
-pub mod ways;
 pub mod words;
 
 use crate::graph::{NodeId, PortRef};
-use crate::mixer::Method;
 use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
-use paint::Paint;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use ways::{Crossed, Enter, Way};
 use words::{Style, Words};
 
 /// A count of the timeline's frames.
@@ -193,8 +188,6 @@ pub enum Source {
     Output(NodeId),
     /// Words.
     Text(Words),
-    /// A plain color, or a gradient.
-    Color(Paint),
 }
 
 impl Source {
@@ -202,14 +195,14 @@ impl Source {
     pub fn asset(&self) -> Option<&str> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) | Self::Color(_) => None,
+            Self::Output(_) | Self::Text(_) => None,
         }
     }
 
     pub fn asset_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) | Self::Color(_) => None,
+            Self::Output(_) | Self::Text(_) => None,
         }
     }
 
@@ -260,21 +253,17 @@ pub enum Fit {
     Inside,
     /// All of the frame covered.
     Fill,
-    /// All of it inside the frame, and the frame filled behind it with the same picture, blurred
-    /// and darker. The clip's place, Scale and Turn are the picture's in front.
-    Blurred,
     /// A pixel of it to a pixel of the frame. What words are, being drawn for the frame.
     Own,
 }
 
 impl Fit {
-    pub const ALL: [Self; 4] = [Self::Inside, Self::Fill, Self::Blurred, Self::Own];
+    pub const ALL: [Self; 3] = [Self::Inside, Self::Fill, Self::Own];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Inside => "Fit inside",
             Self::Fill => "Fill the frame",
-            Self::Blurred => "Blurred behind",
             Self::Own => "Its own size",
         }
     }
@@ -284,7 +273,7 @@ impl Fit {
         let across = f64::from(frame.0) / f64::from(picture.0.max(1));
         let down = f64::from(frame.1) / f64::from(picture.1.max(1));
         match self {
-            Self::Inside | Self::Blurred => across.min(down),
+            Self::Inside => across.min(down),
             Self::Fill => across.max(down),
             Self::Own => 1.0,
         }
@@ -492,14 +481,6 @@ pub struct Clip {
     /// The clips that share one move, trim and cut together: a video and its own sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<u32>,
-    /// How it comes in over the clip before it, where the two overlap.
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub enter: Enter,
-    /// How its picture comes in and goes over its fades. A sound only fades.
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub comes: Way,
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub goes: Way,
     #[serde(default, skip_serializing_if = "is_default")]
     pub fit: Fit,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -554,9 +535,6 @@ impl Clip {
             off: false,
             fade: (0, 0),
             link: None,
-            enter: Enter::default(),
-            comes: Way::default(),
-            goes: Way::default(),
             fit: Fit::default(),
             blend: Blend::default(),
             mirror: false,
@@ -568,6 +546,14 @@ impl Clip {
     /// The first frame it is no longer on.
     pub fn end(&self) -> Frames {
         self.start + self.length
+    }
+
+    /// Where one of its ends is.
+    pub fn edge(&self, end: End) -> Frames {
+        match end {
+            End::Start => self.start,
+            End::Finish => self.end(),
+        }
     }
 
     /// Whether it is on `frame`.
@@ -989,10 +975,8 @@ impl Clip {
             self.through = None;
         }
         self.fit_fades(End::Start);
-        match &mut self.source {
-            Source::Text(words) => words.style.settle(),
-            Source::Color(paint) => paint.settle(),
-            _ => {}
+        if let Source::Text(words) = &mut self.source {
+            words.style.settle();
         }
         self.knobs.retain(|knob, _| !self.curves.contains_key(knob));
         for (knob, value) in std::mem::take(&mut self.knobs) {
@@ -1386,27 +1370,16 @@ pub struct Layer {
     pub over: Option<Over>,
 }
 
-/// The second clip of a transition.
+/// The second clip of a cross-fade.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Over {
     pub clip: ClipId,
     pub shot: Shot,
     /// Its own, which need not be the first clip's: each is blended with what is beneath, and
-    /// the way across is from one of those to the other.
+    /// the fade is from one of those to the other.
     pub blend: Blend,
-    pub across: Across,
     /// How much of the way across, more than 0 and less than 1.
     pub amount: f32,
-}
-
-/// How a transition is drawn, of the two clips each as it is placed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Across {
-    /// By one of the mixer's crossings.
-    Mixed(Method),
-    /// The second clip's whole frame moves over the first's, by the second's [`Moved::by`]: what
-    /// is in it is the second clip or nothing, and the rest is the first.
-    Slid,
 }
 
 /// A picture, and where in the frame it goes.
@@ -1432,63 +1405,9 @@ pub struct Shot {
     /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
     pub opacity: f32,
-    /// How much of that is not the clip's own placing.
-    pub moved: Moved,
-}
-
-/// What the way a clip comes in, goes or gives way to the next has added to its placing, for what
-/// is moved with the clip's picture and is not placed as that is.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Moved {
-    /// In [`Shot::at`]'s units. The frame the clip is seen in moves with it, so a picture larger
-    /// than the frame has none of the rest of it come first.
-    pub by: [f32; 2],
-    /// Larger and round about the picture's own middle.
-    pub times: f32,
-    pub turn: f32,
-    /// The picture larger inside its own sides, which stay where they are. A smaller one goes on
-    /// to them as in a mirror.
-    pub zoom: f32,
-}
-
-impl Default for Moved {
-    fn default() -> Self {
-        Self {
-            by: [0.0; 2],
-            times: 1.0,
-            turn: 0.0,
-            zoom: 1.0,
-        }
-    }
 }
 
 impl Shot {
-    /// What fills the frame behind it, where its Fit has that: a picture of the frame's own shape
-    /// and size, wherever the clip's own is put, that comes in and goes with the clip as one.
-    pub fn behind(&self) -> Option<Self> {
-        let Moved {
-            by, times, turn, ..
-        } = self.moved;
-        // The frame's middle, about the picture's own.
-        let own = [self.at[0] - by[0], self.at[1] - by[1]];
-        let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
-        let off = [
-            times * (cos * own[0] - sin * own[1]),
-            times * (sin * own[0] + cos * own[1]),
-        ];
-        (self.fit == Fit::Blurred).then(|| Self {
-            fit: Fit::Fill,
-            at: [self.at[0] - off[0], self.at[1] - off[1]],
-            scale: times,
-            turn,
-            crop: [0.0; 4],
-            round: 0.0,
-            feather: 0.0,
-            mirror: false,
-            ..self.clone()
-        })
-    }
-
     /// Half its width and half its height in the frame, the frame being 2 tall: all of the
     /// picture, before its crop and its turn. What draws it and the handles round it both ask
     /// here, so they agree.
@@ -1518,8 +1437,7 @@ pub enum Picture {
 }
 
 impl Timeline {
-    /// `clip`'s picture as it is placed on `frame`, from `picture`: before what the way it comes
-    /// in or goes adds to it.
+    /// `clip`'s picture as it is placed on `frame`, from `picture`: before its fades.
     pub fn shot(clip: &Clip, frame: Frames, picture: Picture) -> Shot {
         let knob = |k| clip.knob(k, frame);
         // Words have no edge of their own to shape.
@@ -1534,7 +1452,6 @@ impl Timeline {
                 // A patch of words is a patch of the whole frame, with the words in it.
                 (Source::Text(_), Picture::Output(_), Some(_)) => Fit::Inside,
                 (Source::Text(_), ..) => Fit::Own,
-                (Source::Color(_), ..) => Fit::Fill,
                 _ => clip.fit,
             },
             at: [knob(Knob::X), knob(Knob::Y)],
@@ -1550,65 +1467,49 @@ impl Timeline {
             feather: edge(Knob::Feather),
             mirror: clip.mirror,
             opacity: knob(Knob::Opacity),
-            moved: Moved::default(),
         }
     }
 
     /// The picture rows' layers on `frame`, back first, each clip's texture where `picture`
     /// says it is. A clip that is off or that `picture` has nothing for is left out: the other half
-    /// of a transition is then shown whole.
+    /// of a cross-fade is then shown whole.
     pub fn layers(
         &self,
         frame: Frames,
         mut picture: impl FnMut(&Clip) -> Option<Picture>,
     ) -> Vec<Layer> {
-        let mut layers = Vec::new();
-        let aspect = self.frame.0 as f32 / self.frame.1.max(1) as f32;
-        for row in self.outward(RowKind::Picture) {
-            if row.off {
-                continue;
+        let mut one = |clip: &Clip| {
+            if clip.off {
+                return None;
             }
-            let mut one = |clip: &Clip| {
-                if clip.off {
-                    return None;
-                }
-                let mut shot = Self::shot(clip, frame, picture(clip)?);
-                let into = (frame - clip.start) as f64 + 0.5;
-                ways::come_and_go(clip, into, &mut shot, aspect);
-                Some(Layer {
-                    clip: clip.id,
-                    shot,
-                    blend: clip.blend,
-                    over: None,
-                })
-            };
-            let (first, second) = match row.showing(frame) {
-                None => (None, None),
-                Some(Showing::One(clip)) => (one(clip), None),
-                Some(Showing::Between(first, second, amount)) => match (one(first), one(second)) {
-                    (Some(mut a), Some(mut b)) => {
-                        let crossed =
-                            ways::cross(second.enter, &mut a.shot, &mut b.shot, amount, aspect);
-                        match crossed {
-                            Crossed::Both => (Some(a), Some(b)),
-                            Crossed::Into(across) => {
-                                a.over = Some(Over {
-                                    clip: b.clip,
-                                    shot: b.shot,
-                                    blend: b.blend,
-                                    across,
-                                    amount: amount as f32,
-                                });
-                                (Some(a), None)
-                            }
-                        }
-                    }
-                    halves => halves,
+            let mut shot = Self::shot(clip, frame, picture(clip)?);
+            let (come, gone) = clip.here((frame - clip.start) as f64 + 0.5);
+            shot.opacity *= (come * gone) as f32;
+            Some(Layer {
+                clip: clip.id,
+                shot,
+                blend: clip.blend,
+                over: None,
+            })
+        };
+        let rows = self.outward(RowKind::Picture).into_iter();
+        rows.filter(|row| !row.off)
+            .filter_map(|row| match row.showing(frame)? {
+                Showing::One(clip) => one(clip),
+                Showing::Between(first, second, amount) => match (one(first), one(second)) {
+                    (Some(first), Some(second)) => Some(Layer {
+                        over: Some(Over {
+                            clip: second.clip,
+                            shot: second.shot,
+                            blend: second.blend,
+                            amount: amount as f32,
+                        }),
+                        ..first
+                    }),
+                    (first, second) => first.or(second),
                 },
-            };
-            layers.extend(first.into_iter().chain(second));
-        }
-        layers
+            })
+            .collect()
     }
 }
 

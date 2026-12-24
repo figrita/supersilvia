@@ -609,15 +609,6 @@ pub fn contrast(a: Color32, b: Color32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// Whichever of black and white reads better on an opaque color.
-pub fn reading(ground: Color32) -> Color32 {
-    if contrast(Color32::BLACK, ground) > contrast(Color32::WHITE, ground) {
-        Color32::BLACK
-    } else {
-        Color32::WHITE
-    }
-}
-
 /// Radii, from the design system: tight everywhere, a node's top the roundest.
 pub const RADIUS_SHARP: u8 = 2;
 pub const RADIUS_SM: u8 = 3;

@@ -2594,14 +2594,18 @@ the frame is a clip of its own, with the place, the edge and the keys any clip h
 most editors have, can be lost, left behind by a move, and longer than what is under it.
 
 **Nothing after an edit moves by itself, unless a switch says so.** A row that closed its own gaps
-would take the other rows out of step, so closing one is a command. Rippling does it with every
-edit, and has what is on the other rows go with the picture it begins over, so words, cutaways and
-voices stay with their scene. An edit names every clip it changes, so a rippled one is more names
-in the same list and no other kind of edit. **Rejected: rippling as a property of a row**, saved
-with it. It is how a hand works and not what a timeline is, as catching on edges is. **Rejected:
-leaving what is linked to nothing where it is.** After one shot is deleted every cutaway after it
-would be over another scene. **Rejected: cutting short a cutaway or a voice whose place is taken.**
-It goes on another row, since nothing would say what the film has lost.
+would take the other rows out of step, so closing one is a command. Rippling does it with every edit
+of the film, and does it to time: a stretch is taken out or put in, on every row at once, so words,
+cutaways and voices stay with their scene. Two functions say where a frame is after that, and
+nothing says what a clip is about. An edit names every clip it changes, so a rippled one is more
+names in the same list and no other kind of edit. The keys of automation rows are moved by the same
+two functions. They are in nodes and not in the timeline, so an edit has them beside its changes, as
+they are after it: a drag that takes out a stretch and gives it back has every key again. A key in a
+stretch that is taken out goes, since it says how the number was over a scene that is not there.
+**Rejected: rippling as a property of a row**, saved with it. It is how a hand works and not what a
+timeline is, as catching on edges is. **Rejected: leaving what is linked to nothing where it is.**
+After one shot is deleted every cutaway after it would be over another scene. **Rejected: cutting
+short or taking out what lay over a shot that goes.** Nothing would say what the film has lost.
 
 **Retiming is a function feeding the Time input.** Trimming, reversing, freeze-frame and
 speed ramps are all that, which is why time was made an input port in the first place; what

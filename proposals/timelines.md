@@ -32,7 +32,7 @@ The program stays about the size it is and starts as fast as it does.
 | reading and seeking video | GStreamer, all-intra copies, any frame at one cost | nothing |
 | pictures and GIFs | the decoders the nodes use | nothing |
 | words | the Text node's rasterizer | nothing |
-| layering, fades, wipes | the renderer, the mixer's blends | shaders |
+| layering, fades | the renderer, the mixer's blends | shaders |
 | writing MP4, WebM and GIF | the render job and its encoders | nothing |
 | sound in the file | the render and the recording have it, from the one mix | nothing |
 | hearing several sounds at once | the monitor mixes any number, in stereo | nothing |
@@ -114,8 +114,10 @@ inputs; for cutting video that is backwards.
 **A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other. What
 moves the rest of a row is a command a hand gives each time: closing a gap, freezing a frame.
 
-**Unless Ripple is on**, a switch beside the magnet: then every edit pushes or pulls what comes after
-it, and leaves no gap and no overlap. It is off to begin with. Two things keep it small:
+**Unless Ripple is on**, a switch beside the magnet: then an edit of the film, which is the lowest row
+of pictures that are not words, takes time out or puts some in, and everything later on every row
+goes along. A clip that is moved still leaves a gap. It is off to begin with. Two things keep it
+small:
 
 - **An edit names every clip it changes.** `Command::EditTimeline` carries each clip as it will be,
   and applies them as one step or not at all. A plain move carries one clip, a rippled one carries
@@ -123,22 +125,16 @@ it, and leaves no gap and no overlap. It is off to begin with. Two things keep i
 - What a gesture changes is worked out by one function from the timeline and the gesture, with the
   switch on or off. The picture under the pointer while dragging is drawn from the same answer.
 
-Everything on the other rows goes with the picture it begins over, and what is linked to a clip goes
-with it.
+What is linked to a clip goes with it.
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
-transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
-it one of the mixer's wipes, a push, a cover, a dip or a zoom through. Choosing one for a clip that
+cross-fade**. Drag one clip's edge over the next and they cross-fade. Giving one to a clip that
 only touches the one before makes the overlap, about the cut and moving nothing else. A new clip
 never makes one: it goes after the clip it is dropped on. There is no transition object to add, lose
-or line up. A clip on its own comes in and goes over its fades the same way: it fades, slides, rises,
-pops, zooms or spins.
+or line up. A clip on its own fades in and out.
 
 **A picture of another shape than the frame** fits inside it, fills it, or is its own size, by the
-clip's **Fit**. **Blurred behind** fits it inside and fills the frame behind it with the same
-picture, blurred and a little darker, as a wide video is shown on an upright phone. The two are
-one picture: they fade, cross and come in together. The handles, Scale and Turn are for the one in
-front.
+clip's **Fit**.
 
 ### The gestures
 
@@ -151,9 +147,9 @@ front.
 | `[` and `]` | bring the start or the end of the same clips to the playhead |
 | `Delete` | takes it out and leaves the gap |
 | `Shift`+`Delete` | takes it out and closes the gap |
-| `B` | Ripple on or off: with it on, what comes after an edit moves with it |
+| `B` | Ripple on or off: with it on, what comes after an edit of the film moves with it |
 | *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
-| *Transition* | how a clip comes in from the one it meets: a cut, a cross-fade, a wipe, a push |
+| *Cross-fade*, `X` | half a second of the two clips that meet there, or a cut again |
 | *Cut to the beat* | the selected pictures one after another, each for one, two, four or eight beats of the music |
 | *Select from here on* | every clip from there on, on every row, to move together |
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |
@@ -268,9 +264,6 @@ twice when they are, and it carries nothing across a loop's wrap that they do no
 
 A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
 behind it, and is placed by the same handles as a picture, sharp at any Scale.
-
-A **color clip** is one color over the whole frame, or a gradient from one to another: behind a title,
-cut down to a bar behind a name, or a flash. It is placed, cut, faded and patched as a picture is.
 
 **Captions** are text clips on a row of their own in front of the pictures, one style for all of them,
 typed in a list with their times beside them. A `.srt` file is read and written. Nothing listens and
@@ -390,7 +383,7 @@ Each step is something to use. The first four are built, and `docs/` says how ea
 2. **Cut.** The tab, the rows, drag from Media, move, trim, cut, catch, undo. The
    viewer with handles. Outputs as clips. Fades and cross-fades. Volumes. The frame shapes. The
    timeline as an output: A and B, a window, Render, Record and Send. *A finished video.*
-3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. The wipes. Marks and beats
+3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. Marks and beats
    to catch on. Loop and GIF. *A post, and a loop.*
 4. **Patches.** Make a patch of it, and Lens. Keyframes on clips. *What no other editor does.*
    Not built: cycles, and lanes on knobs.

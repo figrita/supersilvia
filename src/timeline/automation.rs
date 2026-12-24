@@ -4,8 +4,11 @@
 //! holds. Its keys are counted from the timeline's first frame.
 
 use super::curve::Curve;
-use crate::graph::ControlRange;
+use crate::graph::{ControlRange, NodeId};
 use serde::{Deserialize, Serialize};
+
+/// The keys of the automation rows of one timeline, by the nodes those are.
+pub type Automations = Vec<(NodeId, Curve)>;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Automation {

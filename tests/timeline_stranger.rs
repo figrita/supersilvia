@@ -254,13 +254,6 @@ impl Desk<'_> {
         self.h.run_steps(2);
     }
 
-    fn pick(&mut self, list: &str, entry: &str) {
-        self.h.get_by_label_contains(list).click();
-        self.h.run_steps(3);
-        self.h.get_by_label(entry).click();
-        self.h.run_steps(2);
-    }
-
     fn of(&self, file: &str, kind: RowKind) -> Vec<Clip> {
         let named = |c: &&Clip| c.source.asset().is_some_and(|a| a.ends_with(file));
         let clips = self.timeline().clips().filter(named);
@@ -509,12 +502,12 @@ fn a_film_is_made_saved_opened_again_and_undone() {
         "harbor 0..500, harbor 500..875 from 30.00, crossing 875..1838"
     );
 
-    // A transition where the first video meets the second.
+    // A cross-fade where the first video meets the second.
     let second = d.of("crossing.mkv", RowKind::Picture)[0].clone();
     let at = d.place("Picture 1", second.start + 5 * FPS);
     d.click(at);
-    d.pick("choose method", "Radial wipe");
-    d.done("a transition", 1);
+    d.press(Key::X);
+    d.done("a cross-fade", 1);
     // Half a second about the cut, and what is heard goes on as it was: the picture of the second
     // begins that much before its sound does.
     let film = "harbor 0..500, harbor 500..882 from 30.00, crossing 869..1838 from -0.24, \

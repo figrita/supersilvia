@@ -7,14 +7,13 @@ use super::acts::Acts;
 use super::{Named, Rename, keys};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{are_off, closing, ending, freezing, from_on};
+use crate::timeline::edit::{are_off, ending, freezing, from_on};
 use crate::timeline::layer::Beneath;
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use crate::ui::timeline::CaptionFile;
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
-use std::collections::BTreeSet;
 
 /// What the menu over the rows was opened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +79,8 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         ("Trim start to playhead", &keys::TRIM_START, End::Start),
         ("Trim end to playhead", &keys::TRIM_END, End::Finish),
     ] {
-        if entry(ui, label, Some(key), open && !acts.trimmed(end).is_empty()) {
+        let trims = !acts.trimmed(end).changes.is_empty();
+        if entry(ui, label, Some(key), open && trims) {
             acts.trim(end);
         }
     }
@@ -144,7 +144,16 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Freeze frame", None, open && freezes) {
         acts.freeze(id);
     }
-    transition(ui, acts, &selected);
+    let meeting = crossings::Meeting::on(timeline);
+    let cuts = meeting.of(timeline, &selected);
+    let cross = if !cuts.is_empty() && meeting.all_cross(timeline, &cuts) {
+        "Take the cross-fade off"
+    } else {
+        "Cross-fade"
+    };
+    if entry(ui, cross, Some(&keys::CROSS), open && !cuts.is_empty()) {
+        acts.cross();
+    }
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
@@ -154,32 +163,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         acts.end_with_pictures();
     }
     patch(ui, acts, clip);
-}
-
-/// How the pictures of a selection come in from the ones they meet.
-fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
-    let timeline = acts.view.timeline;
-    let on = crossings::Meeting::on(timeline);
-    let meeting = |c: &&Clip| {
-        let picture = c.source.kind() == RowKind::Picture;
-        picture && selected.contains(&c.id) && on.over(c).is_some()
-    };
-    let meeting: Vec<&Clip> = timeline.clips().filter(meeting).collect();
-    ui.add_enabled_ui(acts.open() && !meeting.is_empty(), |ui| {
-        let offered = icon::submenu_button(ui, "Transition", |ui| {
-            for (label, way) in crossings::ways() {
-                let now = |c: &&Clip| on.way(c) == way;
-                if radio(ui, label, meeting.iter().all(now), true) {
-                    acts.enter(&meeting.iter().map(|c| c.id).collect(), way);
-                    ui.close();
-                }
-            }
-        });
-        if meeting.is_empty() {
-            let why = "It is for a picture that meets the one before it.";
-            offered.response.on_disabled_hover_text(why);
-        }
-    });
 }
 
 /// The patch a clip is, or is shown through, or the one that could be made of it.
@@ -280,12 +263,11 @@ pub(super) fn automation_row(response: &Response, id: NodeId, acts: &mut Acts<'_
 
 fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {
     let open = acts.open();
-    // Grey as well where what is after it has no room to come any nearer.
-    let closes = row.filter(|row| !closing(acts.view.timeline, *row, at).is_empty());
-    if entry(ui, "Close this gap", None, open && closes.is_some())
-        && let Some(row) = closes
-    {
-        acts.close_gap(row, at);
+    let closes = row.map(|row| acts.closing(row, at));
+    let closes = closes.filter(|edit| open && !edit.changes.is_empty());
+    let chosen = entry(ui, "Close this gap", None, closes.is_some());
+    if let Some(edit) = closes.filter(|_| chosen) {
+        acts.edit(edit);
     }
     ui.separator();
     let some = acts.copied();
@@ -297,9 +279,6 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
         acts.add_line();
-    }
-    if entry(ui, "Add color", None, open) {
-        acts.add_color();
     }
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);

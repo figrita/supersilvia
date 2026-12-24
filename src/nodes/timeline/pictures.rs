@@ -19,9 +19,7 @@
 //! [`Pictures::waiting`].
 
 use super::near::{Near, Want};
-use super::paint::painted;
 use crate::nodes::Frame;
-use crate::timeline::paint::Paint;
 use crate::timeline::{ClipId, Knob, RowKind, Source, Timeline};
 use crate::video::clip::{Codec, Settings};
 use crate::video::lettering::Lettering;
@@ -87,10 +85,8 @@ pub enum State {
 
 struct Slot {
     clip: ClipId,
-    /// The file it shows, and nothing where it shows words or a color.
+    /// The file it shows, and nothing where it shows words.
     file: Option<String>,
-    /// The color it shows, and the frame it was made for.
-    paint: Option<(Paint, (u32, u32))>,
     /// Words in the middle of the whole frame, for a patch ([`Lettering::whole`]).
     whole: bool,
     /// The second of the file it was last asked for.
@@ -322,18 +318,14 @@ impl Pictures {
                     taken.push(None);
                     continue;
                 }
-                Source::Text(_) | Source::Color(_) => None,
+                Source::Text(_) => None,
                 source => source.asset().map(str::to_owned),
             };
             let second = want.clip.second_at(want.frame, timeline.fps);
             let free = |i: &usize| !taken.contains(&Some(*i));
-            // Words and a color are the clip's own, and a file's decoder is anyone's.
+            // Words are the clip's own, and a file's decoder is anyone's.
             let whole = file.is_none() && want.through.is_some();
-            let color = matches!(want.clip.source, Source::Color(_));
-            let own = |slot: &Slot| {
-                let same = slot.paint.is_some() == color && slot.whole == whole;
-                same && slot.clip == want.clip.id
-            };
+            let own = |slot: &Slot| slot.whole == whole && slot.clip == want.clip.id;
             let fits = |slot: &Slot| slot.file == file && (file.is_some() || own(slot));
             let there = (0..SLOTS.len()).filter(free).filter_map(|i| {
                 let slot = self.slots[i].as_ref().filter(|slot| fits(slot))?;
@@ -363,7 +355,6 @@ impl Pictures {
                 self.slots[slot] = Some(Slot {
                     clip: want.clip.id,
                     file,
-                    paint: None,
                     whole,
                     second,
                     reel: None,
@@ -462,14 +453,6 @@ impl Pictures {
                 // It says nothing now, whatever it said.
                 None => slot.frame = None,
             },
-            Source::Color(paint) => {
-                let of = (paint.clone(), timeline.frame);
-                if slot.paint.as_ref() != Some(&of) {
-                    slot.frame = Some(Arc::new(painted(paint, timeline.frame)));
-                    slot.paint = Some(of);
-                }
-                slot.exact = true;
-            }
             Source::Output(_) | Source::Sound(_) => {}
         }
     }
@@ -579,7 +562,7 @@ impl Pictures {
                     let blank = words.text.trim().is_empty();
                     (!blank && !exact, false)
                 }
-                Source::Output(_) | Source::Sound(_) | Source::Color(_) => (false, false),
+                Source::Output(_) | Source::Sound(_) => (false, false),
             };
             // A slot that was never to be had is not waited for.
             if index.is_some() {
@@ -716,8 +699,7 @@ impl Pictures {
         let slots = SLOTS.iter().zip(&self.slots);
         let open = slots.filter_map(|(port, slot)| {
             let slot = slot.as_ref()?;
-            let own = slot.paint.as_ref().map_or("words", |_| "color");
-            let what = slot.file.as_deref().unwrap_or(own);
+            let what = slot.file.as_deref().unwrap_or("words");
             let at = slot.reel.as_ref().map(|reel| match reel.at() {
                 Some(frame) => format!(" {frame}"),
                 None => " opening".to_string(),
@@ -796,6 +778,24 @@ mod tests {
         shown.collect()
     }
 
+    /// The slots in use on `frame` once `many` pictures of words are there, which are drawn beside
+    /// the tick.
+    fn drawn(
+        pictures: &mut Pictures,
+        timeline: &Timeline,
+        frame: Frames,
+        many: usize,
+    ) -> BTreeSet<&'static str> {
+        let mut held = BTreeSet::new();
+        let began = Instant::now();
+        while held.len() < many {
+            held = follow(pictures, timeline, frame, &held);
+            assert!(began.elapsed() < Duration::from_secs(30), "never drawn");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        held
+    }
+
     /// Where twenty pictures cut to twenty others, those that find no slot free are waited for
     /// and there on the next tick, and nobody is told there are too many.
     #[test]
@@ -804,7 +804,7 @@ mod tests {
         for i in 0..20 {
             let mut row = Row::new(RowId(100 + i), RowKind::Picture);
             for (n, start) in [(0, 0), (1, 30)] {
-                let source = Source::Color(Paint::default());
+                let source = Source::Text(Words::new("Hello"));
                 let clip = Clip::new(ClipId(200 + 2 * i + n), source, start, 30);
                 row.clips.push(clip);
             }
@@ -812,8 +812,7 @@ mod tests {
         }
         let timeline = Timeline::default().apply(&changes).unwrap();
         let mut pictures = Pictures::default();
-        let held = follow(&mut pictures, &timeline, 29, &BTreeSet::new());
-        assert_eq!(held.len(), 20);
+        let held = drawn(&mut pictures, &timeline, 29, 20);
         assert!(!pictures.waiting());
         let held = follow(&mut pictures, &timeline, 30, &held);
         assert_eq!(held.len(), 12, "the rest of the slots were on screen");
@@ -834,13 +833,7 @@ mod tests {
         };
         let (said, blank) = (says("Hello"), says(" \n"));
         let mut pictures = Pictures::default();
-        let mut held = BTreeSet::new();
-        let began = Instant::now();
-        while held.is_empty() {
-            held = follow(&mut pictures, &said, 5, &held);
-            assert!(began.elapsed() < Duration::from_secs(30), "never drawn");
-            std::thread::sleep(Duration::from_millis(2));
-        }
+        let held = drawn(&mut pictures, &said, 5, 1);
         assert!(follow(&mut pictures, &blank, 5, &held).is_empty());
         assert!(!pictures.waiting());
     }

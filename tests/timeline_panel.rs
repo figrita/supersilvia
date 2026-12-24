@@ -14,13 +14,11 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
-use supersilvia::mixer::Method;
 use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::layer::Beneath;
-use supersilvia::timeline::ways::{Crossing, Enter, Way};
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
@@ -1086,27 +1084,6 @@ fn a_length_is_typed_for_all_that_are_chosen() {
     assert_eq!(tab.h.state().undo_len(), steps + 1);
 }
 
-/// The words over the end of a picture that is made shorter go with it where the timeline ripples,
-/// and that is said.
-#[test]
-fn a_shorter_picture_says_which_words_it_took() {
-    let mut tab = Tab::new();
-    let clip = tab.patch_clip(10, 0, 90);
-    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 60, 20);
-    let mut row = supersilvia::timeline::Row::new(RowId(5), words.source.kind());
-    row.clips.push(words);
-    let first = Change::Put { row: ROW, clip };
-    tab.edit(vec![first, Change::AddRow { row, at: 0 }]);
-    tab.select(&[10]);
-    let node = tab.node;
-    tab.h.state_mut().desk_mut(node).ripple(true);
-    type_into(&mut tab, "clip length ", "1");
-    assert_eq!(tab.clip(10).length, 30);
-    assert!(tab.timeline().clip(ClipId(11)).is_none());
-    let said = "1 clip of words went with its picture.";
-    assert!(tab.h.query_by_label_contains(said).is_some());
-}
-
 /// Two patches one over the other, clip 11 in front of clip 10, both chosen.
 fn stacked<'a>(back: i64, front: i64) -> Tab<'a> {
     let mut tab = Tab::new();
@@ -1776,8 +1753,6 @@ fn a_video_and_its_sound_are_set_together() {
     tab.pick("keep pitch");
     assert_eq!((tab.clip(10).tape, tab.clip(11).tape), (false, true));
     tab.select(&[11]);
-    // A sound comes and goes by fading alone.
-    assert!(tab.h.query_by_label_contains("choose how it").is_none());
     tab.pick("keep pitch");
     assert!(!tab.clip(11).tape);
     tab.select(&[10, 11]);
@@ -1787,15 +1762,6 @@ fn a_video_and_its_sound_are_set_together() {
     tab.h.get_by_label("plays Hold").click();
     tab.h.run_steps(2);
     assert_eq!(tab.clip(10).speed, 0.0);
-    // How the picture comes in and goes is nothing to its sound.
-    for section in ["section Place", "section Look"] {
-        tab.h.get_by_label(section).click();
-        tab.h.run_steps(2);
-    }
-    pick(&mut tab, "choose how it comes", "Slide left");
-    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 0), (0, 0)));
-    pick(&mut tab, "choose how it goes", "Slide left");
-    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 15), (0, 0)));
 }
 
 /// The diamond puts a key at the playhead, a number turned elsewhere puts another, the arrows go
@@ -2354,101 +2320,8 @@ fn pick(tab: &mut Tab<'_>, list: &str, choice: &str) {
     tab.h.run_steps(2);
 }
 
-/// Open a swatch and type a color into its picker.
-fn paint(tab: &mut Tab<'_>, swatch: &str, typed_in: &str) {
-    let swatch = tab.h.get_by_label_contains(swatch).rect().center();
-    tab.click(swatch);
-    let fields = tab.h.query_all_by_role(egui::accesskit::Role::TextInput);
-    let mut fields = fields.collect::<Vec<_>>().into_iter();
-    let hex = |n: &egui_kittest::Node<'_>| n.value().is_some_and(|v| v.starts_with('#'));
-    fields.find(hex).expect("the picker's field").focus();
-    drop(fields);
-    tab.h.step();
-    tab.h
-        .key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
-    tab.h.step();
-    let typed = egui::Event::Text(typed_in.to_owned());
-    tab.h.input_mut().events.push(typed);
-    tab.h.step();
-    tab.key(egui::Key::Enter);
-    tab.click(swatch);
-}
-
-/// **A color clip has its color first**, and becomes a gradient and a plain one again.
 #[test]
-fn a_color_is_set_in_the_panel() {
-    use supersilvia::timeline::paint::Paint;
-    let mut tab = Tab::new();
-    let color = Source::Color(Paint::default());
-    tab.put(Clip::new(ClipId(10), color.clone(), 0, 60));
-    tab.put(Clip::new(ClipId(11), color, 60, 60));
-    tab.select(&[10]);
-    let of = |tab: &Tab<'_>, id| match &tab.clip(id).source {
-        Source::Color(paint) => paint.clone(),
-        other => panic!("{other:?}"),
-    };
-    let first = tab.rect("section Color").min.y;
-    assert!(first < tab.rect("section Place").min.y);
-    // It fills the frame, so there is no Fit to choose.
-    assert!(tab.h.query_by_label_contains("choose fit").is_none());
-    let frame = tab.frame();
-    at(tab.rect("scale top left").center(), frame.left_top());
-
-    paint(&mut tab, "clip color", "ff8000ff");
-    let orange = Ink([255, 128, 0, 255]);
-    assert_eq!(of(&tab, 10).color, orange);
-    assert!(tab.h.query_by_label_contains("second color").is_none());
-    // A gradient goes to black until it is told, from the top to the foot.
-    tab.h.get_by_label("fill Gradient").click();
-    tab.h.run_steps(2);
-    let black = Ink([0, 0, 0, 255]);
-    let is = Paint {
-        color: orange,
-        to: Some(black),
-        turn: 750,
-    };
-    assert_eq!(of(&tab, 10), is);
-    paint(&mut tab, "clip second color", "0000ff80");
-    assert_eq!(of(&tab, 10).to, Some(Ink([0, 0, 255, 128])));
-    type_into(&mut tab, "gradient direction ", "0.125");
-    assert_eq!(of(&tab, 10).turn, 125);
-
-    tab.snapshot("timeline_color");
-    // With both chosen each keeps what was not asked of it.
-    tab.select(&[10, 11]);
-    paint(&mut tab, "clip color", "ffffffff");
-    assert_eq!((of(&tab, 10).turn, of(&tab, 11).to), (125, None));
-    assert_eq!(
-        (of(&tab, 10).color, of(&tab, 11).color),
-        (Ink([255; 4]), Ink([255; 4]))
-    );
-    tab.h.get_by_label("fill Plain").click();
-    tab.h.run_steps(2);
-    assert_eq!((of(&tab, 10).to, of(&tab, 10).turn), (None, 125));
-}
-
-/// How a picture comes in is beside how long it takes, and one given to a clip with no fade is
-/// given half a second to be seen in.
-#[test]
-fn a_picture_comes_in_and_goes_its_own_way() {
-    let mut tab = chosen();
-    assert!(tab.h.query_by_label("keep pitch").is_none(), "a patch");
-    pick(&mut tab, "choose how it comes", "Slide left");
-    pick(&mut tab, "choose how it goes", "Pop");
-    let clip = tab.clip(10);
-    assert_eq!((clip.comes, clip.goes), (Way::SlideLeft, Way::Pop));
-    assert_eq!(clip.fade, (15, 15));
-    type_into(&mut tab, "clip fade in ", "0.2");
-    pick(&mut tab, "choose how it comes", "Rise");
-    assert_eq!(tab.clip(10).fade, (6, 15), "one with a length keeps it");
-    // The handles stay on where it rests, in the middle of its coming in.
-    tab.seek(0.0);
-    let corner = tab.frame().left_top();
-    at(tab.rect("scale top left").center(), corner);
-}
-
-#[test]
-fn a_transition_is_chosen_where_two_clips_meet() {
+fn a_cross_fade_is_a_length_where_two_clips_meet() {
     let mut tab = Tab::new();
     let clips = [(10, 0, 60), (11, 60, 60), (12, 150, 60)];
     let clips = clips.map(|(id, start, length)| Change::Put {
@@ -2457,32 +2330,23 @@ fn a_transition_is_chosen_where_two_clips_meet() {
     });
     tab.edit(clips.to_vec());
     let place = |tab: &Tab<'_>, id| (tab.clip(id).start, tab.clip(id).end());
-    let choose = |tab: &mut Tab<'_>, way: &str| {
-        tab.h.get_by_label_contains("choose method").click();
-        tab.h.run_steps(3);
-        tab.h.get_by_label(way).click();
-        tab.h.run_steps(2);
-    };
     let middle = tab.frame().center();
     // Neither the first nor one with a gap before it meets another.
     for second in [0.5, 6.0] {
         tab.seek(second);
         tab.click(middle);
-        assert!(tab.h.query_by_label("section Transition").is_none());
+        assert!(tab.h.query_by_label("section Cross-fade").is_none());
     }
     tab.seek(3.0);
     tab.click(middle);
-    assert!(tab.h.query_by_label("choose method Cut").is_some());
-    // Half a second about the cut, and as much from there on as is asked.
-    choose(&mut tab, "Radial wipe");
-    assert_eq!(tab.clip(11).enter, Enter::Mixed(Method::RadialWipe));
+    let lasts = |tab: &Tab<'_>| tab.h.query_by_label("cross-fade lasts 0.00 s").is_some();
+    assert!(lasts(&tab), "a cut");
+    // About the cut, for as long as is asked.
+    type_into(&mut tab, "cross-fade lasts", "0.5");
     assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 68), (53, 120)));
-    type_into(&mut tab, "transition lasts", "1");
+    type_into(&mut tab, "cross-fade lasts", "1");
     assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 75), (45, 120)));
-    choose(&mut tab, "Push left");
-    assert_eq!(tab.clip(11).enter, Enter::Moved(Crossing::PushLeft));
-    assert_eq!(place(&tab, 11), (45, 120), "as long as it was");
-    choose(&mut tab, "Cut");
+    type_into(&mut tab, "cross-fade lasts", "0");
     assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 60), (60, 120)));
 }
 
@@ -2675,7 +2539,6 @@ fn looks(name: &str, theme: Option<Theme>) {
     clip.set(Knob::Turn, 0.03);
     clip.key(Knob::Opacity, 60);
     clip.fade = (0, 15);
-    clip.goes = Way::SlideDown;
     tab.edit(vec![
         Change::Put {
             row: ROW,

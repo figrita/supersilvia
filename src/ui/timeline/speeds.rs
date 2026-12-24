@@ -3,6 +3,7 @@
 //! How fast clips go through what they play, as the rows' menus and the panel both change it.
 
 use super::View;
+use crate::timeline::automation::Automations;
 use crate::timeline::edit::{Edit, Paces, pacing_all, restating, ripple};
 use crate::timeline::{Clip, Frames, Timeline};
 
@@ -33,21 +34,22 @@ pub(super) fn is_at(clip: &Clip, speed: f64) -> bool {
 
 /// `of` with their speed as `set` leaves it, worked out from the timeline as it was in `from`: a
 /// length that was rounded once is not rounded again. `set` is told how far into the clip the
-/// playhead is.
+/// playhead is. `rippling` is the automation rows' keys as they were then.
 pub(super) fn pacing(
     view: &View<'_>,
     name: &'static str,
     from: &Timeline,
     of: Paces<'_>,
+    mut rippling: Option<Automations>,
     set: impl Fn(&mut Clip, Frames),
 ) -> Edit {
     let shape = |source: &_| view.media.shape(source).unwrap_or_default();
-    let then = pacing_all(from, of, shape, set);
+    let then = pacing_all(from, of, rippling.as_mut(), shape, set);
     let ids = then.with_links(of.ids);
-    let changes = if of.rippling {
+    let changes = if rippling.is_some() {
         ripple::between(view.timeline, &then)
     } else {
         restating(view.timeline, &then, &ids)
     };
-    Edit::new(name, changes).by(&ids)
+    Edit::new(name, changes).by(&ids).along(rippling)
 }

@@ -14,8 +14,7 @@ use supersilvia::timeline::edit::{
     Edit, cutting, fading, moving, placing, removing, setting, trimming,
 };
 use supersilvia::timeline::layer::Beneath;
-use supersilvia::timeline::paint::Paint;
-use supersilvia::timeline::words::Ink;
+use supersilvia::timeline::words::{Ink, Words};
 use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
 use supersilvia::{App, Command};
 
@@ -85,11 +84,9 @@ fn sources(timeline: &Timeline) -> Vec<&Source> {
 fn an_unfinished_save_comes_back_with_its_timeline() {
     let base = dir("unfinished");
     let (mut app, _, _, node) = cut_in(&base);
-    let gradient = Paint {
-        to: Some(Ink([0, 0, 0, 0])),
-        ..Paint::default()
-    };
-    place(&mut app, node, &[Source::Color(gradient)]);
+    let mut title = Words::new("Gorse Hill");
+    title.style.ink = Ink([255, 160, 40, 90]);
+    place(&mut app, node, &[Source::Text(title)]);
     app.save_project().unwrap();
     let was = Timeline::clone(timeline(&app, node));
     let friday = base.join("friday");
@@ -126,12 +123,12 @@ fn an_unfinished_save_comes_back_with_its_timeline() {
         assert!(app.project().resolve(file).is_file(), "{file}");
     }
     assert_eq!(back.assets(), was.assets());
-    let color = |timeline: &Timeline| {
+    let title = |timeline: &Timeline| {
         let mut all = sources(timeline).into_iter();
-        all.find(|s| matches!(s, Source::Color(_))).cloned()
+        all.find(|s| matches!(s, Source::Text(_))).cloned()
     };
-    assert!(color(back).is_some());
-    assert_eq!(color(back), color(&was));
+    assert!(title(back).is_some());
+    assert_eq!(title(back), title(&was));
 }
 
 /// **A patch made later is never one a clip already names**: here the one it was on is in a file

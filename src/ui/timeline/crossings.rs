@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! How the clips selected give way to the ones they meet, which the panel and a clip's menu both
-//! set.
+//! The cross-fades of the clips selected with the ones they meet, which the panel, a key and a
+//! clip's menu all set.
 
 use super::View;
 use crate::timeline::edit::ripple::film;
-use crate::timeline::edit::{Change, crossing, meeting, setting};
-use crate::timeline::ways::Enter;
+use crate::timeline::edit::{Change, crossing, meeting};
 use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Shape, Source, Timeline};
 use std::collections::{BTreeSet, HashMap};
-
-/// The step that is one way and then another.
-pub(super) const STEP: &str = "Change transition";
 
 /// How long a crossing is where there was a cut.
 pub(super) fn half(fps: Fps) -> Frames {
@@ -42,29 +38,30 @@ impl Meeting {
         self.0.get(&clip.id).copied()
     }
 
-    /// What a clip that meets another comes in by: `None` is a cut.
-    pub(super) fn way(&self, clip: &Clip) -> Option<Enter> {
-        let crosses = self.over(clip).is_some_and(|over| over > 0);
-        crosses.then_some(clip.enter)
+    /// Those of `selected` that begin at a cut: the pictures, or the sounds where no picture is.
+    pub(super) fn of(&self, timeline: &Timeline, selected: &BTreeSet<ClipId>) -> BTreeSet<ClipId> {
+        let chosen = || timeline.clips().filter(|c| selected.contains(&c.id));
+        let seen = |c: &&Clip| c.source.kind() == RowKind::Picture;
+        let picture = chosen().any(|c| seen(&c));
+        let cuts = chosen().filter(|c| seen(c) == picture && self.over(c).is_some());
+        cuts.map(|c| c.id).collect()
     }
 
-    /// The clips a key for a transition is for, by the cut each begins at: of `selected` the
-    /// pictures, or the sounds where no picture is, and where none of those meets one, the cut of
-    /// the film that is nearest to `at`.
+    /// Whether every one of `ids` crosses with the clip it meets.
+    pub(super) fn all_cross(&self, timeline: &Timeline, ids: &BTreeSet<ClipId>) -> bool {
+        let mut clips = timeline.clips().filter(|c| ids.contains(&c.id));
+        clips.all(|c| self.over(c).is_some_and(|over| over > 0))
+    }
+
+    /// The clips a key for a cross-fade is for, by the cut each begins at: those of `selected`,
+    /// and where none of them meets another, the cut of the film that is nearest to `at`.
     pub(super) fn meant(
         &self,
         timeline: &Timeline,
         selected: &BTreeSet<ClipId>,
         at: Frames,
     ) -> BTreeSet<ClipId> {
-        let chosen = || timeline.clips().filter(|c| selected.contains(&c.id));
-        let seen = |c: &&Clip| c.source.kind() == RowKind::Picture;
-        let of = |picture| chosen().filter(move |c| seen(c) == picture);
-        let some = of(chosen().any(|c| seen(&c)));
-        let some: BTreeSet<ClipId> = some
-            .filter(|c| self.over(c).is_some())
-            .map(|c| c.id)
-            .collect();
+        let some = self.of(timeline, selected);
         if !some.is_empty() {
             return some;
         }
@@ -76,34 +73,14 @@ impl Meeting {
     }
 }
 
-/// Every one there is, by what a menu calls it.
-pub(super) fn ways() -> impl Iterator<Item = (&'static str, Option<Enter>)> {
-    let all = Enter::all().map(|enter| (enter.label(), Some(enter)));
-    std::iter::once(("Cut", None)).chain(all)
-}
-
-/// The changes that have every one of `ids` come in this way, for as long as it does already.
-pub(super) fn entering(view: &View<'_>, ids: &BTreeSet<ClipId>, way: Option<Enter>) -> Vec<Change> {
-    let long = |now: Frames| match (way, now) {
-        (None, _) => 0,
-        (Some(_), 0) => half(view.timeline.fps),
-        (Some(_), now) => now,
-    };
-    let how = |clip: &mut Clip| clip.enter = way.unwrap_or(clip.enter);
-    crossed(view, view.timeline, ids, how, long)
-}
-
-/// The changes that leave each clip as `how` has it and crossing with the one it meets for `long`
-/// frames, given how many it did in `began`.
+/// The changes that leave each clip crossing with the one it meets for `long` frames, given how
+/// many it did in `began`.
 pub(super) fn crossed(
     view: &View<'_>,
     began: &Timeline,
     ids: &BTreeSet<ClipId>,
-    how: impl FnMut(&mut Clip),
     long: impl Fn(Frames) -> Frames,
 ) -> Vec<Change> {
     let shape = |s: &Source| -> Shape { view.media.shape(s).unwrap_or_default() };
-    let set = began.apply(&setting(began, ids, how));
-    let set = set.as_ref().unwrap_or(began);
-    crossing(view.timeline, set, ids, long, shape)
+    crossing(view.timeline, began, ids, long, shape)
 }

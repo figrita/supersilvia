@@ -8,11 +8,9 @@ use super::Soloed;
 use crate::command::Command;
 use crate::graph::{NodeId, Value};
 use crate::nodes::automationrow::KEYS;
-use crate::timeline::automation::Automation;
+use crate::timeline::automation::{Automation, Automations};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
-use crate::timeline::paint::Paint;
-use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -48,7 +46,7 @@ impl Acts<'_, '_> {
         self.desk.rows.head(self.view)
     }
 
-    fn edit(&mut self, edit: Edit) {
+    pub fn edit(&mut self, edit: Edit) {
         if self.open() {
             self.out.edit(self.view.node, edit);
         }
@@ -139,32 +137,39 @@ impl Acts<'_, '_> {
     }
 
     /// One end of what is under the playhead to it: of the clips a cut there would be of. Rippling
-    /// it is of the film where none is chosen, and the playhead goes with its picture.
+    /// it is of the film's clip there, and the playhead goes with its picture.
     pub fn trim(&mut self, end: End) {
-        let changes = self.trimmed(end);
-        let (timeline, at) = (self.timeline(), self.head());
-        let start = if self.desk.rippling() && end == End::Start && !changes.is_empty() {
-            let trims = edit::ripple::trims(timeline, &self.desk.selected, end, at);
-            let clips = trims.iter().filter_map(|id| timeline.clip(*id));
-            let clips = clips.min_by_key(|c| c.source.kind() == RowKind::Sound);
-            clips.map(|clip| clip.start)
-        } else {
-            None
-        };
-        self.say_gone(&changes);
-        self.change(Edit::new("Trim to playhead", changes));
+        let start = self.trims(end).filter(|_| end == End::Start);
+        let start = start.and_then(|id| Some(self.timeline().clip(id)?.start));
+        let edit = self.trimmed(end);
+        self.change(edit);
         if let Some(start) = start {
             self.seek(start);
         }
     }
 
-    pub fn trimmed(&self, end: End) -> Vec<Change> {
-        let (timeline, selected, at) = (self.timeline(), &self.desk.selected, self.head());
-        if self.desk.rippling() {
-            edit::ripple::trimming_to(timeline, selected, end, at, |s| self.shape(s))
-        } else {
-            edit::trimming_to(timeline, selected, end, at)
-        }
+    pub fn trimmed(&self, end: End) -> Edit {
+        let (timeline, at) = (self.timeline(), self.head());
+        let mut keys = self.along();
+        let changes = match (self.trims(end), &mut keys) {
+            (Some(id), Some(keys)) => {
+                edit::ripple::trimming(timeline, id, end, at, keys, |s| self.shape(s))
+            }
+            _ => edit::trimming_to(timeline, &self.desk.selected, end, at),
+        };
+        Edit::new("Trim to playhead", changes).along(keys)
+    }
+
+    /// The automation rows' keys, where what comes after an edit goes along.
+    pub fn along(&self) -> Option<Automations> {
+        self.desk.along(self.view.graph, self.view.node)
+    }
+
+    /// The film's clip that is trimmed to the playhead where that ripples.
+    fn trims(&self, end: End) -> Option<ClipId> {
+        let (timeline, selected) = (self.timeline(), &self.desk.selected);
+        let clip = || edit::ripple::under(timeline, selected, end, self.head());
+        self.desk.rippling().then(clip).flatten()
     }
 
     pub fn delete(&mut self) {
@@ -179,20 +184,12 @@ impl Acts<'_, '_> {
     /// Take the selection out as the switch has it: with the gap left, or closed.
     fn take_out(&mut self, name: &'static str) {
         let (timeline, selected) = (self.timeline(), &self.desk.selected);
-        let changes = if self.desk.rippling() {
-            edit::ripple::removing(timeline, selected)
-        } else {
-            edit::removing(timeline, selected)
+        let mut keys = self.along();
+        let changes = match &mut keys {
+            Some(keys) => edit::ripple::removing(timeline, selected, keys),
+            None => edit::removing(timeline, selected),
         };
-        self.say_gone(&changes);
-        self.change(Edit::new(name, changes));
-    }
-
-    fn say_gone(&mut self, changes: &[Change]) {
-        let said = gone(self.timeline(), &self.desk.selected, changes);
-        if said.is_some() && self.open() {
-            self.out.said = said;
-        }
+        self.change(Edit::new(name, changes).along(keys));
     }
 
     /// Take the selection out the other way round: close the gap it leaves, as far as there is room
@@ -209,14 +206,15 @@ impl Acts<'_, '_> {
         self.change(edit);
     }
 
-    /// Close the gap that `at` is in on this row.
-    pub fn close_gap(&mut self, row: RowId, at: Frames) {
-        let changes = if self.desk.rippling() {
-            edit::ripple::closing(self.timeline(), row, at)
-        } else {
-            edit::closing(self.timeline(), row, at)
+    /// What closes the gap that `at` is in on this row. Nothing where there is none, or where what
+    /// is after it has no room to come any nearer.
+    pub fn closing(&self, row: RowId, at: Frames) -> Edit {
+        let mut keys = self.along();
+        let changes = match &mut keys {
+            Some(keys) => edit::ripple::closing(self.timeline(), row, at, keys),
+            None => edit::closing(self.timeline(), row, at),
         };
-        self.edit(Edit::new("Close gap", changes));
+        Edit::new("Close gap", changes).along(keys)
     }
 
     pub fn select_all(&mut self) {
@@ -262,12 +260,12 @@ impl Acts<'_, '_> {
             _ if !self.open() => {}
             Clipboard::Empty => {}
             Clipboard::Here(lifted) => {
-                let copies = if self.desk.rippling() {
-                    edit::ripple::pasting(self.timeline(), lifted, at)
-                } else {
-                    lifted.pasted(self.timeline(), at)
+                let mut keys = self.along();
+                let copies = match &mut keys {
+                    Some(keys) => edit::ripple::pasting(self.timeline(), lifted, at, keys),
+                    None => lifted.pasted(self.timeline(), at),
                 };
-                let end = self.put_down("Paste clips", copies);
+                let end = self.put_down("Paste clips", copies, keys);
                 self.seek(end.unwrap_or(at));
             }
             Clipboard::Elsewhere => self.out.paste = Some(at),
@@ -319,12 +317,12 @@ impl Acts<'_, '_> {
         let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) else {
             return;
         };
-        let copies = if self.desk.rippling() {
-            edit::ripple::duplicating(timeline, selected)
-        } else {
-            Lifted::of(timeline, selected).pasted(timeline, end)
+        let mut keys = self.along();
+        let copies = match &mut keys {
+            Some(keys) => edit::ripple::duplicating(timeline, selected, keys),
+            None => Lifted::of(timeline, selected).pasted(timeline, end),
         };
-        self.put_down("Duplicate clips", copies);
+        self.put_down("Duplicate clips", copies, keys);
     }
 
     /// Put copies down and select them. The frame after the last of them.
@@ -332,10 +330,11 @@ impl Acts<'_, '_> {
         &mut self,
         name: &'static str,
         (changes, ids): (Vec<Change>, Vec<ClipId>),
+        keys: Option<Automations>,
     ) -> Option<Frames> {
         let ids: BTreeSet<ClipId> = ids.into_iter().collect();
         let end = edit::end_of(&changes, &ids);
-        self.edit(Edit::new(name, changes));
+        self.edit(Edit::new(name, changes).along(keys));
         self.desk.selected = ids;
         end
     }
@@ -363,13 +362,13 @@ impl Acts<'_, '_> {
             ids,
             head: self.head(),
             keys: Keys::Follow,
-            rippling: self.desk.rippling(),
         };
         self.edit(speeds::pacing(
             self.view,
             name,
             self.timeline(),
             of,
+            self.along(),
             |clip, _| set(clip),
         ));
     }
@@ -390,21 +389,15 @@ impl Acts<'_, '_> {
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
     pub fn freeze(&mut self, id: ClipId) {
         let (timeline, at) = (self.timeline(), self.head());
-        let frozen = if self.desk.rippling() {
-            edit::ripple::freezing(timeline, id, at)
-        } else {
-            edit::freezing(timeline, id, at)
+        let mut keys = self.along();
+        let frozen = match &mut keys {
+            Some(keys) => edit::ripple::freezing(timeline, id, at, keys),
+            None => edit::freezing(timeline, id, at),
         };
         if let Some((changes, still)) = frozen {
-            self.edit(Edit::new("Freeze frame", changes));
+            self.edit(Edit::new("Freeze frame", changes).along(keys));
             self.desk.selected = BTreeSet::from([still]);
         }
-    }
-
-    /// How each of `ids`, which meet the clip before them, comes in from it.
-    pub fn enter(&mut self, ids: &BTreeSet<ClipId>, way: Option<Enter>) {
-        let changes = crossings::entering(self.view, ids, way);
-        self.change(Edit::new(crossings::STEP, changes));
     }
 
     /// A cross-fade at the cuts a key is for, or a cut again where every one of them has it.
@@ -412,10 +405,14 @@ impl Acts<'_, '_> {
         let (timeline, at) = (self.view.timeline, self.head());
         let meeting = crossings::Meeting::on(timeline);
         let ids = meeting.meant(timeline, &self.desk.selected, at);
-        let way = Some(Enter::default());
-        let mut clips = timeline.clips().filter(|c| ids.contains(&c.id));
-        let crossed = clips.all(|c| meeting.way(c) == way);
-        self.enter(&ids, way.filter(|_| !crossed));
+        let half = crossings::half(timeline.fps);
+        let long = |over: Frames| match (meeting.all_cross(timeline, &ids), over) {
+            (true, _) => 0,
+            (false, 0) => half,
+            (false, over) => over,
+        };
+        let changes = crossings::crossed(self.view, timeline, &ids, long);
+        self.change(Edit::new("Change cross-fade", changes));
     }
 
     pub fn reset_fades(&mut self) {
@@ -462,49 +459,32 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// Words at the playhead, in front of what is there.
+    /// Words at the playhead, in front of what is there: on the front row where that has the room
+    /// for all of them, and on one of their own where it has not. Never among the captions, whose
+    /// row has one look for all of them.
     pub fn add_text(&mut self) {
-        let words = Source::Text(Words::new("Text"));
-        if let Some(text) = self.add(words, "Add text", true) {
-            self.desk.retype(text);
-        }
-    }
-
-    /// A plain color at the playhead, on the first row out with the room, as a still would be.
-    pub fn add_color(&mut self) {
-        let color = Source::Color(Paint::default());
-        if let Some(color) = self.add(color, "Add color", false) {
-            self.desk.selected = BTreeSet::from([color]);
-        }
-    }
-
-    /// `source` at the playhead: on the front row, or else the first one out, where that has the
-    /// room for all of it, and on one of its own in front of them all where none does. Never among
-    /// the captions, whose row has one look for all of them.
-    fn add(&mut self, source: Source, name: &'static str, front: bool) -> Option<ClipId> {
         let at = self.head();
         let timeline = self.timeline();
-        let media = [(source, Shape::default())];
+        let media = [(Source::Text(Words::new("Text")), Shape::default())];
         let rows = timeline.outward(RowKind::Picture);
         let (changes, ids) = edit::placing(timeline, &media, at, rows.len());
-        let then = timeline.apply(&changes).ok()?;
-        let end = then.clip(*ids.first()?)?.end();
+        let there = |then: Timeline| Some(then.clip(*ids.first()?)?.end());
+        let Some(end) = timeline.apply(&changes).ok().and_then(there) else {
+            return;
+        };
         let mut plain = (rows.iter().enumerate()).filter(|(_, row)| row.captions.is_none());
-        let room = |(_, row): &(usize, &&Row)| {
+        let front = plain.next_back().filter(|(_, row)| {
             let mut clips = row.clips.iter();
             !row.locked && !clips.any(|c| c.start < end && at < c.end())
-        };
-        let row = if front {
-            plain.next_back().filter(room)
-        } else {
-            plain.find(room)
-        };
-        let (changes, ids) = match row {
+        });
+        let (changes, ids) = match front {
             Some((row, _)) => edit::placing(timeline, &media, at, row),
             None => (changes, ids),
         };
-        self.edit(Edit::new(name, changes));
-        ids.first().copied()
+        self.edit(Edit::new("Add text", changes));
+        if let Some(text) = ids.first() {
+            self.desk.retype(*text);
+        }
     }
 
     /// A line of captions at the playhead, on the row of them in front that is not locked or on a new
@@ -692,21 +672,5 @@ impl Acts<'_, '_> {
         {
             self.out.effects.navigate = Some((*on, id));
         }
-    }
-}
-
-/// What to say of the words an edit takes with the pictures they were over, which nobody chose.
-/// `None` where it takes none.
-pub(in crate::ui::timeline) fn gone(
-    timeline: &Timeline,
-    selected: &BTreeSet<ClipId>,
-    changes: &[Change],
-) -> Option<String> {
-    let chosen = timeline.with_links(selected);
-    let gone = |c: &&Change| matches!(c, Change::Take(id) if !chosen.contains(id));
-    match changes.iter().filter(gone).count() {
-        0 => None,
-        1 => Some("1 clip of words went with its picture.".to_owned()),
-        many => Some(format!("{many} clips of words went with their pictures.")),
     }
 }

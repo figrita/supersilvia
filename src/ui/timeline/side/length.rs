@@ -5,19 +5,18 @@
 //!
 //! It is their ends that are drawn ([`lasting`]), so a clip begins where it did, stops where the
 //! next one begins and where its source has no more to play, and what is linked to it goes along.
-//! Where the timeline ripples nothing is in the way, and what comes after each goes with its end.
+//! Where the timeline ripples nothing is in the way on the film, and what comes after each goes with
+//! its end.
 
-use super::super::rows::gone;
 use super::super::{Desk, Drawn, View};
-use super::Rows;
 use super::clip::{Set, default_menu, plain};
+use super::{Rows, as_it_is};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Edit, STILL, lasting, longest, restating, ripple};
 use crate::timeline::{Clip, RowKind, Shape, Source};
 use crate::ui::number::{NumberAction, NumberSpec};
 use eframe::egui::Ui;
 use std::collections::HashSet;
-use std::sync::Arc;
 
 const LABEL: &str = "Length";
 
@@ -81,19 +80,15 @@ pub(super) fn show(
     };
 
     let rippling = desk.rippling();
-    let began = desk
-        .side
-        .began
-        .get_or_insert_with(|| Arc::clone(view.timeline));
+    let (began, keys) = desk.side.began.get_or_insert_with(|| as_it_is(view));
+    let mut keys = rippling.then(|| keys.clone());
     let to = |clip: &Clip| fps.nearest(to(clip)).max(1);
-    let (then, ids) = lasting(began, &all.ids, to, rippling, shape);
+    let (then, ids) = lasting(began, &all.ids, to, keys.as_mut(), shape);
     let changes = if rippling {
         ripple::between(view.timeline, &then)
     } else {
         restating(view.timeline, &then, &ids)
     };
-    if !ui.input(|i| i.pointer.any_down()) {
-        out.said = gone(view.timeline, &desk.selected, &changes).or(out.said.take());
-    }
-    out.edit(view.node, Edit::live("Change length", changes).by(&ids));
+    let edit = Edit::live("Change length", changes);
+    out.edit(view.node, edit.by(&ids).along(keys));
 }

@@ -5,20 +5,20 @@
 //!
 //! **Nothing here happens by itself.** A move leaves a gap and a cut leaves everything where it
 //! was; what moves the rest of a row is asked for each time, or by the switch that has every edit
-//! do so ([`super::ripple`]). What is linked to a clip that moves goes with it, so a sound stays
+//! of the film do so ([`super::ripple`]). What is linked to a clip that moves goes with it, so a sound stays
 //! with its picture, and the most that may move is what every one of them has room for.
 
+use super::ripple::between;
 use super::{
     Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
 };
-use crate::timeline::ways::{Enter, Way};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 /// As much of `by` as `fits`: none of it always does, and nothing does past where it stops.
-pub(super) fn as_far(by: Frames, fits: impl Fn(Frames) -> bool) -> Frames {
+fn as_far(by: Frames, fits: impl Fn(Frames) -> bool) -> Frames {
     if fits(by) {
         return by;
     }
@@ -35,13 +35,13 @@ pub(super) fn as_far(by: Frames, fits: impl Fn(Frames) -> bool) -> Frames {
 }
 
 /// `ids` and nothing linked to them, `by` frames along on the rows they are on.
-pub(super) fn shifted(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> Vec<Change> {
+fn shifted(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> Vec<Change> {
     setting(timeline, ids, |clip| clip.start += by)
 }
 
 /// Whether the same clips are in the same order on every row and no two are further over each other
 /// than they were. Two that cross already may be, with `further`.
-pub(super) fn apart(was: &Timeline, is: &Timeline, further: bool) -> bool {
+fn apart(was: &Timeline, is: &Timeline, further: bool) -> bool {
     let mut rows = was.rows.iter().zip(&is.rows);
     rows.all(|(was, is)| {
         let mut pairs = was.clips.windows(2).zip(is.clips.windows(2));
@@ -98,17 +98,10 @@ pub fn closing(timeline: &Timeline, row: RowId, at: Frames) -> Vec<Change> {
 /// [`closing`] does.
 pub fn extracting(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
-    let extracted = extracted(timeline, ids);
-    extracted.map_or_else(Vec::new, |(then, ids)| restating(timeline, &then, &ids))
-}
-
-/// The timeline that leaves, and the clips it changes.
-pub(super) fn extracted(
-    timeline: &Timeline,
-    ids: &BTreeSet<ClipId>,
-) -> Option<(Timeline, BTreeSet<ClipId>)> {
     let gone = timeline.with_links(ids);
-    let mut then = timeline.apply(&removing(timeline, ids)).ok()?;
+    let Ok(mut then) = timeline.apply(&removing(timeline, ids)) else {
+        return Vec::new();
+    };
     let mut gaps: Vec<(Frames, RowId, Option<ClipId>)> = Vec::new();
     for row in &timeline.rows {
         let mut before = None;
@@ -130,7 +123,7 @@ pub(super) fn extracted(
             then = closed;
         }
     }
-    Some((then, ids))
+    restating(timeline, &then, &ids)
 }
 
 /// The clips under `at` with one end of each there: `ids` and what is linked to them, or every one
@@ -276,7 +269,7 @@ fn rolling_all(
 
 /// `ids` and what is linked to them, and every clip that has to go for those to go `by` frames
 /// later and meet nothing.
-pub(super) fn pushed(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> BTreeSet<ClipId> {
+fn pushed(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> BTreeSet<ClipId> {
     let mut ids = timeline.with_links(ids);
     loop {
         let pairs = timeline.rows.iter().flat_map(|row| row.clips.windows(2));
@@ -302,6 +295,28 @@ pub const FROZEN: f64 = 2.0;
 /// frame is named with the changes. `None` where there is no video at `at` or it is crossing.
 pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Change>, ClipId)> {
     let timeline = &*timeline.unlocked();
+    let (halves, row, still) = frozen(timeline, id, at)?;
+    let clips = &halves.row(row)?.clips;
+    let after = clips.iter().filter(|c| c.start >= at).map(|c| c.id);
+    let after = pushed(&halves, &after.collect(), still.length);
+    // One linked to a clip before it would be pushed onto it.
+    if clips.iter().any(|c| c.start < at && after.contains(&c.id)) {
+        return None;
+    }
+    let mut later = shifted(&halves, &after, still.length);
+    let name = still.id;
+    later.push(Change::Put { row, clip: still });
+    let then = halves.apply(&later).ok()?;
+    Some((between(timeline, &then), name))
+}
+
+/// The timeline with a video cut at `at`, where that is inside it, its row, and what it shows there
+/// as a clip that is to go in between.
+pub(super) fn frozen(
+    timeline: &Timeline,
+    id: ClipId,
+    at: Frames,
+) -> Option<(Timeline, RowId, Clip)> {
     let (row, clip) = timeline.find(id)?;
     let here = row.clips.iter().filter(|c| c.holds(at)).count();
     let plays = matches!(clip.source, Source::Video(_)) && clip.speed != 0.0;
@@ -312,8 +327,7 @@ pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Chan
     still.start = at;
     still.length = timeline.fps.nearest(FROZEN).max(1);
     still.from = clip.second_at(at, timeline.fps).max(0.0);
-    (still.link, still.enter) = (None, Enter::default());
-    (still.comes, still.goes) = (Way::default(), Way::default());
+    still.link = None;
     for knob in clip.curves.keys() {
         still.set(*knob, clip.knob(*knob, at));
     }
@@ -325,24 +339,8 @@ pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Chan
         Vec::new()
     };
     let halves = timeline.apply(&cut).ok()?;
-    let clips = &halves.row(row.id)?.clips;
-    let after = clips.iter().filter(|c| c.start >= at).map(|c| c.id);
-    let after = pushed(&halves, &after.collect(), still.length);
-    // One linked to a clip before it would be pushed onto it.
-    if clips.iter().any(|c| c.start < at && after.contains(&c.id)) {
-        return None;
-    }
     still.id = ClipId(halves.next());
-    let name = still.id;
-    let mut later = shifted(&halves, &after, still.length);
-    later.push(Change::Put {
-        row: row.id,
-        clip: still,
-    });
-    let then = halves.apply(&later).ok()?;
-    let mut ids = named(&cut);
-    ids.extend(named(&later));
-    Some((restating(timeline, &then, &ids), name))
+    Some((halves, row.id, still))
 }
 
 /// A clip playing another file from its beginning, where it is and as long as it was, or as long

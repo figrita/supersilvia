@@ -5,8 +5,8 @@
 //!
 //! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
 //! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
-//! that add something, those with a key of their own before a color and an effect, and with the last
-//! of them the zooms, which `Ctrl` and the wheel do as well.
+//! that add something, those with a key of their own before an effect, and with the last of them the
+//! zooms, which `Ctrl` and the wheel do as well.
 
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
@@ -24,12 +24,11 @@ use eframe::egui::{
 /// The width of the bar under which the meter goes, first of all.
 const METERED: f32 = 1020.0;
 
-/// The width of the bar under which the length, the captions, the words, the color, and the effect
-/// with the zoom are left out.
+/// The width of the bar under which the length, the captions, the words, and the effect with the
+/// zoom are left out.
 const NARROW: f32 = 900.0;
 const CAPTIONED: f32 = 820.0;
 const WORDED: f32 = 740.0;
-const COLORED: f32 = 680.0;
 const LEAST: f32 = 615.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
@@ -234,7 +233,7 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     }
     let rippling = acts.desk.rippling();
     let tip = format!(
-        "Ripple: what comes after an edit moves with it ({})",
+        "Ripple: what comes after an edit of the film moves with it ({})",
         said(&ctx, &keys::RIPPLE)
     );
     if switch(ui, Icon::Ripple, ("Ripple", &tip), rippling).clicked() {
@@ -263,10 +262,7 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if wide >= CAPTIONED && add(ui, "Captions", line, Some(&keys::LINE)) {
         acts.add_line();
     }
-    // These have no key, so they are the last of them to go.
-    if wide >= COLORED && add(ui, "Color", "A color at the playhead", None) {
-        acts.add_color();
-    }
+    // This has no key, so it is the last of them to go.
     let effect = "An effect over what is at the playhead";
     if wide >= LEAST && add(ui, "Effect", effect, None) {
         let over = Beneath {

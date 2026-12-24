@@ -18,12 +18,9 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::command::Seed;
 use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use supersilvia::mixer::Method;
 use supersilvia::render::takes::MOST;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::layer::Beneath;
-use supersilvia::timeline::paint::Paint;
-use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Source};
 use supersilvia::transport::Command as Transport;
@@ -442,20 +439,10 @@ fn a_clip_looks_the_same_through_a_patch() {
     cut.knobs.insert(Knob::Top, 0.1);
     let mut about = moved(words("Gorse"));
     about.mirror = true;
-    let gradient = Source::Color(Paint {
-        color: Ink([255, 160, 40, 255]),
-        to: Some(Ink([20, 40, 200, 90])),
-        turn: 140,
-    });
     let cases = [
         ("a picture", picture(Fit::Inside), (100, 75)),
         ("one that fills", picture(Fit::Fill), (100, 75)),
         ("one at its size", picture(Fit::Own), (100, 75)),
-        (
-            "one with the frame filled",
-            picture(Fit::Blurred),
-            (100, 75),
-        ),
         ("one moved and cut", cut, (100, 75)),
         ("words", words("Gorse Hill"), (320, 180)),
         ("a word", words("ill"), (320, 180)),
@@ -466,12 +453,6 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("a bare word", bare_words("ill"), (320, 180)),
         ("words moved", moved(words("Gorse Hill")), (320, 180)),
         ("words turned about", about, (320, 180)),
-        ("a gradient", clip(1, &gradient, 0, 10), (320, 180)),
-        (
-            "a gradient moved",
-            moved(clip(1, &gradient, 0, 10)),
-            (320, 180),
-        ),
     ];
     let timeline = scene.timeline;
     let mut sizes = Vec::new();
@@ -589,17 +570,14 @@ fn words_are_drawn_as_large_as_they_are_shown() {
     );
 }
 
-/// Round shapes any picture, a color and a patch among them, and words not at all: they have no
+/// Round shapes any picture, a patch's among them, and words not at all: they have no
 /// edge of their own.
 #[test]
 fn every_picture_has_round_corners_but_words() {
     let mut scene = Scene::new("clip-round");
     let timeline = scene.timeline;
     let red = scene.solid("red", RED);
-    let color = Source::Color(Paint {
-        color: Ink(GREEN),
-        ..Paint::default()
-    });
+    let green = scene.solid("green", GREEN);
     let round = |mut clip: Clip| {
         clip.set(Knob::Round, 1.0);
         clip
@@ -608,7 +586,7 @@ fn every_picture_has_round_corners_but_words() {
     let pill = |color| [(middle, color), (below, color), (corner, CLEAR)];
     scene.over(vec![
         round(clip(1, &red, 0, 10)),
-        round(clip(2, &color, 10, 10)),
+        round(clip(2, &green, 10, 10)),
         clip(3, &red, 20, 10),
     ]);
     for (frame, want) in [(5, pill(RED)), (15, pill(GREEN))] {
@@ -698,24 +676,14 @@ fn two_clips_through_one_output_are_each_its_own() {
     }
 }
 
-/// **Two clips that cross through one patch cross as two pictures**, whatever way they cross by,
-/// on every frame of it: the last of one, some of each and the first of the other.
+/// **Two clips that cross through one patch cross as two pictures**, on every frame of it: the last of one, some of each and the first of the other.
 #[test]
 fn a_cross_fade_through_one_patch_is_of_both_clips() {
     let mut scene = Scene::new("clip-cross");
     let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
     let mut second = clip(2, &blue, 8, 12);
     scene.over(vec![clip(1, &red, 0, 12), second.clone()]);
-    let ways = [
-        Enter::default(),
-        Enter::Mixed(Method::HorizontalWipe),
-        Enter::Moved(Crossing::PushLeft),
-    ];
-    let mut bare = Vec::new();
-    for enter in ways {
-        scene.set(2, |clip| clip.enter = enter);
-        bare.push(scene.film("bare", 20));
-    }
+    let bare = scene.film("bare", 20);
     let patch = scene.patch(1, (64, 36));
     let invert = scene.between(patch, "invert");
     // A blur, which reads its clip from many places, is of one color what that is.
@@ -723,34 +691,27 @@ fn a_cross_fade_through_one_patch_is_of_both_clips() {
     connect(&mut scene.app, (patch.clip.node, "frame"), (blur, "input"));
     connect(&mut scene.app, (blur, "output"), (invert, "input"));
     second.through = Some(patch.output);
-    for (enter, bare) in ways.into_iter().zip(bare) {
-        scene.set(2, |clip| {
-            *clip = Clip {
-                enter,
-                ..second.clone()
-            }
-        });
-        let through = scene.film("through", 20);
-        assert!(through == scene.film("again", 20), "{enter:?}: to the byte");
-        // And as it is looked at, clear of the seam between two pushed pictures.
-        let places = [(12, 18), (44, 18), (4, 30)];
-        let want = places.map(|(x, y)| ((x, y), through[10][64 * (35 - y) + x]));
-        scene.seek(10);
-        scene.shows(scene.timeline, "frame 10", &want);
-        let mut both = 0;
-        for (i, (got, was)) in through.iter().zip(&bare).enumerate() {
-            for at in [0, 64 * 18 + 20, 64 * 18 + 44, 64 * 36 - 1] {
-                // The frame is opaque: the negative of what it is with no patch.
-                let [r, g, b, a] = was[at];
-                let want = [255 - r, 255 - g, 255 - b, a];
-                let off = got[at].iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
-                assert!(!off, "{enter:?}, frame {i}: {:?} and not {want:?}", got[at]);
-            }
-            let has = |channel: usize| was.iter().any(|texel| texel[channel] > 20);
-            both += usize::from(has(0) && has(2));
+    scene.set(2, |clip| *clip = second.clone());
+    let through = scene.film("through", 20);
+    assert!(through == scene.film("again", 20), "to the byte");
+    // And as it is looked at.
+    let places = [(12, 18), (44, 18), (4, 30)];
+    let want = places.map(|(x, y)| ((x, y), through[10][64 * (35 - y) + x]));
+    scene.seek(10);
+    scene.shows(scene.timeline, "frame 10", &want);
+    let mut both = 0;
+    for (i, (got, was)) in through.iter().zip(&bare).enumerate() {
+        for at in [0, 64 * 18 + 20, 64 * 18 + 44, 64 * 36 - 1] {
+            // The frame is opaque: the negative of what it is with no patch.
+            let [r, g, b, a] = was[at];
+            let want = [255 - r, 255 - g, 255 - b, a];
+            let off = got[at].iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
+            assert!(!off, "frame {i}: {:?} and not {want:?}", got[at]);
         }
-        assert!(both >= 3, "{enter:?}: {both} frames of both");
+        let has = |channel: usize| was.iter().any(|texel| texel[channel] > 20);
+        both += usize::from(has(0) && has(2));
     }
+    assert!(both >= 3, "{both} frames of both");
 }
 
 /// Clips past the most drawn apart show what the one in front does, and the rest are each their
@@ -1084,93 +1045,4 @@ fn a_clip_is_shown_bare_until_its_patch_can_draw() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!((scene.app.snapshot().published.outputs).contains_key(&patch.output));
-}
-
-/// **A color fills the frame to its edges, whatever the frame's shape**: a plain one is itself in
-/// every pixel, and a gradient is its first color in one corner, its second in the corner across,
-/// and half of each in the middle, though it is drawn from a picture far smaller than the frame.
-#[test]
-fn a_color_fills_the_frame_and_a_gradient_goes_from_corner_to_corner() {
-    let mut scene = Scene::new("clip-color");
-    let timeline = scene.timeline;
-    let gradient = |turn: u32| {
-        Source::Color(Paint {
-            color: Ink(RED),
-            to: Some(Ink(BLUE)),
-            turn,
-        })
-    };
-    let plain = |ink: Texel| {
-        Source::Color(Paint {
-            color: Ink(ink),
-            ..Paint::default()
-        })
-    };
-    scene.over(vec![
-        clip(1, &plain([48, 96, 192, 255]), 0, 10),
-        clip(2, &plain([200, 100, 0, 128]), 10, 10),
-        clip(3, &gradient(0), 20, 10),
-        clip(4, &gradient(750), 30, 10),
-        clip(5, &gradient(125), 40, 10),
-    ]);
-    for (wide, high) in [(640, 360), (366, 640)] {
-        scene.edit(vec![Change::Frame(wide, high)]);
-        for (frame, color) in [(5, [48, 96, 192, 255]), (15, [100, 50, 0, 128])] {
-            scene.seek(frame);
-            let is = |scene: &Scene| scene.seen(timeline).filter(|s| s.width == wide as usize);
-            scene.until("a plain one", |scene| {
-                is(scene).is_some_and(|seen| seen.at(9, 9) == color)
-            });
-            let seen = is(&scene).unwrap();
-            assert_eq!(seen.texels.len(), (wide * high) as usize);
-            assert!(seen.texels.iter().all(|t| *t == color), "{color:?}");
-        }
-        // An Output's bottom row is first.
-        let (right, top) = (wide as usize - 1, high as usize - 1);
-        let middle = ((right / 2, top / 2), [128, 0, 128, 255]);
-        let corners = |colors: [Texel; 4]| {
-            let at = [(0, 0), (right, 0), (0, top), (right, top)];
-            let mut all: Vec<_> = at.into_iter().zip(colors).collect();
-            all.push(middle);
-            all
-        };
-        scene.seek(25);
-        scene.shows(timeline, "to the right", &corners([RED, BLUE, RED, BLUE]));
-        scene.seek(35);
-        scene.shows(timeline, "down", &corners([BLUE, BLUE, RED, RED]));
-        // Half way between up and to the right, the other two corners are as far along as the
-        // side that leads to them is of both together.
-        let part = f64::from(wide) / f64::from(wide + high);
-        let along = |t: f64| {
-            let blue = (t * 255.0).round() as u8;
-            [255 - blue, 0, blue, 255]
-        };
-        let askew = [RED, along(part), along(1.0 - part), BLUE];
-        scene.seek(45);
-        scene.shows(timeline, "up to the right", &corners(askew));
-    }
-}
-
-/// **It is a picture like any other**: cut, faded and shown through a patch.
-#[test]
-fn a_color_is_cut_and_shown_through_a_patch() {
-    let mut scene = Scene::new("clip-color-patch");
-    let timeline = scene.timeline;
-    let color = Source::Color(Paint {
-        color: Ink(GREEN),
-        ..Paint::default()
-    });
-    let mut bar = clip(1, &color, 0, 30);
-    bar.knobs.insert(Knob::Top, 0.75);
-    bar.knobs.insert(Knob::Opacity, 0.5);
-    scene.over(vec![bar]);
-    scene.seek(5);
-    let half = [0, 128, 0, 128];
-    let lower = [((2, 1), half), ((62, 7), half), ((32, 11), CLEAR)];
-    scene.shows(timeline, "a bar", &lower);
-    let patch = scene.patch(1, (64, 36));
-    scene.between(patch, "invert");
-    let half = [128, 0, 128, 128];
-    let lower = [((2, 1), half), ((62, 7), half), ((32, 11), CLEAR)];
-    scene.shows(timeline, "through an Invert", &lower);
 }

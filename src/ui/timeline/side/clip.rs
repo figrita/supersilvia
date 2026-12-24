@@ -8,12 +8,11 @@
 
 use super::super::viewer::Handles;
 use super::super::{Desk, Drawn, View, crossings, nearest};
-use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, as_it_is, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
-use crate::timeline::ways::Way;
 use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source, Timeline};
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
@@ -25,22 +24,18 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 const PLACE: &str = "Place";
 pub(super) const CROP: &str = "Crop";
 const LOOK: &str = "Look";
 const SOUND: &str = "Sound";
 const TIME: &str = "Time";
-const TRANSITION: &str = "Transition";
+const CROSSES: &str = "Cross-fade";
 
 /// The three marks at the end of a number that can move, each this wide.
 const KEY: f32 = 13.0;
 /// A key's half-width.
 const DIAMOND: f32 = 4.5;
-
-/// How many seconds a way of coming or going is given where the clip had no fade for it.
-const MOVE: f64 = 0.5;
 
 /// The longest crossing a drag gives, in seconds. A longer one is typed, or made on the rows.
 const CROSS: f64 = 5.0;
@@ -108,11 +103,9 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         }
         // First, since a click on a crossing is for this. Then what one kind of source alone has,
         // over what every picture has.
-        transition(ui, rows, desk, view, &clips, out);
+        crosses(ui, rows, desk, view, &clips, out);
         let texts = Set::of(&clips, |c| matches!(c.source, Source::Text(_)));
         super::words::show(ui, rows, desk, view, &texts, out);
-        let paints = Set::of(&clips, |c| matches!(c.source, Source::Color(_)));
-        super::paint::show(ui, rows, &mut desk.side, view, &paints, out);
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
@@ -130,11 +123,6 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
     let Some(clip) = subject else {
         return (format!("{} clips", clips.len()), String::new());
     };
-    let off = |kind: &str| match (clip.off, kind) {
-        (false, _) => kind.to_owned(),
-        (true, "") => "Off".to_owned(),
-        (true, _) => format!("{kind}, off"),
-    };
     let kind = match &clip.source {
         Source::Video(_) if clips.len() > 1 => "Video and sound",
         Source::Video(_) => "Video",
@@ -143,11 +131,9 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Output(_) if view.is_effect(clip) => "Effect",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
-        // A plain one is called that already.
-        Source::Color(paint) if paint.to.is_none() => "",
-        Source::Color(_) => "Color",
     };
-    (view.media.name(&clip.source), off(kind))
+    let off = if clip.off { ", off" } else { "" };
+    (view.media.name(&clip.source), format!("{kind}{off}"))
 }
 
 /// Where a picture is and how it goes onto what is behind it.
@@ -160,7 +146,7 @@ fn place(
     one: bool,
     out: &mut Drawn,
 ) {
-    let theirs = |c: &Clip| !matches!(c.source, Source::Text(_) | Source::Color(_));
+    let theirs = |c: &Clip| !matches!(c.source, Source::Text(_));
     if rows.section(ui, PLACE, &mut desk.side) {
         // The handles are on one picture.
         if one && desk.subject(view.timeline).is_some() {
@@ -526,8 +512,7 @@ fn time(
     }
 }
 
-/// How long the clips take to come in or to go, and beside it how a picture does. A sound only
-/// fades.
+/// How long the clips take to come in or to go.
 fn fade(
     ui: &mut Ui,
     rows: Rows<'_>,
@@ -547,9 +532,9 @@ fn fade(
         max: fps.seconds(longest) as f32,
         step: fps.seconds(1) as f32,
     };
-    let (label, how, step) = match end {
-        End::Start => ("Fade in", "How it comes", "Change how it comes in"),
-        End::Finish => ("Fade out", "How it goes", "Change how it goes out"),
+    let label = match end {
+        End::Start => "Fade in",
+        End::Finish => "Fade out",
     };
     let frames = |c: &Clip| match end {
         End::Start => c.fade.0,
@@ -564,19 +549,12 @@ fn fade(
     };
     let first = widest.map_or(0, |c| frames(c));
     let mixed = all.same(frames).is_none();
-    let pictures = Set::of(clips, |c| c.source.kind() == RowKind::Picture);
-    // Where the list beside it says how, the row says which end.
-    let caption = match (pictures.is_empty(), end) {
-        (true, _) => label,
-        (false, End::Start) => "In",
-        (false, End::Finish) => "Out",
-    };
     let spec = NumberSpec {
         unit: "s",
-        ..plain(caption, (fps.seconds(first) as f32, mixed), 0.0, range)
+        ..plain(label, (fps.seconds(first) as f32, mixed), 0.0, range)
     };
     let name = format!("clip {}", label.to_lowercase());
-    let (action, band, slot) = rows.number(ui, &name, &spec);
+    let (action, _, slot) = rows.number(ui, &name, &spec);
     let action = action.or_else(|| default_menu(ui, side, label, slot, view.theme));
     let to = match action {
         Some(NumberAction::Set(seconds)) => Some(fps.nearest(f64::from(seconds))),
@@ -595,31 +573,6 @@ fn fade(
         let changes = setting(view.timeline, &all.ids, |c| last(c, to));
         out.edit(view.node, Edit::live(label, changes));
     }
-
-    if pictures.is_empty() {
-        return;
-    }
-    let way = |c: &Clip| match end {
-        End::Start => c.comes,
-        End::Finish => c.goes,
-    };
-    let chosen = pictures.same(way);
-    let chosen = chosen.and_then(|way| Way::ALL.iter().position(|w| *w == way));
-    let labels = Way::ALL.map(Way::label);
-    let beside = beside(band, slot);
-    if let Some(i) = rows.list(ui, (beside, beside.width()), how, side, &labels, chosen) {
-        let picked = Way::ALL[i];
-        set(view, out, step, &pictures.ids, |c| {
-            match end {
-                End::Start => c.comes = picked,
-                End::Finish => c.goes = picked,
-            }
-            // A way that takes no time is not seen.
-            if picked != Way::Fade && frames(c) == 0 {
-                last(c, fps.nearest(MOVE));
-            }
-        });
-    }
 }
 
 /// The room in a number's row between what it is called, a word as short as *Speed*, and the
@@ -629,9 +582,8 @@ pub(super) fn beside(band: Rect, slot: Rect) -> Rect {
     Rect::from_x_y_ranges(from..=slot.min.x - 5.0 * ZOOM, band.y_range())
 }
 
-/// How the clips give way to those they meet, and for how long: a cut, or one of the crossings. A
-/// sound only fades across.
-fn transition(
+/// How long the clips cross-fade with those they meet: no time is a cut.
+fn crosses(
     ui: &mut Ui,
     rows: Rows<'_>,
     desk: &mut Desk,
@@ -642,32 +594,14 @@ fn transition(
     const LASTS: &str = "Lasts";
     let on = crossings::Meeting::on(view.timeline);
     let over = |c: &Clip| on.over(c);
-    let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
-    let pictures = Set::of(clips, |c| picture(c) && over(c).is_some());
-    // A video's own sound goes with it.
-    let seen = clips.iter().any(|c| picture(c));
-    let sounds = Set::of(clips, |c| !seen && over(c).is_some());
-    let meeting = if pictures.is_empty() {
-        &sounds
-    } else {
-        &pictures
-    };
+    let cuts = on.of(view.timeline, &clips.iter().map(|c| c.id).collect());
+    let meeting = Set::of(clips, |c| cuts.contains(&c.id));
     let side = &mut desk.side;
-    if meeting.is_empty() || !rows.section(ui, TRANSITION, side) {
+    if meeting.is_empty() || !rows.section(ui, CROSSES, side) {
         return;
     }
     let fps = view.timeline.fps;
     let half = crossings::half(fps);
-    if !pictures.is_empty() {
-        let (labels, ways): (Vec<_>, Vec<_>) = crossings::ways().unzip();
-        let chosen = pictures.same(|c| on.way(c));
-        let chosen = chosen.and_then(|now| ways.iter().position(|way| *way == now));
-        if let Some(i) = rows.select(ui, "Method", side, &labels, chosen) {
-            let changes = crossings::entering(view, &meeting.ids, ways[i]);
-            out.edit(view.node, Edit::new(crossings::STEP, changes));
-        }
-    }
-
     let range = ControlRange {
         min: 0.0,
         max: CROSS as f32,
@@ -680,7 +614,7 @@ fn transition(
         unit: "s",
         ..plain(LASTS, (lasts, mixed), fps.seconds(half) as f32, range)
     };
-    let (action, _, slot) = rows.number(ui, "transition lasts", &spec);
+    let (action, _, slot) = rows.number(ui, "cross-fade lasts", &spec);
     let action = action.or_else(|| default_menu(ui, side, LASTS, slot, view.theme));
     let to = match action {
         Some(NumberAction::Set(seconds)) => fps.nearest(f64::from(seconds)),
@@ -695,7 +629,7 @@ fn transition(
         }
         Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => return,
     };
-    let began = side.began.get_or_insert_with(|| Arc::clone(view.timeline));
-    let changes = crossings::crossed(view, began, &meeting.ids, |_| {}, |_| to);
-    out.edit(view.node, Edit::live("Change transition length", changes));
+    let (began, _) = side.began.get_or_insert_with(|| as_it_is(view));
+    let changes = crossings::crossed(view, began, &meeting.ids, |_| to);
+    out.edit(view.node, Edit::live("Change cross-fade length", changes));
 }

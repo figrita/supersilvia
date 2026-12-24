@@ -2,8 +2,7 @@
 
 use super::*;
 use crate::graph::NodeId;
-use crate::timeline::curve::Ease;
-use crate::timeline::paint::Paint;
+use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, SPEEDS, Showing};
 
@@ -48,6 +47,18 @@ pub(super) fn speeding(
 
 pub(super) fn set(ids: &[u32]) -> BTreeSet<ClipId> {
     ids.iter().copied().map(ClipId).collect()
+}
+
+/// One automation row with a key on each of these frames, whose value is that frame.
+pub(super) fn keyed(at: &[Frames]) -> Automations {
+    let ease = Ease::Straight;
+    let key = |at: &Frames| Key {
+        at: *at,
+        value: *at as f32,
+        ease,
+    };
+    let keys: Vec<Key> = at.iter().map(key).collect();
+    vec![(NodeId(7), Curve::try_from(keys).unwrap())]
 }
 
 /// A timeline with `starts` and lengths of the one video on its picture row.
@@ -919,11 +930,6 @@ fn a_picture_is_as_large_as_its_fit_and_scale_make_it() {
     let (wide, square) = ((1920, 960), (500, 500));
     assert_eq!(half(Fit::Inside, 1.0, square, wide), [1.0, 1.0]);
     assert_eq!(half(Fit::Fill, 1.0, square, wide), [2.0, 2.0]);
-    assert_eq!(
-        half(Fit::Blurred, 1.0, square, wide),
-        [1.0, 1.0],
-        "in front"
-    );
     assert_eq!(half(Fit::Inside, 0.5, wide, wide), [1.0, 0.5]);
     // 16:9 but for a rounding: 1079.16 of the frame's 1080 rows.
     let hd = half(Fit::Inside, 1.0, (854, 480), (1920, 1080));
@@ -1046,11 +1052,7 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                         .0
                 }
                 12 | 13 => {
-                    let made = if dice.roll(3) == 0 {
-                        Source::Color(Paint::default())
-                    } else {
-                        Source::Text(Words::new("Hello"))
-                    };
+                    let made = Source::Text(Words::new("Hello"));
                     let level = dice.roll(4) as usize;
                     placing(&timeline, &[(made, Shape::default())], at, level).0
                 }

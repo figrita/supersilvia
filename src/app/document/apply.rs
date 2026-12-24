@@ -14,7 +14,7 @@ use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::library::Starter;
 use crate::nodes::{Control, ValueKind, automationrow};
 use crate::project::Project;
-use crate::timeline::automation::Automation;
+use crate::timeline::automation::{Automation, Automations};
 use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::edit::Change;
 use crate::timeline::{ClipId, Frames, RowKind};
@@ -493,6 +493,7 @@ impl Document {
                     out.nothing = true;
                     return Ok(out);
                 }
+                self.rekey(&edit.keys);
             }
             Command::Automate { to, timeline, at } => {
                 self.graph = std::sync::Arc::new(self.automated(to, timeline, at, env)?);
@@ -1287,6 +1288,21 @@ impl Document {
         let n = self.graph_mut().get_mut(node).expect("just read");
         n.values.insert(key.key, now);
         Ok(true)
+    }
+
+    /// Give automation rows these keys.
+    fn rekey(&mut self, rows: &Automations) {
+        for (id, keys) in rows {
+            let row = self.graph.get(*id).and_then(|n| n.automation());
+            if let Some(row) = row.filter(|row| row.keys != *keys) {
+                let row = Automation {
+                    keys: keys.clone(),
+                    ..row.clone()
+                };
+                let node = self.graph_mut().get_mut(*id).expect("just read");
+                (node.values).insert(automationrow::KEYS, Value::Automation(row));
+            }
+        }
     }
 
     /// The graph with a row on this timeline for one of a node's numbers.

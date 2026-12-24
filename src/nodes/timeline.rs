@@ -24,7 +24,6 @@
 //! twice.
 
 mod near;
-mod paint;
 mod pictures;
 mod sounds;
 
