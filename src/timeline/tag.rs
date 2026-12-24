@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What a tag of a timeline is of: a row, or some of its clips. A tag takes that into the
-//! patches (`nodes::tag`).
+//! What a tag of a timeline is of: a row, some of its clips, or the layers under the patch it goes
+//! into. A tag takes that into the patches (`nodes::tag`).
 
 use super::{Clip, ClipId, Row, RowId, RowKind, Timeline};
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,9 @@ pub enum Of {
     /// These clips, on whichever rows they are and off or not: one, and every clip made from it.
     /// Some or all may be gone, and one that is made from those again is another of them.
     Clips(BTreeSet<ClipId>),
+    /// What the film has under the clip of the patch it goes into, wherever that clip is now, as it
+    /// is seen through the clip's box ([`Laid::through`](super::Laid::through)).
+    Under,
 }
 
 /// Whether a film has this clip, on this row, in it: it is on, of a row that is, or it is in one of
@@ -28,11 +31,13 @@ impl Of {
         Self::Clips(BTreeSet::from([id]))
     }
 
-    /// Whether this clip, on this row, is seen or heard in it.
+    /// Whether this clip, on this row, is seen or heard in it. Of the layers under a patch that is
+    /// every one the film has: which of them are under it is for the frame to say.
     pub fn holds(&self, row: &Row, clip: &Clip) -> bool {
         match self {
             Self::Row(id) => row.id == *id && !clip.off,
             Self::Clips(ids) => ids.contains(&clip.id),
+            Self::Under => row.kind == RowKind::Picture && !row.off && !clip.off,
         }
     }
 
@@ -40,6 +45,7 @@ impl Of {
     /// of some of each.
     pub fn kind(&self, timeline: &Timeline) -> Option<RowKind> {
         match self {
+            Self::Under => Some(RowKind::Picture),
             Self::Row(id) => Some(timeline.row(*id)?.kind),
             Self::Clips(ids) => {
                 let mut kinds = ids.iter().map(|id| Some(timeline.find(*id)?.0.kind));
@@ -55,12 +61,14 @@ impl Of {
     }
 
     /// Whether this is what somebody means who asks for a tag of `of`: of the same row, or of a
-    /// clip and of what was made from it. A clip is named before any that is made from it.
+    /// clip and of what was made from it. A clip is named before any that is made from it. The layers
+    /// under one patch are not those under another, so each cable of them has a tag of its own.
     pub fn answers(&self, of: &Self) -> bool {
         match (self, of) {
             (Self::Clips(all), Self::Clips(some)) => {
                 all.first() == some.first() && some.is_subset(all)
             }
+            (Self::Under, Self::Under) => false,
             _ => self == of,
         }
     }
@@ -74,6 +82,27 @@ mod tests {
 
     fn clips(ids: &[u32]) -> Of {
         Of::Clips(ids.iter().copied().map(ClipId).collect())
+    }
+
+    /// What is under a patch is what the film has: nothing that is off, and no sound. It is seen, and
+    /// no two are the same.
+    #[test]
+    fn the_layers_under_a_patch_are_the_films() {
+        let mut film = film();
+        let held = |film: &Timeline| {
+            let rows = film.rows.iter();
+            let clips = rows.flat_map(|row| row.clips.iter().map(move |clip| (row, clip)));
+            let held = clips.filter(|(row, clip)| Of::Under.holds(row, clip));
+            held.map(|(_, clip)| clip.id.0).collect::<Vec<_>>()
+        };
+        assert_eq!(held(&film), [10, 11]);
+        assert_eq!(Of::Under.kind(&film), Some(RowKind::Picture));
+        assert!(!Of::Under.answers(&Of::Under));
+        let at = film.rows.iter().position(|row| row.clips.len() == 2);
+        film.rows[at.unwrap()].clips[0].off = true;
+        assert_eq!(held(&film), [11]);
+        film.rows[at.unwrap()].off = true;
+        assert!(held(&film).is_empty());
     }
 
     /// Two pictures and a sound.

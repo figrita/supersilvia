@@ -1036,8 +1036,17 @@ pub struct Cue {
     pub scrubs: bool,
     /// It is the film being made, or is in it: nothing of it may be late.
     pub rendering: bool,
-    /// The tags of it that something may read on this tick, and what each is of.
-    pub tags: Vec<(PortRef, crate::timeline::tag::Of)>,
+    /// The tags of it that something may read on this tick.
+    pub tags: Vec<Tagged>,
+}
+
+/// A tag of the ticking timeline.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tagged {
+    pub port: PortRef,
+    pub of: crate::timeline::tag::Of,
+    /// The Outputs it goes into, over any cable and through other Outputs.
+    pub into: Vec<NodeId>,
 }
 
 /// One item of a dual node's list-mode output: which node, which item, and how many.

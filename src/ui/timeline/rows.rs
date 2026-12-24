@@ -369,12 +369,18 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
     desk.look(sight);
 }
 
-/// The first clip there is that this tag is of, where it is of clips, and its row.
+/// The first clip there is that this tag is of, where it is of clips, or is under, and its row.
 fn tagged<'t>(view: &View<'t>, node: NodeId) -> Option<(&'t Row, &'t Clip)> {
-    match view.graph.get(node)?.tag()? {
-        Of::Clips(clips) => clips.iter().find_map(|id| view.timeline.find(*id)),
-        Of::Row(_) => None,
-    }
+    let over;
+    let clips = match view.graph.get(node)?.tag()? {
+        Of::Clips(clips) => clips,
+        Of::Under => {
+            over = view.graph.clips_over(node);
+            &over
+        }
+        Of::Row(_) => return None,
+    };
+    clips.iter().find_map(|id| view.timeline.find(*id))
 }
 
 /// Where the row is that this tag or automation row is of, or that its first clip is on.
@@ -386,7 +392,7 @@ fn row_of(view: &View<'_>, lay: &Lay, node: NodeId) -> Option<Rect> {
                 .find_map(|(id, r)| (id == node).then_some(r));
         }
         Some(Of::Row(row)) => *row,
-        Some(Of::Clips(_)) => tagged(view, node)?.0.id,
+        Some(Of::Clips(_) | Of::Under) => tagged(view, node)?.0.id,
     };
     let mut lanes = lay.rows.iter();
     lanes.find_map(|lane| (lane.id == row).then_some(lane.rect))

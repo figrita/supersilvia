@@ -285,6 +285,45 @@ fn a_part_has_a_tag_of_its_own() {
     assert_ne!(own, whole);
 }
 
+/// **Each cable of the layers under a patch has a tag of its own**, however it came to be there: asked
+/// for, carried on from another, or copied with its patch. What is under one clip is not what is under
+/// another. All of it is the step it was made in.
+#[test]
+fn each_cable_of_the_layers_under_a_patch_is_a_tag() {
+    let mut show = Show::new();
+    let to = show.picture();
+    let first = show.tag(Of::Under, to).unwrap();
+    let patch = show.app.graph().default_workspace();
+    let [a, b] = ["invert"; 2].map(|slug| add_on(&mut show.app, slug, patch));
+    let [a, b] = [a, b].map(|id| PortRef::new(id, "input"));
+    let second = show.tag(Of::Under, a).unwrap();
+    assert_ne!(first, second);
+    let steps = show.app.undo_len();
+    let from = PortRef::new(second, tag::FRAME);
+    show.app.apply(Command::Connect { from, to: b }).unwrap();
+    let of = |show: &Show, to| show.app.graph().source_of(to).unwrap().node;
+    assert_eq!((of(&show, to), of(&show, a)), (first, second));
+    assert!(![first, second].contains(&of(&show, b)));
+    assert_eq!((show.tags().len(), show.app.undo_len()), (3, steps + 1));
+
+    show.lay(show.output);
+    let over = |show: &Show, tag| show.app.graph().clips_over(tag);
+    assert_eq!(over(&show, first).len(), 1);
+    assert!(over(&show, second).is_empty(), "it goes into no Output");
+    show.app.duplicate_workspace(patch);
+    assert_eq!(show.tags().len(), 6);
+    let graph = show.app.graph();
+    let mut into: Vec<_> = (show.tags().iter())
+        .map(|(id, _)| graph.targets_of(PortRef::new(*id, tag::FRAME)).count())
+        .collect();
+    into.dedup();
+    assert_eq!(into, [1]);
+    show.app.undo();
+    assert_eq!(show.tags().len(), 3);
+    show.app.apply(Command::Disconnect { to }).unwrap();
+    assert_eq!(show.tags().len(), 2);
+}
+
 #[test]
 fn a_tag_comes_back_from_its_file() {
     let root = dir("file");
@@ -293,6 +332,9 @@ fn a_tag_comes_back_from_its_file() {
     let mut show = Show::of(app);
     show.tag(Of::clip(PICTURE), show.picture()).unwrap();
     show.cut(PICTURE, 60);
+    let patch = show.app.graph().default_workspace();
+    let over = add_on(&mut show.app, "invert", patch);
+    show.tag(Of::Under, PortRef::new(over, "input")).unwrap();
     show.app.save_project().unwrap();
     let mut again = App::headless();
     again.open_project(root.join("friday"));

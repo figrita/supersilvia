@@ -2323,8 +2323,9 @@ fn rows_for(frame: &CanvasFrame<'_>) -> Vec<(NodeId, String)> {
     found
 }
 
-/// The rows of a timeline that an input takes as they are, as a cable from it to their dots would
-/// land, in their order there: the end of each, and what its tag is called in a patch.
+/// What an input takes of a timeline as it is: the layers under the patch, and the rows as a cable
+/// from it to their dots would land, in their order there. The end of each, and what its tag is
+/// called in a patch.
 fn rows_into(graph: &Graph, on: (NodeId, &Timeline), to: &PortSlot) -> Vec<(End, String)> {
     let (timeline, held) = on;
     let cable = HeldCable::new(End::Port(to.port), to.ty);
@@ -2332,20 +2333,21 @@ fn rows_into(graph: &Graph, on: (NodeId, &Timeline), to: &PortSlot) -> Vec<(End,
         let end = End::Port(PortRef::new(id, automationrow::VALUE));
         (end, PortType::UniformNumber, row.name.clone())
     });
-    let clips = held.rows.iter().filter_map(|row| {
-        let (def, key) = crate::nodes::tag::of(row.kind);
-        let of = Of::Row(row.id);
+    let tag = |of: Of| {
+        let (def, key) = crate::nodes::tag::of(of.kind(held)?);
         let name = graph.name_of(held, &of)?.name;
         Some((End::Tag { timeline, of }, def.output(key)?.ty, name))
-    });
+    };
+    let clips = held.rows.iter().filter_map(|row| tag(Of::Row(row.id)));
     let takes = |(end, ty, _): &_| cable.offered(graph, end, *ty) == Offer::Takes;
-    let rows = numbers.chain(clips).filter(takes);
+    let rows = tag(Of::Under).into_iter().chain(numbers).chain(clips);
+    let rows = rows.filter(takes);
     rows.map(|(end, _, name)| (end, name)).collect()
 }
 
-/// A bare input's right-click menu: the rows that go into it, under the name of their timeline
-/// where the project has more than one. One chosen is the cable that a drag from its dot makes.
-/// There is no menu, and `false`, where there is no row for it.
+/// A bare input's right-click menu: the layers under its patch and the rows that go into it, under the
+/// name of their timeline where the project has more than one. A row chosen is the cable that a
+/// drag from its dot makes. There is no menu, and `false`, where there is nothing for it.
 fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) -> bool {
     let graph = frame.graph;
     let timelines = graph.workspaces().iter().filter_map(|on| {

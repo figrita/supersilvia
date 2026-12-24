@@ -282,13 +282,19 @@ impl Desk {
     }
 
     /// Bring what this tag or automation row is of in sight, and choose its clips where it is of
-    /// some. False where it is of a row, which is not chosen.
+    /// some, or the patch's own where it is of what is under them. False where there are none to
+    /// choose.
     pub(crate) fn choose_tagged(&mut self, graph: &Graph, node: NodeId) -> bool {
         self.rows.sought = Some(node);
-        let Some(Of::Clips(clips)) = graph.get(node).and_then(Node::tag) else {
-            return false;
+        let clips = match graph.get(node).and_then(Node::tag) {
+            Some(Of::Clips(clips)) => clips.clone(),
+            Some(Of::Under) => graph.clips_over(node),
+            _ => return false,
         };
-        self.selected.clone_from(clips);
+        if clips.is_empty() {
+            return false;
+        }
+        self.selected = clips;
         self.exporting = false;
         true
     }

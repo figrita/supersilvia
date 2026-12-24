@@ -78,7 +78,7 @@ pub use viewer::Fit;
 use crate::compile::Shader;
 use crate::compile::wgsl::Sampler;
 use crate::graph::{NodeId, PortRef, WorkspaceId};
-use crate::timeline::{ClipId, Layer, Layers, Picture as Layered};
+use crate::timeline::{ClipId, Layer, Layers, Picture as Layered, Shot};
 use last::OutputClip;
 use output::Sampled;
 use queue::{Recording, Throttle};
@@ -288,6 +288,18 @@ pub struct TagJob {
     pub resolution: (u32, u32),
     /// Back first.
     pub layers: Vec<Layer>,
+    /// The clip they are seen through, whose picture this is as large as, and the size of the film
+    /// they are placed in. None where that is this size and they are seen as they are placed.
+    pub through: Option<(Shot, (u32, u32))>,
+}
+
+impl TagJob {
+    /// The size its layers are placed in.
+    fn film(&self) -> (u32, u32) {
+        self.through
+            .as_ref()
+            .map_or(self.resolution, |(_, film)| *film)
+    }
 }
 
 /// Everything the renderer needs for one tick. Built by the synth out of its plan.
@@ -801,9 +813,16 @@ impl Renderer {
         }
         for tag in &job.tags {
             let frame = composite::Frame {
-                size: tag.resolution,
+                size: tag.film(),
                 scale: 1,
             };
+            if let Some((shot, film)) = &tag.through {
+                // Through a clip of no size there is nothing to see.
+                match composite::Through::new(shot, tag.resolution, *film) {
+                    Some(through) => composer.see(tag.port, &through),
+                    None => continue,
+                }
+            }
             composer.plan(tag.port.node, frame, &tag.layers, size);
         }
         composer.upload(gpu);
@@ -831,15 +850,31 @@ impl Renderer {
             let Some(walk) = walk.filter(|walk| ready && !walk.is_empty()) else {
                 continue;
             };
+            let seen = self.composer.take_seen(tag.port.node);
+            if seen.is_some() {
+                let film = self.composer.film(&self.gpu, tag.film());
+                self.lay_on(tag.port, film, &walk, flow);
+            }
             let picture = (self.composer).target(&self.gpu, tag.port.node, tag.resolution);
-            let target = composite::Target {
-                texture: picture.texture().clone(),
-                view: picture.clone(),
-                timestamps: None,
-            };
-            self.lay(&target, &walk, flow);
-            flow.textures.insert(tag.port, picture);
+            self.lay_on(tag.port, picture, &seen.unwrap_or(walk), flow);
         }
+    }
+
+    /// Record a frame of layers into `picture`, and put that on a tag's port.
+    fn lay_on(
+        &mut self,
+        port: PortRef,
+        picture: wgpu::TextureView,
+        walk: &composite::Walk,
+        flow: &mut Flow,
+    ) {
+        let target = composite::Target {
+            texture: picture.texture().clone(),
+            view: picture.clone(),
+            timestamps: None,
+        };
+        self.lay(&target, walk, flow);
+        flow.textures.insert(port, picture);
     }
 
     /// Record a frame of layers into `target`, of what `flow` has.

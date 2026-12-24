@@ -4631,9 +4631,10 @@ locked row is read as any other: reading it changes nothing on it.
 **In the patch, a right-click on an input with no cable lists the rows that go into it** as they are
 (`rows_menu` in `ui/mod.rs`): those of pictures for a picture, the automation rows and how loud each row
 of sounds is for a number, in their order on the timeline and by the names below. One click makes the
-cable that a drag from the row's dot does. Where the project has more timelines than one, each has its
-name over its rows. A long list scrolls, and an input that no row goes into has no menu. Single clips
-are not in it.
+cable that a drag from the row's dot does. For a picture the list starts with
+[*Layers under*](#layers-under), which is no row and so has no dot. Where the project has more timelines
+than one, each has its name over its rows. A long list scrolls, and an input that no row goes into has no
+menu. Single clips are not in it.
 
 **A clip goes into a patch over the patch's tab.** There it turns into the cable of its own tag and is
 back where it was on its row, and it stays a cable over the rows again. A clip on a locked row goes the
@@ -4647,7 +4648,8 @@ which says under the pointer where it goes.
 **In the patch it is called what it is of**: `Picture 2`, `Cell Freq`, `Music · Volume`, and one of
 clips by the first of them, `sea.mp4 +2` where there are two more. When every clip it is of is gone it
 says *No clip*, dimmed, and stays, since one that is pasted back is in it again. A click goes to the
-timeline: its clips are chosen and in sight, and the head of a row throbs as a node does.
+timeline: its clips are chosen and in sight, and the head of a row throbs as a node does. *Layers under*
+goes to the clip it is under: the patch's own.
 
 **[The tag is a node](nodes.md#tags), and is there while it has a cable** (`nodes::tag`). A cable begins at the row
 itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
@@ -4683,6 +4685,27 @@ has had one, the icon of the node its patch is named after is in the middle of i
 own ground (`timeline::icon_of`). The pictures are not saved.
 
 **A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left.
+
+### Layers under
+
+**An input of *Layers under* has the film as it is beneath the patch's clip**, every row under the one
+the clip is on. A Mosaic of it, on a row over the film, is a mosaic of whatever is there.
+
+**The clip's box is where the patch is, and the film stays where it is.** Moved, scaled, turned, cropped
+or feathered, the box takes in another part of the film, and what is in it lines up with what is around
+it. Everything else in the patch goes with the box, as a picture on a clip does: a Mosaic's cells turn
+with it, and a row cabled into the same patch is moved by it.
+
+**What it is under is what is under the clip on the rows**, so there is nothing to choose. A clip taken
+up a row has that row under it too. Of two such patches one over the other, the upper has what the lower
+made. Their blend modes, opacity and fades are the clip's, as on any.
+
+**One patch at two places at one moment needs a copy of it.** An Output is one picture, and is lined up
+with the box in front. The other box shows the same picture. *Duplicate* on the patch's tab gives the second
+one of its own.
+
+**Where the patch is nowhere on the frame, it has all of the film**, so there is something to work on
+while it is made. With its clip off it is still seen through that clip's box.
 
 ## Project to background, `H` and `F`
 

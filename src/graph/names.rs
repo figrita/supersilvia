@@ -63,7 +63,7 @@ impl Graph {
 
     /// What a tag of this on a timeline is called, there or not: the row's name, or that of the
     /// first clip it is of that the timeline has, and how many more there are. One of sounds says
-    /// that it is their volume.
+    /// that it is their volume, and one of what is under a patch is *Layers under*.
     pub fn name_of(&self, timeline: &Timeline, of: &Of) -> Option<TagName> {
         let is = |name| TagName { name, gone: false };
         let heard = |name, kind| match kind {
@@ -76,6 +76,7 @@ impl Graph {
                 return Some(is(heard(timeline.row_name(*row), kind)));
             }
             Of::Clips(clips) => clips,
+            Of::Under => return Some(is("Layers under".to_owned())),
         };
         let mut clips = clips.iter().filter_map(|id| timeline.find(*id));
         let Some((row, clip)) = clips.next() else {

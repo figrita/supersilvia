@@ -6279,20 +6279,24 @@ it is on the rows to be seen.
 **What lost: an Output's cable let go of on a timeline.** What goes on the rows is carried there from
 Media, and a patch is in it as a file is.
 
+**What is under the patch's clip is a tag like the rows**, *Layers under*, and that is the whole of an
+effect on a part of the film. The film stays where it is and the clip's box moves over it. With rows alone
+it takes a cable from each and a patch that knows where they are, and a box that is moved takes the film
+along. It is a choice in the menu that has the rows, so there is no other kind of clip and nothing more to
+place. It costs a tag that is of who reads it, where every other is the same for all: an Output that is
+two clips on one frame is lined up with the one in front.
+
 **What lost: a node that is "the clip", and one that is "what is beneath the clip"** (*Clip* and
-*Lens*). What each showed depended on who was asking: two clips on one Output were two pictures, so the
-Output was drawn once for each, and what it remembered was split between them. The picture beneath a
-clip is there only in the middle of laying the frame, so the patch had to be drawn there. A tag is one
-picture a tick whoever reads it, and a patch can have as many as it wants, of any timeline.
+*Lens*). They were two more things to know, in the library beside nodes that go anywhere, and an Output was
+drawn once for each clip of it, with what it remembered split between them. A tag has the first, and
+*Layers under* the second, with an Output drawn once.
 
 **What lost: a list of nodes on a clip, one after the other.** It is a second place to put nodes together in, with less
 than the first has.
 
-**What lost: a picture of everything beneath a clip.** A row is what somebody sees and can name. A patch
-of three rows has three cables, and what it does with them is in the patch.
-
 **What lost: the nearest frame of a clip, off the clip.** It kept a patch full while it was made and was
-in no film. A tag is transparent there, live as in a render.
+in no film. A row's tag is transparent there, live as in a render. *Layers under* has all of the film off the
+clip, since that is what the clip would be over.
 
 **What lost: an Output of two clips drawn for each of them.** One Output is one picture a tick
 everywhere else, and what a Snap, a deck or a cable has of it must be what is on the timeline.

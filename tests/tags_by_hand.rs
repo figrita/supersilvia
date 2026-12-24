@@ -480,8 +480,8 @@ impl Tab<'_> {
     }
 }
 
-/// **A right-click on a bare input lists the rows that go into it**, front first, and one chosen is
-/// the cable a drag makes, in one step, on a strip and on a canvas. Where there is a cable it takes
+/// **A right-click on a bare input lists the rows that go into it**, front first after the layers under
+/// the patch, and one chosen is the cable a drag makes, in one step, on a strip and on a canvas. Where there is a cable it takes
 /// that off.
 #[test]
 fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
@@ -497,7 +497,11 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
         .unwrap();
     tab.show(workspace);
     let input = format!("checkerboard{node}.color2 (");
-    let rows = ["Picture 2 on Timeline 1", "Picture 1 on Timeline 1"];
+    let rows = [
+        "Layers under on Timeline 1",
+        "Picture 2 on Timeline 1",
+        "Picture 1 on Timeline 1",
+    ];
     let laid = |mode| Command::SetLayout { workspace, mode };
     let to = PortRef::new(node, "color2");
     for way in [LayoutMode::Linear, LayoutMode::Canvas].map(laid) {
@@ -507,7 +511,7 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
         tab.h.run_steps(30);
         let steps = tab.steps();
         assert_eq!(tab.asked(&input), rows);
-        let row = tab.named(rows[1]);
+        let row = tab.named(rows[2]);
         tab.click(row);
         let graph = tab.h.state().graph();
         let from = graph.get(graph.source_of(to).unwrap().node).unwrap();
@@ -521,6 +525,38 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
     tab.tag(Of::Row(PICTURES), to);
     assert!(tab.asked(&input).is_empty());
     assert_eq!(tab.h.state().graph().source_of(to), None);
+}
+
+/// **The layers under a patch are chosen as a row is**, in one step, and are called that in the patch. A
+/// click there goes to the patch's own clip and chooses it.
+#[test]
+fn the_layers_under_a_patch_go_into_it_from_the_menu() {
+    let mut tab = Tab::new();
+    let (row, clip) = (RowId(9), ClipId(20));
+    let source = Source::Output(tab.output);
+    tab.edit(vec![
+        Change::AddRow {
+            row: Row::new(row, RowKind::Picture),
+            at: 0,
+        },
+        Change::Put {
+            row,
+            clip: Clip::new(clip, source, 30, 60),
+        },
+    ]);
+    tab.show(tab.patch);
+    let steps = tab.steps();
+    let rows = tab.asked(&format!("output{}.input (", tab.output));
+    let under = tab.named(&rows[0]);
+    tab.click(under);
+    assert_eq!((tab.tagged(), tab.steps()), (Some(Of::Under), steps + 1));
+    assert!(tab.drawn("Layers under").is_some());
+    let tag = tab.named("tag from track");
+    tab.click(tag);
+    assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
+    assert!(tab.desk().selected.iter().eq([&clip]));
+    tab.undo();
+    assert_eq!((tab.tagged(), tab.steps()), (None, steps));
 }
 
 /// On a folded node, whose inputs are all at one point, the menu is for the first that a row goes
@@ -538,8 +574,11 @@ fn a_folded_nodes_menu_is_for_the_input_a_row_goes_into() {
     tab.h.state_mut().apply(fold).unwrap();
     tab.h.run_steps(30);
     let rows = tab.asked(&format!("output{output}.snap ("));
-    assert_eq!(rows, ["Picture 1 on Timeline 1"]);
-    let row = tab.named(&rows[0]);
+    assert_eq!(
+        rows,
+        ["Layers under on Timeline 1", "Picture 1 on Timeline 1"]
+    );
+    let row = tab.named(&rows[1]);
     tab.click(row);
     assert!(tab.h.state().graph().source_of(input).is_some());
 }
@@ -587,15 +626,16 @@ fn the_rows_of_two_timelines_are_under_their_names() {
     };
     tab.show(tab.patch);
     let tabs = names(&tab, "Timeline 1");
-    assert_eq!(tab.asked(&input), ["Picture 1 on Timeline 1"]);
+    let rows =
+        [1, 2].map(|on| ["Layers under", "Picture 1"].map(|of| format!("{of} on Timeline {on}")));
+    assert_eq!(tab.asked(&input), rows[0]);
     assert_eq!(names(&tab, "Timeline 1"), tabs);
     tab.press(Key::Escape);
 
     window::add_timeline(tab.h.state_mut());
     tab.show(tab.patch);
     let tabs = [names(&tab, "Timeline 1"), names(&tab, "Timeline 2")];
-    let rows = ["Picture 1 on Timeline 1", "Picture 1 on Timeline 2"];
-    assert_eq!(tab.asked(&input), rows);
+    assert_eq!(tab.asked(&input), rows.concat());
     let now = [names(&tab, "Timeline 1"), names(&tab, "Timeline 2")];
     assert_eq!(now, tabs.map(|n| n + 1));
 }

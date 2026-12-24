@@ -1302,6 +1302,12 @@ tag is transparent. The timeline's node gives the layers (`Layers::tags`), only 
 draws from, and opens the files of what is off only for those.
 [rendering.md](rendering.md#a-timelines-picture) has how they are drawn.
 
+**One tag is of no row: what is under a patch** (`Of::Under`), the film's layers beneath the clip of the
+Output it goes into, as that clip's box has them. Which clip that is, is found each tick
+(`Timeline::front_of`): the one in front of those on the frame, or one that is off where none is on. While
+the patch [warms up](#how-a-timeline-plays) for a clip it is that clip, at its first frame. With none, it is all of the
+film. What is off is not under anything, since it is not in the film.
+
 **A tag of sounds is a number: how loud those are at the playhead** (`Tracks::loud`), with their
 Volume, their fades and what they cross into, 0 to 1 on the scale of [Audio In](#the-sound-as-numbers)'s
 Level: the root of the mean square of the last 1024 samples up to there. It is worked out from the

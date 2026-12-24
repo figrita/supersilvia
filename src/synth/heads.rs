@@ -25,10 +25,9 @@
 
 use super::plan::{OutputPlan, TagPlan, Why};
 use super::{Synth, offline};
-use crate::graph::{Graph, NodeId, PortRef};
-use crate::nodes::cpu::Cue;
+use crate::graph::{Graph, NodeId};
+use crate::nodes::cpu::{Cue, Tagged};
 use crate::nodes::tag::VOLUME;
-use crate::timeline::tag::Of;
 use crate::timeline::{Frames, Head, Layers, RowKind, Timeline};
 use crate::transport::{Command, Seen, Transport};
 use std::collections::{HashMap, HashSet};
@@ -292,9 +291,9 @@ impl Synth {
         Some(self.giving(&self.looked_at()).chain([output]).collect())
     }
 
-    /// The tags of this timeline that something may read on this tick, each with what it is of. A
+    /// The tags of this timeline that something may read on this tick. A
     /// sound's are read by numbers as well as pictures, and cost little.
-    fn wanted(&self, timeline: NodeId) -> Vec<(PortRef, Of)> {
+    fn wanted(&self, timeline: NodeId) -> Vec<Tagged> {
         let mut tags = self.plan.tags.iter().filter(|tag| tag.timeline == timeline);
         let Some(first) = tags.next() else {
             return Vec::new();
@@ -310,7 +309,11 @@ impl Synth {
             .filter(|tag| {
                 tag.port.key == VOLUME || tag.beside || tag.into.iter().any(|o| drawn.contains(o))
             })
-            .map(|tag| (tag.port, tag.of.clone()))
+            .map(|tag| Tagged {
+                port: tag.port,
+                of: tag.of.clone(),
+                into: tag.into.clone(),
+            })
             .collect()
     }
 

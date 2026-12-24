@@ -40,9 +40,9 @@ pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 
 use crate::formula::Formula;
 use crate::nodes::NodeDef;
-use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
 use crate::timeline::tag::Of;
+use crate::timeline::{Clip, ClipId, Timeline};
 use emath::Pos2;
 pub use names::TagName;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -695,6 +695,18 @@ impl Graph {
         let behind = self.walk_over([output], false, Flow::is_data).into_iter();
         let is_tag = |id: &NodeId| self.get(*id).is_some_and(|n| n.tag().is_some());
         behind.filter(is_tag).collect()
+    }
+
+    /// The clips a tag of what is under a patch is under: those of the Outputs it goes into. None for
+    /// any other node.
+    pub fn clips_over(&self, tag: NodeId) -> BTreeSet<ClipId> {
+        let under = self.get(tag).and_then(Node::tag) == Some(&Of::Under);
+        let Some((_, timeline)) = self.timeline_of(tag).filter(|_| under) else {
+            return BTreeSet::new();
+        };
+        let into = self.downstream_outputs(tag);
+        let is = |clip: &&Clip| clip.source.output().is_some_and(|o| into.contains(&o));
+        timeline.clips().filter(is).map(|clip| clip.id).collect()
     }
 
     /// Where a link that shows this node goes: `active` where the node is on it, else the
