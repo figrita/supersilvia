@@ -196,7 +196,7 @@ fn trimmed_by(
     let edited = |by: Frames| {
         let edit = super::setting(&ground, &hand, |clip| {
             let start = clip.start;
-            *clip = trimmed(clip.clone(), end, by, timeline.fps);
+            *clip = trimmed(clip.clone(), end, by, timeline);
             clip.start = start;
         });
         let later = match end {

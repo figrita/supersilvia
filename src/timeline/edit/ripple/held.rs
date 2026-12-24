@@ -16,8 +16,8 @@
 //! go of there would be. Of words one that would run onto what comes next ends there.
 
 use super::{film, held, is_held_id};
-use crate::timeline::edit::{Seated, beside, lifted, seated, trimmed};
-use crate::timeline::{Clip, ClipId, End, Fps, Frames, Mark, Row, Timeline};
+use crate::timeline::edit::{Seated, beside, lifted, motion, seated, trimmed};
+use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, Timeline};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// What a hand did to a timeline, as far as its rows do not say it themselves.
@@ -137,18 +137,19 @@ impl Film {
     }
 
     /// These words where they are to be, or `None` where they were over nothing that is left.
-    fn carry(&self, clip: &Clip, fps: Fps) -> Option<Clip> {
+    fn carry(&self, clip: &Clip, began: &Timeline) -> Option<Clip> {
         let from = self.left_of(clip)?;
         let mut now = clip.clone();
         if from > clip.start {
-            now = trimmed(now, End::Start, from - clip.start, fps);
+            now = trimmed(now, End::Start, from - clip.start, began);
         }
         now.start = self.at(from)?;
         let last = clip.end() - 1;
         if let Some(sped) = self.over(from).find(|p| p.sped && p.end > last)
             && let Some(last) = sped.at(last)
         {
-            now.length = (last + 1 - now.start).max(1);
+            let long = (last + 1 - now.start).max(1);
+            motion::keeping(&mut now, began.frame, |now| now.length = long);
             now.fit_fades(End::Start);
         }
         Some(now)
@@ -180,7 +181,7 @@ pub(super) fn follow(began: &Timeline, mut then: Timeline, did: &Did) -> Timelin
     }
     for was in &began.rows {
         let words = was.clips.iter().filter(|c| words.contains(&c.id));
-        let words: Vec<Clip> = words.filter_map(|c| film.carry(c, began.fps)).collect();
+        let words: Vec<Clip> = words.filter_map(|c| film.carry(c, began)).collect();
         if let Some(is) = then.rows.iter_mut().find(|is| is.id == was.id)
             && !words.is_empty()
         {

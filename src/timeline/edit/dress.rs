@@ -2,13 +2,14 @@
 
 //! What one clip looks and sounds like, given to others.
 
-use super::{Change, Lifted};
+use super::{Change, Lifted, motion};
 use crate::timeline::{Clip, ClipId, End, RowKind, Source, Timeline};
 use std::collections::BTreeSet;
 
 /// `ids` and what is linked to them set as what was lifted is, each as the first of its own sort:
 /// a picture's place, crop, look, ways and patch, a sound's volume and tape, the fades of either
-/// and every key. What each plays, where it is, how long and how fast stay its own.
+/// and every key. What each plays, where it is, how long and how fast stay its own, and a motion is
+/// over the whole of each.
 ///
 /// Words are set in the style of words. Those of a row of captions keep that row's.
 pub fn dressing(timeline: &Timeline, ids: &BTreeSet<ClipId>, as_: &Lifted) -> Vec<Change> {
@@ -27,6 +28,9 @@ pub fn dressing(timeline: &Timeline, ids: &BTreeSet<ClipId>, as_: &Lifted) -> Ve
         };
         if let Some(of) = of {
             dress(clip, of);
+            if motion::moves(of, timeline.frame) {
+                motion::spread(clip);
+            }
         }
     })
 }

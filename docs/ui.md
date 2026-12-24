@@ -4344,9 +4344,11 @@ the app runs; until then the tiles are there and empty.
   the bottom right, by the clip's place on its row, so it is the same each time. Another choice
   takes the place of the last, and *None* takes the keys off and leaves the picture where it was
   before them, or, of keys made by hand, where they had it at the clip's middle. The row says
-  *Keys* where they are nobody's motion. **A clip trimmed keeps its keys where they were**, as it keeps
-  all of them: a shorter one is cut off in the middle of the movement and a longer one stands still
-  at its end. Its keys are then no motion's, and choosing one spreads it over the clip as it is.
+  *Keys* where they are nobody's motion. **A clip trimmed moves over the whole of its new length**: the
+  first key goes with its start and the last with its end, whichever way it was trimmed, and where a
+  shorter file takes its place, the look is given to another clip, or the timeline has another rate.
+  Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
+  of a cut, so the movement runs on through it.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,

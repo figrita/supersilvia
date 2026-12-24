@@ -39,10 +39,10 @@ pub(super) fn show(
         sides.then(|| size_of(clip, view)).flatten().map(|of| of.0)
     };
     let frame = view.timeline.frame;
-    let now = pictures.same(|clip| motion_of(clip, frame, size(clip)));
+    let now = pictures.same(|clip| motion_of(clip, frame));
     let shown = match now {
         Some(Some(motion)) => motion.label(),
-        // Moved by a hand, or trimmed since.
+        // Moved by a hand, or cut since.
         Some(None) => "Keys",
         None => number::MIXED,
     };
