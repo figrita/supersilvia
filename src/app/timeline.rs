@@ -220,9 +220,6 @@ impl App {
         if let Some(clip) = out.patch {
             self.make_patch_of(node, clip);
         }
-        if let Some((slug, over)) = out.effect {
-            self.add_effect(node, slug, over);
-        }
         if let Some(file) = out.reveal {
             if file.is_dir() {
                 crate::platform::files::reveal(file);

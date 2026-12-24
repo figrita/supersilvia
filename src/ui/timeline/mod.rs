@@ -9,7 +9,6 @@
 //! canvas's own here. What it remembers between frames and is no part of the document, the
 //! selection and where the rows are scrolled to, is a [`Desk`].
 
-mod adding;
 mod crossings;
 mod rows;
 mod side;
@@ -19,7 +18,6 @@ mod viewer;
 use crate::command::Command;
 use crate::graph::{Graph, Node, NodeId, PortRef};
 use crate::timeline::edit::{Edit, Lifted};
-use crate::timeline::layer::Beneath;
 use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::{Clip, ClipId, Frames, Given, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
@@ -207,8 +205,6 @@ pub struct Desk {
     pub exporting: bool,
     /// The text clip whose words are to be typed over, once its box is drawn.
     typing: Option<ClipId>,
-    /// The search for an effect to put on, while it is up.
-    adding: Option<adding::Adding>,
     /// The clip that what the hand is doing leaves a gap for.
     gap_for: Option<ClipId>,
     rows: rows::Rows,
@@ -228,7 +224,6 @@ impl Default for Desk {
             catching: true,
             exporting: false,
             typing: None,
-            adding: None,
             gap_for: None,
             rows: rows::Rows::default(),
             viewer: viewer::Viewer::default(),
@@ -310,8 +305,6 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// A clip to make a patch of.
     pub patch: Option<ClipId>,
-    /// An effect to put on, by the kind of node it is, and where.
-    pub effect: Option<(&'static str, Beneath)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
@@ -434,7 +427,6 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
-    adding::show(ui, desk, view, whole, &mut out);
     say_gap(ui, desk, view, &mut out);
     let ctx = ui.ctx();
     desk.rows.keyboard_elsewhere = ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx);

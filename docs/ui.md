@@ -4581,7 +4581,7 @@ without `Ctrl` is this.
   gets it, whatever the speakers have. The line is full: past it the sound is
   [turned down to fit](media.md#monitoring), and the line is thick and red for two seconds.
 - **A bar too narrow for everything leaves things out**: the meter first, then the length,
-  **+ Captions**, **+ Text**, and last **+ Effect** and the zooms together.
+  **+ Captions**, **+ Text**, and last the zooms.
 - **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
   back at once and as much faster; `K` stops. The key of the other way is a step slower. The transport
   has no speed, so but for playing it is the playhead asked to be somewhere new each pass
@@ -4660,12 +4660,7 @@ every timeline.
 
 **An effect is a clip in front of what it changes**, of a patch of a Lens, a node and an Output. When
 it is there is its place on the row, where it is its box in the picture, how much of it its Opacity,
-and what it does its patch. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
-effect to what is below…* in the menu of an empty place on a picture row puts one there
-(`timeline::layer`): on that row if something is under it, on a new one in front if not, as long as the
-range or five seconds, and to the end of the last clip at most. All of it is one step, and the timeline
-stays in front with the clip chosen. Either opens [the node search](#three-ways-to-the-library) with
-whatever takes a picture and gives one (`nodes::attach::effects`).
+and what it does its patch.
 
 **An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
 does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.

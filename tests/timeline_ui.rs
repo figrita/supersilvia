@@ -3500,7 +3500,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 16), (30 * 3700, 17)] {
+    for (long, all) in [(60, 15), (30 * 3700, 16)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(
