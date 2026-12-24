@@ -28,7 +28,7 @@ mod commands;
 use commands::pushed;
 pub use commands::{
     FROZEN, alone, closing, ending, extracting, freezing, from_on, nudging, replacing, rolling,
-    soloing, trimming_to,
+    rolling_alone, soloing, trimming_to,
 };
 mod crossing;
 pub use crossing::{crossing, meeting};

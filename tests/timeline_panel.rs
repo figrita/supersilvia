@@ -2013,6 +2013,7 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
 /// its own.
 #[test]
 fn a_timeline_plays_with_the_pointer_on_a_number() {
+    use egui::Key;
     let mut tab = chosen();
     tab.seek(1.0);
     let before = Arc::clone(tab.timeline());
@@ -2020,7 +2021,6 @@ fn a_timeline_plays_with_the_pointer_on_a_number() {
     tab.move_to(number);
     tab.h.run_steps(2);
     let goes = |tab: &Tab<'_>| tab.h.query_by_label("Pause").is_some();
-    use egui::Key;
     for (key, playing) in [
         (Key::Space, true),
         (Key::Space, false),

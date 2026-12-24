@@ -278,11 +278,6 @@ pub const TABLE: &[Group] = &[
                 "Play the clip faster or slower to fit",
             ),
             gesture(
-                Modifiers::COMMAND.plus(Modifiers::ALT),
-                "drag an end",
-                "Trim that end alone, so a sound starts before its picture or goes on after it",
-            ),
-            gesture(
                 Modifiers::COMMAND,
                 "drag a clip",
                 "Slip: another part of its file, and the clip where it is",
@@ -291,6 +286,11 @@ pub const TABLE: &[Group] = &[
                 Modifiers::COMMAND,
                 "drag a cut",
                 "Roll: the end of one clip and the start of the next",
+            ),
+            gesture(
+                Modifiers::COMMAND.plus(Modifiers::ALT),
+                "drag a cut or an end",
+                "Leave what is linked, so a sound starts before its picture or goes on after it",
             ),
             gesture(
                 Modifiers::NONE,

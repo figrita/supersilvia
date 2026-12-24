@@ -213,12 +213,33 @@ pub fn rolling(
     by: Frames,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
-    let (mut lefts, mut rights) = (timeline.linked(left), timeline.linked(right));
-    if lefts.contains(&right) {
-        (lefts, rights) = (BTreeSet::from([left]), BTreeSet::from([right]));
+    let sides = (timeline.linked(left), timeline.linked(right));
+    if sides.0.contains(&right) {
+        return rolling_alone(timeline, (left, right), by, shape);
     }
+    rolling_all(timeline, &sides, by, shape)
+}
+
+/// The same with what is linked to either left as it is: the sound of a picture is on before it or
+/// after it, up to a cut of its own.
+pub fn rolling_alone(
+    timeline: &Timeline,
+    (left, right): (ClipId, ClipId),
+    by: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
+    let sides = (BTreeSet::from([left]), BTreeSet::from([right]));
+    rolling_all(timeline, &sides, by, shape)
+}
+
+fn rolling_all(
+    timeline: &Timeline,
+    (lefts, rights): &(BTreeSet<ClipId>, BTreeSet<ClipId>),
+    by: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
     let end = |clip: &Clip| {
-        let of = [(&lefts, End::Finish), (&rights, End::Start)];
+        let of = [(lefts, End::Finish), (rights, End::Start)];
         let of = of.into_iter().find(|(ids, _)| ids.contains(&clip.id));
         of.map(|(_, end)| end)
     };
