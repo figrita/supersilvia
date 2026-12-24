@@ -6,7 +6,7 @@
 use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{self, Change, Edit, Lifted, Paces};
+use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
 use crate::timeline::paint::Paint;
 use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
@@ -353,7 +353,7 @@ impl Acts<'_, '_> {
         let of = Paces {
             ids,
             head: self.head(),
-            stays: false,
+            keys: Keys::Follow,
             rippling: self.desk.rippling(),
         };
         self.edit(speeds::pacing(

@@ -1828,6 +1828,52 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
 }
 
+/// **A ramp is chosen by its picture**, for the clip and the sound that is linked to it, in one
+/// step.
+#[test]
+fn a_ramp_is_chosen_by_its_picture() {
+    let mut tab = Tab::new();
+    tab.tall();
+    let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 100);
+    let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 100);
+    (picture.link, sound.link) = (Some(3), Some(3));
+    let puts = [(ROW, picture), (SOUNDS, sound)];
+    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
+    tab.edit(puts.to_vec());
+    tab.select(&[10]);
+    assert!(tab.h.query_by_label("choose ramp Even").is_some());
+    let steps = tab.h.state().undo_len();
+    pick(&mut tab, "choose ramp", "ramp Slow down");
+    let values = |tab: &Tab<'_>, id| -> Vec<f32> {
+        let keys = tab.clip(id).ramp().into_iter().flat_map(Curve::keys);
+        keys.map(|key| key.value).collect()
+    };
+    // From 2 to a half is one and a quarter all in all.
+    for id in [10, 11] {
+        assert_eq!(
+            (values(&tab, id), tab.clip(id).length),
+            (vec![2.0, 0.5], 81)
+        );
+    }
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    let name = tab.h.state().undo_name();
+    assert_eq!(name.as_deref(), Some("Change ramp"));
+    assert!(tab.h.query_by_label("choose ramp Slow down").is_some());
+
+    // Another is of the speed there was, and so is none.
+    let row = tab.h.get_by_label_contains("choose ramp").rect();
+    tab.click(row.center());
+    tab.snapshot("timeline_panel_ramps");
+    tab.h.get_by_label("ramp Slow in the middle").click();
+    tab.h.run_steps(2);
+    assert_eq!(values(&tab, 10), [2.0, 0.5, 0.5, 2.0]);
+    type_into(&mut tab, "clip length ", "2");
+    assert!(tab.h.query_by_label("choose ramp Keys").is_some());
+    pick(&mut tab, "choose ramp", "ramp Even");
+    assert_eq!((values(&tab, 11), tab.clip(11).speed), (vec![], 1.0));
+    assert!(tab.h.query_by_label("choose ramp Even").is_some());
+}
+
 /// **While the timeline ripples what is after a clip goes along with its speed**, live, and all of
 /// a drag is one step.
 #[test]

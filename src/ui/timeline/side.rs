@@ -13,6 +13,7 @@ mod length;
 mod motion;
 mod output;
 mod paint;
+mod ramp;
 mod speed;
 mod words;
 
@@ -28,10 +29,13 @@ use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SEL
 use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
 use crate::ui::number::{self, NumberAction, NumberSpec};
+use crate::ui::popup::Popup;
 use crate::ui::theme::{self, Theme};
+use crate::ui::tiles::Grid;
 use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
-    Align2, CursorIcon, Key, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2, vec2,
+    Align2, CursorIcon, Key, Painter, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType,
+    pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -115,6 +119,9 @@ const ZOOM: f32 = 1.15;
 /// A row's margin from the panel's sides, as a node's rows have it.
 const LEFT: f32 = 12.0 * ZOOM;
 const RIGHT: f32 = 8.0 * ZOOM;
+
+/// Round the tiles of a choice.
+const MARGIN: f32 = 8.0;
 
 impl Side {
     /// The speed being turned, which starts from here if none was.
@@ -411,6 +418,37 @@ impl Rows<'_> {
         }
         let picked = picked.chosen?;
         choices.iter().position(|c| *c == picked)
+    }
+
+    /// A choice among pictures of what each does, in a grid this wide that is open while one is
+    /// chosen.
+    fn tiles(
+        self,
+        ui: &mut Ui,
+        label: &'static str,
+        side: &mut Side,
+        shown: &str,
+        (grid, wide): (Grid<'_>, f32),
+        picture: impl FnMut(&Painter, Rect, usize),
+    ) -> Option<usize> {
+        let band = Self::band(ui, OPTION_ROW_PITCH);
+        self.label(ui, band, label);
+        let band = band.with_max_x(band.max.x - RIGHT - self.end);
+        let button = self.opener(ui, (band, band.width() * 0.6), label, side, shown);
+        if side.list != Some(label) {
+            return None;
+        }
+        let at = pos2(band.max.x - wide, button.rect.max.y);
+        let menu = Popup::new(ui.id().with(label), at).margin(MARGIN);
+        let menu = menu.show(ui.ctx(), self.theme, |ui| {
+            let size = vec2(wide - 2.0 * MARGIN, grid.height(ZOOM));
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            grid.show(ui, rect, self.theme, ZOOM, picture)
+        });
+        if menu.inner.is_some() || (menu.clicked_away && !button.clicked()) {
+            side.list = None;
+        }
+        menu.inner
     }
 
     /// The button that opens a list or shuts it, saying what is chosen.
