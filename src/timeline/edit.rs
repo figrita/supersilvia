@@ -21,6 +21,8 @@ mod commands;
 pub use commands::{
     FROZEN, closing, extracting, freezing, from_on, nudging, replacing, rolling, trimming_to,
 };
+mod crossing;
+pub use crossing::{before, crossing};
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]

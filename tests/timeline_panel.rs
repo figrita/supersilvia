@@ -1109,35 +1109,42 @@ fn a_picture_comes_in_and_goes_its_own_way() {
 }
 
 #[test]
-fn a_transition_is_chosen_where_two_clips_overlap() {
+fn a_transition_is_chosen_where_two_clips_meet() {
     let mut tab = Tab::new();
-    let (first, second) = (tab.patch_clip(10, 0, 60), tab.patch_clip(11, 45, 60));
-    tab.edit(vec![
-        Change::Put {
-            row: ROW,
-            clip: first,
-        },
-        Change::Put {
-            row: ROW,
-            clip: second,
-        },
-    ]);
+    let clips = [(10, 0, 60), (11, 60, 60), (12, 150, 60)];
+    let clips = clips.map(|(id, start, length)| Change::Put {
+        row: ROW,
+        clip: tab.patch_clip(id, start, length),
+    });
+    tab.edit(clips.to_vec());
+    let place = |tab: &Tab<'_>, id| (tab.clip(id).start, tab.clip(id).end());
+    let choose = |tab: &mut Tab<'_>, way: &str| {
+        tab.h.get_by_label_contains("choose method").click();
+        tab.h.run_steps(3);
+        tab.h.get_by_label(way).click();
+        tab.h.run_steps(2);
+    };
     let middle = tab.frame().center();
+    // Neither the first nor one with a gap before it meets another.
+    for second in [0.5, 6.0] {
+        tab.seek(second);
+        tab.click(middle);
+        assert!(tab.h.query_by_label("section Transition").is_none());
+    }
+    tab.seek(3.0);
     tab.click(middle);
-    assert!(tab.h.query_by_label("section Transition").is_none());
-    tab.seek(2.0);
-    tab.click(middle);
-    assert!(tab.h.query_by_label("Lasts 0.50 s").is_some());
-    tab.h.get_by_label_contains("choose method").click();
-    tab.h.run_steps(3);
-    tab.h.get_by_label("Radial wipe").click();
-    tab.h.run_steps(2);
+    assert!(tab.h.query_by_label("choose method Cut").is_some());
+    // Half a second about the cut, and as much from there on as is asked.
+    choose(&mut tab, "Radial wipe");
     assert_eq!(tab.clip(11).enter, Enter::Mixed(Method::RadialWipe));
-    tab.h.get_by_label_contains("choose method").click();
-    tab.h.run_steps(3);
-    tab.h.get_by_label("Push left").click();
-    tab.h.run_steps(2);
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 68), (53, 120)));
+    type_into(&mut tab, "transition lasts", "1");
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 75), (45, 120)));
+    choose(&mut tab, "Push left");
     assert_eq!(tab.clip(11).enter, Enter::Moved(Crossing::PushLeft));
+    assert_eq!(place(&tab, 11), (45, 120), "as long as it was");
+    choose(&mut tab, "Cut");
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 60), (60, 120)));
 }
 
 #[test]
