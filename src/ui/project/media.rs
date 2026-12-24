@@ -641,22 +641,36 @@ fn one(
         None => (None, None),
     };
     let (rect, _) = ui.allocate_exact_size(wide(ui.available_width()), Sense::hover());
+    let plays = matches!(kind, Kind::Clip | Kind::Sound);
+    let failed = shown.and_then(|s| s.error.as_deref());
+    let why = failed.filter(|_| plays).or(file.trouble.as_deref());
+    let picture = live.or(file.thumbnail.as_ref());
     face(
         ui,
         theme,
         &file.info,
-        live.or(file.thumbnail.as_ref()),
+        picture.filter(|_| why.is_none()),
         rect,
     );
+    // Why there is no picture is where it would be, under the icon that is.
+    if let Some(why) = why {
+        let under = rect
+            .with_min_y(rect.center().y + 32.0)
+            .shrink2(vec2(8.0, 0.0));
+        let within = UiBuilder::new()
+            .max_rect(under)
+            .layout(Layout::top_down(Align::Center));
+        let why = eframe::egui::RichText::new(why).color(theme.text_muted());
+        ui.new_child(within).label(why);
+    }
     outline(ui, rect, theme.border_subtle());
     ui.add_space(4.0);
 
     // The row is there for anything that could play, so opening one moves nothing.
-    if matches!(kind, Kind::Clip | Kind::Sound) {
+    if plays {
         ui.horizontal(|ui| {
             let playing = shown.is_some_and(|s| s.playing);
             let length = shown.map_or(0.0, |s| s.length);
-            let failed = shown.and_then(|s| s.error.as_deref());
             let ready = failed.is_none() && length > 0.0;
             ui.add_enabled_ui(ready, |ui| {
                 let (picture, name) = if playing {
@@ -668,10 +682,6 @@ fn one(
                     actions.push(ProjectAction::Play(!playing));
                 }
             });
-            if let Some(why) = failed {
-                quiet(ui, why, theme).on_hover_text(why);
-                return;
-            }
             let at = shown.map_or(0.0, |s| s.at);
             let length = if ready {
                 length
@@ -705,10 +715,9 @@ fn one(
         format!("{} ({})", kind.label(), stem_of(file).1.to_uppercase())
     };
     fact(ui, "Type", &what, theme);
-    // Always a row, so the line arriving moves nothing.
-    fact(ui, "Format", &format, theme);
-    if let Some(why) = &file.trouble {
-        ui.label(eframe::egui::RichText::new(why).color(theme.text_muted()));
+    // There from the start, so the line arriving moves nothing.
+    if failed.is_none() {
+        fact(ui, "Format", &format, theme);
     }
     fact(ui, "Size", &size_of(file.info.size), theme);
     let came = if file.info.is_made() { "Made" } else { "Added" };

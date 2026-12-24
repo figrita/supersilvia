@@ -288,12 +288,13 @@ a button back to them. They hold:
 - **the file, playing** — a clip or a sound has a play button and a scrubber, it is heard on
   the monitor, and a chosen clip shows its picture where the scrubber is
   ([media.md](media.md#the-preview)). Nothing plays until play is pressed, and choosing another
-  file or leaving the page stops it.
+  file or leaving the page stops it. Where there is no picture to show because the file
+  can't be read, why is there in its place.
 - **its name**, typed over, without its ending. A name is [the file's
   everywhere](architecture.md#assets), so every node goes on playing it. A painting's is not
   editable, since its node names it.
-- what it is, its format, its size and when it came, and why it cannot be shown where it can't,
-  which its card says too.
+- what it is, its format where it has one that can be read, its size and when it came. The card of
+  a file that can't be read, or whose picture can't, says that.
 - **Used by**: every node that plays it and the Main Input where it does, each going there when
   it is clicked, the way a cross-workspace tag does.
 - **Replace…** points everything in the graph that plays it at another file, as one undo step.
