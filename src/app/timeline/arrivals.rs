@@ -14,6 +14,7 @@ use crate::app::timeline::captions::is_captions;
 use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
+use crate::nodes::effects;
 use crate::timeline::edit::{Edit, placing, replacing};
 use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
@@ -192,6 +193,8 @@ impl App {
         let graph = self.doc.graph();
         let mut patches: Vec<Patch<'_>> = Vec::new();
         for workspace in graph.workspaces() {
+            let mut on_it = graph.on_workspace(workspace.id);
+            let given = on_it.any(|(_, n)| effects::is_given(n));
             let outputs = graph.on_workspace(workspace.id);
             let outputs = outputs.filter(|(node, n)| {
                 let listed = patches.iter().any(|p| p.node == *node);
@@ -204,6 +207,11 @@ impl App {
                 name: match n {
                     1 => workspace.name.clone(),
                     n => format!("{} · {n}", workspace.name),
+                },
+                effects: if given {
+                    effects::labels(graph, node)
+                } else {
+                    Vec::new()
                 },
                 picture: pictures.get(&workspace.id).and_then(Option::as_ref),
             }));

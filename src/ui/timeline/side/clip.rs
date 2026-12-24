@@ -6,7 +6,7 @@
 //! A number is read at the playhead, or at the end of the clip nearest it, and set there: one with
 //! keys gets another, and one without is what it is all through the clip.
 
-use super::super::{Desk, Drawn, View, crossings, nearest};
+use super::super::{Desk, Drawn, View, crossings, naming, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
@@ -124,7 +124,10 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
-        Source::Output(_) if view.chains.home(clip).is_some() => "Adjustment",
+        Source::Output(_) if view.chains.home(clip).is_some() => {
+            // Its effects, as on its row: the clip is nothing else.
+            return (naming::called(view, clip), "Adjustment".to_owned());
+        }
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
     };

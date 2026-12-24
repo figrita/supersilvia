@@ -57,12 +57,13 @@ pub(super) fn show(
     let chain = home.and_then(|output| view.chains.get(output));
     let before = desk.side.open;
     let mut open = before;
-    let mut origins = Vec::new();
+    let (mut origins, mut newest) = (Vec::new(), None);
     for id in chain.iter().flat_map(|chain| &chain.effects) {
         let Some(node) = view.graph.get(*id) else {
             continue;
         };
         let own = Own::of(view, *id, node);
+        newest = Some(ui.cursor().min);
         if !head(ui, rows, &mut desk.side, view, &own, out) {
             continue;
         }
@@ -91,11 +92,13 @@ pub(super) fn show(
     }
     foot(ui, desk, view, &takes, home, out);
     if new {
-        // What was put on is the last of them, and is what a hand goes to next.
-        let end = ui.cursor().min;
-        let last = origins.last().map_or(end, |(_, at)| *at);
-        let last = Rect::from_min_max(last - vec2(0.0, HEADING_HEIGHT * 2.0), end);
-        ui.scroll_to_rect(last, None);
+        // What was put on is the last of them, and its rows are what a hand goes to next: the
+        // panel moves only where some of them are out of sight, and then to show the most.
+        let (end, seen) = (ui.cursor().min, ui.clip_rect());
+        let last = Rect::from_min_max(newest.unwrap_or(end), end);
+        if last.min.y < seen.min.y || last.max.y > seen.max.y {
+            ui.scroll_to_rect(last, Some(Align::TOP));
+        }
     }
 }
 

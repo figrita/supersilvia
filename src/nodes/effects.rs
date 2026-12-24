@@ -8,7 +8,7 @@
 //! it is wired. What can be one is asked of the graph as a cable asks it ([`kinds`]): what would
 //! carry the clip's picture on to the Output.
 
-use crate::graph::{Graph, NodeId, PortRef, PortType};
+use crate::graph::{Graph, Node, NodeId, PortRef, PortType};
 use crate::nodes::attach::{carriers, is_tint};
 use crate::nodes::library;
 use crate::timeline::{Clip, Given, Timeline};
@@ -59,6 +59,19 @@ pub fn picture_of(graph: &Graph, node: NodeId) -> Option<PortRef> {
     });
     let port = cabled.min_by_key(|p| is_tint(held.def, p.key))?;
     graph.source_of(PortRef::new(node, port.key))
+}
+
+/// What the effects of this Output's patch are called, in picture order, where a timeline gives it
+/// its picture and they are one line of them. None for any other patch.
+pub fn labels(graph: &Graph, output: NodeId) -> Vec<&'static str> {
+    let chain = Chain::of(graph, output);
+    let nodes = chain.effects.iter().filter_map(|id| graph.get(*id));
+    nodes.map(|n| n.def.label).filter(|_| chain.plain).collect()
+}
+
+/// Whether a timeline gives this node its picture, as it does the first of a clip's patch.
+pub fn is_given(node: &Node) -> bool {
+    node.def.outputs.iter().any(|o| o.given.is_some())
 }
 
 /// What stands between an Output and the pictures it is made of.

@@ -244,7 +244,8 @@ or not**, the row's width shared evenly among as many as fit at 180 points. Its 
 it away. Its **New workspace** menu offers each kind, as the tab bar's `+` does. A card is its
 picture, its name with the mark its kind's tab wears before it, and one line under that: its
 description, or where it has none how many nodes it has, or how long a timeline is and of how
-many clips, and `closed` where it has no tab. An open one's picture has the stronger outline.
+many clips, or [the effects](#the-effects-on-a-clip) in the patch of a clip, and `closed` where
+it has no tab. An open one's picture has the stronger outline.
 
 | on a card | |
 | --- | --- |
@@ -4156,12 +4157,12 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
 **Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
-A patch is an Output, under its
-workspace's name with its picture as it is now, a second one on a workspace counted; a timeline is
-not among them. Either is dragged onto the rows, which show it as the clip it would be and put it
-down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at the playhead.
-The menu also goes to a file's details, or to a patch's workspace. A model is no clip, so a double
-click on one goes to its details as it does over a patch.
+A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
+workspace counted; a clip's is found by its effects too, and says them under the pointer; a
+timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
+and put it down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at
+the playhead. The menu also goes to a file's details, or to a patch's workspace. A model is no
+clip, so a double click on one goes to its details as it does over a patch.
 ([media.md](media.md#media-on-its-way-onto-a-timeline))
 
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
