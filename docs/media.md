@@ -943,7 +943,8 @@ Transcoded clips live in the project's own `cache/`, beside `assets/` — in the
 that it plays on another machine without re-encoding, which
 [decisions.md](decisions.md#assets-and-the-cache-live-inside-the-project) argues. It is
 made on demand, Save never touches it, and it is listed nowhere: a cache, and deleting it
-costs a re-import and nothing else.
+costs a re-import and nothing else. When clips come to be prepared another way, a file's older
+copies are removed once its new one is whole.
 
 **Everything derived from a source is named after that source.** A transcode's file name is
 the source key *and* a hash of the size cap, the codec and the way it is prepared
