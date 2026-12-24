@@ -16,6 +16,7 @@
 //! is the same however it is come to, played, jumped into or rendered, and a cut in it is not
 //! heard.
 
+use super::loudness::EACH;
 use super::tape::Stereo;
 use super::track::{RATE, Track};
 use std::f64::consts::PI;
@@ -31,9 +32,6 @@ const SHARP: [f64; 2] = [0.541_196_1, 1.306_563];
 /// How many samples the low cut runs up over, an eighth of a second: by then nothing is left in it
 /// of where it began that a sample could hold.
 const RUN_UP: usize = RATE as usize / 8;
-
-/// Samples to a level, a hundredth of a second.
-const EACH: usize = RATE as usize / 100;
 
 /// The level of nothing at all, in decibels.
 const NOTHING: f32 = -120.0;
@@ -60,21 +58,12 @@ pub struct Levels {
 impl Levels {
     /// Measure all of `track`, which reads it: for a worker.
     pub fn of(track: &Track) -> Self {
-        let mut low = LowCut::new();
-        let level = |sound: &[Stereo]| {
-            let sum: f32 = sound.iter().map(|[l, r]| l * l + r * r).sum();
-            let mean = sum / (2 * sound.len()) as f32;
-            (10.0 * mean.log10()).max(NOTHING)
-        };
+        let mut meter = Meter::new();
         let mut each = Vec::with_capacity(track.len() / EACH + 1);
         // A second at a time.
         for at in (0..track.len()).step_by(EACH * 100) {
             let len = (track.len() - at).min(EACH * 100);
-            let mut sound = track.stretch(at as i64, len, None);
-            for s in &mut sound {
-                *s = low.next(*s);
-            }
-            each.extend(sound.chunks(EACH).map(level));
+            each.extend(meter.hear(track.stretch(at as i64, len, None)));
         }
         let mut heard: Vec<f32> = each.iter().copied().filter(|l| *l > -90.0).collect();
         heard.sort_by(f32::total_cmp);
@@ -145,6 +134,29 @@ pub fn read(
         }
     }
     sound
+}
+
+/// How loud a sound is after the low cut, in decibels, heard from its beginning in pieces of whole
+/// levels.
+pub(super) struct Meter(LowCut);
+
+impl Meter {
+    pub fn new() -> Self {
+        Self(LowCut::new())
+    }
+
+    /// The level of each [`EACH`] samples of `sound`, which goes on from the last piece.
+    pub fn hear(&mut self, mut sound: Vec<Stereo>) -> Vec<f32> {
+        for s in &mut sound {
+            *s = self.0.next(*s);
+        }
+        let level = |sound: &[Stereo]| {
+            let sum: f32 = sound.iter().map(|[l, r]| l * l + r * r).sum();
+            let mean = sum / (2 * sound.len()) as f32;
+            (10.0 * mean.log10()).max(NOTHING)
+        };
+        sound.chunks(EACH).map(level).collect()
+    }
 }
 
 /// The low cut, a sample at a time.

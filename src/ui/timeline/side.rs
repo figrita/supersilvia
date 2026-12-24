@@ -502,7 +502,8 @@ impl Rows<'_> {
     fn button(self, ui: &mut Ui, band: Rect, word: &str, name: &str) -> bool {
         let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
         let tall = SELECT_HEIGHT * ZOOM;
-        let at = pos2(band.max.x - RIGHT - wide, band.center().y - tall * 0.5);
+        let right = band.max.x - RIGHT - self.end;
+        let at = pos2(right - wide, band.center().y - tall * 0.5);
         let rect = Rect::from_min_size(at, vec2(wide, tall));
         press::click(ui, rect, word, name, self.theme, ZOOM)
     }

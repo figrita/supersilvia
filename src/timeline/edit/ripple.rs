@@ -33,7 +33,7 @@ use shift::closed_up;
 pub use shift::moving;
 
 /// The row everything else is held to: the first one out with a picture on it that is not words.
-fn film(timeline: &Timeline) -> Option<&Row> {
+pub(super) fn film(timeline: &Timeline) -> Option<&Row> {
     let words = |clip: &Clip| matches!(clip.source, Source::Text(_));
     let mut rows = timeline.outward(RowKind::Picture).into_iter();
     rows.find(|row| !row.clips.iter().all(words))
@@ -82,7 +82,7 @@ fn ground<'a>(timeline: &'a Timeline, hand: &BTreeSet<ClipId>) -> Cow<'a, Timeli
 }
 
 /// The film and what is linked to its clips, without what is held to it.
-fn bare(timeline: &Timeline) -> Timeline {
+pub(super) fn bare(timeline: &Timeline) -> Timeline {
     let held = held(timeline);
     let mut bare = timeline.clone();
     for row in &mut bare.rows {
@@ -173,7 +173,7 @@ fn along(
 }
 
 /// Whether one of `ids` is on the film, or there is none.
-fn on_film(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> bool {
+pub(super) fn on_film(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> bool {
     film(timeline).is_none_or(|film| film.clips.iter().any(|c| ids.contains(&c.id)))
 }
 
@@ -371,6 +371,16 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
         }
     }
     between(timeline, &then)
+}
+
+/// `then`, which is the film of `timeline` without `gone` and closed up, with everything that is
+/// held to it where its picture is now.
+pub(super) fn over(timeline: &Timeline, then: Timeline, gone: &BTreeSet<ClipId>) -> Timeline {
+    let did = Did {
+        hand: gone.clone(),
+        ..Did::default()
+    };
+    follow(timeline, then, &did)
 }
 
 /// Close the empty stretch of a row that `at` is in, as [`super::closing`] does.

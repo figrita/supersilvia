@@ -1599,20 +1599,17 @@ fn a_video_and_its_sound_are_set_together() {
     type_into(&mut tab, "clip scale ", "0.5");
     near(tab.knob(10, Knob::Scale), 0.5);
     // Twice as fast is half as long, both of them.
-    tab.h.get_by_label("speed 2x").click();
-    tab.h.run_steps(2);
+    tab.pick("speed 2x");
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (30, 30));
     assert_eq!((tab.clip(10).speed, tab.clip(11).speed), (2.0, 2.0));
     // The pitch is the sound's, whichever of the two is chosen.
     tab.select(&[10]);
-    tab.h.get_by_label("keep pitch").click();
-    tab.h.run_steps(2);
+    tab.pick("keep pitch");
     assert_eq!((tab.clip(10).tape, tab.clip(11).tape), (false, true));
     tab.select(&[11]);
     // A sound comes and goes by fading alone.
     assert!(tab.h.query_by_label_contains("choose how it").is_none());
-    tab.h.get_by_label("keep pitch").click();
-    tab.h.run_steps(2);
+    tab.pick("keep pitch");
     assert!(!tab.clip(11).tape);
     tab.select(&[10, 11]);
     tab.pick("plays Reverse");

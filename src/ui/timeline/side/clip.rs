@@ -7,7 +7,7 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::viewer::Handles;
-use super::super::{Desk, Drawn, View, crossings, naming, nearest};
+use super::super::{Desk, Drawn, View, crossings, naming, nearest, pauses};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
@@ -15,6 +15,7 @@ use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
 use crate::timeline::ways::Way;
 use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source};
+use crate::ui::canvas::CONTROL_ROW_PITCH;
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
@@ -100,6 +101,11 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
             super::clean::show(ui, rows, &mut desk.side, view, &sounds, out);
+            let band = Rows::band(ui, CONTROL_ROW_PITCH);
+            rows.label(ui, band, "Pauses");
+            if rows.button(ui, band, "Cut out", "cut out the pauses") {
+                pauses::cut_out(desk, view, &sounds.ids, out);
+            }
         }
         time(ui, rows, desk, view, &clips, out);
     });

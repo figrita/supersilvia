@@ -3,7 +3,7 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
+use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, pauses, speeds};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
@@ -284,6 +284,12 @@ impl Acts<'_, '_> {
         let (ids, media) = (self.sounds(), self.view.media);
         let changes = edit::leveling(self.timeline(), &ids, |s| media.wave(s));
         self.edit(Edit::new("Normalize volume", changes));
+    }
+
+    /// The selected sounds without their pauses.
+    pub fn cut_pauses(&mut self) {
+        let sounds = self.sounds();
+        pauses::cut_out(self.desk, self.view, &sounds, self.out);
     }
 
     /// The selected sounds end with the pictures.
