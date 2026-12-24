@@ -3667,14 +3667,15 @@ fn value_rows(
                 crate::ui::formula::row(ui, cx, fx, open, band, value_def.key, rows);
             }
             // Drawn in a region, which has no row to find here — see `widgets::curve`,
-            // `widgets::steps`, `widgets::paint` and `widgets::bars` — or, a timeline and its
-            // rows, in a tab of its own.
+            // `widgets::steps`, `widgets::paint` and `widgets::bars` — or, a timeline, its
+            // rows and its tags, in a tab of its own.
             nodes::ValueKind::Points { .. }
             | nodes::ValueKind::Cells { .. }
             | nodes::ValueKind::Painting
             | nodes::ValueKind::Numbers
             | nodes::ValueKind::Timeline
-            | nodes::ValueKind::Automation => {}
+            | nodes::ValueKind::Automation
+            | nodes::ValueKind::Tag => {}
         }
     }
 }

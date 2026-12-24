@@ -507,6 +507,14 @@ impl Document {
                 self.graph = std::sync::Arc::new(self.automated(to, timeline, at, env)?);
                 self.mark(&mut out, to.node);
             }
+            Command::Tag {
+                timeline,
+                ref of,
+                to,
+            } => {
+                self.graph = std::sync::Arc::new(self.tagged(timeline, of, to, env)?);
+                self.mark(&mut out, to.node);
+            }
             Command::SetFormula {
                 node,
                 key,
@@ -827,6 +835,9 @@ impl Document {
                 out.stale.retain(|o| !ids.contains(o));
                 out.removed.clone_from(ids);
             }
+        }
+        if cmd.reshapes() || matches!(cmd, Command::EditTimeline { .. }) {
+            self.settle_tags(&mut out);
         }
         if cmd.reshapes() {
             // A formula waiting for its cables may have been given them.
@@ -1288,8 +1299,11 @@ impl Document {
         let (Some(key), Some(timeline)) = (key, held.timeline()) else {
             return Err(CommandError::NoSuchKey(node, crate::nodes::timeline::CLIPS));
         };
-        let now = timeline.apply(changes).map_err(CommandError::Timeline)?;
-        if now == **timeline {
+        let mut now = timeline.apply(changes).map_err(CommandError::Timeline)?;
+        self.join_tags(node, &now);
+        now.forget_makings();
+        let held = self.graph.get(node).and_then(|n| n.timeline());
+        if held.is_some_and(|held| **held == now) {
             return Ok(false);
         }
         let now = Value::Timeline(std::sync::Arc::new(now));

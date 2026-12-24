@@ -17,6 +17,7 @@ pub mod automation;
 pub mod curve;
 pub mod edit;
 pub mod layer;
+pub mod tag;
 pub mod wave;
 pub mod words;
 
@@ -468,6 +469,10 @@ pub struct Clip {
     /// The clips that share one move, trim and cut together: a video and its own sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<u32>,
+    /// The clip an edit has made it from, until that edit is in the document: it is in the tags
+    /// that one is in ([`tag`]).
+    #[serde(skip)]
+    pub made_from: Option<ClipId>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub fit: Fit,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -522,6 +527,7 @@ impl Clip {
             off: false,
             fade: (0, 0),
             link: None,
+            made_from: None,
             fit: Fit::default(),
             blend: Blend::default(),
             mirror: false,
@@ -1032,6 +1038,13 @@ impl Timeline {
 
     pub fn row(&self, id: RowId) -> Option<&Row> {
         self.rows.iter().find(|row| row.id == id)
+    }
+
+    /// Which clip was made from which matters to the edit that made them alone.
+    pub fn forget_makings(&mut self) {
+        for clip in self.rows.iter_mut().flat_map(|row| &mut row.clips) {
+            clip.made_from = None;
+        }
     }
 
     /// The clip, and the row it is on.

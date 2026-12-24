@@ -929,6 +929,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                     (before, later)
                 };
                 other.id = ClipId(fresh());
+                other.made_from = Some(clip.id);
                 other.link = clip
                     .link
                     .map(|link| *links.entry(link).or_insert_with(&mut fresh));
@@ -1114,6 +1115,9 @@ impl Lifted {
         };
         let mut clips = self.at_rate(timeline.fps);
         for (_, _, clip) in &mut clips {
+            // One lifted off another timeline is made from no clip of this one.
+            let from = timeline.clip(clip.id).filter(|c| c.source == clip.source);
+            clip.made_from = from.map(|c| c.id);
             clip.id = ClipId(fresh());
             let link = clip.link;
             clip.link = link.map(|link| *links.entry(link).or_insert_with(&mut fresh));

@@ -41,6 +41,7 @@ use crate::formula::Formula;
 use crate::nodes::NodeDef;
 use crate::timeline::Timeline;
 use crate::timeline::automation::{Automation, Automations};
+use crate::timeline::tag::Of;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -658,10 +659,40 @@ impl Graph {
         rows.map(|(id, row)| (id, row.keys.clone())).collect()
     }
 
-    /// The timeline an automation row is on.
+    /// The tags of a timeline, by the nodes they are, first made first.
+    pub fn tags_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Of)> {
+        let on = self.get(timeline).and_then(|n| n.workspaces.first());
+        let nodes = on.into_iter().flat_map(|on| self.on_workspace(*on));
+        nodes.filter_map(|(id, n)| Some((id, n.tag()?)))
+    }
+
+    /// The timeline an automation row or a tag is on.
     pub fn timeline_of(&self, row: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
-        let on = self.get(row).filter(|n| n.automation().is_some())?;
+        let is_on = |n: &&Node| n.automation().is_some() || n.tag().is_some();
+        let on = self.get(row).filter(is_on)?;
         on.workspaces.iter().find_map(|on| self.timeline_on(*on))
+    }
+
+    /// The tags an Output is drawn from, over any cable. Another Output's frame is a picture that
+    /// is drawn already, so what that one reads is its own.
+    pub fn tags_into(&self, output: NodeId) -> BTreeSet<NodeId> {
+        let mut found = BTreeSet::new();
+        let mut seen = HashSet::from([output]);
+        let mut stack = vec![output];
+        while let Some(id) = stack.pop() {
+            for cable in self.cables_into(id) {
+                let from = cable.from.node;
+                let Some(node) = self.get(from).filter(|n| !n.def.is_output) else {
+                    continue;
+                };
+                if node.tag().is_some() {
+                    found.insert(from);
+                } else if seen.insert(from) {
+                    stack.push(from);
+                }
+            }
+        }
+        found
     }
 
     /// Where a link that shows this node goes: `active` where the node is on it, else the
