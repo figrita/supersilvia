@@ -2,7 +2,7 @@
 
 use super::super::tests::{set, with};
 use super::*;
-use crate::timeline::edit::{Lifted, cutting, dressing, replacing, trimming};
+use crate::timeline::edit::{Lifted, cutting, dressing, replacing, stretching, trimming};
 use crate::timeline::{End, Fit, Fps, Shape, Source};
 
 /// One picture of `size` on a wide frame, 100 frames long, as `to` leaves it.
