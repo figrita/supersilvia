@@ -4199,7 +4199,8 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
 workspace counted; a clip's is found by its effects too, and says them under the pointer; a
 timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves. A double click, or **Add to Timeline 1** on a right click, adds it at the
+and put it down themselves. A double click, a drop on the picture, which has a line round it while
+something is carried there, or **Add to Timeline 1** on a right click, adds it at the
 playhead, or for a picture after the clips there, at the first moment with room for all of it
 (`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
 the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
@@ -4526,6 +4527,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   next, and otherwise begins under the hand on the next row out with the room. Several go one after
   another from there. Near an edge the hand catches on that instead. A video goes where its picture
   has room, and its sound to the first row out that has room beside it.
+- **The first drop on an empty timeline begins it**, wherever along the rows it is let go, so what
+  is shown is that clip and not the black before it.
 - **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
   there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
   edge to edge.

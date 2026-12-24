@@ -7,6 +7,7 @@
 //! its turn. **A drag answers from where it began**: each frame of one is worked out from the
 //! timeline as it was under the press and from where the pointer is, never from the frame before.
 
+mod landing;
 mod safe;
 
 use super::{Desk, Drawn, View, letterbox, node_ctx};
@@ -238,6 +239,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     if let Some(cx) = node_ctx(view, layout, (on.min, 1.0), &fires) {
         node_widget::picture_marks(ui, &cx, &mut out.effects, first);
     }
+    landing::show(ui, view, area, on, out);
 }
 
 /// The frame's black, its picture's slot and its edge.
