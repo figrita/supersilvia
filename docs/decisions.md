@@ -928,7 +928,7 @@ only with the portal backend.
 
 ### A fourth port type: uniform numbers
 
-**Chosen.** The model is in [architecture.md](architecture.md#six-port-types-and-one-asymmetry);
+**Chosen.** The model is in [architecture.md](architecture.md#nine-port-types-and-one-asymmetry);
 this records why it is a type and what lost.
 
 A graph carries four kinds of value, not three:
@@ -6653,7 +6653,7 @@ width of the body and a band under the rows, which is what a region already is �
 it. The band reads the saved value straight off the `Node`, so a patch just opened draws its
 performance before anything has ticked.
 
-**Rejected: the curve as a timeline lane.** `proposals/timelines.md` would hold one, and
+**Rejected: the curve as a timeline's.** An automation row holds one, and
 `automation` would be the name of its record button. That makes a node wait on a workspace
 kind it does not need, and the value store is where silvia put it too.
 
@@ -6803,7 +6803,7 @@ that made it — the project folder is the thing that travels — and nothing lo
 carries the Output and a UTC stamp, because what a name is for here is telling two apart and
 sorting them, and there is no timezone database in this binary to do better.
 
-silvia's fourth button, Rec, is [the Output's live recording](#recording-is-the-outputs-picture-only):
+silvia's fourth button, Rec, is [the Output's live recording](#recording-is-the-outputs):
 a section of its own on the node rather than an action input beside Snap, since what it starts
 runs until it is stopped.
 

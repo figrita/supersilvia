@@ -2712,8 +2712,8 @@ point of fine mode was that it should not.
 ### A range belongs to the instance
 
 `min`, `max` and `step` are properties of a *node*, not of a node kind. A gain that only ever
-wants 0.9 to 1.1 is unscrubbable across the range its definition declares, and a fader or a
-lane mapped onto a control needs to know where that control's ends are *here*. `Node::ranges`
+wants 0.9 to 1.1 is unscrubbable across the range its definition declares, and a fader mapped
+onto a control needs to know where that control's ends are *here*. `Node::ranges`
 holds the ones that differ — absent for almost every control in almost every graph — and
 `nodes::control_range` is the one place the question is answered, so the widget, the command
 bus and the file loader cannot disagree.
@@ -4298,126 +4298,98 @@ most twice a second, and the NDI sources, from the provider's listing, while the
 
 ## A timeline's picture and its panel
 
-A timeline's tab is its picture and a panel over its rows. **The line between them is dragged**:
-to the top puts the picture away, from there back down brings it out, and a double-click puts it
-where it began. How a timeline is being looked at is `ui::timeline::Desk`, session state and
-neither saved nor undone.
+A timeline's tab is its picture and a panel over its rows. The line between them is dragged, to the
+top to put the picture away, and a double-click puts it where it began. How a timeline is looked at,
+its zoom, its selection and the heights of its rows, is `ui::timeline::Desk`: session state, neither
+saved nor undone.
 
 **The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with its
 size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click chooses
 the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
-away. One clip chosen and under the playhead has handles on it, where `timeline::Shot` puts it: a
-corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and the
-middle catch on the frame's, with a line where they do, a corner on the picture's whole size and the
-stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at *Crop* the
-corners and the sides cut instead. A drag inside then slides the picture under its cut, which stays
-where it is (`viewer::slid`): it stops where the picture runs out, so no empty edge comes in, and it
-catches where as much is cut from one side as from the other. One with nothing cut from it has
-nothing to slide, and is moved. The numbers of either are set as a row sets them, with a key where
-they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
-the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
+away. One clip chosen and under the playhead has handles, where `timeline::Shot` puts it: a corner
+scales it about its middle, the stalk turns it, and a drag inside moves it. They catch on the
+frame's sides and middle, on the picture's whole size and on every eighth of a turn, and `Shift`
+lets go of all of it. With **Handles** at *Crop* the corners and the sides cut instead, and a drag
+inside slides the picture under its cut (`viewer::slid`), as far as the picture goes, catching
+where as much is cut from either side; one with nothing cut from it is moved. A handle that would be
+off the tab waits at its edge. Each drag is worked out from the timeline it began on and is one step;
+`Escape` before letting go puts it back and leaves none.
 
-**A picture's edge has two handles of its own** (`viewer/edge.rs`), hollow where the others are full.
-The one inside the right side is pulled in for a wider fade, *Feather*, with a dashed line where the
-fade is over. The one inside the top left corner is pulled along the diagonal for rounder corners,
-*Round*. They are always on a clip that changes what is beneath it, since its box is the shape of what
-it does, and on any other picture only with **Handles** at *Crop*. Words have no edge and neither
-handle. Both catch at nothing.
+**A picture's edge has two handles of its own** (`viewer/edge.rs`), hollow where the others are full:
+*Feather*, inside the right side, pulled in for a wider fade, and *Round*, inside the top left
+corner, pulled along the diagonal. They are always on a clip that changes what is beneath it, since
+its box is the shape of what it does, and on any other picture only with **Handles** at *Crop*. Words
+have no edge and neither handle. A picture higher than it is wide has the fade's on its lower side,
+and one less than 90 points across has both outside it, each on a line, so there is room for the hand
+on its corners and its middle.
 
-- They stand 18 points in from the edge and go with the picture as it is scaled, turned and cut. A
-  picture that is higher than it is wide has the fade's on its lower side, where there is the most
-  room.
-- A picture less than 90 points across has them outside it, each on a line, by as much as they can be
-  pulled, so there is room for the hand on its corners and its middle.
-- Where the side or the corner one stands on is off the tab, it stands on another.
+**The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger.
 
-**How words are set** is in the panel under the box they are typed in (`side/words.rs`), for every
-text chosen or for the whole row where they are captions: the face, its weight, capitals, which side
-the lines are even on, the size, the color, the outline, the shadow and the panel. New words are white
-in the face that [comes with the app](media.md#words-as-a-picture) with a shadow under them, and new
-captions have a line round them too, so both are read over any picture. Those of a row of captions are
-under the list of its lines, in *Letters*, which keeps the box and the list in sight together.
+**With clips chosen** it has Cross-fade, where one meets the clip before it, then Place, Crop, Look,
+its [patch](#patches-and-effects), Sound and Time. Each but the patch is a heading that folds.
 
-*Capitals* shows the words in capitals and leaves them as they were typed.
-
-**The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
-
-- **Clips.** Cross-fade, where one meets the clip before it, then Place, Crop, Look,
-  its [patch](#patches-and-effects), Sound and Time, each but the patch a heading that folds. **A
-  cross-fade is a length** where two clips touch: *Lasts* at 0 is a cut, and anything more makes the
-  two overlap for as long about the cut (`edit::crossing`). Nothing after them moves. Each clip plays on under the other from what its file has, one making up for what the
-  other has not, and where neither has enough the picture stands still. Several clips chosen get it
-  at every cut they meet at. Several clips are set at once, and a row where they differ shows a
-  dash. So does a tick for what only some of them have: a click gives it to the rest, and its color
-  is changed for those that have it. With a line of captions chosen, every line of its row is
-  listed, and taking that one out chooses the one after it. A video and its own sound are one: the
-  picture's rows and the sound's Volume together. A
-  right-click on a number is its default. *Fade in* and *Fade out* are how long a clip takes to
-  come and to go. Beside the speed of a clip with sound is
-  *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
-  stays in its place** (`edit::pacing_all`): a slower one gets no longer than up to where the next
-  begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
-  the one before it, which keeps the cross-fade between them. Its speed is then what plays all of
-  its part in that. **The diamond at the end of a number is its keys**: hollow
-  with none, half full where it moves with no key at the playhead, full on one. A click adds or
-  takes the key, a right-click says how the number leaves it, and the arrows either side go to the
-  ones before and after. A number is read and set at the playhead, or with the playhead outside
-  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
+- **Several clips are set at once**, and a row where they differ shows a dash. A tick only some of
+  them have is given to the rest by a click. A video and its own sound are one: the picture's rows and
+  the sound's Volume together.
+- **A number is read and set at the playhead**, or with the playhead outside the clip, at the end
+  nearest it. A right-click is its default. A typed number is a step of its own, and what a drag, the
   wheel or a key does to it after is another.
+- **The diamond at the end of a number is its keys**: hollow with none, half full where it moves with
+  no key at the playhead, full on one. A click adds or takes the key, a right-click says how the
+  number leaves it, and the arrows either side go to the ones before and after.
+- **A cross-fade is a length** where two clips touch (`edit::crossing`): *Lasts* at 0 is a cut, and
+  anything more makes the two overlap for as long about the cut. Nothing after them moves. Each plays
+  on under the other from what its file has, one making up for what the other has not, and where
+  neither has enough the picture stands still.
+- **At another speed a clip stays in its place** (`edit::pacing_all`): a slower one gets no longer
+  than up to where the next begins, or as far over that as it was, and a faster one no shorter than
+  a frame past the end of the one before it, which keeps the cross-fade between them.
 - **The speed has keys like any other number** (`side/speed.rs`, `edit::keying`), and the clip is as
-  long as its part of the file then takes. A key of it stays on the picture it was put on, as every
-  other key of the clip does when the speed changes: what a clip slows down for is still that when
-  it gets there later. Turned at a key, the playhead stays on the key, so what is seen is the picture
-  that is made faster or slower. No key turns a clip round or holds it, which *Plays* does for the
-  whole of it, and one of the speeds under the number is that all through. Turned by the wheel or the
-  arrow keys, a speed is worked out from where the first step found the clip, so many small steps
-  make it as long as one large one.
-- **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
-  or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
-  clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
-  the file has no more to play and where the next clip begins: an end drawn over that by hand makes
-  a cross-fade, and a length makes none and makes none longer. **With
-  [Ripple](#a-timelines-rows) on nothing is in the way**, since what comes after each goes with its
-  end. Of a video chosen with its own sound it is the picture's. The default is five seconds, or all
-  there is left of a file, and it goes to ten minutes, or further for a clip that is longer or has
-  more to play.
-- **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
-  what draws them on a node. It has no Render section, since that is what Export is.
-- **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
-  video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
-  the timeline's own frame too, which is a step to undo; the row under them says what the frame
-  was, with a button that puts it back, until another is chosen by hand. Everything a preset sets is changed by hand below it.
-  *File size* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
-  in the format and the sound at its bit rate. The button is [the Render
-  button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
-  **A file that is missing or cannot be read stops no export**: a row over the button names the
-  first there is of what is exported and how many more, in the danger color, before it is made, and
-  the row under it says the same of the file that was. Each hover has them all. **A film whose
-  sound goes on for more than half a second after its last picture** has *No picture after* and the
-  time on another row over the button, and a click there puts the playhead where that is. The rows
-  have their place with nothing to say.
-  The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
+  long as its part of the file then takes. Every key of a clip stays on the picture it was put on
+  when its speed changes, and the playhead stays on a key that is turned. *Plays* turns the whole of
+  it round, or holds it. A speed under the number is that all through. *Keep pitch* is beside it for a
+  clip with sound.
+- **Length** (`side/length.rs`, `edit::lasting`) is how long a clip is on, in seconds, for all that
+  are chosen. It trims the end, and what is linked ends as much earlier or later. It stops where the
+  file has no more and where the next clip begins; with [Ripple](#ripple) on nothing is in
+  the way, since what comes after goes with the end.
+
+**How words are set** is under the box they are typed in (`side/words.rs`), for every text chosen:
+the face, its weight, capitals, which side the lines are even on, the size, the color, the outline,
+the shadow and the panel. New words are white in the face that [comes with the
+app](media.md#words-as-a-picture) with a shadow under them, and new captions have an outline too, so
+both are read over any picture. *Capitals* shows capitals and leaves the words as they were typed.
+**A line of captions chosen lists every line of its row**, and *Letters* under the list is for all of
+them. Taking a line out chooses the one after it.
+
+**With nothing chosen** it is the timeline: its size, rate, length and loop, then the rows an Output
+has, drawn by what draws them on a node. It has no Render section, since that is what Export is.
+
+**Export** (`Desk::exporting`) is the same render with four presets over it: *Video*, *Upright
+video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF* the
+timeline's own frame too, a step to undo with a button under them that puts it back. Everything a
+preset sets is changed by hand below it. *File size* is `nodes::output::rough_bytes`, the frame's
+pixels at what a middling picture takes in the format and the sound at its bit rate. The button is
+[the Render button](#the-render-section-and-its-bar), and the row under it says how the last one
+ended. The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
+
+**What a film goes without stops no export and is said** over its button before it is made and under
+it after: the first file that is missing or cannot be read and how many more, with all of them on the
+hover. A film whose sound goes on for more than half a second after its last picture has *No picture
+after* and the time there too, and a click puts the playhead where that is.
 
 ## A timeline's rows
 
 Under the picture (`ui/timeline/rows.rs` and `rows/`) are, from the top, a bar, a ruler, and the
 rows with their names at the left. **A picture row in front is above one behind, and the sounds go
-down from the middle**, so the line between the two is what stays put: a row a drag makes or takes
-away moves no other. A row of captions is lower than one of pictures, and a sound row between them.
-[Automation rows](#automation-rows) are between the pictures and the sounds.
-
-**Clips copied are pasted on any timeline**, at the seconds they were where the rates differ, and
-a file renamed meanwhile is renamed in them. **In another project they bring their files**, as
-[nodes do](#the-clipboard): each is imported, one that is there already is used as it
-is, and the clips go down as one step when the last of them is there. A patch is a workspace of its
-own project and does not come. Its clips are left out, and a clip shown through one is shown as it
-is. The status line says what came, how many did not and why.
+down from the middle**, so the line between the two stays put: a row a drag makes or takes away moves
+no other. [Automation rows](#automation-rows) are between the pictures and the sounds.
 
 **Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
 again at each moment from the timeline it began on, so what it does depends on where the hand is
-and not on how it got there, and the whole of it is one step to undo. `edit::restating` says it as
-the document has it by then. Back where it began, or put back with `Escape`, it leaves no step
-(`Effects::cancel_timeline`). An edit the timeline refuses is not done, and the status line says why.
+and not on how it got there, and the whole of it is one step to undo (`edit::restating`). Back where
+it began, or put back with `Escape`, it leaves no step (`Effects::cancel_timeline`). An edit the
+timeline refuses is not done, and the status line says why.
 
 | A hand | What it does |
 |---|---|
@@ -4425,10 +4397,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
 | `Alt` + drag a clip | leave the selection where it is and take a copy of it along |
 | drag an end | trim, as far as there is something to play |
-| `Alt` + drag an end | play the same part faster or slower, up to the fastest and the slowest a clip plays |
+| `Alt` + drag an end | play the same part faster or slower |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
 | `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
-| `Ctrl` + `Alt` + drag a cut, or an end that touches nothing | roll the two, or trim the one, and leave what is linked: a J or an L cut, with a sound on before its picture or after it |
+| `Ctrl` + `Alt` + drag a cut, or an end that touches nothing | the same, or a trim, that leaves what is linked: a J or an L cut, with a sound on before its picture or after it |
 | drag an upper corner | fade in or out |
 | drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
@@ -4438,7 +4410,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | press on the ruler | the playhead goes there and along with the hand |
 | click the time in the bar | type where the playhead goes, and Enter |
 | drag a mark, an end of the range | move it |
-| drag a row's name | put the row elsewhere among its kind; double-click renames it. The name is kept with Enter, by a click elsewhere, and when it is scrolled out of sight |
+| drag a row's name | put the row elsewhere among its kind; double-click renames it |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
 | click the lock beside it | keep what is on the row as it is, or let it be changed again |
 | drag the line under a row's name | make the row taller or shorter; double-click puts it back |
@@ -4446,218 +4418,159 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | `Ctrl` + wheel, pinch | zoom about the pointer |
 | middle-drag | pan |
 
-- **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
-  within eight points, with a line down the rows on what it caught on. `Shift` in the drag passes
-  them by, and the magnet in the bar, or `N`, turns it off.
-- **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
-  too short for that the two ends give way, and the middle six points always move it.
-- **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
-  the clip, so none of it is under one.
-- **A copy goes down as a new clip does** (`edit::copying`): never over another, but after it, or on
-  the next row out where there is room. The copy is what is selected then, and with it put back the
-  clip it is of is again.
-- **`Ctrl` moves the cut, and `Alt` with it leaves what is linked** (`edit::rolling_alone`,
-  `edit::trimming_alone`). Nothing else moves for it with Ripple on either. What is linked still is,
-  and the cut catches where the other one's is.
-- **A slip goes with the hand**: to the right a clip begins earlier in its file, and the picture
-  over the rows shows it where the playhead is on the clip. It stops at both ends of the file, and
-  so does a roll, at the ends of both files. `Ctrl` and a click still adds a clip to the selection
-  or takes it out: a press is a slip once it has gone as far as any drag.
-- **The line on a sound is its Volume**, the panel's number by another hand (`edit::setting` and
-  `Clip::turn`): with keys it is their curve, and a drag gives it one at the playhead. As loud as
-  the file is two thirds of the way up the wave, where the line catches, and four times that is the
-  top. It is taken within three points of it, over the middle of the wave and under the middle of
-  the clip, and only up or down: a press on it that goes along moves the clip, and so does one with
-  anything held.
-- **A drag near the left or right edge scrolls**, faster the nearer.
-- **While it plays the view turns by pages** to stay with the playhead, and only where the playhead
-  was in sight to begin with.
+**The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
+there has the clip under it. While it plays the view turns by pages to stay with it, where it was in
+sight to begin with. A time is typed as the bar shows it, `01:30:12` with frames, or as the ruler
+does, `1:30`, or in seconds, `12.5` (`time::read`), and only Enter goes there.
+
+**An edge catches** on every other clip's edges, the marks, the playhead and the beginning, within
+eight points, with a line down the rows on what it caught on. `Shift` in the drag passes them by, and
+the magnet in the bar, or `N`, turns it off. A drag near the left or right edge scrolls. An end is
+eight points in from the edge, and on a clip too short for that the middle six points still move it.
+
+**The line on a sound is its Volume**, the panel's number by another hand (`edit::setting`,
+`Clip::turn`): with keys it is their curve, and a drag gives it one at the playhead. As loud as the
+file is two thirds of the way up the wave, where the line catches, and four times that is the top. It
+goes up and down only: a press on it that goes along moves the clip.
+
+### Where a clip lands
+
+- **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
+  outside, pasted, duplicated or copied by a drag (`edit::copying`). Let go of over a clip it goes
+  after it, where it fits before the next, and otherwise begins under the hand on the next row out
+  with the room. Several go one after another from there. A video goes where its picture has room, and
+  its sound to the first row out that has room beside it.
+- **The first drop on an empty timeline begins it**, wherever along the rows it is let go, and has
+  half of the width, of ten seconds at the least (`Sight::begun`). *Fit* is all of the timeline from
+  edge to edge.
 - **What is carried from Media is drawn as the clips it would be**, from the same `edit::placing`
   that puts them down. A file from outside is not known before it lands, so its row and its frame
   are marked, and `Drawn::dropped` says them to the app.
 - **With `Alt` held a file is for the clip it is over**, which says *Replace* and plays that file
-  from its beginning (`edit::replacing`). Its place, its numbers and their keys, its fades,
-  cross-fades and patch stay, and its length where the file is as long; its speed goes back to 1.
-  The sound that is linked to it and its own goes with it. Only a file its row takes is for it,
-  and only one: several let go of together are clips of their own. A file from outside is measured
-  first, and one that has no place there by then is in Media and the status line says so.
-- **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
-  coming in, whose panel has the Cross-fade. One is made by moving or trimming a clip, which is
-  about its edge, or where two touch: by its length in the panel, or by *Cross-fade* in the menu of
-  the one coming in, which is half a second (`ui/timeline/crossings.rs`). With several selected it is
-  every cut they come in at. **`X` does the same** at those cuts, or with none of them selected at
-  the one of the film nearest the playhead, and makes a cut again where they have it already
-  (`Meeting::meant`). A clip moved to where it has room for its middle goes on the
-  row, and one that has none on the next row out.
-- **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
-  outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the
-  next, and otherwise begins under the hand on the next row out with the room. Several go one after
-  another from there. Near an edge the hand catches on that instead. A video goes where its picture
-  has room, and its sound to the first row out that has room beside it.
-- **The first drop on an empty timeline begins it**, wherever along the rows it is let go, so what
-  is shown is that clip and not the black before it.
-- **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
-  there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
-  edge to edge.
-- **A time is typed as the bar shows it**, `01:30:12` with frames and hours in front, or as the ruler
-  does, `1:30`, or in seconds, `12.5`, as every number of seconds in the panel is (`time::read`).
-  All of it is selected at first. Only Enter goes there: a click elsewhere, `Escape` and what is no
-  time leave the playhead where it is.
-- **The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
-  there has the clip under it: a double click opens one anywhere but on a key, its ends included.
+  from its beginning at a speed of 1 (`edit::replacing`). Everything else of the clip stays, and its
+  length where the file is as long. A sound linked to it that is its own goes with it.
+- **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one coming
+  in, whose panel has the Cross-fade. One is made by moving or trimming a clip, or by *Cross-fade* in
+  the menu and `X`, half a second at every cut the selection comes in at, or with none selected at the
+  one of the film nearest the playhead (`crossings::Meeting`). `X` again makes them cuts. A clip moved
+  to where its middle has no room goes on the next row out.
 - **Captions stay in front.** Only words go on a row of captions, and look there as the row says.
-  Anything else let go of over one or past it stays behind it, and a row made for a picture, by a
-  drag, a drop, a paste or a copy, is behind the captions in front of where it was to go. In front
-  of them is only what a hand puts on a row there. Lines of captions stay on their row while
-  pictures chosen with them go up or down, and one put where another is said is on another row of
-  the same look. Taken off the captions, a line keeps the look it had.
-- **Ripple, the switch beside the magnet, has what comes after an edit of the film move with it**
-  (`timeline::edit::ripple`). It is off to begin with, `B` turns it, and it is kept in the desk as
-  the magnet is.
-  - **The film is one row**: of the rows of pictures the lowest with something on it that is not
-    words. A shot's own sound is linked to it, and an edit of either is an edit of the film. Titles,
-    cutaways, voices and songs are not the film: with Ripple on or off, an edit of one of those
-    moves nothing else. Where the film is locked nothing ripples.
-  - **Time is taken out or put in, and on every row.** Shorten a shot, delete it or close a gap in
-    the film, and everything later comes earlier by as much: shots, titles, songs, marks and the
-    keys of [automation rows](#automation-rows). Make a shot longer, slow it down, freeze it or put a
-    new one in, and everything later goes later by as much. What began before that place stays, so a
-    song under the whole film is not touched.
-  - A shot whose start is trimmed stays where it is, and the rest of it comes up. `[` and `]` trim
-    the shot under the playhead, and `[` takes the playhead to where its picture has gone.
-  - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
-  - **A title over a shot that is deleted stays, and is at the cut.** So is whatever else began over
-    what is taken out. Several of one row that come to the cut are there one after another, each as
-    long as it was, and the ones after them make way.
-  - **An automation row's keys over what is taken out go with it.** A row that had all of its keys
-    there has the last of them, at the cut.
-  - **What is linked to a shot goes with it**, though it begins ahead of it, and a cross-fade is as
-    long as it was. Where a sound that begins ahead of its picture has no room for that, it begins
-    later in what it plays, so it stays in step.
-  - A file let go of over the film, a double click in Media, a paste and a duplicate **go in at the
-    nearest cut**, never into a shot, and as much time is put in as is lacking there. An empty stretch
-    is filled first. Added or pasted at the playhead it is after the shot the playhead is in. A line
-    shows the cut while a file is held. Past the end of the film it is where it is let go of.
-  - **A shot that is dragged leaves a gap**, as without Ripple. *Close this gap* closes it.
-  - What goes along with a dragged end is no place for the end to catch on.
-- **Off the film, and without Ripple, nothing moves the rest of a row but what is asked to.** *Close
-  this gap*, on an
-  empty stretch, brings back what is after it on that row to meet what is before it
-  (`edit::closing`), and `Shift`+`Delete` takes the selection out and closes the gaps it leaves
-  (`edit::extracting`). What is linked to a clip that moves goes along, so a sound stays with its
-  picture. Where a clip on another row is in the way it closes as far as there is room, and the
-  entry is grey where that is nothing. Windows has `Shift`+`Delete` for a cut and egui says it as
-  one there, so a cut with `Shift` and without `Ctrl` is this.
-- **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
-  cut there, the frame is a clip of its own between the halves, and what is after it on the row
-  goes later by as much, with what is linked to it and with what that would run into on another row
-  (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
-  nothing.
-- **A meter in the bar says how loud the mix is**, left over right, falling from each peak
-  (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
-  past it the sound is turned down to fit, on its way to the speakers and into a file
-  ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
-  with nothing to hear.
-- **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
-  first, then the length, **+ Captions**, **+ Text**, and last **+ Effect** and the zooms
-  together.
-  Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
-  **Export…** always stay.
-- **End with the pictures** is in the menu of a sound that goes on past the last picture: it ends
-  with it, fading out over its last second (`edit::ending`).
-- **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
-  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
-  sound, and the style for words. What each plays, and when, stays, and so does the fade of an end
-  that crosses another clip. It is for clips of the same project, whose patches they are.
-- **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
-  after it, on every row, to make room by dragging them together.
-- **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
-  the selected ones that are under it, or everything that is (`edit::trimming_to`). Where two cross
-  there, `[` is for the one coming in and `]` for the one going.
-- **`E` turns the selection off**, and on again where all of it is, as *Turn off* in a clip's menu
-  does (`edit::turning_off`). A clip that is off is neither seen nor heard, nor in a film or a file of
-  captions, as if its row were off. It keeps its place and is edited as any other, drawn faint, its
-  panel's title says so, and one that crosses it is shown whole.
-- **`Alt` and a click on a row's eye or speaker is only that row**: the others of its kind are off,
-  the captions among the pictures (`edit::soloing`). The same again puts them back as they were, and
-  from one row to another and back is to what there was before the first. Which were off is session
-  state (`rows::Soloed`); without it, as in a project opened with one row on, all of them come back
-  on. Each is one step.
-- **The lock beside a row's eye or speaker keeps what is on it as it is** (`Row::locked`,
-  `Change::Lock`). Nothing there is moved, cut, trimmed, set, deleted or taken along by an edit
-  beside it, rippling or not, and nothing new lands there: it goes on the next row out. What is
-  linked to a clip there is edited without it. Its clips are chosen like any others and
-  copied. The panel shows what is set on them, says at its top that they are locked, and sets
-  nothing, and there are no handles on their pictures. Faint slanted lines are over the row. It can
-  still be named, turned off, moved and made taller. An edit is worked out on the timeline with
-  nothing on such rows (`Timeline::unlocked`), and `Timeline::apply` refuses one that would change
-  them. While the film is locked no other row is the film in its place. Only the timeline's rate
-  goes for a locked row too, whose clips stay on their seconds. The lock is in the project's file
-  and is one step.
-- **A row is as tall as a hand makes it**, from its clips' names alone to 240 points, and what is
-  drawn on them fills it. Its top stays where it is, and what is under it makes room, so the line
-  goes with the hand. How tall it is belongs to how the timeline is looked at, as the zoom does, so
-  it is in the desk (`rows::lay::Heights`) and lasts as long as the app does: it is not saved, and
-  is no step to undo.
+  Anything else let go of over one or past it stays behind it, and so does a row made for it. A line
+  put where another is said is on another row of the same look, and taken off the captions it keeps
+  the look it had.
+- **Clips copied are pasted on any timeline**, at the seconds they were where the rates differ. **In
+  another project they bring their files**, as [nodes do](#the-clipboard), and go down as one step when
+  the last of them is there. A patch is a workspace of its own project and does not come: its clips are
+  left out, and a clip shown through one is shown as it is. The status line says what came and what
+  did not. **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look, the sound and every
+  key of what was copied, or the style for words, and leaves what each plays and when
+  (`edit::dressing`). It is for clips of the same project.
+
+### Ripple
+
+**The switch beside the magnet has what comes after an edit of the film move with it**
+(`timeline::edit::ripple`). It is off to begin with, and `B` turns it.
+
+- **The film is one row**: of the rows of pictures the lowest with something on it that is not
+  words. A shot's own sound is linked to it, and an edit of either is an edit of the film. An edit of
+  anything else moves nothing else, and where the film is locked nothing ripples.
+- **Time is taken out or put in, on every row.** Shorten a shot, delete it or close a gap in the film,
+  and everything later comes earlier by as much: shots, titles, songs, marks and the keys of
+  [automation rows](#automation-rows). Make one longer, slow it down, freeze it or put a new one in,
+  and everything later goes later. What began before that place stays, so a song under the whole film
+  is not touched.
+- A shot whose start is trimmed stays where it is, and the rest of it comes up. `Shift`+`Delete`
+  leaves the gap that `Delete` and a cut close, and a shot that is dragged leaves one too.
+- **A title over a shot that is deleted stays, and is at the cut**, as is whatever else began over
+  what is taken out: several of one row one after another, each as long as it was. An automation row's
+  keys there go, but for the last where it had no others.
+- **What is linked to a shot goes with it**, though it begins ahead of it, and a cross-fade is as long
+  as it was. A sound with no room for that begins later in what it plays, so it stays in step.
+- What is let go of over the film, added, pasted or duplicated **goes in at the nearest cut**, never
+  into a shot, and as much time is put in as is lacking there. A line shows the cut while a file is
+  held.
+
+**Without Ripple, and off the film, nothing moves the rest of a row but what is asked to.** *Close
+this gap*, on an empty stretch, brings back what is after it on that row (`edit::closing`), and
+`Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What is
+linked to a clip that moves goes along, and where a clip on another row is in the way it closes as
+far as there is room. egui says `Shift`+`Delete` as a cut on Windows, so a cut with `Shift` and
+without `Ctrl` is this.
+
+### More that a clip can do
+
+- **`[` and `]` bring the start or the end of a clip to the playhead** (`edit::trimming_to`), and `S`
+  cuts there: the selected clips that are under it, or everything that is. Where two cross, `[` is
+  for the one coming in and `]` for the one going.
+- **Freeze frame**, in a video's menu, cuts it at the playhead and puts two seconds of that frame
+  between the halves. What is after it on the row goes later by as much, with what is linked to it
+  (`edit::freezing`).
+- **End with the pictures**, in the menu of a sound that goes on past the last picture, ends it there,
+  fading out over its last second (`edit::ending`).
+- **Select from here on**, in the menu of a clip and of an empty place, is every clip that starts
+  there or after it, on every row.
+- **`E` turns the selection off**, and on again where all of it is (`edit::turning_off`): neither seen
+  nor heard, nor in a film or a file of captions. It is drawn faint and edited as any other.
+- **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do, up
+  to where a clip would meet one that stays (`edit::nudging`). Pressed again, or held, it is one step.
+- **`T` puts words at the playhead and `C` a line of captions**, on the row of captions in front, which
+  is made with the first one. A line is low on the frame, and on an upright one above what phones put
+  there (`words::framing`). Where a line is said already, `C` selects it. *Add line* in the panel puts
+  one after it and takes the playhead there. *Captions from a file…* is in an empty place's menu, and
+  *Save…* under the lines writes what is said over the range, counted from its start.
+
+### Rows, the bar and the keys
+
+- **`Alt` and a click on a row's eye or speaker is only that row** (`edit::soloing`). The same again
+  puts the others back as they were. Which were off is session state (`rows::Soloed`); without it all
+  of them come back on.
+- **The lock keeps what is on a row as it is** (`Row::locked`, `Change::Lock`): nothing there is
+  changed or taken along by an edit beside it, and nothing new lands there. What is linked to a clip
+  there is edited without it. Its clips can be chosen and copied, the panel shows what is set on them
+  and sets nothing, and the row can still be named, turned off, moved and made taller. An edit is
+  worked out with nothing on such rows (`Timeline::unlocked`), and `Timeline::apply` refuses one that
+  would change them. Only the timeline's rate goes for a locked row too, whose clips stay on their
+  seconds.
+- **A row is as tall as a hand makes it**, from its clips' names alone to 240 points
+  (`rows::lay::Heights`).
+- **A meter in the bar says how loud the mix is**, left over right (`timeline::wave::Loud`), as a file
+  gets it, whatever the speakers have. The line is full: past it the sound is
+  [turned down to fit](media.md#monitoring), and the line is thick and red for two seconds.
+- **A bar too narrow for everything leaves things out**: the meter first, then the length,
+  **+ Captions**, **+ Text**, and last **+ Effect** and the zooms together.
 - **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
-  back at once and as much faster; `K` stops, as `Space` does. The key of the other way is a step
-  slower, through playing. The transport has no speed, so but for playing it is the playhead asked
-  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): heard and seen as
-  under a hand on the ruler, and as sharp, since every frame of a file is reached at one cost
-  (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops on the first
-  frame or the last of what plays, or goes round there where the timeline loops
-  (`Timeline::wound`). Whatever else moves the playhead ends it, and so does a drag. The bar's
-  button is Pause while it goes, and how fast has a place of its own after the length.
+  back at once and as much faster; `K` stops. The key of the other way is a step slower. The transport
+  has no speed, so but for playing it is the playhead asked to be somewhere new each pass
+  (`rows/shuttle.rs`), seen and heard as under a hand on the ruler
+  (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops at the ends of
+  what plays, or goes round there where the timeline loops, and whatever else moves the playhead ends
+  it.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
-- **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
-  (`edit::nudging`). It stops where a clip would meet one that stays, so a nudge makes no
-  cross-fade; a clip that is in one already makes it longer or shorter. A key held down, or pressed
-  again, is one step to undo.
-- **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
-  A line goes on the row of captions in front, which is made with the first one. It is low on the
-  frame, and on an upright one above what phones put there; a line nobody has moved goes with a
-  frame that is made upright, or wide again (`words::framing`). Where a line is
-  said already, `C` selects it. *Add line* in the panel puts one after it instead
-  (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
-  the panel does (`Drawn::captions`). *Save…* under the lines writes what is said over the range, counted
-  from its start, so the file goes beside the film of it.
-- **`+ Effect` is [an effect](#patches-and-effects) over what is at the playhead**, and the menu of an
-  empty place on a picture row puts one over what is below.
-- **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
-  is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
-  (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
-  handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with [its patch](#patches-and-effects) after it, a file's
-pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it,
-and drawn on a curve that lifts what is quiet, so that speech has words with pauses between them),
-its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
-chain where it is linked. Each kind has a color of the theme's: files, patches, words and sounds. A
-patch has its own live picture at its beginning. A sound has the line of its Volume
-over the wave. A selected picture whose speed moves has the line of that over it, half way up at 1x
-and only to be seen. A selected clip has an outline and its keys along its foot, one diamond for
-every number that has a key on that frame. A file being converted has a bar along its foot and can
-be edited meanwhile, and one that is gone says so in words.
+**The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, listed in [the
+shortcuts window](#the-keyboard-shortcuts-window)), on [the canvas's terms](#the-canvass-keys): not
+while a field, a menu, or a list or picker of the panel's has the keyboard. While the pointer is on a
+number only `Space`, `J`, `K` and `L` are, since the number has keys of its own. The Edit menu and the
+View menu's zoom are the timeline's there too. `F8` is still the show's own pause. `Space` plays the
+timeline from a patch of it too ([architecture.md](architecture.md#a-timelines-playhead)), where every
+other key is the canvas's.
+
+### What a clip shows
+
+Its name, with [its patch](#patches-and-effects) after it; a file's pictures along it
+(`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it, on a curve that lifts
+what is quiet); its fades as the slopes they are; its speed where that is not 1, or *ramp* where it
+moves; and a chain where it is linked. Files, patches, words and sounds each have a color of the
+theme's, and a patch its live picture at its beginning. A selected clip has an outline and its keys
+along its foot, one diamond for every frame with a key on it, and a selected picture whose speed moves
+has the line of that over it. A file being converted has a bar along its foot and can be edited
+meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
-strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do. A
-Volume that stays is one line, and one that moves has a point at each key and between two only as
-many as look round (`rows::clips::along`): `what_a_pass_costs` in `tests/timeline_ui.rs` measures
-two hundred of each. A clip is never looked up among all the others for each one that is selected or
-held, by an edit, the panel or the menus: `what_a_selection_costs` measures a thousand of them.
-
-**The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
-shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`,
-`[`, `]`, `E`, `N`, `B`, `X`, `T`, `C`, `M`, `I`, `O` and the arrows. They are taken on [the
-canvas's terms](#the-canvass-keys), not while a field, a menu, or a list, picker or menu of the
-panel's has the keyboard. While the pointer is on a number only those that play are, `Space`, `J`,
-`K` and `L`: the number has keys of its own, and one that edits may be meant for it. `Escape` puts
-one of the panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The
-show's own pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline
-too ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the
-canvas's.
+strip is one mesh and a wave another, and a Volume with keys has only as many points as look round
+(`rows::clips::along`). `what_a_pass_costs` in `tests/timeline_ui.rs` measures up to a thousand clips
+in sight, and `what_a_selection_costs` a thousand selected.
 
 ## Automation rows
 
@@ -4667,26 +4580,24 @@ shows in its patch as driven, and [the tag](#the-tag-a-cable-whose-far-end-is-el
 at both ends is the way from one to the other.
 
 **It is begun on the number**, in [its range editor](#a-range-belongs-to-the-instance). The row gets
-the number's name, its range as it is now and its scale, and a key at the playhead there with the
-number as it stands (`Command::Automate`), all of it one step. It keeps those itself, so it is the same row with no cable.
+the number's name, its range as it is now and its scale, and a key at the playhead with the number as
+it stands (`Command::Automate`), all of it one step.
 
-**The line is the number over all of the timeline**, in a number's color, from the least of its range
-to the most. The hand is the one a sound's Volume line has. Two clicks put a key there. A key is
-dragged both ways, along with catching; a click on it takes the playhead there, and its menu has
-*Delete key*, which is off for the only one, and the ways to the next. The line itself goes up and
-down, and that is a key at the playhead. A drag is one step, and `Escape` puts it back. Between two
-keys a number whose scale is by ratio goes by ratio. An edit of the film with
-[Ripple](#a-timelines-rows) on takes the keys after it along, in one step with the clips.
+**The line is the number over all of the timeline**, from the least of its range to the most. It is
+dragged up and down as a sound's Volume is, which is a key at the playhead, and two clicks put a key
+there. A key is dragged both ways, along with catching; a click on it takes the playhead there, and
+its menu has *Delete key*, which is off for the only one, and the ways to the next. A drag is one
+step, and `Escape` puts it back. Between two keys a number whose scale is by
+ratio goes by ratio.
 
 **Its head** has the number's name, what it is at the playhead, and the tag of the first node it goes
-into, on one line cut off at the head's edge. Where it goes into more, *+2* after it says which under
-the pointer. *Remove row* takes the node and its cables. A cable taken off in the patch leaves the row,
-which then moves nothing.
+into, with *+2* after it where it goes into more. *Remove row* takes the node and its cables. A cable
+taken off in the patch leaves the row, which then moves nothing.
 
-A key stays at its moment when the timeline's rate changes, as a clip does. Rows are as high as they
-are and in the order they were made. **A copy of a timeline has rows that go nowhere**: a number
-takes one cable, and it has the first one's. A timeline that leaves the project takes its rows, with
-their cables into the patches it plays ([architecture.md](architecture.md#export-and-import)).
+A key stays at its moment when the timeline's rate changes, as a clip does. **A copy of a timeline has
+rows that go nowhere**: a number takes one cable, and it has the first one's. A timeline that leaves the
+project takes its rows, with their cables into the patches it plays
+([architecture.md](architecture.md#export-and-import)).
 
 ## Patches and effects
 
@@ -4694,10 +4605,10 @@ their cables into the patches it plays ([architecture.md](architecture.md#export
 
 **The panel's Patch row** (`ui/timeline/side/patch.rs`) is a list of what the clip goes through:
 *None*, every patch of the project with a Clip in it, and *New patch*, which makes one of the clip and
-opens it, as *Make a patch of it* does. A clip that is a patch has its name there in place of the list.
-*Open* goes to its canvas, and so does a double click on the clip. A patch chosen there, or let go of
-over a clip, is one step to undo. Several clips chosen are put through one patch together, and a new
-one is made of one clip.
+opens it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so does a
+double click on the clip. A clip that is a patch has its name there in place of the list. Several clips
+chosen are put through one patch together. A patch chosen there, or let go of over a clip, is one step
+to undo, and taken off it leaves the clip as it was.
 
 **A clip that is cut, copied or duplicated keeps its patch, and the copies share it**, so a number
 turned for one is turned for all of them. Under the pointer the row says how many others that is, on
@@ -4705,22 +4616,19 @@ every timeline.
 
 **An effect is a clip in front of what it changes**, of a patch of a Lens, a node and an Output. When
 it is there is its place on the row, where it is its box in the picture, how much of it its Opacity,
-and what it does its patch. Its clip has a name and no picture, since what it is made of is there only
-while the playhead is on it. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
+and what it does its patch. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
 effect to what is below…* in the menu of an empty place on a picture row puts one there
 (`timeline::layer`): on that row if something is under it, on a new one in front if not, as long as the
-range or five seconds, and to the end of the last clip at most. The timeline stays in front, and all of
-it is one step to undo. The clip made is chosen, with the handles of its box on the picture.
-
-Either opens [the node search](#three-ways-to-the-library) with what can be one in it: whatever takes a
-picture and gives one, which `nodes::attach::effects` asks of every node's ports.
+range or five seconds, and to the end of the last clip at most. All of it is one step, and the timeline
+stays in front with the clip chosen. Either opens [the node search](#three-ways-to-the-library) with
+whatever takes a picture and gives one (`nodes::attach::effects`).
 
 **An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
 does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.
 
 **A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
 clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
-patch is.
+patch is, and has no picture.
 
 **A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
 nodes of a patch made from the timeline are side by side, each clear of the next.
