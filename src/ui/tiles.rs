@@ -50,8 +50,9 @@ impl Grid<'_> {
         Rect::from_min_size(rect.min + at * (size + vec2(gap, gap)), size)
     }
 
-    /// Draw it, `picture` painting each tile's in the place it is handed, and say which was
-    /// clicked. A click on the one in use asks for nothing.
+    /// Draw it, `picture` painting each tile's in the place it is handed, whose corners are
+    /// [`theme::RADIUS_SM`] round, and say which was clicked. A click on the one in use asks for
+    /// nothing.
     pub fn show(
         &self,
         ui: &mut Ui,

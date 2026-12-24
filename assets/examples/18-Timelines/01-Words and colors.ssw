@@ -137,7 +137,7 @@
                   "align": "center",
                   "ink": "#ffffffff",
                   "outline": [
-                    5,
+                    10,
                     "#000000ff"
                   ],
                   "lit": "#ffd60aff"

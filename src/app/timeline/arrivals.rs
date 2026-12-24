@@ -15,10 +15,10 @@ use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::nodes::effects;
-use crate::timeline::edit::{Edit, clear_from, placing, replacing};
+use crate::timeline::edit::{Edit, clear_from, placing, replacing, ripple};
 use crate::timeline::{ClipId, Frames, Part, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
-use crate::ui::timeline::{LetGo, source_of};
+use crate::ui::timeline::{Desk, LetGo, source_of};
 use crate::video::look::Shapes;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -162,22 +162,30 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     })
 }
 
-/// What puts these down where they were let go of, and the clips that are them.
-fn put(timeline: &Timeline, media: &[(Source, Shape)], to: LetGo) -> (Edit, Vec<ClipId>) {
+/// What puts these down where they were let go of, and the clips that are them. `rippling`, what is
+/// after them makes the room.
+fn put(
+    timeline: &Timeline,
+    media: &[(Source, Shape)],
+    to: LetGo,
+    rippling: bool,
+) -> (Edit, Vec<ClipId>) {
+    let added = |(changes, clips)| {
+        let name = if media.len() == 1 {
+            "Add clip"
+        } else {
+            "Add clips"
+        };
+        (Edit::new(name, changes), clips)
+    };
     match (to, media) {
+        (LetGo::Next(from), _) if rippling => added(ripple::adding(timeline, media, from)),
         (LetGo::Next(from), _) => {
             let at = clear_from(timeline, media, from);
-            put(timeline, media, LetGo::At(at, 0))
+            added(placing(timeline, media, at, 0))
         }
-        (LetGo::At(at, level), _) => {
-            let (changes, clips) = placing(timeline, media, at, level);
-            let name = if media.len() == 1 {
-                "Add clip"
-            } else {
-                "Add clips"
-            };
-            (Edit::new(name, changes), clips)
-        }
+        (LetGo::At(at, level), _) if rippling => added(ripple::placing(timeline, media, at, level)),
+        (LetGo::At(at, level), _) => added(placing(timeline, media, at, level)),
         (LetGo::On(clip), [(source, shape), ..]) => {
             let changes = replacing(timeline, clip, source, *shape);
             (Edit::new("Replace clip", changes), vec![clip])
@@ -323,11 +331,12 @@ impl App {
             if !unread.is_empty() {
                 self.fail(unread.join("; "));
             }
+            let rippling = self.desks.get(&batch.node).is_some_and(Desk::rippling);
             let timeline = self.doc.graph().get(batch.node).and_then(|n| n.timeline());
             let Some(timeline) = timeline.filter(|_| !media.is_empty()) else {
                 continue;
             };
-            let (edit, clips) = put(timeline, &media, batch.to);
+            let (edit, clips) = put(timeline, &media, batch.to, rippling);
             if edit.changes.is_empty() {
                 let here = clips.first().and_then(|id| timeline.clip(*id));
                 let file = media[0].0.asset().unwrap_or_default();

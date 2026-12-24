@@ -13,6 +13,7 @@ mod output;
 mod paint;
 mod words;
 
+pub use words::LOOK_ROOM;
 pub(super) use words::TEXT;
 
 use super::{Desk, Drawn, View};
@@ -32,6 +33,14 @@ use eframe::egui::{
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+/// The timeline's frame before a preset of Export changed it, and the one it made. Another frame
+/// than that one is somebody's own.
+#[derive(Debug, Clone, Copy)]
+struct Reframed {
+    was: (u32, u32),
+    made: (u32, u32),
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct Side {
     /// The sections that are folded, by their names.
@@ -49,8 +58,8 @@ pub(super) struct Side {
     /// The timeline as it was under the press of the drag there is, for a number that is worked
     /// out from there.
     began: Option<Arc<Timeline>>,
-    /// The frame before a preset of Export changed it.
-    was: Option<(u32, u32)>,
+    /// What a preset of Export did to the frame.
+    reframed: Option<Reframed>,
     /// What was selected the frame before.
     seen: BTreeSet<ClipId>,
 }
@@ -58,7 +67,7 @@ pub(super) struct Side {
 impl Default for Side {
     fn default() -> Self {
         Self {
-            folded: BTreeSet::from([clip::CROP]),
+            folded: BTreeSet::from([clip::CROP, words::LETTERS]),
             shut: BTreeSet::new(),
             new: false,
             list: None,
@@ -66,7 +75,7 @@ impl Default for Side {
             open: None,
             sizing: false,
             began: None,
-            was: None,
+            reframed: None,
             seen: BTreeSet::new(),
         }
     }
@@ -90,9 +99,6 @@ impl Desk {
         if self.side.seen != self.selected {
             self.exporting &= self.selected.is_empty();
             self.side.seen.clone_from(&self.selected);
-        }
-        if !self.exporting {
-            self.side.was = None;
         }
     }
 }

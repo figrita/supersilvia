@@ -4292,6 +4292,19 @@ phone's screen of 9:16, in the middle of which a frame of another shape lies. On
 is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
 picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
 
+**The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
+the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
+where they are captions. It sets the face, the colors, the outline, the panel and the size, and
+leaves which side the lines are even on. **Captions keep the row's size**, so a look fits between
+the lines before it and after. The tile of the look in use is marked. None is where texts have
+different ones, or where anything a look sets was changed by hand under **Letters**, which is folded
+until it is opened, so the lines of a row of captions are in sight under the tiles.
+
+**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows what
+the click does, on a ground from dark to light, since words are seen over both. The letters are drawn on a
+thread, pixel for pixel at the screen's own scale, the first time a text is selected, and kept while
+the app runs; until then the tiles are there and empty.
+
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
 - **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
@@ -4343,7 +4356,7 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
   video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
   the timeline's own frame too, which is a step to undo; the row under them says what the frame
-  was, with a button that puts it back. Everything a preset sets is changed by hand below it.
+  was, with a button that puts it back, until another is chosen by hand. Everything a preset sets is changed by hand below it.
   *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
@@ -4450,13 +4463,44 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   of them is only what a hand puts on a row there. Lines of captions stay on their row while
   pictures chosen with them go up or down, and one put where another is said is on another row of
   the same look. Taken off the captions, a line keeps the look it had.
-- **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
-  brings back what is after it on that row to meet what is before it (`edit::closing`), and
-  `Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What
-  is linked to a clip that moves goes along, so a sound stays with its picture. Where a clip on
-  another row is in the way it closes as far as there is room, and the entry is grey where that is
-  nothing. Windows has `Shift`+`Delete` for a cut and egui says it as one there, so a cut with
-  `Shift` and without `Ctrl` is this.
+- **Ripple, the switch beside the magnet, has what comes after an edit move with it**
+  (`timeline::edit::ripple`), so no edit leaves a gap or an overlap. It is off to begin with, `B`
+  turns it, and it is kept in the desk as the magnet is. With it on:
+  - A trim, by hand or by `[` and `]`, moves what is after the clip on its row by as much. A clip
+    keeps its place when its start is trimmed, and the rest of it comes up.
+  - `[` and `]` with nothing chosen are for the film alone, and not for a song that lies along it.
+    `[` takes the playhead to where its picture has gone.
+  - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
+  - A file let go of between two clips, a double click in Media, a paste and a duplicate **go in at
+    a cut and push what is after to make the room** (`ripple::put`), and look for no other row. Over
+    a clip that is the nearer of its ends, and past the end of the film right after it. Added or
+    pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
+    file is held. An empty stretch is filled before anything moves, and film clips that are pasted
+    come one after another.
+  - A sound let go of among the film's own sounds goes to another row, as it does without: making
+    room there would take the pictures apart.
+  - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
+    sounds of the film's own shots would come to lie on each other, a trim stops there.
+  - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,
+    voices, songs, words and marks. The film they are held to is the first row out from the middle
+    with a picture on it that is not words. So a song that begins with the first shot stays while
+    later ones are cut. What begins over something that is trimmed away or taken out begins at the
+    cut there is then.
+  - A cutaway or a sound is never cut short or taken out by that. Where the one before it on its row
+    is still on, it begins right after, and with no room at its place it is on another row there.
+  - Words are about the picture: a line over a cut has what is left of it, one that was only over
+    what is gone goes with it, and one that would run onto the next ends there. Where words go with
+    what is deleted or trimmed to the playhead, the status line says how many.
+  - An edit of a clip on another row than the film's moves what is after it on that row and nothing
+    else. One of words over the film moves nothing.
+  - What goes along with a dragged end is no place for the end to catch on.
+- **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
+  empty stretch, brings back what is after it on that row to meet what is before it
+  (`edit::closing`), and `Shift`+`Delete` takes the selection out and closes the gaps it leaves
+  (`edit::extracting`). What is linked to a clip that moves goes along, so a sound stays with its
+  picture. Where a clip on another row is in the way it closes as far as there is room, and the
+  entry is grey where that is nothing. Windows has `Shift`+`Delete` for a cut and egui says it as
+  one there, so a cut with `Shift` and without `Ctrl` is this.
 - **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
   cut there, the frame is a clip of its own between the halves, and what is after it on the row
   goes later by as much, with what is linked to it and with what that would run into on another row
@@ -4474,8 +4518,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   with nothing to hear.
 - **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
   first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
-  Play, the loop, the time, the rate, the magnet, the cut, the picture's button and **Export…**
-  always stay.
+  Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
+  **Export…** always stay.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down
@@ -4525,7 +4569,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   frame that is made upright, or wide again (`words::framing`). Where a line is
   said already, `C` selects it. *Add line* in the panel puts one after it instead
   (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
-  the panel does (`Drawn::captions`).
+  the panel does (`Drawn::captions`). *Save…* under the lines writes what is said over the range, counted
+  from its start, so the file goes beside the film of it.
 - **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
   on a picture row puts one over what is below.
 - **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
@@ -4720,6 +4765,9 @@ decoded frame is uploaded top row first where a framebuffer is filled bottom row
 is the same flip `video`'s own generator does in WGSL.
 
 ## The strip on a picture
+
+The marks in a picture's corner, which pop it out and fill the screen, each have a dark plate, so
+they are found on a picture as bright as they are.
 
 A picture carries the controls every video player has put along its bottom edge, on the same
 hover rule as the marks in the corner above them: a **scrubber**, a **speaker** that mutes,

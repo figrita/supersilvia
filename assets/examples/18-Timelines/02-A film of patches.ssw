@@ -117,7 +117,7 @@
                   "align": "center",
                   "ink": "#ffffffff",
                   "outline": [
-                    5,
+                    10,
                     "#000000ff"
                   ],
                   "lit": "#ffd60aff"
@@ -140,7 +140,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            14,
+                            8,
                             "#0b0f2aff"
                           ]
                         }
@@ -167,7 +167,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            14,
+                            7,
                             "#120b24ff"
                           ]
                         }

@@ -912,10 +912,10 @@ fn layers_are_back_first_and_a_transition_is_one_of_them() {
 }
 
 /// Numbers that look random and are the same every run.
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
-    fn roll(&mut self, below: i64) -> i64 {
+    pub(super) fn roll(&mut self, below: i64) -> i64 {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
