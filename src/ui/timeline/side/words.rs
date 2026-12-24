@@ -467,15 +467,15 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
         let place = Rect::from_min_size(at, vec2(wide, tall));
         press::click(ui, place, word, name, theme, ZOOM)
     };
-    if button("Add line", "add caption") {
-        if let Some((put, line)) = more {
-            out.edit(view.node, Edit::new("Add caption", vec![put]));
-            desk.retype(line.id);
-            // Seen as it is typed, and so where the next one follows. What plays goes on.
-            if line.start != now && !view.head.playing {
-                desk.head_to(view.head.at, line.start);
-                out.seek(view.timeline, line.start);
-            }
+    if button("Add line", "add caption")
+        && let Some((put, line)) = more
+    {
+        out.edit(view.node, Edit::new("Add caption", vec![put]));
+        desk.retype(line.id);
+        // Seen as it is typed, and so where the next one follows. What plays goes on.
+        if line.start != now && !view.head.playing {
+            desk.head_to(view.head.at, line.start);
+            out.seek(view.timeline, line.start);
         }
     }
     if button("Open…", "open captions") {

@@ -2547,7 +2547,7 @@ fn cable_handles(
         // the one gesture here with nothing to fall back on but undo, and it is worth the
         // second click. This one edge, not everything feeding that input: action inputs take
         // many.
-        if clicked_twice(&handle) || (hovered && clicked_twice(&background)) {
+        if clicked_twice(&handle) || (hovered && clicked_twice(background)) {
             fx.commands.push(Command::DisconnectEdge {
                 from: connection.from,
                 to: connection.to,

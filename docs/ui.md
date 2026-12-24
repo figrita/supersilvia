@@ -4460,7 +4460,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   transition; a clip that is in one already makes it longer or shorter. A key held down, or pressed
   again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
-  A line goes on the row of captions in front, which is made with the first one. Where a line is
+  A line goes on the row of captions in front, which is made with the first one. It is low on the
+  frame, and on an upright one above what phones put there; a line nobody has moved goes with a
+  frame that is made upright, or wide again (`words::framing`). Where a line is
   said already, `C` selects it. *Add line* in the panel puts one after it instead
   (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`).

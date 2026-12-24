@@ -712,7 +712,10 @@ fn files_are_added_as_fast_as_they_are_clicked() {
     is.retain(|c| !matches!(c.source, Source::Sound(_)));
     is.sort_by_key(|c| c.start);
     let is: Vec<_> = is.iter().map(|c| c.source.asset().unwrap()).collect();
-    assert_eq!(is, ["assets/clip.mkv", "assets/logo.png", "assets/clip.mkv"]);
+    assert_eq!(
+        is,
+        ["assets/clip.mkv", "assets/logo.png", "assets/clip.mkv"]
+    );
 }
 
 /// **The project's patches are beside its files while a timeline is in front**, by workspace, and
