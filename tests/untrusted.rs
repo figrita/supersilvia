@@ -213,7 +213,7 @@ fn an_import_takes_media_only_from_the_assets_it_came_with() {
     for (n, value) in refused.iter().enumerate() {
         let file = sent.join(format!("sent{n}.ssw"));
         std::fs::write(&file, picture_workspace(value)).unwrap();
-        let (project, _, report) = project::import(&file, &d.join("projects")).unwrap();
+        let (project, _, report, _) = project::import(&file, &d.join("projects")).unwrap();
         assert_eq!(report.assets, [""; 0], "{value}");
         assert_eq!(report.missing, [value.as_str()]);
         assert_eq!(
@@ -225,7 +225,7 @@ fn an_import_takes_media_only_from_the_assets_it_came_with() {
 
     let file = sent.join("good.ssw");
     std::fs::write(&file, picture_workspace("assets/ours.png")).unwrap();
-    let (project, graph, report) = project::import(&file, &d.join("projects")).unwrap();
+    let (project, graph, report, _) = project::import(&file, &d.join("projects")).unwrap();
     assert_eq!(report.assets, ["assets/ours.png"]);
     assert_eq!(files(&project.root().join(project::ASSETS)), ["ours.png"]);
     let (_, node) = graph.iter().next().unwrap();
@@ -703,7 +703,7 @@ mod links {
         std::fs::create_dir_all(beside.join("assets")).unwrap();
         std::fs::write(beside.join("a.ssw"), picture_workspace("assets/out.png")).unwrap();
         symlink(&private, beside.join("assets/out.png")).unwrap();
-        let (into, _, report) = project::import(&beside.join("a.ssw"), &d.join("into")).unwrap();
+        let (into, _, report, _) = project::import(&beside.join("a.ssw"), &d.join("into")).unwrap();
         assert_eq!(report.missing, ["assets/out.png"]);
         assert!(into.assets().is_empty());
 

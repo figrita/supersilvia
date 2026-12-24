@@ -5,6 +5,7 @@
 //! A dialog runs on its own thread and reports back through `pending_file`, because a modal
 //! that blocks the frame also freezes the projector.
 
+use super::imports::Imports;
 use super::{App, DROP_STAGGER, FIRST_DROP};
 use crate::command::{Clip, Command};
 use crate::graph::{Graph, NodeId, WorkspaceKind};
@@ -340,35 +341,6 @@ pub(super) fn start_dir(
     }
 }
 
-/// A file at least this big is copied into the project on a thread: a smaller one is read and
-/// written within a frame or two.
-const BIG: u64 = 16 << 20;
-
-/// Big files on their way into the project, one copied at a time.
-#[derive(Default)]
-pub(super) struct Imports {
-    copying: Option<Copying>,
-    /// Each with the project it was asked for in.
-    waiting: std::collections::VecDeque<(FileAsk, std::path::PathBuf, std::path::PathBuf)>,
-}
-
-struct Copying {
-    ask: FileAsk,
-    path: std::path::PathBuf,
-    /// The project it is copied into.
-    root: std::path::PathBuf,
-    done: std::sync::mpsc::Receiver<std::io::Result<String>>,
-}
-
-impl Imports {
-    /// Whether `path` is to be copied on a thread: it is big and not in the project's own
-    /// `assets/`.
-    fn too_big(path: &std::path::Path, project: &Project) -> bool {
-        path.parent() != Some(&project.root().join(project::ASSETS))
-            && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() >= BIG)
-    }
-}
-
 impl App {
     /// Open a file dialog on its own thread.
     ///
@@ -418,6 +390,14 @@ impl App {
         self.media.await_file(ask, rx);
     }
 
+    /// **Test accessor.** What a frame does with the files on their way, where there is no frame.
+    /// Whether there are more.
+    #[doc(hidden)]
+    pub fn poll_files(&mut self) -> bool {
+        self.poll_file_dialog();
+        self.imports.busy()
+    }
+
     /// Collect a finished file dialog, if one finished.
     pub(super) fn poll_file_dialog(&mut self) {
         self.land_imports();
@@ -438,9 +418,7 @@ impl App {
                 | FileAsk::Timeline(_)
         );
         if imports && Imports::too_big(&path, &self.project) {
-            let root = self.project.root().to_path_buf();
-            self.imports.waiting.push_back((ask, path, root));
-            self.start_import();
+            self.copy_for(ask, path);
             return;
         }
         match ask {
@@ -736,67 +714,6 @@ impl App {
             });
     }
 
-    /// Start copying the next big file waiting, unless one is being copied.
-    fn start_import(&mut self) {
-        if self.imports.copying.is_some() {
-            return;
-        }
-        let Some((ask, path, root)) = self.imports.waiting.pop_front() else {
-            return;
-        };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (into, source) = (root.clone(), path.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(Project::new(into).import_asset(&source));
-        });
-        self.media
-            .set_status(format!("importing {}…", name_of(&path)));
-        self.imports.copying = Some(Copying {
-            ask,
-            path,
-            root,
-            done: rx,
-        });
-    }
-
-    /// Collect a big file that has been copied, do what it was asked for, and start the next.
-    fn land_imports(&mut self) {
-        use std::sync::mpsc::TryRecvError;
-        let Some(copying) = &self.imports.copying else {
-            return;
-        };
-        let copied = match copying.done.try_recv() {
-            Ok(copied) => copied,
-            Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(std::io::Error::other("the copy stopped")),
-        };
-        let Some(Copying {
-            ask, path, root, ..
-        }) = self.imports.copying.take()
-        else {
-            return;
-        };
-        let name = name_of(&path);
-        match copied {
-            // What it was for is in another project, and so is the copy.
-            _ if self.project.root() != root => self.fail(format!(
-                "{name} was not imported: the project changed while it was copied"
-            )),
-            Ok(reference) => {
-                let imported = self.project.resolve(&reference);
-                self.media.set_status(format!("imported {reference}"));
-                self.take_answer(ask, imported);
-            }
-            Err(e) => {
-                if let FileAsk::Timeline(number) = ask {
-                    self.backstage.arrivals.arrived(number, None);
-                }
-                self.fail(format!("could not import {name}: {e}"));
-            }
-        }
-        self.start_import();
-    }
-
     /// Copy a file into the project's `assets/` and hand back the reference naming it.
     ///
     /// `None` where the copy failed, with the reason on the status line: an option left
@@ -853,8 +770,10 @@ impl App {
         if self.discarded.take() == Some(self.doc.edit()) {
             self.autosave.clear(&self.project);
         }
+        self.imports.leave(&self.project);
         self.doc.replace(graph);
         self.project = project;
+        self.mark_coming();
         self.home = super::Home::Folder;
         self.recovery = None;
         self.crashlog.forget_reopen();
@@ -876,6 +795,9 @@ impl App {
     /// a folder another process holds is left to that one.
     fn hold_project(&mut self) {
         self.hold = crate::hold::Hold::take(self.project.root());
+        if matches!(self.hold, crate::hold::Hold::Ours { .. }) {
+            self.project.clear_parts();
+        }
         self.autosave.leave_alone(self.hold.is_elsewhere());
     }
 
@@ -1198,6 +1120,9 @@ impl App {
     fn copy_project_to(&mut self, root: std::path::PathBuf) -> Result<(), String> {
         let why = if root.read_dir().is_ok_and(|mut d| d.next().is_some()) {
             format!("{} is not empty", name_of(&root))
+        } else if let Some(name) = self.imports.coming() {
+            // It is on its way into this folder, and the copy would never have it.
+            format!("not saved: {name} is still being copied in")
         } else {
             let linked = self.project.linked_out(self.doc.graph());
             match self.project.fork_to(root) {
@@ -1240,10 +1165,9 @@ impl App {
             return;
         };
         match project::import(file, &dir) {
-            Ok((project, graph, report)) => {
+            Ok((project, graph, report, coming)) => {
                 self.replace_project(project, graph);
-                self.media
-                    .set_status(format!("{report} into {}", self.project.name()));
+                self.fetch(coming, &format!("{report} into {}", self.project.name()));
                 for w in &report.warnings {
                     log::warn!("importing {}: {w}", file.display());
                 }
@@ -1267,7 +1191,8 @@ impl App {
             self.fail(format!("import failed: {err}"));
             return;
         }
-        // A workspace arrives with its media, which is the fourth way `assets/` changes.
+        // A workspace arrives with its media, which is the fourth way `assets/` changes. Where
+        // there is much of it, it is still to be copied.
         self.media.refresh_assets(&self.project);
         if let Some(id) = self.imported.take() {
             self.open_workspace(id);
@@ -1311,24 +1236,32 @@ impl App {
         }
     }
 
-    /// Write one workspace out to a folder, and say what stayed behind.
+    /// Write one workspace out to a folder, and say what stayed behind. Where much of its media is
+    /// to be copied, that is done on a thread and said once all of it is there.
     pub fn export_workspace(&mut self, id: crate::graph::WorkspaceId, dest: &std::path::Path) {
-        match self.project.export_workspace(self.doc.graph(), id, dest) {
-            Ok(report) => {
-                for cable in &report.dropped_cables {
-                    log::info!("export left behind the cable {cable}");
-                }
-                for (node, workspaces) in &report.shared {
-                    log::info!("node {node} is also on {}", workspaces.join(", "));
-                }
-                for missing in &report.missing {
-                    log::warn!("export could not copy {missing}");
-                }
-                self.media.set_status(report.to_string());
-                self.show.problems.exported(report);
-            }
+        if let Some(name) = self.imports.coming() {
+            self.fail(format!("export: {name} is still being copied in"));
+            return;
+        }
+        match self.project.going_out(self.doc.graph(), id) {
+            Ok(going) => self.write_out(going, dest),
             Err(e) => self.fail(format!("export failed: {e}")),
         }
+    }
+
+    /// An export has been written: say what went, and what stayed behind.
+    pub(super) fn exported(&mut self, report: crate::project::ExportReport) {
+        for cable in &report.dropped_cables {
+            log::info!("export left behind the cable {cable}");
+        }
+        for (node, workspaces) in &report.shared {
+            log::info!("node {node} is also on {}", workspaces.join(", "));
+        }
+        for missing in &report.missing {
+            log::warn!("export could not copy {missing}");
+        }
+        self.media.set_status(report.to_string());
+        self.show.problems.exported(report);
     }
 
     /// Show the projects folder in the desktop's file manager, making it first if this is the
@@ -1515,76 +1448,6 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
     let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (if m <= 2 { y + 1 } else { y }, m, d)
-}
-
-#[cfg(test)]
-mod import_tests {
-    use super::*;
-    use std::time::{Duration, Instant};
-
-    /// **A big file is copied on a thread.** The frame that asks for it goes on without it,
-    /// the next file waits its turn, no half-copied file is listed as an asset, and each node
-    /// is given its file once it is whole.
-    #[test]
-    fn a_big_file_is_brought_in_behind_the_frame() {
-        let dir = std::env::temp_dir().join(format!("ssw-big-import-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let mut app = App::headless();
-        app.project = Project::new(dir.join("project"));
-        let workspace = app.doc.graph().default_workspace();
-        for (name, size) in [("one.mp4", 3 * BIG), ("two.mp4", 2 * BIG)] {
-            std::fs::File::create(dir.join(name))
-                .and_then(|f| f.set_len(size))
-                .unwrap();
-            app.apply(Command::AddNode {
-                slug: "video",
-                at: egui::Pos2::ZERO,
-                workspace,
-            })
-            .unwrap();
-            let node = app.doc.graph().iter().map(|(id, _)| id).last().unwrap();
-            let ask = FileAsk::Option {
-                node,
-                key: "file",
-                accepts: crate::nodes::Accepts::VIDEO,
-            };
-            app.take_answer(ask, dir.join(name));
-        }
-        let files = |app: &App| -> Vec<String> {
-            let nodes = app.doc.graph().iter();
-            nodes
-                .map(|(_, n)| n.options.get("file").cloned().unwrap_or_default())
-                .collect()
-        };
-        assert_eq!(app.media.status(), "importing one.mp4…");
-        assert_eq!(files(&app), ["", ""], "neither is waited for");
-        assert_eq!(app.imports.waiting.len(), 1, "one at a time");
-
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while app.imports.copying.is_some() {
-            assert!(Instant::now() < deadline, "never copied");
-            app.poll_file_dialog();
-            for asset in app.project.assets() {
-                assert!(asset.size >= 2 * BIG, "half a file is listed: {asset:?}");
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert_eq!(files(&app), ["assets/one.mp4", "assets/two.mp4"]);
-        assert_eq!(app.media.status(), "imported assets/two.mp4");
-
-        app.take_answer(FileAsk::ImportAsset, dir.join("one.mp4"));
-        app.project = Project::new(dir.join("other"));
-        while app.imports.copying.is_some() {
-            assert!(Instant::now() < deadline, "never answered");
-            app.poll_file_dialog();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        assert_eq!(
-            app.media.status(),
-            "one.mp4 was not imported: the project changed while it was copied"
-        );
-        std::fs::remove_dir_all(&dir).ok();
-    }
 }
 
 #[cfg(test)]

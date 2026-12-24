@@ -1085,7 +1085,7 @@ fn a_loose_workspace_file_opens_as_a_one_workspace_project() {
     )
     .unwrap();
 
-    let (project, back, report) = project::import(&today, &projects).unwrap();
+    let (project, back, report, _) = project::import(&today, &projects).unwrap();
     assert!(report.warnings.is_empty(), "{report:?}");
     assert_eq!(back.workspaces().len(), 1);
     assert_eq!(

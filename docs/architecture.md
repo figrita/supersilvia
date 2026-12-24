@@ -312,9 +312,9 @@ the folder.
 | `folder.rs` | nothing | what a project folder may name and hold: which names are one file in a folder on every machine, and which files are really inside it. |
 | `hold.rs` | `folder.rs`, `project.rs` | whose a project folder is while it is open: the lock on its `.lock`, taken by the app, that says another process has the project open. |
 | `examples.rs` | nothing | the Example Library: every `assets/examples/` workspace file, compiled in by `build.rs`'s list — [the Example Library](#the-example-library). |
-| `project.rs` | `workspace.rs`, `folder.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. `project/library.rs` is its files one by one: what it has made, and a rename through everything that names the file. |
+| `project.rs` | `workspace.rs`, `folder.rs`, `graph/`, `nodes/` | the folder: `project.ssp`, load and save of the set, adopting strays, `assets/` and the cache beside it. `project/library.rs` is its files one by one: what it has made, and a rename through everything that names the file. `project/copying.rs` is media and exports on their way in and out, under other names until they are whole. |
 | `synth/` | `clock.rs`, `graph/`, `compile/`, `nodes/`, `audio/`, `video/`, `maininput.rs`, `mixer.rs`, `render/` | the **running state**, the tick over it, and the thread it runs on: the clock, every `CpuNode`, what they published, the Main Input's capture, the offline render — and the `Renderer`, on the `render::Gpu` it was made on, which the renderer holds: a clone of the one device and its one queue. Holds the editor's `Graph` through a shared `Arc`, handed across on an edit, and writes only a copy of its own — a MIDI knob or a node's `write_control`, through `Arc::make_mut`. It names no graphics crate — `tests/rules.rs` keeps `wgpu`, `egui` and `eframe` out — because what a node computes may not depend on what draws it, and because it hands the renderer nothing to draw with: the renderer keeps the handle it was made on. |
-| `app/` | all of them | owns the **document**, applies commands, drives the frame. `App` keeps the view and the frame — the canvas, the tabs, the start menu, the theme, the preferences window, the confirm and the frame meters — and owns the rest as four parts, a struct each whose fields only its own module can reach, so one part reaches another only by being handed it: `document/` is `Document` — the graph, the undo ring, the edit serials and the clipboard, with `apply` its one door; `link/` is `SynthLink` — the synth's host, the snapshot, the plan and its counters, what it keeps per Output and per pass, handed the session by `App::with_link`; `midi` is `MidiDesk` — learning, the monitor, the map as last sent and the barriers; `media` is `Media` — the assets and their pictures, the file dialog, the status line and the offline render's bookkeeping. Where two parts move together it is `App` that says so, at one call site: `edit` is `App::apply`, which hands what an applied command did to whoever owns it. `mod.rs` holds the struct, the workspaces on screen and the frame's housekeeping; `files`, `frame`, `maininput`, `render`, `show` and `undo` each `impl App` over the parts' methods. |
+| `app/` | all of them | owns the **document**, applies commands, drives the frame. `App` keeps the view and the frame — the canvas, the tabs, the start menu, the theme, the preferences window, the confirm and the frame meters — and owns the rest as four parts, a struct each whose fields only its own module can reach, so one part reaches another only by being handed it: `document/` is `Document` — the graph, the undo ring, the edit serials and the clipboard, with `apply` its one door; `link/` is `SynthLink` — the synth's host, the snapshot, the plan and its counters, what it keeps per Output and per pass, handed the session by `App::with_link`; `midi` is `MidiDesk` — learning, the monitor, the map as last sent and the barriers; `media` is `Media` — the assets and their pictures, the file dialog, the status line and the offline render's bookkeeping. Where two parts move together it is `App` that says so, at one call site: `edit` is `App::apply`, which hands what an applied command did to whoever owns it. `mod.rs` holds the struct, the workspaces on screen and the frame's housekeeping; `files`, `frame`, `imports`, `maininput`, `render`, `show` and `undo` each `impl App` over the parts' methods. |
 | `check.rs` | GStreamer, `render/`, `platform/`, `video/`, `preferences.rs`, `project.rs` | `supersilvia --check`, `--version` and `--help`, answered before `main` makes anything else: the report of what the machine gives the app — GStreamer and every element a pipeline makes, grouped by what each serves and named by the plugin set a distribution packages it in, a hardware codec pair, its encoder tried on a few frames, the GPU `render::adapter` picks, `platform::check::machine`'s lines, and the NDI® runtime — each line a PASS, a WARN for a feature it turns off, or a FAIL for what the app cannot run without, which makes the exit code 1. The binary ships without the machine's libraries, and this is how a tester finds out what theirs lacks ([packaging/linux/TESTERS.md](../packaging/linux/TESTERS.md)). |
 
 `emath` supplies `Pos2` to `graph/` and `compile/`. It is egui's own math crate with no
@@ -522,7 +522,9 @@ Playing, a timeline that loops goes from the end of its range to the start of it
 and one that does not stops on its last frame. Playing from there starts it again. Put past its
 range, it plays on to the last frame there is. The range goes as far as there are clips
 (`Timeline::span`), and is kept as it was set for when there are clips there again. Where it has none
-in it there is nothing to export, which the status line says, and all of the timeline plays.
+in it there is nothing to export, which the status line says, and all of the timeline plays. One that
+[a voice](ui.md#recording-a-voice) is being recorded onto has no end until that is over
+(`Msg::RunOn`).
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an
 `Arc<Timeline>`. It gives back three things: the frames of its clips, published as any source's
@@ -1171,6 +1173,28 @@ reported like any export's, and their media goes with the timeline's.
 
 Only a timeline has `patches`, and each is a canvas with none of its own. A file that says anything
 else is refused whole when it is read (`LoadError::NotAPatch`), before anything is added.
+
+**What is big is copied behind the frame**, one thing at a time and in the order it was asked for,
+with a line on the status bar saying which (`app/imports.rs`, `project/copying.rs`). Big is 16 MB,
+of a file or of all the media of a workspace together; less is copied at once. A file is read whole
+before it is copied, to tell whether its content is there already, so it takes a second or two a
+gigabyte even where the disk copies in no time.
+
+- *An import is there before its media.* Its nodes and clips name each file as it will be called, a
+  name kept for it meanwhile, and the project says which are on their way (`Assets::is_coming`). A
+  node has no file until its own is whole, a clip is drawn as one being prepared, and nothing is
+  reported missing. Until all of it is here the project is not saved under another name, exported or
+  rendered, since each would go without it. Where the content turns out to be in the project under
+  another name, everything that names the copy is given that one, as a rename does it.
+- *An export is there once it is whole.* It is read off the graph when it is asked for, so what is
+  edited after is not in it. Every file is written beside its place as `.<name>.part`, and all are
+  given their names together, the `.ssw` last. A disk that fills up leaves nothing of it, and the
+  status line says so.
+- *Another project may be opened meanwhile.* The files the last one's own save or autosave names go
+  on into it and the rest do not, so it is as whole as it was saved. A Quit [asks](ui.md#the-menu-bar),
+  and a save under that question waits for the media before the app closes. A Quit that does not wait
+  takes away what is written so far; a `.part` that a killed app left goes when the project is opened
+  an hour later or more.
 
 **Import remaps.** Every node arrives through `insert_node` under an id from *this* project's
 counter and every cable inside the file is re-pointed to match, because a file's ids are

@@ -7,6 +7,7 @@
 //! a hand on the ruler asks: silent, and the pictures keep up as they do under a hand. Anything
 //! else that moves it ends that.
 
+use super::super::VoiceAsk;
 use super::acts::Acts;
 use super::{Desk, Drawn, View};
 use crate::timeline::Frames;
@@ -102,7 +103,7 @@ pub(super) fn go(ui: &Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
     let other = shuttle.found && view.head.playing || now.frame > shuttle.since.frame + 1;
     let there = shuttle.asked.is_empty() || shuttle.found && shuttle.asked.len() == 1;
     let stopped = shuttle.rate == 0 && there;
-    if other || drags || stopped || view.render.is_some() {
+    if other || drags || stopped || !view.open() {
         return;
     }
     let fps = view.timeline.fps;
@@ -152,7 +153,7 @@ impl Acts<'_, '_> {
 
     /// Play where it stands, and stop where it goes, at whatever rate.
     pub fn play_pause(&mut self) {
-        if self.rate() == 0 {
+        if self.view.voice.now.is_none() && self.rate() == 0 {
             self.play();
         } else {
             self.stop();
@@ -166,8 +167,11 @@ impl Acts<'_, '_> {
         }
     }
 
+    /// Hold it where it is. A voice that is being recorded ends with it, and is kept.
     pub fn stop(&mut self) {
-        if self.open() {
+        if self.view.voice.now.is_some() {
+            self.out.voice = Some(VoiceAsk::Stop);
+        } else if self.open() {
             match &mut self.desk.rows.shuttle {
                 Some(shuttle) => shuttle.rate = 0,
                 None => self.tell(false),

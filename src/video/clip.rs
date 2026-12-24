@@ -670,6 +670,13 @@ impl Drop for Transcode {
     }
 }
 
+/// Wait until all of the file at `path` is on the disk. What is made once and then believed is so
+/// before it has its name, or a machine that goes off leaves one with holes in it.
+pub(crate) fn landed(path: &Path) -> std::io::Result<()> {
+    // For writing, though nothing is written: Windows flushes no handle that only reads.
+    std::fs::File::options().write(true).open(path)?.sync_all()
+}
+
 /// Encode `source` into `dest` and report progress. Writes to a temporary name beside the
 /// destination and renames at the end, so a half-written file is never mistaken for a clip.
 fn run_transcode(
@@ -760,6 +767,7 @@ fn run_transcode(
 
     match outcome {
         Ok(()) => {
+            landed(&partial).map_err(|e| format!("{}: {e}", partial.display()))?;
             // Another process may have finished the same entry first; theirs is as good.
             if let Err(e) = std::fs::rename(&partial, dest)
                 && !dest.is_file()
@@ -899,10 +907,17 @@ pub struct Player {
     pipeline: gst::Pipeline,
     output: triple_buffer::Output<Option<(u64, Arc<Frame>)>>,
     error: Arc<Mutex<Option<String>>>,
-    /// The frame the worker has given up on, until another arrives.
-    abandoned: Arc<AtomicU64>,
+    gone: Arc<Gone>,
     worker: Option<std::thread::JoinHandle<()>>,
     current: Option<(u64, Arc<Frame>)>,
+}
+
+/// The frames asked of a player that its file does not give.
+struct Gone {
+    /// The one the worker has given up on, until another arrives.
+    abandoned: AtomicU64,
+    /// The one a later frame has stood for, until another arrives.
+    absent: AtomicU64,
 }
 
 impl Player {
@@ -966,7 +981,10 @@ impl Player {
         let wanted = Arc::new(AtomicU64::new(NOTHING));
         let stop = Arc::new(AtomicBool::new(false));
         let error = Arc::new(Mutex::new(None));
-        let abandoned = Arc::new(AtomicU64::new(NOTHING));
+        let gone = Arc::new(Gone {
+            abandoned: AtomicU64::new(NOTHING),
+            absent: AtomicU64::new(NOTHING),
+        });
         let worker = {
             let (wanted, stop, error, pipeline) = (
                 Arc::clone(&wanted),
@@ -974,12 +992,12 @@ impl Player {
                 Arc::clone(&error),
                 pipeline.clone(),
             );
-            let abandoned = Arc::clone(&abandoned);
+            let gone = Arc::clone(&gone);
             std::thread::Builder::new()
                 .name("clip".into())
                 .spawn(move || {
                     serve(
-                        &pipeline, &sink, delivery, info, &wanted, &stop, input, &error, &abandoned,
+                        &pipeline, &sink, delivery, info, &wanted, &stop, input, &error, &gone,
                     );
                 })
                 .map_err(|e| e.to_string())?
@@ -993,7 +1011,7 @@ impl Player {
             pipeline,
             output,
             error,
-            abandoned,
+            gone,
             worker: Some(worker),
             current: None,
         })
@@ -1027,7 +1045,14 @@ impl Player {
 
     /// Whether frame `index` was asked for and will not come.
     pub fn gave_up(&self, index: u64) -> bool {
-        self.abandoned.load(Ordering::Acquire) == index
+        self.gone.abandoned.load(Ordering::Acquire) == index
+    }
+
+    /// Whether frame `index` was asked for and a later one stands for it: the file goes on after
+    /// it and has it not. A clip in its own uneven timing has such frames, and a converted one
+    /// has none.
+    pub fn lacks(&self, index: u64) -> bool {
+        self.gone.absent.load(Ordering::Acquire) == index
     }
 }
 
@@ -1138,7 +1163,7 @@ fn serve(
     stop: &AtomicBool,
     mut publish: triple_buffer::Input<Option<(u64, Arc<Frame>)>>,
     error: &Mutex<Option<String>>,
-    abandoned: &AtomicU64,
+    Gone { abandoned, absent }: &Gone,
 ) {
     let mut delivered = NOTHING;
     // The frame the decoder last handed over, which stepping forward goes on from. It is not
@@ -1249,8 +1274,11 @@ fn serve(
             abandoned.store(want, Ordering::Release);
         }
         if (exact || settled)
-            && let Some((_, frame)) = got
+            && let Some((index, frame)) = got
         {
+            // Said before the frame is out, so whoever reads the frame can ask.
+            let later = if index > want { want } else { NOTHING };
+            absent.store(later, Ordering::Release);
             publish.write(Some((want, Arc::new(frame))));
             delivered = want;
             (missed, missing) = (0, NOTHING);

@@ -8,9 +8,10 @@
 //! graph and its undo history in `App`. None of it is an edit, so a project saved before a
 //! rename is saved after it.
 
+use super::copying::Landing;
 use super::{
-    ASSETS, AUTOSAVE, AssetInfo, AssetPaths, MANIFEST, PART, Project, WORKSPACES, asset_users,
-    file_name, folded, is_painting_name, names_in, reference, write_synced,
+    ASSETS, AUTOSAVE, AssetInfo, AssetPaths, MANIFEST, Project, WORKSPACES, asset_users, file_name,
+    folded, is_painting_name, names_in, reference, write_synced,
 };
 use crate::folder;
 use crate::graph::Graph;
@@ -139,6 +140,7 @@ fn renamed(dir: &Path, name: &str, stem: &str) -> Result<String, String> {
         && names_in(dir)
             .iter()
             .any(|n| n != name && folded(n) == folded(&to))
+        || Landing::is_kept(&dir.join(&to))
     {
         return Err(format!("{to} is already there"));
     }
@@ -204,37 +206,55 @@ impl Project {
         Ok(to)
     }
 
+    /// Every file the last save and the last autosave wrote that may name an asset.
+    fn written(&self) -> Vec<PathBuf> {
+        let is_workspace = |name: &String| {
+            let ending = Path::new(name).extension();
+            ending.is_some_and(|e| e == crate::workspace::EXTENSION)
+        };
+        let files = [self.root.clone(), self.root.join(AUTOSAVE)].map(|root| {
+            let workspaces = root.join(WORKSPACES);
+            let names = names_in(&workspaces).into_iter().filter(is_workspace);
+            let files = names.map(|n| workspaces.join(n)).collect::<Vec<_>>();
+            files.into_iter().chain([root.join(MANIFEST)])
+        });
+        let files = files.into_iter().flatten();
+        files.filter(|p| folder::is_held(&self.root, p)).collect()
+    }
+
+    /// Whether any of those names this asset. One that cannot be read may.
+    pub(super) fn names(&self, reference: &str) -> bool {
+        let Ok(quoted) = serde_json::to_string(reference) else {
+            return true;
+        };
+        let names = |path: &PathBuf| {
+            std::fs::read_to_string(path).map_or(true, |text| text.contains(&quoted))
+        };
+        self.written().iter().any(names)
+    }
+
     /// Say `to` for `from` in every file the last save and the last autosave wrote. Each keeps
     /// the time it was written, which is how an autosave newer than the save is told.
-    fn repoint_files(&self, from: &str, to: &str) -> std::io::Result<()> {
+    ///
+    /// # Errors
+    /// One could not be read or written.
+    pub fn repoint_files(&self, from: &str, to: &str) -> std::io::Result<()> {
         let quoted = |text: &str| serde_json::to_string(text).map_err(std::io::Error::other);
         let (from, to) = (quoted(from)?, quoted(to)?);
-        for root in [self.root.clone(), self.root.join(AUTOSAVE)] {
-            let workspaces = root.join(WORKSPACES);
-            let files = names_in(&workspaces)
-                .into_iter()
-                .filter(|n| {
-                    Path::new(n)
-                        .extension()
-                        .is_some_and(|e| e == crate::workspace::EXTENSION)
-                })
-                .map(|n| workspaces.join(n))
-                .chain([root.join(MANIFEST)]);
-            for path in files.filter(|p| folder::is_held(&self.root, p)) {
-                let text = std::fs::read_to_string(&path)?;
-                if !text.contains(&from) {
-                    continue;
-                }
-                let written = std::fs::metadata(&path)?.modified()?;
-                let staged = path.with_extension("renaming");
-                write_synced(&staged, &text.replace(&from, &to))
-                    .and_then(|()| std::fs::File::options().write(true).open(&staged))
-                    .and_then(|file| file.set_modified(written))
-                    .and_then(|()| crate::platform::dirs::replace(&staged, &path))
-                    .inspect_err(|_| {
-                        let _ = std::fs::remove_file(&staged);
-                    })?;
+        for path in self.written() {
+            let text = std::fs::read_to_string(&path)?;
+            if !text.contains(&from) {
+                continue;
             }
+            let written = std::fs::metadata(&path)?.modified()?;
+            let staged = path.with_extension("renaming");
+            write_synced(&staged, &text.replace(&from, &to))
+                .and_then(|()| std::fs::File::options().write(true).open(&staged))
+                .and_then(|file| file.set_modified(written))
+                .and_then(|()| crate::platform::dirs::replace(&staged, &path))
+                .inspect_err(|_| {
+                    let _ = std::fs::remove_file(&staged);
+                })?;
         }
         Ok(())
     }
@@ -317,9 +337,4 @@ pub fn repoint_node(node: &mut crate::graph::Node, from: &str, to: &str) -> bool
         }
     }
     any
-}
-
-/// Whether a name in `assets/` is a copy still being written.
-pub(super) fn is_part(name: &str) -> bool {
-    name.starts_with('.') && name.ends_with(PART)
 }

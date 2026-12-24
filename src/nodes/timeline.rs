@@ -39,7 +39,6 @@ use crate::timeline::{Clip, Feed, Layers, Picture, Source, Timeline};
 use near::{Near, Patches, Place, Want};
 use pictures::{Folder, Pictures, State};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -234,7 +233,7 @@ impl CpuNode for Player {
             looked_at: &cue.looked_at,
         };
         let near = Near::of(&timeline, place, &patches);
-        let resolve = |file: &str| -> PathBuf { ctx.resolve(file) };
+        let resolve = |file: &str| ctx.resolve(file);
         let cache = ctx.cache_dir();
         let folder = Folder {
             resolve: &resolve,

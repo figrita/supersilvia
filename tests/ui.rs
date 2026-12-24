@@ -9069,6 +9069,85 @@ fn save_as_under_the_question_copies_and_then_quits() {
     std::fs::remove_dir_all("/tmp/supersilvia-ui-leave").ok();
 }
 
+/// **A Quit asks while media is being copied**, and says what of. A save under that question waits
+/// until all of it is there, so what was saved is whole; *Quit anyway* does not wait; and another
+/// project opens unasked, since the copy goes on into the one it is for.
+#[test]
+fn a_quit_waits_for_media_only_where_it_is_saved() {
+    let dir = std::env::temp_dir().join(format!("ssw-ui-leave-media-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    // No more than one lands a frame, so the copying outlasts what is clicked here.
+    let files: Vec<String> = (0..24).map(|n| format!("{n:02}.mov")).collect();
+    let assets = dir.join("first/assets");
+    let mut app = App::headless();
+    app.new_project(dir.join("first"));
+    std::fs::create_dir_all(&assets).unwrap();
+    let workspace = app.graph().default_workspace();
+    for (n, file) in files.iter().enumerate() {
+        std::fs::write(assets.join(file), vec![n as u8; 800_000]).unwrap();
+        let (slug, at) = ("video", egui::Pos2::ZERO);
+        let add = Command::AddNode {
+            slug,
+            at,
+            workspace,
+        };
+        app.apply(add).unwrap();
+        let node = app.graph().iter().map(|(id, _)| id).last().unwrap();
+        let (key, value) = ("file", format!("assets/{file}"));
+        app.apply(Command::SetOption { node, key, value }).unwrap();
+    }
+    let (project, out) = (app.project(), dir.join("out"));
+    let film = project.export_workspace(app.graph(), workspace, &out);
+    let film = film.unwrap().file;
+    let there = |project: &str| {
+        let there = std::fs::read_dir(dir.join(project).join("assets"));
+        let names = there.into_iter().flatten().flatten().map(|e| e.file_name());
+        let names = names.filter(|n| !n.to_string_lossy().starts_with('.'));
+        names.count()
+    };
+    let mut h = harness();
+    h.step();
+    let start = |h: &mut Harness<'_, App>, project: &str| {
+        h.state_mut().new_project(dir.join(project));
+        h.step();
+        h.state_mut().import_workspace_file(&film);
+        h.step();
+    };
+
+    start(&mut h, "saved");
+    from_project_menu(&mut h, "Quit");
+    assert!(
+        h.query_by_label_contains(".mov is being imported")
+            .is_some()
+    );
+    let waits = "Save waits for that. Without a save it stops.";
+    assert!(h.query_by_label(waits).is_some());
+    h.get_by_label("Save").click();
+    h.run_steps(2);
+    assert!(!closed(&h) && !h.state().asking_to_go_on());
+    assert!(there("saved") < files.len(), "it waits");
+    let quit = (0..2000).any(|_| {
+        h.step();
+        closed(&h)
+    });
+    assert!(
+        quit && there("saved") == files.len(),
+        "until all of it is there"
+    );
+
+    start(&mut h, "left");
+    h.state_mut().save_project().unwrap();
+    h.state_mut().new_project(dir.join("next"));
+    h.step();
+    assert!(!h.state().asking_to_go_on());
+    from_project_menu(&mut h, "Quit");
+    assert!(h.query_by_label("Quit and stop the copying?").is_some());
+    h.get_by_label("Quit anyway").click();
+    h.step();
+    assert!(closed(&h) && there("left") < files.len());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// **Enter saves and Escape stays**: the question's main answer holds the keyboard from the
 /// moment it is up.
 #[test]
