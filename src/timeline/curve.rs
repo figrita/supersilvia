@@ -178,16 +178,6 @@ impl Curve {
         }
     }
 
-    /// Take every key from `from` up to `to` away. The last of them all stays where none would be
-    /// left, so the number is what it came to.
-    pub(super) fn cut(&mut self, (from, to): (Frames, Frames)) {
-        let last = self.0.last().copied();
-        self.0.retain(|key| !(from..to).contains(&key.at));
-        if self.0.is_empty() {
-            self.0.extend(last);
-        }
-    }
-
     /// Every key at another frame, in the order they were. Two that come to one frame are the
     /// later of them.
     pub(super) fn retime(&mut self, to: impl Fn(Frames) -> Frames) {

@@ -66,11 +66,9 @@ fn everything(
     let lifted = Lifted::of(timeline, ids);
     let new = [video(1.0, true)];
     let (still, shape) = (Source::Picture("assets/still.png".into()), Shape::default());
-    let paced = |rippling| pacing_all(timeline, ids, rippling, ten, |_| 1.5);
-    let long = |timeline: &Timeline| lasting(timeline, id, by.abs() + 1, ten);
-    let mut along = ripple::Along::default();
-    let all = |then: &Timeline| ripple::between(timeline, then);
-    let first = |frozen: Option<(Vec<Change>, ClipId)>| frozen.map_or(Vec::new(), |f| f.0);
+    let paced = pacing_all(timeline, ids, ten, |_| 1.5);
+    let paced = restating(timeline, &paced, &timeline.with_links(ids));
+    let frozen = freezing(timeline, id, at).map_or(Vec::new(), |f| f.0);
     let said = saying(timeline, row, at, "more").filter(|_| {
         let row = timeline.row(row);
         row.is_some_and(|row| row.captions.is_some())
@@ -90,8 +88,7 @@ fn everything(
         ("link", linking(timeline, ids)),
         ("unlink", unlinking(timeline, ids)),
         ("close", closing(timeline, row, at)),
-        ("extract", extracting(timeline, ids)),
-        ("freeze", first(freezing(timeline, id, at))),
+        ("freeze", frozen),
         ("nudge", nudging(timeline, ids, by)),
         ("replace", replacing(timeline, id, &still, shape)),
         ("roll", rolling(timeline, cut, by, ten)),
@@ -102,49 +99,8 @@ fn everything(
         ("cross", crossing(timeline, timeline, ids, |_| 12, ten)),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
-        ("speed", all(&paced(None))),
-        ("last", long(timeline)),
-        ("ripple speed", all(&paced(Some(&mut along)))),
-        (
-            "ripple last",
-            ripple::resizing(timeline, id, Some(&mut along), long),
-        ),
-        (
-            "ripple place",
-            ripple::placing(timeline, &new, (at, level), Some(&mut along)).0,
-        ),
-        (
-            "ripple add",
-            ripple::adding(timeline, &new, at, Some(&mut along)).0,
-        ),
-        (
-            "ripple trim",
-            ripple::trimming(timeline, id, end, at, Some(&mut along), ten),
-        ),
-        (
-            "ripple take",
-            ripple::removing(timeline, ids, Some(&mut along)),
-        ),
-        (
-            "ripple paste",
-            ripple::pasting(timeline, &lifted, at, Some(&mut along)).0,
-        ),
-        (
-            "ripple duplicate",
-            ripple::duplicating(timeline, ids, Some(&mut along)).0,
-        ),
-        (
-            "ripple close",
-            ripple::closing(timeline, row, at, Some(&mut along)),
-        ),
-        (
-            "ripple freeze",
-            first(ripple::freezing(timeline, id, at, Some(&mut along))),
-        ),
-        (
-            "ripple replace",
-            ripple::replacing(timeline, id, (&still, shape), Some(&mut along)),
-        ),
+        ("speed", paced),
+        ("last", lasting(timeline, id, by.abs() + 1, ten)),
     ]
 }
 
@@ -231,17 +187,6 @@ fn a_clip_goes_without_what_is_linked_to_it_on_a_locked_row() {
     }
 }
 
-/// With the film locked another row is not the film in its place: an edit there takes nothing along.
-#[test]
-fn with_the_film_locked_nothing_else_is_the_film() {
-    let timeline = film();
-    let row = timeline.outward(RowKind::Picture)[0].id;
-    let locked = locking(&timeline, row);
-    let cutaway = BTreeSet::from([locked.outward(RowKind::Picture)[1].clips[0].id]);
-    let changes = ripple::removing(&locked, &cutaway, Some(&mut ripple::Along::default()));
-    assert_eq!(changes, removing(&locked, &cutaway));
-}
-
 /// A cut of a chosen clip that is locked is not a cut of all the others.
 #[test]
 fn a_locked_clip_that_is_chosen_is_what_a_key_is_for() {
@@ -253,7 +198,6 @@ fn a_locked_clip_that_is_chosen_is_what_a_key_is_for() {
     let locked = locked.iter().fold(timeline, |t, row| locking(&t, *row));
     assert!(cutting(&locked, &chosen, 30).is_empty());
     assert!(trimming_to(&locked, &chosen, End::Start, 30).is_empty());
-    assert!(ripple::under(&locked, &chosen, End::Start, 30).is_none());
     assert!(!cutting(&locked, &BTreeSet::new(), 30).is_empty());
 }
 

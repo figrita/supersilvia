@@ -6,14 +6,12 @@
 //! go, from the same [`edit::placing`] that puts them there. One that is not measured yet is drawn
 //! as long as a still, and all of them are put down by the app once it has been
 //! ([`Drawn::landed`](crate::ui::timeline::Drawn::landed)). Files from outside are not known yet, so
-//! theirs is the place alone: a line on the frame, on the row. Rippling, what is after them is drawn
-//! where it goes, with a line at the cut they go in at.
+//! theirs is the place alone: a line on the frame, on the row.
 //!
 //! With `Alt` held it is for the clip it is over, which plays it instead and says so.
 
 use super::acts::Acts;
 use super::lay::{LEAST, Lay};
-use crate::timeline::edit::ripple::Along;
 use crate::timeline::edit::{self, Edit};
 use crate::timeline::{Clip, ClipId, Frames, RowKind, Shape, Source, Timeline};
 use crate::ui::theme;
@@ -71,45 +69,29 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let media = media.into_iter();
     let media = media.map(|(source, shape)| (source, shape.unwrap_or_default()));
     let media: Vec<_> = media.collect();
-    let place = |at: Frames, along: Option<&mut Along>| {
-        edit::ripple::placing(timeline, &media, (at, level), along)
-    };
+    let place = |at: Frames| edit::placing(timeline, &media, at, level);
     let frame = begins(lay, timeline, at);
     // How long they come to is known once they are placed, so they are, and then caught.
-    let mut along = acts.along();
-    let (changes, ids) = place(frame, along.as_mut());
+    let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
     let clips = || ids.iter().filter_map(|id| then.clip(*id));
     let end = clips().map(Clip::end).max()?;
     let long = end - clips().map(|c| c.start).min()?;
-    // From where the hand is, which may not be where it goes from there. Its end pushes what it
-    // meets, so that is nothing to catch on.
-    let edges = [frame, frame + long];
-    let edges = if ripples(along.as_ref()) {
-        &edges[..1]
-    } else {
-        &edges
-    };
-    let (by, caught) = caught(ui, lay, acts, edges);
+    // From where the hand is, which may not be where it goes from there.
+    let (by, caught) = caught(ui, lay, acts, &[frame, frame + long]);
     let frame = (frame + by).max(0);
-    let mut along = acts.along();
-    let (changes, ids) = place(frame, along.as_mut());
+    let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
-    let cut = then.clip(*ids.first()?)?.start;
     let ghosts: BTreeSet<ClipId> = ids.into_iter().collect();
     let landed = then.clips().filter(|c| ghosts.contains(&c.id));
     let real = landed.into_iter().flat_map(|c| [c.start, c.end()]);
     let real: BTreeSet<Frames> = real.collect();
-    let caught = if ripples(along.as_ref()) {
-        Some(cut)
-    } else {
-        caught.filter(|at| real.contains(at))
-    };
+    let caught = caught.filter(|at| real.contains(at));
     if ui.input(|i| i.pointer.any_released()) {
         put_down(ui.ctx());
         if known {
             let edit = Edit::new(edit::adding(media.len()), changes);
-            acts.out.edit(acts.view.node, edit.along(along));
+            acts.out.edit(acts.view.node, edit);
             acts.desk.selected.clone_from(&ghosts);
         } else {
             let media = media.into_iter().map(|(source, _)| source);
@@ -122,11 +104,6 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         caught,
         replaced: None,
     })
-}
-
-/// Whether what is after an edit has gone `along` with it.
-fn ripples(along: Option<&Along>) -> bool {
-    along.is_some_and(|along| along.stays_for.is_none())
 }
 
 /// The clip that what is held here is for, with `Alt` held: one on a row that takes it.
@@ -149,8 +126,7 @@ fn replace(
 ) -> Over {
     let timeline = acts.view.timeline;
     let shape = known.unwrap_or_default();
-    let mut along = acts.along();
-    let changes = edit::ripple::replacing(timeline, clip, (source, shape), along.as_mut());
+    let changes = edit::replacing(timeline, clip, source, shape);
     let then = timeline.apply(&changes);
     let fits = !changes.is_empty();
     if !fits {
@@ -245,17 +221,7 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Cli
 fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, source: &Source, y: f32) {
     let (kind, timeline) = (source.kind(), acts.view.timeline);
     let level = edit::nearest(timeline, source, lay.level(kind, y));
-    let cut = acts.along().map(|mut along| {
-        let media = [(source.clone(), Shape::default())];
-        let at = (frame, level);
-        let (changes, ids) = edit::ripple::placing(timeline, &media, at, Some(&mut along));
-        let then = timeline.apply(&changes).ok()?;
-        let (row, clip) = then.find(*ids.first()?)?;
-        let rows = then.outward(kind);
-        Some((rows.iter().position(|r| r.id == row.id)?, clip.start))
-    });
-    let plain = || (level, edit::after(timeline, source, level, frame));
-    let (level, frame) = cut.flatten().unwrap_or_else(plain);
+    let frame = edit::after(timeline, source, level, frame);
     let row = lay.rows.iter().find(|l| l.kind == kind && l.level == level);
     let last = lay.rows.iter().filter(|l| l.kind == kind);
     let last = last.max_by_key(|l| l.level).map(|l| l.rect);

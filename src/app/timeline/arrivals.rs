@@ -14,11 +14,10 @@ use crate::app::timeline::captions::is_captions;
 use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
-use crate::timeline::edit::ripple::{self, Along};
-use crate::timeline::edit::{Edit, adding};
+use crate::timeline::edit::{Edit, adding, clear_from, placing, replacing};
 use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
-use crate::ui::timeline::{LetGo, nothing_ripples, source_of};
+use crate::ui::timeline::{LetGo, source_of};
 use crate::video::look::Shapes;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -158,32 +157,23 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     })
 }
 
-/// What puts these down where they were let go of, and the clips that are them. Where that
-/// ripples, what is after them makes the room.
-fn put(
-    timeline: &Timeline,
-    media: &[(Source, Shape)],
-    to: LetGo,
-    mut along: Option<Along>,
-) -> (Edit, Vec<ClipId>) {
-    let (added, goes) = (adding(media.len()), along.as_mut());
+/// What puts these down where they were let go of, and the clips that are them.
+fn put(timeline: &Timeline, media: &[(Source, Shape)], to: LetGo) -> (Edit, Vec<ClipId>) {
+    let added = adding(media.len());
     let (name, (changes, clips)) = match to {
-        LetGo::Next(from) => (added, ripple::adding(timeline, media, from, goes)),
-        LetGo::At(at, level) => (added, ripple::placing(timeline, media, (at, level), goes)),
+        LetGo::Next(from) => {
+            let at = clear_from(timeline, media, from);
+            (added, placing(timeline, media, at, 0))
+        }
+        LetGo::At(at, level) => (added, placing(timeline, media, at, level)),
         LetGo::On(clip) => {
             let changes = media.first().map_or(Vec::new(), |(source, shape)| {
-                ripple::replacing(timeline, clip, (source, *shape), goes)
+                replacing(timeline, clip, source, *shape)
             });
             ("Replace clip", (changes, vec![clip]))
         }
     };
-    (Edit::new(name, changes).along(along), clips)
-}
-
-/// What is said of an edit that was to ripple and does not.
-pub(super) fn not_rippling(timeline: &Timeline, edit: &Edit) -> Option<String> {
-    let file = timeline.clip(edit.stays_for?)?.source.asset()?;
-    Some(nothing_ripples(&name_of(std::path::Path::new(file))))
+    (Edit::new(name, changes), clips)
 }
 
 impl App {
@@ -312,13 +302,11 @@ impl App {
             if !unread.is_empty() {
                 self.fail(unread.join("; "));
             }
-            let desk = self.desks.get(&batch.node);
-            let rippling = desk.and_then(|desk| desk.along(self.doc.graph(), batch.node));
             let timeline = self.doc.graph().get(batch.node).and_then(|n| n.timeline());
             let Some(timeline) = timeline.filter(|_| !media.is_empty()) else {
                 continue;
             };
-            let (edit, clips) = put(timeline, &media, batch.to, rippling);
+            let (edit, clips) = put(timeline, &media, batch.to);
             if edit.changes.is_empty() {
                 let here = clips.first().and_then(|id| timeline.clip(*id));
                 let file = media[0].0.asset().unwrap_or_default();
@@ -328,16 +316,12 @@ impl App {
                 }
                 continue;
             }
-            let stays = not_rippling(timeline, &edit);
             let edit = Command::EditTimeline {
                 node: batch.node,
                 edit,
             };
             match self.apply(edit) {
                 Ok(()) => {
-                    if let Some(stays) = stays {
-                        self.say(stays);
-                    }
                     let added = matches!(batch.to, LetGo::Next(_)).then(|| clips.first());
                     self.go_to_added(batch.node, added.flatten().copied());
                     let desk = self.desks.entry(batch.node).or_default();

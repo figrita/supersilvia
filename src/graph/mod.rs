@@ -41,7 +41,7 @@ pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 use crate::formula::Formula;
 use crate::nodes::NodeDef;
 use crate::timeline::Timeline;
-use crate::timeline::automation::{Automation, Automations};
+use crate::timeline::automation::Automation;
 use crate::timeline::tag::Of;
 use emath::Pos2;
 pub use names::TagName;
@@ -674,12 +674,6 @@ impl Graph {
         let on = self.get(timeline).and_then(|n| n.workspaces.first());
         let nodes = on.into_iter().flat_map(|on| self.on_workspace(*on));
         nodes.filter_map(|(id, n)| Some((id, n.automation()?)))
-    }
-
-    /// The keys of each.
-    pub fn automation_keys(&self, timeline: NodeId) -> Automations {
-        let rows = self.automation_of(timeline);
-        rows.map(|(id, row)| (id, row.keys.clone())).collect()
     }
 
     /// The tags of a timeline, by the nodes they are, first made first.

@@ -8,14 +8,14 @@
 //! is used as it is, and the clips go down when all of them are. A patch is a workspace of its
 //! project and does not come.
 
-use super::arrivals::{Files, not_rippling};
+use super::arrivals::Files;
 use crate::app::App;
 use crate::app::files::{FileAsk, pasted_with};
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::project::Project;
-use crate::timeline::edit::{Edit, Lifted, end_of, ripple};
-use crate::timeline::{ClipId, Frames, Source};
+use crate::timeline::edit::{Edit, Lifted, end_of};
+use crate::timeline::{Frames, Source};
 use crate::ui::timeline::Clipboard;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -160,23 +160,16 @@ impl App {
             self.fail(format!("nothing pasted: {}", said.join("; ")));
             return;
         }
-        let desk = self.desks.get(&node);
-        let mut along = desk.and_then(|desk| desk.along(self.doc.graph(), node));
-        let (changes, ids) = ripple::pasting(timeline, &clips, at, along.as_mut());
-        let ids: BTreeSet<ClipId> = ids.into_iter().collect();
-        let (fps, end) = (timeline.fps, end_of(&changes, &ids).unwrap_or(at));
-        let edit = Edit::new("Paste clips", changes).along(along);
-        let stays = not_rippling(timeline, &edit);
+        let (changes, ids) = clips.pasted(timeline, at);
+        let (fps, end) = (timeline.fps, end_of(&changes).unwrap_or(at));
+        let edit = Edit::new("Paste clips", changes);
         if let Err(e) = self.apply(Command::EditTimeline { node, edit }) {
             self.fail(format!("not pasted: {e}"));
             return;
         }
-        if let Some(stays) = stays {
-            self.say(stays);
-        }
         let was = self.link.snapshot().heads.get(&node).map(|head| head.at);
         let desk = self.desks.entry(node).or_default();
-        desk.selected = ids;
+        desk.selected = ids.into_iter().collect();
         desk.head_to(was.unwrap_or_default(), end);
         self.timeline_transport(node, crate::transport::Command::Seek(fps.seconds(end)));
         if lost {

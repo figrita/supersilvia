@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
-    Change, Lifted, closing, cutting, extracting, fading, freezing, lasting, linking, moving,
-    nudging, pacing, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
-    trimming, trimming_to, turning_off, unlinking,
+    Change, Lifted, closing, cutting, fading, freezing, lasting, linking, moving, nudging, pacing,
+    placing, removing, replacing, restating, rolling, setting, slipping, trimming, trimming_to,
+    turning_off, unlinking,
 };
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
@@ -65,7 +65,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 42 };
+    let kinds = if ids.is_empty() { 4 } else { 39 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(4) {
@@ -195,8 +195,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let style = is.then_some(Change::Captions(row, style));
             ("restyle", style.into_iter().collect())
         }
-        28 | 29 | 39 | 40 => commands(dice, timeline, id, &some, at),
-        36..=38 => ("ripple", rippled(dice, timeline, (id, end), &some, at)),
+        28 | 29 | 36 | 37 => commands(dice, timeline, id, &some, at),
         30 => ("trim to", trimming_to(timeline, &some, end, at)),
         31 => ("trim to", trimming_to(timeline, &BTreeSet::new(), end, at)),
         32 => ("nudge", nudging(timeline, &some, near - 250)),
@@ -229,22 +228,15 @@ fn commands(
     at: Frames,
 ) -> (&'static str, Vec<Change>) {
     let (row, clip) = timeline.find(id).unwrap();
-    match dice.roll(8) {
+    match dice.roll(7) {
         0 | 1 => ("close", closing(timeline, row.id, clip.end() + at % 9)),
-        2 => ("extract", extracting(timeline, some)),
-        3 => {
+        2 => {
             let on = clip.start + at % clip.length;
             let frozen = freezing(timeline, id, on);
             ("freeze", frozen.map_or(Vec::new(), |(changes, _)| changes))
         }
-        4 | 5 => {
-            let (long, rippling) = (dice.roll(400), dice.roll(2) == 0);
-            let mut along = ripple::Along::default();
-            let rippling = rippling.then_some(&mut along);
-            let long = |timeline: &Timeline| lasting(timeline, id, long, ten);
-            ("length", ripple::resizing(timeline, id, rippling, long))
-        }
-        6 => ("turn off", turning_off(timeline, some)),
+        3 | 4 => ("length", lasting(timeline, id, dice.roll(400), ten)),
+        5 => ("turn off", turning_off(timeline, some)),
         _ => {
             let source = match dice.roll(4) {
                 0 => Source::Picture("assets/other.png".into()),
@@ -256,32 +248,6 @@ fn commands(
                 ..ten(&source)
             };
             ("replace", replacing(timeline, id, &source, shape))
-        }
-    }
-}
-
-/// The ones that take what comes after them along.
-fn rippled(
-    dice: &mut Dice,
-    timeline: &Timeline,
-    (id, end): (ClipId, End),
-    some: &BTreeSet<ClipId>,
-    at: Frames,
-) -> Vec<Change> {
-    let (row, clip) = timeline.find(id).unwrap();
-    let video = Source::Video("assets/b.mp4".into());
-    let video = [(video.clone(), ten(&video))];
-    let along = &mut ripple::Along::default();
-    match dice.roll(9) {
-        0..=2 => ripple::trimming(timeline, id, end, at, Some(along), ten),
-        3 => ripple::removing(timeline, some, Some(along)),
-        4 => ripple::closing(timeline, row.id, clip.end() + at % 9, Some(along)),
-        5 => ripple::placing(timeline, &video, (at, 0), Some(along)).0,
-        6 => ripple::duplicating(timeline, some, Some(along)).0,
-        7 => ripple::replacing(timeline, id, (&video[0].0, video[0].1), Some(along)),
-        _ => {
-            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length, Some(along));
-            frozen.map_or(Vec::new(), |(changes, _)| changes)
         }
     }
 }
@@ -498,34 +464,15 @@ fn long(count: u32) -> Timeline {
 /// where each is.
 #[test]
 fn a_drag_of_a_long_selection_keeps_up() {
-    let quickest = |mut what: Box<dyn FnMut()>| {
-        let took = (0..5).map(|_| {
-            let from = std::time::Instant::now();
-            what();
-            from.elapsed().as_millis()
-        });
-        took.min().unwrap()
-    };
     let film = long(10_000);
     let all: BTreeSet<ClipId> = film.clips().map(|c| c.id).collect();
     let changes = moving(&film, &all, ClipId(1001), 7, 0);
     assert_eq!(changes.len(), 20_000);
-    let applied = {
-        let film = film.clone();
-        quickest(Box::new(move || drop(film.apply(&changes).unwrap())))
-    };
+    let took = (0..5).map(|_| {
+        let from = std::time::Instant::now();
+        drop(film.apply(&changes).unwrap());
+        from.elapsed().as_millis()
+    });
+    let applied = took.min().unwrap();
     assert!(applied < 300, "{applied} ms to apply");
-
-    let rippled = quickest(Box::new(move || {
-        let shape = |_: &Source| Shape::default();
-        drop(ripple::trimming(
-            &film,
-            ClipId(1001),
-            End::Finish,
-            30,
-            Some(&mut ripple::Along::default()),
-            shape,
-        ));
-    }));
-    assert!(rippled < 700, "{rippled} ms to ripple");
 }

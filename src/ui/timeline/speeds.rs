@@ -3,7 +3,6 @@
 //! How fast clips go through what they play, as the rows' menus and the panel both change it.
 
 use super::View;
-use crate::timeline::edit::ripple::{self, Along};
 use crate::timeline::edit::{Edit, pacing_all, restating};
 use crate::timeline::{Clip, ClipId, Timeline};
 use std::collections::BTreeSet;
@@ -34,22 +33,14 @@ pub(super) fn is_at(clip: &Clip, speed: f64) -> bool {
 }
 
 /// `ids`, and what is linked to them, at the speed that `to` makes of their own, worked out from the
-/// timeline as it was in `from`: a length that was rounded once is not rounded again. `along` is
-/// of then too.
+/// timeline as it was in `from`: a length that was rounded once is not rounded again.
 pub(super) fn pacing(
     view: &View<'_>,
     name: &'static str,
     from: &Timeline,
     ids: &BTreeSet<ClipId>,
-    mut along: Option<Along>,
     to: impl Fn(f64) -> f64,
 ) -> Edit {
-    let then = pacing_all(from, ids, along.as_mut(), |s| view.shape(s), to);
-    let ids = then.with_links(ids);
-    let changes = if along.is_some() {
-        ripple::between(view.timeline, &then)
-    } else {
-        restating(view.timeline, &then, &ids)
-    };
-    Edit::new(name, changes).by(&ids).along(along)
+    let then = pacing_all(from, ids, |s| view.shape(s), to);
+    Edit::new(name, restating(view.timeline, &then, &then.with_links(ids)))
 }

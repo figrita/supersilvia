@@ -57,21 +57,6 @@ pub(super) fn paint(painter: &Painter, grid: &Grid, s: f32, icon: Icon, stroke: 
                 painter.line_segment([at(x, -0.36), at(x, -0.2)], wide);
             }
         }
-        Icon::Ripple => {
-            let y = c.y - grid.whole(0.22 * s);
-            painter.line_segment([pos2(c.x - 0.4 * s, y), pos2(c.x + 0.2 * s, y)], stroke);
-            fill(vec![
-                pos2(c.x + 0.16 * s, y - 0.18 * s),
-                pos2(c.x + 0.16 * s, y + 0.18 * s),
-                pos2(c.x + 0.42 * s, y),
-            ]);
-            let (gap, wide) = (stroke.width * 0.5, grid.whole(0.4 * s));
-            let (top, foot) = (c.y + grid.whole(0.06 * s), c.y + grid.whole(0.36 * s));
-            for (from, to) in [(-wide, -gap), (gap, wide)] {
-                let clip = Rect::from_min_max(pos2(c.x + from, top), pos2(c.x + to, foot));
-                block(painter, clip, color);
-            }
-        }
         Icon::Cut => {
             bar(0.0, 0.4);
             for way in [-1.0, 1.0] {

@@ -10,7 +10,6 @@ use crate::graph::{NodeId, Value};
 use crate::nodes::automationrow::KEYS;
 use crate::timeline::automation::Automation;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::ripple::Along;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
@@ -129,46 +128,13 @@ impl Acts<'_, '_> {
         self.desk.catching = !self.desk.catching;
     }
 
-    /// What comes after an edit moves with it, or not.
-    pub fn ripple(&mut self) {
-        let on = self.desk.rippling();
-        self.desk.ripple(!on);
-    }
-
-    /// One end of what is under the playhead to it: of the clips a cut there would be of. Rippling
-    /// it is of the film's clip there, and the playhead goes with its picture where that goes.
+    /// One end of what is under the playhead to it: of the clips a cut there would be of.
     pub fn trim(&mut self, end: End) {
-        let edit = self.trimmed(end);
-        let goes = end == End::Start && edit.stays_for.is_none();
-        let start = self.trims(end).filter(|_| goes);
-        let start = start.and_then(|id| Some(self.timeline().clip(id)?.start));
-        self.change(edit);
-        if let Some(start) = start {
-            self.seek(start);
-        }
+        self.change(Edit::new("Trim to playhead", self.trimmed(end)));
     }
 
-    pub fn trimmed(&self, end: End) -> Edit {
-        let (timeline, at) = (self.timeline(), self.head());
-        let mut along = self.along();
-        let shape = |s: &_| self.view.shape(s);
-        let changes = match self.trims(end) {
-            Some(id) => edit::ripple::trimming(timeline, id, end, at, along.as_mut(), shape),
-            None => edit::trimming_to(timeline, &self.desk.selected, end, at),
-        };
-        Edit::new("Trim to playhead", changes).along(along)
-    }
-
-    /// What goes along with an edit, where it ripples.
-    pub fn along(&self) -> Option<Along> {
-        self.desk.along(self.view.graph, self.view.node)
-    }
-
-    /// The film's clip that is trimmed to the playhead where that ripples.
-    fn trims(&self, end: End) -> Option<ClipId> {
-        let (timeline, selected) = (self.timeline(), &self.desk.selected);
-        let clip = || edit::ripple::under(timeline, selected, end, self.head());
-        self.desk.rippling().then(clip).flatten()
+    pub fn trimmed(&self, end: End) -> Vec<Change> {
+        edit::trimming_to(self.timeline(), &self.desk.selected, end, self.head())
     }
 
     pub fn delete(&mut self) {
@@ -180,34 +146,10 @@ impl Acts<'_, '_> {
         self.take_out(name);
     }
 
-    /// Take the selection out as the switch has it: with the gap left, or closed.
+    /// Take the selection out, and leave the gap.
     fn take_out(&mut self, name: &'static str) {
-        let (timeline, selected) = (self.timeline(), &self.desk.selected);
-        let mut along = self.along();
-        let changes = edit::ripple::removing(timeline, selected, along.as_mut());
-        self.change(Edit::new(name, changes).along(along));
-    }
-
-    /// Take the selection out the other way round: close the gap it leaves, as far as there is room
-    /// to, or leave it where [`Self::delete`] closes it.
-    pub fn delete_other(&mut self) {
-        let (timeline, selected) = (self.timeline(), &self.desk.selected);
-        let edit = if self.desk.rippling() {
-            let changes = edit::removing(timeline, selected);
-            Edit::new("Delete and leave gap", changes)
-        } else {
-            let changes = edit::extracting(timeline, selected);
-            Edit::new("Delete and close gap", changes)
-        };
-        self.change(edit);
-    }
-
-    /// What closes the gap that `at` is in on this row. Nothing where there is none, or where what
-    /// is after it has no room to come any nearer.
-    pub fn closing(&self, row: RowId, at: Frames) -> Edit {
-        let mut along = self.along();
-        let changes = edit::ripple::closing(self.timeline(), row, at, along.as_mut());
-        Edit::new("Close gap", changes).along(along)
+        let changes = edit::removing(self.timeline(), &self.desk.selected);
+        self.change(Edit::new(name, changes));
     }
 
     pub fn select_all(&mut self) {
@@ -253,9 +195,7 @@ impl Acts<'_, '_> {
             _ if !self.open() => {}
             Clipboard::Empty => {}
             Clipboard::Here(lifted) => {
-                let mut along = self.along();
-                let copies = edit::ripple::pasting(self.timeline(), lifted, at, along.as_mut());
-                let end = self.put_down("Paste clips", copies, along);
+                let end = self.put_down("Paste clips", lifted.pasted(self.timeline(), at));
                 self.seek(end.unwrap_or(at));
             }
             Clipboard::Elsewhere => self.out.paste = Some(at),
@@ -280,13 +220,13 @@ impl Acts<'_, '_> {
 
     /// Copies of the selection, right after it.
     pub fn duplicate(&mut self) {
-        let (timeline, selected) = (self.timeline(), &self.desk.selected);
-        if selected.is_empty() || !self.open() {
-            return;
+        let timeline = self.timeline();
+        let ids = timeline.with_links(&self.desk.selected);
+        let clips = timeline.clips().filter(|c| ids.contains(&c.id));
+        if let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) {
+            let copies = Lifted::of(timeline, &ids).pasted(timeline, end);
+            self.put_down("Duplicate clips", copies);
         }
-        let mut along = self.along();
-        let copies = edit::ripple::duplicating(timeline, selected, along.as_mut());
-        self.put_down("Duplicate clips", copies, along);
     }
 
     /// Put copies down and select them. The frame after the last of them.
@@ -294,12 +234,10 @@ impl Acts<'_, '_> {
         &mut self,
         name: &'static str,
         (changes, ids): (Vec<Change>, Vec<ClipId>),
-        along: Option<Along>,
     ) -> Option<Frames> {
-        let ids: BTreeSet<ClipId> = ids.into_iter().collect();
-        let end = edit::end_of(&changes, &ids);
-        self.edit(Edit::new(name, changes).along(along));
-        self.desk.selected = ids;
+        let end = edit::end_of(&changes);
+        self.edit(Edit::new(name, changes));
+        self.desk.selected = ids.into_iter().collect();
         end
     }
 
@@ -323,8 +261,7 @@ impl Acts<'_, '_> {
     /// The selection at the speed that `to` makes of each one's own.
     fn pace(&mut self, name: &'static str, to: impl Fn(f64) -> f64) {
         let ids = self.timeline().with_links(&self.desk.selected);
-        let (timeline, along) = (self.timeline(), self.along());
-        self.edit(speeds::pacing(self.view, name, timeline, &ids, along, to));
+        self.edit(speeds::pacing(self.view, name, self.timeline(), &ids, to));
     }
 
     /// The selection at `speed`, each the way round it plays.
@@ -338,11 +275,9 @@ impl Acts<'_, '_> {
 
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
     pub fn freeze(&mut self, id: ClipId) {
-        let (timeline, at) = (self.timeline(), self.head());
-        let mut along = self.along();
-        let frozen = edit::ripple::freezing(timeline, id, at, along.as_mut());
+        let frozen = edit::freezing(self.timeline(), id, self.head());
         if let Some((changes, still)) = frozen {
-            self.edit(Edit::new("Freeze frame", changes).along(along));
+            self.edit(Edit::new("Freeze frame", changes));
             self.desk.selected = BTreeSet::from([still]);
         }
     }

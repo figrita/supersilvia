@@ -30,8 +30,6 @@ pub const TRIM_END: KeyboardShortcut = bare(Key::CloseBracket);
 pub const OFF: KeyboardShortcut = bare(Key::E);
 /// What is dragged catches on the edges near by, or passes them.
 pub const CATCH: KeyboardShortcut = bare(Key::N);
-/// What comes after an edit moves with it, or not.
-pub const RIPPLE: KeyboardShortcut = bare(Key::B);
 /// A cut into a cross-fade, and back.
 pub const CROSS: KeyboardShortcut = bare(Key::X);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
@@ -53,11 +51,6 @@ pub const NUDGE_ON: KeyboardShortcut = bare(Key::Period);
 /// The same beside the playhead's own.
 pub const NUDGE_BACK_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
 pub const NUDGE_ON_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
-/// Delete the other way round, which closes the gap, or leaves it where what is after goes along:
-/// with the key a laptop has too.
-pub const DELETE_OTHER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Delete);
-pub const DELETE_OTHER_BACK: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::SHIFT, Key::Backspace);
 pub const CLOSER: KeyboardShortcut = bare(Key::Plus);
 /// The plus of a keyboard that has it over the equals.
 pub const CLOSER_ALT: KeyboardShortcut = bare(Key::Equals);
@@ -74,7 +67,6 @@ enum Ask {
     Trim(End),
     Off,
     Catch,
-    Ripple,
     Cross,
     Text,
     Line,
@@ -92,7 +84,7 @@ enum Ask {
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 37] = [
+const ASKS: [(KeyboardShortcut, Ask); 34] = [
     (PLAY, Ask::Play),
     (REVERSE, Ask::Faster(false)),
     (STOP, Ask::Stop),
@@ -102,7 +94,6 @@ const ASKS: [(KeyboardShortcut, Ask); 37] = [
     (TRIM_END, Ask::Trim(End::Finish)),
     (OFF, Ask::Off),
     (CATCH, Ask::Catch),
-    (RIPPLE, Ask::Ripple),
     (CROSS, Ask::Cross),
     (TEXT, Ask::Text),
     (LINE, Ask::Line),
@@ -123,8 +114,6 @@ const ASKS: [(KeyboardShortcut, Ask); 37] = [
     (CLOSER_ALT, Ask::Zoom(menu::Zoom::In)),
     (WIDER, Ask::Zoom(menu::Zoom::Out)),
     (FIT, Ask::Zoom(menu::Zoom::Actual)),
-    (DELETE_OTHER, Ask::Do(Verb::DeleteOther)),
-    (DELETE_OTHER_BACK, Ask::Do(Verb::DeleteOther)),
     (shared::DELETE, Ask::Do(Verb::Delete)),
     (shared::DELETE_BACK, Ask::Do(Verb::Delete)),
     (shared::DUPLICATE, Ask::Do(Verb::Duplicate)),
@@ -192,7 +181,6 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
         if on_number {
             return asked;
         }
-        let (shift, command) = (i.modifiers.shift, i.modifiers.command);
         // The clipboard's own arrive as events and not as keys.
         let mut clipboard = None;
         i.events.retain(|event| {
@@ -205,11 +193,8 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             clipboard = Some(clipboard.map_or(is, |was: Verb| was.min(is)));
             false
         });
-        match clipboard {
-            // Windows has the key of the other delete for a cut too, and it comes as one.
-            Some(Verb::Cut) if shift && !command => asked.push(Ask::Do(Verb::DeleteOther)),
-            Some(verb) => asked.insert(0, Ask::Do(verb)),
-            None => {}
+        if let Some(verb) = clipboard {
+            asked.insert(0, Ask::Do(verb));
         }
         asked
     });
@@ -227,7 +212,6 @@ fn one(ctx: &Context, acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Trim(end) => acts.trim(end),
         Ask::Off => acts.turn_off(),
         Ask::Catch => acts.catch(),
-        Ask::Ripple => acts.ripple(),
         Ask::Cross => acts.cross(),
         Ask::Text => acts.add_text(),
         Ask::Line => acts.add_line(),

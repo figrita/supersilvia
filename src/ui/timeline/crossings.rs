@@ -4,9 +4,8 @@
 //! clip's menu all set.
 
 use super::View;
-use crate::timeline::edit::ripple::film;
 use crate::timeline::edit::{Change, crossing, meeting};
-use crate::timeline::{Clip, ClipId, Fps, Frames, RowKind, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Source, Timeline};
 use std::collections::{BTreeSet, HashMap};
 
 /// How long a crossing is where there was a cut.
@@ -73,6 +72,19 @@ impl Meeting {
         let nearest = nearest.min_by_key(|c| away(c));
         nearest.map(|c| c.id).into_iter().collect()
     }
+}
+
+/// The row the film is on: the first one out from the middle with a picture on it that is not words,
+/// or that is locked and is not captions. There is none where it is locked, and no other row is the
+/// film in its place.
+fn film(timeline: &Timeline) -> Option<&Row> {
+    let mut rows = timeline.outward(RowKind::Picture).into_iter();
+    let words = |clip: &Clip| matches!(clip.source, Source::Text(_));
+    let film = rows.find(|row| {
+        let locked = row.locked && row.captions.is_none();
+        locked || !row.clips.iter().all(words)
+    });
+    film.filter(|row| !row.locked)
 }
 
 /// The changes that leave each clip crossing with the one it meets for `long` frames, given how

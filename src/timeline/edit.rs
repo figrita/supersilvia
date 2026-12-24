@@ -5,14 +5,12 @@
 //! An [`Edit`] names every clip it changes, whole, and lands all together or not at all
 //! ([`Timeline::apply`]). What a gesture comes to is worked out here, from the timeline and the
 //! gesture alone: a drag draws what it would do from the same function that says what it did, so
-//! the two cannot differ. An edit that takes what is after it along ([`ripple`]) carries that in the
-//! same list.
+//! the two cannot differ.
 //!
 //! **A gesture asks and the row decides.** A clip goes as far as it may: a trim stops where its
 //! source runs out or a third clip begins, and a clip put where a row has no room for it goes to
 //! the next row out that has, which is made where there is none.
 
-use super::automation::Automations;
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
     words::Style,
@@ -23,14 +21,13 @@ mod pace;
 pub use pace::{pacing, pacing_all};
 mod commands;
 pub use commands::{
-    alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing, rolling,
-    rolling_alone, soloing, trimming_to, turning_off,
+    alone, are_off, closing, ending, freezing, from_on, nudging, replacing, rolling, rolling_alone,
+    soloing, trimming_to, turning_off,
 };
 mod crossing;
 pub use crossing::{crossing, meeting};
 mod lasting;
 pub use lasting::lasting;
-pub mod ripple;
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -79,12 +76,6 @@ pub struct Edit {
     /// One of the many a drag sends while it goes on: the ones of one name on the same clips
     /// are one step.
     pub live: bool,
-    /// The clips the hand has, where it moves others as well: they are what makes it one drag.
-    held: Option<BTreeSet<ClipId>>,
-    /// The keys of the timeline's automation rows as they are after it, where it moves those too.
-    pub keys: Automations,
-    /// The clip it has moved nothing else for, where it was to ripple ([`ripple::Along`]).
-    pub stays_for: Option<ClipId>,
 }
 
 impl Edit {
@@ -93,9 +84,6 @@ impl Edit {
             name,
             changes,
             live: false,
-            held: None,
-            keys: Automations::new(),
-            stays_for: None,
         }
     }
 
@@ -104,21 +92,6 @@ impl Edit {
             live: true,
             ..Self::new(name, changes)
         }
-    }
-
-    /// The same, sent by a hand that has `ids` and moves whatever else has to go along.
-    #[must_use]
-    pub fn by(mut self, ids: &BTreeSet<ClipId>) -> Self {
-        self.held = Some(ids.clone());
-        self
-    }
-
-    /// The same, with what went along with it where it ripples.
-    #[must_use]
-    pub fn along(mut self, along: Option<ripple::Along>) -> Self {
-        let along = along.unwrap_or_default();
-        (self.keys, self.stays_for) = (along.keys, along.stays_for);
-        self
     }
 
     /// The clips it names.
@@ -133,8 +106,7 @@ impl Edit {
 
     /// Whether it goes on with the drag that `last` was of, and so is one step with it.
     pub fn goes_on(&self, last: &Self) -> bool {
-        let of = |edit: &Self| edit.held.clone().unwrap_or_else(|| edit.clips());
-        self.live && last.live && self.name == last.name && of(self) == of(last)
+        self.live && last.live && self.name == last.name && self.clips() == last.clips()
     }
 }
 
@@ -529,7 +501,7 @@ pub fn after(timeline: &Timeline, source: &Source, level: usize, at: Frames) -> 
 /// one after another on the first row that takes them, at the first moment from there on with room
 /// for them all. So clips added one by one are one film. A sound alone is for beside what is
 /// there, and begins on `from`.
-fn clear_from(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) -> Frames {
+pub fn clear_from(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) -> Frames {
     let seen = || (media.iter()).filter(|(source, _)| source.kind() == RowKind::Picture);
     let Some((first, _)) = seen().next() else {
         return from;
@@ -1144,10 +1116,10 @@ impl Lifted {
     }
 }
 
-/// The frame after the last clip of `ids` that `changes` put down. `None` where they put none.
-pub fn end_of(changes: &[Change], ids: &BTreeSet<ClipId>) -> Option<Frames> {
+/// The frame after the last clip that `changes` put down. `None` where they put none.
+pub fn end_of(changes: &[Change]) -> Option<Frames> {
     let ends = changes.iter().filter_map(|change| match change {
-        Change::Put { clip, .. } if ids.contains(&clip.id) => Some(clip.end()),
+        Change::Put { clip, .. } => Some(clip.end()),
         _ => None,
     });
     ends.max()

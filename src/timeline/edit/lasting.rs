@@ -28,25 +28,19 @@ pub fn lasting(
 
 #[cfg(test)]
 mod tests {
-    use super::super::ripple::{Along, resizing};
     use super::super::tests::{places, set, ten, with};
     use super::*;
     use crate::timeline::edit::{pacing, setting};
 
-    fn long(timeline: &Timeline, id: ClipId, to: Frames, rippling: bool) -> Timeline {
-        let mut along = Along::default();
-        let along = rippling.then_some(&mut along);
-        let changes = resizing(timeline, id, along, |timeline| {
-            lasting(timeline, id, to, ten)
-        });
-        timeline.apply(&changes).unwrap()
+    fn long(timeline: &Timeline, id: ClipId, to: Frames) -> Timeline {
+        timeline.apply(&lasting(timeline, id, to, ten)).unwrap()
     }
 
     #[test]
     fn a_clip_is_as_long_as_it_is_asked_to_be() {
         // Ten seconds of 30 frames, and each begins a second into them: 270 are left.
         let (timeline, ids) = with(&[(0, 150), (150, 100), (300, 60), (400, 30)]);
-        let is = |n: usize, to| places(&long(&timeline, ids[n], to, false))[0][n];
+        let is = |n: usize, to| places(&long(&timeline, ids[n], to))[0][n];
         // It begins where it did, and leaves a gap or fills one.
         assert_eq!([is(0, 90), is(1, 120)], [(0, 90), (150, 270)]);
         assert_eq!(is(0, 0), (0, 1));
@@ -55,19 +49,8 @@ mod tests {
         assert_eq!(is(3, 500), (400, 670));
         // What crosses goes on crossing for as long as it did.
         let (crossing, two) = with(&[(0, 100), (90, 60)]);
-        let is = long(&crossing, two[0], 200, false);
+        let is = long(&crossing, two[0], 200);
         assert_eq!(places(&is), [[(0, 100), (90, 150)]]);
-    }
-
-    #[test]
-    fn what_comes_after_goes_along_where_it_ripples() {
-        let (timeline, ids) = with(&[(0, 150), (150, 100), (250, 60), (400, 30)]);
-        let is = long(&timeline, ids[1], 40, true);
-        let shorter = [(0, 150), (150, 190), (190, 250), (340, 370)];
-        assert_eq!(places(&is), [shorter]);
-        let is = long(&timeline, ids[1], 200, true);
-        let longer = [(0, 150), (150, 350), (350, 410), (500, 530)];
-        assert_eq!(places(&is), [longer]);
     }
 
     #[test]
@@ -77,13 +60,13 @@ mod tests {
             c.link = Some(77);
         });
         let linked = timeline.apply(&linked).unwrap();
-        let is = long(&linked, ids[0], 45, false);
+        let is = long(&linked, ids[0], 45);
         assert_eq!(places(&is), [[(0, 45), (100, 145)]]);
         // At twice the speed nine seconds are half as long.
         let sped = timeline
             .apply(&pacing(&timeline, ids[1], 2.0, ten))
             .unwrap();
-        let is = long(&sped, ids[1], 900, false);
+        let is = long(&sped, ids[1], 900);
         assert_eq!(places(&is)[0][1], (100, 235));
         assert_eq!(is.clip(ids[1]).unwrap().from, 1.0);
     }

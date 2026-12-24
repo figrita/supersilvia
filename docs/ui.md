@@ -4399,8 +4399,7 @@ Sound and Time. Each is a heading that folds.
   round or holds it on one picture, and *Keep pitch* is beside it for a clip with sound.
 - **Length** (`side/length.rs`, `edit::lasting`) is how long a clip is on, in seconds, and is there
   with one clip chosen. It trims the end, and what is linked ends as much earlier or later. It stops
-  where the file has no more and where the next clip begins; with [Ripple](#ripple) on nothing is in
-  the way, since what comes after goes with the end.
+  where the file has no more and where the next clip begins.
 
 **How words are set** is under the box they are typed in (`side/words.rs`), for every text chosen:
 the face, its weight, capitals, which side the lines are even on, the size, the color, the outline,
@@ -4501,9 +4500,10 @@ goes up and down only: a press on it that goes along moves the clip.
   length where a file is as long. A sound linked to it that is its own goes with a file.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one coming
   in, whose panel has the Cross-fade. One is made by moving or trimming a clip, or by *Cross-fade* in
-  the menu and `X`, half a second at every cut the selection comes in at, or with none selected at the
-  one of the film nearest the playhead (`crossings::Meeting`). `X` again makes them cuts. A clip moved
-  to where its middle has no room goes on the next row out.
+  the menu and `X`, half a second at every cut the selection comes in at (`crossings::Meeting`). With
+  none selected it is at the one nearest the playhead, on the lowest row of pictures with something
+  on it that is not words. `X` again makes them cuts. A clip moved to where its middle has no room
+  goes on the next row out.
 - **Captions stay in front.** Only words go on a row of captions, and look there as the row says.
   Anything else let go of over one or past it stays behind it, and so does a row made for it. A line
   put where another is said is on another row of the same look, and taken off the captions it keeps
@@ -4513,47 +4513,11 @@ goes up and down only: a press on it that goes along moves the clip.
   the last of them is there. A patch is a workspace of its own project and does not come: its clips are
   left out. The status line says what came and what did not.
 
-### Ripple
-
-**The switch beside the magnet has what comes after an edit of the film move with it**
-(`timeline::edit::ripple`). It is off to begin with, and `B` turns it.
-
-- **The film is one row**: of the rows of pictures the lowest with something on it that is not
-  words. A shot's own sound is linked to it, and an edit of either is an edit of the film. An edit of
-  anything else moves nothing else, and where the film is locked nothing ripples.
-- **Time is taken out or put in, on every row.** Shorten a shot, delete it or close a gap in the film,
-  and everything later comes earlier by as much: shots, titles, songs, marks and the keys of
-  [automation rows](#automation-rows). Make one longer, slow it down, freeze it or put a new one in,
-  and everything later goes later. What began before that place stays, so a song under the whole film
-  is not touched.
-- **Nothing ripples under somebody who is talking** (`ripple::Along::stays`). Where a video that is
-  linked to its own sound is on another row, all the way across what would be taken out or across the
-  frame where time would go in, the edit is as it is without Ripple: that video would stay, and its
-  captions would come out of step with it. So a shot that goes leaves a gap, one drawn out goes up to
-  the next or crosses with it, and a new one that has no room is on a row further out. A line says so,
-  with the video's name. A sound alone across it does not stop Ripple, and neither does a picture
-  without a sound, a patch or words.
-- A shot whose start is trimmed stays where it is, and the rest of it comes up; with `[` the playhead
-  goes to where its picture has gone. `Shift`+`Delete` leaves the gap that `Delete` and a cut close,
-  and a shot that is dragged leaves one too.
-- **A title over a shot that is deleted stays, and is at the cut**, as is whatever else began over
-  what is taken out: several of one row one after another, each as long as it was. An automation row's
-  keys there go, but for the last where it had no others.
-- **What is linked to a shot goes with it**, though it begins ahead of it, and a cross-fade is as long
-  as it was. A sound with no room for that begins later in what it plays, so it stays in step.
-- What is let go of over the film **goes in at the nearest cut**, never into a shot, with a line there
-  while it is held, and what is added or pasted at the playhead goes after the shot it is in. As much
-  time is put in as is lacking there.
-
-**Without Ripple, and off the film, nothing moves the rest of a row but what is asked to.** *Close
-this gap*, on an empty stretch, brings back what is after it on that row (`edit::closing`), and
-`Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What is
-linked to a clip that moves goes along, and where a clip on another row is in the way it closes as
-far as there is room. egui says `Shift`+`Delete` as a cut on Windows, so a cut with `Shift` and
-without `Ctrl` is this.
-
 ### More that a clip can do
 
+- **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
+  brings back what is after it on that row (`edit::closing`). What is linked to a clip that moves goes
+  along, and where a clip on another row is in the way it closes as far as there is room.
 - **`[` and `]` bring the start or the end of a clip to the playhead** (`edit::trimming_to`), and `S`
   cuts there: the selected clips that are under it, or everything that is. Where two cross, `[` is
   for the one coming in and `]` for the one going.

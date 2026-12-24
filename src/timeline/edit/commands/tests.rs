@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::super::tests::{places, places_of, set, ten, with};
-use super::super::{Edit, cutting, linking};
+use super::super::{cutting, linking, removing};
 use super::*;
 use crate::timeline::Knob;
 use crate::timeline::curve::Curve;
@@ -85,44 +85,6 @@ fn a_gap_with_a_link_across_it_cannot_close() {
     let (timeline, ids) = with(&[(20, 40), (100, 50)]);
     let timeline = linked(timeline, &[[ids[0].0, ids[1].0]]);
     assert!(closing(&timeline, first(&timeline), 80).is_empty());
-}
-
-#[test]
-fn a_clip_is_taken_out_with_the_gap_it_would_leave() {
-    // Three shots with their sounds, meeting, and music that is nobody's.
-    let (timeline, ids) = with(&[(0, 60), (60, 50), (110, 40)]);
-    let timeline = sounds(&timeline, &[(50, 0, 60), (51, 60, 50), (52, 110, 40)]);
-    let pairs = [[ids[0].0, 50], [ids[1].0, 51], [ids[2].0, 52]];
-    let timeline = linked(timeline, &pairs);
-    let out = |ids: &[ClipId]| {
-        let ids = ids.iter().copied().collect();
-        timeline.apply(&extracting(&timeline, &ids)).unwrap()
-    };
-    let middle = out(&ids[1..2]);
-    assert_eq!(places(&middle), [[(0, 60), (60, 100)]]);
-    assert_eq!(heard(&middle), [(0, 60), (60, 100)]);
-    // Two gaps at once, the first of them at the start.
-    let ends = out(&[ids[0], ids[1]]);
-    assert_eq!(places(&ends), [[(0, 40)]]);
-    assert_eq!(heard(&ends), [(0, 40)]);
-    let last = out(&ids[2..]);
-    assert_eq!(places(&last), [[(0, 60), (60, 110)]]);
-    // Every one that is not where it was is named, and the ones gone.
-    let changes = extracting(&timeline, &BTreeSet::from([ids[1]]));
-    assert_eq!(
-        Edit::new("", changes).clips(),
-        set(&[ids[1].0, 51, ids[2].0, 52])
-    );
-}
-
-#[test]
-fn a_clip_taken_out_of_two_transitions_leaves_the_others_meeting() {
-    let (timeline, ids) = with(&[(0, 70), (60, 60), (110, 40)]);
-    let out = extracting(&timeline, &BTreeSet::from([ids[1]]));
-    assert_eq!(
-        places(&timeline.apply(&out).unwrap()),
-        [[(0, 70), (70, 110)]]
-    );
 }
 
 #[test]
@@ -405,7 +367,7 @@ fn everything_from_a_place_on_is_what_starts_there_or_after() {
 }
 
 #[test]
-fn a_cut_and_the_gap_it_makes_come_to_the_same_as_a_trim() {
+fn a_cut_and_the_end_taken_out_come_to_the_same_as_a_trim() {
     let (timeline, ids) = with(&[(0, 60), (60, 60)]);
     let trimmed = trimming_to(&timeline, &set(&[]), End::Finish, 40);
     let trimmed = timeline.apply(&trimmed).unwrap();
@@ -416,10 +378,6 @@ fn a_cut_and_the_gap_it_makes_come_to_the_same_as_a_trim() {
     let right = right.filter(|c| c.start == 40).map(|c| c.id).collect();
     let taken = halves.apply(&removing(&halves, &right)).unwrap();
     assert_eq!(places(&taken), places(&trimmed));
-    let closed = halves.apply(&extracting(&halves, &right)).unwrap();
-    let row = first(&trimmed);
-    let same = trimmed.apply(&closing(&trimmed, row, 50)).unwrap();
-    assert_eq!(places(&closed), places(&same));
 }
 
 #[test]

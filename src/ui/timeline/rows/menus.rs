@@ -7,7 +7,7 @@ use super::acts::Acts;
 use super::{Named, Rename, keys};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{are_off, ending, freezing, from_on};
+use crate::timeline::edit::{Edit, are_off, closing, ending, freezing, from_on};
 use crate::timeline::{ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
@@ -78,7 +78,7 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         ("Trim start to playhead", &keys::TRIM_START, End::Start),
         ("Trim end to playhead", &keys::TRIM_END, End::Finish),
     ] {
-        let trims = !acts.trimmed(end).changes.is_empty();
+        let trims = !acts.trimmed(end).is_empty();
         if entry(ui, label, Some(key), open && trims) {
             acts.trim(end);
         }
@@ -92,10 +92,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
-    }
-    let other = menu::delete_other(acts.desk.rippling());
-    if entry(ui, other, Some(&keys::DELETE_OTHER), open) {
-        acts.delete_other();
     }
     if entry(ui, FROM_HERE, None, true) {
         acts.select_from(clip.start);
@@ -231,12 +227,11 @@ pub(super) fn automation_row(response: &Response, id: NodeId, acts: &mut Acts<'_
 
 fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {
     let open = acts.open();
-    let closes = row.map(|row| acts.closing(row, at));
-    // One that has to stay says so when it is asked to close.
-    let closes = closes.filter(|e| open && (!e.changes.is_empty() || e.stays_for.is_some()));
-    let chosen = entry(ui, "Close this gap", None, closes.is_some());
-    if let Some(edit) = closes.filter(|_| chosen) {
-        acts.edit(edit);
+    let closed = row.map(|row| closing(acts.view.timeline, row, at));
+    let closed = closed.filter(|changes| open && !changes.is_empty());
+    let chosen = entry(ui, "Close this gap", None, closed.is_some());
+    if let Some(changes) = closed.filter(|_| chosen) {
+        acts.edit(Edit::new("Close gap", changes));
     }
     ui.separator();
     let some = acts.copied();
