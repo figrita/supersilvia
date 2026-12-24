@@ -16,23 +16,21 @@
 
 use super::{MainInputAction, MainInputOutput, MainInputView, Patch};
 use crate::project::AssetInfo;
-use crate::timeline::{Part, Source};
+use crate::timeline::Source;
 use crate::ui::press;
 use crate::ui::project::{Tile, patch, tiles};
-use crate::ui::skim::Skims;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::Theme;
-use crate::ui::timeline::Picked;
 use crate::ui::timeline::{CarriedPatch, source_of};
 use eframe::egui::{
     Align, CursorIcon, DragAndDrop, Label, Layout, Modifiers, Rect, RichText, Sense, TextEdit, Ui,
     UiBuilder, WidgetType, vec2,
 };
 
-/// The files in the hand, by their references, each with the part of it that is marked: what egui
-/// carries from the tile to wherever it is let go.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Carried(pub Vec<(String, Option<Part>)>);
+/// The files in the hand, by their references: what egui carries from the tile to wherever it is
+/// let go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carried(pub Vec<String>);
 
 /// The narrowest a tile is: three across at the panel's own width.
 const TILE: f32 = 80.0;
@@ -100,7 +98,7 @@ pub(super) fn show(
     ui: &mut Ui,
     view: &MainInputView<'_>,
     top: f32,
-    (narrowed, skims): (&mut Narrowed, &mut Skims),
+    narrowed: &mut Narrowed,
     theme: &Theme,
     out: &mut MainInputOutput,
 ) {
@@ -166,7 +164,7 @@ pub(super) fn show(
             room(ui, top, |ui| {
                 tiles(ui, "panel media", &files, TILE, 1, |ui, file, rect| {
                     let chosen = (&mut narrowed.chosen, &files[..]);
-                    file_tile(ui, (view, onto), (file, rect), chosen, (theme, skims), out);
+                    file_tile(ui, (view, onto), (file, rect), chosen, theme, out);
                 });
             });
         }
@@ -193,19 +191,18 @@ fn file_tile(
     (view, onto): (&MainInputView<'_>, Option<&str>),
     (file, rect): (&AssetInfo, Rect),
     (chosen, listed): (&mut Chosen, &[&AssetInfo]),
-    (theme, skims): (&Theme, &mut Skims),
+    theme: &Theme,
     out: &mut MainInputOutput,
 ) {
-    let shape = |file: &str| view.shapes.get(file).and_then(|shape| shape.as_ref().ok());
-    let seconds = |file: &str| shape(file).and_then(|shape| shape.seconds);
+    let shape = (view.shapes.get(&file.reference)).and_then(|shape| shape.as_ref().ok());
     let tile = Tile {
         info: file,
         picture: view.posters.get(&file.reference).and_then(Option::as_ref),
-        seconds: seconds(&file.reference),
+        seconds: shape.and_then(|shape| shape.seconds),
         chosen: chosen.has(&file.reference),
         under: None,
     };
-    let w = tile.show(ui, rect, Sense::click_and_drag(), skims, theme);
+    let w = tile.show(ui, rect, Sense::click_and_drag(), theme);
     crate::ui::cursor(&w, CursorIcon::Grab);
     if w.clicked() {
         let held = ui.input(|i| i.modifiers);
@@ -217,28 +214,20 @@ fn file_tile(
     }
     // One the project has no more is chosen no more.
     let there = |file: &&String| view.assets.iter().any(|f| f.reference == **file);
-    let these = |skims: &Skims| -> Vec<(String, Option<Part>)> {
-        let files = chosen.files.iter().filter(there);
-        files
-            .map(|file| (file.clone(), skims.part(file, seconds(file))))
-            .collect()
-    };
+    let these = || chosen.files.iter().filter(there);
     if w.drag_started() {
-        DragAndDrop::set_payload(ui.ctx(), Carried(these(skims)));
+        DragAndDrop::set_payload(ui.ctx(), Carried(these().cloned().collect()));
     }
-    let part = skims.part(&file.reference, tile.seconds);
     let open = || MainInputAction::OpenMedia(file.reference.clone());
     // Not every file is a clip: a model is a node's, and a font is a text's.
     let clip = onto.zip(source_of(&file.reference));
     let does = if let Some((onto, source)) = &clip {
         if crate::ui::clicked_twice(&w) {
-            let this = vec![(source.clone(), part)];
+            let this = vec![source.clone()];
             out.actions.push(MainInputAction::AddToTimeline(this));
         }
         w.context_menu(|ui| {
-            let clips = these(skims).into_iter();
-            let clips = clips.filter_map(|(file, part)| Some((source_of(&file)?, part)));
-            let clips: Vec<Picked> = clips.collect();
+            let clips: Vec<Source> = these().filter_map(|file| source_of(file)).collect();
             let add = match clips.len() {
                 0 | 1 => format!("Add to {onto}"),
                 n => format!("Add {n} to {onto}"),
@@ -247,25 +236,12 @@ fn file_tile(
                 out.actions.push(MainInputAction::AddToTimeline(clips));
                 ui.close();
             }
-            if source.is_timed() {
-                let key = crate::ui::menu::said(ui.ctx(), &crate::ui::skim::keys::ALL);
-                if crate::ui::menu::row(ui, "Use all of it", Some(key), part.is_some()).clicked() {
-                    skims.whole(&file.reference);
-                    ui.close();
-                }
-            }
             if ui.button("Show its details").clicked() {
                 out.actions.push(open());
                 ui.close();
             }
         });
-        if source.is_timed() {
-            "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip \
-             there.\nI and O mark where the part to use begins and ends."
-        } else {
-            "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip \
-             there."
-        }
+        "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
     } else {
         if crate::ui::clicked_twice(&w) {
             out.actions.push(open());
@@ -294,7 +270,7 @@ fn patch_tile(
     if w.drag_started() {
         DragAndDrop::set_payload(ui.ctx(), CarriedPatch(of.node));
     }
-    let add = || MainInputAction::AddToTimeline(vec![(Source::Output(of.node), None)]);
+    let add = || MainInputAction::AddToTimeline(vec![Source::Output(of.node)]);
     if crate::ui::clicked_twice(&w) {
         out.actions.push(add());
     }

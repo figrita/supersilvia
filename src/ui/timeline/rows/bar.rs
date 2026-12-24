@@ -6,10 +6,8 @@
 //! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
 //! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
 //! that add something, those with a key of their own before a color and an effect, and with the last
-//! of them the zooms, which `Ctrl` and the wheel do as well. The voice's goes last: a recording is
-//! stopped there.
+//! of them the zooms, which `Ctrl` and the wheel do as well.
 
-use super::super::voice;
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
 use super::{Named, Rename, keys, rename_field, time};
@@ -24,16 +22,15 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 1080.0;
+const METERED: f32 = 1020.0;
 
-/// The width of the bar under which the length, the captions, the words, the color, the effect with
-/// the zoom, and the voice are left out.
-const NARROW: f32 = 960.0;
-const CAPTIONED: f32 = 880.0;
-const WORDED: f32 = 800.0;
-const COLORED: f32 = 740.0;
-const LEAST: f32 = 675.0;
-const VOICED: f32 = 480.0;
+/// The width of the bar under which the length, the captions, the words, the color, and the effect
+/// with the zoom are left out.
+const NARROW: f32 = 900.0;
+const CAPTIONED: f32 = 820.0;
+const WORDED: f32 = 740.0;
+const COLORED: f32 = 680.0;
+const LEAST: f32 = 615.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -49,7 +46,7 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         .with_max_y(lay.bar.max.y - 1.0);
     let wide = lay.bar.width();
     let mut left = child(ui, inner, Layout::left_to_right(Align::Center));
-    if acts.view.render.is_some() {
+    if !acts.open() {
         left.disable();
     }
     transport(&mut left, acts, wide);
@@ -138,8 +135,7 @@ fn child(ui: &mut Ui, rect: Rect, layout: Layout) -> Ui {
 fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let ctx = ui.ctx().clone();
     let start = format!("Go to the start ({})", said(&ctx, &keys::TO_START));
-    let to_start = |ui: &mut Ui| button(ui, Icon::ToStart, "Go to the start", &start);
-    if while_open(ui, acts, to_start).clicked() {
+    if button(ui, Icon::ToStart, "Go to the start", &start).clicked() {
         acts.seek(0);
     }
     let (icon, does) = if acts.goes() {
@@ -152,8 +148,7 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
         acts.play_pause();
     }
     let looping = acts.view.timeline.looping;
-    let round = |ui: &mut Ui| switch(ui, Icon::Repeat, ("Loop", "Loop"), looping);
-    if while_open(ui, acts, round).clicked() {
+    if switch(ui, Icon::Repeat, ("Loop", "Loop"), looping).clicked() {
         acts.loop_on();
     }
     ui.add_space(6.0);
@@ -228,25 +223,7 @@ fn readout(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     }
 }
 
-/// A button that does nothing while the timeline may not change. Play and the voice's own stop what
-/// is being recorded.
-fn while_open<R>(ui: &mut Ui, acts: &Acts<'_, '_>, add: impl FnOnce(&mut Ui) -> R) -> R {
-    ui.add_enabled_ui(acts.open(), add).inner
-}
-
 fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
-    let (open, recording) = (acts.open(), acts.view.voice.now.is_some());
-    // A recording can be stopped here on a bar of any width, in the others' place where there is no
-    // room for it: they do nothing meanwhile.
-    if wide >= VOICED || !recording {
-        ui.add_enabled_ui(open, |ui| tools(ui, acts, wide));
-    }
-    if wide >= VOICED || recording {
-        voice::button(ui, acts.view, acts.out);
-    }
-}
-
-fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let ctx = ui.ctx().clone();
     let edges = "Catch on edges";
     let tip = format!("{edges} ({})", said(&ctx, &keys::CATCH));
@@ -321,9 +298,8 @@ fn zoom(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
 }
 
 fn export(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
-    // Not of a timeline a voice is being recorded onto, which has no end yet.
-    let ready = acts.view.timeline.end() > 0 && acts.view.voice.now.is_none();
-    let export = ui.raised_main(ready, Button::new("Export…"));
+    let empty = acts.view.timeline.end() == 0;
+    let export = ui.raised_main(!empty, Button::new("Export…"));
     crate::ui::pointing(&export);
     if export.clicked() {
         acts.desk.exporting = true;

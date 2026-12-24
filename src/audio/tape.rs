@@ -42,7 +42,7 @@ pub enum Takes {
 }
 
 /// How far a device may be from the clock before its sound is put back on it, in samples: 60 ms.
-pub(super) const DRIFT: i64 = RATE as i64 * 60 / 1000;
+const DRIFT: i64 = RATE as i64 * 60 / 1000;
 
 /// How long a live recording leaves a device's block to arrive, in seconds.
 pub const LAG: f64 = 0.15;

@@ -20,8 +20,6 @@ use gstreamer::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-mod voice;
-
 /// A project in a folder of its own with a timeline in front, and a folder beside it for files
 /// that are not in it yet.
 struct Bench {
@@ -191,9 +189,33 @@ fn files_from_outside_go_where_they_are_let_go_in_one_step() {
     assert_eq!(b.clips(RowKind::Sound)[0].start, 0);
 }
 
+/// **Files are in the order they were added in**, however long each takes to be measured: the
+/// second here is measured before either is added.
+#[test]
+fn files_are_added_in_the_order_they_were_asked_for() {
+    let mut b = Bench::new("order");
+    picture(&b.outside("known.png"));
+    let known = b.import("known.png");
+    b.until("measured", |b| b.app.media.shapes().len() == 1);
+    image::RgbaImage::new(20, 20)
+        .save(b.outside("new.png"))
+        .unwrap();
+    let new = b.import("new.png");
+    for file in [&new, &known] {
+        b.app.add_to_timeline(vec![Source::Picture(file.clone())]);
+    }
+    b.until("put down", |b| b.clips(RowKind::Picture).len() == 2);
+    let is: Vec<_> = (b.clips(RowKind::Picture).iter())
+        .map(|c| (c.source.asset().unwrap(), c.start))
+        .collect();
+    // Five seconds each.
+    assert_eq!(is, [(new.as_str(), 0), (known.as_str(), 150)]);
+}
+
 /// A video of a second whose picture is in a codec nobody has, and with a sound: a MOV of JPEGs
 /// whose codec is renamed.
 fn strange(path: &Path) {
+    gst::init().unwrap();
     let pipeline = gst::parse::launch(&format!(
         "videotestsrc num-buffers=30 ! video/x-raw,width=64,height=64,framerate=30/1 ! jpegenc \
          ! queue ! mux. audiotestsrc num-buffers=47 ! audio/x-raw,rate=48000,channels=2 \
@@ -302,7 +324,7 @@ fn what_arrives_during_a_render_waits_for_its_end() {
     picture(&b.outside("logo.png"));
     let logo = Source::Picture(b.import("logo.png"));
     b.place(std::slice::from_ref(&logo));
-    b.app.add_to_timeline(vec![(logo, None)]);
+    b.app.add_to_timeline(vec![logo]);
     let settings = RenderSettings {
         format: Format::PngSequence,
         ..b.app.render_settings_of(b.node).unwrap()
@@ -665,7 +687,7 @@ fn the_patches_are_every_output_that_is_no_timeline() {
     // At the playhead of the one in front, as a clip of a patch.
     let (node, _) = b.app.timeline_here().unwrap();
     assert_ne!(node, b.node);
-    b.app.add_to_timeline(vec![(Source::Output(patch), None)]);
+    b.app.add_to_timeline(vec![Source::Output(patch)]);
     b.frame();
     let timeline = b.app.graph().get(node).unwrap().timeline().unwrap();
     let clips: Vec<_> = timeline.clips().map(|c| (&c.source, c.start)).collect();
@@ -699,7 +721,7 @@ fn a_patch_in_front_is_of_its_timeline() {
     b.app.add_workspace(WorkspaceKind::Timeline);
     let other_on = b.app.active_workspace().unwrap();
     let (other, _) = b.app.graph().timeline_on(other_on).unwrap();
-    b.app.add_to_timeline(vec![(Source::Output(through), None)]);
+    b.app.add_to_timeline(vec![Source::Output(through)]);
     b.frame();
     assert_eq!(front(&mut b, other_on), Some(other));
     assert_eq!(front(&mut b, patch), Some(b.node));

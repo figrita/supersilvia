@@ -270,8 +270,7 @@ is exactly the thing the UI is not allowed to do.
 
 **Media** is under it (`ui/project/media.rs`): a tile to each file, with [its
 picture](media.md#posters), how long it plays, its name, its size and `unused` where nothing
-plays it. The pointer [looks along one](#looking-along-a-file-and-choosing-a-part) here as it does
-under the Main Input. Only the tiles in sight are drawn. Above them are a search by name, a filter — All,
+plays it. Only the tiles in sight are drawn. Above them are a search by name, a filter — All,
 Images, Video, Audio, Unused, Renders, each with how many it lists where there is room for the
 number — the order (Name, Newest, Largest), and a slider for the size of the pictures, which is
 [a preference](#preferences).
@@ -288,12 +287,13 @@ a button back to them. They hold:
 - **the file, playing** — a clip or a sound has a play button and a scrubber, it is heard on
   the monitor, and a chosen clip shows its picture where the scrubber is
   ([media.md](media.md#the-preview)). Nothing plays until play is pressed, and choosing another
-  file or leaving the page stops it.
+  file or leaving the page stops it. Where there is no picture to show because the file
+  can't be read, why is there in its place.
 - **its name**, typed over, without its ending. A name is [the file's
   everywhere](architecture.md#assets), so every node goes on playing it. A painting's is not
   editable, since its node names it.
-- what it is, its format, its size and when it came, and why it cannot be shown where it can't,
-  which its card says too.
+- what it is, its format where it has one that can be read, its size and when it came. The card of
+  a file that can't be read, or whose picture can't, says that.
 - **Used by**: every node that plays it and the Main Input where it does, each going there when
   it is clicked, the way a cross-workspace tag does.
 - **Replace…** points everything in the graph that plays it at another file, as one undo step.
@@ -523,8 +523,7 @@ Save as… puts its window up in the question's place: a copy saved goes on with
 and Cancel there is back at the question. A copy saved without a file that was only a link
 takes the question down instead, so that is read before anything closes. The scratch project a
 launch can be left on has no folder to save into, so there Save as… is the main answer and
-there is no Save. A voice being recorded is ended first and put on its timeline, which is an
-unsaved edit ([Recording a voice](#recording-a-voice)).
+there is no Save.
 
 **The same question stands in front of a show going out**, edits or none: a picture window
 open, the mix sent over NDI or published over Syphon or Spout, or a render running. A Quit and a
@@ -881,7 +880,6 @@ the same thing.
 | `interface_size` | `Percent90` to `Percent150`: how large the whole editor is drawn — see [the Preferences window](#the-preferences-window) |
 | `windows` | where each of the editor's own windows was left, by title — the Status box, Preferences, MIDI, About, Licences, Keyboard shortcuts and Undo History: the outer top-left corner, and the outer size of the two that resize |
 | `projects_dir` | the projects folder, where New project makes a project, Untitled is made and Open project… starts — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `supersilvia` in the documents folder |
-| `voice_input` | the input [a voice](#recording-a-voice) was last recorded from, by the machine's name for it. Absent until one has been |
 | `recordings_dir` | the folder every project's [live recordings](rendering.md#live-recording) go into, each file's name led by its project's — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `recordings/` in the project |
 | `recent` | project folders opened or saved, most recent first, deduplicated, capped at ten |
 
@@ -3767,9 +3765,9 @@ broke it may be the project, and what it held is gone.
 ## The keyboard shortcuts window
 
 **Help ▸ Keyboard shortcuts…**, `F1` or `Ctrl`/`Cmd`+`/`, `ui/shortcuts.rs`: a fixed-size
-`egui::Window` like About, its rows scrolling inside it, in seven groups by where a key is
-answered — **Global**, **Canvas**, **Timeline**, **Media, with the pointer on a file**, **Number
-control**, **Nodes menu and browser** and **Picture windows** — each row the keys in monospace and what they do. A gesture of the
+`egui::Window` like About, its rows scrolling inside it, in six groups by where a key is
+answered — **Global**, **Canvas**, **Timeline**, **Number control**, **Nodes menu and browser**
+and **Picture windows** — each row the keys in monospace and what they do. A gesture of the
 pointer's is a row as well, with what is held through it: `Shift+click`, `Alt+click`,
 *double-click a cable*.
 
@@ -4243,34 +4241,6 @@ the one added, except while it plays. A sound is at the playhead on a row of its
 clip, so a double click on one goes to its details as it does over a patch.
 ([media.md](media.md#media-on-its-way-onto-a-timeline))
 
-### Looking along a file, and choosing a part
-
-**The pointer's place across a card is a place in the file** (`ui/skim.rs`). A thin line stands
-there, the length in the corner gives way to the time, and a video's card shows the picture there.
-When the pointer leaves, the card has its own picture back. That is on every card of a video or a
-sound, here and on the project tab. The pictures are the ones a clip is drawn from
-([media.md](media.md#what-a-timelines-rows-are-drawn-from)), so the first time on a file they come a
-moment after the line does, and on a large card they are soft.
-
-| with the pointer on a card | |
-| --- | --- |
-| `I` | the part to use begins with this picture |
-| `O` | it ends with this picture, which is in it |
-| `X` | use all of it, as **Use all of it** on its menu does |
-
-**The part is a bright band along the card's foot.** A drag onto the rows, a double click and *Add to
-Timeline 1* then bring only that, the picture and the sound of it alike, and so does `Alt` over a
-clip, which plays the part instead. The clip can be trimmed out past it, since it plays the same
-file. A mark on the wrong side of the other replaces it, and a mark at the file's own start or end is
-none.
-
-A part belongs to the file, so both cards of it have it, and marking another later changes no clip.
-It is session state: not saved, and no step to undo. A picture has no part, nor has what the project
-made before it is brought in, and on a canvas a file is all of it.
-
-`I` and `O` are [the rows' own](#the-keyboard-shortcuts-window) as well. The pointer decides: on a
-card they are the card's, which takes them before what is in front has them.
-
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
 source*, *Timeline*, any named capture device the machine has, or a sound file. *Video source* is the
 soundtrack of whatever the video source is, so it follows a clip changed under it and is
@@ -4419,13 +4389,6 @@ under the list of its lines, in *Letters*, which keeps the box and the list in s
   whole of it, and one of the speeds under the number is that all through. Turned by the wheel or the
   arrow keys, a speed is worked out from where the first step found the clip, so many small steps
   make it as long as one large one.
-- **Clean voice** (`side/clean.rs`, `Clip::clean`), under the Volume, takes what is lower than a
-  voice out of a recording and turns the room down between the words. It is a tick, and beside it
-  while that is on is by how much: half at first. At nothing only the low part goes, and at 1 the
-  room all but goes too. There is no threshold to set
-  ([media.md](media.md#a-timelines-sound)). It is for every sound that is chosen, stays in the
-  pieces of a clip that is cut, and goes to other clips with *Paste attributes*. The wave on the
-  row is of the recording.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
   or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
   clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
@@ -4636,10 +4599,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **End with the pictures** is in the menu of a sound that goes on past the last picture: it ends
   with it, fading out over its last second (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
-  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
-  cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the
-  fade of an end that crosses another clip. It is for clips of the same project, whose patches they
-  are.
+  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
+  sound, and the style for words. What each plays, and when, stays, and so does the fade of an end
+  that crosses another clip. It is for clips of the same project, whose patches they are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
@@ -4698,8 +4660,6 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
   room for it, as a still would be, and in front of all but the captions where none has. It is in an
   empty place's menu too, and has no key. It is what the panel is of then.
-- **`+ Voice` records one onto the timeline** ([below](#recording-a-voice)), and so does *Record a
-  voice* in the menu of an empty place on a sound row.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
@@ -4736,38 +4696,6 @@ show's own pause stays on `F8`: `Space` is for the timeline. It plays from a pat
 too ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the
 canvas's.
 
-## Recording a voice
-
-`+ Voice` in the bar opens a menu of the machine's named inputs, those the Main Input lists less
-the ones that are what is being played (`ui/timeline/voice.rs`). The one recorded from last is
-marked, the preference `voice_input`, or the first where none has been. One that was used and is not
-there is not replaced by another: none is marked until one is chosen. The menu stays up while one
-is. **Nothing is listened to until *Record from the playhead***, and there is no level to see before
-that, since showing one would be listening.
-
-**The timeline plays from its playhead while the voice is said** (`app/timeline/voice.rs`). It waits
-at the start until the input has given a tenth of a second, so a slow one loses no words, and goes on
-past its own end, where it neither stops nor loops until this is over. The button has a red dot and
-the time in it, at the size it always is, and is what stops it, as `Space`, `K` and the pause
-button are.
-`Escape` throws the voice away and puts the playhead back. The clip grows on its row with its wave
-under it. The timeline is not edited until it is over: the rows are drawn from it with the clip as it
-would be by now, and nothing else on the tab can be changed meanwhile, Export… among it.
-
-The voice ends as well where the playhead is moved or stopped by anything else, and where another tab
-comes in front, since nothing would say that it is being listened to. While the show is out in a window
-or on the network the timeline has no playhead of its own to play, and the status line says so.
-
-**It goes on a sound row called Voice** (`edit::voicing`), which is made under the others where there
-is none, and on Voice 2 where something is in the way or that row is muted. It is linked to nothing,
-is what is chosen, and is one step to undo, after which its file is still in Media.
-
-**What was said is kept.** An input that is unplugged and a disk that fills up end it, with what there
-is of it on the timeline and the reason on the status line. Quit, Open and New end it, wait until it
-is down, and then ask about unsaved changes. A render and a voice each refuse to start while the
-other goes on. [media.md](media.md#a-voice-being-recorded) has the file and where on the timeline its
-sound belongs.
-
 ## Automation rows
 
 **A row that moves a number of a patch by keys** (`ui/timeline/rows/automation.rs`) is a node on the
@@ -4775,9 +4703,9 @@ timeline's workspace, an Automation Row, with an ordinary cable from it into the
 shows in its patch as driven, and [the tag](#the-tag-a-cable-whose-far-end-is-elsewhere) that cable has
 at both ends is the way from one to the other.
 
-**It is begun on the number**, in [its range editor](#a-range-belongs-to-the-instance). The row gets the number's name,
-its range as it is now and its scale, and a key at the playhead there with the number as it stands
-(`Command::Automate`), all of it one step. It keeps those itself, so it is the same row with no cable.
+**It is begun on the number**, in [its range editor](#a-range-belongs-to-the-instance). The row gets
+the number's name, its range as it is now and its scale, and a key at the playhead there with the
+number as it stands (`Command::Automate`), all of it one step. It keeps those itself, so it is the same row with no cable.
 
 **The line is the number over all of the timeline**, in a number's color, from the least of its range
 to the most. The hand is the one a sound's Volume line has. Two clicks put a key there. A key is

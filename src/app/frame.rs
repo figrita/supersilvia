@@ -435,17 +435,11 @@ impl eframe::App for App {
         {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             // Asked for again while it waits for a copy, it may stop that.
-            let asks = self.waiting.is_none() || self.imports.busy();
-            if asks && !self.voice_before(&Pending::Quit) {
+            if self.waiting.is_none() || self.imports.busy() {
                 self.ask_to_leave(Pending::Quit, None);
             }
         }
-        self.keep_voice(ui.ctx());
-        // A Quit, an Open or a New that waited for a voice to be kept, and one the question let go
-        // on, once what it waits for has ended.
-        if let Some(pending) = self.after_voice() {
-            self.guarded(ui, pending);
-        }
+        // A Quit, an Open or a New the question let go on, once what it waits for has ended.
         self.go_on(ui);
         // What the tick already did with MIDI, and the editor's half of it: the monitor, a
         // control being learned, and the writes a bound knob made going through the bus so
@@ -740,7 +734,6 @@ impl eframe::App for App {
         let mut input_actions = Vec::new();
         let mut sources = None;
         let mut list = std::mem::take(&mut self.media_list);
-        let mut skims = std::mem::take(&mut self.skims);
         let input_collapsed = self.main_input_folded();
         let input_width = self.prefs.get().main_input_width;
         let input = side_panel(
@@ -756,8 +749,7 @@ impl eframe::App for App {
                 let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
                 let theme = self.theme;
                 let view = self.main_input_view();
-                let list = (&mut list, &mut skims);
-                let panel = crate::ui::maininput::show(ui, &view, list, &theme, lock_cursor);
+                let panel = crate::ui::maininput::show(ui, &view, &mut list, &theme, lock_cursor);
                 if let Some(thumb) = &panel.preview {
                     self.blit_into(ui, thumb);
                 }
@@ -769,7 +761,7 @@ impl eframe::App for App {
                 (input_actions, sources) = (panel.actions, panel.sources);
             },
         );
-        (self.media_list, self.skims) = (list, skims);
+        self.media_list = list;
         if input.folded {
             self.fold_main_input(!input_collapsed);
         }

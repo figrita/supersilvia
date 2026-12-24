@@ -78,7 +78,7 @@ impl App {
             return;
         };
         let file = |name: &String| self.media.assets().iter().find(|f| f.reference == *name);
-        let files = carried.0.iter().filter_map(|(name, _)| file(name));
+        let files = carried.0.iter().filter_map(file);
         let files: Vec<AssetInfo> = files.cloned().collect();
         let Some(file) = files.first() else {
             return;

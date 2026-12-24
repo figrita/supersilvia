@@ -486,9 +486,6 @@ pub struct Clip {
     /// Neither seen nor heard. It keeps its place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
-    /// Its voice is cleaned, by how much from 0 to 1 ([`crate::audio::clean`]). For a sound.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clean: Option<f32>,
     /// How many frames it takes to come in and to go.
     #[serde(default, skip_serializing_if = "no_fade")]
     pub fade: (Frames, Frames),
@@ -555,7 +552,6 @@ impl Clip {
             speed: 1.0,
             tape: false,
             off: false,
-            clean: None,
             fade: (0, 0),
             link: None,
             enter: Enter::default(),
@@ -989,9 +985,6 @@ impl Clip {
             0.0
         };
         self.speed = fitted_speed(self.speed);
-        let sound = self.source.kind() == RowKind::Sound;
-        let clean = self.clean.filter(|clean| sound && clean.is_finite());
-        self.clean = clean.map(|clean| clean.clamp(0.0, 1.0));
         if !self.source.is_patchable() {
             self.through = None;
         }
@@ -1623,8 +1616,6 @@ impl Timeline {
 /// from the media it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Shape {
-    /// The second of it a new clip begins at.
-    pub from: f64,
     /// How long it is, where it has a length and it is known.
     pub seconds: Option<f64>,
     /// Its picture's size, where it has one and it is known.
@@ -1633,19 +1624,4 @@ pub struct Shape {
     pub fps: Option<f64>,
     /// Whether a video has sound in it.
     pub sound: bool,
-}
-
-/// The seconds of a file that are used, from one to the other.
-pub type Part = (f64, f64);
-
-impl Shape {
-    /// The same, for a clip of this part of it alone.
-    #[must_use]
-    pub fn cut_to(self, part: Option<Part>) -> Self {
-        part.map_or(self, |(from, to)| Self {
-            from,
-            seconds: Some(to),
-            ..self
-        })
-    }
 }
