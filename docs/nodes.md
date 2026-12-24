@@ -46,6 +46,13 @@ shader, whose body `fs_main` runs over a grid rather than at a consumer's coordi
 ([Nodes with both halves](#nodes-with-both-halves)). A registry test holds a node with a
 `measure_wgsl` to having a `cpu` half, which is what reads the slot back.
 
+A node that opens a camera, a microphone or the screen, or takes or sends a picture outside the
+app, names it in `devices: &[nodes::device::Uses]`, each with whether a node asks for it as its
+options stand. That is what a project from elsewhere opens with off
+([architecture.md](architecture.md#what-a-project-may-use-of-this-computer)); the node itself does
+nothing about it. A test over the registry holds every `live` kind to naming one or being on its
+list of those that need none.
+
 One field on an *output* does the same for arithmetic: `eval: Option<EvalFn>`, the body above
 written in Rust, which makes the output **dual** — a varying number where it is fed fields
 and a uniform number where it is fed uniforms ([Dual outputs](#dual-outputs)).

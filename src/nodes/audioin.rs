@@ -80,6 +80,7 @@ pub static DEF: NodeDef = NodeDef {
         integrates: false,
         live: true,
     }),
+    devices: &[(crate::nodes::device::Device::Microphone, |_| true)],
     ..NodeDef::EMPTY
 };
 

@@ -816,6 +816,7 @@ impl App {
         self.link.replace_project();
         self.transport(crate::transport::Command::Play);
         self.transport(crate::transport::Command::Seek(0.0));
+        self.devices_of_project();
         self.after_time_travel();
         self.restore_view();
         self.next_drop = FIRST_DROP;
@@ -870,6 +871,7 @@ impl App {
                     self.hold_project();
                 }
                 self.autosave.clear(&self.project);
+                self.saved_with_devices();
                 self.prefs.push_recent(self.project.root().to_path_buf());
                 // After the save, so every workspace has the file name its picture goes
                 // beside.
@@ -1062,6 +1064,7 @@ impl App {
     ) -> Option<RecoveredSave> {
         match save.recover(dir) {
             Ok((root, warnings)) => {
+                self.prefs.set_devices_allowed(&root, false);
                 self.prefs.push_recent(root.clone());
                 Some(RecoveredSave {
                     root,
@@ -1113,7 +1116,7 @@ impl App {
     }
 
     /// Make a project at `root` and open it: one empty workspace, or the workspace this file's
-    /// text holds in its place.
+    /// text holds in its place, with its Output on deck A.
     fn make_project(&mut self, root: std::path::PathBuf, first: Option<&str>) {
         if self.refuse_while_rendering() {
             return;
@@ -1129,6 +1132,10 @@ impl App {
             match project.import_workspace_text(text, "", None, &mut graph) {
                 Ok(_) => {
                     graph.remove_workspace(empty);
+                    if let Some(output) = graph.shown_output(graph.default_workspace()) {
+                        let mixer = project.mixer_mut();
+                        mixer.claim(crate::mixer::Channel::A, output);
+                    }
                 }
                 Err(e) => log::error!("the first project's patch would not load: {e}"),
             }
@@ -1137,6 +1144,7 @@ impl App {
             self.fail(format!("new project failed: {e}"));
             return;
         }
+        self.prefs.set_devices_allowed(&root, true);
         self.replace_project(project, graph);
         self.media
             .set_status(format!("new project {}", name_of(&root)));
@@ -1200,6 +1208,8 @@ impl App {
         };
         match project::import(file, &dir) {
             Ok((project, graph, report, coming)) => {
+                // Its folder is a new one, whatever stood under that name before.
+                self.prefs.set_devices_allowed(project.root(), false);
                 self.replace_project(project, graph);
                 self.fetch(coming, &format!("{report} into {}", self.project.name()));
                 for w in &report.warnings {
@@ -1416,10 +1426,6 @@ impl App {
             // canvas. Every other new project is empty.
             self.make_project(root.clone(), Some(crate::examples::FIRST_PROJECT));
             if self.project.root() == root {
-                let first = self.doc.graph().default_workspace();
-                if let Some(output) = self.doc.graph().shown_output(first) {
-                    self.show_on(crate::mixer::Channel::A, output);
-                }
                 self.media
                     .set_status(format!("new project at {}", root.display()));
             }

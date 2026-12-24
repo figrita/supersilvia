@@ -882,6 +882,7 @@ the same thing.
 | `projects_dir` | the projects folder, where New project makes a project, Untitled is made and Open project… starts — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `supersilvia` in the documents folder |
 | `recordings_dir` | the folder every project's [live recordings](rendering.md#live-recording) go into, each file's name led by its project's — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `recordings/` in the project |
 | `recent` | project folders opened or saved, most recent first, deduplicated, capped at ten |
+| `devices_allowed` | the project folders that may use this computer's cameras, microphones and screen and take and send pictures: those made or saved here, and those turned on by [the strip](#a-project-from-elsewhere) |
 
 Which things belong here rather than in the project or a workspace is [the tier
 test](architecture.md#three-tiers-of-saved-state). Four rules hold the file together:
@@ -1437,8 +1438,8 @@ the name on it would read under 4.8:1; a test holds every type in every preset t
   be painted on is carried by its picture rather than drawn on.
 - **What a person needs of a node they cannot read is still there**: two pixels of `primary`
   round a selected one, a brighter edge under the pointer, the ring that says where a jump
-  landed, and the fault flag or the sampling warning at the top right, 15 points whatever the
-  zoom, on a dark disc because the ground under it may be any port's color.
+  landed, and the fault flag, [the ring of a device that is off](#a-project-from-elsewhere) or the
+  sampling warning at the top right, 15 points whatever the zoom, on a dark disc because the ground under it may be any port's color.
 - **It answers the same**: the name and the body are the same widgets under the same names, so
   a click, a drag, a right-click and the hover are the ones the header has. The `?` and the `✕`
   are not there to hit by accident.
@@ -3571,9 +3572,8 @@ exactly as a node's control does. Each wears the same dot — after the fade's c
 balance bound to CC 1 ch 1`, and on a press's top-left corner, `Blackout bound to Note C2
 ch 10` — and its row in the window names *Main Mixer*, a link that unfolds the panel, and the
 control, with the `✕` that forgets it. The binding is saved with the project as the others
-are; the fade's position and whether a press holds are not, since [the mixer does not
-persist](decisions.md#the-mixer-does-not-persist-and-the-main-input-does). See
-[media.md](media.md#the-map).
+are, and so is where the fade is; whether a press holds [is
+not](decisions.md#a-project-remembers-what-is-on-its-decks). See [media.md](media.md#the-map).
 
 **A fader out of pick-up wears a ghost.** With [soft takeover](#the-preferences-window) on, a
 CC whose value disagrees with its control moves nothing until the fader passes the control's
@@ -3755,6 +3755,27 @@ stays, since it is still wrong. A click away from the list closes it, and so doe
 which then does nothing else: what is chosen under the list stays chosen. A click on the badge
 opens and closes it. Nothing of it is saved: a problem is about this run. The list draws and
 returns a `ProblemAction`, and `App` answers.
+
+## A project from elsewhere
+
+**A project that was not made, saved or allowed on this computer opens with its devices off**, and
+a strip under the menu bar says which, by name: *This project uses your camera and sends over
+NDI®. Off until you turn it on.* — and has the one button, **Turn on**. What counts, and how a
+project is remembered, is
+[architecture.md](architecture.md#what-a-project-may-use-of-this-computer)'s. The strip is there
+from the moment the project opens or a workspace is imported until everything it names is on or
+gone, so nothing that happens by itself moves the editor. `ui/devices.rs` draws it and writes the
+sentence. The button is grey while a render runs.
+
+Until then what is off says so where it is:
+
+- **A node** has the word *Off* on its header, left of the `?`, and says *off until you press Turn
+  on* where it has a status line. An Output that would be sent has *Not sending* there: its own
+  picture goes on. Zoomed out, either is a ring at the corner, where the fault flag would be.
+- **A Send row** reads *not turned on*. **Stop** beside it is a way to say no: the project does not
+  ask for that any more.
+- **The Main Input** says it under its source. Choosing another source is a person's own choice,
+  and that one is on.
 
 ## When the picture stops
 
@@ -4146,8 +4167,8 @@ them ([rendering.md](rendering.md#the-mixer)). A held press is lit, with a `●`
 its name at a fixed width, so lighting moves nothing: Freeze is filled with the accent, and
 Blackout with [the danger color](design-system.md#one-danger-color) inside a two-pixel edge, so
 a black show is an alarm and a frozen one is a state. Each is a named `Response`, *Blackout* and *Freeze*, selected
-while it holds. They are rig controls, as the fade is: not saved, not undo steps, off at every
-launch and on every Open and New, and `Alt` + click binds one to a MIDI note — it learns, wears
+while it holds. They are not saved, not undo steps, off at every launch and on every Open and
+New, and `Alt` + click binds one to a MIDI note — it learns, wears
 the learning ring and then the dot on its top-left corner, and does not press on the way. Then
 the **Crossfade** method, and **Projection**: the mix's resolution, the [resolution picker](#options-and-the-file-button) with two entries above its
 strip — *Match display*, the default, which names the smallest display's size beside it
@@ -4159,6 +4180,11 @@ off a node's canvas. Then *Project to background*,
 the panel has the room and icons alone when it is narrow — and **Send** — *NDI®*, and *Syphon* on a Mac or *Spout* on Windows — each lit while what it
 asks for holds. The status line is not here: it is in the Status box, and it still
 describes the selected Output.
+
+**Save writes which Output is on each deck, where the fade is and the Crossfade**, and Open puts
+them back, so a project opens on the picture it was saved with. None of the three makes an undo
+step or marks the project unsaved: they are playing, and whichever save comes next writes them as
+they stand. See [decisions.md](decisions.md#a-project-remembers-what-is-on-its-decks).
 
 **`mixer::show` draws and returns `MixerOutput`; it never mutates**, the same shape as the
 menu and the tab bar. Each gesture is a `MixerAction`, and `App` answers them by writing the
@@ -5105,6 +5131,7 @@ right:
 | --- | --- | --- |
 | *off* | `○` | **Send** |
 | *on air · warpzone* — the name it goes out under | `●` | **Stop** |
+| *not turned on*, where [the project came from elsewhere](#a-project-from-elsewhere) | `○` | **Stop** |
 | what the sender said went wrong, while it is on and failing | `⚠` in its place, and the line, in the danger color | **Stop** |
 | *runtime not installed*, NDI only, where there is no NDI® runtime | `○` | **Get it**, or **Stop** where a file switched it on |
 | *runtime won't load*, NDI only, where an NDI® runtime is there and does not load | `○` | **Get it**, or **Stop** where a file switched it on |
@@ -5162,7 +5189,7 @@ rather than opaque over black, over Syphon and [over NDI](#ndi) alike.
 pop-out and fullscreen pair, drawn by the same `node_widget::picture_mark` — a dot with two arcs
 spreading from it — and named *publish the mix over Syphon* (*over Spout* on Windows). Clicking
 it publishes the mix as `Mix` (`supersilvia - Mix` over Spout), and it is lit while it does;
-clicking it again stops. It is session state, as the mixer is: **not saved**, so every run
+clicking it again stops. It is session state: **not saved**, so every run
 starts with the mix unpublished. The mix is published with the defaults, the convention's row
 order and opaque.
 

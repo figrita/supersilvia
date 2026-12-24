@@ -12,6 +12,7 @@
 
 use crate::command::Command;
 use crate::graph::{Graph, Node, NodeId, PortRef, WorkspaceId};
+use crate::nodes::device::Device;
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::{
     Background, CanvasPrefs, ClipAction, Cost, LiveSource, NodeDrag, OutputReadout, PopOutRequest,
@@ -84,6 +85,9 @@ pub struct CanvasFrame<'a> {
     /// Every node at fault and why — a shader that failed, a device that would not open or
     /// stopped answering: the flag on its header and the flag's hover.
     pub faults: &'a HashMap<NodeId, String>,
+    /// The devices of nodes that came with the project and are off until a person turns them on:
+    /// the word on the node's header, and an Output's Send rows. See [`crate::app::devices`].
+    pub off: &'a BTreeSet<(NodeId, Device)>,
     /// The sources upstream of each Output that a render cannot step, for its `!`.
     pub live: &'a HashMap<NodeId, Vec<LiveSource>>,
     /// The pictures in windows of their own, so a node can light the mark that put one there.
@@ -108,6 +112,13 @@ pub struct CanvasFrame<'a> {
 }
 
 impl CanvasFrame<'_> {
+    /// The word on the header of a node whose devices are off: *Off* for one that takes a
+    /// picture or a sound, and *Not sending* for an Output, whose own picture goes on.
+    pub fn off_word(&self, id: NodeId) -> Option<&'static str> {
+        let (_, device) = self.off.iter().find(|(node, _)| *node == id)?;
+        Some(if device.sends() { "Not sending" } else { "Off" })
+    }
+
     /// What one node published this frame, for the regions that draw it.
     pub fn live_of(&self, id: NodeId) -> crate::widgets::Live<'_> {
         crate::widgets::Live {
@@ -124,7 +135,10 @@ impl CanvasFrame<'_> {
                 graph: self.graph,
                 uniforms: self.uniforms,
             }),
-            status: self.notes.get(&id).map(|n| n.text.as_str()),
+            status: match self.off_word(id) {
+                Some(_) => Some(crate::ui::devices::OFF),
+                None => self.notes.get(&id).map(|n| n.text.as_str()),
+            },
             playhead: self
                 .playheads
                 .get(&id)

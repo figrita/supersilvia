@@ -53,6 +53,8 @@ pub(in crate::app) struct Session<'a> {
     pub windows: BTreeSet<NodeId>,
     /// The Outputs sent out over Syphon or NDI.
     pub sent: BTreeSet<NodeId>,
+    /// The nodes whose device is off, which are never awake: see [`crate::app::devices`].
+    pub off: BTreeSet<NodeId>,
     /// The Output the offline render is capturing, while one runs.
     pub capture: Option<NodeId>,
     /// The timeline in front, where it has the show's playhead.
@@ -81,6 +83,7 @@ impl Session<'_> {
             open: self.open.clone(),
             decks: (self.mixer.a, self.mixer.b),
             sent: self.sent.clone(),
+            off: self.off.clone(),
             facing: self.facing,
         }
     }
@@ -115,13 +118,14 @@ impl PlanKey {
 }
 
 /// What the live set is a function of: the graph's shape, the open tabs, the decks, the Outputs
-/// sent out over Syphon or NDI and the timeline in front.
+/// sent out over Syphon or NDI, the devices that are off and the timeline in front.
 #[derive(Debug, PartialEq)]
 pub(super) struct LiveKey {
     shape: u64,
     open: BTreeSet<WorkspaceId>,
     decks: (Option<NodeId>, Option<NodeId>),
     sent: BTreeSet<NodeId>,
+    off: BTreeSet<NodeId>,
     facing: Option<NodeId>,
 }
 
@@ -562,13 +566,14 @@ fn is_timeline(graph: &Graph, id: NodeId) -> bool {
 }
 
 impl SynthLink {
-    /// Every node the session leaves awake: worked out once per change to the graph's
-    /// shape, the open tabs or the decks, and read by the plan, which pass measures what,
-    /// and the tick's inputs alike.
+    /// Every node the session leaves awake, less those whose device is off: worked out once per
+    /// change to the graph's shape, the open tabs, the decks or those, and read by the plan,
+    /// which pass measures what, and the tick's inputs alike.
     pub(in crate::app) fn live(&mut self, from: &Session<'_>) -> &HashSet<NodeId> {
         let key = from.live_key();
         if self.live_key.as_ref() != Some(&key) {
-            let live = live_nodes(from.graph, from.open, from.mixer, &from.sent, from.facing);
+            let mut live = live_nodes(from.graph, from.open, from.mixer, &from.sent, from.facing);
+            live.retain(|id| !from.off.contains(id));
             if live != self.live {
                 self.live = live;
                 self.live_generation += 1;

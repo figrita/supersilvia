@@ -10,6 +10,7 @@
 use emath::Pos2;
 use std::path::{Path, PathBuf};
 use supersilvia::graph::{ControlValue, Graph, NodeId};
+use supersilvia::mixer::Channel;
 use supersilvia::project::{AUTOSAVE, MANIFEST, Project};
 use supersilvia::{App, Command};
 
@@ -159,6 +160,30 @@ fn crashed(name: &str) -> (PathBuf, Graph, Graph) {
     let edited = app.graph().clone();
     drop(app);
     (root, saved, edited)
+}
+
+/// **What Recover brings back is on the decks it was on**, where Don't save goes on with those of
+/// the save.
+#[test]
+fn recover_brings_back_the_decks() {
+    let root = root("recover-decks");
+    let mut app = App::headless();
+    app.new_project(root.clone());
+    let out = add(&mut app, "output");
+    app.save_project().unwrap();
+    app.show_on(Channel::B, out);
+    app.set_balance(1.0);
+    add(&mut app, "circle");
+    tick(&mut app, 0.0);
+    drop(app);
+
+    let mut app = App::headless();
+    app.open_project(root);
+    assert!(app.recovery_offered().is_some(), "the question is up");
+    assert_eq!(app.mixer().b, None, "under it, the project as saved");
+    app.recover();
+    assert_eq!(app.mixer().b, Some(out));
+    assert_eq!(app.mixer().balance, 1.0);
 }
 
 #[test]

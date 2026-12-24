@@ -275,8 +275,8 @@ Wayland outputs, each one's current mode, turned with the output; on macOS and W
 monitors, read again at most once a second on the event loop's own turns. Each reaches the
 editor as `Told::Displays` whenever the list changes, so a projector plugged in mid-show resizes
 a mix still at its default. Until a list arrives, and in a run with no window system, *Match
-display* is *Match viewport*'s size. The mixer is not saved, so the default is back on every
-launch, Open and New, and a resolution chosen in the picker holds until then.
+display* is *Match viewport*'s size. The resolution is not saved, so the default is back on every
+launch, Open and New, and one chosen in the picker holds until then.
 
 **A mix at *Match viewport* takes the canvas's size once the canvas has held it for a quarter
 of a second** (`app::frame::MIX_SETTLE_S`). A window or panel drag changes the canvas's size in

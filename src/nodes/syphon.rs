@@ -60,6 +60,9 @@ pub static DEF: NodeDef = NodeDef {
         integrates: false,
         live: true,
     }),
+    devices: &[(crate::nodes::device::Device::FromSyphon, |node| {
+        crate::platform::syphon::available() && !node.option("server").is_empty()
+    })],
     offered: crate::platform::syphon::available,
     ..NodeDef::EMPTY
 };

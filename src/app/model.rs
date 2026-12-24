@@ -140,6 +140,7 @@ impl Importing {
             // As if its Output had a window, which is what it has.
             windows: BTreeSet::from([self.output]),
             sent: BTreeSet::new(),
+            off: BTreeSet::new(),
             capture: None,
             timeline: None,
             facing: None,

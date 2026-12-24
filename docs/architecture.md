@@ -304,7 +304,7 @@ the folder.
 | `midi/` | `graph/`, `platform/` | the wire's vocabulary — a message, a source — and the map from a message to a control. Owns no node and no window. The device and its reader thread are `platform::midi`'s; the reader's queue belongs to the synth, which drains it inside the tick. |
 | `osc/` | nothing | OSC messages over UDP: the one listener, shared by every node that hears it, and the reader of a packet. Owns no node, and the only socket the app opens itself. |
 | `platform/` | `linux/`: `alsa`, `ashpd`, `tokio`, `rfd`, `fontconfig`, `libloading`, GStreamer, `render/dmabuf.rs`; `macos/`: `rfd`, `midir`, GStreamer, `objc2` and Apple's bindings on it (ScreenCaptureKit, CoreVideo, CoreMedia, `objc2-core-audio`, `objc2-core-foundation`, `objc2-app-kit`), `dispatch2`; `windows/`: `rfd`, `midir`, `windows`, GStreamer and its Direct3D 12 library, `render/dmabuf.rs` | everything the app asks of the operating system that is not the same on each one, outside `render/`: one module per service in `platform/mod.rs` — `midi`, `screen`, `files`, `dirs`, `fonts`, `gpu`, `audio`, `video`, `menu`, `check`, `console` — whose names are re-exported from `linux/`, `macos/` or `windows/` by the build's target. `linux/` holds the ALSA sequencer, the xdg-desktop-portal conversations and the one tokio runtime they happen on (`linux/portal.rs`, because `ashpd` caches one D-Bus connection for the process and its socket has to keep being pumped), PipeWire, PulseAudio, V4L2, VA-API and NVENC, DMA-BUF, fontconfig, the XDG base directories, the kernel's DRM counters and the NDI® runtime opened by its path ahead of the plugin (`linux/ndi.rs`, where `ld.so` would not find it by name). `macos/` answers every service natively, apart from the GPU's per-process counters, which it has none of: the folders and the file manager need nothing but the standard library, the file dialogs are `NSOpenPanel` through `rfd`, the cameras and hardware codecs are AVFoundation's and VideoToolbox's, the named audio inputs and the loopback are Core Audio's, screen capture is ScreenCaptureKit's picker and a stream whose frames skip GStreamer, MIDI is CoreMIDI through `midir`, the Font menu is AppKit's font collection, and the menu bar is AppKit's own, built from menus `App` makes out of `ui::menu`'s model — Linux has none, and draws the egui bar. `windows/` answers every service through GStreamer's official MSVC release and the Win32 API: the file dialogs and the error box are `rfd`'s, the file manager is Explorer, the folders are the shell's Known Folders, MIDI is WinMM through `midir`, the Font menu is DirectWrite's system collection, the cameras are Media Foundation's, saved by device path, the named inputs and the loopbacks are WASAPI's through `wasapi2src`, screen capture is the primary monitor through `d3d11screencapturesrc`, answered with no picker, and the hardware codecs are NVENC's, Quick Sync's, AMF's and Direct3D 12's, and a clip's frame reaches the renderer as GStreamer's Direct3D 12 texture on the renderer's adapter, and pictures cross to other apps over Spout, spoken natively by `windows/syphon.rs` as the answer to `platform::syphon`; like Linux it draws the egui bar, and it reads no GPU counter. A service hands back the app's own plain data and owns no node, graph or window; each machine's crates are declared for that machine alone and named in its own backend alone, `rfd` in all three, `midir` in `macos/` and `windows/`, Apple's bindings in `macos/` and `render/`, and `windows` in `windows/` and `render/` (`tests/rules.rs`). `linux/` allows `unsafe` in three, `filedrop.rs`, `fonts.rs` and `ndi.rs`, `macos/` in seven, `audio.rs`, `fonts.rs`, `screen.rs`, `pixels.rs`, `gpu.rs`, `menu.rs` and `syphon.rs`, and `windows/` in six, `check.rs`, `clock.rs`, `d3d12.rs`, `dirs.rs`, `fonts.rs` and `syphon.rs`, each where its `mod.rs` declares it. |
-| `maininput.rs` | `audio/` | which source the rig is pointed at. State only; the devices it costs are `synth/maininput.rs`, exactly as `mixer.rs` is to `render/mixer.rs`. |
+| `maininput.rs` | `audio/`, `nodes/` (for `nodes::device`) | which source the rig is pointed at. State only; the devices it costs are `synth/maininput.rs`, exactly as `mixer.rs` is to `render/mixer.rs`. |
 | `render/` | `wgpu`, `wgpu_hal` (for the DMA-BUF, `IOSurface` and Direct3D 12 imports), `eframe`, `egui` and `egui_wgpu` (for eframe's device, its display handle and the editor's paint callbacks), `compile/` (for the WGSL `Shader` and `compile::wgsl`'s bindings and uniform layout), `nodes/` (for `nodes::Frame` and `nodes::Simulation`), `wayland-client`, `smithay-client-toolkit`, `calloop` on Linux, `winit` on macOS and Windows, `objc2`, `objc2-metal` and `objc2-io-surface` on macOS, `windows` on Windows | the renderer the app draws with — [rendering.md](rendering.md) — and what it shares with the rest of the crate: the job types, `render::adapter` — the one rule every wgpu device is made through — and `render/picture/`, the pictures thread, which is the Wayland surfaces every picture window is and why the Wayland crates are here rather than in `app/`. `render::picture::run` is how `main.rs` starts eframe: `eframe::run_native` on Linux, and on macOS and Windows eframe inside a winit event loop of our own, which is why winit is named here. What the rest of the crate holds of it is `render::Gpu`, a `Renderer`, a `Viewer`, a `Published` naming `render::Texture`s, and the paint callbacks `render::viewer` builds for the editor. One device and one queue behind `Gpu`, a completion serial for what the GPU has finished, and the synth submitting one Output at a time with at most `QUEUED_AHEAD` of its submissions queued ahead. Allowed `unsafe`, every block with a `// SAFETY:` line, in two modules: `render::picture`, for the borrowed `wl_display` and each window's wgpu surface over raw handles, and `render::dmabuf`, for the imports through wgpu-hal, a DMA-BUF on Vulkan, an `IOSurface` on Metal and a texture on Direct3D 12, and the shared surfaces drawn into, a Syphon server's `IOSurface` and a Spout sender's Direct3D 12 bridge. |
 | `ui/` | `egui` | draws, and returns `Command`s. Never mutates the graph. The canvas is one pass, `ui::show`, handed a `CanvasFrame` — everything it reads this frame, borrowed — and handing back `Effects`, the commands and every request beside them, which `App::apply_canvas` performs in one place. Each node on screen is drawn from a `NodeCtx` and the `canvas::NodeLayout` the pass made of it once. |
 | `widgets/` | `egui`, `ui/`, `nodes/` | what a node draws below its rows: `widgets::def` is the one table from a `nodes::Region` to the widget that sizes and draws it, so the registry names a region without naming the toolkit. |
@@ -957,7 +957,8 @@ folder, and a workspace *leaves* a project by export and *enters* one by import.
 
 ```text
 friday/
-  project.ssp          the workspaces in project order, the two counters, the glue
+  project.ssp          the workspaces in project order, the two counters, the glue,
+                       the MIDI map, the decks and the Main Input
   workspaces/
     tunnel.ssw         one workspace: kind, name, blurb, its nodes and the cables between them
     tunnel.png         a picture of it, written a frame or two after each save
@@ -1051,20 +1052,26 @@ Everything remembered lives in one of three places, and one question decides whi
 | tier | file | test for membership |
 | --- | --- | --- |
 | **workspace** | `workspaces/*.ssw` | changes what the workspace *is*. Export it to another project and this must come with it: its nodes, its cables, its name, kind, blurb and layout mode. |
-| **project** | `project.ssp` | about the whole patch rather than any one workspace: the order, the glue, the session, the assets, the MIDI map, what the Main Input plays and how it is tuned. |
-| **preferences** | `preferences.json` | about the person. Two people opening the same project may reasonably disagree, and the project still means the same thing: the window, the Status box, the recent list, whether each side panel is folded. |
+| **project** | `project.ssp` | about the whole patch rather than any one workspace: the order, the glue, the session, the assets, the MIDI map, which Output is on each deck, the fade and the crossfade, what the Main Input plays and how it is tuned. |
+| **preferences** | `preferences.json` | about the person. Two people opening the same project may reasonably disagree, and the project still means the same thing: the window, the Status box, the recent list, whether each side panel is folded, which projects may use this computer's camera. |
 
-There is a fourth kind, and it is the one that is written **nowhere**: the **rig**. Which
-Output is on a deck, where the fade is, which crossfade and resolution, whether the mix is
-painted behind the canvas, and which camera, capture device or screen the Main Input has open.
-All of it starts at its default every run. The Main Input's clip, sound file and tuning are
-the project's and ride in the manifest; Open brings those back and switches no device on
-(`MainInput::restored`).
+There is a fourth kind, and it is the one that is written **nowhere**: the **rig**. The mix's
+resolution, whether it is painted behind the canvas, whether Blackout or Freeze holds, which
+pictures have a window, where the mix is sent, and which camera, capture device or screen the
+Main Input has open. All of it starts at its default every run. The Main Input's clip, sound
+file and tuning are the project's and ride in the manifest; Open brings those back and switches
+no device on (`MainInput::restored`).
 
-That is a decision and not an omission: a project is the patch, and the rig is what is in the
-room tonight. A project opens the same on any machine, on a laptop with no camera, with
-nothing already on air and the canvas not already covered by a mix. See
-[decisions.md](decisions.md#the-mixer-does-not-persist-and-the-main-input-does).
+That is a decision and not an omission: a project is the set, and the rig is what is in the
+room tonight. A project opens the same on any machine, on a laptop with no camera, with its
+decks as they were saved and the mix neither sent nor over the canvas. See
+[what is on the decks](decisions.md#a-project-remembers-what-is-on-its-decks) and
+[the Main Input's devices](decisions.md#the-main-inputs-files-come-back-and-its-devices-do-not).
+
+**The decks are saved and never unsaved.** `Project` holds the [`Mixer`](rendering.md#the-mixer),
+every save writes the part of it that is the project's, and a deck naming an Output the graph
+does not hold is emptied on both sides of the file (`Mixer::reconcile`). A claim, a fade and a
+method are not commands, so none makes an undo step or an unsaved mark.
 
 The test settles arguments that otherwise recur. A layout mode is workspace data, because a
 workspace laid out as a strip *is* laid out as a strip for whoever opens it; what would be a
@@ -1262,6 +1269,33 @@ other files as text, and a name out of a file is a name and never a path (`folde
 - A save writes to new files, never through a link lying under their names, and so do an import,
   a render and a recording. Links and pipes in `cache/` are removed when the project opens.
 
+### What a project may use of this computer
+
+**A project somebody else made opens with its devices off** (`app/devices.rs`): every camera,
+microphone and screen capture, and everything it takes or sends over NDI, Syphon and Spout. [One
+strip](ui.md#a-project-from-elsewhere) names them and has the one button, *Turn on*. Until then
+such a node publishes nothing — its picture is black and its numbers 0 — and the rest of the
+project runs. A project that uses none of them says nothing.
+
+**Whose project it is, is this computer's to know.** Its folder is on a list in the preferences,
+`devices_allowed`: from New project, from Save and Save as, and from *Turn on*. Nothing about it
+is in the project, so a project handed on asks at the other end, and so does a folder that was
+moved. A Save while something is still off answers nothing, and the project asks again the next
+time it opens.
+
+**What comes in is held the same way.** The nodes of an imported workspace that ask for a device
+are off, whoever's project they arrive in, and so are nodes pasted from a project that is not on
+the list and copies of a node that is off. What ran before goes on running. The project leaves the
+list until *Turn on* or a Save with nothing off puts it back. A device a person adds is on at
+once, and so is a send a person switches on.
+
+**What a node uses is on its definition**, `NodeDef::devices`: each `nodes::device::Device`, and
+whether the node asks for it as its options stand. A Camera on its test pattern asks for none, nor
+does an NDI node with no source. **The gate is one place**, `app::devices`, and three things ask
+it: which nodes are awake (`SynthLink::live`), so one that is off is never ticked and never opens
+anything; the Main Input as the synth is handed it; and what the publisher is told to send. A
+render draws from the same three.
+
 ### Two copies on one project
 
 **A project open in a second supersilvia opens with a warning, and the second one only reads the
@@ -1363,7 +1397,7 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   recovered*, or *Recovered* for one in the temp folder — with the media beside it, and every
   node under the id it had, so a timeline plays the patches it did. Empty workspaces are skipped, and the folder itself is only read.
   The glue never reached the disk, so the problems list says that cables between workspaces,
-  the MIDI map and the Main Input are not in it. **The launch does the same by itself** for
+  the MIDI map, the decks and the Main Input are not in it. **The launch does the same by itself** for
   `Untitled` in the projects folder and every `supersilvia-scratch-*` in the system temp
   folder that is this user's own and no link, since every user of a Linux machine writes in the
   one temp folder, each into a project of its own, and only once: `.recovered` in the projects folder
@@ -1380,7 +1414,8 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   `NUL`, `COM1` — takes a `_` before it.
 - Save as… copies the folder — the media, the pictures, `renders/`,
   `recordings/` and `snaps/`, which are the person's own work — but not `cache/`, which the copy
-  makes again on demand the first time a clip plays, nor `.autosave/`.
+  makes again on demand the first time a clip plays, nor `.autosave/`. The mixer goes over as it
+  stands, Blackout and Freeze too, so a show on a screen goes on.
 - **Save also asks for a picture of every open workspace** — the workspace's first Output in id
   order, or the selected preview Output when it is on that workspace. It is *asked for*: the
   readback lands a frame or two later, because [nothing waits on the GPU for a picture of
@@ -1398,7 +1433,7 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   time. A document undone back to the save has its autosave deleted, and so does every
   successful Save — Save as deletes the old folder's too and copies none — and a *Don't save* in
   the question. The autosave's own file names are its own, since only its graph, session,
-  MIDI map and Main Input are ever read back, and it copies no media: it refers to
+  MIDI map, decks and Main Input are ever read back, and it copies no media: it refers to
   `assets/` as the project does. *Don't save* on the way to Open or New deletes it only once the
   other project is on screen, so cancelling the dialog in between leaves the edits backed up.
   A write that fails is said once, as every failure is, and tried again every thirty seconds

@@ -15,6 +15,7 @@ pub mod check;
 pub mod color;
 pub mod context;
 mod curves;
+pub mod devices;
 pub mod emoji;
 pub mod eyedropper;
 pub mod far;

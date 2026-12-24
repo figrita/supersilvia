@@ -5,7 +5,7 @@
 //! ```text
 //! friday/
 //!   project.ssp          the workspaces in project order, the two counters, the glue,
-//!                        the MIDI map and the Main Input
+//!                        the MIDI map, the decks and the Main Input
 //!   workspaces/
 //!     tunnel.ssw         one workspace: kind, name, its nodes and the cables between them
 //!   assets/
@@ -149,6 +149,9 @@ struct Manifest {
     /// here opens with the Main Input at its default.
     #[serde(default)]
     main_input: MainInput,
+    /// The Output on each deck, the fade and the crossfade method: what of [`Mixer`] is saved.
+    #[serde(default)]
+    mixer: Mixer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -277,10 +280,8 @@ pub struct Project {
     session: Session,
     /// Which Outputs are on the decks and how they are mixed.
     ///
-    /// **Session state, written to no file.** Which Output is on air and where the fade is
-    /// are a hand on the instrument tonight, not part of the patch: a project opens with
-    /// nothing already on air and the canvas not already covered by a mix. Held here rather
-    /// than on `App` only because `Project` is what the app hands around.
+    /// **Saved with the project, and never an edit**, as the session is: written by every
+    /// save, read back by Open, carried by Save as. [`Mixer`] says which of it is written.
     mixer: Mixer,
     /// What the Main Input is pointed at and how it is tuned.
     ///
@@ -621,9 +622,7 @@ impl Project {
             strangers: Arc::new(strangers),
             coming: Arc::default(),
             session,
-            // The mixer is not in the file and starts at its default; the Main Input is, and
-            // comes back as silvia's does. See the fields on `Project`.
-            mixer: Mixer::default(),
+            mixer: manifest.mixer,
             main_input: manifest.main_input.restored(),
             // The map is, and its port keys are resolved against the graph the file just
             // built — a binding to a control that is gone is dropped in the resolving.
@@ -793,6 +792,7 @@ impl Project {
             // A binding whose node is gone stays in the map for an undo, and not in the file.
             midi: self.midi.live_in(graph).saved(),
             main_input: self.main_input.clone(),
+            mixer: self.mixer.clone(),
             workspaces,
             open: self.session.open.iter().copied().collect(),
             active: self.session.active,
@@ -873,7 +873,7 @@ impl Project {
         self.root.join(AUTOSAVE)
     }
 
-    /// Write `graph` with this project's session, MIDI map and Main Input into
+    /// Write `graph` with this project's session, MIDI map, decks and Main Input into
     /// `.autosave/`, through the same save as [`Project::save`], and touch nothing else.
     ///
     /// `shadow` is the project that writes there, kept between autosaves so a workspace
@@ -914,6 +914,7 @@ impl Project {
         writer.session = self.session.clone();
         writer.midi = self.midi.clone();
         writer.main_input = self.main_input.clone();
+        writer.mixer = self.mixer.clone();
         writer.save(graph)
     }
 
@@ -953,13 +954,14 @@ impl Project {
         offer
     }
 
-    /// Take a recovered autosave as this project's document: its session, MIDI map and Main
-    /// Input, and the graph to put on screen. The folder, its files and its last save stay
+    /// Take a recovered autosave as this project's document: its session, MIDI map, decks and
+    /// Main Input, and the graph to put on screen. The folder, its files and its last save stay
     /// this project's, so the next Save writes the recovered document here.
     pub fn recover(&mut self, recovered: Recovered) -> Graph {
         self.session = recovered.project.session;
         self.midi = recovered.project.midi;
         self.main_input = recovered.project.main_input;
+        self.mixer = recovered.project.mixer;
         recovered.graph
     }
 
@@ -1008,8 +1010,8 @@ impl Project {
             // the Main Input names is copied with the folder and resolves against the copy.
             midi: self.midi.clone(),
             main_input: self.main_input.clone(),
-            // A fork is a copy of the patch, and nothing on the decks is part of that.
-            mixer: Mixer::default(),
+            // Whole, what is never saved too: the show goes on over a Save as.
+            mixer: self.mixer.clone(),
         })
     }
 
@@ -1955,7 +1957,7 @@ fn fnv(hash: u64, bytes: &[u8]) -> u64 {
 
 /// Are these the same folder? Compared after resolving both, so a relative root and an
 /// absolute drop of a file already inside it are the same answer.
-fn same_folder(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,

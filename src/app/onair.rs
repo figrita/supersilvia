@@ -4,7 +4,7 @@
 //!
 //! **Unsaved edits are not the only thing a Quit loses.** A picture window on the projector,
 //! the mix going out over NDI, Syphon or Spout, and a render halfway through all end on Quit,
-//! and Open and New take the decks off the mix. So the one confirm stands in front of those
+//! and Open and New put another mix in its place. So the one confirm stands in front of those
 //! too: with no unsaved edits it asks only whether to stop the show, and with them it says so
 //! under the edits it names. Escape on a picture window is not guarded: it is the key for
 //! closing one.

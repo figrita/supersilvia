@@ -32,9 +32,13 @@ impl App {
             project: &self.project,
             output_resolution: self.prefs.get().output_resolution,
         };
+        let devices = self.devices_before(&cmd);
         let applied = self.doc.apply(cmd, &env, origin)?;
         if applied.nothing {
             return Ok(());
+        }
+        if let Some(before) = devices {
+            self.devices_after(before);
         }
         self.link.mark_stale(applied.stale);
         self.link.forget(&applied.removed);

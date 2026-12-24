@@ -355,6 +355,7 @@ fn unread<'a>(graph: &'a Graph, theme: &'a Theme) -> CanvasFrame<'a> {
         ghosts: &[],
         sampling: none(),
         faults: none(),
+        off: none(),
         live: none(),
         popped: &[],
         render: None,

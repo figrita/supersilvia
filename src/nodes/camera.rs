@@ -98,6 +98,9 @@ pub static DEF: NodeDef = NodeDef {
         integrates: false,
         live: true,
     }),
+    devices: &[(crate::nodes::device::Device::Camera, |node| {
+        node.option("device") != "test"
+    })],
     ..NodeDef::EMPTY
 };
 

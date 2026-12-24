@@ -215,6 +215,29 @@ fn push_recent_moves_a_repeat_to_the_front_rather_than_repeating_it() {
     );
 }
 
+/// The projects that may use this computer's devices are kept from one run to the next, by their
+/// folders, however those are spelled.
+#[test]
+fn the_projects_devices_are_allowed_in_survive_a_relaunch() {
+    let dir = dir("devices-allowed");
+    let (path, mine, sent) = (
+        dir.join("preferences.json"),
+        dir.join("mine"),
+        dir.join("sent"),
+    );
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::create_dir_all(&sent).unwrap();
+    let mut store = Store::load(Some(path.clone()));
+    store.set_devices_allowed(&mine, true);
+    store.set_devices_allowed(&sent, true);
+    store.set_devices_allowed(&sent, false);
+    store.flush();
+    let read = Preferences::load(&path);
+    assert_eq!(read.devices_allowed, std::slice::from_ref(&mine));
+    assert!(read.devices_allowed_in(&sent.join("..").join("mine")));
+    assert!(!read.devices_allowed_in(&sent));
+}
+
 #[test]
 fn recent_is_capped_at_ten() {
     let mut prefs = Preferences::default();

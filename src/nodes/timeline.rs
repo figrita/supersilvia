@@ -71,6 +71,7 @@ pub static DEF: NodeDef = NodeDef {
         kind: ValueKind::Timeline,
     }],
     is_output: true,
+    devices: crate::nodes::device::SENDS,
     row_headings: &[OFFLINE, RECORD, SEND],
     unbindable: &[RECORD_FPS],
     regions: &[crate::nodes::Region::Render],

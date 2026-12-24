@@ -44,6 +44,7 @@ pub mod cosinegradient;
 pub mod counter;
 pub mod cpu;
 pub mod decompose;
+pub mod device;
 pub mod distort;
 pub mod drawingcanvas;
 pub mod edgedetection;
@@ -1310,6 +1311,9 @@ pub struct NodeDef {
     /// The CPU half, for a node that computes something outside a shader: a uniform number
     /// per frame, or a captured texture. Created per instance on first tick.
     pub cpu: Option<CpuDef>,
+    /// What of this computer and its network this node uses, and when: a camera, a picture sent
+    /// over NDI. A project from elsewhere opens with these off. See [`device`].
+    pub devices: &'static [device::Uses],
     /// The measurement this node makes, for a node that turns a picture into numbers.
     ///
     /// Called once per node per shader, by the first of its outputs the compiler emits. It
@@ -1389,6 +1393,7 @@ impl NodeDef {
         family: None,
         timing: None,
         cpu: None,
+        devices: &[],
         measure_wgsl: None,
         inlets: &[],
         row_headings: &[],

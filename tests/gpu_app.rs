@@ -1346,6 +1346,45 @@ fn render_frames(
     }
 }
 
+/// **A render of a project from elsewhere opens no device**: its camera is black in every
+/// frame, and was never asked for. The camera is a file that is none, which a Camera node that
+/// ticks says.
+#[test]
+fn a_render_of_a_project_from_elsewhere_opens_no_device() {
+    use supersilvia::graph::PortRef;
+    use supersilvia::{App, Command};
+    let root = std::env::temp_dir().join(format!("supersilvia-devices-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut there = App::headless();
+    there.new_project(root.join("Sent"));
+    let (camera, out) = (
+        add_node(&mut there, "camera"),
+        add_node(&mut there, "output"),
+    );
+    let (from, to) = (PortRef::new(camera, "frame"), PortRef::new(out, "input"));
+    there.apply(Command::Connect { from, to }).unwrap();
+    let device = Command::SetOption {
+        node: camera,
+        key: "device",
+        value: "/dev/null".to_string(),
+    };
+    there.apply(device).unwrap();
+    there.save_project().unwrap();
+
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    app.open_project(root.join("Sent"));
+    let frame = render_frames(&mut app, out, 30.0, 2, &root.join("render"));
+    let black = |p: &[u8; 4]| *p == [0, 0, 0, 255];
+    assert!(frame(1).as_chunks().0.iter().all(black));
+    let told = |app: &App| app.cpu_report(camera).contains("is not a camera");
+    assert!(!told(&app), "{}", app.cpu_report(camera));
+    app.turn_on_devices();
+    app.tick(1.0 / 60.0);
+    assert!(told(&app), "{}", app.cpu_report(camera));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// **A render puts the live show back.** A Master Gear held part way through its cycle, an XY
 /// Pad with a well dropped on it and an Animation a hand started, each read live, then a
 /// render with a warm-up of its own run, which starts every one of them from scratch: on the
