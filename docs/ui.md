@@ -4244,6 +4244,10 @@ letting go puts it back and leaves none.
   ones before and after. A number is read and set at the playhead, or with the playhead outside
   the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
+  *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
+  gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
+  so it has no Fit.
 - **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
   what draws them on a node.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
@@ -4376,6 +4380,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   A line goes on the row of captions in front, which is made with the first one. Where a line is
   said already, `C` selects it. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`).
+- **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
+  room for it, as a still would be, and in front of all but the captions where none has. It is in an
+  empty place's menu too, and has no key. It is what the panel is of then.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
@@ -4384,7 +4391,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 **What a clip shows** is its name, with the patch it is shown through after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
 as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
-a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
+a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
+gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
 beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
 along its foot, one diamond for every number that has a key on that frame. A file being converted
 has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.

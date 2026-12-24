@@ -169,7 +169,7 @@ fn wanted(graph: &Graph, open: &[WorkspaceId]) -> Vec<(String, bool, bool)> {
             Source::Video(file) => (file, true, true),
             Source::Picture(file) => (file, true, false),
             Source::Sound(file) => (file, false, true),
-            Source::Output(_) | Source::Text(_) => continue,
+            Source::Output(_) | Source::Text(_) | Source::Color(_) => continue,
         };
         let at = *place.entry(file.as_str()).or_insert_with(|| {
             found.push((file.clone(), false, false));

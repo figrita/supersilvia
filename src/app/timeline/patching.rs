@@ -52,6 +52,7 @@ impl App {
     fn patch_name(&self, source: &Source) -> String {
         let name = match source {
             Source::Text(words) => words.name(),
+            Source::Color(paint) => paint.name().to_owned(),
             source => {
                 let file = source.asset().unwrap_or("Clip");
                 let name = file.rsplit('/').next().unwrap_or(file);

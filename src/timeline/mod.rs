@@ -15,6 +15,7 @@
 
 pub mod curve;
 pub mod edit;
+pub mod paint;
 pub mod wave;
 pub mod ways;
 pub mod words;
@@ -23,6 +24,7 @@ use crate::graph::{NodeId, PortRef};
 use crate::mixer::Method;
 use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
+use paint::Paint;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use ways::{Crossed, Enter, Way};
@@ -183,6 +185,8 @@ pub enum Source {
     Output(NodeId),
     /// Words.
     Text(Words),
+    /// A plain color, or a gradient.
+    Color(Paint),
 }
 
 impl Source {
@@ -190,14 +194,14 @@ impl Source {
     pub fn asset(&self) -> Option<&str> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) => None,
+            Self::Output(_) | Self::Text(_) | Self::Color(_) => None,
         }
     }
 
     pub fn asset_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) => None,
+            Self::Output(_) | Self::Text(_) | Self::Color(_) => None,
         }
     }
 
@@ -881,8 +885,10 @@ impl Clip {
             self.through = None;
         }
         self.fit_fades(End::Start);
-        if let Source::Text(words) = &mut self.source {
-            words.style.settle();
+        match &mut self.source {
+            Source::Text(words) => words.style.settle(),
+            Source::Color(paint) => paint.settle(),
+            _ => {}
         }
         self.knobs.retain(|knob, _| !self.curves.contains_key(knob));
         for (knob, value) in std::mem::take(&mut self.knobs) {
@@ -1238,6 +1244,7 @@ impl Timeline {
                 // A patch of words is a patch of the whole frame, with the words in it.
                 (Source::Text(_), Picture::Output(_), Some(_)) => Fit::Inside,
                 (Source::Text(_), ..) => Fit::Own,
+                (Source::Color(_), ..) => Fit::Fill,
                 _ => clip.fit,
             },
             at: [knob(Knob::X), knob(Knob::Y)],
