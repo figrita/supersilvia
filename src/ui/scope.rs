@@ -28,8 +28,8 @@ use crate::nodes::cpu::TraceRing;
 use crate::ui::canvas;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Color32, CornerRadius, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2,
-    vec2,
+    Color32, CornerRadius, Id, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui,
+    pos2, vec2,
 };
 
 /// The threshold square, which is the action port's own 12 px rounded square.
@@ -266,7 +266,7 @@ fn handle(
         spectrum.min.x + freq_to_x(cfg.freq) * spectrum.width(),
         spectrum.min.y + q_to_y(cfg.q) * spectrum.height(),
     );
-    let to = dot(
+    let to = held(&dot(
         ui,
         at,
         Rect::from_center_size(at, vec2(MARKER + 4.0, MARKER + 4.0)),
@@ -279,7 +279,7 @@ fn handle(
             cfg.freq,
             cfg.q
         ),
-    )?;
+    ))?;
     Some((
         x_to_freq((to.x - spectrum.min.x) / spectrum.width().max(1.0)),
         y_to_q((to.y - spectrum.min.y) / spectrum.height().max(1.0)),
@@ -288,7 +288,7 @@ fn handle(
 
 /// The handle of a band, both of its numbers in one dot: sideways where the band is and up how
 /// narrow. It is taken hold of in `hold`, and is drawn in the first of `inks` with a ring in the
-/// second, or in the third while it is held. Where a hand has it, for as long as one does.
+/// second, or in the third while it is held or has the keyboard.
 pub(super) fn dot(
     ui: &Ui,
     at: Pos2,
@@ -296,18 +296,23 @@ pub(super) fn dot(
     id: Id,
     inks: [Color32; 3],
     name: impl std::fmt::Display,
-) -> Option<Pos2> {
+) -> Response {
     let response = ui.interact(hold, id, Sense::click_and_drag());
     // A handle that moves both ways.
     crate::ui::cursor(&response, eframe::egui::CursorIcon::Move);
-    let held = response.dragged();
+    let held = response.dragged() || response.has_focus();
     let radius = if held || response.hovered() { 6.0 } else { 5.0 };
     let [ink, ring, lit] = inks;
     ui.painter().circle_filled(at, radius, ink);
     let ring = Stroke::new(1.5, if held { lit } else { ring });
     ui.painter().circle_stroke(at, radius, ring);
     crate::ui::accessible(&response, eframe::egui::WidgetType::Other, name);
-    response.interact_pointer_pos().filter(|_| held)
+    response
+}
+
+/// Where a hand has a [`dot`], for as long as one does.
+pub(super) fn held(dot: &Response) -> Option<Pos2> {
+    dot.interact_pointer_pos().filter(|_| dot.dragged())
 }
 
 // ------------------------------------------------------------------ the meters

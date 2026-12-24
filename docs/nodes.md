@@ -1376,7 +1376,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `colorrange`, `mask` |
+| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula`, `chromakey` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
@@ -1750,6 +1750,23 @@ knows the node by that alone.
 
 `Lens` into Color Range into an effect into the Output is that effect on those colors alone, for a
 clip as for any picture.
+
+`colorcurves` reads one of hue, saturation and brightness and changes one of them, the same or
+another: Hue vs Hue turns the green of a picture to pink. The curve is flat but for its **handles**,
+and a flat curve gives back the picture it was given.
+
+- **A handle** has a place along what is read and a change from -1 to 1: half a turn of hue either
+  way, or a saturation or a brightness from none to twice what it is, and no brighter than white.
+- **Width** is how far a handle reaches, falling off as a `smoothstep`. Between two the curve is a
+  mean that goes through both, however close they stand.
+- **Where hue is read a color counts by its saturation and brightness**, so grays and black stay as
+  they are, and so does skin while a far color is turned.
+- **The handles are the node's own value**, a `Value::Points` as Automation's recording is. The
+  node's tick publishes them as a list of its own, which the shader reads (`own_list`), so moving one
+  builds nothing.
+
+`NodeDef::curve` names the parts, and the canvas draws [the graph](ui.md#the-color-curve) on any node
+that has one.
 
 `chromakey` keys a soft edge as the mixture it is. Motion, hair and the lens make pixels that are
 a share `a` of the person and the rest of the screen, and the node works out `a`, takes the

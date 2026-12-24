@@ -40,6 +40,10 @@ fn rgb2hsv(c: vec3f) -> vec3f {
     return vec3f(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
 }
 
+fn hued(c: vec3f) -> f32 {
+    return saturate(c.y * c.z * 10.0);
+}
+
 fn checkerboard3_output(uv: vec2f) -> vec4f {
     let frequency = u.u_control_checkerboard3_frequency;
     let scaled_uv = uv * (frequency / 2.0);
@@ -84,7 +88,7 @@ fn colorrange1_color(uv: vec2f) -> vec4f {
     let color = rgb2hsv(unpremultiply(u.u_color_color4_output).rgb);
     let round = abs(fract(seen.x - (vignette5_mask(uv)) + 0.5) - 0.5);
     let along = abs(saturate(seen.yz) - saturate(vec2f(vignette6_mask(uv), vignette7_mask(uv))));
-    let apart = vec3f(mix(0.5, round, saturate(seen.y * seen.z * 10.0)), along);
+    let apart = vec3f(mix(0.5, round, hued(seen)), along);
     let reach = vec3f(0.5, 1.0, 1.0) / max(vec3f(u.u_control_colorrange1_hueQ, u.u_control_colorrange1_saturationQ, u.u_control_colorrange1_brightnessQ), vec3f(1.0));
     let share = 1.0 - smoothstep(reach, reach * (1.0 + max(vignette8_mask(uv), 1e-3)), apart);
     let inside = min(share.x, min(share.y, share.z));
@@ -98,7 +102,7 @@ fn colorrange1_mask(uv: vec2f) -> f32 {
     let color = rgb2hsv(unpremultiply(u.u_color_color4_output).rgb);
     let round = abs(fract(seen.x - (vignette5_mask(uv)) + 0.5) - 0.5);
     let along = abs(saturate(seen.yz) - saturate(vec2f(vignette6_mask(uv), vignette7_mask(uv))));
-    let apart = vec3f(mix(0.5, round, saturate(seen.y * seen.z * 10.0)), along);
+    let apart = vec3f(mix(0.5, round, hued(seen)), along);
     let reach = vec3f(0.5, 1.0, 1.0) / max(vec3f(u.u_control_colorrange1_hueQ, u.u_control_colorrange1_saturationQ, u.u_control_colorrange1_brightnessQ), vec3f(1.0));
     let share = 1.0 - smoothstep(reach, reach * (1.0 + max(vignette8_mask(uv), 1e-3)), apart);
     let inside = min(share.x, min(share.y, share.z));

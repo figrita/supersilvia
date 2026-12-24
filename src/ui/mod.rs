@@ -14,6 +14,7 @@ pub mod canvas;
 pub mod check;
 pub mod color;
 pub mod context;
+mod curves;
 pub mod emoji;
 pub mod eyedropper;
 pub mod far;
@@ -2741,8 +2742,9 @@ pub(in crate::ui) fn popups(
                 eyedropper::For::Waiting => (false, false),
                 eyedropper::For::Another => (true, false),
                 eyedropper::For::Color([r, g, b]) => {
+                    let bands = bands::put(graph, node, key, [r, g, b, 1.0]);
                     fx.commands
-                        .extend(bands::put(graph, node, key, [r, g, b, 1.0]));
+                        .extend(bands.or_else(|| curves::put(graph, node, key, [r, g, b])));
                     (true, false)
                 }
             }

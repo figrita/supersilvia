@@ -95,6 +95,12 @@ pub fn rgb([hue, saturation, brightness]: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// How much of a hue a color has, 0 for a gray and for black, from its hue, saturation and
+/// brightness.
+pub const HUED_WGSL: &str = "fn hued(c: vec3f) -> f32 {
+    return saturate(c.y * c.z * 10.0);
+}";
+
 const INSIDE: &str = "inside";
 
 /// `picture`, and `mask`: how much of it is kept.
@@ -128,7 +134,7 @@ fn kept(node: NodeId, ctx: &mut CompileContext<'_>) -> String {
     let seen = rgb2hsv(unpremultiply(picture).rgb);
 {color}    let round = abs(fract(seen.x - ({hue}) + 0.5) - 0.5);
     let along = abs(saturate(seen.yz) - saturate(vec2f({saturation}, {brightness})));
-    let apart = vec3f(mix(0.5, round, saturate(seen.y * seen.z * 10.0)), along);
+    let apart = vec3f(mix(0.5, round, hued(seen)), along);
     let reach = vec3f(0.5, 1.0, 1.0) / max(vec3f({of_hue}, {of_saturation}, {of_brightness}), vec3f(1.0));
     let share = 1.0 - smoothstep(reach, reach * (1.0 + max({softness}, 1e-3)), apart);
     let inside = min(share.x, min(share.y, share.z));
@@ -198,7 +204,7 @@ pub static DEF: NodeDef = NodeDef {
     // Strong reds, oranges and yellows that are not dark: fire, a sunset, and not a face.
     hidden: &[
         q("hueQ", "Hue Q", 5.0),
-        q("saturationQ", "Saturation Q", 3.0),
+        q("saturationQ", "Saturation Q", 3.5),
         q("brightnessQ", "Brightness Q", 2.0),
     ],
     bands: Some(&Bands {
@@ -220,7 +226,7 @@ pub static DEF: NodeDef = NodeDef {
         switch: true,
         ..OptionDef::EMPTY
     }],
-    wgsl_utils: &[RGB2HSV_WGSL],
+    wgsl_utils: &[RGB2HSV_WGSL, HUED_WGSL],
     outputs: &[
         OutputDef {
             key: "color",

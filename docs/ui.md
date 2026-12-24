@@ -1704,8 +1704,8 @@ than as an absent measurement.
   | a node's header, the body around its rows, a port | open hand |
   | a node carried, the view panned, a cable in flight, a minimap or a workspace card dragged | closed hand |
   | a port a cable in flight can neither land on nor be carried to | not allowed |
-  | the drawing canvas, the XY Pad's square, the viewfinder, the color picker's square, the whole window while the eyedropper is armed | crosshair; a closed hand while the puck is held or the viewfinder is dragged |
-  | the audio scope's band handle and a color band's dot, which move both ways | move |
+  | the drawing canvas, the XY Pad's square, the viewfinder, the color picker's square, the whole window while the eyedropper is armed, a color curve's graph | crosshair; a closed hand while the puck is held or the viewfinder is dragged |
+  | the audio scope's band handle, a color band's dot and a handle of a color curve, which move both ways | move |
   | a threshold on a meter | east-west resize |
   | the color picker's two bars | north-south resize |
   | the header's `?`, the amber `⚠`, a fault flag, a MIDI mark | help |
@@ -2993,6 +2993,19 @@ drag is one undo step.
 - A cable into the row says where the band is, and the dot goes with it. A drag then moves the Q.
 - The **Color** row has the [eyedropper](#the-eyedropper) beside its swatch. A color taken by it, or
   picked in the popup, puts the three dots on it.
+
+### The color curve
+
+**Color Curves' graph is a row of its own under the Input** (`Row::Curve`, `ui/curves.rs`), with the
+eyedropper and the two menus over it. Sideways is what is read, up and down is the change, and the
+dashed line along the middle is none. What lies between that line and the curve is filled with the
+colors that come out. The histogram of the color bands is behind it, muted.
+
+- The eyedropper puts a handle at the color taken, and a double-click on the graph one where it was.
+  It stands on the curve as it is, so nothing changes until it is dragged.
+- A double-click on a handle takes it away, and so does `Delete` for the last one pressed, which has
+  the keyboard, so the node is not deleted. Each is one undo step.
+- A gray has no hue, so taking one on a graph of hues does nothing.
 
 ## The axes chip
 

@@ -21,17 +21,19 @@ use crate::synth::PortThumb;
 use crate::ui::context::{CanvasFrame, NodeCtx};
 use crate::ui::icon::{self, Icon};
 use crate::ui::{Effects, OpenControl, color, node_widget, number, scope, surface, theme};
-use eframe::egui::{Color32, Pos2, Rect, Sense, Ui, Vec2, WidgetType, lerp, pos2, vec2};
+use eframe::egui::{
+    Color32, CursorIcon, Rect, Response, Sense, Ui, Vec2, WidgetType, lerp, pos2, vec2,
+};
 
 /// Columns in a graph.
-const COLUMNS: usize = 68;
+pub(super) const COLUMNS: usize = 68;
 
 /// The eyedropper beside the color, and the clear space between the two.
-const DROPPER: f32 = 24.0;
+pub(super) const DROPPER: f32 = 24.0;
 const GAP: f32 = 4.0;
 
 /// How far the dot stays from the edges of a graph, so that all of it is on it.
-const MARGIN: f32 = 6.0;
+pub(super) const MARGIN: f32 = 6.0;
 
 /// Draw the row of the input `key` where it is one of a node's bands or their color, with its
 /// control in `slot`. False where it is a row like any other.
@@ -128,39 +130,56 @@ fn swatch(
     let free = cx.frame.graph.source_of(PortRef::new(node, key)).is_none();
     let name = cx.control(key);
 
-    let dropper = slot.with_max_x(slot.min.x + DROPPER * zoom);
+    let button = slot.with_max_x(slot.min.x + DROPPER * zoom);
+    dropper(ui, cx, open, key, button, free);
+    let rest = slot.with_min_x(button.max.x + GAP * zoom);
+    let swatch = color::swatch(ui, rest, name, value, theme, free, false, zoom);
+    hand(&swatch, free);
+    if swatch.clicked() {
+        let at = cx.world(rest.left_bottom());
+        node_widget::toggle(open, OpenControl::Color { node, key, at });
+    }
+}
+
+fn hand(part: &Response, free: bool) {
+    if free {
+        crate::ui::cursor(part, CursorIcon::PointingHand);
+    } else {
+        crate::ui::refused(part);
+    }
+}
+
+/// The button that takes a color off a picture for `key` of the node: [`put`] or
+/// `curves::put` says what becomes of it.
+pub(super) fn dropper(
+    ui: &Ui,
+    cx: &NodeCtx<'_>,
+    open: &mut Option<OpenControl>,
+    key: &'static str,
+    rect: Rect,
+    free: bool,
+) {
+    let (theme, zoom, node) = (cx.theme(), cx.zoom(), cx.id);
     let sense = if free { Sense::click() } else { Sense::hover() };
-    let button = ui.interact(dropper, ui.id().with(("dropper", node)), sense);
+    let button = ui.interact(rect, ui.id().with(("dropper", node)), sense);
     let armed = *open == Some(OpenControl::Eyedropper { node, key });
     let face = match (armed, free && button.hovered()) {
         (true, _) => theme.bg_active(),
         (false, true) => theme.bg_hover(),
         (false, false) => theme.bg_interactive(),
     };
-    surface::raised(ui.painter(), dropper, theme::RADIUS_SM, face, theme.edge());
+    surface::raised(ui.painter(), rect, theme::RADIUS_SM, face, theme.edge());
     let ink = if free {
         theme.text_primary()
     } else {
         theme.text_disabled()
     };
-    let mark = Rect::from_center_size(dropper.center(), Vec2::splat(14.0 * zoom));
+    let mark = Rect::from_center_size(rect.center(), Vec2::splat(14.0 * zoom));
     icon::paint(ui.painter(), mark, Icon::Eyedropper, ink);
-    let said = format_args!("{name} from a picture");
+    let said = format_args!("{} from a picture", cx.control(key));
     crate::ui::accessible(&button, WidgetType::Button, said);
 
-    let rest = slot.with_min_x(dropper.max.x + GAP * zoom);
-    let swatch = color::swatch(ui, rest, name, value, theme, free, false, zoom);
-    for part in [&button, &swatch] {
-        if free {
-            crate::ui::cursor(part, eframe::egui::CursorIcon::PointingHand);
-        } else {
-            crate::ui::refused(part);
-        }
-    }
-    if swatch.clicked() {
-        let at = cx.world(rest.left_bottom());
-        node_widget::toggle(open, OpenControl::Color { node, key, at });
-    }
+    hand(&button, free);
     if button
         .on_hover_text("Take a color from a picture")
         .clicked()
@@ -222,7 +241,7 @@ fn graph(
     let inks = [theme.text_primary(), theme.well(), theme.primary()];
     let id = ui.id().with(("graph", cx.id, key));
     let name = format_args!("{} {:.2} Q {q:.1}", cx.control(key), at[of]);
-    let to: Pos2 = scope::dot(ui, dot, rect, id, inks, name)?;
+    let to = scope::held(&scope::dot(ui, dot, rect, id, inks, name))?;
 
     let up = 1.0 - (to.y - plot.min.y) / plot.height().max(1.0);
     let q = scope::log_value(up, Q_MIN, Q_MAX);
@@ -239,7 +258,7 @@ fn graph(
 
 /// How much of a picture is at each place on the graph `of` its hues, its saturations or its
 /// brightnesses, against the most there is at any: by its root, so what there is little of is seen.
-fn histogram(thumb: &PortThumb, of: usize) -> [f32; COLUMNS] {
+pub(super) fn histogram(thumb: &PortThumb, of: usize) -> [f32; COLUMNS] {
     let mut count = [0.0; COLUMNS];
     for word in thumb.words.iter().filter(|_| !thumb.number) {
         let [r, g, b, a] = word.to_le_bytes().map(f32::from);

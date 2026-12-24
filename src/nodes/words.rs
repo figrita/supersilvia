@@ -90,6 +90,10 @@ const WORDS: &[(&str, &str)] = &[
          blacks white balance temperature warmth tint saturation vibrance",
     ),
     (
+        "colorcurves",
+        "hue vs saturation brightness grade grading selective recolor replace turn eyedropper",
+    ),
+    (
         "colorformula",
         "math expression code equation shader script warp displace function program glsl hlsl \
          picture sample",

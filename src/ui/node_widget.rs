@@ -2306,6 +2306,7 @@ pub fn controls(
         return;
     }
     input_controls(ui, cx, fx, open);
+    crate::ui::curves::row(ui, cx, fx, open);
     axes_chips(ui, cx, open);
     // The headings a run of inputs folds under — a moving node's time rows, a shape's turn
     // and scale — the same bar again, with any option it carries on the bar's right end (the
@@ -3880,6 +3881,15 @@ const SELECT_PAD: f32 = 6.0;
 const CHEVRON: f32 = 3.5;
 const CHEVRON_GAP: f32 = 6.0;
 
+/// How wide everything a select's box holds is besides its label, in world units.
+fn select_furniture(select: &Select<'_>) -> f32 {
+    let chevron = match select.state {
+        SelectState::Overridden => 0.0,
+        SelectState::Open | SelectState::Idle => CHEVRON * 2.0 + CHEVRON_GAP,
+    };
+    SELECT_PAD * 2.0 + chevron
+}
+
 /// A select, drawn right-aligned in its row and grown to fit what it holds.
 ///
 /// **It hugs its value.** The design system's select is a native `<select>` with `padding: 4px
@@ -3901,19 +3911,10 @@ pub(in crate::ui) fn select_button(
     theme: &crate::ui::theme::Theme,
     zoom: f32,
 ) -> Response {
-    let font = tiny(zoom);
-    let chevron = select.state != SelectState::Overridden;
-    let pad = SELECT_PAD * zoom;
-    // Everything the box holds besides the label.
-    let furniture = pad * 2.0
-        + if chevron {
-            (CHEVRON * 2.0 + CHEVRON_GAP) * zoom
-        } else {
-            0.0
-        };
-    let (shown, text_w) = fit_text(
+    let furniture = select_furniture(select) * zoom;
+    let (_, text_w) = fit_text(
         ui.ctx(),
-        &font,
+        &tiny(zoom),
         select.value,
         (room - furniture).max(0.0),
         select.keep,
@@ -3927,6 +3928,31 @@ pub(in crate::ui) fn select_button(
             band.center().y - height * 0.5,
         ),
         vec2(width, height),
+    );
+
+    select_box(ui, rect, name, select, theme, zoom)
+}
+
+/// [`select_button`], in a box of a given size.
+pub(in crate::ui) fn select_box(
+    ui: &mut Ui,
+    rect: Rect,
+    name: impl crate::ui::Name,
+    select: &Select<'_>,
+    theme: &crate::ui::theme::Theme,
+    zoom: f32,
+) -> Response {
+    let font = tiny(zoom);
+    let chevron = select.state != SelectState::Overridden;
+    let pad = SELECT_PAD * zoom;
+    let room = rect.width() - select_furniture(select) * zoom;
+    let (shown, _) = fit_text(
+        ui.ctx(),
+        &font,
+        select.value,
+        // What was measured to fit does, whatever its box was rounded to.
+        room.max(0.0) + 0.01,
+        select.keep,
     );
 
     let sense = if chevron {
