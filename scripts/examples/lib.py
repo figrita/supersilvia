@@ -96,7 +96,7 @@ class Workspace:
         self.reg = project.reg
         self.name = name
         self.blurb = blurb
-        # "video" or "solids": which library the workspace's menu leads with.
+        # "video" or "solids", which library the workspace's menu leads with, or "timeline".
         self.kind = kind
         self.nodes = []
         self.connections = []
@@ -378,10 +378,19 @@ class Workspace:
             "name": self.name,
             "kind": self.kind,
             "blurb": self.blurb,
-            "layout": "linear",
+            "layout": "canvas" if self.kind == "timeline" else "linear",
             "nodes": self.nodes,
             "connections": self.connections,
         }
+
+
+def repatch(timeline, shift):
+    """Point a timeline's clips at patches whose nodes are `shift` further on."""
+    for clip in (clip for row in timeline["rows"] for clip in row["clips"]):
+        if "output" in clip["source"]:
+            clip["source"]["output"] += shift
+        if "through" in clip:
+            clip["through"] += shift
 
 
 class Project:
@@ -459,21 +468,26 @@ class Project:
         ws_a.connections.append(c)
 
     def adopt(self, example):
-        """Take `example`'s workspace in as a tab of this project, renumbered past this one's
-        ids, for a preview holding many examples."""
-        ws = example.ws
+        """Take `example`'s workspaces in as tabs of this project, what it brought along before
+        its own, renumbered past this one's ids: a preview holding many examples, or a timeline
+        with the patches it plays."""
         shift = self._node
-        ws.id = self.next_workspace()
-        for n in ws.nodes:
-            n["id"] += shift
-        for c in ws.connections:
-            c["from"]["node"] += shift
-            c["to"]["node"] += shift
+        spaces = [ws for ws in example.project.workspaces if ws is not example.ws]
+        for ws in [*spaces, example.ws]:
+            ws.id = self.next_workspace()
+            for n in ws.nodes:
+                n["id"] += shift
+                for value in n.get("values", {}).values():
+                    if "Timeline" in value:
+                        repatch(value["Timeline"], shift)
+            for c in ws.connections:
+                c["from"]["node"] += shift
+                c["to"]["node"] += shift
+            ws.project = self
+            for n in ws.nodes:
+                self.owner[n["id"]] = (ws, n)
+            self.workspaces.append(ws)
         self._node += example.project._node
-        ws.project = self
-        for n in ws.nodes:
-            self.owner[n["id"]] = (ws, n)
-        self.workspaces.append(ws)
 
     def write(self, root):
         root.mkdir(parents=True, exist_ok=True)
@@ -518,6 +532,10 @@ class Example:
 
     def check(self):
         slugs = {n["slug"] for n in self.ws.nodes}
+        if self.ws.kind == "timeline":
+            # The one node a timeline's tab is. Its words are its note.
+            assert [n["slug"] for n in self.ws.nodes] == ["timeline"], f"{self.title}: more than a timeline"
+            return
         bad = slugs & FORBIDDEN
         assert not bad, f"{self.title}: holds {sorted(bad)}, which open a device or a file"
         assert "note" in slugs, f"{self.title}: no note saying what to look at"
@@ -525,9 +543,19 @@ class Example:
         for n in self.ws.nodes:
             assert "file" not in n["options"], f"{self.title}: {n['slug']} names a file"
 
+    def bring(self, example):
+        """Take `example`'s patch along, for a clip to show, and say which node its Output is."""
+        example.check()
+        self.project.adopt(example)
+        return next(n["id"] for n in example.ws.nodes if n["slug"] == "output")
+
     def file(self):
         self.check()
-        return self.ws.file()
+        file = self.ws.file()
+        patches = [ws.file() for ws in self.project.workspaces if ws is not self.ws]
+        if patches:
+            file["patches"] = patches
+        return file
 
 
 def file_name(index, title):

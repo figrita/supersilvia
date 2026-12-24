@@ -20,7 +20,7 @@ use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::effects::Chains;
 use crate::timeline::edit::{Edit, Lifted};
-use crate::timeline::wave::Wave;
+use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
@@ -38,6 +38,8 @@ pub struct View<'a> {
     pub node: NodeId,
     pub timeline: &'a Arc<Timeline>,
     pub head: Head,
+    /// How loud it is.
+    pub loud: Loud,
     pub media: &'a dyn Media,
     /// What is in the patches its clips are shown through.
     pub chains: &'a Chains,
@@ -245,11 +247,13 @@ pub enum On {
     Beneath { clicked: Option<RowId>, at: Frames },
 }
 
-/// Where on the rows files were let go of.
+/// Where files were let go of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LetGo {
     /// On a frame, and a row counted from the middle ([`crate::timeline::edit::placing`]).
     At(Frames, usize),
+    /// Nowhere on them: from the playhead's frame on ([`crate::timeline::edit::clear_from`]).
+    Next(Frames),
     /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
     On(ClipId),
 }

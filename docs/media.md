@@ -394,9 +394,17 @@ render never makes a sound.
 One device, shared. Each source owns a channel holding samples at the device's rate, resampled
 on the way in by linear interpolation carrying its phase across blocks. The mix sums every
 channel at its volume, left and right by turns over the device's channels, and holds the sum
-under full: nothing under 0.9 is touched, and what is over it is bent rather than cut. The queue is a `Mutex<VecDeque>` rather than a lock-free ring, because a lock-free ring
+under full. The queue is a `Mutex<VecDeque>` rather than a lock-free ring, because a lock-free ring
 means `unsafe` and `unsafe` lives in `render/`; the output callback uses `try_lock` and plays
 silence rather than waiting, so contention is a click and never a stall.
+
+**A sum over full is turned down, not cut off** (`audio/limit.rs`). Up to 0.99 of full every sample
+is what the sources add up to. Over it a limiter turns both sides down together, over the 5
+milliseconds before the peak, keeps them down for 25 and lets them back over half a second at most,
+so the wave keeps its shape: a tone at 1.4 times full comes out at 0.99 with under 0.2 % that is
+not the tone. The speakers and a file have the same limiter. It has to see 5 milliseconds ahead, so
+the speakers are that much later; a file is not, since its writer waits for them instead
+(`Tape::take`), and what a file has does not depend on how it was cut into blocks.
 
 **A file being made is one more listener on that mix** (`audio/tape.rs`). A `Tape` is a run of
 stereo at 48 kHz that starts on the file's first moment, and every source adds to it what it
@@ -1144,7 +1152,7 @@ Past either end of the file the nearest frame there is stays.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
-drawn. A slot holds one decoder, one still or GIF, or one picture of words. More than 32 at once and
+drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and
 the rest are not shown, which the node says.
 
 **What plays next is opened before it is seen** (`nodes/timeline/near.rs`): up to four clips a row
@@ -1156,8 +1164,9 @@ a second later. Decoders are opened and closed on threads of their own (`video/r
 
 **On Linux every pipeline has the one VA-API display** (`platform::video::one_display`), which is
 never closed. Intel's driver keeps some things of all displays in one place and frees them when any
-is closed, so a decoder closed while another opened took the app down about once in a thousand. It
-is also quicker: a decoder no longer loads the driver to open.
+is closed, so a decoder closed while another opened took the app down about once in a thousand.
+Twenty-four 1080p decoders stepping together take 21 ms a frame with it, the same as with a display
+each, as long as frames stay on the GPU. Copied to system memory they take 56 ms and not 22.
 
 **A video plays from the conversion a Video node makes**, at the same cap, so a file on both is
 converted once. The clips near the playhead are converted first and at once, and the others one at a
@@ -1183,6 +1192,11 @@ panel in proportion. A Scale that moves is one picture for the whole clip and no
 wide or tall words stop sooner, at 7680 pixels a side. What Pop and Zoom add for a moment is not
 counted, so words that come in that way are pixel for pixel once they stand still. Through a patch
 words are drawn at the frame's size, and a Scale enlarges the patch's picture.
+
+**A color is drawn in the tick that first wants it** (`nodes/timeline/paint.rs`), and again when it or
+the frame changes. It is a picture about 144 pixels along its shorter side with the frame's shape,
+which the renderer stretches: within a level of the gradient it stands for, and a plain color is
+exactly itself.
 
 **A clip shown through a patch is played as any is**, and its picture goes to the patch
 (`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
@@ -1412,7 +1426,8 @@ and its rate from what the file is and never from a guess. A video with no pictu
 as the sound it has. A file that cannot be read is not, and says why.
 
 A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
-the tab, or with no place given, goes to the playhead. A folder, and a file no row holds, is refused
+the tab, or with no place given, goes to the playhead or after the clips there, as one
+[added from Media](ui.md#the-main-input-panel) does. A folder, and a file no row holds, is refused
 and what was dropped with it goes on. Where a project is replaced meanwhile, nothing is put down.
 
 ## The file button

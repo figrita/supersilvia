@@ -63,8 +63,8 @@ the timeline. It has four parts, and the first is the one already there:
 
 In the document a timeline is one node, an Output whose one value is its clips, alone on a workspace
 with no canvas. Nobody sees it as a node; it is what makes it an output, saved, undone and duplicated
-with no code of its own. It holds references into the one graph and the project's media, so it travels
-with the project and is not exported alone.
+with no code of its own. It holds references into the one graph and the project's media, so it is
+exported with the patches it plays and the files on it.
 
 ## Rows and clips
 
@@ -159,6 +159,8 @@ front.
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
 | `Ctrl` and drag its middle | slips it: another part of the file, in the same place |
 | `Ctrl` and drag a cut | rolls it: both edges together |
+| `Alt` and click a row's eye or speaker | only that row of its kind, and again for the others back |
+| drag the line under a row's name | makes the row taller or shorter; double-click puts it back |
 | `Space` | plays and stops, while a timeline is in front |
 | Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
 | Up and Down | the playhead to the cut or the mark before or after |
@@ -269,6 +271,9 @@ A **text clip** has the Text node's face, size and alignment, with a fill, an ou
 behind it, and is placed by the same handles as a picture, sharp at any Scale. A few **styles** come with it and a
 person's own are saved beside them.
 
+A **color clip** is one color over the whole frame, or a gradient from one to another: behind a title,
+cut down to a bar behind a name, or a flash. It is placed, cut, faded and patched as a picture is.
+
 **Captions** are text clips on a row of their own in front of the pictures, one style for all of
 them, typed in a list with their times beside them. A `.srt` file is read and written. A style can light each word in
 turn, spread over the line's time by the length of the words. Nothing listens and writes them down:
@@ -280,7 +285,7 @@ A text port's words can fill a text clip, so a patch can write on the video.
 
 A video brings its sound with it as a second clip on a Sound row, linked so the two move and trim
 together, and unlinked with one click. A sound clip has a volume, two fades and a waveform, and a
-row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
+row has a switch that silences it. Rows add up and the sum is held under full by a limiter.
 
 **Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
 with the speed as tape does, which is what a scrub sounds like either way. At any speed it stays in

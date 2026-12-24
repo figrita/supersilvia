@@ -6,13 +6,14 @@
 //! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
 //! and a wave another.
 
-use super::super::naming::called;
+use super::super::naming::{called, called_in_full};
 use super::super::{Film, State, View};
 use super::lay::{Lane, Lay};
 use super::time;
 use crate::graph::NodeId;
 use crate::render::viewer::{Corners, Fit};
 use crate::timeline::curve::Curve;
+use crate::timeline::paint::Spread;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, End, Fps, Frames, Knob, Row, RowKind, Source, Timeline};
 use crate::ui::Thumbnail;
@@ -20,8 +21,8 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::theme::{self, Hsl, Theme};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Color32, CornerRadius, Galley, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui,
-    WidgetInfo, WidgetType, epaint::Vertex, pos2, vec2,
+    Color32, CornerRadius, Galley, Mesh, Painter, Pos2, Rangef, Rect, Shape, Stroke, StrokeKind,
+    Ui, WidgetInfo, WidgetType, epaint::Vertex, pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -35,6 +36,9 @@ const SMALL: f32 = 10.5;
 /// The least width a clip's keys are shown at, and how far they are from its foot.
 const KEYED: f32 = 40.0;
 const KEY_UP: f32 = 7.0;
+
+/// The least room under a name for a picture or a wave to be drawn there.
+const DEEP: f32 = 8.0;
 
 /// How far from the middle of a fade's handle a name keeps.
 const GRIP: f32 = 7.0;
@@ -131,6 +135,39 @@ fn volume_at(up: f32) -> f32 {
     }
 }
 
+/// The points of a line whose height is `at` across `seen`, with keys at these places on it: as
+/// few as look as round as it is, and one at every key, so its corners are sharp.
+fn along(seen: Rangef, keys: impl Iterator<Item = f32>, at: impl Fn(f32) -> f32) -> Vec<Pos2> {
+    let mut last = pos2(seen.min, at(seen.min));
+    let mut points = vec![last];
+    // How high the last key was, on a point of the line or too near one for its own.
+    let mut key = last.y;
+    let keys = keys.skip_while(|x| *x <= seen.min);
+    for x in keys.take_while(|x| *x < seen.max).chain([seen.max]) {
+        let wide = x - last.x;
+        if wide < 2.0 && x < seen.max {
+            key = at(x);
+            continue;
+        }
+        // Just before it, since one that is held is only there on it.
+        let before = pos2(x, at(x - 0.01));
+        // A way eased over this height is within a quarter of a point of so many straight ones.
+        let pieces = (3.0 * (before.y - key).abs()).sqrt().ceil();
+        let pieces = pieces.min(wide / 2.0).max(1.0) as usize;
+        points.extend((1..pieces).map(|i| {
+            let x = last.x + wide * i as f32 / pieces as f32;
+            pos2(x, at(x))
+        }));
+        points.push(before);
+        last = pos2(x, at(x));
+        if (last.y - before.y).abs() > 0.5 {
+            points.push(last);
+        }
+        key = last.y;
+    }
+    points
+}
+
 /// What a clip's Volume on `frame` is with its line `up` points higher there, in the steps the
 /// panel's number has. `catching`, it stays where the sound is as loud as its file for a little.
 pub(super) fn louder(
@@ -201,6 +238,8 @@ pub(super) fn spot(
 
 /// The colors of one kind of clip.
 struct Look {
+    /// What is written on it.
+    ink: Color32,
     body: Color32,
     name: Color32,
     edge: Color32,
@@ -213,6 +252,7 @@ fn look(theme: &Theme, source: &Source) -> Look {
     let of = |hue: Hsl, s: f32| {
         let at = |s: f32, l: f32| hue.with((hue.s * s).min(0.7), l).color();
         Look {
+            ink: theme.text_primary(),
             body: at(s * 0.8, 0.2),
             name: at(s, 0.32),
             edge: at(s, 0.42),
@@ -224,7 +264,46 @@ fn look(theme: &Theme, source: &Source) -> Look {
         Source::Output(_) => of(theme.number, 0.5),
         Source::Text(_) => of(theme.event, 0.5),
         Source::Sound(_) => of(theme.solid, 0.42),
+        // Its own color, whatever it is, on what would be there without it.
+        Source::Color(paint) => {
+            let body = seen_through(theme, paint.over((1, 1)).at(0.5, 0.5));
+            let ink = theme::reading(body);
+            Look {
+                ink,
+                body,
+                name: body,
+                edge: body.lerp_to_gamma(ink, 0.35),
+                wave: body,
+            }
+        }
     }
+}
+
+/// What a wave is drawn in.
+pub(super) fn wave_ink(theme: &Theme) -> Color32 {
+    look(theme, &Source::Sound(String::new())).wave
+}
+
+/// A premultiplied color as it is over an empty row.
+fn seen_through(theme: &Theme, [r, g, b, a]: [u8; 4]) -> Color32 {
+    let row = theme.bg_sunken();
+    row.blend(Color32::from_rgba_premultiplied(r, g, b, a))
+}
+
+/// A gradient over a clip, squeezed to its shape as the frame would be: between the corners of a
+/// quad two colors are mixed as they are on the frame.
+fn gradient(theme: &Theme, spread: &Spread, rect: Rect) -> Shape {
+    let mut mesh = Mesh::default();
+    for (across, down) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        mesh.vertices.push(Vertex {
+            pos: rect.lerp_inside(vec2(across, down)),
+            uv: eframe::egui::epaint::WHITE_UV,
+            color: seen_through(theme, spread.at(across.into(), down.into())),
+        });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    Shape::mesh(mesh)
 }
 
 /// What the rows are drawn from.
@@ -307,7 +386,7 @@ impl Drawing<'_, '_> {
     fn clip(&self, painter: &Painter, clip: &Clip, rect: Rect, clear: f32) -> Option<Thumbnail> {
         let (theme, media) = (self.view.theme, self.view.media);
         let state = media.state(&clip.source);
-        let look = look(theme, &clip.source);
+        let mut look = look(theme, &clip.source);
         let grips = self.grips(clip, rect);
         // A hair of the row between two that meet.
         let whole = rect;
@@ -331,7 +410,18 @@ impl Drawing<'_, '_> {
         painter.rect_filled(rect, radius, body);
         let (name, below) = rect.split_top_bottom_at_y(rect.min.y + NAME);
         let mut thumbnail = None;
-        if !words && !missing {
+        if let Source::Color(paint) = &clip.source
+            && paint.to.is_some()
+        {
+            let spread = paint.over(self.timeline.frame);
+            painter.add(gradient(theme, &spread, rect.shrink(1.0)));
+            // Its name is on one part of it.
+            let at = rect.min.x.max(clear) + 20.0;
+            let at = ((at - rect.min.x) / rect.width()).clamp(0.0, 1.0);
+            let down = (NAME * 0.5 / rect.height()).min(1.0);
+            let under = spread.at(at.into(), down.into());
+            look.ink = theme::reading(seen_through(theme, under));
+        } else if !words && !missing {
             let top = CornerRadius {
                 sw: 0,
                 se: 0,
@@ -339,11 +429,13 @@ impl Drawing<'_, '_> {
             };
             painter.rect_filled(name, top, strip);
             let inner = below.with_max_y(rect.max.y - 1.0);
-            if let Some(film) = media.film(&clip.source) {
+            let deep = inner.height() >= DEEP;
+            if let Some(film) = media.film(&clip.source).filter(|_| deep) {
                 let inner = inner.shrink2(vec2(1.0, 0.0));
                 painter.add(film_strip(self.lay, clip, &film, inner, self.timeline.fps));
             }
             if clip.source.kind() == RowKind::Sound
+                && deep
                 && let Some(wave) = media.wave(&clip.source)
             {
                 let inner = inner.shrink2(vec2(0.0, 2.0));
@@ -378,7 +470,7 @@ impl Drawing<'_, '_> {
                 },
             ),
         );
-        self.says(painter, clip, room, state, grips);
+        self.says(painter, clip, (room, look.ink), state, grips);
         thumbnail
     }
 
@@ -395,12 +487,11 @@ impl Drawing<'_, '_> {
         &self,
         painter: &Painter,
         clip: &Clip,
-        mut room: Rect,
+        (mut room, ink): (Rect, Color32),
         state: State,
         grips: Option<[Pos2; 2]>,
     ) {
         let theme = self.view.theme;
-        let ink = theme.text_primary();
         let small = theme::ui_font(SMALL);
         let size = if matches!(clip.source, Source::Text(_)) {
             theme::FONT_BASE
@@ -505,26 +596,21 @@ impl Drawing<'_, '_> {
         let seen = room.with_max_x(room.max.x - 1.0);
         let seen = seen.intersect(self.lay.lanes).x_range();
         let start = clip.start as f64;
-        let point = |x: f32| {
-            let volume = clip.knob_at(Knob::Volume, self.lay.frame(x) - start);
-            pos2(x, room.max.y - line_up(volume) * room.height())
-        };
-        let mut points = vec![point(seen.min)];
-        if clip.curves.contains_key(&Knob::Volume) {
-            let mut x = seen.min + 3.0;
-            while x < seen.max {
-                points.push(point(x));
-                x += 3.0;
-            }
-        }
-        points.push(point(seen.max));
+        let down = |volume: f32| room.max.y - line_up(volume) * room.height();
         let ink = self.view.theme.text_primary();
         let stroke = if self.hot == Some(Spot::Volume(clip.id)) {
             Stroke::new(2.0, ink)
         } else {
             Stroke::new(1.0, ink.gamma_multiply(0.75))
         };
-        painter.add(Shape::line(points, stroke));
+        if let Some(curve) = clip.curves.get(&Knob::Volume) {
+            let keys = curve.keys().iter();
+            let keys = keys.map(|key| self.lay.x((clip.start + key.at) as f64));
+            let at = |x: f32| down(curve.at(self.lay.frame(x) - start));
+            painter.add(Shape::line(along(seen, keys, at), stroke));
+        } else {
+            painter.hline(seen, down(clip.knob_at(Knob::Volume, 0.0)), stroke);
+        }
     }
 
     /// A fade as the slope it is: what it takes away is dark.
@@ -581,6 +667,12 @@ impl Drawing<'_, '_> {
         let shown = rect.with_max_x((rect.max.x - 1.0).max(rect.min.x + 2.0));
         if let Some(stroke) = outline {
             painter.rect_stroke(shown, theme::RADIUS_SM, stroke, StrokeKind::Inside);
+            // On a color as light as the outline there is a dark line inside it.
+            if matches!(clip.source, Source::Color(_)) {
+                let line = Stroke::new(1.0, theme.edge());
+                let inner = shown.shrink(stroke.width);
+                painter.rect_stroke(inner, theme::RADIUS_SHARP, line, StrokeKind::Inside);
+            }
         }
         if let Some(Spot::End(_, end)) = hot {
             let wide = 3.0_f32.min(shown.width());
@@ -620,14 +712,14 @@ impl Drawing<'_, '_> {
         }
     }
 
-    /// The clip in the accessibility tree: what it is called, the row it is on and where it
-    /// starts, which no other clip there has.
+    /// The clip in the accessibility tree: what it is called, with all of its effects where the
+    /// row has room for two, the row it is on and where it starts, which no other clip there has.
     fn name_it(&self, ui: &mut Ui, clip: &Clip, rect: Rect, row: &Row) {
         let seen = rect.intersect(self.lay.lanes);
         let id = ui.id().with(("clip", clip.id));
         let named = ui.interact(seen, id, eframe::egui::Sense::hover());
         named.widget_info(|| {
-            let name = called(self.view, clip);
+            let name = called_in_full(self.view, clip);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             WidgetInfo::selected(
@@ -746,4 +838,71 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
         }
     }
     Shape::mesh(mesh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeline::curve::{Ease, Key};
+
+    /// The line of a curve over a thousand points, a hundred high.
+    fn line(keys: &[(Frames, f32, Ease)]) -> (Vec<Pos2>, impl Fn(f32) -> f32) {
+        let mut keys = keys
+            .iter()
+            .map(|&(at, value, ease)| Key { at, value, ease });
+        let mut curve = Curve::new(keys.next().unwrap());
+        for key in keys {
+            curve.put(key.at, key.value);
+            curve.ease(key.at, key.ease);
+        }
+        let places: Vec<f32> = curve.keys().iter().map(|key| key.at as f32).collect();
+        let at = move |x: f32| 100.0 * curve.at(x.into());
+        (along(Rangef::new(0.0, 1000.0), places.into_iter(), &at), at)
+    }
+
+    #[test]
+    fn a_line_has_few_points_and_is_where_its_curve_is() {
+        let keys = [
+            (100, 1.0, Ease::Smooth),
+            (200, 0.2, Ease::Straight),
+            (500, 0.9, Ease::In),
+            (540, 0.1, Ease::Hold),
+            (700, 0.8, Ease::Out),
+            (1400, 0.0, Ease::Smooth),
+        ];
+        let (points, at) = line(&keys);
+        assert!(points.len() < 90, "{}", points.len());
+        for pair in points.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            assert!(from.x <= to.x);
+            for part in [0.25, 0.5, 0.75] {
+                let on = from + (to - from) * part;
+                // Up a held key's step it is on its way between the two.
+                let off = if from.x < to.x { on.y - at(on.x) } else { 0.0 };
+                assert!(off.abs() < 0.3, "{off} at {}", on.x);
+            }
+        }
+        // The step is straight up, on its key.
+        let step = points.windows(2).find(|p| p[0].x == p[1].x);
+        assert_eq!(
+            step.map(|p| (p[0].x, p[0].y, p[1].y)),
+            Some((700.0, 10.0, 80.0))
+        );
+    }
+
+    /// However many keys there are, there are no more points than the window has room for.
+    #[test]
+    fn a_line_with_a_key_on_every_frame_is_as_long_as_the_window() {
+        let ends = [0.0, 1.0];
+        let every = (0..1000).map(|at| (at, ends[at as usize % 2], Ease::Smooth));
+        let (points, _) = line(&every.collect::<Vec<_>>());
+        assert!(points.len() <= 1002, "{}", points.len());
+        // A key too near the last point to have its own is still what the line leaves from.
+        let (points, _) = line(&[
+            (0, 1.0, Ease::Smooth),
+            (1, 0.0, Ease::Smooth),
+            (900, 1.0, Ease::Smooth),
+        ]);
+        assert!(points[1].y < 20.0, "{:?}", points[1]);
+    }
 }

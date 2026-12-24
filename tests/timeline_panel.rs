@@ -1423,6 +1423,80 @@ fn pick(tab: &mut Tab<'_>, list: &str, choice: &str) {
     tab.h.run_steps(2);
 }
 
+/// Open a swatch and type a color into its picker.
+fn paint(tab: &mut Tab<'_>, swatch: &str, typed_in: &str) {
+    let swatch = tab.h.get_by_label_contains(swatch).rect().center();
+    tab.click(swatch);
+    let fields = tab.h.query_all_by_role(egui::accesskit::Role::TextInput);
+    let mut fields = fields.collect::<Vec<_>>().into_iter();
+    let hex = |n: &egui_kittest::Node<'_>| n.value().is_some_and(|v| v.starts_with('#'));
+    fields.find(hex).expect("the picker's field").focus();
+    drop(fields);
+    tab.h.step();
+    tab.h
+        .key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    tab.h.step();
+    let typed = egui::Event::Text(typed_in.to_owned());
+    tab.h.input_mut().events.push(typed);
+    tab.h.step();
+    tab.key(egui::Key::Enter);
+    tab.click(swatch);
+}
+
+/// **A color clip has its color first**, and becomes a gradient and a plain one again.
+#[test]
+fn a_color_is_set_in_the_panel() {
+    use supersilvia::timeline::paint::Paint;
+    use supersilvia::timeline::words::Ink;
+    let mut tab = Tab::new();
+    let color = Source::Color(Paint::default());
+    tab.put(Clip::new(ClipId(10), color.clone(), 0, 60));
+    tab.put(Clip::new(ClipId(11), color, 60, 60));
+    tab.select(&[10]);
+    let of = |tab: &Tab<'_>, id| match &tab.clip(id).source {
+        Source::Color(paint) => paint.clone(),
+        other => panic!("{other:?}"),
+    };
+    let first = tab.rect("section Color").min.y;
+    assert!(first < tab.rect("section Place").min.y);
+    // It fills the frame, so there is no Fit to choose.
+    assert!(tab.h.query_by_label_contains("choose fit").is_none());
+    let frame = tab.frame();
+    at(tab.rect("scale top left").center(), frame.left_top());
+
+    paint(&mut tab, "clip color", "ff8000ff");
+    let orange = Ink([255, 128, 0, 255]);
+    assert_eq!(of(&tab, 10).color, orange);
+    assert!(tab.h.query_by_label_contains("second color").is_none());
+    // A gradient goes to black until it is told, from the top to the foot.
+    tab.h.get_by_label("fill Gradient").click();
+    tab.h.run_steps(2);
+    let black = Ink([0, 0, 0, 255]);
+    let is = Paint {
+        color: orange,
+        to: Some(black),
+        turn: 750,
+    };
+    assert_eq!(of(&tab, 10), is);
+    paint(&mut tab, "clip second color", "0000ff80");
+    assert_eq!(of(&tab, 10).to, Some(Ink([0, 0, 255, 128])));
+    type_into(&mut tab, "gradient direction ", "0.125");
+    assert_eq!(of(&tab, 10).turn, 125);
+
+    tab.snapshot("timeline_color");
+    // With both chosen each keeps what was not asked of it.
+    tab.select(&[10, 11]);
+    paint(&mut tab, "clip color", "ffffffff");
+    assert_eq!((of(&tab, 10).turn, of(&tab, 11).to), (125, None));
+    assert_eq!(
+        (of(&tab, 10).color, of(&tab, 11).color),
+        (Ink([255; 4]), Ink([255; 4]))
+    );
+    tab.h.get_by_label("fill Plain").click();
+    tab.h.run_steps(2);
+    assert_eq!((of(&tab, 10).to, of(&tab, 10).turn), (None, 125));
+}
+
 /// How a picture comes in is beside how long it takes, and one given to a clip with no fade is
 /// given half a second to be seen in.
 #[test]

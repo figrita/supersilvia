@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""A timeline for the Example Library, written as the app saves one: clips on rows, in seconds
+here and in frames there, with numbers that rise in the order the clips are made."""
+
+FPS = 30
+
+# Knobs that are what a new clip has, which a save leaves out.
+PLAIN = {"x": 0.0, "y": 0.0, "scale": 1.0, "turn": 0.0, "opacity": 1.0, "left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0}
+
+
+def ink(color, alpha=1.0):
+    """`#rrggbb` with how opaque it is."""
+    return f"{color.lower()}{round(alpha * 255):02x}"
+
+
+def style(size=96, weight="bold", align="center", color="#ffffff", outline=None, ground=None, lit=None):
+    """How words are set, `outline` being its width and its color."""
+    made = {"font": "Sans", "weight": weight, "size": size, "align": align, "ink": ink(color)}
+    if outline:
+        made["outline"] = [outline[0], ink(outline[1])]
+    if ground:
+        made["ground"] = ink(*ground) if isinstance(ground, tuple) else ink(ground)
+    if lit:
+        made["lit"] = ink(lit)
+    return made
+
+
+def words(text, **look):
+    return {"text": {"text": text, "style": style(**look)}}
+
+
+def color(first, to=None, turn=None):
+    """One color, or a gradient from it `to` another: down the frame, or `turn` turns
+    counter-clockwise from the right."""
+    made = {"color": ink(first)}
+    if to:
+        made["to"] = ink(to)
+    if turn is not None:
+        made["turn"] = round(turn * 1000)
+    return {"color": made}
+
+
+def patch(output):
+    """A patch, live, by its Output."""
+    return {"output": output}
+
+
+class Film:
+    def __init__(self, frame=(1920, 1080), looping=True):
+        self.frame = list(frame)
+        self.looping = looping
+        self.rows = []
+        self.marks = []
+        self.used = 0
+
+    def next(self):
+        self.used += 1
+        return self.used
+
+    def row(self, kind="picture", name=None, captions=None):
+        """A row in front of the ones made before it. `captions` is how all of it is set."""
+        made = {"id": self.next(), "kind": kind}
+        if name:
+            made["name"] = name
+        made["clips"] = []
+        if captions:
+            made["captions"] = captions
+        self.rows.insert(0, made)
+        return made
+
+    def clip(self, row, source, start, end, fade=(0, 0), comes=None, goes=None, enter=None, blend=None, fit=None, keys=None, **knobs):
+        """`source` on `row` from `start` to `end`, in seconds, as are the fades and the keys:
+        `keys` is a knob's, each its second, its value and, where it is not smooth, its ease."""
+        frames = lambda seconds: round(seconds * FPS)  # noqa: E731
+        made = {"id": self.next(), "source": source, "start": frames(start), "length": frames(end) - frames(start)}
+        if any(fade):
+            made["fade"] = [frames(f) for f in fade]
+        for key, value in {"comes": comes, "goes": goes, "enter": enter, "blend": blend, "fit": fit}.items():
+            if value:
+                made[key] = value
+        assert all(k in PLAIN for k in knobs), f"no such number among {sorted(knobs)}"
+        set_away = {k: float(v) for k, v in knobs.items() if v != PLAIN[k]}
+        if set_away:
+            made["knobs"] = set_away
+        if keys:
+            made["curves"] = {}
+            for knob, moments in keys.items():
+                assert knob in PLAIN, f"no number {knob}"
+                made["curves"][knob] = [
+                    {"at": frames(at), "value": float(value)} | ({"ease": ease[0]} if ease else {})
+                    for at, value, *ease in moments
+                ]
+        row["clips"].append(made)
+        row["clips"].sort(key=lambda c: c["start"])
+        return made
+
+    def mark(self, at, name):
+        self.marks.append({"at": round(at * FPS), "name": name})
+
+    def value(self):
+        made = {"frame": self.frame, "fps": str(FPS), "rows": self.rows}
+        if self.marks:
+            made["marks"] = self.marks
+        if self.looping:
+            made["looping"] = True
+        made["used"] = self.used
+        return {"clips": {"Timeline": made}}

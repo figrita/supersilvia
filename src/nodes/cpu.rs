@@ -544,6 +544,11 @@ pub trait CpuNode {
     fn layers(&self) -> Option<&Arc<crate::timeline::Layers>> {
         None
     }
+
+    /// How loud what it plays is, for the node that has a mix of its own: a timeline.
+    fn loud(&self) -> Option<crate::timeline::wave::Loud> {
+        None
+    }
 }
 
 /// What a hand did on a node's own surface since the last tick: a seek's sibling, for a

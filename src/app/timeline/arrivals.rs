@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Media on its way onto a timeline: files from outside, and files and patches put at the
-//! playhead from the panel.
+//! Media on its way onto a timeline: files from outside, and files and patches added from the
+//! panel.
 //!
 //! **A clip is put down once it is known how long it is**, and all of what was let go of
 //! together at once, so it is one step to undo and the first video on an empty timeline gives
@@ -14,7 +14,8 @@ use crate::app::timeline::captions::is_captions;
 use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
-use crate::timeline::edit::{Edit, placing, replacing};
+use crate::nodes::effects;
+use crate::timeline::edit::{Edit, clear_from, placing, replacing};
 use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
 use crate::ui::timeline::{LetGo, source_of};
@@ -160,6 +161,10 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
 /// What puts these down where they were let go of, and the clips that are them.
 fn put(timeline: &Timeline, media: &[(Source, Shape)], to: LetGo) -> (Edit, Vec<ClipId>) {
     match (to, media) {
+        (LetGo::Next(from), _) => {
+            let at = clear_from(timeline, media, from);
+            put(timeline, media, LetGo::At(at, 0))
+        }
         (LetGo::At(at, level), _) => {
             let (changes, clips) = placing(timeline, media, at, level);
             let name = if media.len() == 1 {
@@ -192,6 +197,8 @@ impl App {
         let graph = self.doc.graph();
         let mut patches: Vec<Patch<'_>> = Vec::new();
         for workspace in graph.workspaces() {
+            let mut on_it = graph.on_workspace(workspace.id);
+            let given = on_it.any(|(_, n)| effects::is_given(n));
             let outputs = graph.on_workspace(workspace.id);
             let outputs = outputs.filter(|(node, n)| {
                 let listed = patches.iter().any(|p| p.node == *node);
@@ -204,6 +211,11 @@ impl App {
                 name: match n {
                     1 => workspace.name.clone(),
                     n => format!("{} · {n}", workspace.name),
+                },
+                effects: if given {
+                    effects::labels(graph, node)
+                } else {
+                    Vec::new()
                 },
                 picture: pictures.get(&workspace.id).and_then(Option::as_ref),
             }));
@@ -227,7 +239,7 @@ impl App {
     }
 
     /// Import what was let go of over the window for a timeline, and put it where the rows say
-    /// it was let go, or at the playhead where they say nothing.
+    /// it was let go, or after what is at the playhead where they say nothing.
     pub(in crate::app) fn land_on_timeline(&mut self) {
         let places = std::mem::take(&mut self.backstage.dropped);
         let Some((node, mut files)) = self.backstage.held.take() else {
@@ -239,7 +251,7 @@ impl App {
             files.retain(|file| !dropped.contains(file));
             self.bring(node, here, to);
         }
-        self.bring(node, files, LetGo::At(self.playhead(node), 0));
+        self.bring(node, files, LetGo::Next(self.playhead(node)));
     }
 
     fn bring(&mut self, node: NodeId, files: Vec<PathBuf>, to: LetGo) {
@@ -266,7 +278,8 @@ impl App {
         }
     }
 
-    /// Put a file or a patch of the project on the timeline in front, at its playhead.
+    /// Put a file or a patch of the project on the timeline in front, at its playhead or after what
+    /// is there.
     pub(in crate::app) fn add_to_timeline(&mut self, source: Source) {
         let Some((node, _)) = self.timeline_here() else {
             return;
@@ -274,7 +287,7 @@ impl App {
         if self.refuse_while_rendering() {
             return;
         }
-        let place = LetGo::At(self.playhead(node), 0);
+        let place = LetGo::Next(self.playhead(node));
         self.backstage
             .arrivals
             .expect(node, place, vec![Some(source)]);
@@ -325,11 +338,31 @@ impl App {
             };
             match self.apply(edit) {
                 Ok(()) => {
+                    let added = matches!(batch.to, LetGo::Next(_)).then(|| clips.first());
+                    self.go_to_added(batch.node, added.flatten().copied());
                     let desk = self.desks.entry(batch.node).or_default();
                     desk.selected = clips.into_iter().collect();
                 }
                 Err(e) => self.fail(format!("not added: {e}")),
             }
+        }
+    }
+
+    /// Put the playhead on a clip that was added and is not under it, so what was added is what is
+    /// seen. Not while it plays.
+    fn go_to_added(&mut self, node: NodeId, clip: Option<ClipId>) {
+        let timeline = self.doc.graph().get(node).and_then(|n| n.timeline());
+        let head = self.link.snapshot().heads.get(&node).copied();
+        let (Some(timeline), Some(head)) = (timeline, head) else {
+            return;
+        };
+        let clip = clip.and_then(|clip| timeline.clip(clip));
+        let away = clip.filter(|clip| !clip.holds(timeline.fps.frame(head.at)));
+        if let Some(start) = away.filter(|_| !head.playing).map(|clip| clip.start) {
+            let to = timeline.fps.seconds(start);
+            let desk = self.desks.entry(node).or_default();
+            desk.head_to(head.at, start);
+            self.timeline_transport(node, crate::transport::Command::Seek(to));
         }
     }
 

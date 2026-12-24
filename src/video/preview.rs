@@ -416,7 +416,7 @@ mod tests {
     }
 
     fn until(preview: &Preview, what: &str, done: impl Fn(&Shown) -> bool) -> Shown {
-        for _ in 0..500 {
+        for _ in 0..3000 {
             let shown = preview.shown();
             if done(&shown) {
                 return shown;

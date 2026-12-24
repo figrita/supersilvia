@@ -59,7 +59,7 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
             vec2((pitch - GAP * z).max(0.0), press::SIZE * z),
         );
         let name = r.name(key);
-        if press::click(r.ui, rect, caption, &name, r.theme, z, None) {
+        if press::click(r.ui, rect, caption, &name, r.theme, z) {
             out.push(RegionEvent::Settings((row.press)(i, seed(r))));
         }
     }
@@ -73,7 +73,7 @@ fn adjust(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         vec2(r.rect.width() - 2.0 * INSET * z, press::SIZE * z),
     );
     let name = r.name("adjust");
-    if press::click(r.ui, rect, "Adjust…", &name, r.theme, z, None) {
+    if press::click(r.ui, rect, "Adjust…", &name, r.theme, z) {
         vec![RegionEvent::AdjustModel]
     } else {
         Vec::new()

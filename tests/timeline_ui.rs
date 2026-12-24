@@ -19,9 +19,10 @@ use supersilvia::nodes::effects::Chains;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
-use supersilvia::timeline::wave::Wave;
+use supersilvia::timeline::paint::Paint;
+use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::ways::{Crossing, Enter};
-use supersilvia::timeline::words::{Style, Words};
+use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
     Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
@@ -127,6 +128,7 @@ impl Media for Made {
     fn name(&self, source: &Source) -> String {
         match source {
             Source::Text(words) => words.name(),
+            Source::Color(paint) => paint.name().to_owned(),
             Source::Output(_) => "Tunnel".to_owned(),
             _ => {
                 let file = source.asset().unwrap_or_default();
@@ -185,6 +187,7 @@ struct Stage {
     desk: Desk,
     media: Made,
     head: Head,
+    loud: Loud,
     theme: Theme,
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
@@ -227,6 +230,7 @@ impl Stage {
             desk,
             media: Made::default(),
             head: Head::default(),
+            loud: Loud::default(),
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
@@ -289,6 +293,7 @@ impl Stage {
             node: self.node,
             timeline: &timeline,
             head: self.head,
+            loud: self.loud,
             media: &self.media,
             chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
@@ -1749,11 +1754,18 @@ fn only_what_is_on_screen_is_drawn() {
 #[test]
 #[ignore = "prints a measurement"]
 fn what_a_pass_costs() {
-    for count in [0, 10, 100_u32] {
+    // Ten rows, with so many of pictures and so many clips on each: the last is two hundred sounds.
+    for (pictures, count, moving) in [
+        (5, 0, false),
+        (5, 10, false),
+        (5, 100, false),
+        (0, 20, false),
+        (0, 20, true),
+    ] {
         let mut h = tab(|stage| {
             let mut changes = Vec::new();
             for r in 0..10 {
-                let sound = r >= 5;
+                let sound = r >= pictures;
                 let kind = [RowKind::Picture, RowKind::Sound][usize::from(sound)];
                 let source = if sound {
                     Source::Sound(SONG.into())
@@ -1762,7 +1774,15 @@ fn what_a_pass_costs() {
                 };
                 let mut row = Row::new(RowId(100 + r), kind);
                 row.clips = (0..count)
-                    .map(|i| clip(1000 + r * 100 + i, source.clone(), i64::from(i) * 50, 46))
+                    .map(|i| {
+                        let start = i64::from(i) * 50;
+                        let mut clip = clip(1000 + r * 100 + i, source.clone(), start, 46);
+                        if moving {
+                            clip.key(Knob::Volume, start);
+                            clip.turn(Knob::Volume, start + 40, 0.5);
+                        }
+                        clip
+                    })
                     .collect();
                 let at = r as usize + usize::from(sound);
                 changes.push(Change::AddRow { row, at });
@@ -1789,7 +1809,12 @@ fn what_a_pass_costs() {
         };
         let (shown, turned) = (middle(&mut shown), middle(&mut turned));
         let drawn = h.state().desk.drawn();
-        println!("{drawn} clips in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
+        let what = match (pictures, moving) {
+            (0, false) => "sounds",
+            (0, true) => "sounds with a Volume that moves",
+            _ => "clips",
+        };
+        println!("{drawn} {what} in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
     }
 }
 
@@ -1831,6 +1856,127 @@ fn a_row_is_named_turned_off_and_moved() {
     assert_eq!(h.state().timeline().rows.len(), 4);
     assert_eq!(h.state().timeline().rows[3].kind, RowKind::Sound);
     undo(&mut h, "Add row");
+}
+
+#[test]
+fn alt_on_a_rows_switch_is_only_that_row() {
+    let mut h = tab(|stage| {
+        for id in [40, 41] {
+            let row = Row::new(RowId(id), RowKind::Picture);
+            stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        }
+        let name = String::new();
+        let off = true;
+        stage.edit(vec![Change::SetRow {
+            id: RowId(40),
+            name,
+            off,
+        }]);
+    });
+    // The rows that are off, in front first.
+    let off = |h: &Tab<'_>| -> Vec<u32> {
+        let rows = h.state().timeline().rows.iter();
+        rows.filter(|r| r.off).map(|r| r.id.0).collect()
+    };
+    let alt = |h: &mut Tab<'_>, switch: &str| {
+        let at = h.get_by_label(switch).rect().center();
+        click_with(h, at, Modifiers::ALT);
+        h.run_steps(2);
+    };
+    assert_eq!(off(&h), [40]);
+    alt(&mut h, "Hide Picture 1");
+    assert_eq!(off(&h), [41, 40], "and the sound is as it was");
+    undo(&mut h, "Turn other rows off");
+    alt(&mut h, "Hide Picture 1");
+    // Another is then the only one, and by it all are back to before the first.
+    alt(&mut h, "Show Picture 2");
+    assert_eq!(off(&h), [41, 1]);
+    alt(&mut h, "Hide Picture 2");
+    assert_eq!(off(&h), [40]);
+    assert_eq!(
+        (steps(&h), h.state().app.undo_name()),
+        (3, Some("Put other rows back".into()))
+    );
+    // One that was made the only one a row at a time has all of them back.
+    h.get_by_label("Hide Picture 3").click();
+    h.run_steps(2);
+    assert_eq!(off(&h), [41, 40]);
+    h.get_by_label("Hide Picture 1").hover();
+    h.run_steps(20);
+    h.get_by_label_contains("Alt+click: the others back");
+    // The only one of its kind has no others.
+    h.get_by_label("Mute Sound 1").hover();
+    h.run_steps(20);
+    assert!(h.query_by_label_contains("Alt+click").is_none());
+    alt(&mut h, "Mute Sound 1");
+    assert_eq!(off(&h), [41, 40]);
+}
+
+#[test]
+fn a_row_is_made_taller_and_shorter_by_the_line_under_its_name() {
+    let mut h = tab(|stage| {
+        let row = Row::new(RowId(40), RowKind::Picture);
+        stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        pair(stage);
+    });
+    let row = |h: &Tab<'_>, name: &str| h.get_by_label(&format!("Row {name}")).rect();
+    let foot = |h: &Tab<'_>, name: &str| {
+        let grip = h.get_by_label(&format!("Height of {name}")).rect();
+        grip.center()
+    };
+    let rows = |h: &Tab<'_>| ["Picture 2", "Picture 1", "Sound 1"].map(|name| row(h, name));
+    let down = |by: f32| vec2(0.0, by);
+
+    // Its top stays, and what is under it makes room.
+    let was = rows(&h);
+    let grip = foot(&h, "Picture 1");
+    h.hover_at(grip);
+    h.run_steps(2);
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeVertical
+    );
+    drag(&mut h, grip, grip + down(40.0));
+    let now = rows(&h);
+    assert_eq!(now[0], was[0]);
+    assert_eq!(
+        (now[1].min, now[1].max),
+        (was[1].min, was[1].max + down(40.0))
+    );
+    assert_eq!(now[2], was[2].translate(down(40.0)));
+    // The rows beside the names are there too: a hand at the foot of it has its clip.
+    let low = pos2(x(&h, 30.0), now[1].max.y - 6.0);
+    click(&mut h, low);
+    assert_eq!(selected(&h), [10, 11]);
+
+    // A sound is as tall as a hand makes it, and `Escape` puts it back.
+    let grip = foot(&h, "Sound 1");
+    press(&mut h, grip, Modifiers::NONE);
+    go(&mut h, grip + down(30.0));
+    assert_eq!(row(&h, "Sound 1").height(), was[2].height() + 30.0);
+    bare(&mut h, Key::Escape);
+    assert_eq!(rows(&h), now);
+    go(&mut h, grip + down(50.0));
+    let_go(&mut h, grip + down(50.0));
+    assert_eq!(rows(&h), now);
+
+    // As short as its clip's name, which is still there, and no shorter.
+    let grip = foot(&h, "Picture 1");
+    drag(&mut h, grip, grip - down(150.0));
+    let short = row(&h, "Picture 1");
+    assert_eq!((short.min, short.height()), (was[1].min, 20.0));
+    let (names, _) = seen(&h, &["a.mp4"]);
+    assert!(
+        names
+            .iter()
+            .any(|name| short.y_range().contains(name.center().y))
+    );
+
+    // A double click puts it back as it came, and none of it is a step.
+    let grip = foot(&h, "Picture 1");
+    double_click(&mut h, grip);
+    assert_eq!(rows(&h), was);
+    assert_eq!(steps(&h), 0);
 }
 
 #[test]
@@ -2009,6 +2155,88 @@ fn pictures_are_cut_to_the_beat_from_their_menu() {
     assert_eq!(cut[..2], [(10, 51), (51, 82)]);
     assert_eq!(cut[2], (82, 142), "what is after it makes room");
     undo(&mut h, "Cut to the beat");
+}
+
+/// A video from frame 10 and music under all of it, on the row below its own sound.
+fn scored<'a>() -> Tab<'a> {
+    tab(|stage| {
+        pair(stage);
+        let row = Row::new(RowId(90), RowKind::Sound);
+        let song = clip(50, Source::Sound(SONG.into()), 0, 300);
+        let at = usize::MAX;
+        let (add, row) = (Change::AddRow { row, at }, RowId(90));
+        stage.edit(vec![add, Change::Put { row, clip: song }]);
+    })
+}
+
+#[test]
+fn sounds_are_set_by_how_loud_they_are_from_their_menu() {
+    let mut h = scored();
+    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
+    let song = at(&h, 200.0, "Sound 2");
+    right_click(&mut h, song);
+    choose_in(&mut h, "Volume", "Dip under other sounds");
+    let dipped = of(&h, 50);
+    let volumes = [0, 20, 60, 200].map(|at| dipped.knob(Knob::Volume, at));
+    assert_eq!(volumes, [1.0, 0.25, 0.25, 1.0]);
+    assert_eq!(of(&h, 11).knob(Knob::Volume, 20), 1.0);
+    undo(&mut h, "Dip under other sounds");
+
+    // A video's menu is for its own sound, which the song is over.
+    let picture = at(&h, 30.0, "Picture 1");
+    right_click(&mut h, picture);
+    choose_in(&mut h, "Volume", "Normalize");
+    let volume = of(&h, 11).knob(Knob::Volume, 20);
+    assert!(volume > 0.85 && volume < 1.5, "{volume}");
+    assert!(of(&h, 10).knobs.is_empty(), "the picture has none");
+    undo(&mut h, "Normalize volume");
+
+    // With no other sound over it there is nothing to dip under.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    right_click(&mut h, song);
+    h.get_by_label("Volume").hover();
+    h.run_steps(4);
+    assert!(is_off(&h, "Dip under other sounds"));
+}
+
+#[test]
+fn a_clip_is_given_the_look_of_the_one_copied() {
+    let mut h = two();
+    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
+    let ids: Vec<u32> = h.state().timeline().clips().map(|c| c.id.0).collect();
+    let mut first = of(&h, ids[0]);
+    first.set(Knob::Scale, 0.5);
+    first.fade = (12, 0);
+    let row = h.state().timeline().outward(RowKind::Picture)[0].id;
+    h.state_mut().edit(vec![Change::Put { row, clip: first }]);
+    h.state_mut().set_up += 1;
+    h.step();
+    let (one, two) = (at(&h, 40.0, "Picture 1"), at(&h, 130.0, "Picture 1"));
+    right_click(&mut h, two);
+    assert!(
+        is_off(&h, "Paste attributes Ctrl+Shift+V"),
+        "nothing is copied"
+    );
+    bare(&mut h, Key::Escape);
+    click(&mut h, one);
+    h.input_mut().events.push(Event::Copy);
+    h.step();
+    click(&mut h, two);
+    let was = of(&h, ids[1]);
+    let both = Modifiers::COMMAND | Modifiers::SHIFT;
+    h.event_modifiers(Event::Paste("a.mp4".into()), both);
+    h.run_steps(2);
+    let now = of(&h, ids[1]);
+    assert_eq!((now.knob(Knob::Scale, 110), now.fade), (0.5, (12, 0)));
+    assert_eq!(
+        (now.start, now.length, &now.source),
+        (was.start, was.length, &was.source)
+    );
+    assert_eq!(places(&h).len(), 2, "and no clip more");
+    undo(&mut h, "Paste attributes");
+    right_click(&mut h, two);
+    choose(&mut h, "Paste attributes Ctrl+Shift+V");
+    assert_eq!(of(&h, ids[1]).fade, (12, 0));
 }
 
 #[test]
@@ -2251,6 +2479,43 @@ fn a_line_of_captions_goes_at_the_playhead() {
     assert_ne!(selected(&h), second);
 }
 
+/// Five seconds at the playhead, on the first row out with the room for all of it, and what the
+/// panel is of then.
+#[test]
+fn a_color_goes_at_the_playhead() {
+    let mut h = two();
+    h.state_mut().head.at = 200.0 / 30.0;
+    h.step();
+    h.get_by_label("A color at the playhead").click();
+    h.run_steps(2);
+    assert_eq!(places(&h)[2], place("Picture 1", 200, 350));
+    let made = selected(&h);
+    let source = |h: &Tab<'_>, id: u32| {
+        h.state()
+            .timeline()
+            .clip(ClipId(id))
+            .unwrap()
+            .source
+            .clone()
+    };
+    assert_eq!(source(&h, made[0]), Source::Color(Paint::default()));
+    undo(&mut h, "Add color");
+    // There is a clip a second on, so it goes in front of it, and the next in front of both.
+    h.state_mut().head.at = 80.0 / 30.0;
+    let empty = at(&h, 85.0, "Picture 1");
+    for row in ["Picture 2", "Picture 3"] {
+        right_click(&mut h, empty);
+        choose(&mut h, "Add color");
+        assert_eq!(places(&h)[0], place(row, 80, 230));
+    }
+    // Room on the first row again, which is where the next one is.
+    h.state_mut().head.at = 20.0;
+    h.step();
+    h.get_by_label("A color at the playhead").click();
+    h.run_steps(2);
+    assert!(places(&h).contains(&place("Picture 1", 600, 750)));
+}
+
 #[test]
 fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
     let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 10, 60)]));
@@ -2261,6 +2526,7 @@ fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
             "Cut at the playhead",
             "Text at the playhead",
             "A line of captions at the playhead",
+            "A color at the playhead",
         ];
         let edge = left.iter().filter_map(|name| h.query_by_label(name));
         let edge = edge.map(|n| n.rect().max.x).fold(0.0, f32::max);
@@ -2304,7 +2570,16 @@ fn rich(stage: &mut Stage) {
     let mut tunnel = clip(id(), Source::Output(patch), 430, 260);
     tunnel.fade.0 = 30;
     let gone = clip(id(), video("assets/gone.mp4"), 740, 130);
-    let front = row(11, RowKind::Picture, vec![title, tunnel, gone]);
+    let color = |color, to| {
+        let turn = 0;
+        Source::Color(Paint { color, to, turn })
+    };
+    let light = color(Ink([244, 206, 120, 255]), None);
+    let mut light = clip(id(), light, 200, 90);
+    light.fade.0 = 20;
+    let dark = color(Ink([24, 26, 60, 255]), Some(Ink([226, 120, 84, 255])));
+    let dark = clip(id(), dark, 300, 120);
+    let front = row(11, RowKind::Picture, vec![title, light, dark, tunnel, gone]);
     let mut first = clip(1000, video("assets/dusk-over-the-ridge.mp4"), 0, 240);
     first.link = Some(2000);
     let mut second = clip(1001, video("assets/hillside.mp4"), 210, 250);
@@ -2474,8 +2749,26 @@ fn picture<'a>(size: Vec2, theme: Theme, set: impl FnOnce(&mut Stage)) -> Tab<'a
 
 #[test]
 fn a_timeline_looks_like_this() {
-    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), rich);
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), |stage| {
+        rich(stage);
+        stage.loud.hear(&[[0.62, 0.35]], 0.0);
+    });
     h.snapshot("timeline_rows");
+}
+
+/// The meter has its place with nothing to hear, and says where it is too loud.
+#[test]
+fn a_meter_says_that_it_is_too_loud() {
+    let mut h = tab(pair);
+    h.set_size(vec2(1280.0, 420.0));
+    h.run_steps(3);
+    let place = h.get_by_label("Level").rect();
+    h.state_mut().loud.hear(&[[0.9, 1.3]], 0.0);
+    h.step();
+    assert_eq!(h.get_by_label("Level, too loud").rect(), place);
+    h.state_mut().loud.hear(&[], 5.0);
+    h.step();
+    h.get_by_label("Level");
 }
 
 #[test]
@@ -2495,6 +2788,20 @@ fn a_timeline_close_by() {
     h.hover_at(to);
     h.run_steps(2);
     h.snapshot("timeline_rows_close");
+}
+
+#[test]
+fn a_timeline_with_a_tall_row_and_two_short_ones() {
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), rich);
+    for (row, by) in [
+        ("Picture 2", -60.0),
+        ("Picture 1", 50.0),
+        ("Sound 1", -60.0),
+    ] {
+        let grip = h.get_by_label(&format!("Height of {row}")).rect().center();
+        drag(&mut h, grip, grip + vec2(0.0, by));
+    }
+    h.snapshot("timeline_rows_heights");
 }
 
 #[test]

@@ -3,9 +3,9 @@
 //! The pictures of a timeline's clips: what is open, and the frame each is at.
 //!
 //! **Every clip on screen has a slot of its own**, a port the renderer finds its texture under,
-//! and holds it for as long as it plays. A slot holds one decoder, one still or one picture of
-//! words. The clips that come next have theirs before they are seen, so a cut finds its first
-//! frame decoded and uploaded.
+//! and holds it for as long as it plays. A slot holds one decoder, one still, one picture of
+//! words or one color. The clips that come next have theirs before they are seen, so a cut finds
+//! its first frame decoded and uploaded.
 //!
 //! **A decoder belongs to a file and not to a clip.** A clip that wants one takes the nearest one
 //! open on its file: its own while it plays, the one that was waiting for it at a cut, and the
@@ -19,7 +19,9 @@
 //! [`Pictures::waiting`].
 
 use super::near::{Near, Want};
+use super::paint::painted;
 use crate::nodes::Frame;
+use crate::timeline::paint::Paint;
 use crate::timeline::{ClipId, Frames, Knob, RowKind, Source, Timeline};
 use crate::video::clip::{Codec, Settings};
 use crate::video::lettering::Lettering;
@@ -83,8 +85,10 @@ pub enum State {
 
 struct Slot {
     clip: ClipId,
-    /// The file it shows, and nothing where it shows words.
+    /// The file it shows, and nothing where it shows words or a color.
     file: Option<String>,
+    /// The color it shows, and the frame it was made for.
+    paint: Option<(Paint, (u32, u32))>,
     /// Words in the middle of the whole frame, for a patch ([`Lettering::whole`]).
     whole: bool,
     /// The second of the file it was last asked for.
@@ -285,14 +289,18 @@ impl Pictures {
                     taken.push(None);
                     continue;
                 }
-                Source::Text(_) => None,
+                Source::Text(_) | Source::Color(_) => None,
                 source => source.asset().map(str::to_owned),
             };
             let second = want.clip.second_at(want.frame, timeline.fps);
             let free = |i: &usize| !taken.contains(&Some(*i));
-            // Words are the clip's own, and a file's decoder is anyone's.
+            // Words and a color are the clip's own, and a file's decoder is anyone's.
             let whole = file.is_none() && want.through.is_some();
-            let own = |slot: &Slot| slot.clip == want.clip.id && slot.whole == whole;
+            let color = matches!(want.clip.source, Source::Color(_));
+            let own = |slot: &Slot| {
+                let same = slot.paint.is_some() == color && slot.whole == whole;
+                same && slot.clip == want.clip.id
+            };
             let fits = |slot: &Slot| slot.file == file && (file.is_some() || own(slot));
             let there = (0..SLOTS.len()).filter(free).filter_map(|i| {
                 let slot = self.slots[i].as_ref().filter(|slot| fits(slot))?;
@@ -318,6 +326,7 @@ impl Pictures {
                 self.slots[slot] = Some(Slot {
                     clip: want.clip.id,
                     file,
+                    paint: None,
                     whole,
                     second,
                     reel: None,
@@ -405,6 +414,14 @@ impl Pictures {
                     slot.frame = drawn.picture.as_ref().ok().cloned();
                     slot.fine = fine;
                 }
+            }
+            Source::Color(paint) => {
+                let of = (paint.clone(), timeline.frame);
+                if slot.paint.as_ref() != Some(&of) {
+                    slot.frame = Some(Arc::new(painted(paint, timeline.frame)));
+                    slot.paint = Some(of);
+                }
+                slot.exact = true;
             }
             Source::Output(_) | Source::Sound(_) => {}
         }
@@ -537,7 +554,7 @@ impl Pictures {
                     let blank = words.text.trim().is_empty();
                     (!blank && !exact, false)
                 }
-                Source::Output(_) | Source::Sound(_) => (false, false),
+                Source::Output(_) | Source::Sound(_) | Source::Color(_) => (false, false),
             };
             // A slot that was never to be had is not waited for.
             if index.is_some() {
@@ -674,7 +691,8 @@ impl Pictures {
         let slots = SLOTS.iter().zip(&self.slots);
         let open = slots.filter_map(|(port, slot)| {
             let slot = slot.as_ref()?;
-            let what = slot.file.as_deref().unwrap_or("words");
+            let own = slot.paint.as_ref().map_or("words", |_| "color");
+            let what = slot.file.as_deref().unwrap_or(own);
             let at = slot.reel.as_ref().map(|reel| match reel.at() {
                 Some(frame) => format!(" {frame}"),
                 None => " opening".to_string(),

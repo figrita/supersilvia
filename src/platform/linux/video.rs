@@ -264,7 +264,7 @@ pub fn dmabuf_chain() -> Option<String> {
 /// waiting for the others: a decoder closed as another opened took the process down, about once in
 /// a thousand. This one is never closed. It is the display of the elements named for no device, and
 /// those of a second GPU still open their own.
-pub fn one_display(pipeline: &gst::Pipeline) {
+pub fn one_display(pipeline: &impl IsA<gst::Element>) {
     static DISPLAY: OnceLock<Option<gst::Context>> = OnceLock::new();
     if let Some(display) = DISPLAY.get_or_init(open_display) {
         pipeline.set_context(display);

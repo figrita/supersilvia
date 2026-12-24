@@ -861,7 +861,7 @@ fn every_wgsl_module_reaches_msl_spirv_and_hlsl() {
 }
 
 /// Every module an example in the Example Library compiles to — each Output's, its cost
-/// probe and its workspace's pass — has no diagnostic and goes through the gate above, named
+/// probe and its workspace's pass, and those of the patches a timeline brings — has no diagnostic and goes through the gate above, named
 /// by the example's category and title. `tests/examples.rs` holds the rest of what an
 /// example promises.
 #[test]
@@ -871,7 +871,7 @@ fn every_example_compiles_clean_and_reaches_msl_spirv_and_hlsl() {
     for example in supersilvia::examples::EXAMPLES {
         let named = format!("{}/{}", example.category, example.title);
         let mut g = Graph::new();
-        let Ok((id, _)) = supersilvia::project::Project::scratch().import_workspace_text(
+        let Ok((id, report)) = supersilvia::project::Project::scratch().import_workspace_text(
             example.file,
             example.title,
             None,
@@ -880,8 +880,10 @@ fn every_example_compiles_clean_and_reaches_msl_spirv_and_hlsl() {
             failures.push(format!("{named}: does not import"));
             continue;
         };
-        let outputs: Vec<NodeId> = g
-            .on_workspace(id)
+        let mut canvases = report.patches;
+        canvases.extend(g.timeline_on(id).is_none().then_some(id));
+        let outputs: Vec<NodeId> = (canvases.iter())
+            .flat_map(|on| g.on_workspace(*on))
             .filter(|(_, n)| n.def.is_output)
             .map(|(id, _)| id)
             .collect();
@@ -902,10 +904,9 @@ fn every_example_compiles_clean_and_reaches_msl_spirv_and_hlsl() {
                 });
             }
         }
-        for (i, shader) in wgsl::build_pass(&g, id, &measured(&g), true)
-            .into_iter()
-            .enumerate()
-        {
+        let passes = canvases.iter();
+        let passes = passes.flat_map(|on| wgsl::build_pass(&g, *on, &measured(&g), true));
+        for (i, shader) in passes.enumerate() {
             entries.push(Entry {
                 name: format!("example:{named}:pass {i}"),
                 shader,

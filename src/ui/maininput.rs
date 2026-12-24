@@ -91,6 +91,8 @@ pub struct Onto<'a> {
 pub struct Patch<'a> {
     pub node: crate::graph::NodeId,
     pub name: String,
+    /// What it does to a clip, where it is one line of effects on it.
+    pub effects: Vec<&'static str>,
     /// Its picture as the workspace was last saved with.
     pub picture: Option<&'a eframe::egui::TextureHandle>,
 }

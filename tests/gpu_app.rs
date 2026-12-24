@@ -701,6 +701,7 @@ fn ball_clip(root: &std::path::Path) -> Option<std::path::PathBuf> {
         source.display()
     ))
     .unwrap();
+    supersilvia::platform::video::one_display(&encode);
     encode.set_state(gst::State::Playing).unwrap();
     encode
         .bus()

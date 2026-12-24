@@ -4,7 +4,8 @@
 //!
 //! One file holds one workspace: its name, its kind, the nodes it writes and every
 //! connection with both ends among them. It is self-contained and portable, which is what
-//! makes it the unit that leaves a project by export and enters one by import.
+//! makes it the unit that leaves a project by export and enters one by import. A timeline
+//! leaves with the patches it plays in its file, each as a workspace file of its own.
 //!
 //! The file is a `WorkspaceFile`, not a `Graph`. Two reasons, and both matter more than the
 //! duplication costs:
@@ -52,6 +53,14 @@ pub struct WorkspaceFile {
     pub layout: LayoutMode,
     pub nodes: Vec<SavedNode>,
     pub connections: Vec<SavedConnection>,
+    /// The patches a timeline plays, each as its own export would write it, in the order of
+    /// their tabs. Left out where there are none, which is every file but an exported timeline.
+    ///
+    /// Their ids and this file's are one numbering: a clip names its Output by it, a node on
+    /// two of them is in both under one id, and a cable from one of them to another is in this
+    /// file's `connections`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub patches: Vec<WorkspaceFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,8 +136,8 @@ pub enum LoadError {
     UnknownWorkspace(WorkspaceId),
     /// Written by a newer supersilvia than this one.
     UnsupportedVersion(u32),
-    /// A workspace of a kind that means nothing away from its project.
-    NotPortable,
+    /// What came as a patch of a timeline is not one, or came with something else.
+    NotAPatch(String),
 }
 
 impl std::fmt::Display for LoadError {
@@ -141,11 +150,8 @@ impl std::fmt::Display for LoadError {
             Self::UnknownWorkspace(w) => {
                 write!(f, "the project names workspace {w}, which it does not list")
             }
-            Self::NotPortable => {
-                write!(
-                    f,
-                    "a timeline plays the patches of its own project: open that project instead"
-                )
+            Self::NotAPatch(name) => {
+                write!(f, "{name:?} came as a patch of a timeline, and is not one")
             }
             Self::UnsupportedVersion(v) => {
                 write!(f, "file version {v}, this build reads {VERSION}")
@@ -180,6 +186,8 @@ pub enum LoadWarning {
     WrongValue { id: NodeId, key: String },
     /// The port is gone, or the graph refused the edge.
     DroppedConnection { reason: String },
+    /// Clips of a timeline from elsewhere whose patch is not in its file.
+    MissingPatch { id: NodeId, clips: usize },
     /// The project file lists a workspace whose file is not there. It is dropped.
     MissingWorkspace { file: String, reason: String },
     /// The project file names a workspace's file by something that is not a file name: a path
@@ -238,6 +246,15 @@ impl std::fmt::Display for LoadWarning {
                 )
             }
             Self::DroppedConnection { reason } => write!(f, "dropped a connection: {reason}"),
+            Self::MissingPatch { clips: 1, .. } => {
+                write!(f, "1 clip shows nothing: its patch did not come with it")
+            }
+            Self::MissingPatch { clips, .. } => {
+                write!(
+                    f,
+                    "{clips} clips show nothing: their patches did not come with them"
+                )
+            }
             Self::MissingWorkspace { file, reason } => {
                 write!(f, "workspace file {file:?} is missing: {reason}")
             }
@@ -373,22 +390,105 @@ impl WorkspaceFile {
             layout: workspace.layout,
             nodes: saved,
             connections,
+            patches: Vec::new(),
         }
     }
 
-    /// Put this file's nodes and cables into a graph, on `workspace`.
+    /// One workspace as it leaves its project: every node on it, and with a timeline the
+    /// patches its clips play.
+    pub fn leaving(graph: &Graph, workspace: &Workspace) -> Self {
+        let write = |workspace: &Workspace| {
+            let nodes = graph.on_workspace(workspace.id).map(|(node, _)| node);
+            Self::of(graph, workspace, &nodes.collect())
+        };
+        let mut file = write(workspace);
+        let played = graph.played_by(workspace.id);
+        let patches = graph.workspaces().iter().filter(|w| played.contains(&w.id));
+        file.patches = patches.map(write).collect();
+        if !file.patches.is_empty() {
+            let all: BTreeSet<NodeId> = file.every_node().map(|n| n.id).collect();
+            let of = |patch: &Self| patch.nodes.iter().map(|n| n.id).collect();
+            let each: Vec<BTreeSet<NodeId>> = file.patches.iter().map(of).collect();
+            let within = |set: &BTreeSet<NodeId>, c: &crate::graph::Connection| {
+                set.contains(&c.from.node) && set.contains(&c.to.node)
+            };
+            let cables = graph.connections().iter();
+            file.connections = cables
+                .filter(|c| within(&all, c) && !each.iter().any(|patch| within(patch, c)))
+                .map(SavedConnection::of)
+                .collect();
+        }
+        file
+    }
+
+    /// Every node in the file, those of the patches it brings after its own.
+    pub fn every_node(&self) -> impl Iterator<Item = &SavedNode> {
+        let theirs = self.patches.iter().flat_map(|patch| &patch.nodes);
+        self.nodes.iter().chain(theirs)
+    }
+
+    pub fn every_node_mut(&mut self) -> impl Iterator<Item = &mut SavedNode> {
+        let theirs = self.patches.iter_mut().flat_map(|patch| &mut patch.nodes);
+        self.nodes.iter_mut().chain(theirs)
+    }
+
+    /// Put this file into a graph on a workspace of its own, called `name` where it gives none,
+    /// with one before it for each patch it brings.
+    pub fn add_to(mut self, graph: &mut Graph, name: &str, ids: Ids) -> Added {
+        let patches = self.take_patches(graph);
+        let added = patches.iter().map(|(workspace, _)| *workspace).collect();
+        let workspace = self.workspace_in(graph, name);
+        Added {
+            workspace,
+            patches: added,
+            warnings: self.insert_with(patches, graph, workspace, ids),
+        }
+    }
+
+    /// A new workspace for this file, named, laid out and described as it says.
+    fn workspace_in(&self, graph: &mut Graph, name: &str) -> WorkspaceId {
+        let own = Some(self.name.as_str()).filter(|own| !own.is_empty());
+        let workspace = graph.add_workspace(own.unwrap_or(name).to_owned(), self.kind);
+        // The file's own layout, not the preference: a workspace laid out as a strip is laid out
+        // as a strip for whoever opens it.
+        graph.set_layout(workspace, self.layout);
+        graph.set_blurb(workspace, self.blurb.clone());
+        workspace
+    }
+
+    /// Each patch it brings, with a workspace for it.
+    fn take_patches(&mut self, graph: &mut Graph) -> Vec<(WorkspaceId, Self)> {
+        let patches = std::mem::take(&mut self.patches).into_iter();
+        patches
+            .map(|patch| (patch.workspace_in(graph, "Patch"), patch))
+            .collect()
+    }
+
+    /// Put this file's nodes and cables into a graph, on `workspace`, and each patch it brings on
+    /// a workspace of its own.
     ///
     /// **`Ids::Keep`** is what a project does: ids are unique project-wide, so a file
     /// round-trips exactly and the WGSL function names in a saved graph still describe the
     /// reopened one. **`Ids::Fresh`** is what adopting a stray file and importing one do:
     /// the ids come from another counter, so every node takes a new one and every cable
-    /// inside the file is re-pointed to match.
+    /// inside the file is re-pointed to match, and every clip.
     ///
     /// A bulk change: the effective types are settled once, after the last cable, rather
     /// than after every node and cable. Where the caller already opened one — a project
     /// reading every file and then its glue — the settling is the caller's.
     pub fn insert_into(
+        mut self,
+        graph: &mut Graph,
+        workspace: WorkspaceId,
+        ids: Ids,
+    ) -> Vec<LoadWarning> {
+        let patches = self.take_patches(graph);
+        self.insert_with(patches, graph, workspace, ids)
+    }
+
+    fn insert_with(
         self,
+        patches: Vec<(WorkspaceId, Self)>,
         graph: &mut Graph,
         workspace: WorkspaceId,
         ids: Ids,
@@ -398,7 +498,33 @@ impl WorkspaceFile {
         graph.begin_bulk();
         // The id a saved node ended up under, which is its own unless they were remapped.
         let mut placed: HashMap<NodeId, NodeId> = HashMap::new();
+        for (workspace, patch) in patches {
+            patch.place(graph, workspace, ids, &mut placed, &mut warnings);
+        }
+        self.place(graph, workspace, ids, &mut placed, &mut warnings);
+        for id in placed.values() {
+            warnings.extend(follow_patches(graph, *id, &placed, ids));
+        }
+        // Every cable of this file is in, so the dual outputs can be resolved from the whole
+        // of what it says rather than from the order it listed them in.
+        if settles {
+            warnings.extend(settle(graph));
+        }
 
+        warnings
+    }
+
+    /// One workspace's nodes and cables. `placed` is where the nodes of the workspaces before it
+    /// are: one that is on this workspace too is put on it, and is not another.
+    fn place(
+        self,
+        graph: &mut Graph,
+        workspace: WorkspaceId,
+        ids: Ids,
+        placed: &mut HashMap<NodeId, NodeId>,
+        warnings: &mut Vec<LoadWarning>,
+    ) {
+        let before = placed.clone();
         for saved in self.nodes {
             let Some(def) = nodes::find(&saved.slug) else {
                 warnings.push(LoadWarning::UnknownNodeKind {
@@ -407,6 +533,12 @@ impl WorkspaceFile {
                 });
                 continue;
             };
+            if let Some(there) = before.get(&saved.id).and_then(|id| graph.get_mut(*id))
+                && there.def.slug == def.slug
+            {
+                there.workspaces.insert(workspace);
+                continue;
+            }
             let fresh = graph.free_node_id();
             let id = match ids {
                 // An id another file already holds is a project that disagrees with itself.
@@ -542,35 +674,70 @@ impl WorkspaceFile {
         }
 
         for c in self.connections {
-            warnings.extend(connect(graph, &c, &placed));
+            // A number in a file from elsewhere is a node of that file and none that is here.
+            let ends = [c.from.node, c.to.node].into_iter();
+            let gone = ends.filter(|_| ids == Ids::Fresh);
+            let gone = gone.filter(|id| !placed.contains_key(id)).min();
+            warnings.extend(match gone {
+                Some(id) => Some(LoadWarning::DroppedConnection {
+                    reason: format!("no node {id}"),
+                }),
+                None => connect(graph, &c, placed),
+            });
         }
-        // A timeline names its patches by id as a cable does, and follows them to the ones they
-        // landed under. One that is in another file, or gone, keeps the id it was saved with,
-        // and no node made later is given it.
-        let mut named = 0;
-        for id in placed.values() {
-            let Some(node) = graph.get_mut(*id) else {
-                continue;
-            };
-            for value in node.values.values_mut() {
-                if let crate::graph::Value::Timeline(timeline) = value {
-                    std::sync::Arc::make_mut(timeline).repatch(|id| placed.get(&id).copied());
-                    named = timeline
-                        .outputs()
-                        .last()
-                        .map_or(named, |id| id.0.max(named));
-                }
-            }
-        }
-        graph.set_next_node_id(named);
-        // Every cable of this file is in, so the dual outputs can be resolved from the whole
-        // of what it says rather than from the order it listed them in.
-        if settles {
-            warnings.extend(settle(graph));
-        }
-
-        warnings
     }
+}
+
+/// Where a file's workspaces are in the graph it was put into.
+#[derive(Debug)]
+pub struct Added {
+    pub workspace: WorkspaceId,
+    /// The patches it brought.
+    pub patches: Vec<WorkspaceId>,
+    pub warnings: Vec<LoadWarning>,
+}
+
+/// A timeline names its patches by id as a cable does, and follows them to the ones they landed
+/// under.
+///
+/// One that is in another file of the project, or gone, keeps the id it was saved with. One that
+/// did not come with a file from elsewhere takes an id of nothing here, where its own may be
+/// another patch. No node made later is given either.
+fn follow_patches(
+    graph: &mut Graph,
+    timeline: NodeId,
+    placed: &HashMap<NodeId, NodeId>,
+    ids: Ids,
+) -> Option<LoadWarning> {
+    let named = graph.get(timeline)?.timeline()?.clone();
+    let mut now: HashMap<NodeId, NodeId> = HashMap::new();
+    let mut gone = BTreeSet::new();
+    for output in named.outputs() {
+        let there = placed.get(&output).copied();
+        let lands = there
+            .filter(|id| graph.patch_of(*id).is_some())
+            .unwrap_or_else(|| match ids {
+                Ids::Keep => output,
+                Ids::Fresh => {
+                    gone.insert(output);
+                    graph.free_node_id()
+                }
+            });
+        graph.set_next_node_id(lands.0);
+        now.insert(output, lands);
+    }
+    let node = graph.get_mut(timeline).expect("it has a timeline");
+    for value in node.values.values_mut() {
+        if let crate::graph::Value::Timeline(timeline) = value {
+            std::sync::Arc::make_mut(timeline).repatch(|id| now.get(&id).copied());
+        }
+    }
+    let gone = |clip: &&crate::timeline::Clip| clip.patch().is_some_and(|p| gone.contains(&p));
+    let clips = named.clips().filter(gone).count();
+    (clips > 0).then_some(LoadWarning::MissingPatch {
+        id: timeline,
+        clips,
+    })
 }
 
 /// Which ids a file's nodes take as they enter a graph.
@@ -681,7 +848,20 @@ pub fn parse(text: &str) -> Result<WorkspaceFile, LoadError> {
     if header.version > VERSION {
         return Err(LoadError::UnsupportedVersion(header.version));
     }
-    serde_json::from_str(text).map_err(LoadError::Json)
+    let file: WorkspaceFile = serde_json::from_str(text).map_err(LoadError::Json)?;
+    for patch in &file.patches {
+        if patch.format != FORMAT {
+            return Err(LoadError::NotAWorkspace(patch.format.clone()));
+        }
+        if patch.version > VERSION {
+            return Err(LoadError::UnsupportedVersion(patch.version));
+        }
+        let is_one = patch.kind.is_canvas() && patch.patches.is_empty();
+        if !is_one || file.kind != WorkspaceKind::Timeline {
+            return Err(LoadError::NotAPatch(patch.name.clone()));
+        }
+    }
+    Ok(file)
 }
 
 /// What every file of ours starts with, read before the rest of it.

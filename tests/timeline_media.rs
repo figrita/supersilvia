@@ -96,6 +96,7 @@ fn make(path: &Path, how: &Making<'_>) {
         src.downcast::<gst_app::AppSrc>().ok()
     };
     let (src, voice) = (app_src("src").unwrap(), app_src("sound"));
+    supersilvia::platform::video::one_display(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     if let Some(voice) = voice {
         let samples = (how.seconds * RATE as f64) as usize;
@@ -665,6 +666,25 @@ fn a_file_of_the_project_is_added_at_the_playhead() {
     let still = w.clips().into_iter().find(|c| c.source == logo).unwrap();
     // Five seconds of 25 frames, from the sixth.
     assert_eq!((still.start, still.length), (150, 125));
+
+    // Where a clip is, the next is after it, and is what the playhead is on.
+    w.double_click("asset card logo.png");
+    w.until("added", |w| {
+        w.clips().iter().filter(|c| c.source == logo).count() == 2
+    });
+    assert_eq!(w.clips().iter().map(|c| c.start).max(), Some(275));
+    w.until("gone to", |w| {
+        let head = w.h.state().snapshot().heads[&w.timeline.0];
+        w.timeline().fps.frame(head.at) == 275
+    });
+    assert_eq!(
+        w.timeline()
+            .rows
+            .iter()
+            .filter(|r| !r.clips.is_empty())
+            .count(),
+        2
+    );
 
     let before = w.clips().len();
     w.menu("asset card cube.obj");

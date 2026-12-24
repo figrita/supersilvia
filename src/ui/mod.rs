@@ -436,9 +436,9 @@ pub struct CanvasState {
     /// well. Pan and zoom ease at the one rate, and a world point's place on screen is affine in
     /// the two, so every point on the canvas travels in a straight line to where it is going.
     pan_target: Option<Transform>,
-    /// A node the next pass puts in view before it draws anything: the Output of a workspace
-    /// that has just opened. A cut and not a glide, since the view it moves was never seen.
-    bring: Option<NodeId>,
+    /// What the next pass puts in view before it draws anything, on a workspace that has just
+    /// opened. A cut and not a glide, since the view it moves was never seen.
+    arrival: Option<Arrival>,
     /// Where the last right-click landed, in world units: the point a Paste from the menu it
     /// opened plants its clip at. Taken when the click happens rather than inside the menu,
     /// where the pointer is over the menu and no longer over the canvas.
@@ -547,6 +547,13 @@ impl CanvasState {
     pub fn restore_view(&mut self, view: crate::project::View) {
         self.transform = Transform::restored(view);
         self.bounds = None;
+        self.arrival = None;
+    }
+
+    /// Whether the next pass still has to settle where the view is, so what is kept of it now
+    /// would be a view nobody has seen.
+    pub fn arriving(&self) -> bool {
+        self.arrival.is_some()
     }
 
     /// Which step of the hue walk a cable was given, if it has been seen.
@@ -667,9 +674,15 @@ impl CanvasState {
     /// What clicking a tag ends in: the workspace comes up showing the node the cable came
     /// from, rather than wherever that canvas was left.
     pub fn center_on(&mut self, world: emath::Pos2) {
-        let half = vec2(self.width, self.height) * 0.5;
-        self.transform.pan = half - world.to_vec2() * self.transform.zoom;
+        self.arrival = Some(Arrival::Center(world));
         // Being sent somewhere outranks being on the way somewhere.
+        self.pan_target = None;
+    }
+
+    /// Show the whole of the workspace from the next pass on: as it is where `enough` is in
+    /// sight there, or with none where all of it is, and framed as Frame All does where not.
+    pub fn show_whole(&mut self, enough: Option<NodeId>) {
+        self.arrival = Some(Arrival::Whole(enough));
         self.pan_target = None;
     }
 
@@ -680,7 +693,7 @@ impl CanvasState {
 
     /// Put a node in view as the next pass begins, by the smallest move that shows all of it.
     pub fn bring_into_view(&mut self, node: NodeId) {
-        self.bring = Some(node);
+        self.arrival = Some(Arrival::Node(node));
     }
 
     /// Whether nodes are in hand, as the last canvas pass left them. The tab bar is drawn
@@ -1399,6 +1412,9 @@ fn view(
         }
     }
     creep(ui, state, rect, linear);
+    if let Some(arrival) = state.arrival.take() {
+        arrive(state, arrival, frame, layouts, rect);
+    }
     settle(ui, state, layouts, rect, linear);
     // Where a right-click landed, for whatever menu it opens. Read here, before any menu is
     // drawn: inside one the pointer is over the menu, and a Paste would land under its own
@@ -1490,15 +1506,77 @@ fn creep(ui: &Ui, state: &mut CanvasState, rect: Rect, linear: bool) {
     ui.ctx().request_repaint();
 }
 
+/// Where the view of a workspace that has just opened goes. Worked out by the pass that draws it
+/// and not where it is asked for: a timeline or the project tab may be in front then, and how
+/// large the canvas will be is not known.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Arrival {
+    /// This node in view, by the smallest move that shows all of it.
+    Node(NodeId),
+    /// This point of the world in the middle.
+    Center(Pos2),
+    /// Every node, where this one is not in sight already, or where any is not.
+    Whole(Option<NodeId>),
+}
+
+fn arrive(
+    state: &mut CanvasState,
+    arrival: Arrival,
+    frame: &CanvasFrame<'_>,
+    layouts: &canvas::Layouts,
+    rect: Rect,
+) {
+    match arrival {
+        Arrival::Node(node) => {
+            if let Some(at) = layouts.find(node).map(|l| l.rect.min)
+                && let Some(pan) =
+                    reveal_pan(&[(node, at)], layouts, &state.transform, rect.min, rect)
+            {
+                state.transform.pan = pan;
+            }
+        }
+        Arrival::Center(world) => {
+            state.transform.pan = rect.size() * 0.5 - world.to_vec2() * state.transform.zoom;
+        }
+        Arrival::Whole(enough) => {
+            let seen = |world| {
+                let on_screen = state.transform.to_screen_rect(rect.min, world);
+                rect.contains_rect(on_screen)
+            };
+            let mut nodes = layouts
+                .iter()
+                .filter(|l| enough.is_none_or(|id| l.id == id));
+            if !nodes.all(|l| seen(l.rect))
+                && let Some(whole) = whole(frame, layouts, rect)
+            {
+                state.transform = whole;
+            }
+        }
+    }
+}
+
+/// The view Frame All ends at. `None` on an empty workspace.
+fn whole(frame: &CanvasFrame<'_>, layouts: &canvas::Layouts, rect: Rect) -> Option<Transform> {
+    let linear = frame.graph.layout_of(frame.workspace) == LayoutMode::Linear;
+    let bounds = linear.then(|| strip_bounds(layouts, rect)).flatten();
+    let world = content_bounds(layouts)?;
+    let mut target = framed(world, rect, linear, bounds, frame.prefs.zoom.0);
+    // A strip longer than the view cannot be shown whole, and its start alone may be a screen
+    // away from the picture it makes: from the start, on to where the Output is in view. On a
+    // plane, and on a strip that fits, the Output is in the frame already.
+    if linear
+        && let Some(output) = frame.graph.shown_output(frame.workspace)
+        && let Some(at) = layouts.find(output).map(|l| l.rect.min)
+        && let Some(pan) = reveal_pan(&[(output, at)], layouts, &target, rect.min, rect)
+    {
+        target.pan.x = pan.x;
+        clamp_pan(&mut target, rect, bounds);
+    }
+    Some(target)
+}
+
 /// The glide toward somewhere the view has been sent, and the rectangle the view is held to.
 fn settle(ui: &Ui, state: &mut CanvasState, layouts: &canvas::Layouts, rect: Rect, linear: bool) {
-    if let Some(node) = state.bring.take()
-        && let Some(at) = layouts.find(node).map(|l| l.rect.min)
-        && let Some(pan) = reveal_pan(&[(node, at)], layouts, &state.transform, rect.min, rect)
-    {
-        state.transform.pan = pan;
-    }
-
     // A glide toward somewhere the view has been sent, at the one `EASE_TWEEN`. Before the
     // clamp, so the clamp has the last word on where this frame ends up.
     let before_glide = state.transform;
@@ -3113,31 +3191,7 @@ fn keys(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effects) {
         state.clear_selection();
     }
     let rect = pass.view.rect;
-    if frame_all && let Some(world) = content_bounds(pass.layouts) {
-        let mut target = framed(
-            world,
-            rect,
-            pass.view.linear,
-            state.bounds,
-            pass.frame.prefs.zoom.0,
-        );
-        // A strip longer than the view cannot be shown whole, and its start alone may be a
-        // screen away from the picture it makes: from the start, on to where the Output is in
-        // view. On a plane, and on a strip that fits, the Output is in the frame already.
-        if pass.view.linear
-            && let Some(output) = pass.frame.graph.shown_output(pass.frame.workspace)
-            && let Some(at) = pass.layouts.find(output).map(|l| l.rect.min)
-            && let Some(pan) = reveal_pan(
-                &[(output, at)],
-                pass.layouts,
-                &target,
-                pass.view.origin,
-                rect,
-            )
-        {
-            target.pan.x = pan.x;
-            clamp_pan(&mut target, rect, state.bounds);
-        }
+    if frame_all && let Some(target) = whole(pass.frame, pass.layouts, rect) {
         state.pan_target = Some(target);
     }
     if frame_selected

@@ -8,7 +8,7 @@
 //! which knows the canvas under the pointer.
 //!
 //! **With a timeline in front it is what goes on the timeline**: the files, and the project's
-//! patches beside them, one kind at a time. A double click puts one at the playhead, and the
+//! patches beside them, one kind at a time. A double click adds one from the playhead on, and the
 //! rest is on a right click. A timeline is not offered: a picture cannot be made of itself.
 
 use super::{MainInputAction, MainInputOutput, MainInputView, Patch};
@@ -98,7 +98,9 @@ pub(super) fn show(
     let found = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
     match &view.onto {
         Some(onto) if patches => {
-            let patches: Vec<_> = onto.patches.iter().filter(|p| found(&p.name)).collect();
+            let does = |p: &Patch<'_>| p.effects.iter().any(|effect| found(effect));
+            let patches = onto.patches.iter().filter(|p| found(&p.name) || does(p));
+            let patches: Vec<_> = patches.collect();
             if patches.is_empty() {
                 let none = "No patches yet. An Output on a workspace makes one.";
                 return nothing(ui, onto.patches.is_empty().then_some(none), theme);
@@ -178,7 +180,7 @@ fn file_tile(
                 ui.close();
             }
         });
-        "Drag it onto the timeline. Double-click to add it at the playhead."
+        "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
     } else {
         if w.double_clicked() {
             out.actions.push(open());
@@ -221,8 +223,11 @@ fn patch_tile(
             ui.close();
         }
     });
+    let mut named = of.name.clone();
+    if !of.effects.is_empty() {
+        named = format!("{named}\n{}", of.effects.join(", "));
+    }
     w.on_hover_text(format!(
-        "{}\nDrag it onto the timeline. Double-click to add it at the playhead.",
-        of.name
+        "{named}\nDrag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
     ));
 }

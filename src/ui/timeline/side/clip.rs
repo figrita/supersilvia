@@ -6,7 +6,7 @@
 //! A number is read at the playhead, or at the end of the clip nearest it, and set there: one with
 //! keys gets another, and one without is what it is all through the clip.
 
-use super::super::{Desk, Drawn, View, crossings, nearest};
+use super::super::{Desk, Drawn, View, crossings, naming, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
@@ -103,6 +103,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         transition(ui, rows, desk, view, &clips, out);
         let texts = Set::of(&clips, |c| matches!(c.source, Source::Text(_)));
         super::words::show(ui, rows, desk, view, &texts, out);
+        let paints = Set::of(&clips, |c| matches!(c.source, Source::Color(_)));
+        super::paint::show(ui, rows, &mut desk.side, view, &paints, out);
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
@@ -124,9 +126,15 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
-        Source::Output(_) if view.chains.home(clip).is_some() => "Adjustment",
+        Source::Output(_) if view.chains.home(clip).is_some() => {
+            // Its effects, as on its row: the clip is nothing else.
+            return (naming::called(view, clip), "Adjustment".to_owned());
+        }
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
+        // A plain one is called that already.
+        Source::Color(paint) if paint.to.is_none() => "",
+        Source::Color(_) => "Color",
     };
     (view.media.name(&clip.source), kind.to_owned())
 }
@@ -141,7 +149,7 @@ fn place(
     one: bool,
     out: &mut Drawn,
 ) {
-    let theirs = |c: &Clip| !matches!(c.source, Source::Text(_));
+    let theirs = |c: &Clip| !matches!(c.source, Source::Text(_) | Source::Color(_));
     if rows.section(ui, PLACE, &mut desk.side) {
         // The handles are on one picture.
         if one {
@@ -157,7 +165,7 @@ fn place(
         for k in [Knob::X, Knob::Y, Knob::Scale, Knob::Turn] {
             knob(ui, rows, &mut desk.side, view, pictures, k, out);
         }
-        // Words are drawn for the frame, and are the size they are.
+        // Words are drawn for the frame, and are the size they are. A color fills it.
         let framed = Set::of(&pictures.clips, theirs);
         if !framed.is_empty() {
             let chosen = framed.same(|c| c.fit);

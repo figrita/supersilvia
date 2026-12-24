@@ -1160,10 +1160,17 @@ not be found, and MIDI bindings — nothing binds anything yet, and the line is 
 report is already the whole answer when `midi/` lands. Silence about the glue would be the
 wrong answer, not a shorter one.
 
-**A kind that means nothing on its own is refused by name.** `WorkspaceKind::is_portable` is
-where that lives: a `Video` or a `Solids` workspace is nodes and cables and travels whole, and
-a timeline will be every reference into other workspaces, so it travels with the project
-instead. No such kind exists yet; this is the branch it lands in.
+**A timeline takes the patches it plays with it.** Its clips name Outputs of other workspaces, so
+its file has one field more, `patches`: the workspace of each of those Outputs, as its own export
+would write it, in the order of their tabs, and none twice (`WorkspaceFile::leaving`). An Output on
+several workspaces goes with the one most of what it reads is on (`Graph::patch_of`). All of them
+keep the project's ids, so they are one numbering: a clip names its Output by it, a node on two of
+the patches is in both under one id and comes back as one node on both, and a cable from one patch to
+another is in the timeline's own `connections`. What leads out of all of them stays behind and is
+reported like any export's, and their media goes with the timeline's.
+
+Only a timeline has `patches`, and each is a canvas with none of its own. A file that says anything
+else is refused whole when it is read (`LoadError::NotAPatch`), before anything is added.
 
 **Import remaps.** Every node arrives through `insert_node` under an id from *this* project's
 counter and every cable inside the file is re-pointed to match, because a file's ids are
@@ -1177,6 +1184,12 @@ read out of the same folder into its node, and written into this project's `asse
 save. One that cannot
 be found is reported and the option is left pointing at it: a `video` node with a missing file
 already shows its error.
+
+**A timeline's patches arrive before it**, each on a workspace of its own, and its clips are pointed
+at where their Outputs landed. A clip whose patch is not in the file, or is no Output of a canvas in
+it, takes an id of nothing here: it shows nothing, a warning says how many do, and no patch made
+later is given that id. The same goes for a cable: one whose other end did not come is dropped, and
+never joined to the node that has that number here.
 
 **Importing is a `Command`.** Nodes appear, which is an edit like any other, so it is one undo
 step and the snapshot covers it; and the command log stays honest about where those nodes came
@@ -1263,7 +1276,8 @@ appended, opened and shown, and its warnings go where an import's do. The comman
 index, since the list is the binary's own and a redo finds the same file under it, and the
 strip's height: inside the same step the new workspace is made a strip and moved to where
 `ui::layout::arrange` puts it for that height, which `Command::AutoArrange` also runs
-([ui.md](ui.md#the-example-library)).
+([ui.md](ui.md#the-example-library)). An example that is a timeline is added as it is, and each
+[patch it brings](#export-and-import) is the strip.
 
 **The examples are authored by script**, `python3 scripts/examples/make.py`, which runs each
 `scripts/examples/cat_<name>.py` category module — its `ORDER`, its `CATEGORY` and its
@@ -1279,7 +1293,8 @@ module may list examples that a module beside it writes: `cat_solids.py` lists
 `--preview <folder>` also writes a project holding every example as a tab, for the app or
 `loop_gifs`. `tests/examples.rs` holds the written files to importing with no warning, every
 cable connected, a note, an Output, no device and no file, and to arriving as a strip that a
-second arrange moves nothing on, its note at the first column's top; `tests/shader_targets.rs` holds every
+second arrange moves nothing on, its note at the first column's top — a timeline to clips and no
+note, and to an Output in each of its patches; `tests/shader_targets.rs` holds every
 module an example compiles to to no diagnostic and the shader gate — each failure named by its
 category and title, so a node change that breaks an example says which.
 
@@ -1372,7 +1387,9 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   a launch can be left on has none, and it is not autosaved.
 - **A stray file in `workspaces/` is adopted on open**: a `.ssw` the project file does not
   list is imported with an id remap, every cable inside it re-pointed, and reported. Someone
-  who drops a workspace into the folder from a file manager gets what they meant.
+  who drops a workspace into the folder from a file manager gets what they meant. A timeline's
+  clip on a patch the file does not hold is a clip whose patch is missing, and never one of this
+  project's that has its number.
 - **Open replaces everything and clears the undo history.** It is not an undo step: undoing
   your way out of one project into the previous one is not a thing anyone wants at a show,
   and a snapshot from before the switch describes nodes the project on screen never had. New

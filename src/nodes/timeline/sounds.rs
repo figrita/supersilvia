@@ -12,6 +12,7 @@ use crate::audio::cut::{Now, Player, Tracks};
 use crate::audio::monitor::{Monitor, Send, Source};
 use crate::graph::NodeId;
 use crate::timeline::Timeline;
+use crate::timeline::wave::Loud;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -22,9 +23,22 @@ pub struct Sounds {
     send: Option<Send>,
     /// The timeline or its files changed since the last play.
     changed: bool,
+    loud: Loud,
+    /// When that was last heard, on the show's clock.
+    heard: Option<f64>,
 }
 
 impl Sounds {
+    /// How loud it is.
+    pub fn loud(&self) -> Loud {
+        self.loud
+    }
+
+    fn hear(&mut self, sound: &[[f32; 2]], elapsed: f64) {
+        let gone = elapsed - self.heard.replace(elapsed).unwrap_or(elapsed);
+        self.loud.hear(sound, gone);
+    }
+
     /// Play from where it was to `now`, `volume` loud.
     pub fn play(
         &mut self,
@@ -37,6 +51,7 @@ impl Sounds {
         if self.tracks.is_empty() {
             self.send = None;
             self.player.rewind();
+            self.hear(&[], now.elapsed);
             return;
         }
         let send = (self.send).get_or_insert_with(|| Monitor::shared().open(Source::Timeline(id)));
@@ -49,11 +64,18 @@ impl Sounds {
             changed: std::mem::take(&mut self.changed),
             ..now
         };
-        if !send.wanted() {
+        let wanted = send.wanted();
+        let played = if wanted {
+            self.player.play(timeline, now, &self.tracks)
+        } else {
             self.player.pass(now);
-        } else if let Some((at, sound)) = self.player.play(timeline, now, &self.tracks) {
-            send.play(at, &sound);
+            None
+        };
+        if let Some((at, sound)) = &played {
+            send.play(*at, sound);
         }
+        let sound = played.map(|(_, sound)| sound).unwrap_or_default();
+        self.hear(&sound, now.elapsed);
     }
 
     pub fn rewind(&mut self) {

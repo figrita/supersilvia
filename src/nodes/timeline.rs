@@ -23,6 +23,7 @@
 //! twice.
 
 mod near;
+mod paint;
 mod pictures;
 mod sounds;
 
@@ -33,6 +34,7 @@ use crate::nodes::output::{
     output_options,
 };
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
+use crate::timeline::wave::Loud;
 use crate::timeline::{Clip, Feed, Layers, Picture, Source};
 use near::{Near, Patches, Place, Want};
 use pictures::{Folder, Pictures, State};
@@ -278,6 +280,10 @@ impl CpuNode for Player {
 
     fn layers(&self) -> Option<&Arc<Layers>> {
         Some(&self.layers)
+    }
+
+    fn loud(&self) -> Option<Loud> {
+        Some(self.sounds.loud())
     }
 
     fn error(&self) -> Option<String> {

@@ -13,8 +13,9 @@
 //! AppKit on macOS. Why Linux's is not native is in `docs/decisions.md`.
 
 use crate::Command;
-use crate::graph::{LayoutMode, NodeId};
+use crate::graph::{LayoutMode, NodeId, WorkspaceKind};
 use crate::ui::ClipAction;
+use crate::ui::tabs;
 use crate::ui::timeline::{Clips, Verb};
 use eframe::egui::{self, KeyboardShortcut, Ui};
 use std::path::{Path, PathBuf};
@@ -78,9 +79,9 @@ pub enum MenuAction {
     /// The MIDI window: devices, the map, and a monitor. Its own window rather than a page
     /// of Preferences — a binding is project data and a preference is about the person.
     OpenMidi,
-    /// A new video workspace, open and showing: Workspace ▸ New, `Ctrl+T` and the tab bar's
-    /// `+`.
-    NewWorkspace,
+    /// A new workspace of a kind, open and showing: Workspace ▸ New, and for a video one
+    /// `Ctrl+T`. The tab bar's `+` offers the same.
+    NewWorkspace(WorkspaceKind),
     /// The tab at this position in `TabBar::order`, the project tab first. `Ctrl+1` to
     /// `Ctrl+9`, which no entry carries: the tabs are their entries.
     GoToTab(usize),
@@ -158,7 +159,7 @@ pub struct MenuState<'a> {
     /// The active workspace's name and layout mode, or `None` while the project tab is
     /// showing. The Workspace menu exists only when this does: on the project tab there is
     /// nothing for it to act on.
-    pub workspace: Option<(&'a str, LayoutMode)>,
+    pub workspace: Option<(&'a str, Option<LayoutMode>)>,
     /// Project folders opened or saved, most recent first. A borrow rather than a clone:
     /// it is read to draw a submenu and nothing here owns it.
     pub recent: &'a [PathBuf],
@@ -321,7 +322,7 @@ pub fn shortcuts(input: &mut egui::InputState) -> Vec<MenuAction> {
         actions.push(MenuAction::SaveAs);
     }
     if input.consume_shortcut(&keys::NEW_TAB) {
-        actions.push(MenuAction::NewWorkspace);
+        actions.push(MenuAction::NewWorkspace(WorkspaceKind::Video));
     }
     if let Some(index) = keys::TAB.iter().position(|s| input.consume_shortcut(s)) {
         actions.push(MenuAction::GoToTab(index));
@@ -495,6 +496,22 @@ impl From<Entry> for Item {
     }
 }
 
+/// The tab bar's `+`, with the key of the one that has one. `Ctrl+1` to `Ctrl+9` have no entry:
+/// the tabs are their entries, and the shortcuts window lists them.
+fn new_menu() -> Item {
+    let kinds = WorkspaceKind::ALL.iter().map(|kind| {
+        let entry = Entry::new(tabs::label_of(*kind), MenuAction::NewWorkspace(*kind));
+        match kind {
+            WorkspaceKind::Video => entry.shortcut(keys::NEW_TAB),
+            _ => entry,
+        }
+    });
+    Item::Submenu {
+        title: "New",
+        items: kinds.map(Item::from).collect(),
+    }
+}
+
 /// The Layout submenu: which of the two modes this workspace's canvas is.
 ///
 /// Under Workspace rather than View because a layout mode is that workspace's data, saved in
@@ -656,6 +673,9 @@ fn node_edits(nodes: &[NodeId], clipboard: bool, any_expanded: bool) -> Vec<Item
 /// What takes a clip out with the space it had, here and in the clip's own menu.
 pub(crate) const DELETE_CLOSING: &str = "Delete and close the gap";
 
+/// What gives a clip the look and the sound of the one copied, in both as well.
+pub(crate) const DRESS: &str = "Paste attributes";
+
 /// The same on clips, each as the rows' own key does it. A copy and a selection are not edits,
 /// so a render does not grey them.
 fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
@@ -671,6 +691,7 @@ fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
             Verb::Copy => keys::COPY,
             Verb::Cut => keys::CUT,
             Verb::Paste => keys::PASTE,
+            Verb::Dress => crate::ui::timeline::keys::DRESS,
             Verb::Duplicate => keys::DUPLICATE,
             Verb::SelectAll => keys::SELECT_ALL,
             Verb::Delete => keys::DELETE,
@@ -687,6 +708,11 @@ fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
         entry("Copy", Verb::Copy, selected, none),
         entry("Cut", Verb::Cut, selected, none),
         entry("Paste", Verb::Paste, clips.copied, why::NO_CLIP_COPIED),
+        if clips.copied {
+            entry(DRESS, Verb::Dress, selected, none)
+        } else {
+            entry(DRESS, Verb::Dress, false, why::NO_CLIP_COPIED)
+        },
         Item::Separator,
         entry("Duplicate", Verb::Duplicate, selected, none),
         entry("Select all", Verb::SelectAll, clips.any, why::NO_CLIPS),
@@ -747,27 +773,28 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
     });
 
     if let Some((name, layout)) = state.workspace {
-        menus.push(Menu {
-            title: "Workspace",
-            hint: Some(name.to_owned()),
-            items: vec![
-                // The tab bar's `+`, with the key beside it. `Ctrl+1` to `Ctrl+9` have no
-                // entry: the tabs are their entries, and the shortcuts window lists them.
-                Entry::new("New", MenuAction::NewWorkspace)
-                    .shortcut(keys::NEW_TAB)
-                    .hint("A new video workspace, holding a Main Input and an Output")
-                    .into(),
-                Item::Separator,
-                Entry::new("Rename…", MenuAction::RenameWorkspace).into(),
-                Entry::new("Close", MenuAction::CloseWorkspace).into(),
-                // Export leaves from the thing, and the thing is the active workspace.
-                Entry::new("Export…", MenuAction::ExportWorkspace)
-                    .unless(free, why::FILE_DIALOG)
-                    .into(),
+        let mut items = vec![
+            new_menu(),
+            Item::Separator,
+            Entry::new("Rename…", MenuAction::RenameWorkspace).into(),
+            Entry::new("Close", MenuAction::CloseWorkspace).into(),
+            // Export leaves from the thing, and the thing is the active workspace.
+            Entry::new("Export…", MenuAction::ExportWorkspace)
+                .unless(free, why::FILE_DIALOG)
+                .into(),
+        ];
+        // How nodes lie, which a timeline has none of.
+        if let Some(layout) = layout {
+            items.extend([
                 Item::Separator,
                 layout_menu(layout),
                 Entry::new("Auto-arrange", MenuAction::AutoArrange).into(),
-            ],
+            ]);
+        }
+        menus.push(Menu {
+            title: "Workspace",
+            hint: Some(name.to_owned()),
+            items,
         });
     }
 
@@ -834,6 +861,12 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
         let entry = Entry::new(label, MenuAction::Zoom(step));
         entry.unless(can, why).shortcut(key).into()
     };
+    // The canvas has a pan to put back too. On a timeline Fit is all there is to put back.
+    let reset = matches!(state.edits, Edits::Nodes { .. }).then(|| {
+        let reset = Entry::new("Reset view", MenuAction::ResetView)
+            .hint("The canvas back to where it starts: no pan, no zoom.");
+        [Item::Separator, reset.into()]
+    });
     menus.push(Menu {
         title: "View",
         hint: None,
@@ -852,7 +885,7 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             Entry::new("Minimap", MenuAction::SetMinimap(!state.show_minimap))
                 .mark(Mark::Check(state.show_minimap))
                 .unless(
-                    matches!(state.workspace, Some((_, LayoutMode::Linear))),
+                    matches!(state.workspace, Some((_, Some(LayoutMode::Linear)))),
                     why::NO_MINIMAP,
                 )
                 .hint("A map of the whole workspace along the bottom. Click it to go there.")
@@ -892,11 +925,10 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             zoom(Zoom::In, keys::ZOOM_IN, closer),
             zoom(Zoom::Out, keys::ZOOM_OUT, wider),
             zoom(Zoom::Actual, keys::ZOOM_ACTUAL, whole),
-            Item::Separator,
-            Entry::new("Reset view", MenuAction::ResetView)
-                .hint("The canvas back to where it starts: no pan, no zoom.")
-                .into(),
-        ],
+        ]
+        .into_iter()
+        .chain(reset.into_iter().flatten())
+        .collect(),
     });
 
     // Last on the bar, where every desktop keeps it. A Mac answers About and Licences with the
@@ -1210,7 +1242,10 @@ pub(crate) mod tests {
             ((ctrl, Key::Z), MenuAction::Undo),
             ((shift, Key::Z), MenuAction::Redo),
             ((ctrl, Key::Y), MenuAction::Redo),
-            ((ctrl, Key::T), MenuAction::NewWorkspace),
+            (
+                (ctrl, Key::T),
+                MenuAction::NewWorkspace(WorkspaceKind::Video),
+            ),
             ((ctrl, Key::Num1), MenuAction::GoToTab(0)),
             ((ctrl, Key::Num9), MenuAction::GoToTab(8)),
         ] {
@@ -1319,7 +1354,7 @@ pub(crate) mod tests {
             file_busy: true,
             rendering: true,
             zoom: crate::ui::canvas::MAX_ZOOM,
-            workspace: Some(("Main", LayoutMode::Canvas)),
+            workspace: Some(("Main", Some(LayoutMode::Canvas))),
             ..quiet()
         };
         let menus = model(&state);
@@ -1390,6 +1425,19 @@ pub(crate) mod tests {
         assert_eq!(zoom(ends), all(whys));
     }
 
+    /// Reset view is about the canvas, so it is not there while a timeline is in front.
+    #[test]
+    fn reset_view_is_the_canvass() {
+        let resets = |edits: Edits| {
+            let state = MenuState { edits, ..quiet() };
+            let view = entries(&model(&state), "View");
+            let reset = |e: &Entry| matches!(e.action, Some(MenuAction::ResetView));
+            view.iter().any(reset)
+        };
+        assert!(resets(quiet().edits));
+        assert!(!resets(Edits::Clips(Clips::default())));
+    }
+
     /// On a timeline every verb is on its clips and none on a node, greyed by what there is of
     /// them, and all but the two that change nothing while a render reads it.
     #[test]
@@ -1410,8 +1458,8 @@ pub(crate) mod tests {
             assert!(!entries(&model(&state), "Edit").iter().any(nodes));
             said.collect::<Vec<_>>()
         };
-        let list = |delete: &str, why: [&str; 7]| {
-            let first = ["Copy", "Cut", "Paste", "Duplicate", "Select all"];
+        let list = |delete: &str, why: [&str; 8]| {
+            let first = ["Copy", "Cut", "Paste", DRESS, "Duplicate", "Select all"];
             let labels = first.into_iter().chain([delete, DELETE_CLOSING]);
             let both = labels.zip(why);
             both.map(|(a, b)| (a.to_owned(), b.to_owned()))
@@ -1422,7 +1470,7 @@ pub(crate) mod tests {
             edit(Clips::default(), false),
             list(
                 "Delete clip",
-                [none, none, empty, none, why::NO_CLIPS, none, none]
+                [none, none, empty, empty, none, why::NO_CLIPS, none, none]
             )
         );
         let all = Clips {
@@ -1431,25 +1479,42 @@ pub(crate) mod tests {
             copied: true,
             zoom: Reach::default(),
         };
-        assert_eq!(edit(all, false), list("Delete clips", [""; 7]));
+        assert_eq!(edit(all, false), list("Delete clips", [""; 8]));
         let busy = why::RENDERING;
         assert_eq!(
             edit(all, true),
-            list("Delete clips", ["", busy, busy, busy, "", busy, busy])
+            list("Delete clips", ["", busy, busy, busy, busy, "", busy, busy])
         );
     }
 
-    /// The Workspace menu's New is the tab bar's `+`, with `Ctrl+T` beside it.
+    /// Workspace ▸ New is the tab bar's `+`, with `Ctrl+T` beside the kind it makes, and there is
+    /// no layout of nodes to choose on a timeline.
     #[test]
-    fn workspace_new_carries_ctrl_t() {
-        let state = MenuState {
-            workspace: Some(("Main", LayoutMode::Canvas)),
-            ..quiet()
+    fn workspace_new_is_of_any_kind() {
+        let on = |layout| {
+            let workspace = Some(("Main", layout));
+            entries(
+                &model(&MenuState {
+                    workspace,
+                    ..quiet()
+                }),
+                "Workspace",
+            )
         };
-        let new = entries(&model(&state), "Workspace")
-            .into_iter()
-            .find(|e| e.action == Some(MenuAction::NewWorkspace))
-            .expect("Workspace ▸ New");
-        assert_eq!(new.shortcut, Some(keys::NEW_TAB));
+        let entries = on(Some(LayoutMode::Canvas));
+        for kind in WorkspaceKind::ALL {
+            let new = (entries.iter())
+                .find(|e| e.action == Some(MenuAction::NewWorkspace(*kind)))
+                .expect("Workspace ▸ New");
+            assert_eq!(new.label, tabs::label_of(*kind));
+            let key = (*kind == WorkspaceKind::Video).then_some(keys::NEW_TAB);
+            assert_eq!(new.shortcut, key);
+        }
+        let arranges = |entries: &[Entry]| {
+            let arrange = |e: &Entry| e.action == Some(MenuAction::AutoArrange);
+            entries.iter().any(arrange)
+        };
+        assert!(arranges(&entries));
+        assert!(!arranges(&on(None)));
     }
 }
