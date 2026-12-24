@@ -22,7 +22,7 @@ use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
-use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source};
+use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::ui::theme::Theme;
 use window::{Window, app_on, renderer};
 
@@ -1098,8 +1098,9 @@ fn a_field_left_for_another_clip_writes_nothing_on_it() {
     let (rows, row) = (tab.rect("Rows"), tab.rect("Row Captions"));
     let node = tab.node;
     let desk = tab.h.state_mut().desk_mut(node);
-    let across = (105.0 - desk.first) as f32 * desk.scale.unwrap();
-    let middle = pos2(rows.min.x + across, row.center().y);
+    let (first, scale) = (desk.first, desk.scale.unwrap());
+    let at = |frame: f64| pos2(rows.min.x + (frame - first) as f32 * scale, row.center().y);
+    let middle = at(105.0);
 
     let field = tab.h.get_by_label_contains("clip text ").rect().center();
     tab.click(field);
@@ -1112,22 +1113,31 @@ fn a_field_left_for_another_clip_writes_nothing_on_it() {
     tab.h.run_steps(2);
     assert_eq!(said(&tab), ["one", "two"]);
 
+    // A drag of another clip leaves a number where it was typed, and so does one of the same clip.
+    assert!(tab.h.state_mut().undo());
     let first = tab.timeline().clips().next().unwrap().id;
-    tab.select(&[first.0]);
-    tab.h.get_by_label_contains("clip x ").scroll_to_me();
-    tab.h.run_steps(8);
-    let number = tab.h.get_by_label_contains("clip x ").rect().center();
-    tab.click(number);
-    tab.h.event(egui::Event::Text("0.25".into()));
-    tab.h.step();
-    let middle = middle + vec2(60.0, 0.0);
-    tab.drag(
-        middle,
-        &[middle + vec2(20.0, 0.0), middle + vec2(60.0, 0.0)],
-    );
-    tab.press(egui::Key::Enter);
-    near(tab.knob(first.0, Knob::X), 0.25);
-    near(tab.knob(second.0, Knob::X), 0.0);
+    let starts = |t: &Timeline| t.clips().map(|c| c.start).collect::<Vec<_>>();
+    let from = Arc::clone(tab.timeline());
+    for (ripples, frame) in [(false, 105.0), (true, 105.0), (false, 30.0), (true, 30.0)] {
+        let place = at(frame);
+        tab.h.state_mut().desk_mut(node).ripple(ripples);
+        tab.select(&[first.0]);
+        tab.h.get_by_label_contains("clip x ").scroll_to_me();
+        tab.h.run_steps(8);
+        let number = tab.h.get_by_label_contains("clip x ").rect().center();
+        tab.click(number);
+        tab.h.event(egui::Event::Text("0.25".into()));
+        tab.h.step();
+        tab.drag(place, &[place + vec2(20.0, 0.0), place + vec2(60.0, 0.0)]);
+        tab.press(egui::Key::Enter);
+        assert_ne!(starts(tab.timeline()), starts(&from), "{ripples} {frame}");
+        let x = [first, second].map(|id| tab.knob(id.0, Knob::X));
+        assert_eq!(x, [0.25, 0.0], "{ripples} {frame}");
+        while tab.timeline().rows != from.rows {
+            assert!(tab.h.state_mut().undo());
+        }
+        tab.h.run_steps(2);
+    }
 }
 
 /// *Add line* puts one where nothing is said, and where something is, after it, with the playhead

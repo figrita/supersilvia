@@ -482,8 +482,11 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
 
 impl Hand {
     /// Know what a press was for by the way it goes: along from a Volume line, it is the clip that
-    /// is moved.
+    /// is moved. It begins on the timeline there is by then: a number that was being typed as it
+    /// was pressed is on it.
     fn settle(&mut self, lay: &Lay, acts: &Acts<'_, '_>) {
+        self.began = Arc::clone(acts.view.timeline);
+        self.rippling = self.rippling.take().and_then(|_| acts.along());
         let went = (self.at - self.press).abs();
         if let Grab::Volume { id, click, .. } = self.grab
             && went.x > went.y
