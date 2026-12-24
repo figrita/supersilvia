@@ -4379,6 +4379,13 @@ kept while the app runs; until then the tiles are there and empty.
   whole of it, and one of the speeds under the number is that all through. Turned by the wheel or the
   arrow keys, a speed is worked out from where the first step found the clip, so many small steps
   make it as long as one large one.
+- **Clean voice** (`side/clean.rs`, `Clip::clean`), under the Volume, takes what is lower than a
+  voice out of a recording and turns the room down between the words. It is a tick, and beside it
+  while that is on is by how much: half at first. At nothing only the low part goes, and at 1 the
+  room all but goes too. There is no threshold to set
+  ([media.md](media.md#a-timelines-sound)). It is for every sound that is chosen, stays in the
+  pieces of a clip that is cut, and goes to other clips with *Paste attributes*. The wave on the
+  row is of the recording.
 - **Ramp** (`side/ramp.rs`, `edit::Ramp`), under the speeds, is a speed that moves in one choice:
   *Slow in the middle*, *Fast in the middle*, *Slow down* and *Speed up*, [tiles](#tiles) of the line
   each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, from fast to a
@@ -4450,7 +4457,7 @@ kept while the app runs; until then the tiles are there and empty.
   video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
   the timeline's own frame too, which is a step to undo; the row under them says what the frame
   was, with a button that puts it back, until another is chosen by hand. Everything a preset sets is changed by hand below it.
-  *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
+  *File size* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
   **A file that is missing or cannot be read stops no export**: a row over the button names the
@@ -4654,9 +4661,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   for a sound that goes on past the last picture: it ends with it, fading out over its last second
   (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
-  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
-  sound, and the style for words. What each plays, and when, stays, and so does the fade of an end
-  that crosses another clip. It is for clips of the same project, whose patches they are.
+  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
+  cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the
+  fade of an end that crosses another clip. It is for clips of the same project, whose patches they
+  are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
@@ -4712,7 +4720,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
 **What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's
-pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it),
+pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it,
+and drawn on a curve that lifts what is quiet, so that speech has words with pauses between them),
 its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
 chain where it is linked. Each kind has a color of the theme's: files, patches, words and sounds. A
 color clip is its own color, or its gradient, and what is written on it is black or white, whichever

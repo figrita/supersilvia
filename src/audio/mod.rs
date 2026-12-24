@@ -20,6 +20,7 @@
 
 pub mod bands;
 pub mod beats;
+pub mod clean;
 pub mod cut;
 pub mod device;
 mod lead;

@@ -255,6 +255,20 @@ impl Tab<'_> {
         panic!("never made");
     }
 
+    /// The kinds the open search offers, from the top.
+    fn offered(&self) -> Vec<String> {
+        let offered = self.h.query_all_by_label_contains("add ");
+        let rows = offered.filter_map(|n| {
+            let name = n.accesskit_node().label()?;
+            let kind = name.strip_prefix("add ")?;
+            nodes::find(kind)?;
+            Some((n.rect().min.y, kind.to_owned()))
+        });
+        let mut rows: Vec<_> = rows.collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.into_iter().map(|row| row.1).collect()
+    }
+
     /// The panel from this heading of it down to that one, as a picture.
     fn snapshot(&mut self, from: &str, to: &str, name: &str) {
         let (from, to) = (self.rect(from), self.rect(to));
@@ -326,21 +340,9 @@ fn the_search_holds_effects_and_is_put_away() {
 #[test]
 fn the_colors_are_the_first_effects_offered() {
     let mut tab = Tab::new();
-    let offered = |tab: &Tab<'_>| {
-        let offered = tab.h.query_all_by_label_contains("add ");
-        let rows = offered.filter_map(|n| {
-            let name = n.accesskit_node().label()?;
-            let kind = name.strip_prefix("add ")?;
-            nodes::find(kind)?;
-            Some((n.rect().min.y, kind.to_owned()))
-        });
-        let mut rows: Vec<_> = rows.collect();
-        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-        rows.into_iter().map(|row| row.1).collect::<Vec<_>>()
-    };
-    let first = |tab: &Tab<'_>| offered(tab).into_iter().next();
+    let first = |tab: &Tab<'_>| tab.offered().into_iter().next();
     tab.click("add an effect");
-    assert_eq!(offered(&tab)[..2], ["lut", "coloradjust"]);
+    assert_eq!(tab.offered()[..2], ["lut", "coloradjust"]);
     assert!(tab.there("add bloom"), "the rest are under it, by name");
     for word in ["filter", "Look", "lut", "vintage"] {
         tab.type_text(word);
@@ -380,6 +382,38 @@ fn a_color_adjust_folds_its_light_and_its_color() {
     assert_eq!(there(&tab), [false; 3]);
     tab.click(&name("light"));
     assert_eq!(there(&tab), [true, true, false]);
+}
+
+/// A Mask is found by its name and by what its shapes are called, and is shaped where it is put on.
+#[test]
+fn a_mask_is_found_and_shaped_in_the_panel() {
+    let mut tab = Tab::new();
+    for word in ["oval", "heart", "spotlight", "mask"] {
+        tab.click("add an effect");
+        tab.type_text(word);
+        assert_eq!(
+            tab.offered().first().map(String::as_str),
+            Some("mask"),
+            "{word}"
+        );
+        tab.key(Key::Escape);
+    }
+    tab.add("mask");
+    let [("mask", id)] = tab.effects(10)[..] else {
+        panic!("{:?}", tab.effects(10));
+    };
+    let steps = tab.steps();
+    tab.click(&format!("mask{id}.shape Circle"));
+    tab.click("Heart");
+    tab.click(&format!("mask{id}.invert"));
+    tab.set(&format!("mask{id}.feather "), "0.5");
+    let node = tab.h.state().graph().get(id).unwrap();
+    assert_eq!(
+        (node.option("shape"), node.option("invert")),
+        ("heart", "on")
+    );
+    assert_eq!(node.controls["feather"], ControlValue::Float(0.5));
+    assert_eq!(tab.steps(), steps + 3);
 }
 
 /// The panel's effects are the patch's own nodes: in picture order, each turned there and taken
