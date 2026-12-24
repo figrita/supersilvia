@@ -4891,6 +4891,16 @@ patch of it* names it. Of several clips, those with a patch have it in their own
 new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A
 patch's own clip has no such entry, unless it is one of what is below.
 
+<a id="a-choice-is-seen-before-it-is-made"></a>
+**A choice is seen before it is made** (`app/trying.rs`). The effect under the pointer in that list, or
+the one the arrow keys or the typed words went to, is on the picture as it would be if it were chosen, and
+choosing it changes nothing more. It is pointed at for a tenth of a second first, so a pointer on its
+way down the list builds nothing, and what was seen last stays until the next one is ready. Leaving
+the list brings the picture back at once, and so does `Escape`, which closes the list too. The clip's
+handles are away while something is tried. Undo, the unsaved mark, a save and a copy know nothing of
+it, and nothing is tried while a picture goes anywhere but the editor: into a window of its own, to
+another app, into a recording or a render. The playhead stays where it is.
+
 **Add an effect to what is below…**, in the menu of an empty place on a picture row, makes a patch of
 a Lens, the effect and an Output, and a clip of it there (`timeline::layer`): on that row if something
 is under it, on a new one in front if not, as long as the range or five seconds. More are stacked on

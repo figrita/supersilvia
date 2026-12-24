@@ -159,6 +159,9 @@ pub struct Programs {
     requests: u64,
     reply: Sender<Linked>,
     linked: Receiver<Linked>,
+    /// The source of the program that drew when something was first tried in its place, while
+    /// anything is.
+    own: Option<u64>,
     /// A test's hold on `pending`: [`Programs::poll`] leaves it in flight.
     pub held: bool,
     /// The last link error, for the node's status line.
@@ -178,6 +181,7 @@ impl Programs {
             requests: 0,
             reply,
             linked,
+            own: None,
             held: false,
             error: None,
         }
@@ -232,6 +236,12 @@ impl Programs {
             request: number,
             setup: None,
         });
+    }
+
+    /// Whether what is sent from here on is only tried. The program drawing as that begins is
+    /// kept however many are tried after it, so it comes back the moment they stop.
+    pub fn set_trying(&mut self, trying: bool) {
+        self.own = trying.then(|| self.own.or_else(|| self.source())).flatten();
     }
 
     /// Land a program that has finished linking, keeping the one it replaces; or take its
@@ -343,11 +353,15 @@ impl Programs {
     }
 
     /// Put the program drawing aside, newest first, dropping the oldest beyond
-    /// [`KEPT_PROGRAMS`].
+    /// [`KEPT_PROGRAMS`] but for the one [`Self::set_trying`] holds on to.
     fn keep_current(&mut self) {
         if let Some(current) = self.current.take() {
             self.kept.push_front(current);
-            self.kept.truncate(KEPT_PROGRAMS);
+            if self.kept.len() > KEPT_PROGRAMS {
+                let own = |k: &Kept| Some(k.program.source) == self.own;
+                let oldest = self.kept.iter().rposition(|k| !own(k));
+                self.kept.remove(oldest.unwrap_or(KEPT_PROGRAMS));
+            }
         }
     }
 }

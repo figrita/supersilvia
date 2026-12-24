@@ -328,6 +328,32 @@ fn a_source_drawn_before_comes_back_without_a_link() {
     assert_eq!(programs.error, None);
 }
 
+/// **However many are tried, the program they are tried in place of is kept**, and once they stop
+/// it is one of the kept as any other.
+#[test]
+fn the_program_others_are_tried_in_place_of_comes_back_without_a_link() {
+    let gpu = gpu::gpu();
+    let own = solid(1.0, 0.0, 0.0);
+    let mut programs = programs();
+    programs.set_shader(&gpu, &own);
+    poll_until_linked(&mut programs);
+    let six = |programs: &mut Programs, trying: bool| {
+        for n in 0..6 {
+            programs.set_trying(trying);
+            programs.set_shader(&gpu, &edited(&own, n));
+            poll_until_linked(programs);
+            assert!(programs.kept() <= KEPT_PROGRAMS, "{}", programs.kept());
+        }
+    };
+    six(&mut programs, true);
+    assert!(programs.keeps(source(&own)));
+    programs.set_trying(false);
+    programs.set_shader(&gpu, &own);
+    assert_eq!(programs.source(), Some(source(&own)));
+    six(&mut programs, false);
+    assert!(!programs.keeps(source(&own)));
+}
+
 /// **An Output draws nothing before its first program lands.** Its link is held: every tick
 /// publishes no picture of it and its frame stays the ring's first clear, with no frame
 /// counted dropped; once the program lands, it draws.

@@ -73,6 +73,8 @@ pub struct View<'a> {
     /// The clips last copied.
     pub clipboard: Clipboard<'a>,
     pub voice: Voice<'a>,
+    /// The picture has a choice on it that is not made, so what is laid over it is not of it.
+    pub trying: bool,
 }
 
 impl View<'_> {
@@ -275,6 +277,8 @@ pub struct Drawn {
     pub patch: Option<ClipId>,
     /// An effect to put on, by the kind of node it is.
     pub effect: Option<(&'static str, On)>,
+    /// What a hand is over and has not chosen, to be seen on the picture for as long as it is.
+    pub pointed: Option<Choice>,
     /// A file of the project let go of on a clip, for an effect on it.
     pub given: Option<(ClipId, String)>,
     /// Clips to keep on the clipboard.
@@ -296,6 +300,13 @@ pub struct Levels {
     pub rect: Rect,
     pub slot: egui::layers::ShapeIdx,
     pub places: Vec<(Scope, Rect)>,
+}
+
+/// A choice, as it can be seen before it is made.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choice {
+    /// An effect, by the kind of node it is.
+    Effect(&'static str, On),
 }
 
 /// What an effect is put on.

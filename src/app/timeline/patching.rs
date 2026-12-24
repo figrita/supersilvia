@@ -84,20 +84,36 @@ impl App {
     }
 
     /// The effect, and the file it has from the start.
-    fn add_effect_with(
-        &mut self,
-        timeline: NodeId,
-        (slug, file): (&'static str, Option<String>),
-        on: On,
-    ) {
+    fn add_effect_with(&mut self, timeline: NodeId, what: (&'static str, Option<String>), on: On) {
         if self.refuse_while_rendering() {
             return;
         }
-        let Some(held) = self.timeline_of(timeline) else {
+        let covers = matches!(on, On::Beneath { .. });
+        let next = self.timeline_of(timeline).map(|held| held.next());
+        let Some((command, next)) = self.effect_on(timeline, what, on).zip(next) else {
             return;
         };
+        if let Err(e) = self.apply(command) {
+            self.fail(format!("no effect was added: {e}"));
+            return;
+        }
+        let desk = self.desk_mut(timeline);
+        if covers {
+            // The clip it made is the first thing named after all there was.
+            desk.selected = BTreeSet::from([ClipId(next)]);
+        }
+        desk.show_new_effect();
+    }
+
+    /// The edit that puts an effect on, with the file it has from the start.
+    pub(super) fn effect_on(
+        &self,
+        timeline: NodeId,
+        (slug, file): (&'static str, Option<String>),
+        on: On,
+    ) -> Option<Command> {
+        let held = self.timeline_of(timeline)?;
         let (mut into, mut made) = (Vec::new(), Vec::new());
-        let covers = matches!(on, On::Beneath { .. });
         match on {
             On::Clips(clips) => self.patches_for(&held, &clips, &mut into, &mut made),
             On::Beneath { clicked, at } => made.push(Patching {
@@ -107,23 +123,13 @@ impl App {
                 of: Patched::Beneath { clicked, at },
             }),
         }
-        let command = Command::AddEffect {
+        Some(Command::AddEffect {
             slug,
             timeline,
             into,
             made,
             file,
-        };
-        if let Err(e) = self.apply(command) {
-            self.fail(format!("no effect was added: {e}"));
-            return;
-        }
-        let desk = self.desk_mut(timeline);
-        if covers {
-            // The clip it made is the first thing named after all there was.
-            desk.selected = BTreeSet::from([ClipId(held.next())]);
-        }
-        desk.show_new_effect();
+        })
     }
 
     /// The patches an effect on these clips goes into, and those to be made for the clips that

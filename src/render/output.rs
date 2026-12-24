@@ -225,6 +225,11 @@ impl OutputRenderer {
         &mut self.timer
     }
 
+    /// See [`Programs::set_trying`].
+    pub fn set_trying(&mut self, trying: bool) {
+        self.programs.set_trying(trying);
+    }
+
     /// Replace the program with one linked from `shader`; see [`Programs::set_shader`].
     pub fn set_shader(&mut self, gpu: &Gpu, shader: &Shader) {
         self.dark = false;
