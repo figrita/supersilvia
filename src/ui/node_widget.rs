@@ -4324,8 +4324,9 @@ pub struct Tag<'a> {
     pub mark: Option<crate::ui::icon::Icon>,
     /// The workspace's name.
     pub label: &'a str,
-    /// What the accessibility tree carries: `tag from {slug}{id}.{key} on {workspace name}`
-    /// beside an input, `tag to {slug}{id} on {workspace name}` beside an output.
+    /// What the accessibility tree carries: `tag from {slug}{id}.{key} on {workspace name} into
+    /// {port}` beside an input, `tag to {slug}{id} on {workspace name} from {port}` beside an
+    /// output. The port is the one it stands at, since two may be cabled to one node.
     pub name: &'a str,
     /// What hovering it says, in words a person reads: which node, on which workspace, and
     /// that a click goes there.
@@ -4337,6 +4338,8 @@ pub struct Tag<'a> {
     /// Which way it stands from the port: leftwards beside an input, where the cable would
     /// have come in, and rightwards beside an output, where it would have left.
     pub leftwards: bool,
+    /// The room it has, for one line with its end cut off. With none it is broken into lines.
+    pub within: Option<f32>,
 }
 
 /// Draw one tag with its near edge at `at`, on the side [`Tag::leftwards`] says, and return
@@ -4365,7 +4368,8 @@ pub fn tag(
     };
     let icon = icon_world * zoom;
     let gap = gap_world * zoom;
-    let room = (theme::TAG_MAX_WIDTH - theme::TAG_PAD * 2.0 - icon_world - gap_world).max(1.0);
+    let most = tag.within.unwrap_or(theme::TAG_MAX_WIDTH);
+    let room = (most - theme::TAG_PAD * 2.0 - icon_world - gap_world).max(1.0);
     let galley = crate::ui::text::wrapped(
         ui.ctx(),
         tag.label,
@@ -4373,7 +4377,12 @@ pub fn tag(
         room,
         zoom,
         |text, _, font, wrap| {
-            eframe::egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, wrap)
+            let (text, ink) = (text.to_owned(), Color32::PLACEHOLDER);
+            let mut job = eframe::egui::text::LayoutJob::simple(text, font, ink, wrap);
+            if tag.within.is_some() {
+                (job.wrap.max_rows, job.wrap.break_anywhere) = (1, true);
+            }
+            job
         },
     );
     // The pill takes its height from its name, floored at the row-sized minimum, which the

@@ -1240,6 +1240,12 @@ are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them 
 its picture, its sound, its wave on its row and how far a trim may go are all from these. The speed
 has keys in `Clip::curves` as every number has, and `Clip::speed` is then 1 or −1, which way it goes.
 
+**An automation row's number is its curve at the frame under the playhead**, or at the part of one
+(`Automation::at`, by `Synth::cue_of_row`). It is worked out each tick from its keys and the playhead
+alone, so a film has the same number on every frame as playing it has. In any film it is where the
+film is, of the timeline or of a patch the row goes into. A patch one goes into plays with its
+timeline, as one that a clip shows does.
+
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
 drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and

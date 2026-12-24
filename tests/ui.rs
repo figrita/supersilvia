@@ -10734,7 +10734,7 @@ fn a_cable_with_one_end_elsewhere_is_a_tag_and_not_a_cable() {
     across_two_workspaces(&mut h);
 
     assert!(
-        h.query_by_label("tag from checkerboard1.output on Workspace 1")
+        h.query_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
             .is_some(),
         "the tag names the source port and the workspace it is on"
     );
@@ -10747,7 +10747,7 @@ fn a_cable_with_one_end_elsewhere_is_a_tag_and_not_a_cable() {
     // name — but it still has to sit in a port row, so a bump that grew it past the row
     // pitch would put two tags into each other.
     let pill = h
-        .get_by_label("tag from checkerboard1.output on Workspace 1")
+        .get_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
         .rect();
     assert!(
         pill.height() <= supersilvia::ui::canvas::PORT_PITCH,
@@ -10761,7 +10761,7 @@ fn a_cable_with_one_end_elsewhere_is_a_tag_and_not_a_cable() {
     click_tab(&mut h, "tab Workspace 1");
     assert!(h.query_by_label("checkerboard1").is_some());
     assert!(
-        h.query_by_label("tag from checkerboard1.output on Workspace 1")
+        h.query_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
             .is_none(),
         "a node does not tag itself"
     );
@@ -10780,7 +10780,7 @@ fn clicking_a_tag_goes_to_the_node_the_cable_came_from() {
     );
     let edits = h.state().history().len();
 
-    h.get_by_label("tag from checkerboard1.output on Workspace 1")
+    h.get_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
         .click();
     h.run_steps(2);
 
@@ -10815,7 +10815,7 @@ fn a_tags_tooltip_names_the_far_node_and_its_workspace() {
     let mut h = harness();
     h.step();
     across_two_workspaces(&mut h);
-    let tag = "tag from checkerboard1.output on Workspace 1";
+    let tag = "tag from checkerboard1.output on Workspace 1 into output2.input";
     assert!(
         h.query_by_role_and_label(egui::accesskit::Role::Link, tag)
             .is_some(),
@@ -10847,7 +10847,7 @@ fn clicking_an_outputs_tag_goes_to_the_node_the_cable_feeds() {
     assert_eq!(h.state().active(), Active::Workspace(first));
     let edits = h.state().history().len();
 
-    let tag = "tag to output2 on Workspace 2";
+    let tag = "tag to output2 on Workspace 2 from checkerboard1.output";
     h.get_by_label(tag).hover();
     h.run_steps(4);
     assert!(
@@ -10889,7 +10889,7 @@ fn a_tag_survives_the_source_workspace_being_closed_and_opens_it_again() {
         "the source workspace has no tab"
     );
 
-    let tag = "tag from checkerboard1.output on Workspace 1";
+    let tag = "tag from checkerboard1.output on Workspace 1 into output2.input";
     assert!(
         h.query_by_label(tag).is_some(),
         "and the tag still names it"
@@ -10898,6 +10898,76 @@ fn a_tag_survives_the_source_workspace_being_closed_and_opens_it_again() {
     h.run_steps(2);
     assert!(h.state().open_workspaces().contains(&first));
     assert_eq!(h.state().active(), Active::Workspace(first));
+}
+
+/// A number's editor offers it to a timeline: nothing where there is none, a button for the one
+/// there is, and a menu of the timelines and their rows where there is a choice. A row chosen only
+/// gets another cable, and each of its tags is a link of its own.
+#[test]
+fn a_number_is_automated_from_its_editor() {
+    fn open(h: &mut Harness<'_, App>, number: &str) {
+        open_range_editor(h, &format!("polkadot1.{number}"));
+        assert!(range_editor_open(h), "{number}");
+    }
+    fn timeline(h: &mut Harness<'_, App>) -> supersilvia::graph::NodeId {
+        h.state_mut()
+            .add_workspace(supersilvia::graph::WorkspaceKind::Timeline);
+        h.run_steps(2);
+        let on = h.state().active_workspace().unwrap();
+        let (timeline, _) = h.state().graph().timeline_on(on).unwrap();
+        click_tab(h, "tab Workspace 1");
+        // The panels a timeline folds are out again.
+        h.run_steps(30);
+        timeline
+    }
+    fn rows(h: &Harness<'_, App>, timeline: supersilvia::graph::NodeId) -> Vec<String> {
+        let rows = h.state().graph().automation_of(timeline);
+        rows.map(|(_, row)| row.name.clone()).collect()
+    }
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ("Generate", "add polkadot"));
+    open(&mut h, "frequency");
+    assert!(h.query_by_label_contains("Automate").is_none());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+
+    let first = timeline(&mut h);
+    let steps = h.state().undo_len();
+    open(&mut h, "frequency");
+    h.get_by_label("Automate on Timeline 1").click();
+    h.run_steps(3);
+    assert!(!range_editor_open(&h));
+    assert_eq!(rows(&h, first), ["Frequency"]);
+    assert_eq!(h.state().undo_len(), steps + 1);
+
+    let second = timeline(&mut h);
+    let steps = h.state().undo_len();
+    open(&mut h, "softness");
+    h.get_by_label("Automate on").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("New row on Timeline 1").is_some());
+    assert!(h.query_by_label("New row on Timeline 2").is_some());
+    h.get_by_label("Frequency, Workspace 1").click();
+    h.run_steps(3);
+    assert_eq!((rows(&h, first).len(), rows(&h, second).len()), (1, 0));
+    assert_eq!(h.state().undo_len(), steps + 1);
+    let tags = h.query_all_by_role(egui::accesskit::Role::Link);
+    let tags = tags.filter_map(|n| n.accesskit_node().label());
+    let tags: Vec<String> = tags.filter(|l| l.starts_with("tag from")).collect();
+    let into = |number: &str| {
+        let row = "tag from automationrow3.value on Timeline 1 into polkadot1.";
+        assert!(tags.contains(&format!("{row}{number}")), "{tags:?}");
+    };
+    into("frequency");
+    into("softness");
+
+    open(&mut h, "radius");
+    h.get_by_label("Automate on").click();
+    h.run_steps(2);
+    h.get_by_label("New row on Timeline 2").click();
+    h.run_steps(3);
+    assert_eq!(rows(&h, second), ["Radius"]);
 }
 
 /// The node menu's Workspaces ▸ puts a node on a second workspace, and it is one node.

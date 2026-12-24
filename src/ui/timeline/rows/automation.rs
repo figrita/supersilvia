@@ -31,6 +31,9 @@ const NEAR: f32 = 6.0;
 /// The room for the number in a head, whose name keeps clear of it.
 const VALUE_ROOM: f32 = 48.0;
 
+/// The room for how many more patches a row goes into, beside the first one's tag.
+const MORE_ROOM: f32 = 26.0;
+
 /// What a hand has hold of on a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Held {
@@ -182,15 +185,45 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         painter.galley(at, name, ink);
         let (right, ink) = (pos2(words.max.x, y), theme.tag_text(UniformNumber));
         painter.text(right, Align2::RIGHT_CENTER, value, font, ink);
-        let mut at = pos2(words.min.x, y + 21.0);
-        let mut into: Vec<PortRef> = view.graph.targets_of(PortRef::new(row.id, VALUE)).collect();
-        into.dedup_by_key(|to| to.node);
-        for to in into {
-            let end = (to, UniformNumber, false);
-            let drawn = crate::ui::far_end(ui, at, view.frame, end, 1.0, &mut acts.out.effects);
-            at.x = drawn.map_or(at.x, |rect| rect.max.x + 4.0);
-        }
+        goes_into(ui, words, y + 21.0, row.id, acts);
         menus::automation_row(&response, row.id, acts);
+    }
+}
+
+/// The tag of the first node a row goes into, and how many more there are, which says them all.
+fn goes_into(ui: &mut Ui, room: Rect, y: f32, row: NodeId, acts: &mut Acts<'_, '_>) {
+    let (graph, frame) = (acts.view.graph, acts.view.frame);
+    let mut into: Vec<PortRef> = Vec::new();
+    let value = PortRef::new(row, VALUE);
+    for to in graph.targets_of(value) {
+        if into.iter().all(|seen| seen.node != to.node) {
+            into.push(to);
+        }
+    }
+    let Some((first, rest)) = into.split_first() else {
+        return;
+    };
+    let left = room.width() - if rest.is_empty() { 0.0 } else { MORE_ROOM };
+    let (at, end) = (pos2(room.min.x, y), ([value, *first], UniformNumber, false));
+    let fx = &mut acts.out.effects;
+    let drawn = crate::ui::far_end(ui, at, frame, end, (1.0, Some(left)), fx);
+    if let Some(first) = drawn.filter(|_| !rest.is_empty()) {
+        let more = Rect::from_x_y_ranges(first.max.x..=room.max.x, first.y_range());
+        let ink = acts.view.theme.tag_text(UniformNumber);
+        let font = theme::ui_font(theme::FONT_TINY);
+        let (at, said) = (
+            more.left_center() + vec2(5.0, 0.0),
+            format!("+{}", rest.len()),
+        );
+        ui.painter().text(at, Align2::LEFT_CENTER, &said, font, ink);
+        let rest = rest
+            .iter()
+            .filter_map(|to| crate::ui::far_name(frame, to.node));
+        let rest = rest.collect::<Vec<_>>().join("\n");
+        let response = ui.interact(more, ui.id().with(("more", row)), Sense::hover());
+        let name = format!("{said}: {rest}");
+        crate::ui::accessible(&response, WidgetType::Label, &name);
+        response.on_hover_text(rest);
     }
 }
 

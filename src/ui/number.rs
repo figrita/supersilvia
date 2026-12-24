@@ -1339,7 +1339,7 @@ pub struct RangeEdit {
     /// the menu a right-click already opens — which is where a gesture nobody has been told
     /// about is findable.
     pub learn: bool,
-    /// Have it move along this timeline.
+    /// Have it move by a new row on this timeline, or by this row of one.
     pub automate: Option<NodeId>,
     /// Forget whatever drives it.
     pub unbind: bool,
@@ -1384,7 +1384,7 @@ pub fn range_popup(
     label: &str,
     title: &str,
     spec: &NumberSpec,
-    (midi, timelines): (MidiRow<'_>, &[(NodeId, &str)]),
+    (midi, driven_by): (MidiRow<'_>, &[(NodeId, String)]),
     theme: &Theme,
 ) -> RangeEdit {
     use eframe::egui::{Grid, RichText, Sense, UiBuilder};
@@ -1553,17 +1553,17 @@ pub fn range_popup(
                 }
                 MidiRow::Unbindable => {}
             }
-            match timelines {
+            match driven_by {
                 [] => {}
-                [(id, name)] => {
-                    if ui.raised_button(format!("Automate on {name}")).clicked() {
+                [(id, words)] => {
+                    if ui.raised_button(words).clicked() {
                         out.automate = Some(*id);
                     }
                 }
                 several => {
                     ui.menu_button("Automate on", |ui| {
-                        for (id, name) in several {
-                            if ui.button(*name).clicked() {
+                        for (id, words) in several {
+                            if ui.button(words).clicked() {
                                 out.automate = Some(*id);
                             }
                         }
