@@ -22,16 +22,17 @@ mod shuttle;
 pub(super) mod time;
 mod verbs;
 
+use super::renaming::Rename;
 use super::{Desk, Drawn, View};
 use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
+use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
-use crate::ui::{menu, text};
 use acts::Acts;
 pub(super) use acts::gone;
 use clips::{Drawing, Spot};
 use eframe::egui::{
-    Align2, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, WidgetType, pos2, vec2,
+    Align2, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    WidgetType, pos2, vec2,
 };
 use hand::Hand;
 use lay::{Heights, Lay, MIDDLE, Seen, Sight};
@@ -60,7 +61,7 @@ pub(super) struct Rows {
     verbs: Vec<Verb>,
     playhead: Playhead,
     menu: Option<menus::Target>,
-    rename: Option<Rename>,
+    rename: Option<Rename<Named>>,
     /// What comes after an edit moves with it.
     rippling: bool,
     /// How tall the rows are that are not as they come.
@@ -118,27 +119,6 @@ enum Named {
     Mark(Frames),
     /// Where the playhead is to go.
     Time,
-}
-
-/// Something being typed.
-#[derive(Debug, Clone)]
-struct Rename {
-    of: Named,
-    text: String,
-    focused: bool,
-    /// How many passes have gone by since its field was drawn.
-    unseen: u8,
-}
-
-impl Rename {
-    fn new(of: Named, text: String) -> Self {
-        Self {
-            of,
-            text,
-            focused: false,
-            unseen: 0,
-        }
-    }
 }
 
 impl Rows {
@@ -498,56 +478,20 @@ fn pill(ui: &Ui, lay: &Lay, theme: &Theme, hand: Pos2, said: &str) {
     painter.galley(rect.min + vec2(6.0, 3.0), text, theme.text_primary());
 }
 
-/// The field something is typed in, and what it says once that is said: with Enter, or by going
-/// elsewhere. `Escape` leaves it as it was.
+/// The field something is typed in, and what it says once that is said.
 fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
-    let rename = desk.rows.rename.as_mut()?;
-    rename.unseen = 0;
-    let is_time = rename.of == Named::Time;
-    let (name, size) = if is_time {
-        ("Go to", 1.0)
-    } else {
-        ("Name", -0.5)
+    let (name, size) = match desk.rows.rename.as_ref()?.of {
+        Named::Time => ("Go to", 1.0),
+        Named::Row(_) | Named::Mark(_) => ("Name", -0.5),
     };
-    if is_time && !rename.focused {
-        // What is typed is another time and not more of this one.
-        text::take_up(ui, &name, &rename.text);
-    }
-    let editor = ui.put(
-        rect,
-        eframe::egui::TextEdit::singleline(&mut rename.text)
-            .font(theme::ui_font(theme::FONT_BASE + size))
-            .margin(vec2(4.0, 2.0))
-            .id(text::field_id(ui, &name)),
-    );
-    crate::ui::accessible(&editor, WidgetType::TextEdit, name);
-    if !rename.focused {
-        editor.request_focus();
-        rename.focused = true;
-        return None;
-    }
-    if ui.input(|i| i.key_pressed(Key::Escape)) {
-        desk.rows.rename = None;
-        return None;
-    }
-    if editor.has_focus() {
-        return None;
-    }
-    desk.rows.rename.take().map(|done| done.text)
+    let font = theme::ui_font(theme::FONT_BASE + size);
+    let said = Rename::field(&mut desk.rows.rename, ui, (rect, font), name);
+    said.map(|done| done.text)
 }
 
-/// Say the name whose field was not drawn: what it is of is out of sight, and with it whatever
-/// would have ended it. Where that is gone there is nothing to name. One just asked for has its
-/// field in the next pass.
+/// Say the name whose field was not drawn. Where what it is of is gone there is nothing to name.
 fn say_unseen(acts: &mut Acts<'_, '_>) {
-    let Some(rename) = &mut acts.desk.rows.rename else {
-        return;
-    };
-    rename.unseen += 1;
-    if rename.unseen < 2 {
-        return;
-    }
-    let done = acts.desk.rows.rename.take();
+    let done = Rename::unseen(&mut acts.desk.rows.rename);
     let timeline = acts.view.timeline;
     match done.map(|done| (done.of, done.text)) {
         Some((Named::Row(id), text)) if timeline.row(id).is_some() => {
