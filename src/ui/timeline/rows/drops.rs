@@ -216,7 +216,7 @@ fn onto_clip(
     let timeline = acts.view.timeline;
     let patch = source.output()?;
     let spot = clips::spot(lay, timeline, &BTreeSet::new(), at)?;
-    if matches!(spot, Spot::End(..)) || !acts.view.reads(patch) {
+    if matches!(spot, Spot::End(..)) || !acts.view.reads_a_tag_here(patch) {
         return None;
     }
     let clip = timeline.clip(spot.clip())?;

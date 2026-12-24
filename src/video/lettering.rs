@@ -26,8 +26,6 @@ pub struct Lettering {
     /// The timeline's frame: a line is broken where it would be wider than nine tenths of it, and
     /// sizes are against its shorter side.
     pub frame: (u32, u32),
-    /// The picture is all of that frame, with the words in the middle of it.
-    pub whole: bool,
     /// How tall the letters are drawn, in pixels.
     pub size: u32,
 }
@@ -64,7 +62,6 @@ impl Lettering {
             text,
             style,
             frame,
-            whole: false,
             size: 0,
         };
         this.size = this.said();
@@ -120,14 +117,7 @@ impl Lettering {
     /// Start drawing it, on a thread of its own. The picture is premultiplied.
     pub fn render(&self) -> Words {
         let this = self.clone();
-        Words::drawing(move || {
-            let words = this.draw()?;
-            Ok(if this.whole {
-                middled(&words, this.frame)
-            } else {
-                words
-            })
-        })
+        Words::drawing(move || this.draw())
     }
 
     /// A length of the style in pixels of this frame.
@@ -261,20 +251,6 @@ fn on_panel(at: [u32; 2], size: [u32; 2], inside: [u32; 2], corner: f32) -> f32 
         ((at[i] as f32 + 0.5 - half).abs() - turns).max(0.0)
     });
     (corner + 0.5 - across.hypot(down)).clamp(0.0, 1.0)
-}
-
-/// `words` in the middle of a picture this large, on nothing. An odd side in an even one, and an
-/// even one in an odd, is a pixel nearer the left and the bottom, where a timeline puts words that
-/// are shown bare.
-fn middled(words: &Frame, (wide, high): (u32, u32)) -> Frame {
-    let mut out = Frame::solid(wide, high, [0; 4]);
-    let spare = |whole: u32, part: u32| i64::from(whole) - i64::from(part);
-    let (beside, over) = (spare(wide, words.width), spare(high, words.height));
-    if let Some(texels) = words.bytes() {
-        let at = (beside.div_euclid(2), over - over.div_euclid(2));
-        text::lay((texels, words.width), &mut out, at);
-    }
-    out
 }
 
 /// A straight color over a premultiplied one, as much of it as it covers.
@@ -428,57 +404,6 @@ mod tests {
         assert!((two.height - 2 * MARGIN).abs_diff(line * 2) <= 2);
         assert!(count(&low, [255; 4]) > 500);
         assert!(count(&low, [0; 4]) > 500, "nothing behind them");
-    }
-
-    /// Hold that the whole frame has every texel of the words with their top left one here, and
-    /// nothing anywhere else.
-    fn on_the_whole(words: &Frame, whole: &Frame, (left, top): (i64, i64)) {
-        let read = |frame: &Frame, x: i64, y: i64| {
-            let at = (y as usize * frame.width as usize + x as usize) * 4;
-            <[u8; 4]>::try_from(&frame.bytes().expect("bytes")[at..at + 4]).expect("a texel")
-        };
-        let size = |f: &Frame| (i64::from(f.width), i64::from(f.height));
-        let ((w, h), (wide, high)) = (size(words), size(whole));
-        for (y, x) in (0..high).flat_map(|y| (0..wide).map(move |x| (y, x))) {
-            let (from_x, from_y) = (x - left, y - top);
-            let there = (0..w).contains(&from_x) && (0..h).contains(&from_y);
-            let want = if there {
-                read(words, from_x, from_y)
-            } else {
-                [0; 4]
-            };
-            assert_eq!(read(whole, x, y), want, "{x} {y}");
-        }
-    }
-
-    #[test]
-    fn words_on_the_whole_frame_are_in_the_middle_of_it() {
-        for frame in [(320, 180), (321, 181)] {
-            let bare = Lettering::new("Ågjy".into(), Style::plain(), frame);
-            let words = drawn(&bare);
-            assert!(words.width < frame.0 && words.height < frame.1);
-            let whole = drawn(&Lettering {
-                whole: true,
-                ..bare
-            });
-            assert_eq!((whole.width, whole.height), frame);
-            let spare = (frame.0 - words.width, frame.1 - words.height);
-            let at = (spare.0 / 2, spare.1 - spare.1 / 2);
-            on_the_whole(&words, &whole, (at.0.into(), at.1.into()));
-        }
-    }
-
-    #[test]
-    fn words_larger_than_the_frame_are_cut_at_its_edges() {
-        let mut words = Frame::solid(7, 5, [0; 4]);
-        let Pixels::Bytes(texels) = &mut words.pixels else {
-            panic!("bytes");
-        };
-        for (i, byte) in (0u8..).zip(texels) {
-            *byte = i;
-        }
-        on_the_whole(&words, &middled(&words, (4, 2)), (-2, -1));
-        on_the_whole(&words, &middled(&words, (3, 9)), (-2, 2));
     }
 
     /// Letters of another script are from another font, whose lines may be taller. They have as

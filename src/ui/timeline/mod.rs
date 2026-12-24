@@ -66,12 +66,18 @@ pub struct View<'a> {
 }
 
 impl View<'_> {
-    /// Whether an Output is made of rows or clips of this timeline. A clip of one has a picture only
-    /// while the playhead is on it.
-    fn reads(&self, output: NodeId) -> bool {
-        let tags = self.graph.tags_into(output);
-        let mut on = tags.iter().filter_map(|tag| self.graph.timeline_of(*tag));
-        on.any(|(timeline, _)| timeline == self.node)
+    /// Whether a clip is an Output that reads a tag, and has a picture of its own only while the
+    /// playhead is on it.
+    fn reads_a_tag(&self, clip: &Clip) -> bool {
+        let own = clip.source.output();
+        own.is_some_and(|output| !self.graph.tags_into(output).is_empty())
+    }
+
+    /// Whether an Output reads a tag of this timeline.
+    fn reads_a_tag_here(&self, output: NodeId) -> bool {
+        let read = self.graph.tags_into(output);
+        let mut tags = self.graph.tags_of(self.node);
+        tags.any(|(id, _)| read.contains(&id))
     }
 
     /// What is known of a source: nothing where it has not been looked at.
@@ -85,8 +91,8 @@ impl View<'_> {
     }
 }
 
-/// The icon of the node that a patch called `name` is named after, with a number or without: where
-/// it is none of them that of the one made first, and with no other node the Output's.
+/// The icon of the node a patch called `name` is named after, with a number or without, and the one
+/// made first where it is none of them.
 fn icon_of(graph: &Graph, output: NodeId, name: &str) -> &'static str {
     let on = graph.patch_of(output).into_iter();
     let on = on.flat_map(|patch| graph.on_workspace(patch));
@@ -582,7 +588,7 @@ mod tests {
         let mut graph = Graph::new();
         let output = add_to_graph(&mut graph, "output", Pos2::ZERO).unwrap();
         let icon = |slug| find(slug).unwrap().icon;
-        assert_eq!(icon_of(&graph, output, "Night"), icon("output"));
+        assert_eq!(icon_of(&graph, output, "Patch"), icon("output"));
         for slug in ["invert", "blur", "mask"] {
             add_to_graph(&mut graph, slug, Pos2::ZERO).unwrap();
         }

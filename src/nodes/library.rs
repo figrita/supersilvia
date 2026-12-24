@@ -154,18 +154,6 @@ pub struct Starter {
     pub cables: &'static [(&'static str, &'static str)],
 }
 
-/// What a patch of a timeline's clip begins as: the clip, straight into an Output.
-pub const PATCHED: Starter = Starter {
-    nodes: &["clip", "output"],
-    cables: &[("frame", "input")],
-};
-
-/// What a patch of everything beneath a timeline's clip begins as: that, straight into an Output.
-pub const OVER: Starter = Starter {
-    nodes: &["lens", "output"],
-    cables: &[("frame", "input")],
-};
-
 /// The patch a new workspace of `kind` is born holding.
 pub fn starter(kind: WorkspaceKind) -> Starter {
     match kind {

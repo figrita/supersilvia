@@ -16,12 +16,12 @@ use crate::compile;
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};
 use crate::maininput::MainInput;
 use crate::mixer::Mixer;
-use crate::nodes::lens;
 use crate::project::AssetPaths;
 use crate::render::Display;
+use crate::render::composite::TagView;
 use crate::render::{FrameJob, PassKey};
+use crate::synth::plan::TagPlan;
 use crate::synth::{Host, Mix, Mode, Msg, Why, providers};
-use crate::timeline::Asks;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -59,9 +59,6 @@ pub(in crate::app) struct Session<'a> {
     pub capture: Option<NodeId>,
     /// The timeline in front, where it has the show's playhead.
     pub timeline: Option<NodeId>,
-    /// The timeline in front, whether or not it has: a patch on two is made of what this one gives
-    /// it.
-    pub facing: Option<NodeId>,
 }
 
 impl Session<'_> {
@@ -84,7 +81,6 @@ impl Session<'_> {
             decks: (self.mixer.a, self.mixer.b),
             sent: self.sent.clone(),
             off: self.off.clone(),
-            facing: self.facing,
         }
     }
 }
@@ -99,7 +95,6 @@ pub(super) struct PlanKey {
     windows: BTreeSet<NodeId>,
     sent: BTreeSet<NodeId>,
     capture: Option<NodeId>,
-    facing: Option<NodeId>,
 }
 
 impl PlanKey {
@@ -112,13 +107,12 @@ impl PlanKey {
             windows: from.windows.clone(),
             sent: from.sent.clone(),
             capture: from.capture,
-            facing: from.facing,
         }
     }
 }
 
 /// What the live set is a function of: the graph's shape, the open tabs, the decks, the Outputs
-/// sent out over Syphon or NDI, the devices that are off and the timeline in front.
+/// sent out over Syphon or NDI and the devices that are off.
 #[derive(Debug, PartialEq)]
 pub(super) struct LiveKey {
     shape: u64,
@@ -126,7 +120,6 @@ pub(super) struct LiveKey {
     decks: (Option<NodeId>, Option<NodeId>),
     sent: BTreeSet<NodeId>,
     off: BTreeSet<NodeId>,
-    facing: Option<NodeId>,
 }
 
 /// What the tick was last given beside the plan, so it is sent again only when it differs.
@@ -153,15 +146,13 @@ pub(super) struct InputsKey {
 /// over Syphon or NDI is on air there, and is held the same. **Read**: anything cabled into a
 /// node on an open tab — a gear's count, an oscillator's number, an Output's frame — is awake
 /// with its own upstream, so closing the tab a producer sits on never freezes what an open tab
-/// shows of it. A patch on a timeline reads that timeline where it is made of what one gives it,
-/// so one timeline is awake for each of those: `facing`, the one in front, where it is on that,
-/// and otherwise one that is awake already before any other. What nothing awake reads sleeps.
+/// shows of it. A tag reads its timeline, and a timeline its patches. What nothing awake reads
+/// sleeps.
 pub(in crate::app) fn live_nodes(
     graph: &Graph,
     open: &BTreeSet<WorkspaceId>,
     mixer: &Mixer,
     sent: &BTreeSet<NodeId>,
-    facing: Option<NodeId>,
 ) -> HashSet<NodeId> {
     let shown = graph
         .iter()
@@ -170,41 +161,7 @@ pub(in crate::app) fn live_nodes(
     let roots = shown.chain(mixer.claimed()).chain(sent.iter().copied());
     let mut live = HashSet::new();
     wake(graph, roots.collect(), &mut live);
-    let asking: Vec<(NodeId, Vec<NodeId>)> = timelines_of(graph, facing)
-        .into_iter()
-        .filter(|(output, _)| !asks(graph, *output).is_empty())
-        .collect();
-    // One woken here may wake a patch of another.
-    loop {
-        let sleeping = asking.iter().find_map(|(output, on)| {
-            let first = *on.first()?;
-            let given = live.contains(&first)
-                || Some(first) != facing && on.iter().any(|id| live.contains(id));
-            (live.contains(output) && !given).then_some(first)
-        });
-        let Some(timeline) = sleeping else {
-            return live;
-        };
-        wake(graph, vec![timeline], &mut live);
-    }
-}
-
-/// The timelines each Output is on, as a clip or with one shown through it: `facing` first, where
-/// it is one of them, and the rest by id.
-fn timelines_of(graph: &Graph, facing: Option<NodeId>) -> BTreeMap<NodeId, Vec<NodeId>> {
-    let mut on: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-    let rest = graph
-        .iter()
-        .map(|(id, _)| id)
-        .filter(|id| Some(*id) != facing);
-    for id in facing.into_iter().chain(rest) {
-        if let Some(timeline) = graph.get(id).and_then(|n| n.timeline()) {
-            for output in timeline.outputs() {
-                on.entry(output).or_default().push(id);
-            }
-        }
-    }
-    on
+    live
 }
 
 /// Which workspace's pass measures each awake measured node: per workspace, in id order.
@@ -246,37 +203,89 @@ fn wake(graph: &Graph, mut stack: Vec<NodeId>, seen: &mut HashSet<NodeId>) {
             continue;
         }
         stack.extend(graph.cables_into(id).iter().map(|c| c.from.node));
-        // A timeline reads its patches by name and not by cable.
-        if let Some(timeline) = graph.get(id).and_then(|n| n.timeline()) {
+        // A timeline reads its patches by name and not by cable, and a tag its timeline.
+        let Some(node) = graph.get(id) else { continue };
+        if let Some(timeline) = node.timeline() {
             stack.extend(timeline.outputs());
+        }
+        if node.tag().is_some() {
+            stack.extend(graph.timeline_of(id).map(|(id, _)| id));
         }
     }
 }
 
-/// The ports `output` is computed from that a timeline gives it
-/// ([`crate::nodes::OutputDef::given`]), over any cable. Another Output's frame is a picture
-/// already drawn, so what that one reads is its own.
-pub(in crate::app) fn asks(graph: &Graph, output: NodeId) -> Asks {
-    let mut found = Asks::default();
-    let mut seen = HashSet::from([output]);
-    let mut stack = vec![output];
-    while let Some(id) = stack.pop() {
-        for cable in graph.cables_into(id) {
-            let Some(node) = graph.get(cable.from.node) else {
-                continue;
-            };
-            let port = node.def.output(cable.from.key);
-            if let Some(given) = port.and_then(|o| o.given) {
-                found.add(given, cable.from);
+/// Every tag that is on a timeline, and what a tick has to know of it.
+fn tags(graph: &Graph) -> Vec<TagPlan> {
+    let tags = graph.iter().filter_map(|(id, n)| Some((id, n.tag()?)));
+    tags.filter_map(|(id, of)| {
+        let (timeline, held) = graph.timeline_of(id)?;
+        let rows = held.rows.iter();
+        let clips = rows.flat_map(|row| row.clips.iter().filter(|clip| of.holds(row, clip)));
+        let through: BTreeSet<NodeId> = clips.clone().filter_map(|clip| clip.through).collect();
+        let sources = clips.filter_map(|clip| clip.source.output());
+        let clips: BTreeSet<NodeId> = sources.chain(through.iter().copied()).collect();
+        Some(TagPlan {
+            port: PortRef::new(id, graph.get(id)?.def.outputs.first()?.key),
+            timeline,
+            of: of.clone(),
+            into: graph.downstream_outputs(id),
+            clips: clips.into_iter().collect(),
+            through: through.into_iter().collect(),
+            beside: false,
+        })
+    })
+    .collect()
+}
+
+/// How a tag is seen by what reads it.
+///
+/// An Output on a clip of a tag it is made of has the tag without itself, and so has everything on
+/// the way to it: another Output it reads, a measurement, a simulation, a thumbnail. Where two are
+/// on it that share one of those, it has the tag as the first of them does.
+struct Views {
+    /// Each tag's port, and the Outputs on clips of it that it goes into.
+    on: Vec<(PortRef, Vec<Made>)>,
+}
+
+/// An Output, and every node it is made of.
+type Made = (NodeId, HashSet<NodeId>);
+
+impl Views {
+    fn new(graph: &Graph, tags: &[TagPlan]) -> Self {
+        let made_of = |output: NodeId| {
+            let mut seen = HashSet::new();
+            let mut stack = vec![output];
+            while let Some(id) = stack.pop() {
+                if seen.insert(id) {
+                    stack.extend(graph.cables_into(id).iter().map(|c| c.from.node));
+                }
             }
-            if !node.def.is_output && seen.insert(cable.from.node) {
-                stack.push(cable.from.node);
-            }
-        }
+            seen
+        };
+        let on = tags.iter().map(|tag| {
+            let through = |id: &NodeId| tag.into.contains(id);
+            let on = tag.through.iter().copied().filter(through);
+            (tag.port, on.map(|id| (id, made_of(id))).collect())
+        });
+        Self { on: on.collect() }
     }
-    // A walk of its own, for the few Outputs there is a use for it.
-    found.instead = !found.beneath.is_empty() && lens::is_instead(graph, output);
-    found
+
+    /// The view of this tag that `reader` has, where it is a node of its own.
+    fn of(&self, port: PortRef, reader: Option<NodeId>) -> TagView {
+        let on = self.on.iter().find(|(of, _)| *of == port);
+        let on = on.map_or(&[][..], |(_, on)| on);
+        let itself = on.iter().find(|(id, _)| Some(*id) == reader);
+        let made_of = |(_, of): &&Made| reader.is_none_or(|reader| of.contains(&reader));
+        let before = itself
+            .or_else(|| on.iter().find(made_of))
+            .map(|(id, _)| *id);
+        TagView { port, before }
+    }
+
+    /// The views these ports are read by.
+    fn all(&self, ports: &[PortRef], reader: Option<NodeId>) -> Vec<TagView> {
+        ports.iter().map(|port| self.of(*port, reader)).collect()
+    }
 }
 
 /// What one module reads of the rest of the graph, as the draw rule asks it: an Output's
@@ -287,19 +296,27 @@ struct Reads {
     frames: Vec<NodeId>,
     /// The nodes whose published uniform numbers or colors it reads.
     uniforms: HashSet<NodeId>,
+    /// The tags whose picture it samples.
+    tags: Vec<PortRef>,
 }
 
 impl Reads {
     fn of(graph: &Graph, shader: &compile::Shader) -> Self {
         let mut frames = Vec::new();
         let mut uniforms = HashSet::new();
+        let mut tags = Vec::new();
         for provider in shader.uniforms.values() {
             match provider {
-                compile::UniformProvider::NodeTexture { node, .. }
-                    if graph.get(*node).is_some_and(|n| n.def.is_output)
-                        && !frames.contains(node) =>
-                {
-                    frames.push(*node);
+                compile::UniformProvider::NodeTexture { node, port } => {
+                    let Some(held) = graph.get(*node) else {
+                        continue;
+                    };
+                    let port = PortRef::new(*node, port);
+                    if held.def.is_output && !frames.contains(node) {
+                        frames.push(*node);
+                    } else if held.tag().is_some() && !tags.contains(&port) {
+                        tags.push(port);
+                    }
                 }
                 compile::UniformProvider::NodeUniform { node, .. }
                 | compile::UniformProvider::NodeCount { node, .. }
@@ -309,7 +326,11 @@ impl Reads {
                 _ => {}
             }
         }
-        Self { frames, uniforms }
+        Self {
+            frames,
+            uniforms,
+            tags,
+        }
     }
 }
 
@@ -572,7 +593,7 @@ impl SynthLink {
     pub(in crate::app) fn live(&mut self, from: &Session<'_>) -> &HashSet<NodeId> {
         let key = from.live_key();
         if self.live_key.as_ref() != Some(&key) {
-            let mut live = live_nodes(from.graph, from.open, from.mixer, &from.sent, from.facing);
+            let mut live = live_nodes(from.graph, from.open, from.mixer, &from.sent);
             live.retain(|id| !from.off.contains(id));
             if live != self.live {
                 self.live = live;
@@ -804,7 +825,7 @@ impl SynthLink {
     /// graph's shape, what it measures or whether it has thumbnails moved; a batch is sent
     /// where the renderer does not hold it.
     ///
-    /// An open workspace's pass carries its thumbnails whether or not it is looked at, so a
+    /// An open canvas's pass carries its thumbnails whether or not it is looked at, so a
     /// tab looked at again has them on its first tick; it draws them only while it is. A
     /// batch draws its measurements' square on every tick one of them is read, and on every
     /// tick an Output reading one draws.
@@ -813,6 +834,7 @@ impl SynthLink {
         from: &Session<'_>,
         measured: &BTreeMap<WorkspaceId, Vec<NodeId>>,
         drawn: &Drawn,
+        views: &Views,
     ) -> Vec<crate::synth::PassPlan> {
         let awaiting = self.passes_awaiting();
         let seq = self.plan_seq;
@@ -822,7 +844,9 @@ impl SynthLink {
         let mut passes = Vec::new();
         for workspace in &workspaces {
             let measures = measured.get(workspace).map_or(&[][..], Vec::as_slice);
-            let thumbs = from.open.contains(workspace);
+            let canvas = from.graph.workspace(*workspace);
+            let canvas = canvas.is_some_and(|w| w.kind.is_canvas());
+            let thumbs = canvas && from.open.contains(workspace);
             let link = self.passes.entry(*workspace).or_default();
             let rebuilt = link.shape != Some(from.shape)
                 || link.measured != measures
@@ -880,6 +904,7 @@ impl SynthLink {
                         .filter(|(_, read)| shader.taps.iter().any(|(node, _)| read.contains(node)))
                         .map(|(output, _)| *output)
                         .collect(),
+                    tags: views.all(&Reads::of(from.graph, shader).tags, None),
                 });
             }
         }
@@ -905,7 +930,8 @@ impl SynthLink {
         // one's shader reads.
         let mut eligible = Vec::new();
         let mut reads: HashMap<NodeId, Reads> = HashMap::new();
-        let mut timelines = timelines_of(graph, from.facing);
+        let mut tags = tags(graph);
+        let views = Views::new(graph, &tags);
 
         for id in &order {
             let awake = live.contains(id);
@@ -932,8 +958,9 @@ impl SynthLink {
                     feeds_back: false,
                     uniforms: Vec::new(),
                     taps: 0,
-                    asks: Asks::default(),
-                    on: Vec::new(),
+                    tags: Vec::new(),
+                    clips: (graph.get(*id).and_then(|n| n.timeline()))
+                        .map_or_else(Vec::new, |t| t.outputs().into_iter().collect()),
                 });
                 continue;
             }
@@ -1029,8 +1056,10 @@ impl SynthLink {
                 feeds_back: false,
                 uniforms: shader.map(|s| providers(s)).unwrap_or_default(),
                 taps: shader.map_or(0, |s| s.slots()),
-                asks: asks(graph, *id),
-                on: timelines.remove(id).unwrap_or_default(),
+                tags: reads
+                    .get(id)
+                    .map_or_else(Vec::new, |read| views.all(&read.tags, Some(*id))),
+                clips: Vec::new(),
             });
         }
 
@@ -1044,10 +1073,7 @@ impl SynthLink {
             if node.def.inlets.is_empty() || !live.contains(&id) {
                 continue;
             }
-            let mut read = Reads {
-                frames: Vec::new(),
-                uniforms: HashSet::new(),
-            };
+            let mut read = Reads::default();
             for inlet in node.def.inlets {
                 let shader = compile::wgsl::build_inlet(graph, id, inlet);
                 let r = Reads::of(graph, &shader);
@@ -1065,6 +1091,7 @@ impl SynthLink {
                     uniforms: providers(&shader),
                     shader: Arc::new(shader),
                     constant: !cables.iter().any(|c| inlet.takes(c.to.key)),
+                    tags: views.all(&r.tags, None),
                 });
             }
             reads.insert(id, read);
@@ -1076,7 +1103,7 @@ impl SynthLink {
         every.sort_unstable();
         let drawn = Rule::new(graph, &reads, &eligible, &live, from.active, every)
             .apply(graph, from, &sims);
-        let passes = self.plan_passes(from, &measured, &drawn);
+        let passes = self.plan_passes(from, &measured, &drawn, &views);
         for out in &mut outputs {
             if let Some(why) = drawn.draws.get(&out.node) {
                 out.mode = Mode::Draw { why: *why };
@@ -1089,13 +1116,12 @@ impl SynthLink {
                 out.reads = std::mem::take(&mut r.frames);
             }
         }
-        let mut given = Asks::default();
-        for (id, node) in graph.iter() {
-            for output in node.def.outputs {
-                if let Some(what) = output.given {
-                    given.add(what, PortRef::new(id, output.key));
-                }
-            }
+        let drawn = passes.iter().filter(|p| p.shown || p.measures);
+        let beside = drawn.map(|p| &p.tags);
+        let beside = beside.chain(inlets.iter().map(|i| &i.tags)).flatten();
+        let beside: HashSet<PortRef> = beside.map(|view| view.port).collect();
+        for tag in &mut tags {
+            tag.beside = beside.contains(&tag.port);
         }
         crate::synth::Plan {
             generation: self.plan_seq,
@@ -1122,7 +1148,7 @@ impl SynthLink {
                     })
                 })
                 .collect(),
-            asks: given,
+            tags,
         }
     }
 

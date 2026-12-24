@@ -3,17 +3,17 @@
 //! What a row of a timeline, or some of its clips, are in the patches: a picture, or how loud a
 //! sound is. A cable takes it there.
 //!
+//! Neither has a CPU half: the timeline's own node says what is on one and how loud the other is
+//! (`nodes::timeline`), and the renderer lays the picture together (`render::composite`).
+//!
 //! A tag is on the timeline's own workspace, which has no canvas, so the library does not offer it
 //! and nothing draws it but the pill at the other end of its cable and the row it is of. **It is
 //! there while it has a cable**: `Command::Tag` makes it with its first, and the step that takes
 //! its last one away, or its row, takes it away too (`app::document`). One of a clip stays where the
 //! clip is cut out, so what is pasted back is in it again.
 
-use crate::graph::NodeId;
 use crate::graph::PortType::UniformNumber;
-use crate::nodes::{
-    Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext, ValueDef, ValueKind,
-};
+use crate::nodes::{Category, NodeDef, OutputDef, OutputKind, ValueDef, ValueKind};
 use crate::timeline::RowKind;
 
 /// The key what it is of is held under ([`Of`](crate::timeline::tag::Of)).
@@ -27,7 +27,8 @@ pub static TRACK: NodeDef = NodeDef {
     category: Category::Source,
     icon: "■",
     label: "Track",
-    tooltip: "What is on a row of a timeline, as a picture.",
+    tooltip: "What is on a row of a timeline, as a picture: those clips placed and faded, over \
+              nothing.",
     outputs: &[OutputDef {
         label: "Frame",
         // Its rows are bottom first, as an Output's are.
@@ -44,7 +45,7 @@ pub static SOUNDTRACK: NodeDef = NodeDef {
     category: Category::Control,
     icon: "♪",
     label: "Soundtrack",
-    tooltip: "How loud a row of a timeline is.",
+    tooltip: "How loud a row of a timeline is where the playhead is, 0 to 1.",
     outputs: &[OutputDef {
         key: VOLUME,
         label: "Volume",
@@ -53,11 +54,6 @@ pub static SOUNDTRACK: NodeDef = NodeDef {
         ..OutputDef::EMPTY
     }],
     values: VALUES,
-    cpu: Some(CpuDef {
-        create: || Box::new(Loudness),
-        live: false,
-        integrates: false,
-    }),
     offered: || false,
     ..NodeDef::EMPTY
 };
@@ -73,15 +69,5 @@ pub fn of(kind: RowKind) -> (&'static NodeDef, &'static str) {
     match kind {
         RowKind::Picture => (&TRACK, FRAME),
         RowKind::Sound => (&SOUNDTRACK, VOLUME),
-    }
-}
-
-struct Loudness;
-
-impl CpuNode for Loudness {
-    fn reset(&mut self) {}
-
-    fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
-        ctx.publish(id, VOLUME, 0.0);
     }
 }

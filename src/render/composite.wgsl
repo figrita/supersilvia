@@ -28,21 +28,11 @@ struct Layer {
     amount: f32,     // how much of the second picture: 0 where there is none
 }
 
-// Where the pixels of a picture of what is beneath a clip are in the frame, in pixels of it.
-struct Beneath {
-    across: vec2f,   // from one pixel to the next on its right
-    up: vec2f,       // and to the next above it
-    origin: vec2f,   // its low corner
-    taps: i32,
-    sharp: f32,
-}
-
 @group(0) @binding(0) var<uniform> layer: Layer;
 @group(0) @binding(1) var pictures: sampler;
 @group(0) @binding(2) var first_picture: texture_2d<f32>;
 @group(0) @binding(3) var second_picture: texture_2d<f32>;
 @group(0) @binding(4) var beneath: texture_2d<f32>;
-@group(0) @binding(5) var<uniform> clip: Beneath;
 
 // A place in a picture, in its texels, moved so that each texel is drawn as a square: where one
 // is `sharp` pixels wide, a pixel is a mix of two only where it lies on both. A linear sample
@@ -133,45 +123,16 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     return mix(first, placed(layer.second, second_picture, frag_coord.xy), layer.amount);
 }
 
-// A picture on what is beneath it. One made of that takes the place of as much of it as its box
-// covers, whatever its own alpha: laid over it, a blurred title would have the sharp one behind it.
-fn onto(under: vec4f, seen: vec4f, blend: u32, shot: Shot, at: vec2f) -> vec4f {
-    if (blend != INSTEAD) {
-        return layer_blend(blend, under, seen);
-    }
-    return seen + under * (1.0 - covering(shot, turned(shot, at)) * shot.opacity);
-}
-
 // The layer blended with what is beneath it, to be written in its place.
 @fragment
 fn fs_onto(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let under = textureLoad(beneath, vec2i(frag_coord.xy), 0);
     let at = frag_coord.xy;
     let a = placed(layer.first, first_picture, at);
-    let first = onto(under, a, layer.blends.x, layer.first, at);
+    let first = layer_blend(layer.blends.x, under, a);
     if (layer.amount == 0.0) {
         return first;
     }
     let b = placed(layer.second, second_picture, at);
-    return mix(first, onto(under, b, layer.blends.y, layer.second, at), layer.amount);
-}
-
-// A pixel of what is beneath a clip: the frame so far, `first_picture`, at the place the clip puts
-// that pixel. The frame goes on past its edge as in a mirror, as every picture does, so a blur beside
-// that edge has nothing dark in it.
-@fragment
-fn fs_beneath(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
-    let size = vec2f(textureDimensions(first_picture));
-    let middle = clip.origin + clip.across * frag_coord.x + clip.up * frag_coord.y;
-    let across = f32(clip.taps);
-    var sum = vec4f(0.0);
-    for (var j = 0; j < clip.taps; j++) {
-        for (var i = 0; i < clip.taps; i++) {
-            let off = (vec2f(f32(i), f32(j)) + 0.5) / across - 0.5;
-            let at = middle + clip.across * off.x + clip.up * off.y;
-            let t = sharpened(at, clip.sharp) / size;
-            sum += textureSampleLevel(first_picture, pictures, t, 0.0);
-        }
-    }
-    return sum / (across * across);
+    return mix(first, layer_blend(layer.blends.y, under, b), layer.amount);
 }

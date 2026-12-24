@@ -46,7 +46,7 @@ const SONG: &str = "assets/song.wav";
 struct Made {
     film: Option<egui::TextureHandle>,
     wave: Arc<Wave>,
-    /// The effects that have had a picture.
+    /// The clips of patches that have had a picture.
     pictured: Vec<ClipId>,
 }
 

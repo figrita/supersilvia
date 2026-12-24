@@ -57,6 +57,7 @@ pub mod offline;
 pub mod plan;
 pub mod record;
 pub mod snapshot;
+mod tags;
 pub mod thread;
 
 pub use events::Events;
@@ -79,7 +80,7 @@ use crate::nodes::{
     CpuNode, Event, Frame, MainInputFeed, NodeNote, Simulation, TickContext, alpha,
 };
 use crate::project::AssetPaths;
-use crate::render::takes::Take;
+use crate::render::last::OutputClip;
 use crate::render::{
     FrameJob, Gpu, InletJob, Live, OutputJob, OutputMode, PassJob, ProbeJob, Published, Renderer,
     SimJob, SourceJob, UniformValue,
@@ -112,8 +113,8 @@ pub struct Synth {
     /// graph arrives copies it — pointer bumps, and the one node written — and the rest
     /// write that copy in place, because nothing else holds it.
     graph: Arc<Graph>,
-    /// The clips on its timelines that are an Output's own.
-    clips: Arc<HashSet<Take>>,
+    /// The clips on its timelines that are Outputs that read a tag.
+    clips: Arc<HashSet<OutputClip>>,
     /// The numbers typed in its formulas, and in the formulas of shaders still drawing.
     formulas: formulas::Formulas,
     /// How many graphs have been handed over: the same number over a frame is a frame that
@@ -450,20 +451,6 @@ impl Setting {
     }
 }
 
-/// Every clip on a timeline of `graph` that is an Output's own.
-fn own_clips(graph: &Graph) -> HashSet<Take> {
-    let timelines = graph.iter().filter_map(|(id, n)| Some((id, n.timeline()?)));
-    let clips = timelines.flat_map(|(id, held)| held.clips().map(move |clip| (id, clip)));
-    let own = clips.filter_map(|(timeline, clip)| {
-        Some(Take {
-            output: clip.source.output()?,
-            timeline,
-            clip: clip.id,
-        })
-    });
-    own.collect()
-}
-
 /// Put `value` on `port`'s node.
 fn put(graph: &mut Graph, port: PortRef, value: Written) {
     let Some(node) = graph.get_mut(port.node) else {
@@ -598,7 +585,7 @@ impl Synth {
                     true
                 });
                 self.graph = graph;
-                self.clips = Arc::new(own_clips(&self.graph));
+                self.clips = Arc::new(tags::own_clips(&self.graph));
                 self.formulas.take(&self.graph);
                 self.generation += 1;
             }
@@ -1005,11 +992,16 @@ impl Synth {
         // the graph, and it is there again the moment something wakes it.
         //
         // A node that holds its input over ticks ahead of all of them: it publishes what it
-        // held before anything reads it, a node that comes before it in a loop included.
-        let latches = |id: &NodeId| graph.get(*id).is_some_and(|n| n.def.latches());
-        let (held_over, rest): (Vec<NodeId>, Vec<NodeId>) =
-            graph.tick_order().iter().partition(|id| latches(id));
-        let order = held_over.iter().copied().chain(rest);
+        // held before anything reads it, a node that comes before it in a loop included. So does
+        // a timeline, which has nothing cabled into what it plays and publishes the numbers of its
+        // tags.
+        let ahead = |id: &NodeId| {
+            let node = graph.get(*id);
+            node.is_some_and(|n| n.def.latches() || n.timeline().is_some())
+        };
+        let (ahead, rest): (Vec<NodeId>, Vec<NodeId>) =
+            graph.tick_order().iter().partition(|id| ahead(id));
+        let order = ahead.iter().copied().chain(rest);
         // What the ticks asked to write onto their own knobs — a roll, a scrub. Gathered across
         // the walk and applied after it, because writing one mid-walk would change the graph
         // the rest of the walk is reading.
@@ -1127,7 +1119,7 @@ impl Synth {
         // on a tick of a few nodes too: those published again, and what one held is the frame's
         // last word.
         let inputs = crate::nodes::cpu::Inputs::new(graph, &self.uniforms, &self.lists);
-        for id in held_over.into_iter().filter(|id| self.awake.contains(id)) {
+        for id in ahead.into_iter().filter(|id| self.awake.contains(id)) {
             if let Some((_, state)) = self.cpu.get_mut(&id) {
                 state.latch(id, &inputs);
             }
@@ -1664,16 +1656,26 @@ impl Synth {
             .map(|r| (r.output(), r.scale()))
             .filter(|(_, scale)| *scale > 1);
         let drawing = self.drawing();
-        let filmed = self.filmed();
-        let clips: Vec<Option<crate::timeline::Feed>> = (self.plan.outputs.iter())
-            .map(|o| self.clip_through(o, &drawing, filmed.as_deref()))
-            .collect();
+        // Nothing draws while a render holds, a pass included: the render's frames are the
+        // only work the GPU is given.
+        let (order, beside, tags) = if hold {
+            (
+                (0..self.plan.outputs.len()).collect(),
+                Vec::new(),
+                Vec::new(),
+            )
+        } else {
+            let beside = self.beside(&drawing);
+            let tags = self.tag_jobs(&drawing, &beside);
+            (self.order(&drawing), beside, tags)
+        };
         // What a render draws, whose programs it waits for before it steps a frame
         // (`program_ready`).
         let rendered = self.rendered();
-        // In the plan's order, which is the graph's: a producer before its consumers.
+        // A producer before its consumers.
         let mut outputs = Vec::with_capacity(self.plan.outputs.len());
-        for (o, clip) in self.plan.outputs.iter_mut().zip(clips) {
+        for at in &order {
+            let o = &mut self.plan.outputs[*at];
             let mode = match o.mode {
                 Mode::Suspended => OutputMode::Suspended,
                 // A render's hold draws nothing, but a program on its way to what the render
@@ -1708,8 +1710,7 @@ impl Synth {
                 mode,
                 uniforms: Vec::new(),
                 taps: o.taps,
-                asks: o.asks.clone(),
-                clip,
+                tags: o.tags.clone(),
                 clear,
                 layers: o.composed.then(|| {
                     let node = self.cpu.get(&o.node);
@@ -1736,9 +1737,9 @@ impl Synth {
             r.set_drawn(outputs.iter().any(|o| o.node == output && o.mode.draws()));
         }
         // Resolved after the walk above, because resolving borrows `self`.
-        for (job, plan) in outputs.iter_mut().zip(&self.plan.outputs) {
+        for (job, at) in outputs.iter_mut().zip(&order) {
             if job.mode.draws() {
-                job.uniforms = self.resolve(&graph, &plan.uniforms);
+                job.uniforms = self.resolve(&graph, &self.plan.outputs[*at].uniforms);
             }
         }
         let mut probes = probes;
@@ -1747,8 +1748,6 @@ impl Synth {
                 job.uniforms = self.resolve(&graph, &plan.uniforms);
             }
         }
-        // Nothing draws while a render holds, a pass included: the render's frames are the
-        // only work the GPU is given.
         let mut passes: Vec<PassJob> = self
             .plan
             .passes
@@ -1762,8 +1761,7 @@ impl Synth {
                 region: (!p.shown).then_some(p.region),
                 uniforms: Vec::new(),
                 taps: p.taps,
-                draws: (p.shown || p.measures || p.wanted_by.iter().any(|o| drawing.contains(o)))
-                    && !hold,
+                draws: p.draws(&drawing) && !hold,
             })
             .collect();
         for (job, plan) in passes.iter_mut().zip(&self.plan.passes) {
@@ -1868,7 +1866,8 @@ impl Synth {
             },
             sources,
             sims,
-            asks: self.plan.asks.clone(),
+            tags,
+            beside,
             clips: Arc::clone(&self.clips),
         }
     }
@@ -1907,13 +1906,12 @@ impl Synth {
             .iter()
             .filter_map(record::Recording::asking)
             .collect();
+        let pictured = |node: &NodeId| {
+            let renderer = self.renderer.as_ref();
+            render == Some(*node) || renderer.is_some_and(|r| r.wants_picture(*node))
+        };
         for o in &self.plan.outputs {
-            let pictured = render == Some(o.node)
-                || self
-                    .renderer
-                    .as_ref()
-                    .is_some_and(|r| r.wants_picture(o.node));
-            if pictured {
+            if pictured(&o.node) {
                 drawing.insert(o.node);
                 drawing.extend(o.needs.iter().copied());
             } else if (decks.contains(&Some(o.node)) || recorded.contains(&o.node))
@@ -1923,39 +1921,26 @@ impl Synth {
                 drawing.extend(o.needs.iter().filter(|n| !frozen.contains(n)).copied());
             }
         }
-        // A patch made of what is beneath its clip is drawn in that clip's place, so where it is
-        // looked at its timeline draws, on the frames it is on.
-        let (looked_at, filmed) = (self.looked_at(), self.filmed());
-        for o in &self.plan.outputs {
-            let over = !o.asks.beneath.is_empty() && looked_at.contains(&o.node);
-            if !over || !drawing.contains(&o.node) {
-                continue;
+        // What the timelines and the tags show now, and are about to: each with what it needs, as
+        // above, until none adds one.
+        loop {
+            let on = self.on_frame(&drawing);
+            let outputs = self.plan.outputs.iter();
+            let new: Vec<_> = outputs
+                .filter(|o| on.contains(&o.node) && !drawing.contains(&o.node))
+                .filter(|o| render.is_some() || !frozen.contains(&o.node))
+                .collect();
+            if new.is_empty() {
+                break;
             }
-            let on = (o.on.iter())
-                .filter(|id| filmed.as_ref().is_none_or(|filmed| filmed.contains(id)))
-                .filter(|id| {
-                    let layers = self.layers_of(**id);
-                    layers.is_some_and(|layers| layers.outputs().any(|on| on == o.node))
-                });
-            let on: Vec<NodeId> = on.copied().collect();
-            if !on.iter().any(|id| drawing.contains(id)) {
-                drawing.extend(on.first());
-            }
-        }
-        // What a timeline shows now, and is about to: each with what it needs, as above.
-        let shown: Vec<NodeId> = self
-            .plan
-            .outputs
-            .iter()
-            .filter(|o| o.composed && drawing.contains(&o.node))
-            .filter_map(|o| self.cpu.get(&o.node)?.1.layers())
-            .flat_map(|layers| layers.outputs())
-            .collect();
-        for o in self.plan.outputs.iter().filter(|o| shown.contains(&o.node)) {
-            if render.is_some() || !frozen.contains(&o.node) {
+            for o in new {
                 drawing.insert(o.node);
                 drawing.extend(o.needs.iter().filter(|n| !frozen.contains(n)).copied());
             }
+        }
+        if still && render.is_none() {
+            let looped = self.looped(&drawing);
+            drawing.retain(|node| !looped.contains(node) || pictured(node));
         }
         drawing
     }
@@ -1987,7 +1972,12 @@ impl Synth {
                         }
                     }
                     UniformProvider::NodeTexture { node, port } => {
-                        UniformValue::NodeTexture(PortRef::new(*node, port))
+                        let port = PortRef::new(*node, port);
+                        if graph.get(*node).is_some_and(|n| n.tag().is_some()) {
+                            UniformValue::Tag(port)
+                        } else {
+                            UniformValue::NodeTexture(port)
+                        }
                     }
                     UniformProvider::NodeUniform { node, port, ty } => {
                         let at = PortRef::new(*node, port);
@@ -2464,12 +2454,6 @@ impl Synth {
             height,
             crate::render::readback::half_to_rgba8(&halves),
         ))
-    }
-
-    /// **Test accessor.** How many targets an Output has for clips that are not in front.
-    #[doc(hidden)]
-    pub fn takes(&self, node: NodeId) -> usize {
-        self.renderer.as_ref().map_or(0, |r| r.takes(node))
     }
 
     /// The transport as it stands.

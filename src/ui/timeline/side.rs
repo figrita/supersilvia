@@ -15,7 +15,6 @@ mod words;
 
 pub(super) use words::TEXT;
 
-use super::viewer::Handles;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::timeline::automation::Automations;
@@ -126,12 +125,6 @@ impl Side {
 }
 
 impl Desk {
-    /// Choose the clip of a new effect, with the handles that move it on the picture.
-    pub(crate) fn choose_effect(&mut self, clip: ClipId) {
-        self.selected = BTreeSet::from([clip]);
-        self.viewer.handles = Handles::Move;
-    }
-
     /// Choosing a clip leaves Export for what the clip has to set.
     pub(super) fn follow(&mut self) {
         if self.side.seen != self.selected {

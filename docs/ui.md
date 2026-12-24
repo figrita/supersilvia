@@ -4362,8 +4362,8 @@ off the tab waits at its edge. Each drag is worked out from the timeline it bega
 
 **A picture's edge has two handles of its own** (`viewer/edge.rs`), hollow where the others are full:
 *Feather*, inside the right side, pulled in for a wider fade, and *Round*, inside the top left
-corner, pulled along the diagonal. They are always on a clip that changes what is beneath it, since
-its box is the shape of what it does, and on any other picture only with **Handles** at *Crop*. Words
+corner, pulled along the diagonal. They are always on a clip of a patch that reads this timeline, since
+its edge is all that shows where it is, and on any other picture only with **Handles** at *Crop*. Words
 have no edge and neither handle. A picture higher than it is wide has the fade's on its lower side,
 and one less than 90 points across has both outside it, each on a line, so there is room for the hand
 on its corners and its middle.
@@ -4528,7 +4528,7 @@ goes up and down only: a press on it that goes along moves the clip.
   captions would come out of step with it. So a shot that goes leaves a gap, one drawn out goes up to
   the next or crosses with it, and a new one that has no room is on a row further out. A line says so,
   with the video's name. A sound alone across it does not stop Ripple, and neither does a picture
-  without a sound, an effect or words.
+  without a sound, a patch or words.
 - A shot whose start is trimmed stays where it is, and the rest of it comes up; with `[` the playhead
   goes to where its picture has gone. `Shift`+`Delete` leaves the gap that `Delete` and a cut close,
   and a shot that is dragged leaves one too.
@@ -4672,7 +4672,7 @@ clips by the first of them, `sea.mp4 +2` where there are two more. When every cl
 says *No clip*, dimmed, and stays, since one that is pasted back is in it again. A click goes to the
 timeline: its clips are chosen and in sight, and the head of a row throbs as a node does.
 
-**The tag is a node, and is there while it has a cable** (`nodes::tag`). A cable begins at the row
+**[The tag is a node](nodes.md#tags), and is there while it has a cable** (`nodes::tag`). A cable begins at the row
 itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
 
 ## Patches of clips
@@ -4680,8 +4680,8 @@ itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one,
 **A patch is seen and changed on its canvas and nowhere else.** The timeline says which one a clip has.
 
 **The panel's Patch row** (`ui/timeline/side/patch.rs`) is a list of what the clip goes through:
-*None*, every Output of the project that is not a timeline, and *New patch*, which makes one of the
-clip and opens it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so
+*None*, every Output of the project that is not a timeline, and *New patch*, which opens a new one, an
+Output of the frame's size with the clip cabled into it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so
 does a double click on the clip. A clip that is a patch has its name there in place of the list.
 Several clips chosen are put through one patch together, and taken off it a clip is as it was. Each of
 these is one step to undo.
@@ -4704,8 +4704,7 @@ on. Clips that share a patch have one each ([rendering.md](rendering.md#a-timeli
 has had one, the icon of the node its patch is named after is in the middle of it, faint, on the clip's
 own ground (`timeline::icon_of`). The pictures are not saved.
 
-**A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
-nodes of a patch made from the timeline are side by side, each clear of the next.
+**A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left.
 
 ## Project to background, `H` and `F`
 

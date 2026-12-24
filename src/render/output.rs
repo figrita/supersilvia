@@ -23,19 +23,18 @@
 use super::UniformValue;
 use super::composite::Readiness;
 use super::gpu::{Gpu, Ticket};
+use super::last::OutputClip;
 use super::lease::Lease;
 use super::link::Programs;
 use super::readback::Readbacks;
 use super::ring::{Format, Ring, Slot};
 use super::shared::Shared;
-use super::takes::{Take, Takes};
 use super::timing::GpuTime;
 use super::timing::Timer;
 use super::uniforms::{Arena, Placed};
 use crate::compile::Shader;
 use crate::compile::wgsl::Resource;
 use crate::graph::{NodeId, PortRef};
-use crate::timeline::Asks;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -62,6 +61,8 @@ pub struct OutputRenderer {
     /// them. What it asks and is asked is as for one, so what lays them being linked is its
     /// program linking.
     laid: Option<Readiness>,
+    /// What lays together the tags it reads is being linked, and it draws nothing until that is.
+    waiting: bool,
     width: u32,
     height: u32,
     ring: Ring,
@@ -85,9 +86,7 @@ pub struct OutputRenderer {
     nominal: Option<(u32, u32)>,
     /// The frame a render found, kept while it draws its own, with the clip it is of, whether a
     /// program drew it and whether it was dark: [`OutputRenderer::keep`].
-    kept: Option<(wgpu::Texture, Option<Take>, bool, bool)>,
-    /// Its frames for the clips that are not in front.
-    takes: Takes,
+    kept: Option<(wgpu::Texture, Option<OutputClip>, bool, bool)>,
 }
 
 impl OutputRenderer {
@@ -98,6 +97,7 @@ impl OutputRenderer {
         Self {
             programs: Programs::new(Format::Half.texture_format()),
             laid: None,
+            waiting: false,
             width,
             height,
             ring,
@@ -111,14 +111,12 @@ impl OutputRenderer {
             region: None,
             nominal: None,
             kept: None,
-            takes: Takes::default(),
         }
     }
 
     /// Keep a copy of the latest frame for a render to hand back: [`Ring::keep`]. Once until
     /// it is put back.
     pub fn keep(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder) {
-        self.takes.clear();
         if self.kept.is_none() {
             let (frame, clip) = (self.ring.keep(gpu, encoder), self.latest().clip);
             self.kept = Some((frame, clip, self.pictured, self.dark));
@@ -136,7 +134,6 @@ impl OutputRenderer {
             return false;
         }
         (self.pictured, self.dark) = (*pictured, *dark);
-        self.takes.clear();
         (self.width, self.height) = self.ring.size();
         self.kept = None;
         true
@@ -171,12 +168,12 @@ impl OutputRenderer {
     }
 
     /// Say which clip its frames are of from now on: [`super::last`].
-    pub fn set_clip(&mut self, clip: Option<Take>) {
+    pub fn set_clip(&mut self, clip: Option<OutputClip>) {
         self.ring.set_clip(clip);
     }
 
     /// The clip its latest frame is of, where the next one is of another.
-    pub fn leaves(&self) -> Option<Take> {
+    pub fn leaves(&self) -> Option<OutputClip> {
         (self.latest().clip).filter(|of| self.ring.clip() != Some(*of))
     }
 
@@ -209,6 +206,15 @@ impl OutputRenderer {
     /// program draws them.
     pub fn set_laid(&mut self, laid: Option<Readiness>) {
         self.laid = laid;
+    }
+
+    /// Say whether what lays together the tags it reads is being linked.
+    pub fn set_waiting(&mut self, waiting: bool) {
+        self.waiting = waiting;
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.waiting
     }
 
     /// Whether its frames are laid together and no program draws them.
@@ -254,65 +260,13 @@ impl OutputRenderer {
         self.programs.adopt(source, uniforms, taps)
     }
 
-    /// Take which ports a source reads that a timeline gives it; see [`Programs::set_asks`].
-    pub fn set_asks(&mut self, source: u64, asks: &Asks) {
-        self.programs.set_asks(source, asks);
-    }
-
-    /// The ports the program drawing reads that a timeline gives it. `None` where there is no
-    /// program.
-    pub fn asks(&self) -> Option<&Asks> {
-        self.programs.current().map(|(_, setup)| &setup.asks)
-    }
-
-    /// Whether the program drawing reads what is beneath the Output's clip.
-    pub fn is_over(&self) -> bool {
-        self.asks().is_some_and(|asks| !asks.beneath.is_empty())
-    }
-
-    /// Whether that, changed, is all the program draws.
-    pub fn is_instead(&self) -> bool {
-        self.asks().is_some_and(|asks| asks.instead)
-    }
-
-    /// Whether the program drawing samples `port`.
-    fn samples(&self, of: impl Fn(&PortRef) -> bool) -> bool {
-        let uniforms = self.programs.current().map(|(_, setup)| &setup.uniforms);
-        let mut values = uniforms.into_iter().flatten().map(|(_, value)| value);
-        values.any(|value| matches!(value, UniformValue::NodeTexture(port) if of(port)))
-    }
-
-    /// Whether two clips of this Output are two pictures, by what a timeline gives each: the
-    /// program samples the clip or what is beneath it, and not only something made of that.
-    pub fn splits(&self) -> bool {
-        let asks = self.asks().filter(|asks| !asks.is_empty());
-        // One that measures would do so for one clip over the other's.
-        let taps = self.programs.current().is_some_and(|(p, _)| p.taps());
-        !taps && asks.is_some_and(|asks| self.samples(|port| asks.ports().any(|p| p == port)))
-    }
-
-    /// Whether the program drawing reads this Output's own last frame.
-    fn remembers(&self, node: NodeId) -> bool {
-        self.samples(|port| port.node == node)
-    }
-
-    /// Its frames for the clips that are not in front.
-    pub fn takes(&self) -> &Takes {
-        &self.takes
-    }
-
-    /// The same, for the renderer.
-    pub fn takes_mut(&mut self) -> &mut Takes {
-        &mut self.takes
-    }
-
     /// Land a program that finished linking. Once a tick, before drawing.
     pub fn poll_shader(&mut self) {
         self.programs.poll();
     }
 
     pub fn is_linking(&self) -> bool {
-        self.programs.is_linking() || self.laid == Some(Readiness::Linking)
+        self.waiting || self.programs.is_linking() || self.laid == Some(Readiness::Linking)
     }
 
     /// Leave a link in flight unfinished until let go. For a test.
@@ -349,7 +303,6 @@ impl OutputRenderer {
         if !self.ring.blank(gpu, encoder, gpu.completed()) {
             log::warn!("every target of an Output is held: its frame is not blanked");
         }
-        self.takes.clear();
         self.pictured = false;
     }
 
@@ -461,24 +414,6 @@ impl OutputRenderer {
         true
     }
 
-    /// Record this Output's frame for a clip that is not in front into that take's own target,
-    /// and give it. `None` with no program.
-    pub fn encode_take(
-        &mut self,
-        (gpu, shared): (&Gpu, &Shared),
-        encoder: &mut wgpu::CommandEncoder,
-        of: Take,
-        block: &Block<'_>,
-        sampled: &Sampled<'_>,
-    ) -> Option<wgpu::TextureView> {
-        self.programs.current()?;
-        let remembers = self.remembers(of.output);
-        let target = self.takes.target(gpu, of, self.size(), remembers);
-        let of = (block, sampled, None);
-        self.record((gpu, shared), encoder, of, &target, None);
-        Some(target)
-    }
-
     /// Record one pass of the program into `target`, of its values, what it samples and what it
     /// writes its taps to.
     fn record(
@@ -513,7 +448,7 @@ impl OutputRenderer {
                         name,
                         &setup.uniforms,
                         sampled,
-                        shared.black(),
+                        shared,
                     )),
                     Resource::Instances | Resource::Grids | Resource::Counts | Resource::Lists => {
                         program.instance_buffer(resource).as_entire_binding()
@@ -575,12 +510,12 @@ impl OutputRenderer {
 }
 
 /// The view a texture binding samples: the upload or simulation on its port, or the Output's
-/// latest frame, or black where neither is there.
+/// latest frame, or black where neither is there. A tag that has no picture is transparent.
 fn texture_for<'a>(
     name: &str,
     uniforms: &[(Arc<str>, UniformValue)],
     sampled: &Sampled<'a>,
-    black: &'a wgpu::TextureView,
+    shared: &'a Shared,
 ) -> &'a wgpu::TextureView {
     uniforms
         .iter()
@@ -590,9 +525,10 @@ fn texture_for<'a>(
                 .textures
                 .get(port)
                 .or_else(|| sampled.latest.get(&port.node)),
+            UniformValue::Tag(port) => Some(sampled.textures.get(port).unwrap_or(shared.clear())),
             _ => None,
         })
-        .unwrap_or(black)
+        .unwrap_or(shared.black())
 }
 
 /// How many drops of each cause an Output has had. A count with no cause cannot be acted on.

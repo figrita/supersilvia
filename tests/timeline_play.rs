@@ -23,8 +23,11 @@ use supersilvia::graph::{NodeId, PortRef, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
 use supersilvia::mixer::Channel;
 use supersilvia::timeline::edit::{Change, Edit, cutting};
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{Clip, ClipId, Layers, Picture, RowId, RowKind, Source, Timeline};
+use supersilvia::timeline::{
+    Clip, ClipId, Knob, Layers, Picture, RowId, RowKind, Source, Timeline,
+};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::video::clip::{Codec, poster_path};
@@ -589,15 +592,19 @@ fn a_patch_made_of_a_clip_plays_it() {
     let patch = show.app.active_workspace().unwrap();
     assert!(patch != tab && patch != patches, "it opens");
     let output = show.timeline().clip(ClipId(10)).unwrap().through.unwrap();
-    // The frame of the file that the Clip node has.
+    // The frame of the file that its tag has.
+    let tag = show.app.graph().tags_of(show.node).next().unwrap().0;
     let has = |s: &Show| {
         let layers = s.layers();
-        let feed = layers.feeds.iter().find(|feed| feed.output == output)?;
-        let slot = feed.picture.key;
-        s.open().into_iter().find(|(open, _, _)| open == slot)?.2
+        let Picture::Source(slot) = layers.of(tag).first()?.shot.picture else {
+            return None;
+        };
+        let mut open = s.open().into_iter();
+        open.find(|(open, _, _)| open == slot.key)?.2
     };
     show.until("the clip through it", |s| has(s) == Some(5));
-    assert_eq!(show.slots(), ["output"], "the clip is what the patch makes");
+    let through = show.layers().layers[0].shot.through;
+    assert_eq!(through, Some(output), "the clip is what the patch makes");
 
     show.app.transport(Transport::Play);
     for next in 6..21 {
@@ -624,27 +631,91 @@ fn a_patch_made_of_a_clip_plays_it() {
     assert!((own.playhead - 100.0).abs() < 0.01, "{}", own.playhead);
 }
 
-/// Off its clip a patch has the nearest frame of it: its first before it, its last after it.
+/// Off its clip a patch has nothing of it, and it is not kept open for the patch.
 #[test]
-fn a_patch_has_the_nearest_frame_of_its_clip() {
-    let mut show = Show::new("tl-nearest");
+fn a_patch_has_nothing_of_a_clip_that_is_not_there() {
+    let mut show = Show::new("tl-nothing");
     let Some(video) = show.video("a") else { return };
-    show.put(vec![piece(clip(10, &video, 60, 10), 20.0, 1.0)]);
+    show.put(vec![piece(clip(10, &video, 600, 10), 20.0, 1.0)]);
     show.app.make_patch_of(show.node, ClipId(10));
-    for (at, frame) in [(0, 20), (64, 24), (90, 29), (62, 22)] {
+    let tag = show.app.graph().tags_of(show.node).next().unwrap().0;
+    show.seek(604);
+    show.until("the clip", |s| s.layers().of(tag).len() == 1);
+    for at in [0, 599, 610, 900] {
         show.seek(at);
-        show.until("the nearest", |s| {
-            let layers = s.layers();
-            let Some(feed) = layers.feeds.first() else {
-                return false;
-            };
-            let slot = feed.picture.key;
-            let open = s.open();
-            let has = open.iter().find(|(open, _, _)| open == slot);
-            has.is_some_and(|(_, _, has)| *has == Some(frame)) && feed.on == (60..70).contains(&at)
-        });
-        assert_eq!(show.slots().len(), usize::from((60..70).contains(&at)));
+        show.tick(0.0);
+        assert!(show.layers().of(tag).is_empty(), "at {at}");
     }
+    show.seek(0);
+    show.until("it closed", |s| s.open().is_empty());
+}
+
+/// **A sound's tag is how loud it is at the playhead**, with its Volume and its fades, on the scale
+/// of a sound that is heard: the same however the playhead came there, and with its row off.
+#[test]
+fn a_row_of_sounds_is_a_number() {
+    let mut show = Show::new("tl-loud");
+    // As far from nothing at every sample, so its mean over any stretch is a half.
+    let sound = show.sound("a", 4, |i| [if i % 2 == 0 { 16384 } else { -16384 }; 2]);
+    let mut quiet = clip(11, &sound, 60, 60);
+    quiet.set(Knob::Volume, 0.5);
+    show.put(vec![clip(10, &sound, 0, 60), quiet]);
+    let patch = show.app.graph().default_workspace();
+    let board = add_on(&mut show.app, "checkerboard", patch);
+    let row = show
+        .timeline()
+        .rows
+        .iter()
+        .find(|r| r.kind == RowKind::Sound)
+        .unwrap()
+        .id;
+    let tag = Command::Tag {
+        timeline: show.node,
+        of: Of::Row(row),
+        to: PortRef::new(board, "frequency"),
+    };
+    show.app.apply(tag).unwrap();
+    let port = {
+        let graph = show.app.graph();
+        let (id, _) = graph.tags_of(show.node).next().unwrap();
+        PortRef::new(id, "volume")
+    };
+    let loud = |s: &Show| s.app.uniform(port).unwrap_or_default();
+    show.seek(30);
+    show.until("the sound", |s| loud(s) > 0.0);
+    let at = |show: &mut Show, frame| {
+        show.seek(frame);
+        show.tick(0.0);
+        loud(show)
+    };
+    for (frame, is) in [(30, 0.5), (90, 0.25), (200, 0.0)] {
+        let loud = at(&mut show, frame);
+        assert!((loud - is).abs() < 1e-3, "{loud} at {frame}");
+    }
+
+    // Played to a place it is what it is there with the playhead put down.
+    at(&mut show, 85);
+    show.app.transport(Transport::Play);
+    let mut played = Vec::new();
+    for _ in 0..12 {
+        show.tick(FRAME);
+        played.push((show.app.transport_state().playhead, loud(&show)));
+    }
+    show.app.transport(Transport::Pause);
+    for (at, was) in played {
+        show.app.transport(Transport::Seek(at));
+        show.tick(0.0);
+        assert_eq!(loud(&show).to_bits(), was.to_bits(), "at {at}");
+    }
+
+    // Nothing of the row is heard, and the patch has it all the same.
+    show.edit(vec![Change::SetRow {
+        id: row,
+        name: String::new(),
+        off: true,
+    }]);
+    let muted = at(&mut show, 30);
+    assert!((muted - 0.5).abs() < 1e-3, "{muted}");
 }
 
 /// Words are drawn for the clip that shows them, and the next clip's are ready before it.

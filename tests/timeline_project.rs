@@ -8,12 +8,11 @@ mod common;
 use common::picture_on;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use supersilvia::graph::{ControlValue, NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::project;
 use supersilvia::timeline::edit::{
     Edit, cutting, fading, moving, placing, removing, setting, trimming,
 };
-use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::{Ink, Words};
 use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
 use supersilvia::{App, Command};
@@ -365,51 +364,4 @@ fn a_patch_taken_away_leaves_its_clips_waiting_for_it() {
         }
         assert_eq!(timeline(&app, node), &was);
     }
-}
-
-/// **An effect comes back over what it was put on**, with its numbers, and one of a kind this
-/// build has not leaves its clip where it was.
-#[test]
-fn an_effect_comes_back() {
-    let base = dir("effects");
-    let (mut app, _, _, node) = cut_in(&base);
-    let over = Beneath {
-        clicked: None,
-        at: 0,
-    };
-    app.add_effect(node, "blur", over);
-    let blur = |app: &App| {
-        let mut nodes = app.graph().iter().filter(|(_, n)| n.def.slug == "blur");
-        nodes.next().map(|(id, _)| id)
-    };
-    let turned = Command::SetControl {
-        node: blur(&app).unwrap(),
-        key: "blurX",
-        value: ControlValue::Float(7.0),
-    };
-    app.apply(turned).unwrap();
-    let was = Arc::clone(timeline(&app, node));
-    let output = was.rows[0].clips[0].source.output().unwrap();
-    app.save_project().unwrap();
-    let folder = base.join("friday");
-    let open = || {
-        let mut app = App::headless();
-        app.open_project(folder.clone());
-        assert_eq!(timeline(&app, node).rows, was.rows);
-        app
-    };
-    let again = open();
-    let from = (again.graph()).source_of(PortRef::new(output, "input"));
-    let blurred = blur(&again).unwrap();
-    assert_eq!(from.map(|port| port.node), Some(blurred));
-    let controls = &again.graph().get(blurred).unwrap().controls;
-    assert_eq!(controls.get("blurX"), Some(&ControlValue::Float(7.0)));
-
-    for file in std::fs::read_dir(folder.join(project::WORKSPACES)).unwrap() {
-        let path = file.unwrap().path();
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, text.replace("\"blur\"", "\"blurs\"")).unwrap();
-    }
-    let unknown = open();
-    assert!(blur(&unknown).is_none() && unknown.graph().get(output).is_some());
 }

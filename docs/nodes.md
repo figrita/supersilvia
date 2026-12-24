@@ -1377,11 +1377,30 @@ of them a letter in order.
 the table, and `tests/gpu_nodes.rs` holds a circle's and a Mandelbrot's `mask`, and a
 Perlin's `value`, to what those words mean, on the GPU.
 
+## Tags
+
+`track` and `soundtrack` stand for rows of a timeline, or some of its clips, in the graph
+(`nodes/tag.rs`). Each is of one timeline and holds which rows and clips under one value, `of`
+(`ValueKind::Tag`, a `timeline::tag::Of`). They are on the timeline's workspace, as an automation row
+is, and on no canvas: a patch has the cable, and the library does not offer them.
+
+| Node | Port | What it is |
+|---|---|---|
+| Track | `frame`, a texture | those clips alone at the timeline's playhead, laid by the renderer |
+| Soundtrack | `volume`, a uniform number | how loud those are there, published by the timeline's node |
+
+Neither has a CPU half or a shader of its own. `Command::Tag` makes one with its first cable, and a
+second cable of the same clips or row is from the same one. It is gone with its last cable, and with
+its row or its timeline. [media.md](media.md#a-tag-is-rows-and-clips-in-a-patch) has what is in them.
+
+Cabled into a node, a tag is a picture or a number like any other: into an Input it is a picture, into
+Color Range one to take a color from, into a Tap one to measure.
+
 ## The library
 
 | | |
 | --- | --- |
-| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
+| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
@@ -1746,8 +1765,8 @@ knows the node by that alone.
 - **The Color holds no value.** Its swatch is the color the three middles make, and one picked is
   written to the three. A color cabled in is the middle of every band that has no cable of its own.
 
-`Lens` into Color Range into an effect into the Output is that effect on those colors alone, for a
-clip as for any picture.
+A clip into Color Range into a Blur into the Output is that blur on those colors alone, as it is of
+any picture.
 
 `colorcurves` reads one of hue, saturation and brightness and changes one of them, the same or
 another: Hue vs Hue turns the green of a picture to pink. The curve is flat but for its **handles**,
@@ -2036,25 +2055,6 @@ goes keeps its last frame up, and either is taken up when it appears, the status
 which. **Transparent** keeps a source's alpha rather than reading it opaque. Where the NDI®
 runtime is missing, the status line says so and where it looked. See [media.md](media.md#ndi);
 NDI® is a registered trademark of Vizrt NDI AB, [ndi.video](https://ndi.video).
-
-`clip` is the clip that is shown through its patch on a timeline (`Clip::through`), so Clip → Invert →
-Output inverts that clip and nothing beneath it. It is the source's own picture at its own size: the
-clip's place, crop, opacity and fades are done to what the Output draws. Words are the timeline's
-whole frame with the words in the middle of it, since every line of them is another size. Where
-several clips are shown through one Output at once it is each in turn, as the Output is drawn for
-each ([rendering.md](rendering.md#a-timelines-picture)), and the one in front for whatever else
-looks at the patch. Between
-its clips it is the nearest frame of the nearest one, the first before it and the last after it, so a
-patch has something to work on wherever the playhead is. It is transparent in a patch no clip is
-shown through. Its output says it is the clip (`OutputDef::given`), as Lens's says what that is.
-
-`lens` is what is beneath its patch's clip on a timeline: the rows under it, as that clip covers
-them. An Output with one upstream is an adjustment layer, so Lens → Invert → Output inverts whatever
-its clip is over, and the clip's opacity and blend mode mix that with the picture it came from. It
-has no CPU half and publishes nothing: its output says it is what is beneath (`OutputDef::given`),
-and the renderer draws it just before the Output that reads it
-([rendering.md](rendering.md#a-timelines-picture)). It is transparent in a patch no timeline is
-showing. An Output shown by two clips at once has what is beneath each in turn.
 
 `text` is the one node that puts a letter on the screen. The words are its **Words** input,
 a [text input](#text) whose box is four lines tall, and

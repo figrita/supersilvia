@@ -22,8 +22,9 @@ use crate::compile::UniformProvider;
 use crate::graph::{NodeId, PortRef, PortType};
 use crate::nodes::{TextureFilter, TextureWrap};
 use crate::render::Display;
-use crate::timeline::Asks;
-use std::collections::HashMap;
+use crate::render::composite::TagView;
+use crate::timeline::tag::Of;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Why an Output draws on every tick. The rule is
@@ -101,11 +102,26 @@ pub struct OutputPlan {
     pub feeds_back: bool,
     pub uniforms: Vec<(Arc<str>, UniformProvider)>,
     pub taps: usize,
-    /// The ports upstream of it that a timeline gives it, by any cable: in its picture, in a
-    /// simulation it shows or in a measurement it reads.
-    pub asks: Asks,
-    /// The timelines that give it something it asks for, the one last in front first.
-    pub on: Vec<NodeId>,
+    /// The tags its shader samples.
+    pub tags: Vec<TagView>,
+    /// The Outputs on the clips of one that is `composed`.
+    pub clips: Vec<NodeId>,
+}
+
+/// A tag of a timeline ([`crate::nodes::tag`]), as the editor describes it.
+#[derive(Debug, Clone)]
+pub struct TagPlan {
+    pub port: PortRef,
+    pub timeline: NodeId,
+    pub of: Of,
+    /// The Outputs it goes into, over any cable and through other Outputs.
+    pub into: Vec<NodeId>,
+    /// The Outputs on the clips it is of: that are one, or that one is shown through.
+    pub clips: Vec<NodeId>,
+    /// Those one is shown through.
+    pub through: Vec<NodeId>,
+    /// A pass or an inlet that draws on every tick samples it.
+    pub beside: bool,
 }
 
 /// One workspace's pass, as the editor describes it: `compile::wgsl::build_pass`.
@@ -139,6 +155,15 @@ pub struct PassPlan {
     /// The Outputs whose picture reads one of its measurements: it draws on a tick any of
     /// them does, as a deck the synth claims does before the editor replans.
     pub wanted_by: Vec<NodeId>,
+    /// The tags it samples.
+    pub tags: Vec<TagView>,
+}
+
+impl PassPlan {
+    /// Whether it draws on a tick that draws these Outputs.
+    pub fn draws(&self, drawing: &HashSet<NodeId>) -> bool {
+        self.shown || self.measures || self.wanted_by.iter().any(|o| drawing.contains(o))
+    }
 }
 
 /// One inlet of a simulation node, as the editor describes it: `compile::wgsl::build_inlet`.
@@ -159,6 +184,8 @@ pub struct InletPlan {
     /// No cable reaches any input it reads, so it is the same at every point of the frame:
     /// drawn as one texel rather than at its layer's size.
     pub constant: bool,
+    /// The tags it samples.
+    pub tags: Vec<TagView>,
 }
 
 /// One cost probe, on the same terms.
@@ -215,6 +242,31 @@ pub struct Plan {
     pub display: Display,
     /// How each published texture wants to be sampled.
     pub sampling: HashMap<PortRef, Sampling>,
-    /// Every port a timeline gives a picture, whatever reads it.
-    pub asks: Asks,
+    /// Every tag there is.
+    pub tags: Vec<TagPlan>,
+}
+
+impl Plan {
+    /// These Outputs and every one a picture of theirs may be made of: what each needs, the
+    /// patches on a timeline, and those on the clips that a tag it reads is of.
+    pub fn behind(&self, outputs: impl IntoIterator<Item = NodeId>) -> HashSet<NodeId> {
+        let mut found = HashSet::new();
+        let mut stack: Vec<NodeId> = outputs.into_iter().collect();
+        while let Some(id) = stack.pop() {
+            if !found.insert(id) {
+                continue;
+            }
+            if let Some(o) = self.outputs.iter().find(|o| o.node == id) {
+                stack.extend(o.needs.iter().chain(&o.clips));
+            }
+            let read = self.tags.iter().filter(|tag| tag.into.contains(&id));
+            stack.extend(read.flat_map(|tag| &tag.clips));
+        }
+        found
+    }
+
+    /// The tag on this port.
+    pub fn tag(&self, port: PortRef) -> Option<&TagPlan> {
+        self.tags.iter().find(|tag| tag.port == port)
+    }
 }

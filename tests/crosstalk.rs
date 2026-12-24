@@ -194,8 +194,7 @@ fn output(
             .collect(),
         taps: 0,
         clear: false,
-        asks: supersilvia::timeline::Asks::default(),
-        clip: None,
+        tags: Vec::new(),
         layers: None,
     }
 }

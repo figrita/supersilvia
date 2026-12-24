@@ -70,7 +70,7 @@ pub fn pack(
                     header(&mut put, field.offset, list.len(), 0.0, start);
                     items.extend(list.iter().flatten().flat_map(|v| v.to_ne_bytes()));
                 }
-                Some(UniformValue::NodeTexture(_)) | None => {}
+                Some(UniformValue::NodeTexture(_) | UniformValue::Tag(_)) | None => {}
             },
         }
     }
