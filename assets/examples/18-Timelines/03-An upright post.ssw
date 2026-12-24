@@ -35,14 +35,14 @@
                       "text": {
                         "text": "Made for a phone",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 88,
+                          "size": 104,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            9,
-                            "#000000ff"
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
@@ -59,14 +59,14 @@
                       "text": {
                         "text": "and it loops",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 88,
+                          "size": 104,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            9,
-                            "#000000ff"
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
@@ -83,14 +83,14 @@
                       "text": {
                         "text": "A wide picture is blurred behind itself",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 88,
+                          "size": 104,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            9,
-                            "#000000ff"
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
@@ -107,14 +107,14 @@
                       "text": {
                         "text": "Crop one and make it Round",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 88,
+                          "size": 104,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            9,
-                            "#000000ff"
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
@@ -131,14 +131,14 @@
                       "text": {
                         "text": "Press Export and choose Upright video",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 88,
+                          "size": 104,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            9,
-                            "#000000ff"
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
@@ -151,16 +151,18 @@
                   }
                 ],
                 "captions": {
-                  "font": "Sans",
-                  "weight": "bold",
                   "size": 88,
                   "align": "center",
                   "ink": "#ffffffff",
-                  "outline": [
-                    9,
-                    "#000000ff"
+                  "font": "Red Hat Display",
+                  "weight": "heavy",
+                  "capitals": true,
+                  "shadow": [
+                    26,
+                    "#000000b0"
                   ],
-                  "lit": "#ffd60aff"
+                  "lit": "#6d3bf5ff",
+                  "boxed": true
                 }
               },
               {
@@ -174,14 +176,15 @@
                       "text": {
                         "text": "Upright",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 210,
+                          "size": 240,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            8,
-                            "#0b0f2aff"
+                          "font": "Noto Sans Condensed Black",
+                          "weight": "heavy",
+                          "capitals": true,
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
@@ -203,14 +206,15 @@
                       "text": {
                         "text": "Yours next",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 170,
+                          "size": 220,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            8,
-                            "#120b24ff"
+                          "font": "Noto Sans Condensed Black",
+                          "weight": "heavy",
+                          "capitals": true,
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
