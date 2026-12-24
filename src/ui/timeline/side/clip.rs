@@ -7,11 +7,11 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::{Desk, Drawn, View, crossings, naming, nearest};
-use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{Change, Edit, restating, setting, speeding};
+use crate::timeline::edit::{Change, Edit, keying, restating, setting};
 use crate::timeline::ways::Way;
 use crate::timeline::{
     Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, SPEEDS, Shape, Source, Timeline,
@@ -232,6 +232,7 @@ fn turning(knob: Knob) -> &'static str {
         Knob::Round => "Round corners",
         Knob::Soft => "Soften edge",
         Knob::Volume => "Change volume",
+        Knob::Speed => "Change speed",
     }
 }
 
@@ -248,15 +249,16 @@ struct Reading {
 }
 
 impl Reading {
-    fn of(clips: &[&Clip], knob: Knob, view: &View<'_>) -> Self {
-        let value = |c: &Clip| c.knob(knob, nearest(c, view));
+    /// With the playhead on frame `head`.
+    fn of(clips: &[&Clip], knob: Knob, head: Frames) -> Self {
+        let on = |c: &Clip| head.clamp(c.start, c.end() - 1);
+        let value = |c: &Clip| c.knob(knob, on(c));
         let first = clips.first().map_or(0.0, |c| value(c));
-        let head = view.timeline.fps.frame(view.head.at);
         // A key that was trimmed off is not one to go to.
         let keys = clips.iter().flat_map(|c| {
             let keys = c.curves.get(&knob).map_or(&[][..], |curve| curve.keys());
-            let on = keys.iter().map(|k| k.at + c.start);
-            on.filter(|at| c.holds(*at))
+            let keys = keys.iter().map(|k| k.at + c.start);
+            keys.filter(|at| c.holds(*at))
         });
         let keys: Vec<Frames> = keys.collect();
         Self {
@@ -264,7 +266,7 @@ impl Reading {
             mixed: clips.iter().any(|c| value(c).to_bits() != first.to_bits()),
             moves: clips.iter().any(|c| c.curves.contains_key(&knob)),
             here: clips.iter().all(|c| {
-                let at = nearest(c, view) - c.start;
+                let at = on(c) - c.start;
                 (c.curves.get(&knob)).is_some_and(|curve| curve.key(at).is_some())
             }),
             before: keys.iter().copied().filter(|at| *at < head).max(),
@@ -295,7 +297,8 @@ fn knob(
     else {
         return;
     };
-    let read = Reading::of(&set_of.clips, knob, view);
+    let head = view.timeline.fps.frame(view.head.at);
+    let read = Reading::of(&set_of.clips, knob, head);
     let range = ControlRange { min, max, step };
     let spec = NumberSpec {
         unit,
@@ -319,7 +322,7 @@ fn knob(
         // The steps and the ends are every clip's, and a clip's number answers no controller.
         Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => {}
     }
-    keys(ui, view, set_of, knob, &read, band, out);
+    keys(ui, view, set_of, (knob, &read), band, out);
 }
 
 /// A number that is a clip's own.
@@ -374,8 +377,7 @@ fn keys(
     ui: &Ui,
     view: &View<'_>,
     set_of: &Set<'_>,
-    knob: Knob,
-    read: &Reading,
+    (knob, read): (Knob, &Reading),
     band: Rect,
     out: &mut Drawn,
 ) {
@@ -404,10 +406,19 @@ fn keys(
     });
     cursor(&button, CursorIcon::PointingHand);
     diamond(ui, at.center(), read, button.hovered(), theme);
+    // A key of the speed is one more of a clip's length.
+    let mut rekey = |name: &'static str, to: &dyn Fn(&mut Clip)| {
+        if knob == Knob::Speed {
+            let changes = sped(view, view.timeline, set_of, true, to);
+            out.edit(view.node, Edit::new(name, changes));
+        } else {
+            set(view, out, name, &set_of.ids, to);
+        }
+    };
     if button.clicked() {
         let here = read.here;
         let word = if here { "Take key away" } else { "Add key" };
-        set(view, out, word, &set_of.ids, |c| {
+        rekey(word, &|c| {
             let at = nearest(c, view);
             if here {
                 c.unkey(knob, at);
@@ -423,7 +434,7 @@ fn keys(
             for way in Ease::ALL {
                 let on = ease == Some(Some(way));
                 if ui.selectable_label(on, way.label()).clicked() {
-                    set(view, out, "Change how it moves", &set_of.ids, |c| {
+                    rekey("Change how it moves", &|c| {
                         let at = into(c);
                         if let Some(curve) = c.curves.get_mut(&knob) {
                             curve.ease(at, way);
@@ -469,7 +480,7 @@ fn diamond(ui: &Ui, at: Pos2, read: &Reading, hovered: bool, theme: &Theme) {
     ));
 }
 
-/// How fast it plays and which way, and how it comes and goes.
+/// How long it is, how fast it plays and which way, and how it comes and goes.
 fn time(
     ui: &mut Ui,
     rows: Rows<'_>,
@@ -481,7 +492,8 @@ fn time(
     if !rows.section(ui, TIME, &mut desk.side) {
         return;
     }
-    // A still and a patch are as long as they are made.
+    length::show(ui, rows, desk, view, clips, out);
+    // A still and a patch have no speed.
     let timed = Set::of(clips, |c| c.source.is_timed());
     if !timed.is_empty() {
         speed(ui, rows, &mut desk.side, view, &timed, out);
@@ -610,39 +622,64 @@ fn speed(
         max: SPEEDS.1 as f32,
         step: 0.01,
     };
-    let first = timed.clips.first().map_or(1.0, |c| c.speed.abs());
-    let mixed = timed.same(|c| c.speed.abs().to_bits()).is_none();
+    let read = Reading::of(&timed.clips, Knob::Speed, side.head(view));
     let spec = NumberSpec {
         unit: "x",
         log: true,
-        ..plain(LABEL, (first as f32, mixed), 1.0, range)
+        ..plain(LABEL, (read.value, read.mixed), 1.0, range)
     };
     let (action, band, slot) = rows.number(ui, "clip speed", &spec);
     pitch(ui, view, timed, beside(band, slot), out);
     let action = action.or_else(|| default_menu(ui, side, LABEL, slot, view.theme));
-    // The way each goes already.
-    let way = |c: &Clip| if c.speed < 0.0 { -1.0 } else { 1.0 };
     match action {
         Some(NumberAction::Set(to)) => {
-            let changes = sped(side, view, timed, |c| f64::from(to) * way(c));
+            let turning = side.turning(view);
+            let (from, head) = (Arc::clone(&turning.from), turning.head);
+            let turn = |c: &mut Clip| c.turn(Knob::Speed, head.clamp(c.start, c.end() - 1), to);
+            let changes = sped(view, &from, timed, false, turn);
+            // The key in hand stays on its picture and the playhead on the key, so what is seen
+            // is the moment that is being made faster or slower.
+            let on = |c: &&Clip| timed.ids.contains(&c.id) && c.holds(head) && c.ramp().is_some();
+            let key = (from.clips()).find(|c| !view.head.playing && on(c));
+            if let Some(key) = key.and_then(|was| turned_to(was, head, &changes)) {
+                side.send(view, key, out);
+            }
+            let (left, at) = (view.timeline.apply(&changes).ok(), side.head(view));
+            side.turning(view).left = left.map(|left| (left, at));
             out.edit(view.node, Edit::live(NAME, changes));
         }
         Some(NumberAction::ResetAll) => {
-            let changes = sped(side, view, timed, |_| 1.0);
+            let changes = sped(view, view.timeline, timed, false, |c| {
+                c.set(Knob::Speed, 1.0);
+                c.speed = 1.0;
+            });
             out.edit(view.node, Edit::new(NAME, changes));
         }
-        Some(NumberAction::Cancel(_)) => out.effects.cancel_timeline = Some(view.node),
+        Some(NumberAction::Cancel(_)) => {
+            let head = side.turning(view).head;
+            if read.moves && !view.head.playing {
+                side.send(view, head, out);
+            }
+            out.effects.cancel_timeline = Some(view.node);
+        }
         Some(NumberAction::OpenRange) => side.menu = Some(LABEL),
         Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => {}
     }
+    // A clip that is held has no speed to put a key on.
+    if timed.clips.iter().any(|c| c.speed != 0.0) {
+        keys(ui, view, timed, (Knob::Speed, &read), band, out);
+    }
 
-    let is = |c: &Clip, speed: f64| (c.speed.abs() - speed).abs() < 1e-9;
+    let is = |c: &Clip, speed: f64| c.ramp().is_none() && (c.speed.abs() - speed).abs() < 1e-9;
     let chosen = COMMON
         .iter()
         .position(|(speed, _)| timed.clips.iter().all(|c| is(c, *speed)));
     let captions = COMMON.map(|(_, caption)| caption);
     if let Some(i) = rows.segments(ui, "", "speed", &captions, chosen) {
-        let changes = sped(side, view, timed, |c| COMMON[i].0 * way(c));
+        let to = COMMON[i].0 as f32;
+        let changes = sped(view, view.timeline, timed, false, |c| {
+            c.set(Knob::Speed, to);
+        });
         out.edit(view.node, Edit::new(NAME, changes));
     }
 
@@ -656,14 +693,24 @@ fn speed(
     });
     let ways = ["Forward", "Reverse", "Hold"];
     if let Some(i) = rows.segments(ui, "Plays", "plays", &ways, going) {
-        let fast = |c: &Clip| if c.speed == 0.0 { 1.0 } else { c.speed.abs() };
-        let changes = sped(side, view, timed, |c| match i {
-            0 => fast(c),
-            1 => -fast(c),
-            _ => 0.0,
+        let changes = sped(view, view.timeline, timed, false, |c| {
+            let fast = if c.speed == 0.0 { 1.0 } else { c.speed.abs() };
+            c.speed = [fast, -fast, 0.0][i];
         });
         out.edit(view.node, Edit::new(ways[i], changes));
     }
+}
+
+/// The frame of the timeline that the key `was` has on `head`, or was given there, is on after
+/// these changes. No key goes past another, so it is the one with as many before it.
+fn turned_to(was: &Clip, head: Frames, changes: &[Change]) -> Option<Frames> {
+    let before = was.ramp()?.keys().iter();
+    let before = before.filter(|key| key.at < head - was.start).count();
+    let now = changes.iter().find_map(|change| match change {
+        Change::Put { clip, .. } if clip.id == was.id => Some(clip),
+        _ => None,
+    })?;
+    Some(now.start + now.ramp()?.keys().get(before)?.at)
 }
 
 /// Beside the speed, whether the sound keeps its pitch at it: the clips' own, and what is linked
@@ -688,24 +735,26 @@ fn pitch(ui: &mut Ui, view: &View<'_>, timed: &Set<'_>, slot: Rect, out: &mut Dr
     }
 }
 
-/// The changes that put every clip at a speed, with what is linked to it, worked out from the
-/// timeline the drag began on: a length that was rounded once is not rounded again.
+/// The changes that leave the speed of every clip, and what is linked to it, as `to` does, worked
+/// out from the timeline as it was in `from`: a length that was rounded once is not rounded again.
+/// With `stays` a key at the playhead is on its frame after it, and otherwise on its picture.
 fn sped(
-    side: &mut Side,
     view: &View<'_>,
+    from: &Timeline,
     timed: &Set<'_>,
-    to: impl Fn(&Clip) -> f64,
+    stays: bool,
+    to: impl Fn(&mut Clip),
 ) -> Vec<Change> {
-    let began = side.began.get_or_insert_with(|| Arc::clone(view.timeline));
     let shape = |s: &Source| -> Shape { view.media.shape(s).unwrap_or_default() };
-    let mut after = Timeline::clone(began);
+    let mut after = from.clone();
     let mut done = BTreeSet::new();
     for id in &timed.ids {
-        let Some(clip) = began.clip(*id).filter(|_| !done.contains(id)) else {
+        let Some(clip) = from.clip(*id).filter(|_| !done.contains(id)) else {
             continue;
         };
-        done.extend(began.linked(*id));
-        let changes = speeding(&after, *id, to(clip), shape);
+        done.extend(from.linked(*id));
+        let at = stays.then(|| nearest(clip, view) - clip.start);
+        let changes = keying(&after, *id, at, shape, &to);
         if let Ok(next) = after.apply(&changes) {
             after = next;
         }

@@ -277,6 +277,8 @@ pub struct App {
     main_input_picker: Option<bool>,
     /// What the media in the Main Input panel is narrowed to.
     media_list: crate::ui::maininput::Narrowed,
+    /// Which part of each file is marked for use, and the one under the pointer.
+    skims: crate::ui::skim::Skims,
 }
 
 /// Where the project on screen lives.
@@ -524,6 +526,7 @@ impl App {
             },
             main_input_picker: None,
             media_list: crate::ui::maininput::Narrowed::default(),
+            skims: crate::ui::skim::Skims::default(),
         };
         // A project always shows a tab, and a scratch one has never recorded a session.
         app.project.reconcile(app.doc.graph());

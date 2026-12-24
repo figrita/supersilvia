@@ -271,7 +271,8 @@ is exactly the thing the UI is not allowed to do.
 
 **Media** is under it (`ui/project/media.rs`): a tile to each file, with [its
 picture](media.md#posters), how long it plays, its name, its size and `unused` where nothing
-plays it. Only the tiles in sight are drawn. Above them are a search by name, a filter — All,
+plays it. The pointer [looks along one](#looking-along-a-file-and-choosing-a-part) here as it does
+under the Main Input. Only the tiles in sight are drawn. Above them are a search by name, a filter — All,
 Images, Video, Audio, Unused, Renders, each with how many it lists where there is room for the
 number — the order (Name, Newest, Largest), and a slider for the size of the pictures, which is
 [a preference](#preferences).
@@ -3735,9 +3736,9 @@ broke it may be the project, and what it held is gone.
 ## The keyboard shortcuts window
 
 **Help ▸ Keyboard shortcuts…**, `F1` or `Ctrl`/`Cmd`+`/`, `ui/shortcuts.rs`: a fixed-size
-`egui::Window` like About, its rows scrolling inside it, in six groups by where a key is
-answered — **Global**, **Canvas**, **Timeline**, **Number control**, **Nodes menu and browser**
-and **Picture windows** — each row the keys in monospace and what they do. A gesture of the
+`egui::Window` like About, its rows scrolling inside it, in seven groups by where a key is
+answered — **Global**, **Canvas**, **Timeline**, **Media, with the pointer on a file**, **Number
+control**, **Nodes menu and browser** and **Picture windows** — each row the keys in monospace and what they do. A gesture of the
 pointer's is a row as well, with what is held through it: `Shift+click`, `Alt+click`,
 *double-click a cable*.
 
@@ -4205,6 +4206,34 @@ the one added, except while it plays. A sound is at the playhead on a row of its
 clip, so a double click on one goes to its details as it does over a patch.
 ([media.md](media.md#media-on-its-way-onto-a-timeline))
 
+### Looking along a file, and choosing a part
+
+**The pointer's place across a card is a place in the file** (`ui/skim.rs`). A thin line stands
+there, the length in the corner gives way to the time, and a video's card shows the picture there.
+When the pointer leaves, the card has its own picture back. That is on every card of a video or a
+sound, here and on the project tab. The pictures are the ones a clip is drawn from
+([media.md](media.md#what-a-timelines-rows-are-drawn-from)), so the first time on a file they come a
+moment after the line does, and on a large card they are soft.
+
+| with the pointer on a card | |
+| --- | --- |
+| `I` | the part to use begins with this picture |
+| `O` | it ends with this picture, which is in it |
+| `X` | use all of it, as **Use all of it** on its menu does |
+
+**The part is a bright band along the card's foot.** A drag onto the rows, a double click and *Add to
+Timeline 1* then bring only that, the picture and the sound of it alike, and so does `Alt` over a
+clip, which plays the part instead. The clip can be trimmed out past it, since it plays the same
+file. A mark on the wrong side of the other replaces it, and a mark at the file's own start or end is
+none.
+
+A part belongs to the file, so both cards of it have it, and marking another later changes no clip.
+It is session state: not saved, and no step to undo. A picture has no part, nor has what the project
+made before it is brought in, and on a canvas a file is all of it.
+
+`I` and `O` are [the rows' own](#the-keyboard-shortcuts-window) as well. The pointer decides: on a
+card they are the card's, which takes them before what is in front has them.
+
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
 source*, *Timeline*, any named capture device the machine has, or a sound file. *Video source* is the
 soundtrack of whatever the video source is, so it follows a clip changed under it and is
@@ -4310,14 +4339,21 @@ kept while the app runs; until then the tiles are there and empty.
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
   *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
-  stays in its place** (`edit::speeding`): a slower one gets no longer than up to where the next
+  stays in its place** (`edit::pacing`): a slower one gets no longer than up to where the next
   begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
   the one before it, which keeps the transition between them. Its speed is then what plays all of
   its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
   ones before and after. A number is read and set at the playhead, or with the playhead outside
-  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
+  the clip, at the end nearest it. **The speed has keys like any other number**
+  (`edit::keying`), and the clip is as long as its part of the file then takes. A key of it stays on the picture it was
+  put on, as every other key of the clip does when the speed changes: what a clip slows down for is
+  still that when it gets there later. Turned at a key, the playhead stays on the key, so what is
+  seen is the picture that is made faster or slower. No key turns a clip round or holds it, which
+  *Plays* does for the whole of it, and one of the speeds under the number is that all through.
+  Turned by the wheel or the arrow keys, a speed is worked out from where the first step found the
+  clip, so many small steps make it as long as one large one. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
 - **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
   *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
@@ -4332,9 +4368,20 @@ kept while the app runs; until then the tiles are there and empty.
   the bottom right, by the clip's place on its row, so it is the same each time. Another choice
   takes the place of the last, and *None* takes the keys off and leaves the picture where it was
   before them, or, of keys made by hand, where they had it at the clip's middle. The row says
-  *Keys* where they are nobody's motion. **A clip trimmed keeps its keys where they were**, as it keeps
-  all of them: a shorter one is cut off in the middle of the movement and a longer one stands still
-  at its end. Its keys are then no motion's, and choosing one spreads it over the clip as it is.
+  *Keys* where they are nobody's motion. **A clip trimmed moves over the whole of its new length**: the
+  first key goes with its start and the last with its end, whichever way it was trimmed, and where a
+  shorter file takes its place, the look is given to another clip, or the timeline has another rate.
+  Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
+  of a cut, so the movement runs on through it.
+- **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
+  or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
+  clip begins where it did, what is linked to it ends as much earlier or later, and a motion is over
+  the new length. It stops where the file has no more to play and where the next clip begins: an end
+  drawn over that by hand makes a transition, and a length makes none and makes none longer. **With
+  [Ripple](#a-timelines-rows) on nothing is in the way**, since what comes after each goes with its
+  end. Of a video chosen with its own sound it is the picture's. The default is five seconds, or all
+  there is left of a file, and it goes to ten minutes, or further for a clip that is longer or has
+  more to play.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
@@ -4387,7 +4434,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag an upper corner | fade in or out |
 | drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
-| drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
+| drag, click, right-click a key | move every key on that frame, and for one of the speed the end of the clip as well; go to it; delete it or set how it leaves |
 | double-click a patch's clip, or one shown through a patch | open the patch |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
@@ -4470,6 +4517,13 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
     file is held. An empty stretch is filled before anything moves, and film clips that are pasted
     come one after another.
+  - **A clip that is dragged trades places with those it passes** (`ripple::shift`): the film closes
+    behind it and opens at the cut nearest to it, once the hand is half over the neighbor. What is
+    after both places stays. Several shots that are chosen together come to lie one after the other.
+    Lifted onto another row it is where the hand has it, and one from another row goes in on the
+    film at a cut.
+  - An `Alt` drag of an end, a file that takes a clip's place and a freeze move what is after by as
+    much (`ripple::length`).
   - A sound let go of among the film's own sounds goes to another row, as it does without: making
     room there would take the pictures apart.
   - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
@@ -4484,8 +4538,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   - Words are about the picture: a line over a cut has what is left of it, one that was only over
     what is gone goes with it, and one that would run onto the next ends there. Where words go with
     what is deleted or trimmed to the playhead, the status line says how many.
-  - An edit of a clip on another row than the film's moves what is after it on that row and nothing
-    else. One of words over the film moves nothing.
+  - An edit of a clip on another row than the film's takes along what follows on from it there, end to
+    start, and the first gap ends that. So a voice cut into pieces closes up, and cutaways stay on
+    their pictures. An edit of words over the film moves nothing. With no picture on the timeline a
+    row of sounds goes as the film does.
   - What goes along with a dragged end is no place for the end to catch on.
 - **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
   empty stretch, brings back what is after it on that row to meet what is before it
@@ -4578,7 +4634,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 
 **What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
-as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
+as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a chain where it is linked. Each kind has
 a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
 gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
 beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys

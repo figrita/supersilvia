@@ -16,8 +16,8 @@
 //! go of there would be. Of words one that would run onto what comes next ends there.
 
 use super::{film, held, is_held_id};
-use crate::timeline::edit::{Seated, beside, lifted, seated, trimmed};
-use crate::timeline::{Clip, ClipId, End, Fps, Frames, Mark, Row, Timeline};
+use crate::timeline::edit::{Seated, beside, lifted, motion, seated, trimmed};
+use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, Timeline};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// What a hand did to a timeline, as far as its rows do not say it themselves.
@@ -27,6 +27,8 @@ pub(super) struct Did {
     pub hand: BTreeSet<ClipId>,
     /// How many frames of each were cut from its start.
     pub cut: Frames,
+    /// Where those that were moved begin, which are put down when all else is where it goes.
+    pub went: HashMap<ClipId, Frames>,
 }
 
 /// A clip of the film as it was, and where it begins and how long it is by now.
@@ -36,19 +38,21 @@ struct Piece {
     now: Option<(Frames, Frames)>,
     /// The first frame of it that is still played.
     from: Frames,
-    /// It plays the same part in another time.
-    sped: bool,
+    /// How much longer each of its frames is, playing at another speed.
+    share: Option<f64>,
 }
 
 impl Piece {
     /// Where the picture that was on `at` is by now.
     fn at(&self, at: Frames) -> Option<Frames> {
         let (start, length) = self.now?;
-        let into = if self.sped {
-            let share = length as f64 / (self.end - self.start) as f64;
-            (((at - self.start) as f64 * share).round() as Frames).min(length - 1)
-        } else {
-            at - self.from
+        let into = match self.share {
+            // Its length is whole frames, and the last of them has what is left of the next.
+            Some(share) => match ((at - self.start) as f64 * share) as Frames {
+                past if past == length => past - 1,
+                into => into,
+            },
+            None => at - self.from,
         };
         (0..length).contains(&into).then_some(start + into)
     }
@@ -65,6 +69,8 @@ impl Film {
     fn new(row: &Row, then: &Timeline, did: &Did) -> Self {
         let now: HashMap<ClipId, &Clip> = then.clips().map(|c| (c.id, c)).collect();
         let pieces = row.clips.iter().map(|clip| {
+            let went = did.went.get(&clip.id);
+            let went = went.map(|start| (*start, clip.length));
             let now = now.get(&clip.id);
             let cut = if did.hand.contains(&clip.id) {
                 did.cut
@@ -74,12 +80,18 @@ impl Film {
             Piece {
                 start: clip.start,
                 end: clip.end(),
-                now: now.map(|now| (now.start, now.length)),
+                now: now.map(|now| (now.start, now.length)).or(went),
                 from: clip.start + cut,
-                sped: now.is_some_and(|now| now.speed != clip.speed),
+                share: now.and_then(|now| {
+                    let same = now.source == clip.source && now.speed != clip.speed;
+                    let share = (clip.speed / now.speed).abs();
+                    (same && share > 0.0 && share.is_finite()).then_some(share)
+                }),
             }
         });
+        let ends = (row.clips.iter()).filter_map(|c| Some(did.went.get(&c.id)? + c.length));
         let end = then.row(row.id).map_or(0, Row::end);
+        let end = ends.chain([end]).max().unwrap_or(0);
         Self {
             pieces: pieces.collect(),
             later: end - row.end(),
@@ -137,18 +149,24 @@ impl Film {
     }
 
     /// These words where they are to be, or `None` where they were over nothing that is left.
-    fn carry(&self, clip: &Clip, fps: Fps) -> Option<Clip> {
+    fn carry(&self, clip: &Clip, began: &Timeline) -> Option<Clip> {
         let from = self.left_of(clip)?;
         let mut now = clip.clone();
         if from > clip.start {
-            now = trimmed(now, End::Start, from - clip.start, fps);
+            now = trimmed(now, End::Start, from - clip.start, began);
         }
         now.start = self.at(from)?;
-        let last = clip.end() - 1;
-        if let Some(sped) = self.over(from).find(|p| p.sped && p.end > last)
-            && let Some(last) = sped.at(last)
+        let over = self.over(from).find(|p| p.end >= clip.end());
+        if let Some(over) = over
+            && let Some((start, length)) = over.now
+            && let Some(share) = over.share
         {
-            now.length = (last + 1 - now.start).max(1);
+            // As long as what is shown under it.
+            let to = |frames: Frames| (frames as f64 * share).round() as Frames;
+            motion::keeping(&mut now, began.frame, |now| {
+                now.length = to(now.length).clamp(1, start + length - now.start);
+                now.retime_keys(to);
+            });
             now.fit_fades(End::Start);
         }
         Some(now)
@@ -180,7 +198,7 @@ pub(super) fn follow(began: &Timeline, mut then: Timeline, did: &Did) -> Timelin
     }
     for was in &began.rows {
         let words = was.clips.iter().filter(|c| words.contains(&c.id));
-        let words: Vec<Clip> = words.filter_map(|c| film.carry(c, began.fps)).collect();
+        let words: Vec<Clip> = words.filter_map(|c| film.carry(c, began)).collect();
         if let Some(is) = then.rows.iter_mut().find(|is| is.id == was.id)
             && !words.is_empty()
         {

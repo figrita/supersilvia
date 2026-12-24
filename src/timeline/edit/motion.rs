@@ -3,9 +3,12 @@
 //! A picture that moves slowly for as long as it is on, made in one go: nearer, away, or along.
 //!
 //! **What it makes is keys**, one on the clip's first frame and one on its last, on the numbers
-//! that move and no others. Nothing else is kept, so they are changed and taken off like any keys,
-//! and a clip that is trimmed keeps them where they were: made longer, it stands still at its end
-//! until the motion is chosen again.
+//! that move and no others. Nothing else is kept, so they are changed and taken off like any keys.
+//!
+//! **A clip that is made longer or shorter keeps its motion over all of it** ([`keeping`]), since how long it is to be is often found after how it is to move. Which keys are a
+//! motion's is asked of the keys ([`motion_of`]), so once a hand has changed one they are keys like
+//! any others and stay where they are, and so they do on both sides of a cut, where the movement
+//! runs on through it.
 //!
 //! **No side of a picture that was out of the frame comes into it.** Every number goes from its
 //! first key to its last in step with the others, so each side goes straight from where it is at
@@ -79,25 +82,25 @@ impl Motion {
         }
     }
 
-    /// Where the picture is on the clip's first frame and on its last, which `base` is where it is
-    /// when it does not move. `at` is the clip's place on its row.
-    fn ends(self, base: Place, sides: &Sides, at: usize) -> (Place, Place) {
-        let near = sides.nearer(base);
-        let along = |[x, y]: [f32; 2]| [x * REACH * sides.aspect, y * REACH];
+    /// Where the picture is on the clip's first frame and on its last. `at` is the clip's place on
+    /// its row.
+    fn ends(self, from: &From, at: usize) -> (Place, Place) {
+        let From { base, near, .. } = *from;
+        let along = |[x, y]: [f32; 2]| [x * REACH * from.aspect, y * REACH];
         // The view goes one way by moving the picture the other.
         let looking = |[x, y, scale]: Place, [dx, dy]: [f32; 2]| [x - dx, y - dy, scale];
         let pan = |x: f32, y: f32| {
             let [dx, dy] = along([x, y]);
             let whole = dx.hypot(dy);
-            let room = sides.room(base, [x, y]);
+            let room = from.room[usize::from(x == 0.0)];
             // A little less than usual, where that much is there without coming nearer.
-            let (from, far) = if room >= whole * 0.5 {
+            let (middle, far) = if room >= whole * 0.5 {
                 (base, room.min(whole))
             } else {
                 (near, whole)
             };
             let by = [x * far, y * far];
-            (looking(from, by.map(|v| -v)), looking(from, by))
+            (looking(middle, by.map(|v| -v)), looking(middle, by))
         };
         match self {
             Self::Still => (base, base),
@@ -116,6 +119,21 @@ impl Motion {
     }
 }
 
+/// What a motion is made from.
+struct From {
+    /// Where the picture is when it does not move, and when it has come nearer.
+    base: Place,
+    near: Place,
+    /// How far it can go both ways across and both ways up, with no side coming into the frame.
+    room: [f32; 2],
+    /// Half the frame's width, half its height being 1.
+    aspect: f32,
+}
+
+fn aspect_of(frame: (u32, u32)) -> f32 {
+    frame.0 as f32 / frame.1.max(1) as f32
+}
+
 /// The sides of a clip's picture as its crop leaves them, for asking whether they are out of the
 /// frame.
 struct Sides {
@@ -129,7 +147,7 @@ struct Sides {
 impl Sides {
     /// `size` is the picture's own, or `None` for one with no sides.
     fn of(clip: &Clip, frame: (u32, u32), size: Option<(u32, u32)>) -> Self {
-        let aspect = frame.0 as f32 / frame.1.max(1) as f32;
+        let aspect = aspect_of(frame);
         let Some(size) = size else {
             let of = Vec::new();
             return Self { of, aspect };
@@ -182,6 +200,15 @@ impl Sides {
             [x, y, scale * NEARER]
         }
     }
+
+    fn from(&self, base: Place) -> From {
+        From {
+            base,
+            near: self.nearer(base),
+            room: [[1.0, 0.0], [0.0, 1.0]].map(|to| self.room(base, to)),
+            aspect: self.aspect,
+        }
+    }
 }
 
 /// Where a clip's picture is when it does not move: what a motion was made from, as its own keys
@@ -228,13 +255,16 @@ enum Made {
     Keys([Key; 2]),
 }
 
+/// The frame of a clip a motion ends on. A clip of one frame has it after that, for when it is
+/// longer.
+fn last(clip: &Clip) -> Frames {
+    (clip.length - 1).max(1)
+}
+
 /// What `motion` makes of each of a clip's [`KNOBS`].
-fn made(clip: &Clip, motion: Motion, sides: &Sides, at: usize) -> [Made; 3] {
-    let base = base(clip, sides.aspect);
-    let last = clip.length - 1;
-    // One frame has no time to move in.
-    let motion = if last < 1 { Motion::Still } else { motion };
-    let (from, to) = motion.ends(base, sides, at);
+fn made(clip: &Clip, motion: Motion, from: &From, at: usize) -> [Made; 3] {
+    let (base, last) = (from.base, last(clip));
+    let (from, to) = motion.ends(from, at);
     [0, 1, 2].map(|i| {
         if [from[i], to[i]].iter().all(|v| (v - base[i]).abs() < 1e-5) {
             return Made::Still(base[i]);
@@ -261,8 +291,9 @@ pub fn animating(
     let places: BTreeMap<ClipId, usize> = places.collect();
     setting(timeline, ids, |clip| {
         let sides = Sides::of(clip, timeline.frame, size(clip));
+        let from = sides.from(base(clip, sides.aspect));
         let at = places.get(&clip.id).copied().unwrap_or(0);
-        for (knob, made) in KNOBS.into_iter().zip(made(clip, motion, &sides, at)) {
+        for (knob, made) in KNOBS.into_iter().zip(made(clip, motion, &from, at)) {
             match made {
                 Made::Still(at) => clip.set(knob, at),
                 Made::Keys(keys) => {
@@ -275,13 +306,30 @@ pub fn animating(
     })
 }
 
-/// The motion a clip has, which is the one that would leave it as it is. `None` where its keys are
-/// of a hand's making, or no longer over all of it.
-pub fn motion_of(clip: &Clip, frame: (u32, u32), size: Option<(u32, u32)>) -> Option<Motion> {
+/// The motion a clip has, which is one that would have made the keys it has, of a picture of some
+/// size. `None` where they are of a hand's making, or not over all of it.
+pub fn motion_of(clip: &Clip, frame: (u32, u32)) -> Option<Motion> {
     if !KNOBS.iter().any(|knob| clip.curves.contains_key(knob)) {
         return Some(Motion::Still);
     }
-    let sides = Sides::of(clip, frame, size);
+    let aspect = aspect_of(frame);
+    let base = base(clip, aspect);
+    // How it comes nearer, and how far a pan can go, are the picture's: here it is each way there
+    // is, and as far as this one went or nowhere at all.
+    let [x, y, scale] = base;
+    let nearer = [base.map(|v| v * NEARER), [x, y, scale * NEARER]];
+    let went = [Knob::X, Knob::Y].map(|knob| match clip.curves.get(&knob).map(Curve::keys) {
+        Some([from, to]) => (to.value - from.value).abs() * 0.5 + 1e-5,
+        _ => 0.0,
+    });
+    let from = nearer.map(|near| {
+        [went, [0.0; 2]].map(|room| From {
+            base,
+            near,
+            room,
+            aspect,
+        })
+    });
     let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
     let alike = |is: &Key, made: &Key| is.at == made.at && near(is.value, made.value);
     let has = |all: [Made; 3]| {
@@ -303,8 +351,34 @@ pub fn motion_of(clip: &Clip, frame: (u32, u32), size: Option<(u32, u32)>) -> Op
         } else {
             1
         };
-        (0..ways).any(|at| has(made(clip, *motion, &sides, at)))
+        let mut from = from.iter().flatten();
+        from.any(|from| (0..ways).any(|at| has(made(clip, *motion, from, at))))
     })
+}
+
+/// Have a clip begin or end elsewhere, its motion where it has one being over all of it after.
+pub(super) fn keeping(clip: &mut Clip, frame: (u32, u32), change: impl FnOnce(&mut Clip)) {
+    let moves = moves(clip, frame);
+    change(clip);
+    if moves {
+        spread(clip);
+    }
+}
+
+/// Whether a clip has a motion.
+pub(super) fn moves(clip: &Clip, frame: (u32, u32)) -> bool {
+    motion_of(clip, frame).is_some_and(|motion| motion != Motion::Still)
+}
+
+/// Put the keys of a clip's motion on its first and its last frame.
+pub(super) fn spread(clip: &mut Clip) {
+    let last = last(clip);
+    for knob in KNOBS {
+        if let Some(curve) = clip.curves.get_mut(&knob) {
+            let first = curve.keys()[0].at;
+            curve.retime(|at| if at == first { 0 } else { last });
+        }
+    }
 }
 
 #[cfg(test)]

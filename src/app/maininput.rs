@@ -92,7 +92,7 @@ impl crate::App {
                 self.prefs.set_timeline_input_folds(folds);
             }
             A::SetFolds(folds) => self.prefs.set_main_input_folds(folds),
-            A::AddToTimeline(source) => self.add_to_timeline(source),
+            A::AddToTimeline(source, part) => self.add_to_timeline(source, part),
             A::GoToPatch(node) => {
                 if let Some(workspace) = self.home_of(node) {
                     self.navigate_to(workspace, node);

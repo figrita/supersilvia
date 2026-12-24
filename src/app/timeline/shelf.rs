@@ -8,6 +8,9 @@
 //! the timeline in front first, and only for a file on a timeline whose tab is open. What they
 //! make is in the project's `cache/` ([`strip`], [`loudness`]), so a second look at a file is a
 //! read of one image.
+//!
+//! **A video the pointer rests on in Media is before them all**, since somebody is looking along it
+//! ([`crate::ui::skim`]), and the last [`SKIMMED`] of those keep their pictures.
 
 use crate::audio::loudness;
 use crate::graph::{Graph, WorkspaceId};
@@ -30,6 +33,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// How often the files on a timeline are looked for.
 const SURVEY: Duration = Duration::from_secs(1);
+
+/// How long the pointer is on a file in Media before its pictures are wanted: one on its way across
+/// the list asks for none.
+const REST: Duration = Duration::from_millis(150);
+
+/// How many of the files looked along in Media keep their pictures, whether or not they are on a
+/// timeline: a project of hundreds has no more of them in memory than this.
+const SKIMMED: usize = 8;
 
 /// What the disk says of one file.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -57,7 +68,7 @@ enum Conversion {
     Failed,
 }
 
-/// One file on an open timeline.
+/// One file on an open timeline, or looked along in Media.
 #[derive(Default)]
 struct File {
     /// Whether a row draws its pictures, and whether one draws its loudness.
@@ -149,12 +160,71 @@ impl<T> Drop for Job<T> {
     }
 }
 
-/// The files on the timelines that are open, by reference.
+/// The videos the pointer has rested on in Media, by reference.
+#[derive(Default)]
+struct Skimmed {
+    /// The last one first, and no more than [`SKIMMED`].
+    files: Vec<String>,
+    /// The one the pointer is on, and since when.
+    over: Option<(String, Instant)>,
+}
+
+impl Skimmed {
+    /// Follow the pointer, which is `over` this file at `now`. How long until it has rested there,
+    /// where it has yet to.
+    fn follow(&mut self, over: Option<&str>, now: Instant) -> Option<Duration> {
+        let Some(over) = over.filter(|file| Kind::of(file) == Kind::Clip) else {
+            self.over = None;
+            return None;
+        };
+        let since = match &self.over {
+            Some((file, since)) if file == over => *since,
+            _ => now,
+        };
+        self.over = Some((over.to_owned(), since));
+        let left = REST.saturating_sub(now.saturating_duration_since(since));
+        if !left.is_zero() {
+            return Some(left);
+        }
+        self.files.retain(|file| file != over);
+        self.files.insert(0, over.to_owned());
+        self.files.truncate(SKIMMED);
+        None
+    }
+
+    /// The one being looked along.
+    fn now(&self) -> Option<&String> {
+        let (over, _) = self.over.as_ref()?;
+        self.files.first().filter(|file| *file == over)
+    }
+
+    /// Put these among the files that are `wanted`: the one being looked along first, and the ones
+    /// before it last.
+    fn join(&self, wanted: &mut Vec<(String, bool, bool)>) {
+        let now = self.now();
+        for file in &self.files {
+            let at = wanted.iter().position(|(name, ..)| name == file);
+            let first = Some(file) == now;
+            match at {
+                Some(at) if first => {
+                    let found = wanted.remove(at);
+                    wanted.insert(0, (found.0, true, found.2));
+                }
+                Some(at) => wanted[at].1 = true,
+                None if first => wanted.insert(0, (file.clone(), true, false)),
+                None => wanted.push((file.clone(), true, false)),
+            }
+        }
+    }
+}
+
+/// The files on the timelines that are open and the ones looked along, by reference.
 #[derive(Default)]
 pub(in crate::app) struct Shelf {
     files: HashMap<String, File>,
     /// The files again, in the order they are wanted.
     order: Vec<String>,
+    skimmed: Skimmed,
     survey: Option<Receiver<HashMap<String, Found>>>,
     surveyed: Option<Instant>,
     /// The files that are not the ones they were, for whoever has measured them.
@@ -203,17 +273,26 @@ impl Shelf {
 
     /// Keep up with the timelines on the workspaces that are `open`, the one in front first:
     /// collect what has been made, look for the files, and start what is wanted next, unless
-    /// the machine is `busy`. Never waits.
+    /// the machine is `busy`. `over` is the file the pointer is on in Media. Never waits.
     pub(super) fn keep(
         &mut self,
         ctx: &egui::Context,
         (graph, open): (&Graph, &[WorkspaceId]),
         (project, shapes): (&Project, &Shapes),
+        over: Option<&str>,
         busy: bool,
     ) {
-        let wanted = wanted(graph, open);
+        if let Some(left) = self.skimmed.follow(over, Instant::now()) {
+            ctx.request_repaint_after(left);
+        }
+        let mut wanted = wanted(graph, open);
+        self.skimmed.join(&mut wanted);
         if wanted.is_empty() {
-            *self = Self::default();
+            let skimmed = std::mem::take(&mut self.skimmed);
+            *self = Self {
+                skimmed,
+                ..Self::default()
+            };
             return;
         }
         let names: BTreeSet<&String> = wanted.iter().map(|(file, ..)| file).collect();
@@ -335,7 +414,14 @@ impl Shelf {
             Some((name.clone(), file, found, *shape))
         };
         let (mut film, mut wave) = (None, None);
-        if self.film.is_none() {
+        // Somebody waits for the one being looked along, and nobody for another, which is begun
+        // again after it.
+        let now = self.skimmed.now().filter(|now| {
+            let kept = self.files.get(*now);
+            kept.is_some_and(|file| file.film.is_wanted()) && ready(now).is_some()
+        });
+        let other = |job: &Job<_>| now.is_some_and(|now| job.file != *now);
+        if self.film.as_ref().is_none_or(other) {
             film = self.order.iter().filter_map(ready).find_map(|it| {
                 let (name, file, found, shape) = it;
                 let kind = Kind::of(&name);
@@ -408,6 +494,9 @@ impl Shelf {
 
     /// A file has another name, and keeps what was made of it.
     pub(in crate::app) fn rename(&mut self, from: &str, to: &str) {
+        for file in self.skimmed.files.iter_mut().filter(|file| *file == from) {
+            to.clone_into(file);
+        }
         if let Some(file) = self.files.remove(from) {
             self.files.insert(
                 to.to_owned(),
@@ -454,4 +543,75 @@ fn survey(paths: &AssetPaths, files: Vec<String>) -> HashMap<String, Found> {
         (name, found)
     };
     files.into_iter().map(one).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **A hundred files looked along keep the pictures of the last few**, and one the pointer only
+    /// crosses is none of them.
+    #[test]
+    fn a_file_is_looked_along_once_the_pointer_rests() {
+        let (mut skimmed, start) = (Skimmed::default(), Instant::now());
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let left = skimmed.follow(Some("assets/a.mp4"), at(0));
+        assert_eq!(left, Some(REST));
+        let left = skimmed.follow(Some("assets/a.mp4"), at(100));
+        assert_eq!(left, Some(Duration::from_millis(50)));
+        // It went on to another, which has the whole wait before it.
+        assert_eq!(skimmed.follow(Some("assets/b.mp4"), at(160)), Some(REST));
+        assert!(skimmed.files.is_empty() && skimmed.now().is_none());
+        assert_eq!(skimmed.follow(Some("assets/b.mp4"), at(310)), None);
+        assert_eq!(skimmed.now().unwrap(), "assets/b.mp4");
+        // A sound has no pictures.
+        assert_eq!(skimmed.follow(Some("assets/a.wav"), at(320)), None);
+        assert_eq!(skimmed.follow(Some("assets/a.wav"), at(900)), None);
+        assert!(skimmed.now().is_none());
+
+        for n in 0..100 {
+            let file = format!("assets/{n}.mp4");
+            skimmed.follow(Some(&file), at(1000 + n * 1000));
+            skimmed.follow(Some(&file), at(1500 + n * 1000));
+        }
+        let kept: Vec<_> = (92..100).rev().map(|n| format!("assets/{n}.mp4")).collect();
+        assert_eq!(skimmed.files, kept);
+    }
+
+    /// The one being looked along is before the timelines' own, and the ones before it are after
+    /// them.
+    #[test]
+    fn the_one_under_the_pointer_is_first() {
+        let start = Instant::now();
+        let mut skimmed = Skimmed::default();
+        for (n, file) in (0..).zip(["assets/b.mp4", "assets/c.mp4", "assets/a.mp4"]) {
+            for ms in [0, 200] {
+                skimmed.follow(Some(file), start + Duration::from_millis(n * 1000 + ms));
+            }
+        }
+        let of = |file: &str, seen, heard| (file.to_owned(), seen, heard);
+        // Of `a` the rows only draw what is heard.
+        let rows = || {
+            vec![
+                of("assets/song.wav", false, true),
+                of("assets/a.mp4", false, true),
+            ]
+        };
+        let mut wanted = rows();
+        skimmed.join(&mut wanted);
+        let song = of("assets/song.wav", false, true);
+        let after = [
+            of("assets/c.mp4", true, false),
+            of("assets/b.mp4", true, false),
+        ];
+        let looked = [of("assets/a.mp4", true, true), song.clone()];
+        assert_eq!(wanted, [&looked[..], &after[..]].concat());
+
+        // The pointer has left, and what was made is kept.
+        skimmed.follow(None, start + Duration::from_secs(9));
+        let mut wanted = rows();
+        skimmed.join(&mut wanted);
+        let looked = [song, of("assets/a.mp4", true, true)];
+        assert_eq!(wanted, [&looked[..], &after[..]].concat());
+    }
 }

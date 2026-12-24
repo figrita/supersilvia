@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::graph::NodeId;
+use crate::timeline::curve::Ease;
 use crate::timeline::paint::Paint;
 use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
@@ -14,6 +15,7 @@ fn video(seconds: f64, sound: bool) -> (Source, Shape) {
         size: Some((1920, 1080)),
         fps: Some(30.0),
         sound,
+        ..Shape::default()
     };
     (Source::Video(A.into()), shape)
 }
@@ -89,6 +91,30 @@ fn a_video_brings_its_sound_and_the_first_gives_the_timeline_its_shape() {
     let (changes, _) = placing(&Timeline::default(), &[media], 60, 0);
     let after = Timeline::default().apply(&changes).unwrap();
     assert_eq!(places(&after), [vec![(48, 48 + 239)]]);
+}
+
+/// **A part of a file is a clip of that part**, its sound with it, and all of the file is there to
+/// trim out to.
+#[test]
+fn a_part_of_a_file_is_a_clip_of_that_part() {
+    let (source, shape) = video(10.0, true);
+    let part = [(source, shape.cut_to(Some((2.0, 3.5))))];
+    let (changes, placed) = placing(&Timeline::default(), &part, 60, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    for id in &placed {
+        let clip = timeline.clip(*id).unwrap();
+        assert_eq!((clip.start, clip.length, clip.from), (60, 45, 2.0));
+    }
+    // Two seconds before it are sixty frames, and the timeline begins there too.
+    let out = trimming(&timeline, placed[0], End::Start, -100, ten);
+    let clip = timeline.apply(&out).unwrap();
+    let clip = clip.clip(placed[0]).unwrap();
+    assert_eq!((clip.start, clip.length, clip.from), (0, 105, 0.0));
+    let out = trimming(&timeline, placed[0], End::Finish, 1000, ten);
+    let clip = timeline.apply(&out).unwrap();
+    // To the end of the file, eight seconds after the part begins.
+    assert_eq!(clip.clip(placed[0]).unwrap().end(), 60 + 240);
+    assert_eq!(shape.cut_to(None), shape);
 }
 
 /// **A new clip crosses none that is there.** Let go of over one it begins where that ends, if it
@@ -923,7 +949,7 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                 .filter(|_| dice.roll(4) == 0)
                 .chain([id])
                 .collect();
-            let kind = dice.roll(26);
+            let kind = dice.roll(31);
             let changes = match kind {
                 0 | 1 => {
                     let media = video(dice.roll(90) as f64 / 10.0, dice.roll(2) == 0);
@@ -993,6 +1019,25 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                     let on = timeline.clip(id).map_or(at, |c| c.start + at % c.length);
                     freezing(&timeline, id, on).map_or(Vec::new(), |(changes, _)| changes)
                 }
+                // A key of the speed put, turned, taken, moved or let go of another way.
+                26..=30 => {
+                    let clip = timeline.clip(id);
+                    let on = clip.map_or(0, |c| at % c.length);
+                    let (to, value) = (dice.roll(300), dice.roll(1600) as f32 / 100.0);
+                    let keys = clip.and_then(Clip::ramp).map_or(&[][..], |c| c.keys());
+                    let near = keys.get(dice.roll(4) as usize).map_or(on, |key| key.at);
+                    let stays = [Some(on), None, None, Some(to), None][kind as usize - 26];
+                    keying(&timeline, id, stays, ten, |clip| match kind {
+                        26 => clip.key(Knob::Speed, clip.start + on),
+                        27 => clip.turn(Knob::Speed, clip.start + near, value),
+                        28 => clip.unkey(Knob::Speed, clip.start + near),
+                        29 => clip.curves.values_mut().for_each(|c| c.shift_key(near, to)),
+                        _ => {
+                            let ease = Ease::ALL[(to % 5) as usize];
+                            clip.curves.values_mut().for_each(|c| c.ease(near, ease));
+                        }
+                    })
+                }
                 23 | 24 => {
                     let (source, shape) = video(dice.roll(100) as f64 / 10.0, dice.roll(2) == 0);
                     let source = match dice.roll(3) {
@@ -1028,8 +1073,10 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
             for clip in timeline.clips().filter(|c| c.source.is_timed()) {
                 let last = clip.second_at(clip.end() - 1, timeline.fps);
                 let (low, high) = (clip.from.min(last), clip.from.max(last));
+                // What keys come to is right to a thousandth of a frame.
+                let slack = if clip.ramp().is_some() { 1e-4 } else { 1e-6 };
                 assert!(
-                    low > -1e-6 && high < 10.0 + 1e-6,
+                    low > -slack && high < 10.0 + slack,
                     "seed {seed} step {step} kind {kind}: plays {low} to {high}"
                 );
             }

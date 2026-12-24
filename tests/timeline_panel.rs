@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Method;
 use supersilvia::render::adapter;
-use supersilvia::timeline::curve::Ease;
+use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::ways::{Crossing, Enter, Way};
 use supersilvia::timeline::words::{Align, Ink, Look, Style, Words};
@@ -604,6 +604,80 @@ fn several_clips_show_a_dash_where_they_differ() {
     near(tab.knob(11, Knob::Opacity), 0.8);
     assert_eq!(tab.h.state().undo_len(), steps + 1);
     assert!(tab.h.query_by_label_contains("clip opacity 0.80").is_some());
+}
+
+/// **Every clip chosen is as long as what is typed**, in one step. It stops at the next one, or
+/// where the timeline ripples takes what comes after it along.
+#[test]
+fn a_length_is_typed_for_all_that_are_chosen() {
+    let mut tab = Tab::new();
+    let clips = [(10, 0, 90), (11, 90, 60), (12, 200, 150)].map(|(id, start, long)| {
+        let clip = tab.patch_clip(id, start, long);
+        Change::Put { row: ROW, clip }
+    });
+    tab.edit(clips.to_vec());
+    tab.select(&[10, 11, 12]);
+    pick(&mut tab, "choose motion", "motion Zoom in");
+    let places = |tab: &Tab<'_>| [10, 11, 12].map(|id| (tab.clip(id).start, tab.clip(id).length));
+    let steps = tab.h.state().undo_len();
+    assert!(tab.h.query_by_label("clip length —").is_some());
+    type_into(&mut tab, "clip length ", "2");
+    assert_eq!(places(&tab), [(0, 60), (90, 60), (200, 60)]);
+    assert!(tab.h.query_by_label("clip length 2.00 s").is_some());
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    // Each still moves for as long as it is on, and nothing has made a transition.
+    assert!(tab.h.query_by_label("choose motion Zoom in").is_some());
+    type_into(&mut tab, "clip length ", "10");
+    assert_eq!(places(&tab), [(0, 90), (90, 110), (200, 300)]);
+
+    // Back to two seconds each, and then to one with all that is after going along.
+    assert!(tab.h.state_mut().undo());
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    tab.h.run_steps(2);
+    let steps = tab.h.state().undo_len();
+    type_into(&mut tab, "clip length ", "1");
+    assert_eq!(places(&tab), [(0, 30), (60, 30), (140, 30)]);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+
+    // A drag of the number is one step as well, and one Escape.
+    let number = tab.h.get_by_label_contains("clip length ").rect().center();
+    let right: Vec<Pos2> = (1..24)
+        .map(|i| number + vec2(i as f32 * 5.0, 0.0))
+        .collect();
+    tab.hold(number, &right);
+    let [first, second, third] = places(&tab);
+    let longer = first.1 - 30;
+    assert!(longer > 10, "{longer} frames longer");
+    let went = [(0, 30 + longer), (60 + longer, 30 + longer)];
+    assert_eq!([first, second], went);
+    assert_eq!(third, (140 + 2 * longer, 30 + longer));
+    tab.key(egui::Key::Escape);
+    assert_eq!(places(&tab), [(0, 30), (60, 30), (140, 30)]);
+    tab.button(right[22], false);
+    tab.h.run_steps(2);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+}
+
+/// The words over the end of a picture that is made shorter go with it where the timeline ripples,
+/// and that is said.
+#[test]
+fn a_shorter_picture_says_which_words_it_took() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 90);
+    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 60, 20);
+    let mut row = supersilvia::timeline::Row::new(RowId(5), words.source.kind());
+    row.clips.push(words);
+    let first = Change::Put { row: ROW, clip };
+    tab.edit(vec![first, Change::AddRow { row, at: 0 }]);
+    tab.select(&[10]);
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    type_into(&mut tab, "clip length ", "1");
+    assert_eq!(tab.clip(10).length, 30);
+    assert!(tab.timeline().clip(ClipId(11)).is_none());
+    let said = "1 clip of words went with its picture.";
+    assert!(tab.h.query_by_label_contains(said).is_some());
 }
 
 /// Two patches one over the other, clip 11 in front of clip 10, both chosen.
@@ -1378,6 +1452,146 @@ fn a_number_is_given_keys() {
     tab.click(diamond);
     assert_eq!(keys(&tab), []);
     near(tab.knob(10, Knob::Opacity), 0.2);
+}
+
+/// The speed has the diamond every other number has. Turned at a key, the clip and its sound are
+/// as long as that takes, the key stays on its picture, and the playhead on the key.
+#[test]
+fn the_speed_is_given_keys() {
+    let mut tab = Tab::new();
+    tab.tall();
+    let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 60);
+    let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 60);
+    (picture.link, sound.link) = (Some(3), Some(3));
+    let puts = [(ROW, picture), (SOUNDS, sound)];
+    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
+    tab.edit(puts.to_vec());
+    tab.select(&[10]);
+    let now = |tab: &Tab<'_>| -> (i64, Vec<(i64, f32)>) {
+        let clip = tab.clip(10);
+        let ramp = tab.clip(11).ramp();
+        assert_eq!((clip.length, clip.ramp()), (tab.clip(11).length, ramp));
+        let keys = clip.ramp().into_iter().flat_map(Curve::keys);
+        (clip.length, keys.map(|k| (k.at, k.value)).collect())
+    };
+    let diamond = tab.rect("speed key").center();
+    tab.click(diamond);
+    assert_eq!(now(&tab), (60, vec![(0, 1.0)]));
+
+    // Half way, a second on. From 1 to 2 the 30 frames of the source are 20, and the 30 after
+    // it 15.
+    tab.seek(1.0);
+    type_into(&mut tab, "clip speed ", "2");
+    assert_eq!(now(&tab), (35, vec![(0, 1.0), (20, 2.0)]));
+    let on_it = tab.h.get_by_label("speed key").accesskit_node().toggled();
+    assert_eq!(on_it, Some(egui::accesskit::Toggled::True));
+    assert!(tab.h.query_by_label_contains("clip speed 2.00").is_some());
+    assert_eq!(tab.clip(10).second_at(20, tab.timeline().fps), 1.0);
+    tab.snapshot("timeline_panel_ramp");
+    // The one step takes it back.
+    tab.h.state_mut().undo();
+    tab.h.run_steps(2);
+    assert_eq!(now(&tab), (60, vec![(0, 1.0)]));
+
+    // One of the plain speeds is all of it at that.
+    tab.h.get_by_label("speed 0.5x").click();
+    tab.h.run_steps(2);
+    assert_eq!((now(&tab), tab.clip(10).speed), ((120, vec![]), 0.5));
+    // One that is held has nowhere to put one.
+    tab.h.get_by_label("plays Hold").click();
+    tab.h.run_steps(2);
+    assert!(tab.h.query_by_label("speed key").is_none());
+}
+
+/// **The speed turned at every pass is the one key's**: the key goes on to another frame each
+/// time and the playhead comes after it, later than the next turn.
+#[test]
+fn the_speed_is_turned_at_every_pass() {
+    use egui::{Key, Modifiers};
+    let mut tab = Tab::new();
+    tab.tall();
+    let mut clip = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 60);
+    for at in [0, 30] {
+        clip.key(Knob::Speed, at);
+    }
+    tab.put(clip);
+    tab.select(&[10]);
+    tab.seek(1.0);
+    let keyed = |tab: &Tab<'_>| {
+        let clip = tab.clip(10);
+        let keys = clip.curves[&Knob::Speed].keys();
+        assert_eq!(keys.len(), 2, "{keys:?}");
+        let seen = clip.second_at(keys[1].at, tab.timeline().fps);
+        // As near as the frames of the timeline are, each this much of the source.
+        let frame = f64::from(keys[1].value) / 30.0;
+        assert!((seen - 1.0).abs() < 0.51 * frame, "{seen}: {keys:?}");
+        keys[1].value
+    };
+    let number = tab.h.get_by_label_contains("clip speed ").rect().center();
+    tab.move_to(number);
+    tab.h.step();
+    // Each is one of the 240 steps from a sixteenth to 16.
+    for turn in 1..=40 {
+        tab.h.key_press_modifiers(Modifiers::NONE, Key::ArrowUp);
+        tab.h.step();
+        near(keyed(&tab), 256_f32.powf(turn as f32 / 240.0));
+    }
+    // By a hand, and further each time.
+    let mut last = keyed(&tab);
+    tab.button(number, true);
+    tab.h.step();
+    for by in 1..=20 {
+        tab.move_to(number + vec2(12.0 * by as f32, 0.0));
+        tab.h.step();
+        let now = keyed(&tab);
+        assert!(now > last || by == 1, "{by}: {last} and then {now}");
+        last = now;
+    }
+    tab.button(number, false);
+    tab.h.run_steps(3);
+    assert!(keyed(&tab) == last && last > 2.0, "{last}");
+    let on_it = tab.h.get_by_label("speed key").accesskit_node().toggled();
+    assert_eq!(on_it, Some(egui::accesskit::Toggled::True));
+
+    // With the playhead on another, it is that one's.
+    tab.seek(0.0);
+    tab.h.key_press_modifiers(Modifiers::NONE, Key::ArrowUp);
+    tab.h.run_steps(3);
+    assert_eq!(keyed(&tab), last);
+    assert!(tab.clip(10).knob(Knob::Speed, 0) > 1.01);
+}
+
+/// **A speed turned a little at a time comes to the length it would be at once**: no step of
+/// these is half a frame of the clip.
+#[test]
+fn a_speed_turned_by_steps_is_as_long_as_at_once() {
+    use egui::{Key, Modifiers};
+    let mut tab = Tab::new();
+    let clip = |id, start| {
+        let source = Source::Video("assets/a.mp4".into());
+        Clip::new(ClipId(id), source, start, 10)
+    };
+    tab.put(clip(10, 0));
+    tab.put(clip(11, 20));
+    for id in [10, 11] {
+        tab.select(&[id]);
+        let number = tab.h.get_by_label_contains("clip speed ").rect().center();
+        tab.move_to(number);
+        tab.h.step();
+        // 30 of the 240 steps from a sixteenth to 16 are from 1 to 2.
+        for _ in 0..30 {
+            tab.h.key_press_modifiers(Modifiers::NONE, Key::ArrowUp);
+            tab.h.step();
+        }
+        let clip = tab.clip(id);
+        near(clip.speed as f32, 2.0);
+        assert_eq!((clip.start, clip.length), (20 * i64::from(id - 10), 5));
+    }
+    // What is clicked next goes on from there.
+    tab.h.get_by_label("plays Reverse").click();
+    tab.h.run_steps(2);
+    near(tab.clip(11).speed as f32, -2.0);
+    assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
 }
 
 /// A handle dragged with the playhead on a number that moves puts a key there, and leaves the
