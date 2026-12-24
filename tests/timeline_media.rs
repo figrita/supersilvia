@@ -282,7 +282,7 @@ fn a_strip_is_the_same_from_the_file_and_from_its_copy() {
 }
 
 /// A long file is one modest image, whatever its shape, and a short one has enough pictures to be
-/// looked along, or all of its own.
+/// looked at closely, or all of its own.
 #[test]
 fn a_plan_is_bounded() {
     let plan = |seconds: f64, size: (u32, u32)| {
@@ -627,41 +627,9 @@ impl Window<'_> {
         self.h.step();
     }
 
-    /// Put the pointer this share of the way across a card's picture.
-    fn along(&mut self, card: &str, share: f32) {
-        let card = self.h.get_by_label(card).rect();
-        self.point(egui::pos2(
-            card.min.x + card.width() * share,
-            card.min.y + 20.0,
-        ));
-        self.h.run_steps(2);
-    }
-
     fn key(&mut self, key: egui::Key) {
         self.h.key_press(key);
         self.h.run_steps(2);
-    }
-
-    /// What a card says of the part of it that is marked.
-    fn uses(&self, card: &str) -> Option<String> {
-        self.h.get_by_label(card).accesskit_node().description()
-    }
-
-    /// Which part of its pictures a card shows, where it shows one of them and not its own.
-    fn shown(&self, card: &str) -> Option<Rect> {
-        fn within(shape: &egui::Shape, card: Rect) -> Option<Rect> {
-            match shape {
-                egui::Shape::Vec(all) => all.iter().find_map(|shape| within(shape, card)),
-                egui::Shape::Rect(rect) if card.contains_rect(rect.rect) => {
-                    let uv = rect.brush.as_ref()?.uv;
-                    (uv.width() < 0.9).then_some(uv)
-                }
-                _ => None,
-            }
-        }
-        let card = self.h.get_by_label(card).rect().expand(0.5);
-        let shapes = &self.h.output().shapes;
-        shapes.iter().find_map(|shape| within(&shape.shape, card))
     }
 
     fn seek(&mut self, seconds: f64) {
@@ -772,103 +740,6 @@ fn files_are_added_as_fast_as_they_are_clicked() {
         is,
         ["assets/clip.mkv", "assets/logo.png", "assets/clip.mkv"]
     );
-}
-
-/// **A video's card shows the picture where the pointer is**, once its pictures have been made, and
-/// its own again when the pointer has left. One the pointer only crosses has none made.
-#[test]
-fn a_card_shows_the_picture_under_the_pointer() {
-    let mut w = Window::new("skim");
-    let card = "asset card clip.mkv";
-    w.along(card, 0.75);
-    w.until("shown", |w| w.shown(card).is_some());
-    // 48 along two seconds and 17 to a line, so half past the first second is picture 36, the
-    // third of the third line.
-    let near = |a: Pos2, b: (f32, f32)| (a.x - b.0).abs() < 1e-4 && (a.y - b.1).abs() < 1e-4;
-    assert!(near(w.shown(card).unwrap().min, (2.0 / 17.0, 2.0 / 3.0)));
-    // At the start it is the first.
-    w.along(card, 0.0);
-    assert!(near(w.shown(card).unwrap().min, (0.0, 0.0)));
-    w.along("asset card loop.wav", 0.5);
-    assert!(w.shown(card).is_none(), "the pointer has left");
-}
-
-/// **A part marked on a card is what goes on the timeline**, by a double click and by the hand,
-/// with its sound, and the whole of the file is under it to trim out to. The rows' own marks are
-/// where they were.
-#[test]
-fn a_part_marked_on_a_card_is_what_is_added() {
-    let mut w = Window::new("part");
-    let card = "asset card clip.mkv";
-    w.along(card, 0.5);
-    w.until("measured", |w| w.shown(card).is_some());
-    let before = w.h.state().undo_len();
-    // Half a second in is picture 12 of 50, which begins at 0.48, and a second and a half is
-    // picture 37, which ends at 1.52.
-    w.along(card, 0.25);
-    w.key(egui::Key::I);
-    w.along(card, 0.75);
-    w.key(egui::Key::O);
-    assert_eq!(w.uses(card).as_deref(), Some("Uses 0.48 to 1.52 seconds"));
-    assert_eq!(w.timeline().range, None, "the rows' own");
-    assert_eq!(w.h.state().undo_len(), before, "nothing to undo");
-
-    w.double_click(card);
-    w.until("added", |w| w.clips().len() == 2);
-    for clip in w.clips() {
-        assert_eq!((clip.start, clip.from, clip.length), (0, 0.48, 26));
-    }
-
-    // Out of the hand onto the rows, after what is there.
-    let rows = w.h.get_by_label("Rows").rect();
-    w.drag(card, rows.right_center() - vec2(40.0, 0.0));
-    w.button(
-        rows.right_center() - vec2(40.0, 0.0),
-        egui::PointerButton::Primary,
-        false,
-    );
-    w.until("dropped", |w| w.clips().len() == 4);
-    assert!((w.clips().iter()).all(|clip| (clip.from, clip.length) == (0.48, 26)));
-
-    // All of it again, by the key and by the menu.
-    w.along(card, 0.5);
-    w.key(egui::Key::X);
-    assert_eq!(w.uses(card), None);
-    w.key(egui::Key::I);
-    assert_eq!(w.uses(card).as_deref(), Some("Uses 1.00 to 2.00 seconds"));
-    w.menu(card);
-    w.h.get_by_label_contains("Use all of it").click();
-    w.h.run_steps(2);
-    assert_eq!(w.uses(card), None);
-
-    // A sound has no pictures, and is marked where the pointer is.
-    w.along("asset card loop.wav", 0.25);
-    w.key(egui::Key::O);
-    let said = w.uses("asset card loop.wav");
-    assert_eq!(said.as_deref(), Some("Uses 0.00 to 0.50 seconds"));
-    // A still is all of itself.
-    w.along("asset card logo.png", 0.25);
-    w.key(egui::Key::O);
-    assert_eq!(w.uses("asset card logo.png"), None);
-}
-
-/// A part marked on the panel is marked on the project tab, which is the same file.
-#[test]
-fn a_part_is_the_same_on_the_project_tab() {
-    let mut w = Window::new("part-tab");
-    let card = "asset card clip.mkv";
-    w.along(card, 0.5);
-    w.until("measured", |w| w.shown(card).is_some());
-    w.key(egui::Key::I);
-    // A model is no clip, so it opens there.
-    w.double_click("asset card cube.obj");
-    assert_eq!(w.h.state().active(), Active::Project);
-    w.h.run_steps(5);
-    assert_eq!(w.uses(card).as_deref(), Some("Uses 1.00 to 2.00 seconds"));
-    w.along(card, 0.75);
-    w.until("shown", |w| w.shown(card).is_some());
-    w.key(egui::Key::X);
-    assert_eq!(w.uses(card), None);
 }
 
 /// Where what comes after an edit goes along, a file is added in between two clips, by a double
@@ -1165,7 +1036,7 @@ fn files_chosen_together_are_a_node_each_on_a_canvas() {
 }
 
 /// **What is let go of over the picture goes on as a double click has it**: from the playhead, or
-/// after the clips there, with the part of it that is marked.
+/// after the clips there.
 #[test]
 fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
     let mut w = Window::new("picture");
@@ -1178,20 +1049,16 @@ fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
     w.until("the still", |w| w.clips().len() == 1);
     assert_eq!((w.clips()[0].start, w.clips()[0].length), (0, 150));
 
-    let card = "asset card clip.mkv";
-    w.along(card, 0.5);
-    w.until("measured", |w| w.shown(card).is_some());
-    w.key(egui::Key::I);
     w.seek(1.0);
-    w.drag(card, picture);
+    w.drag("asset card clip.mkv", picture);
     w.button(picture, egui::PointerButton::Primary, false);
-    w.until("its second half", |w| w.clips().len() == 3);
+    w.until("the clip and its sound", |w| w.clips().len() == 3);
     let clips = w.clips();
     let clips = clips
         .iter()
         .filter(|c| c.source.asset() == Some("assets/clip.mkv"));
-    let starts: Vec<_> = clips.map(|c| (c.start, c.from)).collect();
-    assert_eq!(starts, [(150, 1.0), (150, 1.0)]);
+    let starts: Vec<_> = clips.map(|c| c.start).collect();
+    assert_eq!(starts, [150, 150]);
 
     w.click("show Patches 1");
     w.drag("patch card Workspace 1", picture);

@@ -29,7 +29,7 @@ use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, Picked, State, View,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -150,7 +150,6 @@ impl Media for Made {
             size: Some((1920, 1080)),
             fps: Some(30.0),
             sound: true,
-            ..Shape::default()
         })
     }
 
@@ -199,7 +198,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Vec<Picked>, LetGo)>,
+    landed: Vec<(Vec<Source>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -298,7 +297,7 @@ impl Stage {
             }
             Some(source) => {
                 let file = source.asset().unwrap().to_owned();
-                egui::DragAndDrop::set_payload(ui.ctx(), Carried(vec![(file, None)]));
+                egui::DragAndDrop::set_payload(ui.ctx(), Carried(vec![file]));
             }
             None => {}
         }
@@ -1708,7 +1707,7 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     let_go(&mut h, to);
     assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
     let landed = std::mem::take(&mut h.state_mut().landed);
-    let new = vec![(video("assets/new.mp4"), None)];
+    let new = vec![video("assets/new.mp4")];
     assert_eq!(landed, [(new.clone(), LetGo::At(171, 0))]);
 
     // On a clip, to be what it plays.

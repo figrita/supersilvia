@@ -16,7 +16,6 @@ use crate::graph::{NodeId, WorkspaceId};
 use crate::nodes::output::clock;
 use crate::project::AssetInfo;
 use crate::ui::icon::{self, Icon};
-use crate::ui::skim::Skims;
 use crate::ui::surface::{RaisedButton as _, RaisedSelect as _};
 use crate::ui::theme::{self, Theme};
 use crate::ui::{panel, player, press};
@@ -185,7 +184,7 @@ impl MediaState {
 
 pub(super) fn show(
     ui: &mut Ui,
-    (state, skims): (&mut MediaState, &mut Skims),
+    state: &mut MediaState,
     page: &ProjectPage<'_>,
     theme: &Theme,
     actions: &mut Vec<ProjectAction>,
@@ -222,7 +221,7 @@ pub(super) fn show(
                 .filter(|f| state.filter.takes(f) && f.info.name.to_lowercase().contains(&search))
                 .collect();
             state.sort.apply(&mut listed);
-            grid(ui, (state, skims), page, &listed, theme);
+            grid(ui, state, page, &listed, theme);
         });
     }
     if !beside && chosen.is_none() {
@@ -360,7 +359,7 @@ fn tools(ui: &mut Ui, state: &mut MediaState, page: &ProjectPage<'_>, theme: &Th
 
 fn grid(
     ui: &mut Ui,
-    (state, skims): (&mut MediaState, &mut Skims),
+    state: &mut MediaState,
     page: &ProjectPage<'_>,
     files: &[&AssetCard],
     theme: &Theme,
@@ -398,7 +397,7 @@ fn grid(
             chosen,
             under: Some(&under),
         };
-        let w = tile.show(ui, rect, Sense::click(), skims, theme);
+        let w = tile.show(ui, rect, Sense::click(), theme);
         crate::ui::cursor(&w, CursorIcon::PointingHand);
         if w.clicked() {
             state.selected = (!chosen).then(|| reference.clone());
@@ -449,14 +448,7 @@ pub(in crate::ui) struct Tile<'a> {
 }
 
 impl Tile<'_> {
-    pub(in crate::ui) fn show(
-        &self,
-        ui: &Ui,
-        rect: Rect,
-        sense: Sense,
-        skims: &mut Skims,
-        theme: &Theme,
-    ) -> Response {
+    pub(in crate::ui) fn show(&self, ui: &Ui, rect: Rect, sense: Sense, theme: &Theme) -> Response {
         let info = self.info;
         let w = ui.interact(rect, ui.id().with(("file", &info.reference)), sense);
         let name = format!("asset card {}", info.name);
@@ -464,19 +456,11 @@ impl Tile<'_> {
 
         let screen = Rect::from_min_size(rect.min, wide(rect.width()));
         face(ui, theme, info, self.picture, screen);
-        // What the project made is no media of its own until it is brought in.
-        let along = (
-            info.reference.as_str(),
-            self.seconds.filter(|_| !info.is_made()),
-        );
-        // Where the pointer is along it stands where its length does.
-        let badge = skims.show(ui, &w, screen, along, theme).or_else(|| {
-            if info.frames > 0 {
-                Some(format!("{} frames", info.frames))
-            } else {
-                self.seconds.map(clock)
-            }
-        });
+        let badge = if info.frames > 0 {
+            Some(format!("{} frames", info.frames))
+        } else {
+            self.seconds.map(clock)
+        };
         if let Some(said) = badge {
             badge_on(ui, screen, said);
         }

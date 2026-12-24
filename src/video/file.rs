@@ -323,7 +323,6 @@ pub(crate) fn shape(path: &Path) -> Result<(Shape, Option<String>), String> {
     let unseen = trouble.unseen().filter(|_| probed.is_none());
     let rate = probed.as_ref().and_then(|p| p.rate);
     let shape = Shape {
-        from: 0.0,
         seconds: (!duration.is_zero()).then_some(duration.as_secs_f64()),
         size: probed.map(|p| (p.width, p.height)),
         fps: rate.map(|r| f64::from(r.numer()) / f64::from(r.denom())),

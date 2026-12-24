@@ -125,20 +125,12 @@ impl App {
             .chain(open.filter(|id| Some(*id) != front))
             .collect();
         let busy = self.rendering();
-        let over = self.skims.take_over();
         self.backstage.shelf.keep(
             ctx,
             (self.doc.graph(), &open),
             (&self.project, self.media.shapes()),
-            over.as_deref(),
             busy,
         );
-        let shape = over.as_ref().and_then(|file| self.media.shapes().get(file));
-        let fps = shape.and_then(|s| s.as_ref().ok()?.fps);
-        let film = over
-            .as_ref()
-            .and_then(|file| self.backstage.shelf.film(file));
-        self.skims.know(over, fps, film);
         for file in self.backstage.shelf.changed() {
             self.media.look_again(&file);
         }

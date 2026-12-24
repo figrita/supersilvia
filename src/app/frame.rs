@@ -734,7 +734,6 @@ impl eframe::App for App {
         let mut input_actions = Vec::new();
         let mut sources = None;
         let mut list = std::mem::take(&mut self.media_list);
-        let mut skims = std::mem::take(&mut self.skims);
         let input_collapsed = self.main_input_folded();
         let input_width = self.prefs.get().main_input_width;
         let input = side_panel(
@@ -750,8 +749,7 @@ impl eframe::App for App {
                 let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
                 let theme = self.theme;
                 let view = self.main_input_view();
-                let list = (&mut list, &mut skims);
-                let panel = crate::ui::maininput::show(ui, &view, list, &theme, lock_cursor);
+                let panel = crate::ui::maininput::show(ui, &view, &mut list, &theme, lock_cursor);
                 if let Some(thumb) = &panel.preview {
                     self.blit_into(ui, thumb);
                 }
@@ -763,7 +761,7 @@ impl eframe::App for App {
                 (input_actions, sources) = (panel.actions, panel.sources);
             },
         );
-        (self.media_list, self.skims) = (list, skims);
+        self.media_list = list;
         if input.folded {
             self.fold_main_input(!input_collapsed);
         }
