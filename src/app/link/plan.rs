@@ -18,7 +18,6 @@ use crate::maininput::MainInput;
 use crate::mixer::Mixer;
 use crate::project::AssetPaths;
 use crate::render::Display;
-use crate::render::composite::TagView;
 use crate::render::{FrameJob, PassKey};
 use crate::synth::plan::TagPlan;
 use crate::synth::{Host, Mix, Mode, Msg, Why, providers};
@@ -221,71 +220,17 @@ fn tags(graph: &Graph) -> Vec<TagPlan> {
         let (timeline, held) = graph.timeline_of(id)?;
         let rows = held.rows.iter();
         let clips = rows.flat_map(|row| row.clips.iter().filter(|clip| of.holds(row, clip)));
-        let through: BTreeSet<NodeId> = clips.clone().filter_map(|clip| clip.through).collect();
-        let sources = clips.filter_map(|clip| clip.source.output());
-        let clips: BTreeSet<NodeId> = sources.chain(through.iter().copied()).collect();
+        let clips: BTreeSet<NodeId> = clips.filter_map(|clip| clip.source.output()).collect();
         Some(TagPlan {
             port: PortRef::new(id, graph.get(id)?.def.outputs.first()?.key),
             timeline,
             of: of.clone(),
             into: graph.downstream_outputs(id),
             clips: clips.into_iter().collect(),
-            through: through.into_iter().collect(),
             beside: false,
         })
     })
     .collect()
-}
-
-/// How a tag is seen by what reads it.
-///
-/// An Output on a clip of a tag it is made of has the tag without itself, and so has everything on
-/// the way to it: another Output it reads, a measurement, a simulation, a thumbnail. Where two are
-/// on it that share one of those, it has the tag as the first of them does.
-struct Views {
-    /// Each tag's port, and the Outputs on clips of it that it goes into.
-    on: Vec<(PortRef, Vec<Made>)>,
-}
-
-/// An Output, and every node it is made of.
-type Made = (NodeId, HashSet<NodeId>);
-
-impl Views {
-    fn new(graph: &Graph, tags: &[TagPlan]) -> Self {
-        let made_of = |output: NodeId| {
-            let mut seen = HashSet::new();
-            let mut stack = vec![output];
-            while let Some(id) = stack.pop() {
-                if seen.insert(id) {
-                    stack.extend(graph.cables_into(id).iter().map(|c| c.from.node));
-                }
-            }
-            seen
-        };
-        let on = tags.iter().map(|tag| {
-            let through = |id: &NodeId| tag.into.contains(id);
-            let on = tag.through.iter().copied().filter(through);
-            (tag.port, on.map(|id| (id, made_of(id))).collect())
-        });
-        Self { on: on.collect() }
-    }
-
-    /// The view of this tag that `reader` has, where it is a node of its own.
-    fn of(&self, port: PortRef, reader: Option<NodeId>) -> TagView {
-        let on = self.on.iter().find(|(of, _)| *of == port);
-        let on = on.map_or(&[][..], |(_, on)| on);
-        let itself = on.iter().find(|(id, _)| Some(*id) == reader);
-        let made_of = |(_, of): &&Made| reader.is_none_or(|reader| of.contains(&reader));
-        let before = itself
-            .or_else(|| on.iter().find(made_of))
-            .map(|(id, _)| *id);
-        TagView { port, before }
-    }
-
-    /// The views these ports are read by.
-    fn all(&self, ports: &[PortRef], reader: Option<NodeId>) -> Vec<TagView> {
-        ports.iter().map(|port| self.of(*port, reader)).collect()
-    }
 }
 
 /// What one module reads of the rest of the graph, as the draw rule asks it: an Output's
@@ -834,7 +779,6 @@ impl SynthLink {
         from: &Session<'_>,
         measured: &BTreeMap<WorkspaceId, Vec<NodeId>>,
         drawn: &Drawn,
-        views: &Views,
     ) -> Vec<crate::synth::PassPlan> {
         let awaiting = self.passes_awaiting();
         let seq = self.plan_seq;
@@ -904,7 +848,7 @@ impl SynthLink {
                         .filter(|(_, read)| shader.taps.iter().any(|(node, _)| read.contains(node)))
                         .map(|(output, _)| *output)
                         .collect(),
-                    tags: views.all(&Reads::of(from.graph, shader).tags, None),
+                    tags: Reads::of(from.graph, shader).tags,
                 });
             }
         }
@@ -931,7 +875,6 @@ impl SynthLink {
         let mut eligible = Vec::new();
         let mut reads: HashMap<NodeId, Reads> = HashMap::new();
         let mut tags = tags(graph);
-        let views = Views::new(graph, &tags);
 
         for id in &order {
             let awake = live.contains(id);
@@ -1056,9 +999,7 @@ impl SynthLink {
                 feeds_back: false,
                 uniforms: shader.map(|s| providers(s)).unwrap_or_default(),
                 taps: shader.map_or(0, |s| s.slots()),
-                tags: reads
-                    .get(id)
-                    .map_or_else(Vec::new, |read| views.all(&read.tags, Some(*id))),
+                tags: Vec::new(),
                 clips: Vec::new(),
             });
         }
@@ -1091,7 +1032,7 @@ impl SynthLink {
                     uniforms: providers(&shader),
                     shader: Arc::new(shader),
                     constant: !cables.iter().any(|c| inlet.takes(c.to.key)),
-                    tags: views.all(&r.tags, None),
+                    tags: r.tags,
                 });
             }
             reads.insert(id, read);
@@ -1103,7 +1044,7 @@ impl SynthLink {
         every.sort_unstable();
         let drawn = Rule::new(graph, &reads, &eligible, &live, from.active, every)
             .apply(graph, from, &sims);
-        let passes = self.plan_passes(from, &measured, &drawn, &views);
+        let passes = self.plan_passes(from, &measured, &drawn);
         for out in &mut outputs {
             if let Some(why) = drawn.draws.get(&out.node) {
                 out.mode = Mode::Draw { why: *why };
@@ -1114,12 +1055,13 @@ impl SynthLink {
             out.feeds_back = drawn.cyclic.contains(&out.node);
             if let Some(r) = reads.get_mut(&out.node) {
                 out.reads = std::mem::take(&mut r.frames);
+                out.tags = std::mem::take(&mut r.tags);
             }
         }
         let drawn = passes.iter().filter(|p| p.shown || p.measures);
         let beside = drawn.map(|p| &p.tags);
         let beside = beside.chain(inlets.iter().map(|i| &i.tags)).flatten();
-        let beside: HashSet<PortRef> = beside.map(|view| view.port).collect();
+        let beside: HashSet<PortRef> = beside.copied().collect();
         for tag in &mut tags {
             tag.beside = beside.contains(&tag.port);
         }

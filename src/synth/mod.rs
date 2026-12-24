@@ -1658,16 +1658,10 @@ impl Synth {
         let drawing = self.drawing();
         // Nothing draws while a render holds, a pass included: the render's frames are the
         // only work the GPU is given.
-        let (order, beside, tags) = if hold {
-            (
-                (0..self.plan.outputs.len()).collect(),
-                Vec::new(),
-                Vec::new(),
-            )
+        let (order, tags) = if hold {
+            ((0..self.plan.outputs.len()).collect(), Vec::new())
         } else {
-            let beside = self.beside(&drawing);
-            let tags = self.tag_jobs(&drawing, &beside);
-            (self.order(&drawing), beside, tags)
+            (self.order(&drawing), self.tag_jobs(&drawing))
         };
         // What a render draws, whose programs it waits for before it steps a frame
         // (`program_ready`).
@@ -1867,7 +1861,6 @@ impl Synth {
             sources,
             sims,
             tags,
-            beside,
             clips: Arc::clone(&self.clips),
         }
     }

@@ -727,7 +727,10 @@ fn follow_patches(
         now.insert(output, lands);
     }
     graph.repatch(timeline, &now);
-    let gone = |clip: &&crate::timeline::Clip| clip.patch().is_some_and(|p| gone.contains(&p));
+    let gone = |clip: &&crate::timeline::Clip| {
+        let patch = clip.source.output();
+        patch.is_some_and(|p| gone.contains(&p))
+    };
     let clips = named.clips().filter(gone).count();
     (clips > 0).then_some(LoadWarning::MissingPatch {
         id: timeline,

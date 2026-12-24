@@ -4372,7 +4372,7 @@ on its corners and its middle.
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger.
 
 **With clips chosen** it has Cross-fade, where one meets the clip before it, then Place, Crop, Look,
-its [patch](#patches-of-clips), Sound and Time. Each but the patch is a heading that folds.
+Sound and Time. Each is a heading that folds.
 
 - **Several clips are set at once**, and a row where they differ shows a dash. A tick only some of
   them have is given to the rest by a click. A video and its own sound are one: the picture's rows and
@@ -4450,7 +4450,7 @@ timeline refuses is not done, and the status line says why.
 | drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
 | drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
-| double-click a patch's clip, or one shown through a patch | open the patch |
+| double-click a patch | open it on its canvas |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
 | click the time in the bar | type where the playhead goes, and Enter |
@@ -4492,9 +4492,9 @@ goes up and down only: a press on it that goes along moves the clip.
 - **What is carried from Media is drawn as the clips it would be**, from the same `edit::placing`
   that puts them down. A file from outside is not known before it lands, so its row and its frame
   are marked, and `Drawn::dropped` says them to the app.
-- **With `Alt` held a file is for the clip it is over**, which says *Replace* and plays that file
+- **With `Alt` held a file or a patch is for the clip it is over**, which says *Replace* and plays that
   from its beginning at a speed of 1 (`edit::replacing`). Everything else of the clip stays, and its
-  length where the file is as long. A sound linked to it that is its own goes with it.
+  length where a file is as long. A sound linked to it that is its own goes with a file.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one coming
   in, whose panel has the Cross-fade. One is made by moving or trimming a clip, or by *Cross-fade* in
   the menu and `X`, half a second at every cut the selection comes in at, or with none selected at the
@@ -4507,8 +4507,7 @@ goes up and down only: a press on it that goes along moves the clip.
 - **Clips copied are pasted on any timeline**, at the seconds they were where the rates differ. **In
   another project they bring their files**, as [nodes do](#the-clipboard), and go down as one step when
   the last of them is there. A patch is a workspace of its own project and does not come: its clips are
-  left out, and a clip shown through one is shown as it is. The status line says what came and what
-  did not.
+  left out. The status line says what came and what did not.
 
 ### Ripple
 
@@ -4610,11 +4609,11 @@ other key is the canvas's.
 
 ### What a clip shows
 
-Its name, with [its patch](#patches-of-clips) after it; a file's pictures along it
+Its name; a file's pictures along it
 (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it, on a curve that lifts
 what is quiet); its fades as the slopes they are; its speed where that is not 1; and a chain
 where it is linked. Files, patches, words and sounds each have a color of the theme's, and a patch
-its live picture at its beginning, or [the one this clip last had](#patches-of-clips). A selected clip has an outline and its keys along its foot, one diamond for every frame with a key on it. A
+its live picture at its beginning, or [the one this clip last had](#a-patch-as-a-clip). A selected clip has an outline and its keys along its foot, one diamond for every frame with a key on it. A
 file being converted has a bar along its foot and can be edited meanwhile, and one that is gone
 says so in words.
 
@@ -4678,28 +4677,29 @@ timeline: its clips are chosen and in sight, and the head of a row throbs as a n
 **[The tag is a node](nodes.md#tags), and is there while it has a cable** (`nodes::tag`). A cable begins at the row
 itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
 
-## Patches of clips
+**What is switched off is not seen in the film, and its own cable still carries it.** A row with its
+eye off feeds its tag. A clip that is off (`E`) feeds its own tag, and is left out of its row's as it is
+of the film.
 
-**A patch is seen and changed on its canvas and nowhere else.** The timeline says which one a clip has.
+## A patch as a clip
 
-**The panel's Patch row** (`ui/timeline/side/patch.rs`) is a list of what the clip goes through:
-*None*, every Output of the project that is not a timeline, and *New patch*, which opens a new one, an
-Output of the frame's size with the clip cabled into it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so
-does a double click on the clip. A clip that is a patch has its name there in place of the list.
-Several clips chosen are put through one patch together, and taken off it a clip is as it was. Each of
-these is one step to undo.
+**What a patch makes comes back as a clip of its own**, and in no other way: the patch's Output, let go
+of on the rows from [Media](#the-main-input-panel) as a file is and [placed by the same
+rules](#where-a-clip-lands).
 
-**A patch dragged onto the rows goes on the clip it is let go of over, where it reads this timeline**
-([its rows or clips are in it](#rows-in-patches)). Any other, and any let go of at a clip's ends, is a
-clip of its own.
+**So a presenter on a green screen is keyed once for all of their cuts.** They are on Picture 2, whose
+dot is cabled into Chroma Key on a patch. The patch's Output is one long clip on Picture 3, and Picture
+2's eye is off. One clip alone is treated the same way: cable it into a patch, switch it off, and lay the
+patch's Output over it.
 
-**A clip that is cut, copied or duplicated keeps its patch, and the copies share it**, so a number
-turned for one is turned for all of them. Under the pointer the row says how many others that is, on
-every timeline.
+**A patch is seen and changed on its canvas and nowhere else.** A double click on its clip goes there,
+and so does *Open patch* in the clip's menu.
+
+**A clip that is cut, copied or duplicated is of the same patch**, so a number turned there is turned for
+all of them.
 
 **A patch has its workspace's name** (`Graph::patch_name`), and where there are more Outputs on it than
-one, the second is `Night · 2`. A clip that goes through a patch is named with it, `sea.mp4 · Night`. A
-patch that begins with the clip's own name, as one made of it does, is said by the patch icon alone.
+one, the second is `Night · 2`.
 
 **A clip of a patch that reads its own timeline has the picture it last had.** What the patch is made of
 is there only while the playhead is on the clip, so its picture lives then and stays as it was from then

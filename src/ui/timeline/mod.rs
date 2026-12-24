@@ -149,8 +149,6 @@ pub trait Media {
     /// Whether a clip of a patch that reads its timeline has had a picture, which it has from then
     /// on.
     fn pictured(&self, timeline: NodeId, clip: ClipId) -> bool;
-    /// The patches a clip can go through, by their Outputs, with their names.
-    fn patches(&self) -> Vec<(NodeId, String)>;
 }
 
 /// Whether a clip's source can be shown.
@@ -328,8 +326,6 @@ pub struct Drawn {
     pub reveal: Option<std::path::PathBuf>,
     /// A file of captions to be asked for.
     pub captions: Option<CaptionFile>,
-    /// A clip to make a patch of.
-    pub patch: Option<ClipId>,
     /// The patch of a clip to open, where it was left.
     pub open: Option<WorkspaceId>,
     /// Clips to keep on the clipboard.
@@ -349,7 +345,7 @@ pub enum LetGo {
     At(Frames, usize),
     /// Nowhere on them: from the playhead's frame on ([`crate::timeline::edit::clear_from`]).
     Next(Frames),
-    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
+    /// On a clip, for it to play this instead ([`crate::timeline::edit::replacing`]).
     On(ClipId),
 }
 

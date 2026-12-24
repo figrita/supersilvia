@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use supersilvia::audio::Monitor;
 use supersilvia::audio::monitor::Listening;
 use supersilvia::audio::tape::{Stereo, Takes, Tape};
-use supersilvia::graph::{NodeId, PortRef, WorkspaceKind};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
 use supersilvia::mixer::Channel;
 use supersilvia::timeline::edit::{Change, Edit, cutting};
@@ -123,6 +123,17 @@ impl Show {
 
     fn report(&self) -> String {
         self.app.cpu_report(self.node)
+    }
+
+    /// Cable a clip into a patch of its own, which is in front.
+    fn patch_of(&mut self, id: u32) -> WorkspaceId {
+        self.app.add_workspace(WorkspaceKind::Video);
+        let on = self.app.active_workspace().unwrap();
+        let output = self.app.graph().shown_output(on).unwrap();
+        let (timeline, of) = (self.node, Of::clip(ClipId(id)));
+        let to = PortRef::new(output, "input");
+        self.app.apply(Command::Tag { timeline, of, to }).unwrap();
+        on
     }
 
     fn layers(&self) -> Arc<Layers> {
@@ -567,10 +578,10 @@ fn a_patch_is_warming_before_its_clip() {
     assert_eq!(show.layers().warming, []);
 }
 
-/// **A patch made of a clip plays its timeline while it is in front**: the clip runs through it,
-/// is shown through it, and the show's own playhead is given back when the patch is left.
+/// **A patch of a clip plays its timeline while it is in front**: the clip runs through it, and the
+/// show's own playhead is given back when the patch is left.
 #[test]
-fn a_patch_made_of_a_clip_plays_it() {
+fn a_patch_of_a_clip_plays_it() {
     let mut show = Show::new("tl-patch");
     let Some(video) = show.video("a") else { return };
     show.put(vec![piece(clip(10, &video, 0, 40), 5.0, 1.0)]);
@@ -588,10 +599,7 @@ fn a_patch_made_of_a_clip_plays_it() {
     show.seek(0);
     show.until("the clip", |s| s.shows() == Some(5));
 
-    show.app.make_patch_of(show.node, ClipId(10));
-    let patch = show.app.active_workspace().unwrap();
-    assert!(patch != tab && patch != patches, "it opens");
-    let output = show.timeline().clip(ClipId(10)).unwrap().through.unwrap();
+    let patch = show.patch_of(10);
     // The frame of the file that its tag has.
     let tag = show.app.graph().tags_of(show.node).next().unwrap().0;
     let has = |s: &Show| {
@@ -602,9 +610,7 @@ fn a_patch_made_of_a_clip_plays_it() {
         let mut open = s.open().into_iter();
         open.find(|(open, _, _)| open == slot.key)?.2
     };
-    show.until("the clip through it", |s| has(s) == Some(5));
-    let through = show.layers().layers[0].shot.through;
-    assert_eq!(through, Some(output), "the clip is what the patch makes");
+    show.until("the clip in it", |s| has(s) == Some(5));
 
     show.app.transport(Transport::Play);
     for next in 6..21 {
@@ -637,7 +643,7 @@ fn a_patch_has_nothing_of_a_clip_that_is_not_there() {
     let mut show = Show::new("tl-nothing");
     let Some(video) = show.video("a") else { return };
     show.put(vec![piece(clip(10, &video, 600, 10), 20.0, 1.0)]);
-    show.app.make_patch_of(show.node, ClipId(10));
+    show.patch_of(10);
     let tag = show.app.graph().tags_of(show.node).next().unwrap().0;
     show.seek(604);
     show.until("the clip", |s| s.layers().of(tag).len() == 1);

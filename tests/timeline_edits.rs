@@ -153,12 +153,11 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
                 }
             }),
         ),
-        22 => (
-            "through",
-            setting(timeline, &some, |c| {
-                c.through = (at % 2 == 0).then_some(NodeId(5));
-            }),
-        ),
+        22 => {
+            let patch = Source::Output(NodeId(5));
+            let changes = replacing(timeline, id, &patch, Shape::default());
+            ("replace", changes)
+        }
         23 => {
             let fps = Fps::ALL[dice.roll(8) as usize];
             ("rate", vec![Change::Fps(fps)])
@@ -270,7 +269,8 @@ fn rippled(
     at: Frames,
 ) -> Vec<Change> {
     let (row, clip) = timeline.find(id).unwrap();
-    let video = [(Source::Video("assets/b.mp4".into()), ten(&clip.source))];
+    let video = Source::Video("assets/b.mp4".into());
+    let video = [(video.clone(), ten(&video))];
     let along = &mut ripple::Along::default();
     match dice.roll(9) {
         0..=2 => ripple::trimming(timeline, id, end, at, Some(along), ten),
@@ -296,7 +296,7 @@ fn crossing(timeline: &Timeline) -> BTreeSet<(ClipId, ClipId)> {
 /// What a clip plays on a frame: its source, the second of it, and how it is placed.
 #[derive(Debug)]
 struct Seen {
-    source: (Source, Option<NodeId>),
+    source: Source,
     numbers: [f64; 5],
 }
 
@@ -317,7 +317,7 @@ fn seen(timeline: &Timeline, frame: Frames) -> BTreeMap<RowId, Seen> {
         let [x, scale, opacity, left] = KNOBS.map(|k| f64::from(clip.knob(k, frame)));
         let second = clip.second_at(frame, timeline.fps);
         let seen = Seen {
-            source: (clip.source.clone(), clip.through),
+            source: clip.source.clone(),
             numbers: [second, x, scale, opacity, left],
         };
         Some((row.id, seen))

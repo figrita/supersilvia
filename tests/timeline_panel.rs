@@ -1461,8 +1461,7 @@ fn clips_pasted_into_another_project_bring_their_files() {
     let first = tab.h.state().graph().default_workspace();
     tab.patch = picture_on(tab.h.state_mut(), first);
     let a = Clip::new(ClipId(10), Source::Picture("assets/a.png".into()), 0, 45);
-    let mut b = Clip::new(ClipId(11), Source::Picture("assets/b.png".into()), 45, 30);
-    b.through = Some(tab.patch);
+    let b = Clip::new(ClipId(11), Source::Picture("assets/b.png".into()), 45, 30);
     let again = Clip::new(ClipId(12), Source::Picture("assets/a.png".into()), 75, 30);
     for file in ["a.png", "b.png"] {
         let app = tab.h.state_mut();
@@ -1505,9 +1504,6 @@ fn clips_pasted_into_another_project_bring_their_files() {
     let said = tab.h.state().file_status().to_owned();
     assert!(said.contains("pasted with 2 files into assets/"), "{said}");
     assert!(said.contains("1 patch left out"), "{said}");
-    // What is shown through a patch comes, and shows as it is.
-    assert!(clips.iter().all(|c| c.through.is_none()));
-    assert!(said.contains("1 clip is without the patch"), "{said}");
     // One step, and the playhead after them, where the next goes.
     assert_eq!(tab.h.state().undo_len(), undo + 1);
     let node = tab.node;
@@ -2021,26 +2017,6 @@ fn a_double_click_on_words_types_over_them() {
     twice(&mut tab, clip);
     letter(&mut tab, "C");
     assert_eq!(said(&tab), "C");
-}
-
-/// A patch draws words on the whole frame, so that is what the handles of words shown through one
-/// go round.
-#[test]
-fn words_through_a_patch_have_the_handles_of_the_frame() {
-    let mut tab = Tab::new();
-    let words = Source::Text(Words::new("Hello"));
-    tab.put(Clip::new(ClipId(10), words, 0, 90));
-    tab.select(&[10]);
-    let frame = tab.frame();
-    let bare = lettered(&mut tab);
-    assert!(bare.width() < frame.width() * 0.5);
-    let (node, on) = (tab.node, tab.h.state().active_workspace().unwrap());
-    tab.h.state_mut().make_patch_of(node, ClipId(10));
-    tab.h.state_mut().open_workspace(on);
-    tab.h.run_steps(3);
-    let whole = lettered(&mut tab);
-    at(whole.left_top(), frame.left_top());
-    at(whole.right_bottom(), frame.right_bottom());
 }
 
 /// Words shown larger are drawn larger, and the handles are round what is shown.

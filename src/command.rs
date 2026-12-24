@@ -12,8 +12,8 @@ use crate::graph::{
     ConnectError, ControlRange, ControlValue, Graph, LayoutMode, Node, NodeId, PortRef,
     WorkspaceId, WorkspaceKind,
 };
+use crate::timeline::Frames;
 use crate::timeline::tag::Of;
-use crate::timeline::{ClipId, Frames};
 use emath::Pos2;
 
 /// A cable inside a [`Clip`], by index into its nodes.
@@ -78,13 +78,6 @@ pub enum Seed {
     /// reason `AutoArrange` carries its height: redo has to put the node back where the first
     /// run put it, whatever the window is doing by then.
     Starter { width: f32 },
-    /// A patch of a clip on a timeline: an Output of `size` with that clip's tag cabled into it, and
-    /// the clip shown through it from then on, which looks as it did.
-    Clip {
-        timeline: NodeId,
-        clip: ClipId,
-        size: (u32, u32),
-    },
 }
 
 /// A user-visible mutation.
@@ -628,11 +621,6 @@ impl Command {
                 LayoutMode::Canvas => "Lay out as a canvas".to_owned(),
                 LayoutMode::Linear => "Lay out as a strip".to_owned(),
             },
-            Self::AddWorkspace {
-                name,
-                seed: Seed::Clip { .. },
-                ..
-            } => format!("Make a patch of {name}"),
             Self::AddWorkspace { name, .. } => format!("New workspace {name}"),
             Self::RemoveWorkspace(id) => format!("Delete {}", workspace(*id)),
             Self::RenameWorkspace { name, .. } => format!("Rename to {name}"),

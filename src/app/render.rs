@@ -191,7 +191,7 @@ impl App {
             let frames = u32::try_from(to - from).unwrap_or(0);
             // Round once first where it loops, for what a patch on it remembers. Ten seconds is
             // as long as anything seen lasts, and a longer loop is not rendered twice over.
-            let made = |c: &Clip| c.start < to && c.end() > from && c.patch().is_some();
+            let made = |c: &Clip| c.start < to && c.end() > from && c.source.output().is_some();
             let warmup = if timeline.looping && timeline.clips().any(made) {
                 Warmup::Round((timeline.fps.rate() * 10.0) as u32)
             } else {

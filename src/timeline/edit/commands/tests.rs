@@ -319,7 +319,6 @@ fn another_file_plays_from_its_start_with_what_was_set() {
         clip.key(Knob::Scale, 10);
         clip.turn(Knob::Scale, 30, 2.0);
         (clip.fade, clip.speed) = ((8, 0), 2.0);
-        clip.through = Some(crate::graph::NodeId(5));
     });
     let timeline = timeline.apply(&changes).unwrap();
     let was = timeline.clip(ids[0]).unwrap();
@@ -343,13 +342,11 @@ fn another_file_plays_from_its_start_with_what_was_set() {
         put(&Source::Picture("assets/still.png".into()), None).length,
         60
     );
-    // A sound is not for a picture row, nor a patch a file.
-    for source in [
-        Source::Sound(B.into()),
-        Source::Output(crate::graph::NodeId(1)),
-    ] {
-        assert_eq!(&put(&source, Some(10.0)), was, "{source:?}");
-    }
+    // A patch has no end either.
+    like.source = Source::Output(crate::graph::NodeId(1));
+    assert_eq!(put(&like.source, None), like);
+    // A sound is not for a picture row.
+    assert_eq!(&put(&Source::Sound(B.into()), Some(10.0)), was);
     // The second is under the first for ten frames, and one of five has no place there.
     let short = Shape {
         seconds: Some(5.0 / 30.0),

@@ -9,7 +9,6 @@
 mod clip;
 mod length;
 mod output;
-mod patch;
 mod speed;
 mod words;
 

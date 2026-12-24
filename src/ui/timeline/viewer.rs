@@ -209,11 +209,15 @@ impl Lying {
     }
 }
 
-/// How large a clip's picture is: the Output's that draws it, where one does, or else its source's,
-/// and the frame's own size until that is known. Words are as large as they were drawn. Beside it
-/// is how much larger that is than the clip's own size ([`Shot::fine`](crate::timeline::Shot)).
+/// How large a clip's picture is, and the frame's own size until that is known. Words are as large as
+/// they were drawn. Beside it is how much larger that is than the clip's own size
+/// ([`Shot::fine`](crate::timeline::Shot)).
 fn size_of(clip: &Clip, view: &View<'_>) -> Option<((u32, u32), f32)> {
-    if let Some(patch) = clip.patch().and_then(|output| view.graph.get(output)) {
+    if let Some(patch) = clip
+        .source
+        .output()
+        .and_then(|output| view.graph.get(output))
+    {
         return Some((crate::nodes::output::resolution_of(patch), 1.0));
     }
     if matches!(clip.source, Source::Text(_)) {

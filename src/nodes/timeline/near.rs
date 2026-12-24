@@ -51,20 +51,13 @@ pub struct Near<'a> {
     pub warming: Vec<NodeId>,
 }
 
-/// Which clips are seen: of a row that is not off, or in one of these tags, whether it is or not.
+/// Which clips are seen: those that are on, of a row that is, and those in one of these tags.
 #[derive(Clone, Copy)]
 struct Seen<'t>(&'t [&'t Of]);
 
 impl Seen<'_> {
-    /// The picture rows with such a clip on them.
-    fn rows<'a>(&self, timeline: &'a Timeline) -> impl Iterator<Item = &'a Row> {
-        let any = |row: &Row| !row.off || row.clips.iter().any(|clip| self.holds(row, clip));
-        let rows = timeline.rows.iter();
-        rows.filter(move |row| row.kind == RowKind::Picture && any(row))
-    }
-
     fn holds(&self, row: &Row, clip: &Clip) -> bool {
-        !clip.off && (!row.off || self.0.iter().any(|of| of.holds(row, clip)))
+        !row.off && !clip.off || self.0.iter().any(|of| of.holds(row, clip))
     }
 }
 
@@ -84,7 +77,9 @@ impl<'a> Near<'a> {
             frame,
             ..Self::default()
         };
-        for row in seen.rows(timeline) {
+        let rows = timeline.rows.iter();
+        let rows = rows.filter(|row| row.kind == RowKind::Picture);
+        for row in rows.clone() {
             let on = row.clips.iter().filter(|c| c.holds(frame));
             let on = on.filter(|clip| seen.holds(row, clip));
             near.showing.extend(on.map(|clip| want(row, clip, frame)));
@@ -103,13 +98,16 @@ impl<'a> Near<'a> {
             // Those next, and what is on the first frame of a film.
             let mut soon: Vec<&Clip> = near.next.iter().map(|want| want.clip).collect();
             if let Some(from) = place.before {
-                for row in seen.rows(timeline) {
+                for row in rows {
                     let on = row.clips.iter().filter(|c| c.holds(from));
                     soon.extend(on.filter(|clip| seen.holds(row, clip)));
                 }
             }
-            for output in soon.into_iter().filter_map(Clip::patch) {
-                let on = near.showing.iter().any(|w| w.clip.patch() == Some(output));
+            for output in soon.into_iter().filter_map(|clip| clip.source.output()) {
+                let on = near.showing.iter();
+                let on = on
+                    .map(|w| &w.clip.source)
+                    .any(|s| s.output() == Some(output));
                 if !on && !near.warming.contains(&output) && exists(output) {
                     near.warming.push(output);
                 }
@@ -167,7 +165,7 @@ fn after<'a>(
         .take_while(|i| row.clips[*i].start < until)
         .filter(|i| seen.holds(row, &row.clips[*i]))
         // One that goes on from the clip before it is already open, there.
-        .filter(|i| *i == 0 || !goes_on(&row.clips[i - 1], &row.clips[*i], fps))
+        .filter(|i| *i == 0 || !goes_on(row, i - 1, fps, seen))
         .map(|i| (&row.clips[i], row.clips[i].start))
         .collect();
     let left = frame + reach + 1 - to;
@@ -186,27 +184,26 @@ fn after<'a>(
 fn before<'a>(row: &'a Row, frame: Frames, fps: Fps, seen: Seen<'_>) -> Vec<(&'a Clip, Frames)> {
     let reach = fps.frames(AHEAD).ceil() as Frames;
     let last = row.clips.partition_point(|c| c.end() <= frame);
-    let goes_on = |i: usize| {
-        let after = row.clips.get(i + 1);
-        after.is_some_and(|after| goes_on(&row.clips[i], after, fps))
-    };
     (0..last)
         .rev()
         .take_while(|i| frame - row.clips[*i].end() < reach)
         .filter(|i| seen.holds(row, &row.clips[*i]))
-        .filter(|i| !goes_on(*i))
+        .filter(|i| !goes_on(row, *i, fps, seen))
         .map(|i| (&row.clips[i], row.clips[i].end() - 1))
         .take(NEXT)
         .collect()
 }
 
-/// Whether `after` starts where `clip` ends, in its source too and through the same Output, and both
-/// are on: a cut that shows no cut.
-fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
+/// Whether the one after clip `i` of `row` starts where that ends, in its source too, and both are
+/// seen: a cut that shows no cut.
+fn goes_on(row: &Row, i: usize, fps: Fps, seen: Seen<'_>) -> bool {
+    let Some([clip, after]) = row.clips.get(i..i + 2) else {
+        return false;
+    };
     let apart = (after.from - clip.second_at(after.start, fps)).abs();
-    let same = clip.source == after.source && clip.through == after.through;
-    let on = !clip.off && !after.off;
-    same && on && clip.end() == after.start && apart < fps.seconds(1) / 2.0
+    let both = seen.holds(row, clip) && seen.holds(row, after);
+    let meet = clip.source == after.source && clip.end() == after.start;
+    both && meet && apart < fps.seconds(1) / 2.0
 }
 
 #[cfg(test)]
@@ -411,44 +408,8 @@ mod tests {
         );
     }
 
-    /// `clip` shown through the Output `node`.
-    fn through(node: u32, clip: Clip) -> Clip {
-        Clip {
-            through: Some(NodeId(node)),
-            ..clip
-        }
-    }
-
-    #[test]
-    fn a_patch_warms_up_for_the_clip_that_is_shown_through_it() {
-        let timeline = row(vec![
-            through(70, video(3, 0, 50)),
-            video(4, 50, 50),
-            through(70, video(5, 100, 50)),
-            through(99, video(6, 150, 50)),
-        ]);
-        let warming = |frame, before| {
-            let place = Place {
-                before,
-                ..at(frame)
-            };
-            let near = of(&timeline, place);
-            (near.warming.clone(), near.next.len())
-        };
-        assert_eq!(warming(60, None), (vec![], 0));
-        assert_eq!(warming(80, None), (vec![NodeId(70)], 1));
-        assert_eq!(warming(130, None), (vec![], 1), "one that is gone");
-        assert_eq!(warming(-60, Some(20)), (vec![NodeId(70)], 0));
-        let still = Place {
-            playing: false,
-            ..at(80)
-        };
-        let still = of(&timeline, still);
-        assert!(still.warming.is_empty());
-        assert_eq!(ids(&still.next), [(5, 0)], "made ready all the same");
-    }
-
-    /// The clips of a row that is off are wanted where a tag of them is read, and no others.
+    /// The clips of a row that is off are wanted where a tag of them is read, and no others. One that
+    /// is off itself is, for a tag of its own and not for its row's.
     #[test]
     fn a_tag_that_is_read_wants_its_clips_on_a_row_that_is_off() {
         let mut other = video(5, 60, 50);
@@ -463,20 +424,26 @@ mod tests {
         let near = read(&timeline, at(40), &[&Of::clip(ClipId(5))]);
         assert!(near.showing.is_empty());
         assert_eq!(ids(&near.next), [(5, 270)]);
-        timeline.rows[0].clips[2].off = true;
-        let near = read(&timeline, at(40), &[&Of::clip(ClipId(5))]);
-        assert!(near.wants().next().is_none(), "nor one that is off itself");
+        for row_off in [true, false] {
+            timeline.rows[0].off = row_off;
+            timeline.rows[0].clips[2].off = true;
+            let near = read(&timeline, at(40), &[&Of::Row(on)]);
+            assert_eq!(ids(&near.next), [(4, 0)]);
+            let near = read(&timeline, at(55), &[&Of::clip(ClipId(5))]);
+            assert_eq!(ids(&near.next), [(5, 270)]);
+        }
     }
 
+    /// A clip that goes on from the one before it is opened where that one is in no tag.
     #[test]
-    fn a_cut_into_a_patch_is_a_cut() {
-        let mut second = video(4, 100, 50);
-        second.from = 100.0 / 30.0;
-        let next = |second: Clip| {
-            let timeline = row(vec![through(70, video(3, 0, 100)), second]);
-            of(&timeline, at(90)).next.len()
-        };
-        assert_eq!(next(through(70, second.clone())), 0);
-        assert_eq!(next(through(71, second)), 1, "another patch is to warm up");
+    fn a_tag_of_the_second_half_of_a_cut_is_made_ready() {
+        let mut second = video(4, 50, 50);
+        second.from = 50.0 / 30.0;
+        let mut timeline = row(vec![video(3, 0, 50), second]);
+        timeline.rows[0].off = true;
+        let both = Of::Clips([ClipId(3), ClipId(4)].into());
+        assert_eq!(ids(&read(&timeline, at(40), &[&both]).next), []);
+        let near = read(&timeline, at(40), &[&Of::clip(ClipId(4))]);
+        assert_eq!(ids(&near.next), [(4, 50)]);
     }
 }

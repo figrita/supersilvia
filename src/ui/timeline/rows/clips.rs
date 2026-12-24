@@ -505,12 +505,11 @@ impl Drawing<'_, '_> {
         } else {
             SMALL
         };
+        let name = self.view.media.name(&clip.source);
         let name = match state {
-            State::Missing => format!("{} is missing", self.view.media.name(&clip.source)),
-            State::Unreadable => {
-                format!("{} cannot be read", self.view.media.name(&clip.source))
-            }
-            _ => called(self.view, clip),
+            State::Missing => format!("{name} is missing"),
+            State::Unreadable => format!("{name} cannot be read"),
+            _ => name,
         };
         let speed = speed_said(clip.speed);
         let speed = speed.map(|speed| painter.layout_no_wrap(speed, small, ink));
@@ -542,7 +541,7 @@ impl Drawing<'_, '_> {
         if state.is_lost() {
             lead(Icon::Warning, 12.0, theme.danger());
         } else {
-            if clip.patch().is_some() {
+            if clip.source.output().is_some() {
                 lead(Icon::Patch, 10.0, ink);
             }
             if clip.link.is_some() {
@@ -718,7 +717,7 @@ impl Drawing<'_, '_> {
         let id = ui.id().with(("clip", clip.id));
         let named = ui.interact(seen, id, eframe::egui::Sense::hover());
         named.widget_info(|| {
-            let name = called(self.view, clip);
+            let name = self.view.media.name(&clip.source);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             let off = if clip.off { ", off" } else { "" };
@@ -842,19 +841,6 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
         }
     }
     Shape::mesh(mesh)
-}
-
-/// What a clip is called: `sea.mp4 · Night`, with the patch it goes through where that has a name
-/// of its own. One made of the clip is called what the clip is.
-fn called(view: &View<'_>, clip: &Clip) -> String {
-    let own = view.media.name(&clip.source);
-    let through = clip.through.filter(|id| view.graph.get(*id).is_some());
-    let patch = through.map(|id| view.media.name(&Source::Output(id)));
-    let stem = own.rsplit_once('.').map_or(&*own, |(stem, _)| stem);
-    match patch {
-        Some(patch) if !patch.starts_with(stem) => format!("{own} · {patch}"),
-        _ => own,
-    }
 }
 
 #[cfg(test)]

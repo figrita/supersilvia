@@ -94,7 +94,7 @@ does the same for the canvas's keys and the two cable gestures, and `tests/menus
 menu bar's own help — undo by name, the Undo History, the shortcuts window, a greyed entry's
 reason. Neither takes a snapshot, so none of their harnesses reaches a GPU. A timeline has
 `tests/timeline_ui.rs` for its rows, `timeline_panel.rs` for its picture and its panel,
-`timeline_media.rs`, `timeline_patches.rs` and `tags_by_hand.rs`, and `timeline_stranger.rs`, a film made by hand
+`timeline_media.rs` and `tags_by_hand.rs`, and `timeline_stranger.rs`, a film made by hand
 from nothing. The app they are all given, and the hand on a timeline's tab, are
 `tests/common/window.rs`.
 
@@ -197,8 +197,8 @@ another thread reading the frame it holds),
 `gpu_composite.rs` (a timeline's layers: where each goes, its edges, the nine modes against Layer
 Blend, a cross-fade, this tick's frames, a clip against a Video node to the bit, a patch of a row with
 a trail over it; its ignored test prints what ten layers cost),
-`gpu_tags.rs` (rows and clips in a patch: what a tag has on each frame, a clip shown through what reads
-it, two through one, a loop, off the clip, read by a Tap, and a film by the number of a sound),
+`gpu_tags.rs` (rows and clips in a patch: what a tag has on each frame, two that read one row, every cut
+of a row through one clip, a loop, off the clip, read by a Tap, and a film by the number of a sound),
 `gpu_timeline.rs` (a timeline's film from a project that was never played, and its sound),
 `gpu_sims.rs` (the slime mold's kernels and the fluid's: projection, walls and Wrap, one
 clock making one fluid, a layer through a new size and a park, an inlet reading this tick's

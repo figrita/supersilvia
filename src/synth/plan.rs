@@ -22,7 +22,6 @@ use crate::compile::UniformProvider;
 use crate::graph::{NodeId, PortRef, PortType};
 use crate::nodes::{TextureFilter, TextureWrap};
 use crate::render::Display;
-use crate::render::composite::TagView;
 use crate::timeline::tag::Of;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -103,7 +102,7 @@ pub struct OutputPlan {
     pub uniforms: Vec<(Arc<str>, UniformProvider)>,
     pub taps: usize,
     /// The tags its shader samples.
-    pub tags: Vec<TagView>,
+    pub tags: Vec<PortRef>,
     /// The Outputs on the clips of one that is `composed`.
     pub clips: Vec<NodeId>,
 }
@@ -116,10 +115,8 @@ pub struct TagPlan {
     pub of: Of,
     /// The Outputs it goes into, over any cable and through other Outputs.
     pub into: Vec<NodeId>,
-    /// The Outputs on the clips it is of: that are one, or that one is shown through.
+    /// The Outputs on the clips it is of.
     pub clips: Vec<NodeId>,
-    /// Those one is shown through.
-    pub through: Vec<NodeId>,
     /// A pass or an inlet that draws on every tick samples it.
     pub beside: bool,
 }
@@ -156,7 +153,7 @@ pub struct PassPlan {
     /// them does, as a deck the synth claims does before the editor replans.
     pub wanted_by: Vec<NodeId>,
     /// The tags it samples.
-    pub tags: Vec<TagView>,
+    pub tags: Vec<PortRef>,
 }
 
 impl PassPlan {
@@ -185,7 +182,7 @@ pub struct InletPlan {
     /// drawn as one texel rather than at its layer's size.
     pub constant: bool,
     /// The tags it samples.
-    pub tags: Vec<TagView>,
+    pub tags: Vec<PortRef>,
 }
 
 /// One cost probe, on the same terms.

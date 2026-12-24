@@ -11,7 +11,7 @@ use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::tag;
 use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting, removing, ripple};
 use supersilvia::timeline::tag::Of;
-use supersilvia::timeline::{Clip, ClipId, Frames, RowId, RowKind, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::{App, Command};
 
 /// A patch that inverts, and a timeline in front with a picture on its first row and a sound.
@@ -96,12 +96,13 @@ impl Show {
         clips.iter().map(|id| id.0).collect()
     }
 
-    /// Put `output` on a clip.
-    fn put_on(&mut self, id: ClipId, output: Option<NodeId>) {
-        let (row, clip) = self.held().find(id).unwrap();
-        let (row, mut clip) = (row.id, clip.clone());
-        clip.through = output;
-        self.edit(vec![Change::Put { row, clip }]);
+    /// Lay an Output over what is there, as a clip on a row of its own.
+    fn lay(&mut self, output: NodeId) {
+        let id = self.held().next();
+        let mut row = Row::new(RowId(id), RowKind::Picture);
+        let clip = Clip::new(ClipId(id + 1), Source::Output(output), 0, 50);
+        row.clips.push(clip);
+        self.edit(vec![Change::AddRow { row, at: 0 }]);
     }
 
     fn cut(&mut self, id: ClipId, at: Frames) -> ClipId {
@@ -247,29 +248,20 @@ fn a_clip_is_tagged_with_what_is_made_from_it() {
     assert_eq!(show.clips().len(), 5);
 }
 
-/// The cable is there for the clip to come back to, whether as it was or as another the patch is
-/// put on.
+/// The cable is there for the clip to come back to.
 #[test]
 fn a_clip_that_is_cut_out_and_pasted_is_in_its_tag_again() {
     let mut show = Show::new();
     let to = show.picture();
     let tag = show.tag(Of::clip(PICTURE), to).unwrap();
-    show.put_on(PICTURE, Some(show.output));
     let lifted = Lifted::of(show.held(), &[PICTURE].into());
     show.edit(removing(show.held(), &[PICTURE].into()));
     assert!(show.held().clip(PICTURE).is_none());
     assert_eq!(show.app.graph().source_of(to).map(|p| p.node), Some(tag));
 
     let (changes, _) = lifted.clone().elsewhere().pasted(show.held(), 0);
-    let mut stranger = changes.clone();
-    if let [Change::Put { clip, .. }] = &mut stranger[..] {
-        clip.through = None;
-    }
-    show.edit(stranger);
-    assert_eq!(show.clips(), [PICTURE.0], "one of another timeline");
-    show.app.undo();
     show.edit(changes);
-    assert_eq!(show.clips().len(), 2, "one on the Output that has no other");
+    assert_eq!(show.clips(), [PICTURE.0], "one of another timeline");
     show.app.undo();
     let (changes, pasted) = lifted.pasted(show.held(), 300);
     show.edit(changes);
@@ -292,34 +284,6 @@ fn a_part_has_a_tag_of_its_own() {
     );
     let own = show.tag(Of::clip(tail), PortRef::new(b, "input")).unwrap();
     assert_ne!(own, whole);
-}
-
-/// An Output that is put on one more clip is of that one too.
-#[test]
-fn a_clip_joins_the_tag_of_the_patch_it_is_put_through() {
-    let mut show = Show::new();
-    let to = show.picture();
-    let second = ClipId(20);
-    let row = show.row(RowKind::Picture);
-    let clip = Clip::new(second, Source::Picture("b.png".into()), 200, 100);
-    show.edit(vec![Change::Put { row, clip }]);
-    show.tag(Of::clip(PICTURE), to).unwrap();
-
-    // Not on the clip it is of, it is a patch like any other.
-    show.put_on(second, Some(show.output));
-    assert_eq!(show.clips(), [PICTURE.0]);
-    show.put_on(second, None);
-    show.put_on(PICTURE, Some(show.output));
-    show.put_on(second, Some(show.output));
-    assert_eq!(show.clips(), [PICTURE.0, second.0]);
-    show.app.undo();
-    assert_eq!(show.clips(), [PICTURE.0]);
-
-    // Nor is a tag of the row anything but that.
-    show.app.apply(Command::Disconnect { to }).unwrap();
-    show.tag(Of::Row(row), to).unwrap();
-    show.put_on(second, Some(show.output));
-    assert_eq!(show.tags()[0].1, Of::Row(row));
 }
 
 #[test]
@@ -351,18 +315,17 @@ fn plays(app: &App, on: WorkspaceId) -> Vec<(NodeId, WorkspaceId)> {
         .collect()
 }
 
-/// Its tags are of its own clips, in a copy of the patch that is on them. A patch that reads
+/// Its tags are of its own clips, in a copy of the patch that is a clip on it. A patch that reads
 /// nothing of it is on both.
 #[test]
 fn a_copy_of_a_timeline_has_a_copy_of_each_patch_that_reads_it() {
     let mut show = Show::new();
     show.tag(Of::clip(PICTURE), show.picture()).unwrap();
-    show.put_on(PICTURE, Some(show.output));
-    let second = show.cut(PICTURE, 50);
+    show.lay(show.output);
     show.app.add_workspace(WorkspaceKind::Video);
     let plain = show.app.active_workspace().unwrap();
     let plain = add_on(&mut show.app, "output", plain);
-    show.put_on(second, Some(plain));
+    show.lay(plain);
     let names = |app: &App| -> Vec<String> {
         let all = app.graph().workspaces().iter();
         all.map(|w| w.name.clone()).collect()
@@ -419,7 +382,7 @@ fn a_copy_of_a_timeline_copies_each_workspace_its_tag_goes_over() {
     connect(&mut show.app, (blur, "output"), (show.invert, "input"));
     let to = PortRef::new(blur, "input");
     show.tag(Of::clip(PICTURE), to).unwrap();
-    show.put_on(PICTURE, Some(show.output));
+    show.lay(show.output);
     show.app.duplicate_workspace(show.on);
     let copy = show.app.active_workspace().unwrap();
     let theirs = show.app.graph().timeline_on(copy).unwrap().0;
@@ -438,7 +401,7 @@ fn a_tag_leaves_with_its_timeline_and_arrives_with_it() {
     app.new_project(root.join("friday"));
     let mut show = Show::of(app);
     show.tag(Of::clip(PICTURE), show.picture()).unwrap();
-    show.put_on(PICTURE, Some(show.output));
+    show.lay(show.output);
     show.app.add_workspace(WorkspaceKind::Video);
     let elsewhere = show.app.active_workspace().unwrap();
     let invert = add_on(&mut show.app, "invert", elsewhere);

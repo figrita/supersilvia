@@ -232,12 +232,6 @@ impl Source {
     pub fn is_timed(&self) -> bool {
         matches!(self, Self::Video(_) | Self::Sound(_))
     }
-
-    /// Whether a clip of it can be shown through a patch ([`Clip::through`]): it has a picture,
-    /// and is not a patch's own.
-    pub fn is_patchable(&self) -> bool {
-        self.kind() == RowKind::Picture && self.output().is_none()
-    }
 }
 
 /// How a picture fills the frame before its own Scale.
@@ -441,10 +435,6 @@ pub const SPEEDS: (f64, f64) = (1.0 / 16.0, 16.0);
 pub struct Clip {
     pub id: ClipId,
     pub source: Source,
-    /// The Output its picture is shown through: a patch that does something to it, which it has
-    /// by a tag. What the clip plays, its trims and its speed stay its own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub through: Option<NodeId>,
     /// The first frame it is on.
     pub start: Frames,
     /// How many frames it is on. At least one.
@@ -507,17 +497,11 @@ fn is_default<T: Default + PartialEq>(v: &T) -> bool {
 }
 
 impl Clip {
-    /// The Output that draws its picture, where one does.
-    pub fn patch(&self) -> Option<NodeId> {
-        self.source.output().or(self.through)
-    }
-
     /// `length` frames of `source` from its beginning, at `start`.
     pub fn new(id: ClipId, source: Source, start: Frames, length: Frames) -> Self {
         Self {
             id,
             source,
-            through: None,
             start,
             length: length.max(1),
             from: 0.0,
@@ -932,9 +916,6 @@ impl Clip {
             0.0
         };
         self.speed = fitted_speed(self.speed);
-        if !self.source.is_patchable() {
-            self.through = None;
-        }
         self.fit_fades(End::Start);
         if let Source::Text(words) = &mut self.source {
             words.style.settle();
@@ -1191,7 +1172,7 @@ impl Timeline {
 
     /// Every Output on it, once each.
     pub fn outputs(&self) -> BTreeSet<NodeId> {
-        self.clips().filter_map(Clip::patch).collect()
+        self.clips().filter_map(|c| c.source.output()).collect()
     }
 
     /// Every file on it, once each.
@@ -1202,13 +1183,7 @@ impl Timeline {
     /// Point every clip at the Output `to` says each it names is now, and say whether any
     /// changed.
     pub fn repatch(&mut self, to: impl Fn(NodeId) -> Option<NodeId>) -> bool {
-        let mut changed = self.repoint(|source| Some(Source::Output(to(source.output()?)?)));
-        for clip in self.rows.iter_mut().flat_map(|row| &mut row.clips) {
-            if let Some(now) = clip.through.and_then(&to) {
-                changed |= clip.through.replace(now) != Some(now);
-            }
-        }
-        changed
+        self.repoint(|source| Some(Source::Output(to(source.output()?)?)))
     }
 
     /// Point every clip at what `to` says its source is now, and say whether any changed.
@@ -1264,25 +1239,6 @@ impl Layers {
     }
 }
 
-/// `layers` as an Output that is on some of their clips has them: every clip's own picture and no
-/// Output on it, and of those it is on nothing that is done after a patch, which is their opacity,
-/// their fades and their mode.
-pub fn before_patch(output: NodeId, layers: &[Layer]) -> Vec<Layer> {
-    let bare = |shot: &mut Shot, blend: &mut Blend| {
-        if shot.through.take() == Some(output) {
-            (shot.opacity, *blend) = (1.0, Blend::Normal);
-        }
-    };
-    let mut layers = layers.to_vec();
-    for layer in &mut layers {
-        bare(&mut layer.shot, &mut layer.blend);
-        if let Some(over) = &mut layer.over {
-            bare(&mut over.shot, &mut over.blend);
-        }
-    }
-    layers
-}
-
 /// One row's picture on one frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layer {
@@ -1317,9 +1273,6 @@ pub struct Over {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shot {
     pub picture: Picture,
-    /// The Output that is shown in the place of that, the whole of its frame over the whole of this
-    /// one, at this opacity.
-    pub through: Option<NodeId>,
     /// How many pixels of the picture are one of its own size, each way: more than one where
     /// words are drawn larger than their style says, for a clip that shows them larger.
     pub fine: f32,
@@ -1342,12 +1295,12 @@ pub struct Shot {
 }
 
 impl Shot {
-    /// The Output that draws what is seen of it, where one does.
+    /// The Output it is of, where it is of one.
     pub fn output(&self) -> Option<NodeId> {
-        self.through.or(match self.picture {
+        match self.picture {
             Picture::Output(node) => Some(node),
             Picture::Source(_) => None,
-        })
+        }
     }
 
     /// Half its width and half its height in the frame, the frame being 2 tall: all of the
@@ -1389,7 +1342,6 @@ impl Timeline {
         };
         Shot {
             picture,
-            through: clip.through,
             fine: 1.0,
             fit: match &clip.source {
                 Source::Text(_) => Fit::Own,
@@ -1412,9 +1364,9 @@ impl Timeline {
     }
 
     /// The picture rows' layers on `frame`, back first, each clip's texture where `picture`
-    /// says it is: those of the rows that are not off, or of what a tag is `of`, whether its row is
-    /// or not. A clip that is off or that `picture` has nothing for is left out: the other half of a
-    /// cross-fade is then shown whole.
+    /// says it is: those that are on, of the rows that are, or what a tag is `of`. A clip that is
+    /// none of those or that `picture` has nothing for is left out: the other half of a cross-fade
+    /// is then shown whole.
     pub fn layers(
         &self,
         frame: Frames,
@@ -1422,7 +1374,8 @@ impl Timeline {
         mut picture: impl FnMut(&Clip) -> Option<Picture>,
     ) -> Vec<Layer> {
         let mut one = |row: &Row, clip: &Clip| {
-            if clip.off || !of.map_or(!row.off, |of| of.holds(row, clip)) {
+            let on = !row.off && !clip.off;
+            if !of.map_or(on, |of| of.holds(row, clip)) {
                 return None;
             }
             let mut shot = Self::shot(clip, frame, picture(clip)?);

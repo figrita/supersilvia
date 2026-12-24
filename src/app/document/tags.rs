@@ -9,9 +9,10 @@ use super::apply::{Applied, Env, add_node};
 use crate::command::CommandError;
 use crate::graph::{Graph, NodeId, PortRef, Value};
 use crate::nodes::tag;
+use crate::timeline::Timeline;
 use crate::timeline::tag::Of;
-use crate::timeline::{Clip, Timeline};
 use emath::Pos2;
+use std::collections::BTreeSet;
 
 impl Document {
     /// The graph with a cable to `to` from the tag that is of this, made where there is none.
@@ -52,36 +53,24 @@ impl Document {
         }
     }
 
-    /// Put the clips that `now` has and the timeline has not in the tags they belong in: one that
-    /// was made from another in each that one is in, and one that an Output has been put on, or
-    /// that came with it, in each this Output reads that has a clip it was on, or none that is
-    /// there.
+    /// Put every clip that an edit has made from another, which `now` has, in the tags that one is
+    /// in.
     pub(super) fn join_tags(&mut self, timeline: NodeId, now: &Timeline) {
-        let Some(was) = self.graph.get(timeline).and_then(|n| n.timeline()) else {
-            return;
-        };
+        let made = now
+            .clips()
+            .filter_map(|clip| Some((clip.id, clip.made_from?)));
+        let made: Vec<_> = made.collect();
         let mut joined = Vec::new();
         for (id, of) in self.graph.tags_of(timeline) {
             let Of::Clips(clips) = of else {
                 continue;
             };
-            let made = |clip: &&Clip| clip.made_from.is_some_and(|from| clips.contains(&from));
-            let put_on = |clip: &&Clip| {
-                clip.through.is_some_and(|output| {
-                    let on = |clip: &Clip| clip.through == Some(output);
-                    !was.clip(clip.id).is_some_and(on)
-                        && (clips.iter().any(|id| was.clip(*id).is_some_and(on))
-                            || clips.iter().all(|id| was.clip(*id).is_none()))
-                        && self.graph.tags_into(output).contains(&id)
-                })
-            };
-            let others = now.clips().filter(|clip| !clips.contains(&clip.id));
-            let new: Vec<_> = others
-                .filter(|clip| made(clip) || put_on(clip))
-                .map(|clip| clip.id)
+            let new = made.iter().filter(|(_, from)| clips.contains(from));
+            let all: BTreeSet<_> = new
+                .map(|(id, _)| *id)
+                .chain(clips.iter().copied())
                 .collect();
-            if !new.is_empty() {
-                let all = clips.iter().copied().chain(new).collect();
+            if all.len() > clips.len() {
                 joined.push((id, Of::Clips(all)));
             }
         }

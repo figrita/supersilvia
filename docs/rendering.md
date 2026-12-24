@@ -359,19 +359,11 @@ size, as every Output is at its own.
 its clips are this tick's. A tag nobody reads on a tick is not laid. What reads one beside the
 Outputs, a thumbnail or a measurement or an inlet, has it after all of them.
 
-**An Output on a clip of a tag it reads has that tag without itself** (`timeline::before_patch`): each
-clip is its own source, so what the clip is shown through is made of the clip and is no loop. Every
-other reader has the tag as the timeline shows it. So one tag may be two pictures, and a `TagView`
-names which. An Output that is made of the tag through others has them read it that way too, as a
-patch in several passes does. What is made of two such Outputs at once has it as the first of them
-does.
+**A tag is one picture a tick, the same for whatever reads it.** An Output that is a clip on a row it
+reads is a loop, and reads that row's last frame, as any loop of Outputs does.
 
-**A clip shown through an Output is that Output's whole frame**, as tall as the timeline's and in its
-middle, at the clip's opacity and by its blend mode. The clip's place, crop and edge are already in
-the tag, so they are done before the patch; its opacity, its fades and its blend mode are done after
-it, once. A cross-fade between two clips of one tag is in the tag. An Output has one frame a tick
-however many clips are shown through it, and each shows all of it. A clip is shown as it is until its
-patch's program is there, so making a patch of one never blinks.
+**A clip's place, crop, edge, opacity and fades are in its tag**, over nothing. Its blend mode is with
+what is beneath it in the tag.
 
 **A clip that is an Output that reads a tag keeps its last picture, for its row** (`render/last.rs`).
 Every frame in a ring says which clip it is of, so the last one drawn for a clip is that clip's

@@ -7,20 +7,17 @@
 //! never on one frame put no Output before another. The plan's own order stands for the rest, and
 //! is the whole of it where no tag is read.
 //!
-//! **An Output on a clip of a tag it reads has the tag without itself**
-//! ([`before_patch`]), so what is shown through it is no loop. A loop that is one all the same, an
-//! Output that reads a tag with another on it that reads the first, reads the last frame where it
-//! comes round, as every loop of Outputs does, and stands still while the playhead does.
+//! **A tag is one picture, the same for all that read it.** An Output that is a clip on a tag it
+//! reads is a loop, and so is one on a tag whose picture is made of its own. It reads the last frame
+//! where it comes round, as every loop of Outputs does, and stands still while the playhead does.
 
 use super::Synth;
-use crate::graph::{Graph, NodeId};
+use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::output::DEFAULT_RESOLUTION;
 use crate::render::TagJob;
-use crate::render::composite::TagView;
 use crate::render::last::OutputClip;
-use crate::timeline::{Layer, before_patch};
-use std::borrow::Cow;
-use std::collections::HashSet;
+use crate::timeline::{Layer, Layers};
+use std::collections::{BTreeSet, HashSet};
 
 /// Every clip on a timeline of `graph` that is an Output that reads a tag.
 pub(super) fn own_clips(graph: &Graph) -> HashSet<OutputClip> {
@@ -44,50 +41,43 @@ pub(super) fn own_clips(graph: &Graph) -> HashSet<OutputClip> {
 }
 
 impl Synth {
-    /// The layers of a tag this tick, as `view` has it.
-    fn on(&self, view: &TagView) -> Cow<'_, [Layer]> {
-        let tag = self.plan.tag(view.port);
-        let layers = tag.and_then(|tag| self.layers_of(tag.timeline));
-        let layers = layers.map_or(&[][..], |layers| layers.of(view.port.node));
-        match view.before {
-            None => Cow::Borrowed(layers),
-            Some(output) => Cow::Owned(before_patch(output, layers)),
-        }
+    /// The layers of a tag this tick.
+    fn on(&self, tag: PortRef) -> &[Layer] {
+        let timeline = self.plan.tag(tag).map(|tag| tag.timeline);
+        let layers = timeline.and_then(|timeline| self.layers_of(timeline));
+        layers.map_or(&[], |layers| layers.of(tag.node))
     }
 
     /// The Outputs on these tags this tick.
-    fn outputs_on(&self, tags: &[TagView]) -> Vec<NodeId> {
-        let mut outputs = Vec::new();
-        for view in tags {
-            let layers = self.on(view);
-            let shots = layers.iter().flat_map(Layer::shots);
-            outputs.extend(shots.filter_map(|(_, shot)| shot.output()));
-        }
-        outputs
+    fn outputs_on<'a>(
+        &'a self,
+        tags: impl IntoIterator<Item = &'a PortRef>,
+    ) -> impl Iterator<Item = NodeId> {
+        let layers = tags.into_iter().flat_map(|tag| self.on(*tag));
+        let shots = layers.flat_map(Layer::shots);
+        shots.filter_map(|(_, shot)| shot.output())
+    }
+
+    /// The tags that what draws this tick samples, the passes and the inlets among that.
+    fn sampled(&self, drawing: &HashSet<NodeId>) -> BTreeSet<PortRef> {
+        let plan = &self.plan;
+        let outputs = plan.outputs.iter().filter(|o| drawing.contains(&o.node));
+        let passes = plan.passes.iter().filter(|p| p.draws(drawing));
+        (outputs.flat_map(|o| &o.tags))
+            .chain(passes.flat_map(|p| &p.tags))
+            .chain(plan.inlets.iter().flat_map(|i| &i.tags))
+            .copied()
+            .collect()
     }
 
     /// The Outputs that `drawing` needs beside it this tick: those on the timelines that draw, and
     /// on the tags that what draws samples.
     pub(super) fn on_frame(&self, drawing: &HashSet<NodeId>) -> HashSet<NodeId> {
-        let mut on = HashSet::new();
-        for o in self
-            .plan
-            .outputs
-            .iter()
-            .filter(|o| drawing.contains(&o.node))
-        {
-            if o.composed {
-                let layers = self.cpu.get(&o.node).and_then(|(_, node)| node.layers());
-                on.extend(layers.iter().flat_map(|layers| layers.outputs()));
-            }
-            on.extend(self.outputs_on(&o.tags));
-        }
-        let passes = self.plan.passes.iter().filter(|p| p.draws(drawing));
-        let beside = passes.map(|p| &p.tags);
-        for tags in beside.chain(self.plan.inlets.iter().map(|i| &i.tags)) {
-            on.extend(self.outputs_on(tags));
-        }
-        on
+        let outputs = self.plan.outputs.iter();
+        let timelines = outputs.filter(|o| o.composed && drawing.contains(&o.node));
+        let layers = timelines.filter_map(|o| self.layers_of(o.node));
+        let on = layers.flat_map(Layers::outputs);
+        on.chain(self.outputs_on(&self.sampled(drawing))).collect()
     }
 
     /// Of these Outputs, those whose picture this tick is made of their own last one by way of a
@@ -99,7 +89,12 @@ impl Synth {
         let outputs = self.plan.outputs.iter();
         let read = outputs.filter(|o| drawing.contains(&o.node) && !o.composed);
         let read: Vec<(NodeId, Vec<NodeId>)> = read
-            .map(|o| (o.node, [self.outputs_on(&o.tags), o.reads.clone()].concat()))
+            .map(|o| {
+                (
+                    o.node,
+                    self.outputs_on(&o.tags).chain(o.reads.clone()).collect(),
+                )
+            })
             .collect();
         let comes_round = |of: &NodeId| {
             let mut seen = HashSet::new();
@@ -147,7 +142,7 @@ impl Synth {
         if !self.plan.tags.is_empty() && drawing.contains(&of.node) {
             // One that comes later in the plan is read as it was last tick.
             let read = of.reads.iter().filter_map(place).filter(|read| *read < at);
-            let on = self.outputs_on(&of.tags);
+            let on: Vec<NodeId> = self.outputs_on(&of.tags).collect();
             for first in read.chain(on.iter().filter_map(place)) {
                 self.put(first, drawing, begun, order);
             }
@@ -155,36 +150,18 @@ impl Synth {
         order.push(at);
     }
 
-    /// The tags that a pass or an inlet drawn this tick samples.
-    pub(super) fn beside(&self, drawing: &HashSet<NodeId>) -> Vec<TagView> {
-        let passes = self.plan.passes.iter().filter(|p| p.draws(drawing));
-        let passes = passes.flat_map(|p| &p.tags);
-        let mut tags: Vec<TagView> = passes
-            .chain(self.plan.inlets.iter().flat_map(|i| &i.tags))
-            .copied()
-            .collect();
-        tags.sort_unstable();
-        tags.dedup();
-        tags
-    }
-
-    /// Every tag this tick draws, as each of its readers has it.
-    pub(super) fn tag_jobs(&self, drawing: &HashSet<NodeId>, beside: &[TagView]) -> Vec<TagJob> {
-        let outputs = self.plan.outputs.iter();
-        let drawn = outputs.filter(|o| drawing.contains(&o.node));
-        let mut views: Vec<TagView> = drawn.flat_map(|o| &o.tags).chain(beside).copied().collect();
-        views.sort_unstable();
-        views.dedup();
-        let job = |view: TagView| {
-            let timeline = self.plan.tag(view.port).map(|tag| tag.timeline);
+    /// Every tag this tick draws.
+    pub(super) fn tag_jobs(&self, drawing: &HashSet<NodeId>) -> Vec<TagJob> {
+        let job = |port| {
+            let timeline = self.plan.tag(port).map(|tag| tag.timeline);
             let mut outputs = self.plan.outputs.iter();
             let timeline = outputs.find(|o| Some(o.node) == timeline);
             TagJob {
-                view,
+                port,
                 resolution: timeline.map_or(DEFAULT_RESOLUTION, |o| o.resolution),
-                layers: self.on(&view).into_owned(),
+                layers: self.on(port).to_vec(),
             }
         };
-        views.into_iter().map(job).collect()
+        self.sampled(drawing).into_iter().map(job).collect()
     }
 }

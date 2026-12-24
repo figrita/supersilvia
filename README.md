@@ -58,7 +58,7 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   projector.
 - **Workspaces.** A project holds several graphs as tabs, and cables can cross between them.
 - **A timeline** for finished videos. Lay videos, pictures, sounds, words, captions and your own
-  patches on rows, or put any clip through a patch.
+  patches on rows.
   - Cut, trim and cross-fade. Slow down, speed up and freeze.
   - Key out a green screen, crop a picture or mask a part of it, and move anything with keyframes.
     Color by hand or with a `.cube` file.

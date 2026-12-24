@@ -236,7 +236,6 @@ fn shot(picture: Picture) -> Shot {
         feather: 0.0,
         mirror: false,
         opacity: 1.0,
-        through: None,
     }
 }
 
