@@ -51,9 +51,10 @@ pub enum TabAction {
     Duplicate(WorkspaceId),
     /// The one entry here that *is* an edit, so `App` sends it to the bus.
     Rename { id: WorkspaceId, name: String },
-    /// A node drag is over this tab. A report rather than a request: the canvas is what
-    /// knows when the pointer let go, so `App` joins the two and emits `ShowOn`. The
-    /// project tab never reports one, because a node cannot be shown on it.
+    /// A node drag or a cable is over this tab. A report rather than a request: the canvas is
+    /// what knows what is in the hand and when it is let go, so `App` joins the two and emits
+    /// `ShowOn`, or brings the tab to the front with the cable still in the hand. The project tab
+    /// never reports one, because it shows no node and has no port.
     DropTarget(WorkspaceId),
 }
 
@@ -100,8 +101,8 @@ pub struct TabBar<'a> {
     pub workspaces: &'a [Workspace],
     pub open: &'a BTreeSet<WorkspaceId>,
     pub active: Active,
-    /// A node is being dragged on the canvas, as it reported last frame. A tab under the
-    /// pointer lights up while it is, because dropping one there is the gesture people use.
+    /// A node or a cable is in the hand, as the canvas reported last frame. A tab under the
+    /// pointer lights up while one is, because it takes a node and comes to the front for a cable.
     pub dragging: bool,
     /// The project holds edits no save has written: the project tab wears a dot.
     pub unsaved: bool,
@@ -389,8 +390,7 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
             .collect();
 
         // Pinned, leftmost, and the one tab that is not a workspace and cannot be closed.
-        // A node cannot be shown on the project tab, so it never lights up and never offers
-        // itself as a drop.
+        // It shows no node and has no port, so it never lights up for what is in the hand.
         let project = tab(
             ui,
             Some(Icon::Project),

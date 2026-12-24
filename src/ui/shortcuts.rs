@@ -152,6 +152,11 @@ pub const TABLE: &[Group] = &[
             ),
             gesture(
                 Modifiers::NONE,
+                "hold a cable over a tab",
+                "Go to that tab with it",
+            ),
+            gesture(
+                Modifiers::NONE,
                 "drop a free node on a cable",
                 "Splice it in",
             ),

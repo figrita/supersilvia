@@ -165,9 +165,11 @@ pub struct App {
     native_menu: Option<crate::platform::menu::Bar>,
     /// What each entry on the native bar sends, at its tag, as of the menus last shown.
     native_actions: Vec<MenuAction>,
-    /// The tab a node drag is over, as the bar reported it **this** frame. Cleared every
-    /// frame, so a pointer that left the bar stops being a drop target at once.
+    /// The tab a node drag or a cable is over, as the bar reported it **this** frame. Cleared
+    /// every frame, so a pointer that left the bar stops being a drop target at once.
     drop_target: Option<crate::graph::WorkspaceId>,
+    /// The tab the cable in the hand is over, and since when on egui's clock.
+    cable_over: Option<(crate::graph::WorkspaceId, f64)>,
     /// What the project tab has open: a rename, a delete asking, a card being dragged.
     project_tab: ProjectState,
     /// The file the project tab is playing.
@@ -481,6 +483,7 @@ impl App {
             native_menu: None,
             native_actions: Vec::new(),
             drop_target: None,
+            cable_over: None,
             project_tab: ProjectState::default(),
             preview: None,
             removing: None,
@@ -855,6 +858,11 @@ impl App {
         self.canvas.throbbing()
     }
 
+    /// Whether a cable is in the hand, on whatever tab is in front.
+    pub fn holds_cable(&self) -> bool {
+        self.canvas.holds_cable()
+    }
+
     /// The selected nodes, in id order. Session state, so it is not in the file.
     pub fn canvas_selection(&self) -> Vec<NodeId> {
         self.canvas.selected().iter().copied().collect()
@@ -1027,6 +1035,36 @@ impl App {
             // Centring alone lands the view on a node that looks like every other node
             // around it. The throb is the answer to the click.
             self.canvas.throb_on(node);
+        }
+    }
+
+    /// Bring the tab a cable is held over to the front, once it has been there for a moment, with
+    /// the cable still in the hand. **Not a command**, as a click on the tab is none.
+    fn follow_cable(&mut self, ctx: &eframe::egui::Context) {
+        /// Longer than a hand on its way to another tab is over this one.
+        const MOMENT: f64 = 0.5;
+        let held = self.canvas.holds_cable();
+        let over = self
+            .drop_target
+            .filter(|tab| held && Some(*tab) != self.active_workspace());
+        let now = ctx.input(|i| i.time);
+        let Some(tab) = over else {
+            self.cable_over = None;
+            return;
+        };
+        let since = self
+            .cable_over
+            .filter(|(was, _)| *was == tab)
+            .map_or(now, |(_, at)| at);
+        self.cable_over = Some((tab, since));
+        let left = since + MOMENT - now;
+        if left > 0.0 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            return;
+        }
+        self.activate(Active::Workspace(tab));
+        if let Some(at) = ctx.pointer_latest_pos() {
+            self.canvas.bring_cable(at);
         }
     }
 

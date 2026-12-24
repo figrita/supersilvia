@@ -30,6 +30,7 @@ the table below is that the second list is short, and that you know exactly what
 | Clicking a tag opens the workspace the source is on and centers it, and never enters the undo history | `Effects::navigate`, performed by `App::navigate_to` | `tests/ui.rs` |
 | A patch made without leaving its timeline opens with every node on the canvas and none on another, whatever its kind and whatever panels are out | `Document::seed_effect`, which lays them out by their widths, and `App::show_view` through `ui::Arrival`, which frames them in the pass that knows the canvas's size | `every_effect_is_cabled_and_clear_of_the_next` and `an_effect_goes_over_what_is_at_the_playhead` in `tests/timeline_patches.rs` |
 | Dropping a node on a tab shows it there; the project tab takes no drop | the canvas reports the drag, the bar reports the tab, `App` joins them | `tests/ui.rs` |
+| A cable held over a tab for a moment goes on in the hand to that tab's canvas, and a hand passing over one switches nothing | the bar reports the tab, `App::follow_cable` times it, and `ui::held` keeps the one cable whatever tab is in front | `tests/ui.rs` |
 | The last workspace a node is on cannot be unticked | `ui::workspaces_menu` draws it disabled, and `HideFrom` refuses it anyway | `tests/ui.rs`, `tests/undo.rs` |
 | One context menu for a selection, whatever node in it was right-clicked | `ui::selection_menu` | `tests/ui.rs` |
 | A collapsed Output has no thumbnail rect | its render is a band `canvas::Layouts` lays out, and a collapsed node has none | `ui::canvas`'s own tests |

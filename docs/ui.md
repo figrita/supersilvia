@@ -177,6 +177,15 @@ them** — which is what keeps `ui/` a thing that draws and returns rather than 
 reaches sideways. The bar tests `contains_pointer` rather than `hovered`, because egui takes
 hover away from every widget while something else is being dragged, which is exactly this case.
 
+**A cable held over a tab brings it to the front**, after half a second, which is longer than a
+hand on its way to another tab is over it, with the cable still in the hand. The ports there light
+for it and take it as they do any cable, and until it is let go it hangs from the tab it came in by,
+its own port being on another canvas. The same two reports are joined: `App::follow_cable` counts
+the time the bar's `DropTarget` has been one tab, and activates it. There is one cable in the hand
+for the whole editor (`ui::held`). In front of a tab with no ports, a timeline's or the project
+tab, `Escape` or letting go puts it down, as either does over open canvas. Going there is switching
+tabs, so it is no edit; the cable it ends in is one.
+
 **Opening, closing and switching are not commands** — neither is reopening. They are the
 project's session state, saved in `project.ssp` and never in the undo history — see
 [architecture.md](architecture.md#session-state-which-are-open-which-is-showing-and-each-view).
