@@ -602,6 +602,31 @@ impl Graph {
             .map(|(o, _)| o)
     }
 
+    /// The workspace a timeline's clip shows with this Output: of the canvases it is on, the one
+    /// most of what it reads is on, or the first of those. `None` for anything else, a timeline's
+    /// own included.
+    pub fn patch_of(&self, output: NodeId) -> Option<WorkspaceId> {
+        let is_patch = |n: &&Node| n.def.is_output && n.timeline().is_none();
+        let node = self.get(output).filter(is_patch)?;
+        let on = |w: &&Workspace| w.kind.is_canvas() && node.workspaces.contains(&w.id);
+        let read = self.walk([output], false);
+        let here = |w: &&Workspace| {
+            let nodes = read.iter().filter_map(|id| self.get(*id));
+            nodes.filter(|n| n.workspaces.contains(&w.id)).count()
+        };
+        let canvases = self.workspaces.iter().filter(on);
+        canvases
+            .min_by_key(|w| std::cmp::Reverse(here(w)))
+            .map(|w| w.id)
+    }
+
+    /// The workspaces the clips of the timeline on this one show: none for a canvas.
+    pub fn played_by(&self, timeline: WorkspaceId) -> BTreeSet<WorkspaceId> {
+        let outputs = self.timeline_on(timeline).map(|(_, t)| t.outputs());
+        let outputs = outputs.into_iter().flatten();
+        outputs.filter_map(|output| self.patch_of(output)).collect()
+    }
+
     /// Whether a timeline's clip can be shown through this Output: there is a node on its
     /// workspace that gives the clip.
     pub fn takes_a_clip(&self, output: NodeId) -> bool {

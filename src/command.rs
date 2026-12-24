@@ -468,8 +468,8 @@ pub enum Command {
     /// the binary's own, so a redo finds the same file under the index.
     ///
     /// The workspace arrives as a strip, auto-arranged for a strip of `height` inside the same
-    /// step, so where an example's nodes sit is the app's arrange rather than the file's. The
-    /// height travels in the command for the reason `AutoArrange`'s does.
+    /// step, so where an example's nodes sit is the app's arrange rather than the file's: a
+    /// timeline's patches do, and the timeline as it is. The height travels in the command for the reason `AutoArrange`'s does.
     AddExample {
         index: usize,
         height: f32,

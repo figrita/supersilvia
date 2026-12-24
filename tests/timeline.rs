@@ -205,33 +205,6 @@ fn a_patch_taken_away_leaves_its_clip() {
     assert!(app.graph().get(patch).is_some());
 }
 
-/// It names the patches of its own project, so its file means nothing anywhere else.
-#[test]
-fn a_timeline_is_not_exported_or_imported_alone() {
-    let (app, _, on, _) = setup();
-    let root = std::env::temp_dir().join(format!("ssv-timeline-alone-{}", std::process::id()));
-    let mut project = Project::new(root.join("friday"));
-    project.save(app.graph()).unwrap();
-    let refused = project.export_workspace(app.graph(), on, &root.join("out"));
-    assert!(refused.is_err());
-    let files = std::fs::read_dir(root.join("friday/workspaces")).unwrap();
-    let file = files
-        .map(|f| f.unwrap().path())
-        .find(|p| p.to_string_lossy().contains("Timeline"))
-        .expect("saved");
-    let text = std::fs::read_to_string(file).unwrap();
-    let mut graph = Graph::new();
-    let refused = project.import_workspace_text(&text, "x", None, &mut graph);
-    assert!(
-        refused
-            .unwrap_err()
-            .to_string()
-            .contains("open that project")
-    );
-    assert_eq!(graph.workspaces().len(), 1);
-    std::fs::remove_dir_all(root).unwrap();
-}
-
 /// The patches on a timeline are drawn for it with their own tab closed.
 #[test]
 fn a_closed_patch_is_awake_while_its_timeline_is_open() {

@@ -84,8 +84,7 @@ pub(in crate::app) struct Applied {
     pub planted: Vec<NodeId>,
     /// A workspace the edit removed, whose tab closes with it.
     pub closed: Option<WorkspaceId>,
-    /// A workspace an import brought in, and the report of what it brought.
-    pub imported: Option<(WorkspaceId, String)>,
+    pub imported: Option<Arrived>,
     /// What a paste brought into `assets/` from another project, or could not find, as the
     /// line the status says, and whether a file could not be found. `None` where it touched
     /// no file.
@@ -93,6 +92,16 @@ pub(in crate::app) struct Applied {
     /// True where the command named nothing to act on — an empty selection — and so
     /// changed nothing, opened no step and has nothing to publish.
     pub nothing: bool,
+}
+
+/// What an import brought in.
+#[derive(Debug)]
+pub struct Arrived {
+    /// The workspace to show.
+    pub workspace: WorkspaceId,
+    /// Those of the patches it plays, where it is a timeline.
+    pub patches: Vec<WorkspaceId>,
+    pub said: String,
 }
 
 impl Applied {
@@ -628,17 +637,7 @@ impl Document {
                 let example = crate::examples::EXAMPLES
                     .get(index)
                     .ok_or_else(|| CommandError::Failed(format!("no example {index}")))?;
-                let imported = env
-                    .project
-                    .import_workspace_text(example.file, example.title, None, self.graph_mut())
-                    .map_err(|e| CommandError::Failed(format!("import failed: {e}")))?;
-                let workspace = imported.0;
-                let from = format!("the example {}/{}", example.category, example.title);
-                self.arrived(&mut out, imported, &from);
-                // A strip at the positions the arrange gives, whatever the file holds.
-                self.graph_mut()
-                    .set_layout(workspace, crate::graph::LayoutMode::Linear);
-                self.arrange(workspace, height);
+                self.add_example(&mut out, example, height, env)?;
             }
             Command::AutoArrange { workspace, height } => {
                 self.canvas(workspace)?;
@@ -1130,10 +1129,43 @@ impl Document {
         }
         // Every Output that arrived has no shader yet, and neither has anything downstream
         // of a node the import re-pointed.
-        for (node, _) in self.graph.on_workspace(id) {
-            self.mark(out, node);
+        for workspace in report.patches.iter().chain([&id]) {
+            for (node, _) in self.graph.on_workspace(*workspace) {
+                self.mark(out, node);
+            }
         }
-        out.imported = Some((id, report.to_string()));
+        out.imported = Some(Arrived {
+            workspace: id,
+            said: report.to_string(),
+            patches: report.patches,
+        });
+    }
+
+    /// One of the Example Library's files, imported. Each canvas of it is a strip at the
+    /// positions the arrange gives for `height`, whatever the file holds.
+    fn add_example(
+        &mut self,
+        out: &mut Applied,
+        example: &crate::examples::Example,
+        height: f32,
+        env: &Env<'_>,
+    ) -> Result<(), CommandError> {
+        let imported = env
+            .project
+            .import_workspace_text(example.file, example.title, None, self.graph_mut())
+            .map_err(|e| CommandError::Failed(format!("import failed: {e}")))?;
+        let mut arrived = imported.1.patches.clone();
+        arrived.push(imported.0);
+        let from = format!("the example {}/{}", example.category, example.title);
+        self.arrived(out, imported, &from);
+        for workspace in arrived {
+            if self.canvas(workspace).is_ok() {
+                self.graph_mut()
+                    .set_layout(workspace, crate::graph::LayoutMode::Linear);
+                self.arrange(workspace, height);
+            }
+        }
+        Ok(())
     }
 
     /// Move every node on one workspace to where `ui::layout::arrange` puts it for a strip of
@@ -1305,5 +1337,73 @@ fn refit(node: &mut crate::graph::Node, key: &'static str, range: crate::graph::
     if let Some(ControlValue::Float(v)) = node.controls.get(key) {
         let fitted = v.clamp(range.min, range.max);
         node.controls.insert(key, ControlValue::Float(fitted));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::App;
+    use crate::graph::{LayoutMode, WorkspaceKind};
+    use crate::timeline::edit::{Edit, placing};
+    use crate::timeline::{Shape, Source};
+
+    /// **An example that is a timeline is added as it is**, after its patches, and each of those
+    /// is a strip arranged as any example is.
+    #[test]
+    fn a_timeline_is_added_as_it_is_with_its_patches_on_strips() {
+        let mut app = App::headless();
+        let workspace = app.graph().default_workspace();
+        for slug in ["output", "checkerboard"] {
+            let at = Pos2::ZERO;
+            let add = Command::AddNode {
+                slug,
+                at,
+                workspace,
+            };
+            app.apply(add).unwrap();
+        }
+        let patch = app.graph().shown_output(workspace).unwrap();
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let (node, timeline) = app.graph().timeline_on(on).unwrap();
+        let media = [(Source::Output(patch), Shape::default())];
+        let edit = Edit::new("Add clips", placing(timeline, &media, 0, 0).0);
+        app.apply(Command::EditTimeline { node, edit }).unwrap();
+        let graph = app.graph();
+        let on_it = graph.workspace(on).unwrap();
+        let file = crate::workspace::WorkspaceFile::leaving(graph, on_it);
+        let example = crate::examples::Example {
+            category: "Timelines",
+            title: "One patch",
+            file: crate::workspace::to_text(&file).unwrap().leak(),
+        };
+
+        let mut doc = Document::default();
+        let env = Env {
+            project: app.project(),
+            output_resolution: app.preferences().output_resolution,
+        };
+        let mut out = Applied::new(Command::AddExample {
+            index: 0,
+            height: 700.0,
+        });
+        doc.add_example(&mut out, &example, 700.0, &env).unwrap();
+        let arrived = out.imported.expect("it arrived");
+        let [strip] = arrived.patches[..] else {
+            panic!("{:?}", arrived.patches)
+        };
+        assert_eq!(doc.graph().layout_of(strip), LayoutMode::Linear);
+        let layout = |id| doc.graph().layout_of(id);
+        assert_eq!(layout(arrived.workspace), app.graph().layout_of(on));
+        let placed = crate::ui::layout::arrange(doc.graph(), strip, 700.0);
+        for (id, at) in &placed {
+            assert_eq!(doc.graph().get(*id).unwrap().pos, *at);
+        }
+        assert_eq!(placed.len(), 2);
+        let here = doc.graph().timeline_on(arrived.workspace).unwrap().1;
+        let there = app.graph().timeline_on(on).unwrap().1;
+        assert_eq!(here.clips().count(), there.clips().count());
+        assert_eq!(out.stale.len(), 2, "the patch, and the timeline itself");
     }
 }

@@ -55,16 +55,6 @@ impl WorkspaceKind {
             Self::Timeline => false,
         }
     }
-
-    /// Does a workspace of this kind mean anything on its own?
-    ///
-    /// A `Video` or `Solids` workspace is nodes and cables: it is self-contained, and
-    /// exporting one hands somebody a file that works. A timeline is not: the patches on it
-    /// are references into other workspaces, so exporting one alone is refused with the reason
-    /// and it travels with the project instead.
-    pub fn is_portable(self) -> bool {
-        self.is_canvas()
-    }
 }
 
 /// How a workspace's canvas is navigated, and what constrains node layout on it.

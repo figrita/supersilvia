@@ -151,11 +151,12 @@ the table below is that the second list is short, and that you know exactly what
 | An export carries every node on the workspace, every cable with both ends among them, the picture and the assets those nodes reference, with the references rewritten | `Project::export_workspace` | `tests/project.rs` |
 | An export into a project root lands in its `workspaces/` and `assets/`, and that project adopts it on open | the destination test in `export_workspace` | `tests/project.rs` |
 | The report lists exactly the glue that stayed behind: cross-workspace cables, a shared node's other workspaces, missing assets, MIDI | `ExportReport` | `tests/project.rs` |
-| A workspace kind that means nothing alone is refused by name | `WorkspaceKind::is_portable` | `tests/timeline.rs` |
+| A timeline leaves with the patches its clips play and arrives playing those, each once and all of it one undo step; a clip whose patch did not come shows none that is there | `WorkspaceFile::leaving`, `WorkspaceFile::add_to`, `workspace::follow_patches` | `tests/timeline_export.rs` |
+| A cable of an imported file joins only nodes that came with it | `WorkspaceFile::place` | `tests/workspace.rs` |
 | An import remaps every id and re-points every cable inside the file, and copies its assets in | `Ids::Fresh` and `Project::import_workspace` | `tests/project.rs` |
 | An asset an import cannot find is reported and the rest still arrives | `ImportReport::missing` | `tests/project.rs` |
 | Importing is one undo step, and the command log says where the nodes came from | `Command::ImportWorkspace` | `tests/project.rs` |
-| Every bundled example imports with no warning and every cable connected, holds a note and an Output, opens no device, names no file, and compiles with no diagnostic through the shader gate; the list is the folder, in order | `examples::EXAMPLES`, `Command::AddExample` | `tests/examples.rs`, `tests/shader_targets.rs` |
+| Every bundled example imports with no warning and every cable connected, holds a note and an Output or is a timeline whose every patch has an Output, opens no device, names no file, and compiles with no diagnostic through the shader gate; the list is the folder, in order | `examples::EXAMPLES`, `Command::AddExample` | `tests/examples.rs`, `tests/shader_targets.rs` |
 | Every note in a bundled example, and in the first project, shows its whole text | `note_height` in `scripts/examples/lib.py` | `src/ui/text.rs` |
 | An added example opens with its Output in view, and takes deck A only where that changes nothing on show | `App::add_example`, `Mixer::a_is_free`, `Graph::shown_output` | `tests/menus.rs`, `src/mixer.rs` |
 | An added example is a strip where Auto-arrange at the height its command carries puts it, its note at the first column's top, in one undo step that a redo replays to the same positions | `Command::AddExample`, `ui::layout::arrange` | `tests/examples.rs`, `tests/menus.rs` |

@@ -655,24 +655,14 @@ impl Project {
                 Ok(mut file) => {
                     self.paintings.extend(painting_references(&file));
                     warnings.extend(read_paintings(&mut file, &[&self.root.join(ASSETS)]));
-                    let workspace = graph.add_workspace(
-                        if file.name.is_empty() {
-                            stem(&path)
-                        } else {
-                            file.name.clone()
-                        },
-                        file.kind,
-                    );
-                    // The file's own, not the preference: a workspace laid out as a strip is
-                    // laid out as a strip for whoever opens it.
-                    graph.set_layout(workspace, file.layout);
-                    graph.set_blurb(workspace, file.blurb.clone());
+                    let added = file.add_to(graph, &stem(&path), Ids::Fresh);
                     // Open, so a file someone dropped into the folder arrives with a tab
                     // rather than only a warning.
-                    self.session.open.insert(workspace);
-                    warnings.extend(file.insert_into(graph, workspace, Ids::Fresh));
+                    self.session.open.insert(added.workspace);
+                    self.session.open.extend(added.patches);
+                    warnings.extend(added.warnings);
                     warnings.push(LoadWarning::AdoptedWorkspace { file: name.clone() });
-                    self.files.insert(workspace, name);
+                    self.files.insert(added.workspace, name);
                 }
                 Err(e) => warnings.push(LoadWarning::UnreadableWorkspace {
                     file: name,
@@ -1018,13 +1008,14 @@ impl Project {
     /// rather than about the workspace. What stayed behind is the report's business, not a
     /// silence.
     ///
+    /// **A timeline takes the patches it plays with it**, in its file, each whole.
+    ///
     /// **A folder that is already a project takes the files into its own `workspaces/` and
     /// `assets/`**, so *export into that project* is the same gesture as *export to a
     /// folder*; the other project adopts the stray next time it is opened.
     ///
     /// # Errors
-    /// No such workspace, a kind that means nothing on its own, or the files could not be
-    /// written.
+    /// No such workspace, or the files could not be written.
     pub fn export_workspace(
         &self,
         graph: &Graph,
@@ -1034,10 +1025,6 @@ impl Project {
         let workspace = graph
             .workspace(id)
             .ok_or(ExportError::NoSuchWorkspace(id))?;
-        if !workspace.kind.is_portable() {
-            return Err(ExportError::NotPortable(workspace.kind));
-        }
-
         // Into a project's own folders where the destination is one, and into the folder
         // itself where it is not.
         let dir = if Project::is_project(dest) {
@@ -1052,36 +1039,24 @@ impl Project {
             .and_then(|()| std::fs::create_dir_all(&dir))
             .map_err(|e| ExportError::File(LoadError::Io(e)))?;
 
-        let nodes: BTreeSet<NodeId> = graph.on_workspace(id).map(|(node, _)| node).collect();
-        let mut file = WorkspaceFile::of(graph, workspace, &nodes);
+        let mut file = WorkspaceFile::leaving(graph, workspace);
+        let nodes: BTreeSet<NodeId> = file.every_node().map(|n| n.id).collect();
 
         // The media, resolved through this project and copied in beside the file, so the
         // exported `assets/<name>` means something wherever the folder ends up.
-        let mut report = ExportReport::default();
-        for node in &mut file.nodes {
-            let Some(def) = nodes::find(&node.slug) else {
-                continue;
-            };
-            for option in def.options {
-                if !option.is_asset() {
-                    continue;
-                }
-                let Some(value) = node.options.get(option.key).filter(|v| !v.is_empty()) else {
-                    continue;
-                };
-                let Some(Ok(copied)) = self.own_asset(value).map(|a| copy_asset(&a, &assets))
-                else {
-                    report.missing.push(value.clone());
-                    continue;
-                };
-                let copied = reference(&copied);
-                report.assets.push(copied.clone());
-                node.options.insert(option.key.to_string(), copied);
-            }
-        }
+        let mut report = ExportReport {
+            patches: file.patches.len(),
+            ..ExportReport::default()
+        };
+        let (copied, missing) = carry_media(&mut file, |file| {
+            let copied = copy_asset(&self.own_asset(file)?, &assets).ok()?;
+            Some(reference(&copied))
+        });
+        report.assets = copied;
+        report.missing = missing;
         // The paintings, written beside it as the project's own save writes them, so the file's
         // `assets/painting-<print>.png` names a picture wherever the folder ends up.
-        for node in &file.nodes {
+        for node in file.every_node() {
             for value in node.values.values() {
                 let Some(painting) = value.painting() else {
                     continue;
@@ -1134,12 +1109,13 @@ impl Project {
                 ));
             }
         }
+        let gone = graph.played_by(id);
         for node in &nodes {
             let Some(n) = graph.get(*node) else { continue };
             let elsewhere: Vec<String> = n
                 .workspaces
                 .iter()
-                .filter(|w| **w != id)
+                .filter(|w| **w != id && !gone.contains(w))
                 .filter_map(|w| graph.workspace(*w))
                 .map(|w| w.name.clone())
                 .collect();
@@ -1167,6 +1143,9 @@ impl Project {
     /// Every node arrives through `insert_node` under an id from **this** project's counter
     /// and every cable inside the file is re-pointed to match, because a file's ids are
     /// stable once it is in a project and mean nothing outside one.
+    ///
+    /// A timeline's patches arrive with it, each on a workspace of its own before the timeline's,
+    /// and its clips play them.
     ///
     /// Its media is looked for in the `assets/` beside the file — or in `../assets/` when
     /// the file is inside a `workspaces/` folder, which is where an export into a project
@@ -1203,9 +1182,6 @@ impl Project {
         graph: &mut Graph,
     ) -> Result<(WorkspaceId, ImportReport), LoadError> {
         let read = workspace::parse(text)?;
-        if !read.kind.is_portable() {
-            return Err(LoadError::NotPortable);
-        }
         Ok(self.bring_in(read, name, assets.as_slice(), Ids::Fresh, graph))
     }
 
@@ -1225,47 +1201,17 @@ impl Project {
             } else {
                 read.name.clone()
             },
-            nodes: read.nodes.len(),
+            nodes: read.every_node().count(),
             ..ImportReport::default()
         };
 
-        // What each file it names is here, or nothing where none of the folders has it.
-        let mut brought: BTreeMap<String, Option<String>> = BTreeMap::new();
-        let mut bring = |file: &mut String| {
-            let found = brought.entry(file.clone()).or_insert_with(|| {
-                // `assets/<name>` and nothing else: a file from elsewhere would name anything
-                // on this machine and have it copied into a project that is handed on.
-                let name = file.strip_prefix(ASSETS)?.strip_prefix('/')?;
-                let source = assets.iter().find_map(|a| folder::held_in(a, name))?;
-                self.import_asset(&source).ok()
-            });
-            if let Some(reference) = found {
-                file.clone_from(reference);
-            }
-        };
-        for node in &mut read.nodes {
-            let options = nodes::find(&node.slug).map_or(&[][..], |def| def.options);
-            for option in options.iter().filter(|option| option.is_asset()) {
-                if let Some(file) = node.options.get_mut(option.key).filter(|v| !v.is_empty()) {
-                    bring(file);
-                }
-            }
-            for value in node.values.values_mut() {
-                if let crate::graph::Value::Timeline(timeline) = value {
-                    std::sync::Arc::make_mut(timeline).repoint(|source| {
-                        let mut source = source.clone();
-                        bring(source.asset_mut()?);
-                        Some(source)
-                    });
-                }
-            }
-        }
-        for (file, found) in brought {
-            match found {
-                Some(reference) => report.assets.push(reference),
-                None => report.missing.push(file),
-            }
-        }
+        (report.assets, report.missing) = carry_media(&mut read, |file| {
+            // `assets/<name>` and nothing else: a file from elsewhere would name anything on
+            // this machine and have it copied into a project that is handed on.
+            let name = file.strip_prefix(ASSETS)?.strip_prefix('/')?;
+            let source = assets.iter().find_map(|a| folder::held_in(a, name))?;
+            self.import_asset(&source).ok()
+        });
         // Its paintings, read out of the folder it came with. Held in memory from here, they
         // are written into this project's `assets/` by its next save like any painting.
         for reference in painting_references(&read) {
@@ -1282,16 +1228,18 @@ impl Project {
         report.assets.sort();
         report.assets.dedup();
 
-        let workspace = graph.add_workspace(report.name.clone(), read.kind);
-        graph.set_layout(workspace, read.layout);
-        graph.set_blurb(workspace, read.blurb.clone());
-        report.warnings = read.insert_into(graph, workspace, ids);
+        let added = read.add_to(graph, name, ids);
+        report.warnings = added.warnings;
         report.warnings.extend(unread);
         // An Output that arrives under a name another already goes out under takes a
         // ` copy`, as a pasted one does.
-        let arrived: Vec<NodeId> = graph.on_workspace(workspace).map(|(id, _)| id).collect();
+        let on = |w: &WorkspaceId| graph.on_workspace(*w).map(|(id, _)| id).collect::<Vec<_>>();
+        let arrived: Vec<NodeId> = (added.patches.iter().chain([&added.workspace]))
+            .flat_map(on)
+            .collect();
         nodes::output::settle_names(graph, &arrived);
-        (workspace, report)
+        report.patches = added.patches;
+        (added.workspace, report)
     }
 
     /// Delete one asset and everything derived from it.
@@ -1515,6 +1463,8 @@ pub struct Recovered {
 pub struct ExportReport {
     /// The `.ssw` that was written.
     pub file: PathBuf,
+    /// How many patches a timeline took with it.
+    pub patches: usize,
     /// Cables with one end on a node that is not on this workspace, as `from.key to to.key`.
     pub dropped_cables: Vec<String>,
     /// Each node shown here *and* elsewhere, with the other workspaces' names.
@@ -1539,9 +1489,7 @@ impl std::fmt::Display for ExportReport {
                 |n| n.to_string_lossy().into_owned()
             )
         )?;
-        if !self.assets.is_empty() {
-            write!(f, " with {} asset(s)", self.assets.len())?;
-        }
+        f.write_str(&along(self.patches, self.assets.len()))?;
         let mut left = Vec::new();
         if !self.dropped_cables.is_empty() {
             left.push(format!("{} cable(s) elsewhere", self.dropped_cables.len()));
@@ -1566,10 +1514,6 @@ impl std::fmt::Display for ExportReport {
 #[derive(Debug)]
 pub enum ExportError {
     NoSuchWorkspace(WorkspaceId),
-    /// Everything in a workspace of this kind is a reference into other workspaces, so it
-    /// means nothing on its own and travels with the project instead. No kind is like that
-    /// yet; a timeline will be.
-    NotPortable(WorkspaceKind),
     File(LoadError),
 }
 
@@ -1577,17 +1521,27 @@ impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoSuchWorkspace(id) => write!(f, "no such workspace: {id}"),
-            Self::NotPortable(kind) => write!(
-                f,
-                "a {kind:?} workspace is references into other workspaces, so it cannot be \
-                 exported on its own; it travels with the project"
-            ),
             Self::File(e) => write!(f, "{e}"),
         }
     }
 }
 
 impl std::error::Error for ExportError {}
+
+/// What went or came with a workspace, as its report says it: nothing where nothing did.
+fn along(patches: usize, assets: usize) -> String {
+    let patches = match patches {
+        0 => None,
+        1 => Some("1 patch".to_owned()),
+        n => Some(format!("{n} patches")),
+    };
+    let assets = (assets > 0).then(|| format!("{assets} asset(s)"));
+    let both: Vec<String> = patches.into_iter().chain(assets).collect();
+    if both.is_empty() {
+        return String::new();
+    }
+    format!(" with {}", both.join(" and "))
+}
 
 /// What an import brought in, and what it could not find.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1596,6 +1550,8 @@ pub struct ImportReport {
     pub name: String,
     /// How many nodes the file described.
     pub nodes: usize,
+    /// The workspaces a timeline's patches arrived on.
+    pub patches: Vec<WorkspaceId>,
     /// The media copied into this project, as references into it.
     pub assets: Vec<String>,
     /// References the `assets/` beside the file did not hold. The option keeps the
@@ -1608,9 +1564,7 @@ pub struct ImportReport {
 impl std::fmt::Display for ImportReport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "imported {} ({} nodes)", self.name, self.nodes)?;
-        if !self.assets.is_empty() {
-            write!(f, " with {} asset(s)", self.assets.len())?;
-        }
+        f.write_str(&along(self.patches.len(), self.assets.len()))?;
         if !self.missing.is_empty() {
             write!(f, "; {} asset(s) not found", self.missing.len())?;
         }
@@ -1782,10 +1736,44 @@ fn is_strange(strangers: &BTreeSet<String>, name: &str) -> bool {
                 .any(|(at, _)| strangers.contains(&name[..at])))
 }
 
+/// Every file a workspace file's nodes and clips name, each asked of `carry` once and renamed as
+/// it says: the names they have now, and those it found nothing for.
+fn carry_media(
+    file: &mut WorkspaceFile,
+    carry: impl Fn(&str) -> Option<String>,
+) -> (Vec<String>, Vec<String>) {
+    let mut carried: BTreeMap<String, Option<String>> = BTreeMap::new();
+    let mut rename = |file: &mut String| {
+        let now = carried.entry(file.clone()).or_insert_with(|| carry(file));
+        if let Some(now) = now {
+            file.clone_from(now);
+        }
+    };
+    for node in file.every_node_mut() {
+        let options = nodes::find(&node.slug).map_or(&[][..], |def| def.options);
+        for option in options.iter().filter(|option| option.is_asset()) {
+            if let Some(file) = node.options.get_mut(option.key).filter(|v| !v.is_empty()) {
+                rename(file);
+            }
+        }
+        for value in node.values.values_mut() {
+            if let crate::graph::Value::Timeline(timeline) = value {
+                Arc::make_mut(timeline).repoint(|source| {
+                    let mut source = source.clone();
+                    rename(source.asset_mut()?);
+                    Some(source)
+                });
+            }
+        }
+    }
+    let missing = carried.iter().filter(|(_, now)| now.is_none());
+    let missing = missing.map(|(file, _)| file.clone()).collect();
+    (carried.into_values().flatten().collect(), missing)
+}
+
 /// Every painting a workspace file names, by the reference it names it with.
 fn painting_references(file: &WorkspaceFile) -> Vec<String> {
-    file.nodes
-        .iter()
+    file.every_node()
         .flat_map(|n| n.values.values())
         .filter_map(crate::graph::Value::painting)
         .map(|p| p.file().to_string())
@@ -1827,7 +1815,7 @@ pub(crate) fn is_painting_name(reference: &str) -> bool {
 /// project, which a private picture somebody else's file links to must never be.
 fn read_paintings(file: &mut WorkspaceFile, assets: &[&Path]) -> Vec<LoadWarning> {
     let mut warnings = Vec::new();
-    for node in &mut file.nodes {
+    for node in file.every_node_mut() {
         for value in node.values.values_mut() {
             let Some(painting) = value.painting().filter(|p| !p.is_read()) else {
                 continue;
@@ -2064,6 +2052,7 @@ pub fn import(file: &Path, into: &Path) -> Result<(Project, Graph, ImportReport)
     // arrives with its media copied in and its ids remapped exactly as any other does.
     let empty = graph.default_workspace();
     let (id, report) = project.import_workspace(file, &mut graph)?;
+    project.session.open.extend(&report.patches);
     // The workspace a new graph starts with is not what anybody asked for, and it holds
     // nothing: the import put every node on its own.
     graph.remove_workspace(empty);

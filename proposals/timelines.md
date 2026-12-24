@@ -63,8 +63,8 @@ the timeline. It has four parts, and the first is the one already there:
 
 In the document a timeline is one node, an Output whose one value is its clips, alone on a workspace
 with no canvas. Nobody sees it as a node; it is what makes it an output, saved, undone and duplicated
-with no code of its own. It holds references into the one graph and the project's media, so it travels
-with the project and is not exported alone.
+with no code of its own. It holds references into the one graph and the project's media, so it is
+exported with the patches it plays and the files on it.
 
 ## Rows and clips
 
