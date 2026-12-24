@@ -1,41 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The last picture of each clip that is a patch of its own, for its place on the rows.
+//! The last picture of each clip that is an Output that reads a tag, for its place on the rows.
 //!
-//! A patch made of what is beneath its clip has a picture only while the playhead is on the clip.
-//! **The frame it drew there is the picture** for as long as its Output draws nothing after it,
-//! and costs nothing. An Output that goes on to another clip leaves a small copy of that frame
-//! behind, made once, as [a take](super::takes) does that ends.
+//! Such a clip has a picture of its own only while the playhead is on it. **The frame its Output
+//! drew there is the picture** for as long as that draws nothing after it, and costs nothing. An
+//! Output that goes on to another clip leaves a small copy of that frame behind, made once.
 
 use super::composite::target;
 use super::gpu::Gpu;
 use super::ring::Format;
 use super::shared::Shared;
-use super::takes::Take;
 use super::{Picture, Texture};
 use crate::compile::wgsl::Sampler;
+use crate::graph::NodeId;
+use crate::timeline::ClipId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// How tall a copy is, in pixels, where its frame is taller.
 const TALL: u32 = 160;
 
+/// An Output that is a clip on a timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OutputClip {
+    pub output: NodeId,
+    pub timeline: NodeId,
+    pub clip: ClipId,
+}
+
 #[derive(Default)]
 pub struct Last {
-    /// Every clip there is that is a patch of its own.
-    clips: Arc<HashSet<Take>>,
-    kept: HashMap<Take, Picture>,
+    /// Every clip there is that has one kept.
+    clips: Arc<HashSet<OutputClip>>,
+    kept: HashMap<OutputClip, Picture>,
 }
 
 impl Last {
     /// Take which clips there are, and let go of the pictures of the others.
-    pub fn set(&mut self, clips: &Arc<HashSet<Take>>) {
+    pub fn set(&mut self, clips: &Arc<HashSet<OutputClip>>) {
         self.clips = Arc::clone(clips);
         self.kept.retain(|of, _| clips.contains(of));
     }
 
     /// Whether there is such a clip.
-    pub fn has(&self, of: Take) -> bool {
+    pub fn has(&self, of: OutputClip) -> bool {
         self.clips.contains(&of)
     }
 
@@ -44,7 +52,7 @@ impl Last {
         &mut self,
         (gpu, shared): (&Gpu, &Shared),
         encoder: &mut wgpu::CommandEncoder,
-        of: Take,
+        of: OutputClip,
         frame: &wgpu::TextureView,
     ) {
         if !self.has(of) {
@@ -58,7 +66,7 @@ impl Last {
         self.kept.insert(of, picture(&copy));
     }
 
-    pub fn pictures(&self) -> impl Iterator<Item = (Take, &Picture)> {
+    pub fn pictures(&self) -> impl Iterator<Item = (OutputClip, &Picture)> {
         self.kept.iter().map(|(of, picture)| (*of, picture))
     }
 

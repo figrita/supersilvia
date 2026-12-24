@@ -919,20 +919,20 @@ fn layers_are_back_first_and_a_transition_is_one_of_them() {
     let (changes, over) = placing(&timeline, &[video(3.0, false)], 60, 1);
     let timeline = timeline.apply(&changes).unwrap();
     let port = |c: &Clip| Some(Picture::Output(crate::graph::NodeId(c.id.0)));
-    let layers = timeline.layers(90, port);
+    let layers = timeline.layers(90, None, port);
     let ids_of = |l: &[Layer]| l.iter().map(|l| l.clip).collect::<Vec<_>>();
     assert_eq!(ids_of(&layers), [ids[0], over[0]]);
     let second = layers[0].over.as_ref().unwrap();
     assert_eq!(second.clip, ids[1]);
     assert!((second.amount - 0.525).abs() < 1e-6);
     // A picture that is not there yet leaves the other shown whole.
-    let layers = timeline.layers(90, |c| (c.id != ids[0]).then(|| port(c)).flatten());
+    let layers = timeline.layers(90, None, |c| (c.id != ids[0]).then(|| port(c)).flatten());
     assert_eq!(ids_of(&layers), [ids[1], over[0]]);
     assert_eq!(layers[0].over, None);
     // And so does one that is off, whichever of the two it is.
     for (off, left) in [(0, 1), (1, 0)] {
         let changes = turning_off(&timeline, &BTreeSet::from([ids[off]]));
-        let layers = timeline.apply(&changes).unwrap().layers(90, port);
+        let layers = timeline.apply(&changes).unwrap().layers(90, None, port);
         assert_eq!(ids_of(&layers), [ids[left], over[0]]);
         assert_eq!(layers[0].over, None);
     }
@@ -947,7 +947,7 @@ fn layers_are_back_first_and_a_transition_is_one_of_them() {
         off: true,
     };
     let timeline = timeline.apply(&[off]).unwrap();
-    assert_eq!(ids_of(&timeline.layers(90, port)), over);
+    assert_eq!(ids_of(&timeline.layers(90, None, port)), over);
 }
 
 /// Numbers that look random and are the same every run.

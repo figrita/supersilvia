@@ -232,11 +232,11 @@ fn a_film_is_the_same_with_patches_made_of_its_clips() {
     let framed = Command::EditTimeline { node, edit };
     project.app.apply(framed).unwrap();
     let bare = project.pictures("bare");
-    for (clip, size) in [(100, (320, 240)), (101, (320, 240)), (103, (160, 90))] {
+    for clip in [100, 101, 103] {
         let seed = Seed::Clip {
             timeline: node,
             clip: ClipId(clip),
-            size,
+            size: (160, 90),
         };
         let patch = Command::AddWorkspace {
             name: format!("Patch {clip}"),
@@ -326,7 +326,7 @@ fn a_timeline_is_the_same_film_in_another_project() {
     let seed = Seed::Clip {
         timeline: project.timeline,
         clip: ClipId(100),
-        size: (320, 240),
+        size: (160, 120),
     };
     let glass = Command::AddWorkspace {
         name: "Glass".to_owned(),
@@ -338,14 +338,12 @@ fn a_timeline_is_the_same_film_in_another_project() {
     let app = &mut project.app;
     let glass = app.graph().workspaces().iter().find(|w| w.name == "Glass");
     let glass = glass.unwrap().id;
-    let on_glass = |slug: &str| {
-        let mut nodes = app.graph().on_workspace(glass);
-        nodes.find(|(_, n)| n.def.slug == slug).unwrap().0
-    };
     // What the patch does is seen: it turns its clip over.
-    let (clip, output) = (on_glass("clip"), on_glass("output"));
+    let output = app.graph().shown_output(glass).unwrap();
+    let clip = app.graph().source_of(PortRef::new(output, "input"));
+    let clip = clip.unwrap();
     let invert = add_on(app, "invert", glass);
-    connect(app, (clip, "frame"), (invert, "input"));
+    connect(app, (clip.node, clip.key), (invert, "input"));
     connect(app, (invert, "output"), (output, "input"));
     let was = project.pictures("sent");
     let sound = Some(Takes::Timeline(project.timeline));

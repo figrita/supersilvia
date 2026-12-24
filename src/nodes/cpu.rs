@@ -1036,9 +1036,8 @@ pub struct Cue {
     pub scrubs: bool,
     /// It is the film being made, or is in it: nothing of it may be late.
     pub rendering: bool,
-    /// The Outputs its clips are shown through that something looks at now, whether or not one of
-    /// those clips is on the frame.
-    pub looked_at: Vec<NodeId>,
+    /// The tags of it that something may read on this tick, and what each is of.
+    pub tags: Vec<(PortRef, crate::timeline::tag::Of)>,
 }
 
 /// One item of a dual node's list-mode output: which node, which item, and how many.

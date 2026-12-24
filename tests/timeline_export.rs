@@ -10,9 +10,10 @@ use common::{add_on, connect, picture_on};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::project;
 use supersilvia::timeline::edit::{Edit, placing, setting};
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::{Clip, Shape, Source, Timeline};
 use supersilvia::workspace::{self, WorkspaceFile};
 use supersilvia::{App, Command};
@@ -74,10 +75,8 @@ fn film(base: &Path) -> Film {
 
     let glass = tab(&mut app, "Glass", WorkspaceKind::Video);
     let pane = add_on(&mut app, "output", glass);
-    let clip = add_on(&mut app, "clip", glass);
     let lens = add_on(&mut app, "zoom", glass);
     let other = add_on(&mut app, "zoom", glass);
-    connect(&mut app, (clip, "frame"), (lens, "input"));
     connect(&mut app, (lens, "output"), (pane, "input"));
     connect(&mut app, (board, "output"), (other, "input"));
     let nodes = vec![shared];
@@ -118,6 +117,12 @@ fn film(base: &Path) -> Film {
         setting(&is, &[logo].into(), |c| c.through = Some(pane)),
     );
     app.apply(Command::EditTimeline { node, edit }).unwrap();
+    let tag = Command::Tag {
+        timeline: node,
+        of: Of::clip(logo),
+        to: PortRef::new(lens, "input"),
+    };
+    app.apply(tag).unwrap();
     app.end_gesture();
     app.save_project().unwrap();
     Film { app, on, node }
@@ -182,10 +187,11 @@ fn a_timeline_leaves_with_the_patches_it_plays_and_arrives_with_them() {
     let written = workspace::read(&file).unwrap();
     let names = written.patches.iter().map(|p| p.name.as_str());
     assert_eq!(names.collect::<Vec<_>>(), ["Lights", "Glass"]);
-    // Within Lights, two; within Glass, two; from Lights to Glass, one, in the timeline's.
+    // Within Lights, two; within Glass, one; in the timeline's, the one from Lights to Glass and
+    // the one of the still.
     let cables_in = |f: &WorkspaceFile| f.connections.len();
     let each: Vec<usize> = written.patches.iter().map(cables_in).collect();
-    assert_eq!((each, cables_in(&written)), (vec![2, 2], 1));
+    assert_eq!((each, cables_in(&written)), (vec![2, 1], 2));
 
     let mut app = another(&base, "saturday");
     app.import_workspace_file(&file);
@@ -499,22 +505,28 @@ fn a_clip_whose_patch_did_not_come_shows_none_that_is_here() {
 #[test]
 fn one_number_in_two_patches_is_one_node_only_where_it_is_one_kind() {
     let base = dir("number");
-    let film = film(&base);
+    let mut film = film(&base);
+    // What Glass shows is a picture of its own.
+    let app = &mut film.app;
+    let glass = app.graph().workspaces().last().unwrap().id;
+    let pane = app.graph().shown_output(glass).unwrap();
+    let noise = add_on(app, "color", glass);
+    connect(app, (noise, "output"), (pane, "input"));
     let file = film.out(&base.join("out")).0;
     let mut whole = workspace::read(&file).unwrap();
     let of = |f: &WorkspaceFile, slug: &str| {
         let node = f.nodes.iter().find(|n| n.slug == slug);
         node.unwrap().id
     };
-    let (board, clip) = (
+    let (board, noise) = (
         of(&whole.patches[0], "checkerboard"),
-        of(&whole.patches[1], "clip"),
+        of(&whole.patches[1], "color"),
     );
     let glass = &mut whole.patches[1];
-    let nodes = glass.nodes.iter_mut().filter(|n| n.id == clip);
+    let nodes = glass.nodes.iter_mut().filter(|n| n.id == noise);
     nodes.for_each(|n| n.id = board);
     let cables = glass.connections.iter_mut();
-    let from = cables.map(|c| &mut c.from.node).filter(|id| **id == clip);
+    let from = cables.map(|c| &mut c.from.node).filter(|id| **id == noise);
     from.for_each(|id| *id = board);
     workspace::write(&whole, &file).unwrap();
 
@@ -523,15 +535,15 @@ fn one_number_in_two_patches_is_one_node_only_where_it_is_one_kind() {
     let on = app.active_workspace().unwrap();
     assert_eq!(played(&app, on), played(&film.app, film.on));
     let slug = |id: NodeId| app.graph().get(id).unwrap().def.slug;
-    for (tab, source, port) in [(1, "checkerboard", "output"), (2, "clip", "frame")] {
+    for (tab, way) in [(1, ["zoom", "checkerboard"].as_slice()), (2, &["color"])] {
         let tab = app.graph().workspaces()[tab].id;
         let output = app.graph().shown_output(tab).unwrap();
-        let into = |id: NodeId| {
+        let mut at = output;
+        for kind in way {
             let mut cables = app.graph().connections().iter();
-            cables.find(|c| c.to.node == id).unwrap().from
-        };
-        let first = into(into(output).node);
-        assert_eq!((slug(first.node), first.key), (source, port));
+            at = cables.find(|c| c.to.node == at).unwrap().from.node;
+            assert_eq!(slug(at), *kind);
+        }
     }
     std::fs::remove_dir_all(base).unwrap();
 }

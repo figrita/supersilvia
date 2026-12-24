@@ -12,6 +12,7 @@ use crate::audio::cut::{Now, Player, Tracks};
 use crate::audio::monitor::{Monitor, Send, Source};
 use crate::graph::NodeId;
 use crate::timeline::Timeline;
+use crate::timeline::tag::Of;
 use crate::timeline::wave::Loud;
 use std::sync::Arc;
 
@@ -76,6 +77,11 @@ impl Sounds {
         }
         let sound = played.map(|(_, sound)| sound).unwrap_or_default();
         self.hear(&sound, now.elapsed);
+    }
+
+    /// How loud a tag of the timeline last played is `at` this second of it.
+    pub fn loud_of(&self, timeline: &Timeline, of: &Of, at: f64) -> f32 {
+        self.tracks.loud(timeline, of, at)
     }
 
     pub fn rewind(&mut self) {

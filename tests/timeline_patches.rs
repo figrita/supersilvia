@@ -10,9 +10,8 @@ mod window;
 use common::{add_on, picture_on};
 use eframe::egui::{Pos2, Rect, vec2};
 use egui_kittest::kittest::Queryable as _;
-use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceId};
 use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting};
-use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, RowId, Source};
 use supersilvia::ui::canvas::Layouts;
@@ -162,46 +161,8 @@ fn apart(nodes: &[(&str, Rect)]) {
     }
 }
 
-/// **Every kind that takes a picture and gives one goes between the picture and the Output**, whatever its ports are
-/// called, with no node of its patch on another, however wide it is. A kind that makes a picture of
-/// nothing is refused, and leaves everything as it was.
-#[test]
-fn every_effect_is_cabled_and_clear_of_the_next() {
-    let mut app = App::headless();
-    app.add_workspace(WorkspaceKind::Timeline);
-    let on = app.active_workspace().unwrap();
-    let (node, _) = app.graph().timeline_on(on).unwrap();
-    app.end_gesture();
-    let over = Beneath {
-        clicked: None,
-        at: 0,
-    };
-    let kinds = supersilvia::nodes::attach::effects();
-    assert!(kinds.len() > 40, "{}", kinds.len());
-    for slug in kinds {
-        app.add_effect(node, slug, over);
-        app.end_gesture();
-        let made = app.graph().workspaces().last().unwrap().id;
-        let nodes = nodes_of(&app, made);
-        let slugs: Vec<_> = nodes.iter().map(|n| n.0).collect();
-        assert_eq!(slugs, ["lens", slug, "output"]);
-        apart(&nodes);
-        let on = |slug| {
-            let mut nodes = app.graph().on_workspace(made);
-            nodes.find(|(_, n)| n.def.slug == slug).unwrap().0
-        };
-        let from = |id| app.graph().cables_into(id).iter().map(|c| c.from.node);
-        assert!(from(on("output")).eq([on(slug)]), "{slug}");
-        assert!(from(on(slug)).any(|id| id == on("lens")), "{slug}");
-        assert!(app.undo());
-    }
-    let (graph, steps) = (app.graph().clone(), app.undo_len());
-    app.add_effect(node, "checkerboard", over);
-    assert!(app.graph().same_document(&graph) && app.undo_len() == steps);
-}
-
-/// **The panel says which patch a clip goes through**, out of those that take one, and each choice
-/// is one step.
+/// **The panel says which patch a clip goes through**, out of every one there is, and each choice is
+/// one step.
 #[test]
 fn a_clips_patch_is_chosen_in_the_panel() {
     let mut tab = Tab::new();
@@ -211,7 +172,7 @@ fn a_clips_patch_is_chosen_in_the_panel() {
     picture_on(app, first);
     tab.open_list();
     let first = tab.h.state().graph().workspace(first).unwrap().name.clone();
-    assert!(!tab.there(&first), "nothing in it takes a clip");
+    assert!(tab.there(&first), "whatever is in it");
     let steps = tab.steps();
     tab.click_on("Sea");
     assert_eq!((tab.through(10), tab.steps()), (Some(sea), steps + 1));
@@ -235,7 +196,7 @@ fn a_new_patch_is_made_in_the_panel() {
     tab.choose("New patch");
     let through = tab.through(10).expect("a patch");
     assert_eq!(tab.steps(), steps + 1);
-    assert_eq!(tab.way(through), ["clip", "output"]);
+    assert_eq!(tab.way(through), ["track", "output"]);
     let app = tab.h.state();
     let made = app.graph().workspaces().last().unwrap();
     assert_eq!(made.name, "Evening");
@@ -358,7 +319,7 @@ fn a_patch_opens_where_it_was_left() {
         .state()
         .graph()
         .source_of(PortRef::new(patch, "input"));
-    assert_eq!(tab.slug(from.unwrap().node), "clip");
+    assert_eq!(tab.slug(from.unwrap().node), "track");
     tab.click_on("open the patch");
     tab.h.run_steps(3);
     tab.all_in_sight();

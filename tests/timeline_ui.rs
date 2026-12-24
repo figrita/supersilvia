@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
@@ -1937,7 +1938,7 @@ fn carry(h: &mut Tab<'_>, source: Source, to: Pos2) {
 }
 
 #[test]
-fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
+fn a_patch_that_reads_nothing_of_the_timeline_is_a_clip_of_its_own() {
     let mut h = two();
     let patch = h.state().patch;
     let to = at(&h, 40.0, "Picture 1");
@@ -1949,17 +1950,12 @@ fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
 }
 
 #[test]
-fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
+fn a_patch_that_reads_the_timeline_goes_on_the_clip_it_is_let_go_of_over() {
     let mut h = tab(|stage| {
-        let add = Command::AddNode {
-            slug: "clip",
-            at: Pos2::ZERO,
-            workspace: stage.app.graph().default_workspace(),
-        };
-        stage.app.apply(add).unwrap();
         let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)];
         put(stage, clips.to_vec());
         put(stage, vec![clip(12, Source::Sound(A.into()), 10, 60)]);
+        blurred(stage, Of::clip(ClipId(10)));
     });
     let patch = h.state().patch;
     let was = places(&h);
@@ -3929,12 +3925,36 @@ fn a_timeline_looks_like_this() {
     h.snapshot("timeline_rows");
 }
 
-/// An effect's clip has the icon of what it does in its middle until it has had a picture, and then
-/// that picture, which is this clip's and no other's. Any other patch has its live one.
+/// Blur these rows or clips in the patch.
+fn blurred(stage: &mut Stage, of: Of) {
+    let add = Command::AddNode {
+        slug: "blur",
+        at: Pos2::ZERO,
+        workspace: stage.app.graph().default_workspace(),
+    };
+    stage.app.apply(add).unwrap();
+    let blur = stage.app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let tag = Command::Tag {
+        timeline: stage.node,
+        of,
+        to: PortRef::new(blur, "input"),
+    };
+    let cable = Command::Connect {
+        from: PortRef::new(blur, "output"),
+        to: PortRef::new(stage.patch, "input"),
+    };
+    for command in [tag, cable] {
+        stage.app.apply(command).unwrap();
+    }
+    stage.app.end_gesture();
+}
+
+/// A clip that is a patch of a row has the icon of what is in it in its middle until it has had a
+/// picture, and then that picture, which is this clip's and no other's. Any other patch has its live
+/// one.
 #[test]
-fn an_effect_has_its_icon_until_it_has_a_picture() {
+fn a_patch_of_a_row_has_its_icon_until_it_has_a_picture() {
     let mut h = picture(vec2(900.0, 260.0), Theme::default(), |stage| {
-        let on = stage.app.graph().default_workspace();
         let own = Source::Output(stage.patch);
         put(
             stage,
@@ -3944,26 +3964,18 @@ fn an_effect_has_its_icon_until_it_has_a_picture() {
                 clip(12, own, 90, 90),
             ],
         );
-        for slug in ["lens", "blur"] {
-            let at = Pos2::ZERO;
-            let add = Command::AddNode {
-                slug,
-                at,
-                workspace: on,
-            };
-            stage.app.apply(add).unwrap();
-        }
+        blurred(stage, Of::Row(RowId(1)));
     });
     assert_eq!(h.state().pictures, []);
-    h.snapshot("timeline_effects");
+    h.snapshot("timeline_patches");
     let (node, patch) = (h.state().node, h.state().patch);
     h.state_mut().media.pictured = vec![ClipId(12)];
     h.run_steps(2);
     assert_eq!(h.state().pictures, [(node, Some(ClipId(12)))]);
-    let lens = |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "lens").then_some(id);
-    let lens = h.state().app.graph().iter().find_map(lens).unwrap();
+    let blur = |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "blur").then_some(id);
     let app = &mut h.state_mut().app;
-    app.apply(Command::RemoveNodes(vec![lens])).unwrap();
+    let blur = app.graph().iter().find_map(blur).unwrap();
+    app.apply(Command::RemoveNodes(vec![blur])).unwrap();
     h.run_steps(2);
     assert_eq!(h.state().pictures, [(patch, None), (patch, None)]);
 }

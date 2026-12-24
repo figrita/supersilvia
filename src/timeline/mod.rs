@@ -16,7 +16,6 @@
 pub mod automation;
 pub mod curve;
 pub mod edit;
-pub mod layer;
 pub mod tag;
 pub mod wave;
 pub mod words;
@@ -27,6 +26,7 @@ use curve::{Curve, Ease, Key};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use tag::Of;
 use words::{Style, Words};
 
 /// A count of the timeline's frames.
@@ -1234,82 +1234,22 @@ pub struct Head {
     pub playing: bool,
 }
 
-/// A picture a timeline gives a patch that is on it. A node's output says which it is
-/// ([`crate::nodes::OutputDef::given`]), and which patch it is for is whatever Output it is
-/// upstream of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Given {
-    /// What is beneath the clip the Output is, drawn by the compositor just before the Output.
-    Beneath,
-    /// The picture of the clip that is shown through the Output.
-    Clip,
-}
-
-/// The ports a patch is computed from that a timeline gives it, by what each is.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Asks {
-    pub beneath: Vec<PortRef>,
-    pub clip: Vec<PortRef>,
-    /// What is beneath its clip, changed, is all it is
-    /// ([`lens::is_instead`](crate::nodes::lens::is_instead)).
-    pub instead: bool,
-}
-
-impl Asks {
-    pub fn is_empty(&self) -> bool {
-        self.beneath.is_empty() && self.clip.is_empty()
-    }
-
-    /// Add `port`, which is `given`, where it is not there.
-    pub fn add(&mut self, given: Given, port: PortRef) {
-        let ports = match given {
-            Given::Beneath => &mut self.beneath,
-            Given::Clip => &mut self.clip,
-        };
-        if !ports.contains(&port) {
-            ports.push(port);
-        }
-    }
-
-    /// Every port, whatever it is.
-    pub fn ports(&self) -> impl Iterator<Item = &PortRef> {
-        self.beneath.iter().chain(&self.clip)
-    }
-}
-
-/// The picture of a clip that is shown through an Output: what that patch is made of for it this
-/// frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Feed {
-    pub output: NodeId,
-    pub clip: ClipId,
-    /// A frame the timeline's node published this tick.
-    pub picture: PortRef,
-    /// The Output is on the frame, or about to be. False for the clip nearest to it, which is
-    /// for a patch that is looked at while its clip is elsewhere.
-    pub on: bool,
-}
-
 /// One frame of a timeline, as the compositor draws it: what its node hands over each tick.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layers {
     /// Back first.
     pub layers: Vec<Layer>,
+    /// Those of each tag of it that is wanted, by the tag's node.
+    pub tags: Vec<(NodeId, Vec<Layer>)>,
     /// Outputs that are not on the frame and are soon: drawn so that one that remembers its
     /// earlier frames has some.
     pub warming: Vec<NodeId>,
-    /// One for each clip that is shown through an Output, where the timeline has its picture. Of
-    /// those of one Output the first is in front: what the Output is to everything else.
-    pub feeds: Vec<Feed>,
 }
 
 impl Layers {
     /// Every Output this frame needs drawn before it is.
     pub fn outputs(&self) -> impl Iterator<Item = NodeId> + '_ {
-        let drawn = self.shots().filter_map(|(_, shot)| match shot.picture {
-            Picture::Output(node) => Some(node),
-            Picture::Source(_) => None,
-        });
+        let drawn = self.shots().filter_map(|(_, shot)| shot.output());
         drawn.chain(self.warming.iter().copied())
     }
 
@@ -1317,6 +1257,31 @@ impl Layers {
     pub fn shots(&self) -> impl Iterator<Item = (ClipId, &Shot)> {
         self.layers.iter().flat_map(Layer::shots)
     }
+
+    /// The layers of this tag, and none where it is not wanted.
+    pub fn of(&self, tag: NodeId) -> &[Layer] {
+        let of = self.tags.iter().find(|(id, _)| *id == tag);
+        of.map_or(&[], |(_, layers)| layers)
+    }
+}
+
+/// `layers` as an Output that is on some of their clips has them: every clip's own picture and no
+/// Output on it, and of those it is on nothing that is done after a patch, which is their opacity,
+/// their fades and their mode.
+pub fn before_patch(output: NodeId, layers: &[Layer]) -> Vec<Layer> {
+    let bare = |shot: &mut Shot, blend: &mut Blend| {
+        if shot.through.take() == Some(output) {
+            (shot.opacity, *blend) = (1.0, Blend::Normal);
+        }
+    };
+    let mut layers = layers.to_vec();
+    for layer in &mut layers {
+        bare(&mut layer.shot, &mut layer.blend);
+        if let Some(over) = &mut layer.over {
+            bare(&mut over.shot, &mut over.blend);
+        }
+    }
+    layers
 }
 
 /// One row's picture on one frame.
@@ -1353,6 +1318,9 @@ pub struct Over {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shot {
     pub picture: Picture,
+    /// The Output that is shown in the place of that, the whole of its frame over the whole of this
+    /// one, at this opacity.
+    pub through: Option<NodeId>,
     /// How many pixels of the picture are one of its own size, each way: more than one where
     /// words are drawn larger than their style says, for a clip that shows them larger.
     pub fine: f32,
@@ -1375,6 +1343,14 @@ pub struct Shot {
 }
 
 impl Shot {
+    /// The Output that draws what is seen of it, where one does.
+    pub fn output(&self) -> Option<NodeId> {
+        self.through.or(match self.picture {
+            Picture::Output(node) => Some(node),
+            Picture::Source(_) => None,
+        })
+    }
+
     /// Half its width and half its height in the frame, the frame being 2 tall: all of the
     /// picture, before its crop and its turn. What draws it and the handles round it both ask
     /// here, so they agree.
@@ -1414,11 +1390,10 @@ impl Timeline {
         };
         Shot {
             picture,
+            through: clip.through,
             fine: 1.0,
-            fit: match (&clip.source, picture, clip.through) {
-                // A patch of words is a patch of the whole frame, with the words in it.
-                (Source::Text(_), Picture::Output(_), Some(_)) => Fit::Inside,
-                (Source::Text(_), ..) => Fit::Own,
+            fit: match &clip.source {
+                Source::Text(_) => Fit::Own,
                 _ => clip.fit,
             },
             at: [knob(Knob::X), knob(Knob::Y)],
@@ -1438,15 +1413,17 @@ impl Timeline {
     }
 
     /// The picture rows' layers on `frame`, back first, each clip's texture where `picture`
-    /// says it is. A clip that is off or that `picture` has nothing for is left out: the other half
-    /// of a cross-fade is then shown whole.
+    /// says it is: those of the rows that are not off, or of what a tag is `of`, whether its row is
+    /// or not. A clip that is off or that `picture` has nothing for is left out: the other half of a
+    /// cross-fade is then shown whole.
     pub fn layers(
         &self,
         frame: Frames,
+        of: Option<&Of>,
         mut picture: impl FnMut(&Clip) -> Option<Picture>,
     ) -> Vec<Layer> {
-        let mut one = |clip: &Clip| {
-            if clip.off {
+        let mut one = |row: &Row, clip: &Clip| {
+            if clip.off || !of.map_or(!row.off, |of| of.holds(row, clip)) {
                 return None;
             }
             let mut shot = Self::shot(clip, frame, picture(clip)?);
@@ -1460,23 +1437,22 @@ impl Timeline {
             })
         };
         let rows = self.outward(RowKind::Picture).into_iter();
-        rows.filter(|row| !row.off)
-            .filter_map(|row| match row.showing(frame)? {
-                Showing::One(clip) => one(clip),
-                Showing::Between(first, second, amount) => match (one(first), one(second)) {
-                    (Some(first), Some(second)) => Some(Layer {
-                        over: Some(Over {
-                            clip: second.clip,
-                            shot: second.shot,
-                            blend: second.blend,
-                            amount: amount as f32,
-                        }),
-                        ..first
+        rows.filter_map(|row| match row.showing(frame)? {
+            Showing::One(clip) => one(row, clip),
+            Showing::Between(first, second, amount) => match (one(row, first), one(row, second)) {
+                (Some(first), Some(second)) => Some(Layer {
+                    over: Some(Over {
+                        clip: second.clip,
+                        shot: second.shot,
+                        blend: second.blend,
+                        amount: amount as f32,
                     }),
-                    (first, second) => first.or(second),
-                },
-            })
-            .collect()
+                    ..first
+                }),
+                (first, second) => first.or(second),
+            },
+        })
+        .collect()
     }
 }
 

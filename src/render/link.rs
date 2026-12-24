@@ -33,7 +33,6 @@ use super::UniformValue;
 use super::gpu::Gpu;
 use super::program::Program;
 use crate::compile::Shader;
-use crate::timeline::Asks;
 use std::collections::VecDeque;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -51,8 +50,6 @@ const MAX_LINKERS: usize = 4;
 pub struct Setup {
     pub uniforms: Vec<(Arc<str>, UniformValue)>,
     pub taps: usize,
-    /// The ports it reads that a timeline gives it.
-    pub asks: Asks,
 }
 
 /// A program, and what the jobs naming its source left.
@@ -268,32 +265,18 @@ impl Programs {
         uniforms: &[(Arc<str>, UniformValue)],
         taps: usize,
     ) -> bool {
-        if let Some(setup) = self.setup_of(source) {
+        let setup = match (&mut self.current, &mut self.pending) {
+            (Some(c), _) if c.program.source == source => Some(&mut c.setup),
+            (_, Some(p)) if p.source == source => Some(&mut p.setup),
+            _ => None,
+        };
+        if let Some(setup) = setup {
+            let setup = setup.get_or_insert_with(Setup::default);
             setup.uniforms.clear();
             setup.uniforms.extend_from_slice(uniforms);
             setup.taps = taps;
         }
         self.current.as_ref().is_some_and(|c| c.setup.is_some())
-    }
-
-    /// Take which ports a job's source reads that a timeline gives it, on the terms of
-    /// [`Self::adopt`]: a program drawing while its successor links is given what it reads.
-    pub fn set_asks(&mut self, source: u64, asks: &Asks) {
-        if let Some(setup) = self.setup_of(source)
-            && setup.asks != *asks
-        {
-            setup.asks.clone_from(asks);
-        }
-    }
-
-    /// What the program linked from `source` draws with, for a job to fill in.
-    fn setup_of(&mut self, source: u64) -> Option<&mut Setup> {
-        let setup = match (&mut self.current, &mut self.pending) {
-            (Some(c), _) if c.program.source == source => &mut c.setup,
-            (_, Some(p)) if p.source == source => &mut p.setup,
-            _ => return None,
-        };
-        Some(setup.get_or_insert_with(Setup::default))
     }
 
     /// The program drawing and what it draws with, where it has both.

@@ -10,7 +10,6 @@
 //! an inverse, so no command can have a wrong undo: see [`history`].
 
 mod apply;
-mod effects;
 mod history;
 mod tags;
 

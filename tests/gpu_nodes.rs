@@ -1122,42 +1122,6 @@ fn one_chroma_key_fits_every_green_screen() {
     }
 }
 
-/// An effect a clip is shown by instead of what is beneath it keeps the whole of a picture: one that
-/// left some out would leave a hole there. A Mask does, and is laid over it.
-#[test]
-fn an_effect_shown_instead_of_what_is_beneath_keeps_all_of_it() {
-    let patch = |from: &str, slug: &str| {
-        let mut g = Graph::new();
-        let [first, effect, out] = [from, slug, "output"].map(|slug| add(&mut g, slug));
-        let picture = |id, g: &Graph| {
-            let varying = |ty| ty == PortType::VaryingColor;
-            let def = g.get(id).unwrap().def;
-            let input = def.inputs.iter().find(|p| varying(p.ty)).map(|p| p.key);
-            let output = def.outputs.iter().find(|p| varying(p.ty)).map(|p| p.key);
-            (input, output)
-        };
-        for (from, to) in [(first, effect), (effect, out)] {
-            let from = PortRef::new(from, picture(from, &g).1.unwrap());
-            let to = PortRef::new(to, picture(to, &g).0.unwrap());
-            g.connect(from, to).unwrap();
-        }
-        (g, out)
-    };
-    let mut over = Vec::new();
-    for slug in nodes::attach::effects() {
-        let (g, out) = patch("lens", slug);
-        if !nodes::lens::is_instead(&g, out) {
-            over.push(slug);
-            continue;
-        }
-        let (g, out) = patch("checkerboard", slug);
-        let least = rendered(&g, out, 48).iter().map(|p| p[3]).min();
-        assert_eq!(least, Some(255), "{slug}");
-    }
-    assert!(over.contains(&"mask") && over.contains(&"chromakey"));
-    assert!(!over.contains(&"blur") && over.len() < 12, "{over:?}");
-}
-
 /// Spill Suppression takes a screen's light off what the key keeps in full: skin and gray cloth
 /// with green light on them lose a third or more of what green leads by. Skin and white with no such light
 /// on them are left alone, yellow stays yellow, and at 0 nothing is taken.

@@ -6265,6 +6265,32 @@ to Mirror, [the house rule](#textures-mirror-wrap-outside-their-bounds), where s
 Clamp; and the icon is 🖌, since silvia's 👨🏻‍🎨 is four codepoints and a zero-width joiner the
 editor's text draws as its parts.
 
+### What is on a timeline goes into a patch by a cable
+
+**Chosen.** A row of a timeline, or a clip of it, is a port that a cable leaves, and an Output is what
+a clip is or is shown through. A patch that changes a clip has that clip cabled into it, and one that
+changes a whole row has the row. It is on a workspace of its own, a graph like any other
+([nodes.md](nodes.md#tags)).
+
+**What lost: a node that is "the clip", and one that is "what is beneath the clip"** (*Clip* and
+*Lens*). What each showed depended on who was asking: two clips on one Output were two pictures, so the
+Output was drawn once for each, and what it remembered was split between them. The picture beneath a
+clip is there only in the middle of laying the frame, so the patch had to be drawn there. A tag is one
+picture a tick whoever reads it, but for the Outputs on its own clips, and a patch can have as many as
+it wants, of any timeline.
+
+**What lost: a stack of effects on a clip.** It is a second place to put nodes together in, with less
+than the first has.
+
+**What lost: a picture of everything beneath a clip.** A row is what somebody sees and can name. A patch
+of three rows has three cables, and what it does with them is in the patch.
+
+**What lost: the nearest frame of a clip, off the clip.** It kept a patch full while it was made and was
+in no film. A tag is transparent there, live as in a render.
+
+**What lost: an Output of two clips drawn for each of them.** One Output is one picture a tick
+everywhere else, and what a Snap, a deck or a cable has of it must be what is on the timeline.
+
 ## Still open
 
 Nothing. Open questions are recorded here as they appear.

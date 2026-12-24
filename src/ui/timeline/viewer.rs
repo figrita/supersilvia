@@ -314,10 +314,8 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     {
         let crop = desk.viewer.crops();
         outline(ui.painter(), lying, crop, view.theme);
-        // An effect is seen by its box alone, so its edge is in the hand with nothing being cut.
-        // Words have none to shape.
-        let shaped = !says(clip) && (crop || view.is_effect(clip));
-        let shape = shaped.then(|| edge::Edge::of(lying));
+        // Words have no edge to shape.
+        let shape = (crop && !says(clip)).then(|| edge::Edge::of(lying));
         if let Some(shape) = &shape {
             shape.draw(ui.painter(), lying, view.theme);
         }
@@ -385,7 +383,7 @@ fn under(view: &View<'_>, now: Frames, on: Rect, at: Pos2) -> Option<ClipId> {
     };
     let layers = view
         .timeline
-        .layers(now, |_| Some(Picture::Output(view.node)));
+        .layers(now, None, |_| Some(Picture::Output(view.node)));
     layers.iter().rev().find_map(|layer| {
         let over = layer.over.as_ref().map(|o| (o.clip, o.shot.opacity));
         let both = over.into_iter().chain([(layer.clip, layer.shot.opacity)]);

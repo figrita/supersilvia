@@ -75,10 +75,6 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("circle", "disc dot round ball shape spot"),
     ("circlepoints", "ring round positions copies radial points"),
-    (
-        "clip",
-        "timeline video footage source effect through patch film",
-    ),
     ("clock", "time hour minute day date real"),
     (
         "clockdivider",
@@ -203,10 +199,6 @@ const WORDS: &[(&str, &str)] = &[
         "overlay screen multiply composite blend layers merge",
     ),
     ("length", "count size many"),
-    (
-        "lens",
-        "adjustment layer beneath under below backdrop underneath grade timeline",
-    ),
     ("lerp", "interpolate mix between blend"),
     ("levels", "brightness contrast exposure tone curves"),
     ("lightness", "brightness gray grayscale"),

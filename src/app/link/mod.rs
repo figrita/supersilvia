@@ -19,7 +19,7 @@
 pub(super) mod measure;
 mod plan;
 
-pub(super) use plan::{Session, asks};
+pub(super) use plan::Session;
 
 use crate::compile;
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};

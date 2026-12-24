@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Layer 2: a clip shown through a patch, by the whole `App` on the GPU: what the Clip node reads
-//! on every frame, and what the clip then is on its timeline.
+//! Layer 2: rows and clips of a timeline in a patch, by the whole `App` on the GPU: what their tag
+//! is on every frame, and what a clip shown through the patch then is.
 //!
 //! The expected values are worked out by hand. An Output's frame is read bottom row first and
 //! premultiplied, and a film's top row first and straight.
 
 #[path = "common/gpu.rs"]
 mod gpu;
+
+#[path = "common/media.rs"]
+mod media;
 
 mod common;
 
@@ -19,11 +22,10 @@ use supersilvia::clock::Warmup;
 use supersilvia::command::Seed;
 use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::render::readback;
-use supersilvia::render::takes::MOST;
 use supersilvia::timeline::edit::{Change, Edit};
-use supersilvia::timeline::layer::Beneath;
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::{Ink, Words};
-use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Source};
+use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Shot, Source};
 use supersilvia::transport::Command as Transport;
 use supersilvia::video::png::{self, Image};
 use supersilvia::{App, Command};
@@ -56,7 +58,7 @@ impl Drop for Scene {
     }
 }
 
-/// A clip's patch: its workspace, the Clip node in it and the Output.
+/// A clip's patch: its workspace, the clip's tag and the Output.
 #[derive(Clone, Copy)]
 struct Patch {
     tab: WorkspaceId,
@@ -164,12 +166,13 @@ impl Scene {
         Source::Picture("assets/four.gif".into())
     }
 
-    /// Make a patch of a clip as the editor does, with an Output this large.
-    fn patch(&mut self, clip: u32, size: (u32, u32)) -> Patch {
+    /// Make a patch of a clip as the editor does.
+    fn patch(&mut self, clip: u32) -> Patch {
+        let node = self.app.graph().get(self.timeline).unwrap();
         let seed = Seed::Clip {
             timeline: self.timeline,
             clip: ClipId(clip),
-            size,
+            size: node.timeline().unwrap().frame,
         };
         let command = Command::AddWorkspace {
             name: format!("Patch {clip}"),
@@ -180,23 +183,48 @@ impl Scene {
         self.app.apply(command).unwrap();
         let graph = self.app.graph();
         let tab = graph.workspaces().last().unwrap().id;
-        let on = |slug: &str| {
-            let mut nodes = graph.iter().filter(|(_, n)| n.workspaces.contains(&tab));
-            nodes.find(|(_, n)| n.def.slug == slug).unwrap().0
-        };
-        Patch {
-            tab,
-            clip: PortRef::new(on("clip"), "frame"),
-            output: on("output"),
-        }
+        let output = graph.shown_output(tab).unwrap();
+        let clip = graph.source_of(PortRef::new(output, "input")).unwrap();
+        Patch { tab, clip, output }
     }
 
-    /// Put an effect between a patch's Clip and its Output.
+    /// Put a node between a patch's clip and its Output.
     fn between(&mut self, patch: Patch, slug: &'static str) -> NodeId {
-        let effect = add_on(&mut self.app, slug, patch.tab);
-        connect(&mut self.app, (patch.clip.node, "frame"), (effect, "input"));
-        connect(&mut self.app, (effect, "output"), (patch.output, "input"));
-        effect
+        let node = add_on(&mut self.app, slug, patch.tab);
+        connect(&mut self.app, (patch.clip.node, "frame"), (node, "input"));
+        connect(&mut self.app, (node, "output"), (patch.output, "input"));
+        node
+    }
+
+    /// The row a clip is on.
+    fn row_of(&self, clip: u32) -> RowId {
+        let node = self.app.graph().get(self.timeline).unwrap();
+        node.timeline().unwrap().find(ClipId(clip)).unwrap().0.id
+    }
+
+    /// Cable the row a clip is on into a port.
+    fn tag_row(&mut self, clip: u32, to: (NodeId, &'static str)) -> PortRef {
+        let (timeline, of) = (self.timeline, Of::Row(self.row_of(clip)));
+        let to = PortRef::new(to.0, to.1);
+        self.app.apply(Command::Tag { timeline, of, to }).unwrap();
+        self.app.graph().source_of(to).unwrap()
+    }
+
+    /// A patch on a tab of its own of one node that the row of this clip goes into: the tab, the
+    /// node and the Output.
+    fn of_row(&mut self, clip: u32, slug: &'static str) -> (WorkspaceId, NodeId, NodeId) {
+        let on = self.app.active_workspace().unwrap();
+        self.app.add_workspace(WorkspaceKind::Video);
+        let tab = self.app.active_workspace().unwrap();
+        let there: Vec<NodeId> = (self.app.graph().on_workspace(tab))
+            .map(|(id, _)| id)
+            .collect();
+        self.app.apply(Command::RemoveNodes(there)).unwrap();
+        let [node, output] = [slug, "output"].map(|slug| add_on(&mut self.app, slug, tab));
+        connect(&mut self.app, (node, "output"), (output, "input"));
+        self.tag_row(clip, (node, "input"));
+        self.app.open_workspace(on);
+        (tab, node, output)
     }
 
     fn show(&mut self, tab: WorkspaceId) {
@@ -224,7 +252,7 @@ impl Scene {
         })
     }
 
-    /// The picture a clip has on its row, where it is an effect's and has one.
+    /// The picture a clip has on its row, where it is a patch that reads a tag and has one.
     fn pictured(&self, id: u32) -> Option<supersilvia::render::Picture> {
         let published = self.app.ticked().expect("inline").published();
         published.clips.get(&(self.timeline, ClipId(id))).cloned()
@@ -327,10 +355,10 @@ fn quarters() -> Vec<Texel> {
     (0..64 * 36).map(at).collect()
 }
 
-/// **What stands between a clip and the Output it goes through is done to the clip**, and the
-/// clip's own placing and fades are done to that. The Clip node has none of them.
+/// **What stands between a clip and the Output it goes through is done to the clip**, where it is on
+/// the frame: its placing is done before that and its fades after.
 #[test]
-fn an_effect_between_a_clip_and_its_output_is_on_the_clip() {
+fn what_is_between_a_clip_and_its_output_is_done_to_the_clip() {
     let mut scene = Scene::new("clip-invert");
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
@@ -340,7 +368,7 @@ fn an_effect_between_a_clip_and_its_output_is_on_the_clip() {
     let all = |colors: [Texel; 4]| -> Vec<_> { places.into_iter().zip(colors).collect() };
     scene.seek(10);
     scene.shows(timeline, "bare", &all([RED, GREEN, BLUE, WHITE]));
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     scene.shows(timeline, "through", &all([RED, GREEN, BLUE, WHITE]));
     scene.between(patch, "invert");
     let negative = [
@@ -360,22 +388,22 @@ fn an_effect_between_a_clip_and_its_output_is_on_the_clip() {
     let mut want: Vec<_> = inside.into_iter().zip(negative).collect();
     want.extend([((8, 27), CLEAR), ((56, 9), CLEAR), ((32, 4), CLEAR)]);
     scene.shows(timeline, "at half its size", &want);
-    scene.shows(patch.output, "the patch at its own", &all(negative));
+    scene.shows(patch.output, "the patch, where it is", &want);
 
     // Two frames into a fade of eight, by the middle of the frame: five sixteenths.
     scene.set(1, |clip| clip.fade = (8, 0));
     scene.seek(2);
     let faint = |c: Texel| c.map(|v| (f32::from(v) * 0.3125).round() as u8);
-    let want: Vec<_> = inside.into_iter().zip(negative.map(faint)).collect();
-    scene.shows(timeline, "fading in", &want);
-    scene.shows(patch.output, "the patch as it was", &all(negative));
+    let faded: Vec<_> = inside.into_iter().zip(negative.map(faint)).collect();
+    scene.shows(timeline, "fading in", &faded);
+    scene.shows(patch.output, "the patch before the fade", &want);
 }
 
-/// **An effect put over a clip is in the picture at once, paused as it is**, so is a number of it
+/// **A patch of a row put over it is in the picture at once, paused as it is**, so is a number of it
 /// turned, and undone it leaves the picture there was, to the byte.
 #[test]
-fn an_effect_changes_the_picture_beneath_it() {
-    let mut scene = Scene::new("clip-effect");
+fn a_patch_of_a_row_over_it_changes_the_picture() {
+    let mut scene = Scene::new("clip-over");
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
     let timeline = scene.timeline;
@@ -388,15 +416,8 @@ fn an_effect_changes_the_picture_beneath_it() {
     let bare = scene.seen(timeline).unwrap().texels;
     let steps = scene.app.undo_len();
 
-    let over = Beneath {
-        clicked: None,
-        at: 5,
-    };
-    scene.app.add_effect(timeline, "contrast", over);
-    scene.app.end_gesture();
-    let is =
-        |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "contrast").then_some(id);
-    let contrast = scene.app.graph().iter().find_map(is).unwrap();
+    let (_, contrast, output) = scene.of_row(1, "contrast");
+    scene.over(vec![clip(2, &Source::Output(output), 5, 20)]);
     // Half as far from the middle, 0 to a quarter and all to three, and half as far again.
     for (value, none, full) in [(0.5, 64, 191), (0.25, 96, 159)] {
         let set = Command::SetControl {
@@ -467,27 +488,30 @@ fn a_clip_looks_the_same_through_a_patch() {
     let mut about = moved(words("Gorse"));
     about.mirror = true;
     let cases = [
-        ("a picture", picture(Fit::Inside), (100, 75)),
-        ("one that fills", picture(Fit::Fill), (100, 75)),
-        ("one at its size", picture(Fit::Own), (100, 75)),
-        ("one moved and cut", cut, (100, 75)),
-        ("words", words("Gorse Hill"), (320, 180)),
-        ("a word", words("ill"), (320, 180)),
-        ("a smaller word", sized(72), (320, 180)),
-        ("one smaller still", sized(66), (320, 180)),
-        ("two lines", words("Gorse\nHill 7"), (320, 180)),
-        ("two bare lines", bare_words("ill\ni"), (320, 180)),
-        ("a bare word", bare_words("ill"), (320, 180)),
-        ("words moved", moved(words("Gorse Hill")), (320, 180)),
-        ("words turned about", about, (320, 180)),
+        ("a picture", picture(Fit::Inside)),
+        ("one that fills", picture(Fit::Fill)),
+        ("one at its size", picture(Fit::Own)),
+        ("one moved and cut", cut),
+        ("words", words("Gorse Hill")),
+        ("a word", words("ill")),
+        ("a smaller word", sized(72)),
+        ("one smaller still", sized(66)),
+        ("two lines", words("Gorse\nHill 7")),
+        ("two bare lines", bare_words("ill\ni")),
+        ("a bare word", bare_words("ill")),
+        ("words moved", moved(words("Gorse Hill"))),
+        ("words turned about", about),
     ];
     let timeline = scene.timeline;
     let mut sizes = Vec::new();
-    for (id, (what, clip, size)) in (1..).zip(cases) {
+    for (id, (what, clip)) in (1..).zip(cases) {
         let id = ClipId(id);
+        let says = matches!(clip.source, Source::Text(_));
         scene.over(vec![Clip { id, ..clip }]);
         scene.seek(3);
-        let bare = |scene: &Scene| match scene.layer()? {
+        // The one before is through a patch, and is shown until this one is there.
+        let own = |scene: &Scene| scene.shot().filter(|shot| shot.through.is_none());
+        let bare = |scene: &Scene| match own(scene)?.picture {
             Picture::Source(port) => {
                 let frame = scene.app.frame(port)?;
                 Some((frame.width, frame.height))
@@ -495,7 +519,7 @@ fn a_clip_looks_the_same_through_a_patch() {
             Picture::Output(_) => None,
         };
         scene.until(what, |scene| bare(scene).is_some());
-        sizes.extend(bare(&scene).filter(|_| size.0 == 320));
+        sizes.extend(bare(&scene).filter(|_| says));
         let lit = |scene: &Scene| {
             let seen = scene.seen(timeline)?;
             Some(seen.texels.iter().filter(|t| t[3] > 0).count())
@@ -505,10 +529,13 @@ fn a_clip_looks_the_same_through_a_patch() {
             scene.tick(0.0);
         }
         let before = scene.seen(timeline).unwrap();
-        let output = scene.patch(id.0, size).output;
+        let output = scene.patch(id.0).output;
         scene.until(what, |scene| {
             let drawn = scene.app.snapshot().published.outputs.contains_key(&output);
-            drawn && scene.layer() == Some(Picture::Output(output))
+            drawn
+                && scene
+                    .shot()
+                    .is_some_and(|shot| shot.through == Some(output))
         });
         for _ in 0..3 {
             scene.tick(0.0);
@@ -554,7 +581,7 @@ fn words_are_drawn_as_large_as_they_are_shown() {
             scene.until("drawn", |scene| {
                 let seen = scene.seen(timeline);
                 let lit = |seen: Seen| seen.texels.iter().any(|t| t[3] > 0);
-                scene.layer().is_some() && seen.is_some_and(lit)
+                scene.shot().is_some() && seen.is_some_and(lit)
             });
             for _ in 0..3 {
                 scene.tick(0.0);
@@ -620,14 +647,13 @@ fn every_picture_has_round_corners_but_words() {
         scene.seek(frame);
         scene.shows(timeline, &format!("frame {frame}"), &want);
     }
-    let patch = scene.patch(3, (64, 36));
+    let patch = scene.patch(3);
     scene.between(patch, "invert");
     scene.set(3, |clip| clip.set(Knob::Round, 1.0));
     scene.seek(25);
     scene.shows(timeline, "a patch", &pill([0, 255, 255, 255]));
-    // The patch itself is the whole picture.
-    let whole = [(middle, [0, 255, 255, 255]), (corner, [0, 255, 255, 255])];
-    scene.shows(patch.output, "the patch", &whole);
+    // What goes into the patch has them.
+    scene.shows(patch.output, "the patch", &pill([0, 255, 255, 255]));
 
     // A panel fills its words' picture to the corners, but for its own.
     let mut words = Words::new("Gorse");
@@ -657,50 +683,61 @@ fn every_picture_has_round_corners_but_words() {
 }
 
 impl Scene {
-    /// What the picture at the back is of.
-    fn layer(&self) -> Option<Picture> {
+    /// The picture at the back.
+    fn shot(&self) -> Option<Shot> {
         let synth = self.app.ticked().expect("inline");
         let layers = synth.layers(self.timeline)?;
-        Some(layers.layers.first()?.shot.picture)
+        Some(layers.layers.first()?.shot.clone())
     }
 }
 
-/// **Of two clips shown through one Output at once each is its own picture**, and what everything
-/// else has of the Output is the picture of the one in front. By itself a clip has no target of
-/// its own.
+/// **An Output on two clips at once has both in its picture**, one over the other as they are on
+/// their rows, and is drawn once: each clip shows that whole picture, at its own opacity.
 #[test]
-fn two_clips_through_one_output_are_each_its_own() {
+fn two_clips_through_one_output_are_in_one_picture() {
     let mut scene = Scene::new("clip-two");
     let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
     scene.over(vec![clip(1, &blue, 0, 30)]);
     let mut front = clip(2, &red, 10, 10);
     front.knobs.insert(Knob::Scale, 0.5);
+    front.knobs.insert(Knob::Opacity, 0.5);
     scene.over(vec![front]);
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     scene.between(patch, "invert");
     scene.set(2, |clip| clip.through = Some(patch.output));
-    // Another patch that samples the first.
-    let other = add_on(&mut scene.app, "output", patch.tab);
-    connect(&mut scene.app, (patch.output, "frame"), (other, "input"));
     let timeline = scene.timeline;
     let (middle, corner) = ((32, 18), (4, 4));
     let (cyan, yellow) = ([0, 255, 255, 255], [255, 255, 0, 255]);
-    for tab in [None, Some(patch.tab)] {
-        if let Some(tab) = tab {
-            scene.show(tab);
-        }
-        for (frame, inside, takes) in [(5, yellow, 0), (15, cyan, 1), (25, yellow, 0)] {
-            scene.seek(frame);
-            let what = format!("frame {frame}, {tab:?}");
-            if tab.is_none() {
-                scene.shows(timeline, &what, &[(middle, inside), (corner, yellow)]);
-                assert_eq!(scene.app.takes(patch.output), takes, "{what}");
-            } else {
-                scene.shows(other, &what, &[(middle, inside), (corner, inside)]);
-            }
-            scene.shows(patch.output, &what, &[(middle, inside), (corner, inside)]);
-        }
+    for (frame, inside) in [(5, yellow), (15, cyan), (25, yellow)] {
+        scene.seek(frame);
+        let want = [(middle, inside), (corner, yellow)];
+        scene.shows(timeline, &format!("frame {frame}"), &want);
+        scene.shows(patch.output, &format!("the patch at {frame}"), &want);
     }
+}
+
+/// **What else reads a row has it as it is shown**, with the patch that is on its clip, and that
+/// patch has the row without itself.
+#[test]
+fn what_else_reads_a_row_has_it_as_it_is_shown() {
+    let mut scene = Scene::new("clip-shown");
+    let red = scene.solid("red", RED);
+    let mut faint = clip(1, &red, 0, 30);
+    faint.knobs.insert(Knob::Opacity, 0.5);
+    scene.over(vec![faint]);
+    let (_, _, invert) = scene.of_row(1, "invert");
+    scene.set(1, |clip| clip.through = Some(invert));
+    // A Bypass of nothing: this one shows the row.
+    let (_, _, shown) = scene.of_row(1, "tap");
+    scene.over(vec![clip(2, &Source::Output(shown), 0, 10)]);
+    let middle = |color| [((32, 18), color)];
+    scene.seek(15);
+    scene.shows(scene.timeline, "the row", &middle([0, 128, 128, 128]));
+    scene.shows(invert, "its own patch", &middle([0, 255, 255, 255]));
+    scene.seek(5);
+    scene.shows(shown, "the other", &middle([0, 128, 128, 128]));
+    // Half of it over half of it.
+    scene.shows(scene.timeline, "over the row", &middle([0, 191, 191, 191]));
 }
 
 /// **Two clips that cross through one patch cross as two pictures**, on every frame of it: the last of one, some of each and the first of the other.
@@ -711,7 +748,7 @@ fn a_cross_fade_through_one_patch_is_of_both_clips() {
     let mut second = clip(2, &blue, 8, 12);
     scene.over(vec![clip(1, &red, 0, 12), second.clone()]);
     let bare = scene.film("bare", 20);
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     let invert = scene.between(patch, "invert");
     // A blur, which reads its clip from many places, is of one color what that is.
     let blur = add_on(&mut scene.app, "blur", patch.tab);
@@ -741,69 +778,43 @@ fn a_cross_fade_through_one_patch_is_of_both_clips() {
     assert!(both >= 3, "{both} frames of both");
 }
 
-/// Clips past the most drawn apart show what the one in front does, and the rest are each their
-/// own.
+/// **A patch that is looked at is of its clip where that is on the frame, and of nothing where it is
+/// not**, whether or not the clip is shown through it.
 #[test]
-fn past_the_most_a_clip_shows_the_one_in_front() {
-    let mut scene = Scene::new("clip-most");
-    let most = u32::try_from(MOST).unwrap();
-    let color = |id: u32| [20 * id as u8, 0, 255 - 20 * id as u8, 255];
-    // Each is a strip four pixels wide, the first at the back.
-    for id in 1..=most + 2 {
-        let still = scene.solid(&format!("still{id}"), color(id));
-        let mut strip = clip(id, &still, 0, 10);
-        let left = (id - 1) as f32 / 16.0;
-        strip.knobs.insert(Knob::Left, left);
-        strip.knobs.insert(Knob::Right, 1.0 - left - 1.0 / 16.0);
-        scene.over(vec![strip]);
-    }
-    let patch = scene.patch(1, (64, 36));
-    for id in 2..=most + 2 {
-        scene.set(id, |clip| clip.through = Some(patch.output));
-    }
-    scene.seek(5);
-    let front = most + 2;
-    let want: Vec<_> = (1..=front)
-        .map(|id| {
-            let own = id == front || id < most;
-            let place = (4 * (id as usize - 1) + 2, 18);
-            (place, color(if own { id } else { front }))
-        })
-        .collect();
-    scene.shows(scene.timeline, "each in its strip", &want);
-    assert_eq!(scene.app.takes(patch.output), MOST - 1);
-}
-
-/// **A patch that is looked at while its clip is elsewhere is of the nearest frame of it**, and of
-/// nothing once no clip is shown through it.
-#[test]
-fn off_its_clip_a_patch_shows_the_nearest_frame_of_it() {
+fn off_its_clip_a_patch_is_of_nothing() {
     let mut scene = Scene::new("clip-off");
     let four = scene.gif();
     scene.over(vec![clip(1, &four, 10, 4)]);
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     scene.show(patch.tab);
-    for (frame, want) in [(0, 0), (11, 1), (13, 3), (40, 3), (12, 2), (9, 0)] {
+    let middle = |color| [((32, 18), color)];
+    for (frame, want) in [
+        (0, CLEAR),
+        (11, FOUR[1]),
+        (13, FOUR[3]),
+        (40, CLEAR),
+        (12, FOUR[2]),
+    ] {
         scene.seek(frame);
-        let want = [((32, 18), FOUR[want])];
-        scene.shows(patch.output, &format!("frame {frame}"), &want);
+        scene.shows(patch.output, &format!("frame {frame}"), &middle(want));
     }
     scene.set(1, |clip| clip.through = None);
-    scene.shows(patch.output, "with no clip", &[((32, 18), CLEAR)]);
+    scene.shows(patch.output, "not on the clip", &middle(FOUR[2]));
+    scene.edit(vec![Change::Take(ClipId(1))]);
+    scene.shows(patch.output, "with no clip", &middle(CLEAR));
 }
 
-/// **A Clip and a Lens in one patch** are the clip and what is beneath it: half of each.
+/// **A clip and the row beneath it in one patch**: half of each. The timeline is not drawn for it.
 #[test]
 fn a_patch_may_have_its_clip_and_what_is_beneath_it() {
-    let mut scene = Scene::new("clip-lens");
+    let mut scene = Scene::new("clip-both");
     let ground = scene.still("quarters", 64, &quarters());
     let blue = scene.solid("blue", BLUE);
     scene.over(vec![clip(1, &ground, 0, 40)]);
     scene.over(vec![clip(2, &blue, 0, 20)]);
-    let patch = scene.patch(2, (64, 36));
-    let lens = add_on(&mut scene.app, "lens", patch.tab);
+    let patch = scene.patch(2);
     let mix = add_on(&mut scene.app, "mix", patch.tab);
-    connect(&mut scene.app, (lens, "frame"), (mix, "a"));
+    scene.tag_row(1, (mix, "a"));
     connect(&mut scene.app, (patch.clip.node, "frame"), (mix, "b"));
     connect(&mut scene.app, (mix, "output"), (patch.output, "input"));
     let half = [
@@ -815,25 +826,23 @@ fn a_patch_may_have_its_clip_and_what_is_beneath_it() {
     let timeline = scene.timeline;
     scene.seek(10);
     scene.shows(timeline, "on the timeline", &half);
-    // The patch in front: its timeline is drawn for what is beneath, and only on its clip.
     scene.show(patch.tab);
     scene.shows(patch.output, "in the patch", &half);
-    assert!(scene.app.synth_drawing().contains(&timeline));
-    scene.seek(30);
-    let blue = [((8, 27), [0, 0, 128, 128]), ((56, 9), [0, 0, 128, 128])];
-    scene.shows(patch.output, "past it", &blue);
     assert!(!scene.app.synth_drawing().contains(&timeline));
+    scene.seek(30);
+    let ground = [((8, 27), [128, 0, 0, 128]), ((56, 9), [128, 128, 128, 128])];
+    scene.shows(patch.output, "past the clip", &ground);
 }
 
 /// **A film of a clip through a patch that remembers is the same film twice**, each frame of it
-/// half that frame of the clip and half the one before. The patch warms up on the clip's first
-/// frame for the three it is not on yet.
+/// half that frame of the clip and half the one before. It has nothing to remember for the three the
+/// clip is not on yet.
 #[test]
 fn a_film_through_a_patch_that_remembers_is_the_same_twice() {
     let mut scene = Scene::new("clip-film");
     let four = scene.gif();
     scene.over(vec![clip(1, &four, 3, 4)]);
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     let mix = add_on(&mut scene.app, "mix", patch.tab);
     connect(&mut scene.app, (patch.clip.node, "frame"), (mix, "a"));
     connect(&mut scene.app, (patch.output, "frame"), (mix, "b"));
@@ -854,7 +863,11 @@ fn a_film_through_a_patch_that_remembers_is_the_same_twice() {
     assert!(once == twice, "to the byte");
     let mut trail = [0.0; 4];
     for (i, frame) in once.iter().enumerate() {
-        let of = FOUR[i.saturating_sub(3).min(3)];
+        let of = if (3..7).contains(&i) {
+            FOUR[i - 3]
+        } else {
+            CLEAR
+        };
         trail = std::array::from_fn(|c| 0.5 * trail[c] + 0.5 * f32::from(of[c]));
         // A film is straight.
         let straight = |c: usize| match c {
@@ -873,129 +886,77 @@ fn a_film_through_a_patch_that_remembers_is_the_same_twice() {
     }
 }
 
-/// **Of two clips through a patch that remembers each keeps its own trail**: the one that goes goes
-/// on with what it had, whichever of the two is in front, and the one that comes in goes on from
-/// there as after a cut. The film is the same twice.
+/// **A patch that is a clip on the row it reads is a loop**, and has its own last picture there: half
+/// of that and half red, frame after frame, the same film twice. It stands while the playhead does.
 #[test]
-fn clips_that_cross_through_a_patch_that_remembers_keep_their_own_trails() {
-    let mut scene = Scene::new("clip-trails");
-    let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
-    // Side by side, so each trail is seen. The second is in front from frame 4 to 8.
-    let mut left = clip(1, &red, 0, 12);
-    left.knobs.insert(Knob::Right, 0.5);
-    let mut right = clip(2, &blue, 4, 4);
-    right.knobs.insert(Knob::Left, 0.5);
-    scene.over(vec![left]);
-    scene.over(vec![right]);
-    let patch = scene.patch(1, (64, 36));
-    scene.set(2, |clip| clip.through = Some(patch.output));
-    let mix = add_on(&mut scene.app, "mix", patch.tab);
-    connect(&mut scene.app, (patch.clip.node, "frame"), (mix, "a"));
-    connect(&mut scene.app, (patch.output, "frame"), (mix, "b"));
-    connect(&mut scene.app, (mix, "output"), (patch.output, "input"));
-    let once = scene.film("once", 12);
-    assert!(once == scene.film("twice", 12), "to the byte");
-    let step = |trail: [f32; 4], of: Texel| -> [f32; 4] {
-        std::array::from_fn(|c| 0.5 * trail[c] + 0.5 * f32::from(of[c]))
+fn a_patch_on_the_row_it_reads_has_its_last_picture() {
+    let mut scene = Scene::new("clip-loop");
+    let red = scene.solid("red", RED);
+    scene.over(vec![clip(9, &red, 100, 10)]);
+    let (tab, mix, output) = scene.of_row(9, "invert");
+    let blend = add_on(&mut scene.app, "mix", tab);
+    let color = add_on(&mut scene.app, "color", tab);
+    let set = Command::SetControl {
+        node: color,
+        key: "color",
+        value: ControlValue::Color([1.0, 0.0, 0.0, 1.0]),
     };
-    let (mut one, mut two) = ([0.0; 4], [0.0; 4]);
+    scene.app.apply(set).unwrap();
+    scene.app.apply(Command::RemoveNodes(vec![mix])).unwrap();
+    connect(&mut scene.app, (color, "output"), (blend, "a"));
+    scene.tag_row(9, (blend, "b"));
+    connect(&mut scene.app, (blend, "output"), (output, "input"));
+    let row = scene.row_of(9);
+    let looped = clip(1, &Source::Output(output), 0, 8);
+    scene.edit(vec![Change::Put { row, clip: looped }]);
+
+    let once = scene.film("once", 6);
+    assert!(once == scene.film("twice", 6), "to the byte");
+    let mut trail = 0.0;
     for (i, frame) in once.iter().enumerate() {
-        two = step(if i <= 4 { one } else { two }, BLUE);
-        one = step(one, RED);
-        let straight = |trail: [f32; 4]| -> Texel {
-            std::array::from_fn(|c| match c {
-                3 => trail[3].round() as u8,
-                c => (trail[c] * 255.0 / trail[3]).round() as u8,
-            })
-        };
-        let there = (4..8).contains(&i);
-        let sides = [
-            (16, straight(one)),
-            (48, if there { straight(two) } else { CLEAR }),
-        ];
-        for (x, want) in sides {
-            let got = frame[64 * 18 + x];
-            let off = got.iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
-            assert!(!off, "frame {i} at {x}: {got:?} and not {want:?}");
-        }
+        trail = 0.5 * trail + 127.5;
+        let got = frame[64 * 18 + 32];
+        let off = got[3].abs_diff(trail as u8) > 2 || got[0] < 253 || got[1] > 1;
+        assert!(!off, "frame {i}: {got:?} and not {trail}");
     }
+    scene.app.transport(Transport::Pause);
+    scene.seek(3);
+    scene.until("drawn", |scene| scene.seen(output).is_some());
+    let still = |scene: &Scene| scene.seen(output).unwrap().texels;
+    let was = still(&scene);
+    for _ in 0..5 {
+        scene.tick(0.0);
+    }
+    assert!(still(&scene) == was, "it stands");
 }
 
-/// **A patch of what is beneath it, over two clips, is of what is beneath each**: one that is over
-/// the other has the other in it.
+/// **A clip that is a patch of a row has its own picture on its row**: as it is while the playhead is
+/// on it, as it last was from then on, and none before. Two clips of one patch have one each, and one
+/// that is taken off lets go of its own.
 #[test]
-fn a_lens_patch_under_two_clips_is_of_what_is_beneath_each() {
-    let mut scene = Scene::new("clip-lenses");
-    let ground = scene.solid("ground", [200, 40, 0, 255]);
-    let blue = scene.solid("blue", BLUE);
-    scene.over(vec![clip(1, &ground, 0, 30)]);
-    let mut lower = clip(2, &blue, 0, 30);
-    lower.knobs.insert(Knob::Right, 0.25);
-    let mut upper = clip(3, &blue, 0, 20);
-    upper.knobs.insert(Knob::Left, 0.25);
-    scene.over(vec![lower]);
-    scene.over(vec![upper]);
-    let patch = scene.patch(2, (64, 36));
-    let lens = add_on(&mut scene.app, "lens", patch.tab);
-    let invert = scene.between(patch, "invert");
-    connect(&mut scene.app, (lens, "frame"), (invert, "input"));
-    scene.set(3, |clip| clip.through = Some(patch.output));
-    let (is, not) = ([200, 40, 0, 255], [55, 215, 255, 255]);
-    let timeline = scene.timeline;
-    let places = |colors: [Texel; 3]| [(8, 18), (32, 18), (56, 18)].into_iter().zip(colors);
-    scene.seek(10);
-    let both: Vec<_> = places([not, is, not]).collect();
-    scene.shows(timeline, "one over the other", &both);
-    // The part both are over is turned twice, and the last fourth once by the one in front.
-    let front: Vec<_> = places([not, is, not]).collect();
-    scene.shows(
-        patch.output,
-        "the patch is the one in front",
-        &[front[1], front[2]],
-    );
-    scene.seek(25);
-    let one: Vec<_> = places([not, not, is]).collect();
-    scene.shows(timeline, "one alone", &one);
-    assert_eq!(scene.app.takes(patch.output), 0);
-}
-
-/// **An effect's clip has its own picture on its row**: as it is while the playhead is on it, as it
-/// last was from then on, and none before. Two clips of one patch have one each, and one that is
-/// taken off lets go of its own.
-#[test]
-fn an_effects_clip_keeps_the_last_picture_it_had() {
+fn a_clip_of_a_patch_keeps_the_last_picture_it_had() {
     let mut scene = Scene::new("clip-kept");
     let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
     scene.over(vec![clip(1, &red, 0, 10), clip(2, &blue, 10, 30)]);
     let timeline = scene.timeline;
     scene.app.transport(Transport::Pause);
     scene.seek(35);
-    let over = Beneath {
-        clicked: None,
-        at: 0,
-    };
-    scene.app.add_effect(timeline, "invert", over);
-    scene.app.end_gesture();
-    let first = scene.app.desk_mut(timeline).selected.first().copied();
-    let first = first.expect("a new one is chosen").0;
-    scene.set(first, |clip| clip.length = 10);
-    let held = scene.app.graph().get(timeline).unwrap().timeline().unwrap();
-    let source = held.clip(ClipId(first)).unwrap().source.clone();
-    let output = source.output().unwrap();
-    scene.over(vec![clip(50, &source, 10, 10)]);
+    let (tab, _, output) = scene.of_row(1, "invert");
+    let source = Source::Output(output);
+    scene.over(vec![clip(49, &source, 0, 10), clip(50, &source, 10, 10)]);
     let (cyan, yellow) = ([0, 255, 255, 255], [255, 255, 0, 255]);
     scene.shows(timeline, "neither", &[((32, 18), BLUE)]);
-    scene.pictures("neither yet", &[(first, None), (50, None)]);
+    scene.pictures("neither yet", &[(49, None), (50, None)]);
 
     scene.seek(5);
-    scene.pictures("on one", &[(first, Some(cyan)), (50, None)]);
+    scene.pictures("on one", &[(49, Some(cyan)), (50, None)]);
     scene.seek(15);
-    let both = [(first, Some(cyan)), (50, Some(yellow))];
+    let both = [(49, Some(cyan)), (50, Some(yellow))];
     scene.pictures("on the other", &both);
     scene.seek(35);
     scene.pictures("on neither", &both);
     // The same textures, tick after tick: nothing is drawn for them.
-    let textures = |scene: &Scene| [first, 50].map(|id| scene.pictured(id).unwrap().texture);
+    let textures = |scene: &Scene| [49, 50].map(|id| scene.pictured(id).unwrap().texture);
     let before = textures(&scene);
     for _ in 0..10 {
         scene.tick(0.0);
@@ -1003,53 +964,29 @@ fn an_effects_clip_keeps_the_last_picture_it_had() {
     assert_eq!(before, textures(&scene));
 
     // Its patch, looked at by itself, is of no clip.
-    scene.show(scene.app.graph().patch_of(output).unwrap());
+    scene.show(tab);
     scene.pictures("its patch in front", &both);
     scene.film("film", 25);
     scene.pictures("after a film", &both);
 
     scene.app.end_gesture();
-    scene.edit(vec![Change::Take(ClipId(first))]);
-    scene.pictures("taken off", &[(first, None), (50, Some(yellow))]);
+    scene.edit(vec![Change::Take(ClipId(49))]);
+    scene.pictures("taken off", &[(49, None), (50, Some(yellow))]);
     assert!(scene.app.undo());
     let held = scene.app.graph().get(timeline).unwrap().timeline().unwrap();
-    assert!(held.clip(ClipId(first)).is_some());
-    scene.pictures("put back", &[(first, None), (50, Some(yellow))]);
-}
-
-/// Two clips of one patch on the same frame each have their own, and a frame on, each the last.
-#[test]
-fn two_clips_of_an_effect_on_one_frame_have_a_picture_each() {
-    let mut scene = Scene::new("clip-kept-two");
-    let ground = scene.solid("ground", [200, 40, 0, 255]);
-    let blue = scene.solid("blue", BLUE);
-    scene.over(vec![clip(1, &ground, 0, 40)]);
-    scene.over(vec![clip(2, &blue, 0, 20)]);
-    let patch = scene.patch(2, (64, 36));
-    let lens = add_on(&mut scene.app, "lens", patch.tab);
-    let invert = scene.between(patch, "invert");
-    connect(&mut scene.app, (lens, "frame"), (invert, "input"));
-    let own = Source::Output(patch.output);
-    scene.set(2, |clip| (clip.through, clip.source) = (None, own.clone()));
-    scene.over(vec![clip(3, &own, 0, 20)]);
-    let (once, twice) = ([55, 215, 255, 255], [200, 40, 0, 255]);
-    scene.seek(10);
-    scene.pictures("both", &[(2, Some(once)), (3, Some(twice))]);
-    scene.seek(30);
-    scene.pictures("after both", &[(2, Some(once)), (3, Some(twice))]);
-    assert_eq!(scene.app.takes(patch.output), 0);
+    assert!(held.clip(ClipId(49)).is_some());
+    scene.pictures("put back", &[(49, None), (50, Some(yellow))]);
 }
 
 /// **A film of a patch by itself plays its timeline from the start with it**, wherever that was
-/// left: the clip on its own frames and the nearest one off them, and what is beneath it on those
-/// alone. The timeline is where it was afterwards.
+/// left, and has what is on the frame. The timeline is where it was afterwards.
 #[test]
 fn a_film_of_the_patch_plays_its_timeline_with_it() {
     let mut scene = Scene::new("clip-patch-film");
     let (four, blue) = (scene.gif(), scene.solid("blue", BLUE));
     scene.over(vec![clip(2, &blue, 0, 20)]);
     scene.over(vec![clip(1, &four, 3, 4)]);
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     let first = scene.app.graph().default_workspace();
     scene.show(patch.tab);
     scene.seek(5);
@@ -1058,23 +995,18 @@ fn a_film_of_the_patch_plays_its_timeline_with_it() {
     scene.tick(0.0);
     let film = scene.film_of(patch.output, "clip", 9);
     for (i, frame) in film.iter().enumerate() {
-        let want = FOUR[i.saturating_sub(3).min(3)];
+        let want = if (3..7).contains(&i) {
+            FOUR[i - 3]
+        } else {
+            CLEAR
+        };
         assert!(close(frame[64 * 18 + 32], want), "frame {i}");
     }
-    let lens = add_on(&mut scene.app, "lens", patch.tab);
-    connect(&mut scene.app, (lens, "frame"), (patch.output, "input"));
-    let film = scene.film_of(patch.output, "lens", 9);
-    for (i, frame) in film.iter().enumerate() {
-        let want = if (3..7).contains(&i) { BLUE } else { CLEAR };
-        assert!(close(frame[64 * 18 + 32], want), "frame {i} beneath");
-    }
-    let clip = patch.clip.node;
-    connect(&mut scene.app, (clip, "frame"), (patch.output, "input"));
     scene.show(patch.tab);
     scene.shows(patch.output, "after", &[((32, 18), FOUR[2])]);
 }
 
-/// **What measures a Clip measures it as it is on that frame**: a patch of the mean color of its
+/// **What measures a clip measures it as it is on that frame**: a patch of the mean color of its
 /// clip, whose reading is back a frame or two later as every reading is. And a thumbnail in the
 /// patch is of the frame the playhead is on.
 #[test]
@@ -1082,7 +1014,7 @@ fn a_clip_is_measured_and_thumbnailed_as_it_is_this_frame() {
     let mut scene = Scene::new("clip-measured");
     let four = scene.gif();
     scene.over(vec![clip(1, &four, 0, 4)]);
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     let tap = add_on(&mut scene.app, "tap", patch.tab);
     connect(&mut scene.app, (patch.clip.node, "frame"), (tap, "input"));
     connect(&mut scene.app, (tap, "color"), (patch.output, "input"));
@@ -1093,35 +1025,72 @@ fn a_clip_is_measured_and_thumbnailed_as_it_is_this_frame() {
         assert!(is_of(i - 1) || is_of(i - 2), "frame {i} is of {got:?}");
     }
 
+    let invert = add_on(&mut scene.app, "invert", patch.tab);
+    connect(
+        &mut scene.app,
+        (patch.clip.node, "frame"),
+        (invert, "input"),
+    );
+    let port = PortRef::new(invert, "output");
     scene.show(patch.tab);
-    for (frame, want) in [(2, 2), (0, 0), (30, 3)] {
+    let negative = |[r, g, b, a]: Texel| [255 - r, 255 - g, 255 - b, a];
+    for (frame, want) in [(2, negative(FOUR[2])), (0, negative(FOUR[0])), (30, CLEAR)] {
         scene.seek(frame);
         scene.until(&format!("the thumbnail at {frame}"), |scene| {
             let thumbs = &scene.app.snapshot().thumbs;
-            thumbs.get(&patch.clip).is_some_and(|thumb| {
+            thumbs.get(&port).is_some_and(|thumb| {
                 let mut cells = thumb.words.iter().map(|word| word.to_le_bytes());
-                cells.all(|cell| close(cell, FOUR[want]))
+                cells.all(|cell| close(cell, want))
             })
         });
     }
 }
 
-/// **One Clip node in two Outputs is each one's own clip.**
+/// **How loud a sound is on a frame is in that frame**: a mix by a row of sounds, half of it where
+/// the sound is half as loud, the same film twice and the same picture looked at.
 #[test]
-fn one_clip_node_is_the_clip_of_each_output_it_is_in() {
-    let mut scene = Scene::new("clip-shared");
+fn a_film_by_the_sound_is_the_same_twice() {
+    let mut scene = Scene::new("clip-loud");
+    let half = |i: usize| [if i.is_multiple_of(2) { 16384 } else { -16384 }; 2];
+    let file = "assets/half.wav".to_owned();
+    media::wav(&scene.root.join(&file), (0..media::RATE).map(half));
     let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
-    let mut left = clip(1, &red, 0, 30);
-    left.knobs.insert(Knob::Right, 0.5);
-    scene.over(vec![clip(2, &blue, 0, 30)]);
-    scene.over(vec![left]);
-    let patch = scene.patch(1, (64, 36));
-    let other = add_on(&mut scene.app, "output", patch.tab);
-    connect(&mut scene.app, (patch.clip.node, "frame"), (other, "input"));
-    scene.set(2, |clip| clip.through = Some(other));
+    scene.over(vec![clip(3, &blue, 0, 10)]);
+    scene.over(vec![clip(1, &red, 0, 10)]);
+    let held = scene
+        .app
+        .graph()
+        .get(scene.timeline)
+        .unwrap()
+        .timeline()
+        .unwrap();
+    let row = held
+        .rows
+        .iter()
+        .find(|r| r.kind == RowKind::Sound)
+        .unwrap()
+        .id;
+    let sound = clip(2, &Source::Sound(file), 4, 4);
+    scene.edit(vec![Change::Put { row, clip: sound }]);
+    let patch = scene.patch(1);
+    let mix = add_on(&mut scene.app, "mix", patch.tab);
+    connect(&mut scene.app, (patch.clip.node, "frame"), (mix, "a"));
+    scene.tag_row(3, (mix, "b"));
+    connect(&mut scene.app, (mix, "output"), (patch.output, "input"));
+    let (timeline, to) = (scene.timeline, PortRef::new(mix, "amount"));
+    let of = Of::Row(row);
+    scene.app.apply(Command::Tag { timeline, of, to }).unwrap();
+
+    let once = scene.film("once", 10);
+    assert!(once == scene.film("twice", 10), "to the byte");
+    let middle: Vec<Texel> = once.iter().map(|frame| frame[64 * 18 + 32]).collect();
+    let half = [128, 0, 128, 255];
+    // A frame is its middle, and what is before that is of the frame before too.
+    for (i, want) in [(0, RED), (3, RED), (5, half), (7, half), (9, RED)] {
+        assert!(close(middle[i], want), "frame {i} of {middle:?}");
+    }
     scene.seek(5);
-    let timeline = scene.timeline;
-    scene.shows(timeline, "both", &[((8, 18), RED), ((56, 18), BLUE)]);
+    scene.shows(timeline, "looked at", &[((32, 18), half)]);
 }
 
 /// **A clip on screen does not blink when a patch is made of it**: it is shown as it is until the
@@ -1134,7 +1103,7 @@ fn a_clip_is_shown_bare_until_its_patch_can_draw() {
     let timeline = scene.timeline;
     scene.seek(5);
     scene.shows(timeline, "bare", &[((32, 18), RED)]);
-    let patch = scene.patch(1, (64, 36));
+    let patch = scene.patch(1);
     let shows = |scene: &Scene| scene.seen(timeline).unwrap().at(32, 18);
     for i in 0..30 {
         scene.tick(0.0);

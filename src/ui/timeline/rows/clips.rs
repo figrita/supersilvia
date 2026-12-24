@@ -445,7 +445,7 @@ impl Drawing<'_, '_> {
             }
             if let Source::Output(node) = clip.source {
                 let on = self.view.node;
-                if !self.view.is_effect(clip) {
+                if !self.view.reads_a_tag(clip) {
                     thumbnail = self.patch(painter, below, (node, None));
                 } else if self.view.media.pictured(on, clip.id) {
                     thumbnail = self.patch(painter, below, (on, Some(clip.id)));

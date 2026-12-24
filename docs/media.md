@@ -1240,7 +1240,7 @@ speed. Past either end of the file the nearest frame there is stays.
 **An automation row's number is its curve at the frame under the playhead**, or at the part of one
 (`Automation::at`, by `Synth::cue_of_row`), worked out each tick from its keys and the playhead
 alone. So a film of the timeline, or of a patch the row goes into, has the same number on every frame
-as playing it has. A patch one goes into plays with its timeline, as one that a clip shows does.
+as playing it has. A patch one goes into plays with its timeline, as one that reads a tag does.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
@@ -1273,12 +1273,10 @@ shows nothing, and the node says which.
 conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
 Outputs start from black. So it is the same film twice.
 
-**A clip shown through a patch is played as any is**, and its picture goes to the patch
-(`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
-frame, the nearest one is opened at the nearest frame it has. **The patches on clips that begin within
-a second run before their cut** (`Layers::warming`), the way the playhead goes, with their clip's
-first frame, so one with memory has some when it is seen. A render runs those of its first frame
-through its warm-up.
+**The patches on clips that begin within a second run before their cut** (`Layers::warming`), the way
+the playhead goes, so one with memory has some when it is seen. What such a patch reads of the
+timeline is what is on the frame meanwhile. A render runs those of its first frame through its
+warm-up.
 
 **A copy that will not open, or stops giving frames, is opened again, and then made again once**
 (`Film::lose`). One that is no better after that is an error the node names, and is tried again every
@@ -1287,6 +1285,29 @@ where a later one comes for the one that was asked, that one is missing. A secon
 and if it says as much within two seconds the copy is made again, once. A copy and a soundtrack are on
 the disk before they have their names (`clip::landed`), so a machine that goes off leaves neither with
 holes.
+
+### A tag is rows and clips in a patch
+
+A row of a timeline, or some of its clips, goes into a patch by a cable from its **tag**: a node that
+says which (`timeline::tag::Of`) and has one port ([nodes.md](nodes.md#tags)). It is made with its
+first cable and goes with its last, or with its row. A clip's tag stays while it has a cable, also
+with no clip left, and is transparent then: a clip that is cut out and pasted back is in it again. A
+clip made from one in a tag is in that tag too, and so is one that is put through the patch the tag
+goes into.
+
+**A tag of pictures is those clips alone at the playhead**: placed, cropped, faded and cross-faded
+over nothing, at the size of the timeline's frame. A row that is off is left out of the film and
+**still goes into patches**, so it can be there for a patch alone. A clip that is off is left out of
+both. Where nothing is on, the tag is transparent. The timeline's node gives the layers
+(`Layers::tags`), only of the tags something draws from, and opens the files of a row that is off only
+for those. [rendering.md](rendering.md#a-timelines-picture) has how they are drawn.
+
+**A tag of sounds is a number: how loud those are at the playhead** (`Tracks::loud`), with their
+Volume, their fades and what they cross into, 0 to 1 on the scale of [Audio In](#the-sound-as-numbers)'s
+Level: the root of the mean square of the last 1024 samples up to there. It is worked out from the
+mix and the place alone, so it is the same playing, paused, scrubbed and in a film. A row that is off
+is not heard and has its number all the same. Its timeline ticks ahead of the rest, so a patch has
+this tick's.
 
 ### A timeline's words
 
@@ -1311,8 +1332,8 @@ are the outline's own, so it costs no blur.
 
 **Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
 largest their clip has while it is on, up to four times and 8000 pixels a side. A Scale that moves is
-one picture for the whole clip and not one a frame. Through a patch words are drawn at the frame's
-size, and a Scale enlarges the patch's picture.
+one picture for the whole clip and not one a frame. That is so in a patch too, which has them as
+they are in the frame.
 
 ### A timeline's sound
 
@@ -1349,7 +1370,7 @@ fast one as many as there is time for. Held still it is silent. It is what the s
 both have, as playing is. A timeline that has not got the show's playhead is put somewhere without a
 sound, so nobody hears one being set while the show is out.
 
-**A timeline is heard where it is seen**: at full on its own tab and on a patch of it, in its own
+**A timeline is heard where it is seen**: at full on its own tab and on a patch that reads it, in its own
 window and sent out; on a deck by the deck's share of the fade, the two shares of one power. While the timeline in front,
 or the one being rendered, has sounds of its own, the Main Input is silent on the speakers, so what
 is heard is what the file will have and never the soundtrack twice. The Main Input is analyzed all

@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The patches made from a timeline: one of a clip, a workspace with the clip in it and an Output,
-//! that the clip is shown through from then on; and an effect, which is a clip of a patch of what is
-//! beneath it.
+//! What is made for a patch from a timeline: a patch of a clip, which is a workspace with an Output
+//! that the clip goes into and is shown through from then on, and a row that moves a number.
 
 use crate::app::App;
 use crate::command::{Command, Seed};
 use crate::graph::{NodeId, PortRef, WorkspaceKind};
-use crate::timeline::layer::Beneath;
 use crate::timeline::{ClipId, Source, Timeline};
 use std::collections::HashSet;
 use std::path::Path;
@@ -25,11 +23,10 @@ impl App {
         let Some(source) = held.clip(clip).map(|c| &c.source) else {
             return;
         };
-        let size = self.clip_size(&held, source);
         let seed = Seed::Clip {
             timeline,
             clip,
-            size,
+            size: held.frame,
         };
         let command = Command::AddWorkspace {
             name: self.free_name(&stem(source)),
@@ -59,45 +56,8 @@ impl App {
         }
     }
 
-    /// Put an effect over what is beneath a place on a timeline, as a clip of its own, without
-    /// leaving the timeline.
-    pub fn add_effect(&mut self, timeline: NodeId, slug: &'static str, over: Beneath) {
-        if self.refuse_while_rendering() {
-            return;
-        }
-        let Some(held) = self.timeline_of(timeline) else {
-            return;
-        };
-        let made = self.apply(Command::AddWorkspace {
-            name: self.free_name(crate::nodes::label_of(slug)),
-            kind: WorkspaceKind::Video,
-            layout: self.prefs.get().default_layout,
-            seed: Seed::Effect {
-                slug,
-                timeline,
-                over,
-                size: held.frame,
-            },
-        });
-        if let Err(e) = made {
-            self.fail(format!("no effect was added: {e}"));
-            return;
-        }
-        // The clip it made is the first thing named after all there was.
-        self.desk_mut(timeline).choose_effect(ClipId(held.next()));
-    }
-
     fn timeline_of(&self, node: NodeId) -> Option<Arc<Timeline>> {
         self.doc.graph().get(node)?.timeline().cloned()
-    }
-
-    /// How large the picture of a clip is. Words are drawn on the whole frame, and what has not
-    /// been measured fills it.
-    fn clip_size(&self, held: &Timeline, source: &Source) -> (u32, u32) {
-        let file = source.asset();
-        let shape = file.and_then(|file| self.media.shapes().get(file));
-        let size = shape.and_then(|shape| shape.as_ref().ok()?.size);
-        size.unwrap_or(held.frame)
     }
 
     /// `name` for a workspace, counted where there is one of that name.

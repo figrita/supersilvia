@@ -75,7 +75,7 @@ fn used(timeline: &Timeline) {
         let clip = timeline.clip(id).unwrap();
         for at in [clip.start, clip.end() - 1, clip.start + clip.length / 2] {
             let _ = clip.second_at(at, timeline.fps);
-            let _ = timeline.layers(at, |_| Some(Picture::Output(NodeId(3))));
+            let _ = timeline.layers(at, None, |_| Some(Picture::Output(NodeId(3))));
             try_out(cutting(timeline, &set, at));
             try_out(trimming(timeline, id, End::Start, at, ten));
             try_out(trimming(timeline, id, End::Finish, at, ten));

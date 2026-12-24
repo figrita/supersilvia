@@ -2,13 +2,11 @@
 
 //! Which timeline is in front: the one whose tab is, or the one that a patch in front is of.
 //!
-//! A patch is of a timeline where a clip is shown through one of its Outputs, or where one of them
-//! is a clip and is made of what is beneath it, or where an automation row goes into it. It is
-//! worked on as that timeline is, playing.
+//! A patch is of a timeline where a tag or an automation row of that goes into it. It is worked on
+//! as that timeline is, playing.
 
 use crate::app::App;
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};
-use crate::nodes::automationrow::VALUE;
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -52,28 +50,13 @@ impl App {
 
 /// The timelines that the patch on this workspace is of, by id.
 fn timelines_of(graph: &Graph, on: WorkspaceId) -> BTreeSet<NodeId> {
-    let here = |id: &NodeId| {
-        let node = graph.get(*id);
-        node.is_some_and(|n| n.def.is_output && n.workspaces.contains(&on))
-    };
-    let outputs: BTreeSet<NodeId> = graph.iter().map(|(id, _)| id).filter(here).collect();
-    let over = |id: &&NodeId| !crate::app::link::asks(graph, **id).beneath.is_empty();
-    let over: BTreeSet<NodeId> = outputs.iter().filter(over).copied().collect();
     let is_here = |id| graph.get(id).is_some_and(|n| n.workspaces.contains(&on));
-    let drives = |timeline: NodeId| {
-        let rows = graph.automation_of(timeline);
-        let mut into = rows.flat_map(|(row, _)| graph.targets_of(PortRef::new(row, VALUE)));
-        into.any(|to| is_here(to.node))
-    };
-    let timelines = graph.iter().filter_map(|(id, n)| Some((id, n.timeline()?)));
-    timelines
-        .filter(|(id, timeline)| {
-            let mut clips = timeline.rows.iter().flat_map(|row| &row.clips);
-            clips.any(|clip| {
-                let through = clip.through.is_some_and(|output| outputs.contains(&output));
-                through || clip.source.output().is_some_and(|o| over.contains(&o))
-            }) || drives(*id)
-        })
-        .map(|(id, _)| id)
+    let rows = graph.iter().filter(|(id, node)| {
+        let ports = node.def.outputs.iter();
+        let mut into = ports.flat_map(|o| graph.targets_of(PortRef::new(*id, o.key)));
+        let is_row = node.automation().is_some() || node.tag().is_some();
+        is_row && into.any(|to| is_here(to.node))
+    });
+    rows.filter_map(|(id, _)| Some(graph.timeline_of(id)?.0))
         .collect()
 }

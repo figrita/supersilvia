@@ -630,14 +630,6 @@ impl Graph {
         outputs.filter_map(|output| self.patch_of(output)).collect()
     }
 
-    /// Whether this Output's patch is made of what a timeline gives it: the clip that is shown
-    /// through it, or what is beneath its own. There is a node on its workspace that gives that.
-    pub fn is_given(&self, output: NodeId, what: crate::timeline::Given) -> bool {
-        let on = self.get(output).into_iter().flat_map(|n| &n.workspaces);
-        let mut nodes = on.flat_map(|w| self.on_workspace(*w));
-        nodes.any(|(_, node)| node.def.outputs.iter().any(|o| o.given == Some(what)))
-    }
-
     /// The timeline a workspace is, and the node that holds it: none on a canvas.
     pub fn timeline_on(&self, id: WorkspaceId) -> Option<(NodeId, &Arc<Timeline>)> {
         self.workspace(id)
@@ -673,19 +665,15 @@ impl Graph {
         on.workspaces.iter().find_map(|on| self.timeline_on(*on))
     }
 
-    /// The tags an Output is drawn from, over any cable. Another Output's frame is a picture that
-    /// is drawn already, so what that one reads is its own.
+    /// The tags an Output is drawn from, over any cable and through other Outputs.
     pub fn tags_into(&self, output: NodeId) -> BTreeSet<NodeId> {
         let mut found = BTreeSet::new();
         let mut seen = HashSet::from([output]);
         let mut stack = vec![output];
         while let Some(id) = stack.pop() {
-            for cable in self.cables_into(id) {
+            for cable in self.cables_into(id).iter().filter(|c| c.flow.is_data()) {
                 let from = cable.from.node;
-                let Some(node) = self.get(from).filter(|n| !n.def.is_output) else {
-                    continue;
-                };
-                if node.tag().is_some() {
+                if self.get(from).is_some_and(|n| n.tag().is_some()) {
                     found.insert(from);
                 } else if seen.insert(from) {
                     stack.push(from);
