@@ -42,6 +42,13 @@ pub struct Paces<'a> {
     pub rippling: bool,
 }
 
+/// What clips that are linked go at the speed of: the first of them that plays, a picture before
+/// its sound.
+pub(super) fn lead<'a>(timeline: &'a Timeline, linked: &BTreeSet<ClipId>) -> Option<&'a Clip> {
+    let mut here = timeline.clips().filter(|c| linked.contains(&c.id));
+    here.find(|c| c.source.is_timed() && c.speed != 0.0)
+}
+
 /// The timeline with each of these clips, and what is linked to it, as [`keying`] has it. `set` is
 /// told how far into the clip the playhead is, or its end nearest that.
 pub fn pacing_all(
@@ -54,12 +61,8 @@ pub fn pacing_all(
     let mut left = of.ids.clone();
     while let Some(id) = left.first().copied() {
         let linked = timeline.linked(id);
-        // Those that are linked go at one speed: what the first of them that plays was at, the
-        // picture before its sound.
-        let plays = |c: &&Clip| c.source.is_timed() && c.speed != 0.0;
-        let mut here =
-            (timeline.clips()).filter(|c| linked.contains(&c.id) && left.contains(&c.id));
-        let lead = here.find(plays).or_else(|| timeline.clip(id));
+        let here = linked.intersection(&left).copied().collect();
+        let lead = lead(timeline, &here).or_else(|| timeline.clip(id));
         left.retain(|other| *other != id && !linked.contains(other));
         let Some(clip) = lead else {
             continue;

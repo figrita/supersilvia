@@ -4362,12 +4362,14 @@ kept while the app runs; until then the tiles are there and empty.
   make it as long as one large one.
 - **Ramp** (`side/ramp.rs`, `edit::Ramp`), under the speeds, is a speed that moves in one choice:
   *Slow in the middle*, *Fast in the middle*, *Slow down* and *Speed up*, [tiles](#tiles) of the line
-  each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, over the whole of
-  the clip as long as that then is, from twice as fast as the clip was to half as fast. The clip
-  plays the part it played. A second choice starts from the speed the clip had before the first, and
-  one made over keys put by hand starts from their speed all in all. The row says *Keys* where the
-  keys are no ramp's, and where a trim has left only a part of a ramp: the pictures stay where they
-  were, and choosing the ramp again spreads it over the clip as it is.
+  each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, from fast to a
+  quarter of that, over the whole of the clip. **The clip stays on its frames and plays the part it
+  played**: the keys come to the speed it had all in all, so nothing after it moves and no gap opens,
+  and *Even* is that speed again however many were chosen before. A clip near the fastest or the
+  slowest there is gets a flatter one. A sound that is linked is in step on every frame, and where it
+  goes on past its picture it is at the speed there was. The row says *Keys* where the keys are no
+  ramp's, and where a trim has left only a part of a ramp: choosing the ramp again spreads it over
+  the clip as it is.
 - **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
   *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
   it has. One of them puts a key
