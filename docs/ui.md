@@ -4273,7 +4273,7 @@ is. The status line says what came, how many did not and why.
 again at each moment from the timeline it began on, so what it does depends on where the hand is
 and not on how it got there, and the whole of it is one step to undo. `edit::restating` says it as
 the document has it by then. Back where it began, or put back with `Escape`, it leaves no step
-(`Effects::cancel_timeline`).
+(`Effects::cancel_timeline`). An edit the timeline refuses is not done, and the status line says why.
 
 | A hand | What it does |
 |---|---|

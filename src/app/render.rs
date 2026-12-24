@@ -111,7 +111,13 @@ impl App {
         self.synth_runs()?;
         self.playing_output(output)?;
         if settings.frames == 0 {
-            return Err("a render of no frames".to_string());
+            let of_timeline =
+                (self.doc.graph().get(output)).is_some_and(|n| n.timeline().is_some());
+            return Err(if of_timeline {
+                "there is nothing on the timeline inside its range".to_string()
+            } else {
+                "a render of no frames".to_string()
+            });
         }
         if settings.format == Format::Video {
             super::record::encoder_here()?;

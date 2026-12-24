@@ -1497,8 +1497,15 @@ impl App {
         for command in out.commands {
             if let crate::command::Command::SetOption { node, key, value } = command {
                 self.choose_option(node, key, value);
-            } else if let Err(err) = self.apply(command) {
+                continue;
+            }
+            let of_timeline = matches!(command, crate::command::Command::EditTimeline { .. });
+            if let Err(err) = self.apply(command) {
                 log::debug!("command refused: {err}");
+                // A clip that does not go where it was put looks like a hand that missed.
+                if of_timeline {
+                    self.media.set_status(format!("not done: {err}"));
+                }
             }
         }
         // After the drag's own moves, so a drop on a tab is the step after them.

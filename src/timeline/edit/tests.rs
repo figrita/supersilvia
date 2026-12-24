@@ -590,6 +590,26 @@ fn copies_are_new_clips_with_links_of_their_own() {
     assert!(copies.iter().all(|c| after.clip(*c).unwrap().start == 200));
 }
 
+/// **The range plays as far as there are clips**, and is kept as it was set: with clips there
+/// again it is as long as before.
+#[test]
+fn a_range_ends_where_the_clips_do() {
+    let (timeline, ids) = with(&[(0, 50), (50, 50)]);
+    let ranged = |range| timeline.apply(&[Change::Range(Some(range))]).unwrap();
+    let set = ranged((10, 90));
+    assert_eq!(set.span(), (10, 90));
+    let shorter = set
+        .apply(&removing(&set, &BTreeSet::from([ids[1]])))
+        .unwrap();
+    assert_eq!((shorter.span(), shorter.range), ((10, 50), Some((10, 90))));
+    // One with no clip in it has no frame in it.
+    let set = ranged((60, 90));
+    let none = set
+        .apply(&removing(&set, &BTreeSet::from([ids[1]])))
+        .unwrap();
+    assert_eq!(none.span(), (50, 50));
+}
+
 /// **A copy lasts the seconds it did on a timeline of another rate**, with its fades, and what
 /// met still meets.
 #[test]
