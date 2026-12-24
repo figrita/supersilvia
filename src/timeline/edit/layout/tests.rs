@@ -2,7 +2,7 @@
 
 use super::super::tests::set;
 use super::*;
-use crate::timeline::edit::{Motion, animating};
+use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::{Row, RowId, Source};
 
 const WIDE: (u32, u32) = (1920, 1080);
@@ -190,7 +190,15 @@ fn a_picture_in_a_cell_stands_still_and_upright() {
         clip.set(Knob::Turn, 0.23);
         clip.set(Knob::Round, 0.5);
     });
-    let zoom = animating(&still, &set(&[1]), Motion::ZoomIn, |_| Some(WIDE));
+    let zoom = setting(&still, &set(&[1]), |clip| {
+        let key = |at, value| Key {
+            at,
+            value,
+            ease: Ease::Smooth,
+        };
+        let keys = Curve::try_from(vec![key(0, 1.0), key(40, 1.2)]).unwrap();
+        clip.curves.insert(Knob::Scale, keys);
+    });
     let moving = still.apply(&zoom).unwrap();
     assert_eq!(says(&moving, &[1], WIDE), None);
     let half = laid(&moving, &[1], "Left half", WIDE);

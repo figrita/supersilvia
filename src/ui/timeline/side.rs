@@ -11,7 +11,6 @@ mod clip;
 mod effects;
 mod layout;
 mod length;
-mod motion;
 mod output;
 mod paint;
 mod ramp;

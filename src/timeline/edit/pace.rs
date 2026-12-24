@@ -2,7 +2,7 @@
 
 //! How fast a clip goes through its source: all the way through, or by keys.
 
-use super::{Change, Seated, lifted, longest, motion, ripple, seat, setting, whole_of};
+use super::{Change, Seated, lifted, longest, ripple, seat, setting, whole_of};
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, Shape, Source, Timeline};
 use std::collections::BTreeSet;
 
@@ -131,8 +131,6 @@ fn paced(clip: &Clip, to: &Clip) -> Clip {
 /// comes in by. The other way round, it plays the same part from its end. Its other keys stay on
 /// what they were on, but for those `set` moved.
 ///
-/// A motion is over the whole of it after as it was before ([`motion`]).
-///
 /// Its length is whole frames, so a part of one is lost each time: a drag through many speeds
 /// asks it of the timeline the drag began on.
 fn pacing(
@@ -183,7 +181,6 @@ fn pacing(
         if speed * was.speed < 0.0 {
             clip.from = was.second_at(was.end() - 1, timeline.fps).max(0.0);
         }
-        let moves = motion::moves(own, timeline.frame);
         if speed != 0.0 && was.speed != 0.0 {
             let now = clip.clone();
             let along = |at: f64| along(&was, &now, at);
@@ -206,9 +203,6 @@ fn pacing(
             clip.length = clip.length.min(longest);
         }
         clip.length = clip.length.max(least);
-        if moves {
-            motion::spread(&mut clip);
-        }
         clip.fit_fades(End::Start);
         (kind, level, clip)
     });

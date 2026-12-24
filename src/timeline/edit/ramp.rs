@@ -14,7 +14,7 @@
 //! after it, it goes there at the speed there was.
 
 use super::pace::{Keys, Paces, lead, pacing_all};
-use super::{motion, setting};
+use super::setting;
 use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::{Clip, ClipId, Frames, Knob, SPEEDS, Shape, Source, Timeline};
 
@@ -174,9 +174,6 @@ fn follow(clip: &mut Clip, was: &Clip, now: &Clip, of: &Timeline) {
         .filter(|(knob, _)| **knob != Knob::Speed)
     {
         curve.retime(|at| along(at).map_or(at, |at| at.round() as Frames));
-    }
-    if motion::moves(&had, of.frame) {
-        motion::spread(clip);
     }
 }
 

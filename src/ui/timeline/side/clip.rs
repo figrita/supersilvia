@@ -242,7 +242,6 @@ fn place(
             set(view, out, "Mirror", &pictures.ids, |c| c.mirror = i == 1);
         }
         super::layout::show(ui, rows, desk, view, pictures, out);
-        super::motion::show(ui, rows, &mut desk.side, view, pictures, out);
     }
     if rows.section(ui, CROP, &mut desk.side) {
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {

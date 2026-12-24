@@ -1127,7 +1127,6 @@ fn a_length_is_typed_for_all_that_are_chosen() {
     });
     tab.edit(clips.to_vec());
     tab.select(&[10, 11, 12]);
-    pick(&mut tab, "choose motion", "motion Zoom in");
     let places = |tab: &Tab<'_>| [10, 11, 12].map(|id| (tab.clip(id).start, tab.clip(id).length));
     let steps = tab.h.state().undo_len();
     assert!(tab.h.query_by_label("clip length —").is_some());
@@ -1135,8 +1134,6 @@ fn a_length_is_typed_for_all_that_are_chosen() {
     assert_eq!(places(&tab), [(0, 60), (90, 60), (200, 60)]);
     assert!(tab.h.query_by_label("clip length 2.00 s").is_some());
     assert_eq!(tab.h.state().undo_len(), steps + 1);
-    // Each still moves for as long as it is on, and nothing has made a transition.
-    assert!(tab.h.query_by_label("choose motion Zoom in").is_some());
     type_into(&mut tab, "clip length ", "10");
     assert_eq!(places(&tab), [(0, 90), (90, 110), (200, 300)]);
 
@@ -3191,63 +3188,6 @@ fn the_levels_are_shown_beside_the_frame_or_over_its_foot() {
     assert_eq!(shown(&tab), [false; 4]);
     // The change of the frame's shape is the only step.
     assert_eq!(tab.h.state().undo_len(), steps + 1);
-}
-
-/// **A picture is set moving from a row of pictures**, by keys like any others, and one step takes
-/// them off.
-#[test]
-fn a_motion_is_chosen_from_tiles() {
-    let mut tab = Tab::new();
-    let clips = [(10, 0, 90), (11, 90, 60)].map(|(id, start, long)| {
-        let clip = tab.patch_clip(id, start, long);
-        Change::Put { row: ROW, clip }
-    });
-    tab.edit(clips.to_vec());
-    tab.select(&[10, 11]);
-    let says = |tab: &Tab<'_>| {
-        let button = tab.h.get_by_label_contains("choose motion");
-        let name = button.accesskit_node().label().unwrap_or_default();
-        name.trim_start_matches("choose motion ").to_owned()
-    };
-    let choose = |tab: &mut Tab<'_>, name: &str| {
-        pick(tab, "choose motion", &format!("motion {name}"));
-        let left = tab.h.query_by_label("motion Zoom out");
-        assert!(left.is_none(), "a choice puts the tiles away");
-    };
-    let keys = |tab: &Tab<'_>, id: u32, knob: Knob| {
-        let curve = tab.clip(id).curves.get(&knob);
-        let keys = curve.map_or(&[][..], |curve| curve.keys());
-        let keys = keys
-            .iter()
-            .map(|k| (k.at, (k.value * 100.0).round() / 100.0));
-        keys.collect::<Vec<_>>()
-    };
-    assert_eq!(says(&tab), "None");
-    let steps = tab.h.state().undo_len();
-    choose(&mut tab, "Zoom in");
-    // Each over its own length.
-    assert_eq!(keys(&tab, 10, Knob::Scale), [(0, 1.0), (89, 1.2)]);
-    assert_eq!(keys(&tab, 11, Knob::Scale), [(0, 1.0), (59, 1.2)]);
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
-    assert_eq!(says(&tab), "Zoom in");
-
-    // Another takes its place. The patch is the frame's shape, so it comes nearer to go along.
-    choose(&mut tab, "Pan left");
-    assert_eq!(keys(&tab, 10, Knob::X), [(0, -0.32), (89, 0.32)]);
-    assert_eq!(keys(&tab, 10, Knob::Scale), [(0, 1.2), (89, 1.2)]);
-
-    // A key changed by hand makes it no motion there is.
-    let mut clip = tab.clip(10).clone();
-    clip.turn(Knob::X, 0, 0.0);
-    tab.put(clip);
-    assert_eq!(says(&tab), "—", "the two differ");
-    tab.select(&[10]);
-    assert_eq!(says(&tab), "Keys");
-    tab.select(&[11]);
-    assert_eq!(says(&tab), "Pan left");
-    choose(&mut tab, "None");
-    assert!(tab.clip(11).curves.is_empty() && tab.clip(11).knobs.is_empty());
-    assert_eq!(says(&tab), "None");
 }
 
 /// **Clips that are on together share the frame out between them** from a row of pictures, in one
