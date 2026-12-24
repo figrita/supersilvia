@@ -4310,12 +4310,16 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, the colors, the outline, the shadow and the panel. **A
-look never changes how large the words are**, a title or a line of captions, nor which side their
-lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
+where they are captions. It sets the face, its weight, capitals, the colors, the outline, the shadow,
+the panel and how a word is lit. **A look never changes how large the words are**, a title or a line
+of captions, nor which side their lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
 read over any picture. The tile of the look in use is marked. None is where texts have different
 ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
 is opened, so the lines of a row of captions are in sight under the tiles.
+
+**A panel is whole or goes round each line** (*Panel shape*, there with a panel), and **a lit word is in
+another color or in a box** (*Lit with*, there where each word is lit). *Capitals* shows the words in
+capitals and leaves them as they were typed.
 
 **A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
 what the click does, on a ground from dark to light, since words are seen over both. The letters are

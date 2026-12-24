@@ -37,7 +37,7 @@ impl TryFrom<String> for Ink {
     }
 }
 
-/// How heavy the letters are: what every family has or can be made to have.
+/// How heavy the letters are. A family with nothing that heavy is in the heaviest it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Weight {
@@ -45,16 +45,18 @@ pub enum Weight {
     Normal,
     #[default]
     Bold,
+    Heavy,
 }
 
 impl Weight {
-    pub const ALL: [Self; 3] = [Self::Light, Self::Normal, Self::Bold];
+    pub const ALL: [Self; 4] = [Self::Light, Self::Normal, Self::Bold, Self::Heavy];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Light => "Light",
             Self::Normal => "Normal",
             Self::Bold => "Bold",
+            Self::Heavy => "Heavy",
         }
     }
 }
@@ -88,6 +90,9 @@ pub struct Style {
     pub font: String,
     #[serde(default)]
     pub weight: Weight,
+    /// Every letter is a capital, however the words are typed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub capitals: bool,
     /// How tall the letters are set, in pixels of a frame 1080 along its shorter side, whatever
     /// the frame is.
     pub size: u32,
@@ -105,9 +110,15 @@ pub struct Style {
     /// A panel behind the words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground: Option<Ink>,
+    /// The panel goes round every line by itself, in one piece, and not round them all.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hugs: bool,
     /// What a word is lit in as its turn comes, each for its share of the clip by its length.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lit: Option<Ink>,
+    /// A lit word is in a box of that color, and its letters are as the others.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub boxed: bool,
 }
 
 /// The sizes words are set at.
@@ -142,13 +153,16 @@ impl Style {
         Self {
             font: "Sans".into(),
             weight: Weight::Bold,
+            capitals: false,
             size: 96,
             align: Align::Center,
             ink: WHITE,
             outline: None,
             shadow: None,
             ground: None,
+            hugs: false,
             lit: None,
+            boxed: false,
         }
     }
 
@@ -176,6 +190,9 @@ impl Style {
         if let Some((far, _)) = &mut self.shadow {
             *far = (*far).clamp(1, SHADOW);
         }
+        // Styles that are drawn the same are the same.
+        self.hugs &= self.ground.is_some();
+        self.boxed &= self.lit.is_some();
     }
 }
 
@@ -213,23 +230,38 @@ fn ready() -> Vec<Look> {
     let lined = |ink| Style {
         ink,
         outline: Some((10, BLACK)),
+        weight: Weight::Heavy,
         ..Style::plain()
+    };
+    let capitals = |style| Style {
+        capitals: true,
+        ..style
     };
     let label = |ink, ground| Style {
         ink,
         ground: Some(ground),
+        hugs: true,
         ..Style::plain()
     };
     let dark = Ink([16, 16, 20, 255]);
     vec![
         of("Clean", Style::default()),
         of("Outline", lined(WHITE)),
-        of("Yellow", lined(YELLOW)),
+        of("Yellow", capitals(lined(YELLOW))),
         of(
-            "By word",
+            "Word color",
             Style {
                 lit: Some(YELLOW),
-                ..lined(WHITE)
+                ..capitals(lined(WHITE))
+            },
+        ),
+        of(
+            "Word box",
+            Style {
+                weight: Weight::Heavy,
+                lit: Some(Ink([109, 59, 245, 255])),
+                boxed: true,
+                ..capitals(Style::default())
             },
         ),
         of(
@@ -242,7 +274,20 @@ fn ready() -> Vec<Look> {
         ),
         of("Label", label(dark, WHITE)),
         of("Dark label", label(WHITE, dark)),
-        of("Red label", label(WHITE, Ink([229, 38, 46, 255]))),
+        of(
+            "Red label",
+            Style {
+                weight: Weight::Heavy,
+                ..capitals(label(WHITE, Ink([229, 38, 46, 255])))
+            },
+        ),
+        of(
+            "Poster",
+            Style {
+                weight: Weight::Heavy,
+                ..capitals(Style::default())
+            },
+        ),
         of(
             "Quote",
             Style {

@@ -1210,6 +1210,19 @@ which wait for none that was passed over. Drawn words are kept up to 128 MB past
 keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
 turn.
 
+**Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where the
+lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
+Arabic ones, have lines of another height. So the same words are drawn a second time beside the
+first, unseen, on a ground as pango sets one, and the rows it covers are the lines. The words stand
+in the middle of those, whatever script they are in. A word that is lit has a ground of another
+color there, which says where it is.
+
+**A panel is one piece** (`lettering/panel.rs`), round all of the lines or round each. Where a line is
+wider than the next the panel steps out, and both corners of the step are round. Lines that end too
+near each other for that end together. The box of a lit word is as tall as its line, over the
+shadows and under the letters, and the picture has room for it whichever word is lit, so nothing
+moves from word to word.
+
 **An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so a look is
 as heavy on small letters as on large ones, and a size changed by hand takes both with it. A shadow
 is what is left of its color at each point's distance from the letters and the line round them, a

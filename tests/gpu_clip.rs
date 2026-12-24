@@ -426,6 +426,11 @@ fn a_clip_looks_the_same_through_a_patch() {
         ..clip(1, &still, 0, 10)
     };
     let words = |text: &str| clip(1, &Source::Text(Words::new(text)), 0, 10);
+    let sized = |size: u32| {
+        let mut words = Words::new("Hill");
+        words.style.size = size;
+        clip(1, &Source::Text(words), 0, 10)
+    };
     // With no shadow round them and of another size, which makes what is drawn another shape.
     let bare_words = |text: &str| {
         let mut words = Words::new(text);
@@ -467,6 +472,7 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("one moved and cut", cut, (100, 75)),
         ("words", words("Gorse Hill"), (320, 180)),
         ("a word", words("ill"), (320, 180)),
+        ("a smaller word", sized(72), (320, 180)),
         ("two lines", words("Gorse\nHill 7"), (320, 180)),
         ("two bare lines", bare_words("ill\ni"), (320, 180)),
         ("a bare word", bare_words("ill"), (320, 180)),
