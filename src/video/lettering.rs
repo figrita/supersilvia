@@ -4,20 +4,20 @@
 //! those and a panel behind, cut to their own size.
 //!
 //! The letters are drawn by [`super::text`], in color and on nothing, so what they cover is the
-//! picture's own alpha and an emoji keeps its colors. The line round them is every point within
-//! its width of what they cover, which is rounder than a stroke and never crosses itself. A shadow
-//! is as dark as a point is near them, so it is even all round and costs no blur. A panel goes
-//! round all of the lines or round each ([`panel`]), and a word may be lit by a box of its own. A
-//! picture is as tall as its lines are set, whichever letters are in them, so words of one style
-//! stand on one line from caption to caption. Words a patch is made of are in the middle of a
-//! picture as large as the timeline's frame, whatever they say.
+//! picture's own alpha and an emoji keeps its colors. The line round them is every point within its
+//! width of what they cover, which is rounder than a stroke and never crosses itself. A shadow is
+//! as dark as a point is near them, so it is even all round and costs no blur. A panel goes round
+//! all of the lines or round each ([`panel`]). A picture is as tall as its lines are set, whichever
+//! letters are in them, so words of one style stand on one line from caption to caption. Words a
+//! patch is made of are in the middle of a picture as large as the timeline's frame, whatever they
+//! say.
 //!
 //! **Words shown larger are drawn larger.** Every length of a style is a share of the size its
 //! letters are drawn at, the line round them and the panel, and a line is broken where it was.
 
 mod panel;
 
-use super::text::{self, Inks, Place, Spec, Words};
+use super::text::{self, Place, Spec, Words};
 use crate::nodes::{Frame, Pixels};
 use crate::timeline::words::{Align, Ink, Style, Weight};
 use panel::Band;
@@ -33,8 +33,6 @@ pub struct Lettering {
     pub frame: (u32, u32),
     /// The picture is all of that frame, with the words in the middle of it.
     pub whole: bool,
-    /// The word that is lit, counted between spaces.
-    pub lit: Option<usize>,
     /// How tall the letters are drawn, in pixels.
     pub size: u32,
 }
@@ -55,11 +53,7 @@ const DROP: f32 = 0.2;
 /// How far a panel is past the words, beside them and over them, against their size.
 const PANEL: (f32, f32) = (0.4, 0.18);
 
-/// How far the box of a lit word is past it at its sides, against its size: less than the gap
-/// between two words. It is as tall as the line, which is about as far over a capital.
-const BOX: f32 = 0.18;
-
-/// How round the corners of a panel and of a box are, against the size of the words.
+/// How round the corners of a panel are, against the size of the words.
 const ROUND: f32 = 0.22;
 
 /// The most pixels of the sheet they are drawn on.
@@ -76,7 +70,6 @@ impl Lettering {
             style,
             frame,
             whole: false,
-            lit: None,
             size: 0,
         };
         this.size = this.said();
@@ -120,8 +113,7 @@ impl Lettering {
         let share = |length: Option<(u32, Ink)>| length.map_or(0.0, |(n, _)| n as f32 / 100.0);
         let round = share(style.outline) + share(style.shadow) * (1.0 + DROP);
         let panel = style.ground.map_or((0.0, 0.0), |_| PANEL);
-        let boxed = if style.boxed { BOX } else { 0.0 };
-        (panel.0.max(round).max(boxed), panel.1.max(round))
+        (panel.0.max(round), panel.1.max(round))
     }
 
     /// Where a line is broken, with letters this tall.
@@ -152,11 +144,7 @@ impl Lettering {
     fn spec(&self) -> Spec {
         let style = &self.style;
         let size = self.size;
-        let rgb = |ink: Ink| [ink.0[0], ink.0[1], ink.0[2]];
-        // A word in a box is lit as well, in the color it has anyway: where it is is wanted.
-        let lit = style
-            .lit
-            .map(|ink| if style.boxed { style.ink } else { ink });
+        let [r, g, b, _] = style.ink.0;
         Spec {
             text: if style.capitals {
                 self.text.to_uppercase()
@@ -180,10 +168,7 @@ impl Lettering {
             width: self.broken_at(size),
             height: size * LINES,
             fit: false,
-            ink: Some(Inks {
-                words: rgb(style.ink),
-                lit: self.lit.zip(lit).map(|(word, ink)| (word, rgb(ink))),
-            }),
+            ink: Some([r, g, b]),
         }
     }
 
@@ -195,8 +180,7 @@ impl Lettering {
             frame: sheet,
             letters: set,
         } = text::sheet(&self.spec(), size)?;
-        let lines = text::lines(set.iter());
-        let lit = text::lines(set.iter().filter(|letter| Some(letter.word) == self.lit));
+        let lines = text::lines(&set);
         let bytes = sheet.bytes().ok_or("text: no picture")?;
         let Some([left, right, top, bottom]) = covered(bytes, sheet.width) else {
             return Ok(Frame::solid(1, 1, [0; 4]));
@@ -209,57 +193,46 @@ impl Lettering {
         let outline = style.outline.map(|(wide, ink)| (share(wide), ink));
         let shadow = style.shadow.map(|(far, ink)| (share(far), ink));
         let line = outline.map_or(0.0, |(wide, _)| wide);
-        // What some of the letters stand on: its color, how far it is past them, and where they
-        // are.
-        let past = |share: f32| (size as f32 * share).max(line) as u32;
+        // The panel: its color, and what it goes round.
         let inked = |[columns, rows]: &Place| {
             let columns = inked(bytes, sheet.width, columns, rows)?;
             Some([columns, rows.clone()])
         };
-        let mut grounds: Vec<(Ink, (u32, u32), Vec<Place>)> = Vec::new();
-        if let Some(ink) = style.ground {
+        let panel = style.ground.map(|ink| {
             let there = if style.hugs {
                 let across = |[_, rows]: &Place| inked(&[0..sheet.width, rows.clone()]);
                 lines.iter().filter_map(across).collect()
             } else {
                 vec![[left..right, top..bottom]]
             };
-            grounds.push((ink, (past(PANEL.0), past(PANEL.1)), there));
-        }
-        // With no word lit too, so the picture is as large whichever is.
-        if let Some(ink) = style.lit.filter(|_| style.boxed) {
-            grounds.push((ink, (past(BOX), 0), lit.iter().filter_map(inked).collect()));
-        }
+            (ink, there)
+        });
         // No nearer the edge than what is round the letters, and as far from it as those are.
         let round = shadow.map_or(line, |(far, _)| line + far * (1.0 + DROP));
         let round = round.ceil() as u32 + MARGIN;
-        let (beside, over) = (grounds.iter()).fold((round, round), |most, (_, past, _)| {
-            (most.0.max(past.0), most.1.max(past.1))
+        // How far the panel is past the words.
+        let past = [PANEL.0, PANEL.1].map(|share| (size as f32 * share).max(line) as u32);
+        let [beside, over] = past.map(|past| match panel {
+            Some(_) => past.max(round),
+            None => round,
         });
         let (wide, high) = (right - left + 2 * beside, bottom - top + 2 * over);
-        // A box is over the shadow of the letters in it, and a panel under all of them.
-        let panels = usize::from(style.ground.is_some());
-        let behind: Vec<(Ink, Vec<f32>)> = grounds
-            .into_iter()
-            .map(|(ink, past, there)| {
-                let ends = |at: Range<u32>, first: u32, room: u32, past: u32| {
-                    let from = room as f32 - first as f32;
-                    [
-                        at.start as f32 + from - past as f32,
-                        at.end as f32 + from + past as f32,
-                    ]
-                };
-                let bands = there.into_iter().map(|[columns, rows]| Band {
-                    sides: ends(columns, left, beside, past.0),
-                    rows: ends(rows, top, over, past.1),
-                });
-                let bands: Vec<_> = bands.collect();
-                (
-                    ink,
-                    panel::joined(&bands, size as f32 * ROUND, (wide, high)),
-                )
-            })
-            .collect();
+        let panel = panel.map(|(ink, there)| {
+            let ends = |at: Range<u32>, first: u32, room: u32, past: u32| {
+                let from = room as f32 - first as f32;
+                [
+                    at.start as f32 + from - past as f32,
+                    at.end as f32 + from + past as f32,
+                ]
+            };
+            let bands = there.into_iter().map(|[columns, rows]| Band {
+                sides: ends(columns, left, beside, past[0]),
+                rows: ends(rows, top, over, past[1]),
+            });
+            let bands: Vec<_> = bands.collect();
+            let covers = panel::joined(&bands, size as f32 * ROUND, (wide, high));
+            (ink, covers)
+        });
 
         // The letters on the picture's own square, straight.
         let mut letters = vec![[0u8; 4]; (wide * high) as usize];
@@ -278,7 +251,7 @@ impl Lettering {
         let mut out = Vec::with_capacity(letters.len() * 4);
         for (i, letter) in letters.iter().enumerate() {
             let mut under = [0f32; 4];
-            for (ink, covers) in &behind[..panels] {
+            if let Some((ink, covers)) = &panel {
                 under = over_all(ink.0, covers[i], under);
             }
             if let (Some((far, ink)), Some(away)) = (shadow, &away) {
@@ -286,9 +259,6 @@ impl Lettering {
                 let from = above.map_or(FAR, |above| away[above]) - line;
                 let near = 1.0 - (from / far).clamp(0.0, 1.0);
                 under = over_all(ink.0, near * near * (3.0 - 2.0 * near), under);
-            }
-            for (ink, covers) in &behind[panels..] {
-                under = over_all(ink.0, covers[i], under);
             }
             if let (Some((width, ink)), Some(away)) = (outline, &away) {
                 under = over_all(ink.0, (width + 0.5 - away[i]).clamp(0.0, 1.0), under);
@@ -761,33 +731,6 @@ mod tests {
         assert_eq!(begins(&with), begins(&without));
     }
 
-    #[test]
-    fn one_word_is_lit_and_nothing_moves() {
-        let yellow = Ink([255, 214, 0, 255]);
-        let style = Style {
-            lit: Some(yellow),
-            ..Style::plain()
-        };
-        let words = lettering("one two  three", style);
-        let of = |lit| {
-            drawn(&Lettering {
-                lit,
-                ..words.clone()
-            })
-        };
-        let (none, two, three) = (of(None), of(Some(1)), of(Some(2)));
-        assert_eq!((none.width, none.height), (two.width, two.height));
-        assert_eq!((none.width, none.height), (three.width, three.height));
-        assert_eq!(count(&none, yellow.0), 0);
-        assert!(count(&two, yellow.0) > 300);
-        assert!(count(&three, yellow.0) > count(&two, yellow.0));
-        let alpha = |f: &Frame| -> Vec<u8> {
-            let texels = f.bytes().expect("bytes").as_chunks::<4>().0;
-            texels.iter().map(|t| t[3]).collect()
-        };
-        assert_eq!(alpha(&none), alpha(&two), "the same letters");
-    }
-
     /// A panel that goes round every line is as wide as each. It is one piece, no darker where the
     /// parts of two lines are over one another, and in a picture as large as a whole one's.
     #[test]
@@ -836,52 +779,6 @@ mod tests {
             bytes(&one(false)),
             "one line is one line"
         );
-    }
-
-    /// The box of a word is behind it on its own line, as tall whatever its letters are, and
-    /// nothing else changes from word to word.
-    #[test]
-    fn a_word_is_lit_by_a_box() {
-        let blue = [0, 0, 255, 255];
-        let style = Style {
-            size: 100,
-            lit: Some(Ink(blue)),
-            boxed: true,
-            ..Style::plain()
-        };
-        let words = lettering("ace Ågj\nmmm", style);
-        let of = |lit| {
-            drawn(&Lettering {
-                lit,
-                ..words.clone()
-            })
-        };
-        let none = of(None);
-        assert_eq!(count(&none, blue), 0);
-        // Where the box is: its first and last column, its first and last row.
-        let boxed = |word: usize| {
-            let frame = of(Some(word));
-            assert_eq!((frame.width, frame.height), (none.width, none.height));
-            let texels = frame.bytes().expect("bytes").as_chunks::<4>().0;
-            let blue = |t: &[u8; 4]| if t[0] < 6 && t[2] > 249 { *t } else { [0; 4] };
-            let only: Vec<[u8; 4]> = texels.iter().map(blue).collect();
-            assert!(count(&frame, [255; 4]) > count(&none, [255; 4]) * 9 / 10);
-            covered(only.as_flattened(), frame.width).expect("a box")
-        };
-        let [ace, tall, below] = [0, 1, 2].map(boxed);
-        assert_eq!(ace[2..], tall[2..], "on one line, as tall");
-        // Each is 18 wider than its letters on both sides, which leaves the next word alone.
-        assert!(ace[1] < tall[0] + 18, "{ace:?} {tall:?}");
-        assert!((100..170).contains(&(ace[3] - ace[2])));
-        assert_eq!(below[2], ace[3], "a line lower");
-        let letters = drawn(&lettering(
-            "mmm",
-            Style {
-                size: 100,
-                ..Style::plain()
-            },
-        ));
-        assert_eq!(below[1] - below[0], letters.width - 2 * MARGIN + 36);
     }
 
     #[test]

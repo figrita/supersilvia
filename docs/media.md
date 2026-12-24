@@ -1251,27 +1251,24 @@ whole frame stays as it was, for a second at most. A file that is missing, or a 
 shows nothing, and the node says which.
 
 **Words are drawn before they are seen** (`video/lettering.rs`), on workers: the picture of a text
-clip at this word, then the next two words' and the next clips', and with nothing else to draw every
-text clip within ten seconds of the playhead, one at a time and nearest first. So captions that play
-are never late, a hand that goes over them finds them drawn, and one gone to from far off is there in
-the frame or two it takes to draw. At most three are drawn at once, and six with those on the frame,
-which wait for none that was passed over. Drawn words are kept up to 128 MB past those in use. A clip
-keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
-turn.
+clip, then the next clips', and with nothing else to draw every text clip within ten seconds of the
+playhead, one at a time and nearest first. So captions that play are never late, a hand that goes over
+them finds them drawn, and one gone to from far off is there in the frame or two it takes to draw. At
+most three are drawn at once, and six with those on the frame, which wait for none that was passed
+over. Drawn words are kept up to 128 MB past those in use. A clip keeps its last picture until the new
+one is in.
 
-**Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where the
-lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
-Arabic ones, have lines of another height. So the same words are drawn a second time beside the
-first, unseen, each letter on a ground of a color of its own as pango sets one, and that says where
-every letter is. Letters on one height are a line, and those of the lit word are where it is. The
-words stand in the middle of their lines, whatever script they are in. An emoji is in its own colors
-there too, whatever is asked, so the pixels it covers are not read.
+**Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where
+the lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
+Arabic ones, have lines of another height. So the same words are drawn a second time beside the first,
+unseen, each letter on a ground of a color of its own as pango sets one, and that says where every
+letter is. Letters on one height are a line. The words stand in the middle of their lines, whatever
+script they are in. An emoji is in its own colors there too, whatever is asked, so the pixels it
+covers are not read.
 
 **A panel is one piece** (`lettering/panel.rs`), round all of the lines or round each. Where a line is
 wider than the next the panel steps out, and both corners of the step are round. Lines that end too
-near each other for that end together. The box of a lit word is as tall as its line, over the
-shadows and under the letters, and the picture has room for it whichever word is lit, so nothing
-moves from word to word.
+near each other for that end together.
 
 **An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so both are
 as heavy on small letters as on large ones, and a size changed by hand takes them with it. A shadow

@@ -64,16 +64,8 @@ pub struct Spec {
     pub height: u32,
     /// Draw smaller than `size` where the words would not all be in the frame at it.
     pub fit: bool,
-    /// The words in colors of their own, on nothing. White on black where there is none.
-    pub ink: Option<Inks>,
-}
-
-/// What words are drawn in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Inks {
-    pub words: [u8; 3],
-    /// One of them in another color, counted between spaces.
-    pub lit: Option<(usize, [u8; 3])>,
+    /// The words in a color of their own, on nothing. White on black where there is none.
+    pub ink: Option<[u8; 3]>,
 }
 
 impl Spec {
@@ -85,32 +77,6 @@ impl Spec {
     fn font_desc(&self) -> String {
         format!("{}, {} {}px", self.family, self.weight, self.size)
     }
-}
-
-/// The words as markup, one of them in this ink.
-fn marked(text: &str, lit: usize, [r, g, b]: [u8; 3]) -> String {
-    let mut out = String::new();
-    let mut word = 0;
-    for piece in text.split_inclusive(char::is_whitespace) {
-        let said = piece.trim_end();
-        if said.is_empty() {
-            out.push_str(&literal(piece));
-            continue;
-        }
-        let gap = &piece[said.len()..];
-        if word == lit {
-            let _ = write!(
-                out,
-                "<span foreground=\"#{r:02x}{g:02x}{b:02x}\">{}</span>",
-                literal(said)
-            );
-        } else {
-            out.push_str(&literal(said));
-        }
-        out.push_str(&literal(gap));
-        word += 1;
-    }
-    out
 }
 
 /// A person's words as pango markup that draws exactly them. A nul, which would end the string
@@ -362,32 +328,20 @@ fn largest<T>(
 /// Words on a sheet tall enough for all of them, and where they are set on it.
 pub(super) struct Sheet {
     pub frame: Frame,
-    /// Every letter of them that has a place of its own, in the order they are read. Two that are
-    /// drawn as one shape are there as one of them.
-    pub letters: Vec<Letter>,
-}
-
-/// One letter of some words: what a reader takes for one, with its accents.
-#[derive(Debug, Clone, PartialEq)]
-pub(super) struct Letter {
-    /// Which of the words it is in, counted between spaces.
-    pub word: usize,
-    /// The space over and under it with it: a font's own height, whichever letter it is, and the
-    /// tallest one's of its line where there are several.
-    pub place: Place,
+    /// Where every letter of them is that has a place of its own, in the order they are read. Two
+    /// that are drawn as one shape are there as one of them. The space over and under a letter is
+    /// with it: a font's own height, whichever letter it is, and the tallest one's of its line
+    /// where there are several.
+    pub letters: Vec<Place>,
 }
 
 /// The columns and the rows of a part of a sheet.
 pub(super) type Place = [Range<u32>; 2];
 
 /// Where each line is that these letters are on.
-pub(super) fn lines<'a>(letters: impl Iterator<Item = &'a Letter>) -> Vec<Place> {
+pub(super) fn lines(letters: &[Place]) -> Vec<Place> {
     let mut lines: Vec<Place> = Vec::new();
-    for Letter {
-        place: [columns, rows],
-        ..
-    } in letters
-    {
+    for [columns, rows] in letters {
         match lines.last_mut() {
             Some([across, down]) if down.contains(&u32::midpoint(rows.start, rows.end)) => {
                 *across = across.start.min(columns.start)..across.end.max(columns.end);
@@ -435,28 +389,18 @@ pub(super) fn sheet(spec: &Spec, down: u32) -> Result<Sheet, String> {
             let over = (end as u32).saturating_sub(down);
             let texels = &texels[(over as usize * wide).min(texels.len())..];
             let places = places(texels, &emoji(&frame, spec.ink), wide);
-            let of = |(n, (word, _)): (usize, &(usize, Range<usize>))| {
-                let place = places.get(n)?.clone()?;
-                Some(Letter { word: *word, place })
-            };
-            return Ok(Sheet {
-                letters: letters.iter().enumerate().filter_map(of).collect(),
-                frame,
-            });
+            let letters = places.into_iter().flatten().collect();
+            return Ok(Sheet { frame, letters });
         }
         sheet.height *= 3;
     }
 }
 
-/// The letters of a text, each with the word it is in and where in the text it is.
-fn letters(text: &str) -> Vec<(usize, Range<usize>)> {
-    let words = text.split_whitespace().enumerate();
-    let of = words.flat_map(|(n, word)| {
-        let from = word.as_ptr() as usize - text.as_ptr() as usize;
-        let letters = word.grapheme_indices(true);
-        letters.map(move |(at, letter)| (n, from + at..from + at + letter.len()))
-    });
-    of.collect()
+/// Where in a text each letter of it is: what a reader takes for one, with its accents.
+fn letters(text: &str) -> Vec<Range<usize>> {
+    let all = text.grapheme_indices(true);
+    let seen = all.filter(|(_, letter)| !letter.trim().is_empty());
+    seen.map(|(at, letter)| at..at + letter.len()).collect()
 }
 
 /// How many letters are told apart. The rest are one with the last of them.
@@ -480,7 +424,7 @@ fn ground_of([r, g, b, a]: [u8; 4]) -> Option<usize> {
 
 /// A text as markup, unseen and with each of its `letters` on its ground, under a line of a mark
 /// and over one of nothing.
-fn on_grounds(text: &str, letters: &[(usize, Range<usize>)]) -> String {
+fn on_grounds(text: &str, letters: &[Range<usize>]) -> String {
     let span = |out: &mut String, n: usize, said: &str| {
         let [r, g, b] = ground(n);
         let said = literal(said);
@@ -492,7 +436,7 @@ fn on_grounds(text: &str, letters: &[(usize, Range<usize>)]) -> String {
     let (mut out, mut at) = ("<span fgalpha=\"1\">".to_owned(), 0);
     span(&mut out, MARK, ".");
     out.push('\n');
-    for (n, (_, letter)) in letters.iter().enumerate() {
+    for (n, letter) in letters.iter().enumerate() {
         out.push_str(&literal(&text[at..letter.start]));
         span(&mut out, n.min(LETTERS - 1), &text[letter.clone()]);
         at = letter.end;
@@ -502,20 +446,16 @@ fn on_grounds(text: &str, letters: &[(usize, Range<usize>)]) -> String {
     out
 }
 
-/// Which pixels of these words are in no color they are drawn in, nearly clear ones aside: an
+/// Which pixels of these words are not in the color they are drawn in, nearly clear ones aside: an
 /// emoji's.
-fn emoji(words: &Frame, inks: Option<Inks>) -> Vec<bool> {
-    let inks = inks.map(|inks| [inks.words, inks.lit.map_or(inks.words, |(_, ink)| ink)]);
-    let inks = inks.unwrap_or([[255; 3]; 2]);
+fn emoji(words: &Frame, ink: Option<[u8; 3]>) -> Vec<bool> {
+    let ink = ink.unwrap_or([255; 3]);
     let texels = words.bytes().unwrap_or_default().as_chunks::<4>().0;
     let is = |[r, g, b, a]: &[u8; 4]| {
         // What is nearly clear has its color no better than this.
         let near = 255 / u32::from((*a).max(1)) + 2;
-        let differs = |ink: &[u8; 3]| {
-            let mut off = [r, g, b].into_iter().zip(ink);
-            off.any(|(c, ink)| u32::from(c.abs_diff(*ink)) > near)
-        };
-        *a > 0 && inks.iter().all(differs)
+        let mut off = [r, g, b].into_iter().zip(ink);
+        *a > 0 && off.any(|(c, ink)| u32::from(c.abs_diff(ink)) > near)
     };
     texels.iter().map(is).collect()
 }
@@ -550,11 +490,7 @@ impl Pipeline {
     /// Start drawing `spec`, its words `padding` in from the edges they are against, across and
     /// down.
     fn play(spec: &Spec, padding: (u32, u32)) -> Result<Self, String> {
-        let markup = match spec.ink.and_then(|ink| ink.lit) {
-            Some((word, ink)) => marked(&spec.text, word, ink),
-            None => literal(&spec.text).into(),
-        };
-        Self::start(spec, &markup, padding)
+        Self::start(spec, &literal(&spec.text), padding)
     }
 
     /// Start drawing this markup in place of the words of `spec`.
@@ -597,7 +533,7 @@ impl Pipeline {
         words.set_property("draw-shadow", false);
         words.set_property("shaded-background", false);
         // White where only the coverage is read, and the colors are the patch's.
-        let [r, g, b] = spec.ink.map_or([255; 3], |ink| ink.words);
+        let [r, g, b] = spec.ink.unwrap_or([255; 3]);
         words.set_property("color", u32::from_be_bytes([255, r, g, b]));
         words.set_property_from_str("halignment", spec.align);
         // silvia's one Align governs both where the block sits and how its lines sit against
@@ -746,47 +682,35 @@ mod tests {
     /// the ground it is found by, green and red and white among them.
     #[test]
     fn every_letter_has_its_place_beside_emoji() {
-        let white = Inks {
-            words: [255; 3],
-            lit: None,
-        };
         let spec = Spec {
             size: 40,
-            ink: Some(white),
+            ink: Some([255; 3]),
             ..spec("So 🎉 i\n❤️👻🥦 ok")
         };
         let letters = sheet(&spec, spec.size).expect("drawn").letters;
-        let words: Vec<_> = letters.iter().map(|l| l.word).collect();
-        assert_eq!(words, [0, 0, 1, 2, 3, 3, 3, 4, 4]);
+        assert_eq!(letters.len(), 9);
         for line in [&letters[..4], &letters[4..]] {
             let mut last = 0;
-            for Letter { place, .. } in line {
-                let [columns, rows] = place;
-                assert_eq!(*rows, line[0].place[1], "as tall as its line");
+            for [columns, rows] in line {
+                assert_eq!(*rows, line[0][1], "as tall as its line");
                 assert!((last..last + 40).contains(&columns.start) || last == 0);
                 last = columns.end;
             }
         }
-        let [first, second] = &lines(letters.iter())[..] else {
+        let [first, second] = &lines(&letters)[..] else {
             panic!("two lines");
         };
         assert!(first[1].end <= second[1].start);
-        assert_eq!(first[0], letters[0].place[0].start..letters[3].place[0].end);
+        assert_eq!(first[0], letters[0][0].start..letters[3][0].end);
     }
 
     #[test]
     fn a_letter_is_what_a_reader_takes_for_one() {
-        let of = |text: &str| -> Vec<(usize, String)> {
-            let letters = letters(text).into_iter();
-            letters.map(|(word, at)| (word, text[at].into())).collect()
+        let of = |text: &'static str| -> Vec<&str> {
+            letters(text).into_iter().map(|at| &text[at]).collect()
         };
-        let is = |n: usize, letter: &str| (n, letter.to_owned());
-        assert_eq!(
-            of("To\n be"),
-            [is(0, "T"), is(0, "o"), is(1, "b"), is(1, "e")]
-        );
-        let odd = [is(0, "e\u{301}"), is(0, "👨‍👩‍👧"), is(0, "🇫🇮")];
-        assert_eq!(of("e\u{301}👨‍👩‍👧🇫🇮"), odd);
+        assert_eq!(of("To\n be"), ["T", "o", "b", "e"]);
+        assert_eq!(of("e\u{301}👨‍👩‍👧🇫🇮"), ["e\u{301}", "👨‍👩‍👧", "🇫🇮"]);
         for n in [0, 1, 40, 255, 4000, LETTERS - 1, MARK] {
             let [r, g, b] = ground(n);
             assert_eq!(ground_of([r + 2, g - 2, b, 255]), Some(n));

@@ -4382,15 +4382,13 @@ four back. It is session state too. [How they are counted](rendering.md#the-scop
 
 **How words are set** is in the panel under the box they are typed in (`side/words.rs`), for every
 text chosen or for the whole row where they are captions: the face, its weight, capitals, which side
-the lines are even on, the size, the color, the outline, the shadow, the panel and whether each word
-is lit. New words are white in the face that [comes with the app](media.md#words-as-a-picture) with a
-shadow under them, and new captions have a line round them too, so both are read over any picture.
-Those of a row of captions are under the list of its lines, in *Letters*, which keeps the box and the
-list in sight together.
+the lines are even on, the size, the color, the outline, the shadow and the panel. New words are white
+in the face that [comes with the app](media.md#words-as-a-picture) with a shadow under them, and new
+captions have a line round them too, so both are read over any picture. Those of a row of captions are
+under the list of its lines, in *Letters*, which keeps the box and the list in sight together.
 
-**A panel is whole or goes round each line** (*Panel shape*, there with a panel), and **a lit word is in
-another color or in a box** (*Lit with*, there where each word is lit). *Capitals* shows the words in
-capitals and leaves them as they were typed.
+**A panel is whole or goes round each line** (*Panel shape*, there with a panel). *Capitals* shows the
+words in capitals and leaves them as they were typed.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 

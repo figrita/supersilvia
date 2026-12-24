@@ -326,26 +326,6 @@ fn letters(
             look.set(out, "Change panel", |style| style.hugs = i == 1);
         }
     }
-
-    let lit = look.first(|s| s.lit).unwrap_or(Ink([255, 214, 10, 255]));
-    let (on, ink) = look.optional(ui, side, "Light each word", |s| s.lit, lit);
-    if let Some(on) = on {
-        look.set(out, "Light each word", |style| {
-            style.lit = on.then(|| style.lit.unwrap_or(lit));
-        });
-    }
-    if let Some(ink) = ink {
-        let to = |style: &mut Style| style.lit = style.lit.map(|_| ink);
-        let changes = restyle(view, texts, to);
-        out.edit(view.node, Edit::live("Change the lit color", changes));
-    }
-    if look.first(|s| s.lit).is_some() {
-        let ways = ["Color", "Box"];
-        let chosen = look.same(|s| usize::from(s.boxed));
-        if let Some(i) = rows.segments(ui, "Lit with", "lit with", &ways, chosen) {
-            look.set(out, "Light each word", |style| style.boxed = i == 1);
-        }
-    }
 }
 
 /// The styles of the clips chosen, and what their rows are drawn with.

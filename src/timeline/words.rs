@@ -112,12 +112,6 @@ pub struct Style {
     /// The panel goes round every line by itself, in one piece, and not round them all.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hugs: bool,
-    /// What a word is lit in as its turn comes, each for its share of the clip by its length.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lit: Option<Ink>,
-    /// A lit word is in a box of that color, and its letters are as the others.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub boxed: bool,
 }
 
 /// The sizes words are set at.
@@ -159,8 +153,6 @@ impl Style {
             shadow: None,
             ground: None,
             hugs: false,
-            lit: None,
-            boxed: false,
         }
     }
 
@@ -185,7 +177,6 @@ impl Style {
         }
         // Styles that are drawn the same are the same.
         self.hugs &= self.ground.is_some();
-        self.boxed &= self.lit.is_some();
     }
 }
 
@@ -214,24 +205,6 @@ impl Words {
         } else {
             words.join(" ")
         }
-    }
-
-    /// Which of its words is lit this far through, 0 to 1: each has its turn, longer for a longer
-    /// one. `None` where it has none.
-    pub fn turn(&self, through: f64) -> Option<usize> {
-        // A word takes the time of a letter more than it has, which is the gap after it.
-        let long = |word: &str| word.chars().count() as f64 + 1.0;
-        let all: f64 = self.text.split_whitespace().map(long).sum();
-        let mut left = through.clamp(0.0, 1.0) * all;
-        let mut last = None;
-        for (i, word) in self.text.split_whitespace().enumerate() {
-            last = Some(i);
-            left -= long(word);
-            if left < 0.0 {
-                break;
-            }
-        }
-        last
     }
 }
 
@@ -688,20 +661,6 @@ mod tests {
                 (4.0, 121.0 / 30.0, "short".to_owned())
             ]
         );
-    }
-
-    /// `to be or` is 3, 3 and 3 of 9 parts, and `a longest` 2 and 8 of 10.
-    #[test]
-    fn each_word_has_its_turn_by_its_length() {
-        let words = Words::new("to be\nor");
-        let turns = [0.0, 0.32, 0.34, 0.66, 0.67, 1.0].map(|t| words.turn(t));
-        assert_eq!(
-            turns,
-            [Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)]
-        );
-        let words = Words::new("a longest");
-        assert_eq!([0.19, 0.21].map(|t| words.turn(t)), [Some(0), Some(1)]);
-        assert_eq!(Words::new("  ").turn(0.5), None);
     }
 
     #[test]

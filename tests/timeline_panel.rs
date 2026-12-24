@@ -1440,28 +1440,25 @@ fn texts_in_two_weights_show_a_dash() {
     assert_eq!(styles(&tab), [back, front]);
 }
 
-/// What a panel goes round and what lights a word are asked once there is one, and forgotten
-/// with it.
+/// What a panel goes round is asked once there is one, and forgotten with it.
 #[test]
-fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
+fn a_panel_comes_in_two_kinds() {
     let mut tab = two_texts(&Style::default(), &Style::default());
     tab.select(&[11]);
-    for (has, kind, is) in [
-        (
-            "text panel",
-            "panel shape Each line",
-            (|s| s.hugs) as fn(&Style) -> bool,
-        ),
-        ("text light each word", "lit with Box", |s| s.boxed),
-    ] {
-        assert!(tab.h.query_by_label(kind).is_none());
-        tab.pick(has);
-        assert!(!is(&style(&tab, 11)));
-        tab.pick(kind);
-        assert!(is(&style(&tab, 11)), "{kind}");
-        tab.pick(has);
-        assert_eq!(style(&tab, 11), Style::default());
-    }
+    let each = "panel shape Each line";
+    assert!(tab.h.query_by_label(each).is_none());
+    tab.pick("text panel");
+    assert!(!style(&tab, 11).hugs);
+    tab.pick(each);
+    assert!(style(&tab, 11).hugs);
+    tab.pick("text panel");
+    assert_eq!(style(&tab, 11), Style::default());
+}
+
+#[test]
+fn capitals_are_ticked_for_every_text_chosen() {
+    let mut tab = two_texts(&Style::default(), &Style::default());
+    tab.select(&[11]);
     tab.pick("text capitals");
     assert!(style(&tab, 11).capitals);
     assert!(!style(&tab, 10).capitals);

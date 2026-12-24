@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What words stand on: a panel round all of them, one that goes round every line, or the box of a
-//! lit word.
+//! What words stand on: a panel round all of them, or one that goes round every line.
 //!
-//! Each is **bands from the top down, joined where they meet**. Where a line is wider than the one
+//! It is **bands from the top down, joined where they meet**. Where a line is wider than the one
 //! beside it the panel steps out, and both corners of the step are round: the one that sticks out
 //! and the one that goes in. A step with no room for the two is taken out, so lines that nearly end
 //! together do.
