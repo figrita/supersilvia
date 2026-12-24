@@ -209,6 +209,14 @@ pub const TABLE: &[Group] = &[
                 "Turn the selection off, neither seen nor heard, or on again",
             ),
             one(
+                edit::CROSS,
+                "A cross-fade into the selection, or at the cut nearest the playhead; again, a cut",
+            ),
+            one(
+                edit::CATCH,
+                "What is dragged catches on the edges near by, or not",
+            ),
+            one(
                 edit::RIPPLE,
                 "Ripple: what comes after an edit moves with it, or not",
             ),
