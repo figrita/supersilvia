@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
-use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::edit::{Change, Edit, Lifted};
 use supersilvia::timeline::wave::Wave;
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
@@ -26,7 +26,7 @@ use supersilvia::timeline::{
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
-use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, Media, State, View};
+use supersilvia::ui::timeline::{CarriedPatch, Clipboard, Desk, Film, Media, State, View};
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
 
@@ -186,6 +186,7 @@ struct Stage {
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
     make_patch: Option<ClipId>,
+    copied: Option<Lifted>,
     /// How long the last pass of it was.
     took: Duration,
     /// A payload to put in the hand on the next pass.
@@ -225,6 +226,7 @@ impl Stage {
             navigate: None,
             dropped: Vec::new(),
             make_patch: None,
+            copied: None,
             took: Duration::ZERO,
             carry: None,
             slow: false,
@@ -282,6 +284,7 @@ impl Stage {
             popped: &[],
             frame: &unread(self.app.graph(), &self.theme),
             ended: None,
+            clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -305,6 +308,7 @@ impl Stage {
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
         self.make_patch = out.patch.or(self.make_patch);
+        self.copied = out.copied.or(self.copied.take());
         if ui.ctx().input(|i| i.pointer.any_released()) {
             self.app.end_gesture();
         }

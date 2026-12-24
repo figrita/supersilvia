@@ -156,7 +156,7 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
     } else if clipboard.copy {
         acts.copy(ctx);
     } else if clipboard.paste {
-        acts.paste(ctx, acts.head());
+        acts.paste(acts.head());
     }
     for ask in asked {
         one(acts, ask);

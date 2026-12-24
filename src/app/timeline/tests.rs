@@ -245,6 +245,30 @@ fn what_arrives_during_a_render_waits_for_its_end() {
     b.until("put down", |b| b.clips(RowKind::Picture).len() == 2);
 }
 
+/// **A file renamed or removed before its clip is down** is a clip of its new name, or is not
+/// waited for: what was let go of with it goes down.
+#[test]
+fn a_file_on_its_way_can_be_renamed_or_removed() {
+    let mut b = Bench::new("on-its-way");
+    let files = ["one.wav", "two.wav", "three.wav"].map(|name| b.outside(name));
+    for (file, seconds) in files.iter().zip(1..) {
+        wav(file, seconds);
+    }
+    b.app.hold_for_timeline(b.node, files.to_vec());
+    b.app.land_on_timeline();
+    assert!(b.app.project().resolve("assets/three.wav").is_file());
+    b.app.rename_file("assets/one.wav", "first");
+    b.app.remove_file("assets/two.wav");
+    b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
+    let clips = b.clips(RowKind::Sound);
+    let on: Vec<_> = clips
+        .iter()
+        .map(|c| (c.source.asset().unwrap(), c.length))
+        .collect();
+    assert_eq!(on, [("assets/first.wav", 30), ("assets/three.wav", 90)]);
+    assert_eq!(b.app.file_status(), "removed assets/two.wav");
+}
+
 /// What a timeline does not take is said, and what was let go of with it still goes on.
 #[test]
 fn what_no_row_holds_is_refused_in_words() {

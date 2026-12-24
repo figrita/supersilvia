@@ -3,7 +3,7 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Desk, Drawn, View};
+use super::super::{Clipboard, Desk, Drawn, View};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
 use crate::timeline::words::{self, Words};
@@ -11,9 +11,8 @@ use crate::timeline::{
     Clip, ClipId, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
 use crate::transport;
-use eframe::egui::{Context, Id};
+use eframe::egui::Context;
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 /// The speeds a menu offers.
 pub(super) const OFFERED: [f64; 10] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 16.0];
@@ -23,15 +22,6 @@ pub(super) struct Acts<'a, 'v> {
     pub desk: &'a mut Desk,
     pub view: &'a View<'v>,
     pub out: &'a mut Drawn,
-}
-
-/// Where the clips last copied are, whichever timeline they were on.
-fn shelf() -> Id {
-    Id::new("timeline clipboard")
-}
-
-pub(super) fn copied(ctx: &Context) -> Option<Arc<Lifted>> {
-    ctx.data(|d| d.get_temp(shelf()))
 }
 
 /// Several, or the one, for a step's name.
@@ -80,7 +70,7 @@ impl Acts<'_, '_> {
     pub fn seek(&mut self, to: Frames) {
         if self.open() {
             let to = to.max(0);
-            self.desk.rows.ask(self.view, to);
+            self.desk.rows.ask(self.view.head.at, to);
             self.desk.rows.reveal = true;
             self.out.seek(self.view.timeline, to);
         }
@@ -142,7 +132,7 @@ impl Acts<'_, '_> {
             .map(|c| self.view.media.name(&c.source))
             .collect();
         ctx.copy_text(named.join("\n"));
-        ctx.data_mut(|d| d.insert_temp(shelf(), Arc::new(lifted)));
+        self.out.copied = Some(lifted);
         true
     }
 
@@ -153,11 +143,21 @@ impl Acts<'_, '_> {
         }
     }
 
+    /// Whether there is anything to paste.
+    pub fn copied(&self) -> bool {
+        !matches!(self.view.clipboard, Clipboard::Empty)
+    }
+
     /// Put what was copied down at `at`, and the playhead after it, so the next goes there.
-    pub fn paste(&mut self, ctx: &Context, at: Frames) {
-        if let Some(lifted) = copied(ctx).filter(|_| self.open()) {
-            self.put_down(&lifted, "Paste clips", at);
-            self.seek(at + lifted.length());
+    pub fn paste(&mut self, at: Frames) {
+        match self.view.clipboard {
+            _ if !self.open() => {}
+            Clipboard::Empty => {}
+            Clipboard::Here(lifted) => {
+                self.put_down(lifted, "Paste clips", at);
+                self.seek(at + lifted.length(self.timeline().fps));
+            }
+            Clipboard::Elsewhere => self.out.paste = Some(at),
         }
     }
 

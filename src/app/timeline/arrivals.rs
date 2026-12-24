@@ -11,6 +11,7 @@
 use crate::app::App;
 use crate::app::files::{FileAsk, name_of};
 use crate::app::timeline::captions::is_captions;
+use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::timeline::edit::{Edit, placing};
@@ -18,11 +19,17 @@ use crate::timeline::{Frames, Shape, Source};
 use crate::ui::maininput::Patch;
 use crate::ui::timeline::source_of;
 use crate::video::look::Shapes;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
+
+/// The files that came with clips of another project, by what each was called there.
+pub(super) type Files = BTreeMap<String, String>;
 
 /// One thing on its way, by the number its import was asked with.
 struct Arrival {
     number: u64,
+    /// What it is called in the project it comes from, where clips came with it.
+    was: Option<String>,
     /// `None` while it is copied into the project.
     source: Option<Source>,
 }
@@ -33,6 +40,8 @@ struct Batch {
     at: Frames,
     level: usize,
     media: Vec<Arrival>,
+    /// The clips these are the files of, which go down as they were.
+    paste: Option<Paste>,
 }
 
 /// Everything on its way onto a timeline.
@@ -48,7 +57,11 @@ impl Arrivals {
         let media = media.into_iter().map(|source| {
             self.given += 1;
             let number = self.given;
-            Arrival { number, source }
+            Arrival {
+                number,
+                was: None,
+                source,
+            }
         });
         let media = media.collect();
         self.batches.push(Batch {
@@ -56,7 +69,51 @@ impl Arrivals {
             at,
             level,
             media,
+            paste: None,
         });
+    }
+
+    /// Clips of another project, and the files they name there. The answer is the numbers to ask
+    /// for those with, in their order.
+    pub(super) fn expect_for(
+        &mut self,
+        node: NodeId,
+        paste: Paste,
+        files: Vec<String>,
+    ) -> std::ops::RangeInclusive<u64> {
+        let first = self.given + 1;
+        self.given += files.len() as u64;
+        let media = (first..).zip(files).map(|(number, was)| Arrival {
+            number,
+            was: Some(was),
+            source: None,
+        });
+        self.batches.push(Batch {
+            node,
+            at: 0,
+            level: 0,
+            media: media.collect(),
+            paste: Some(paste),
+        });
+        first..=self.given
+    }
+
+    /// A file of the project has another name.
+    pub(in crate::app) fn rename(&mut self, from: &str, to: &str) {
+        let media = self.batches.iter_mut().flat_map(|b| &mut b.media);
+        for file in media.filter_map(|m| m.source.as_mut()?.asset_mut()) {
+            if file == from {
+                to.clone_into(file);
+            }
+        }
+    }
+
+    /// A file of the project is gone, and is not waited for.
+    pub(in crate::app) fn removed(&mut self, file: &str) {
+        let is = |m: &Arrival| m.source.as_ref().and_then(Source::asset) == Some(file);
+        for batch in &mut self.batches {
+            batch.media.retain(|m| !is(m));
+        }
     }
 
     /// The file asked for with this number is in the project as `source`, or is not coming.
@@ -213,6 +270,14 @@ impl App {
             return;
         }
         for batch in self.backstage.arrivals.whole(self.media.shapes()) {
+            if let Some(paste) = batch.paste {
+                let files = batch.media.into_iter().filter_map(|m| {
+                    let name = m.source?.asset()?.to_owned();
+                    Some((m.was?, name))
+                });
+                self.put_pasted_down(batch.node, paste, &files.collect());
+                continue;
+            }
             let (mut media, mut unread) = (Vec::new(), Vec::new());
             for source in batch.media.into_iter().filter_map(|m| m.source) {
                 match self.measured(source) {

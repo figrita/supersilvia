@@ -178,10 +178,9 @@ fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
 
 fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
     let open = acts.open();
-    let ctx = ui.ctx().clone();
-    let some = acts::copied(&ctx).is_some();
+    let some = acts.copied();
     if entry(ui, "Paste", Some(&shared::PASTE), open && some) {
-        acts.paste(&ctx, at);
+        acts.paste(at);
     }
     if entry(ui, "Add text", Some(&keys::TEXT), open) {
         acts.add_text();

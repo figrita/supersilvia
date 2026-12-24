@@ -47,7 +47,7 @@ pub(super) struct Rows {
     filled: Option<bool>,
     asked: Option<Asked>,
     /// Bring the playhead in sight.
-    reveal: bool,
+    pub(super) reveal: bool,
     zoom: Option<menu::Zoom>,
     /// What the Edit menu has asked for.
     verbs: Vec<Verb>,
@@ -128,8 +128,8 @@ impl Rows {
         }
     }
 
-    fn ask(&mut self, view: &View<'_>, to: Frames) {
-        let was = view.head.at;
+    /// The playhead, at `was` seconds, has been asked to go to this frame.
+    pub(super) fn ask(&mut self, was: f64, to: Frames) {
         self.asked = Some(Asked { to, was });
     }
 

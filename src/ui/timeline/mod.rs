@@ -49,6 +49,18 @@ pub struct View<'a> {
     pub frame: &'a CanvasFrame<'a>,
     /// How the last render of this timeline ended, until another starts.
     pub ended: Option<Ended<'a>>,
+    /// The clips last copied.
+    pub clipboard: Clipboard<'a>,
+}
+
+/// The clips last copied, as this project can paste them.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum Clipboard<'a> {
+    #[default]
+    Empty,
+    Here(&'a Lifted),
+    /// They are of another project, whose files come first ([`Drawn::paste`]).
+    Elsewhere,
 }
 
 /// How a render ended.
@@ -162,6 +174,12 @@ impl Desk {
         self.side.unfold(side::TEXT);
     }
 
+    /// The playhead, at `was` seconds, has been asked to go to this frame: it is in sight there.
+    pub(crate) fn head_to(&mut self, was: f64, frame: Frames) {
+        self.rows.ask(was, frame);
+        self.rows.reveal = true;
+    }
+
     /// Drop from the selection what an undo or another edit took away.
     fn keep(&mut self, timeline: &Timeline) {
         self.selected.retain(|id| timeline.clip(*id).is_some());
@@ -201,6 +219,10 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// A clip to make a patch of.
     pub patch: Option<ClipId>,
+    /// Clips to keep on the clipboard.
+    pub copied: Option<Lifted>,
+    /// A frame to paste the clips of another project at.
+    pub paste: Option<Frames>,
 }
 
 /// What a file of captions is asked for to do.
@@ -226,12 +248,6 @@ impl Drawn {
         let at = timeline.fps.seconds(frame.max(0));
         self.transport.push(crate::transport::Command::Seek(at));
     }
-}
-
-/// Forget the clips last copied: they are of the files and the patches of the project they are
-/// from.
-pub(crate) fn forget_copied(ctx: &egui::Context) {
-    ctx.data_mut(egui::util::IdTypeMap::remove_by_type::<Arc<Lifted>>);
 }
 
 /// A patch in the hand, by its Output, as [`Carried`] is a file.
