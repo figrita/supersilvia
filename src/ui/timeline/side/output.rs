@@ -346,8 +346,7 @@ fn triangle(ui: &Ui, band: Rect, ink: Color32) -> Pos2 {
 /// with each.
 fn lost(view: &View<'_>) -> (Vec<String>, Vec<String>) {
     let (mut names, mut says) = (Vec::new(), Vec::new());
-    let tags: Vec<_> = view.graph.tags_of(view.node).map(|(_, of)| of).collect();
-    for clip in view.timeline.filmed(&tags) {
+    for clip in view.timeline.filmed(&view.tags()) {
         let state = view.media.state(&clip.source);
         let name = view.media.name(&clip.source);
         // A video and its own sound are one file.

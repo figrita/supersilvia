@@ -156,7 +156,7 @@ fn head(
             acts.set_row(row.id, Some(&said), None);
         }
     } else {
-        let ink = if row.off {
+        let ink = if acts.view.is_out(row) {
             theme.text_disabled()
         } else {
             theme.text_secondary()

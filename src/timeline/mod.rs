@@ -765,6 +765,12 @@ impl Row {
         }
     }
 
+    /// Its clips that a film has some of, with these tags of the timeline going into patches.
+    pub fn filmed<'a>(&'a self, tags: &[&Of]) -> impl Iterator<Item = &'a Clip> {
+        let clips = self.clips.iter();
+        clips.filter(move |clip| tag::seen(tags, self, clip))
+    }
+
     /// Its clips that are seen or heard, which are none where it is off itself.
     pub fn clips_on(&self) -> impl DoubleEndedIterator<Item = &Clip> {
         let clips = if self.off { &[][..] } else { &self.clips };
@@ -996,10 +1002,9 @@ impl Timeline {
     /// are on, on rows that are, and those in one of `tags`, which go into patches.
     pub fn filmed(&self, tags: &[&Of]) -> Vec<&Clip> {
         let (from, to) = self.span();
-        let on = |row| move |clip: &&Clip| tag::seen(tags, row, clip);
         let rows = self.rows.iter();
         let mut clips: Vec<&Clip> = rows
-            .flat_map(|row| row.clips.iter().filter(on(row)))
+            .flat_map(|row| row.filmed(tags))
             .filter(|clip| clip.start < to && clip.end() > from)
             .collect();
         clips.sort_by_key(|clip| clip.start);

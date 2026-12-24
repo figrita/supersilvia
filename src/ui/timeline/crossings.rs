@@ -6,7 +6,7 @@
 use super::View;
 use crate::timeline::edit::ripple::film;
 use crate::timeline::edit::{Change, crossing, meeting};
-use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Frames, RowKind, Timeline};
 use std::collections::{BTreeSet, HashMap};
 
 /// How long a crossing is where there was a cut.
@@ -57,15 +57,17 @@ impl Meeting {
     /// and where none of them meets another, the cut of the film that is nearest to `at`.
     pub(super) fn meant(
         &self,
-        timeline: &Timeline,
+        view: &View<'_>,
         selected: &BTreeSet<ClipId>,
         at: Frames,
     ) -> BTreeSet<ClipId> {
-        let some = self.of(timeline, selected);
+        let some = self.of(view.timeline, selected);
         if !some.is_empty() {
             return some;
         }
-        let film = film(timeline).into_iter().flat_map(Row::clips_on);
+        let tags = view.tags();
+        let film = film(view.timeline).into_iter();
+        let film = film.flat_map(|row| row.filmed(&tags));
         let away = |c: &Clip| Some((c.start + self.over(c)? / 2 - at).abs());
         let nearest = film.filter(|c| self.over(c).is_some());
         let nearest = nearest.min_by_key(|c| away(c));

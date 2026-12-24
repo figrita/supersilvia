@@ -143,6 +143,12 @@ impl Rows {
         self.shuttle = None;
     }
 
+    /// Let go of where the playhead was asked to go once it has gone anywhere, since it can come
+    /// back to where it was then.
+    fn arrive(&mut self, view: &View<'_>) {
+        self.asked = self.asked.filter(|a| a.was == view.head.at);
+    }
+
     /// Make a row this tall. Its top stays where it is and what is under it makes room, so its
     /// foot goes with a hand.
     fn raise(&mut self, row: &Row, to: f32) {
@@ -213,6 +219,7 @@ impl Desk {
 }
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
+    desk.rows.arrive(view);
     shuttle::go(ui, desk, view, out);
     let automation = view.graph.automation_of(view.node).map(|(id, _)| id);
     desk.rows.heights.automation = automation.collect();

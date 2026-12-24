@@ -12,6 +12,7 @@ use super::time;
 use crate::graph::NodeId;
 use crate::render::viewer::{Corners, Fit};
 use crate::timeline::curve::Curve;
+use crate::timeline::tag;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, End, Fps, Frames, Knob, Row, RowKind, Source, Timeline};
 use crate::ui::icon::{self, Icon};
@@ -362,12 +363,14 @@ impl Drawing<'_, '_> {
                 self.transition(painter, lay.clip(lane, clip), lay.clip(lane, next));
             }
         }
-        // Drawn faint: the row, or only the clips of it that are off.
+        // Drawn faint: a row that no film has any of, or only the clips that are off or in none.
         let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
-        if row.off {
+        let tags = self.view.tags();
+        if self.view.is_out(row) {
             painter.rect_filled(lane.rect, 0.0, ground);
         } else {
-            for (_, clip) in on.iter().filter(|(_, clip)| clip.off) {
+            let out = |clip: &Clip| clip.off || !tag::seen(&tags, row, clip);
+            for (_, clip) in on.iter().filter(|(_, clip)| out(clip)) {
                 painter.rect_filled(lay.clip(lane, clip), 0.0, ground);
             }
         }

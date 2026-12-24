@@ -17,7 +17,7 @@ use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{Clip, ClipId, Row, RowId, RowKind, Source};
+use supersilvia::timeline::{Clip, ClipId, Mark, Row, RowId, RowKind, Source};
 use supersilvia::ui::canvas::Layouts;
 use window::Window;
 
@@ -161,6 +161,56 @@ fn a_row_goes_into_a_patch_by_its_dot() {
     assert_eq!(tab.tagged(), None);
     let app = tab.h.state();
     assert_eq!(app.graph().tags_of(tab.node).count(), 0);
+}
+
+/// **A row that is off is worked on as any other while it goes into a patch**: `Up` and `Down` stop at
+/// its cuts, and `X` is for the one nearest to the playhead. With no cable they pass it by.
+#[test]
+fn the_keys_find_the_cuts_of_a_hidden_row_that_goes_into_a_patch() {
+    let mut tab = Tab::new();
+    let on = tab.h.state().active_workspace().unwrap();
+    let hide = Change::SetRow {
+        id: PICTURES,
+        name: String::new(),
+        off: true,
+    };
+    let after = Mark {
+        at: 120,
+        name: String::new(),
+    };
+    let patch = tab.patch;
+    let film = Source::Output(add_on(tab.h.state_mut(), "output", patch));
+    let clips = [(10, 0), (11, 90)].map(|(id, start)| Change::Put {
+        row: PICTURES,
+        clip: Clip::new(ClipId(id), film.clone(), start, 90),
+    });
+    let mut changes = vec![hide, Change::Marks(vec![after])];
+    changes.extend(clips);
+    tab.edit(changes);
+    let is_at = |tab: &mut Tab<'_>, frame: i64| {
+        tab.until("on the frame", |w| {
+            let head = w.h.state().snapshot().heads.get(&w.node);
+            head.is_some_and(|head| w.timeline().fps.frame(head.at) == frame)
+        });
+    };
+    let crossing = |tab: &Tab<'_>| {
+        let clip = |id| tab.timeline().clip(ClipId(id)).unwrap();
+        clip(10).end() - clip(11).start
+    };
+    tab.press(Key::ArrowDown);
+    is_at(&mut tab, 120);
+    tab.press(Key::X);
+    assert_eq!(crossing(&tab), 0, "no film has any of the row");
+
+    let input = PortRef::new(tab.output, "input");
+    tab.tag(Of::Row(PICTURES), input);
+    tab.show(on);
+    tab.seek(0.0);
+    is_at(&mut tab, 0);
+    tab.press(Key::ArrowDown);
+    is_at(&mut tab, 90);
+    tab.press(Key::X);
+    assert!(crossing(&tab) > 0);
 }
 
 /// Let go of anywhere on the timeline, or put down with its key, the cable goes nowhere, and the

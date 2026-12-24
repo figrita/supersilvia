@@ -4601,8 +4601,8 @@ without `Ctrl` is this.
   (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops at the ends of
   what plays, or goes round there where the timeline loops, and whatever else moves the playhead ends
   it.
-- **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
-  the marks.
+- **Up and Down go from cut to cut**, over the edges of every clip a film has some of, one that [goes
+  into a patch](#rows-in-patches) from a row that is off among them, and stop at the marks.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, listed in [the
 shortcuts window](#the-keyboard-shortcuts-window)), on [the canvas's terms](#the-canvass-keys): not
@@ -4690,8 +4690,8 @@ timeline: its clips are chosen and in sight, and the head of a row throbs as a n
 itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
 
 **What is switched off is not seen in the film, and its own cable still carries it.** A row with its
-eye off feeds its tag. A clip that is off (`E`) feeds its own tag, and is left out of its row's as it is
-of the film.
+eye off feeds its tag, and is drawn faint only where it feeds none. A clip that is off (`E`) feeds its
+own tag, and is left out of its row's as it is of the film.
 
 ## A patch as a clip
 

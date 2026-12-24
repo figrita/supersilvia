@@ -82,11 +82,13 @@ impl Acts<'_, '_> {
         self.seek(self.head() + by);
     }
 
-    /// To the nearest edge of a clip that is on, on a row that is, or mark, before the playhead or
-    /// after it.
+    /// To the nearest edge of a clip that a film has some of, or mark, before the playhead or after
+    /// it.
     pub fn seek_cut(&mut self, forward: bool) {
         let head = self.head();
-        let clips = self.timeline().rows.iter().flat_map(Row::clips_on);
+        let tags = self.view.tags();
+        let rows = self.timeline().rows.iter();
+        let clips = rows.flat_map(|row| row.filmed(&tags));
         let marks = self.timeline().marks.iter().map(|m| m.at);
         let cuts = clips.flat_map(|c| [c.start, c.end()]);
         let cuts = cuts.chain(marks).chain([0]);
@@ -349,7 +351,7 @@ impl Acts<'_, '_> {
     pub fn cross(&mut self) {
         let (timeline, at) = (self.view.timeline, self.head());
         let meeting = crossings::Meeting::on(timeline);
-        let ids = meeting.meant(timeline, &self.desk.selected, at);
+        let ids = meeting.meant(self.view, &self.desk.selected, at);
         let half = crossings::half(timeline.fps);
         let long = |over: Frames| match (meeting.all_cross(timeline, &ids), over) {
             (true, _) => 0,

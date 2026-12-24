@@ -20,7 +20,7 @@ use crate::graph::{Graph, Node, NodeId, PortRef, WorkspaceId};
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::{Loud, Wave};
-use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Head, Row, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::held::HeldCable;
@@ -71,6 +71,16 @@ impl View<'_> {
     fn reads_a_tag(&self, clip: &Clip) -> bool {
         let own = clip.source.output();
         own.is_some_and(|output| !self.graph.tags_into(output).is_empty())
+    }
+
+    /// What of this timeline goes into patches.
+    fn tags(&self) -> Vec<&Of> {
+        self.graph.tags_of(self.node).map(|(_, of)| of).collect()
+    }
+
+    /// Whether a row is off and none of it goes into a patch, so no film has any of it.
+    fn is_out(&self, row: &Row) -> bool {
+        row.off && row.filmed(&self.tags()).next().is_none()
     }
 
     /// Whether an Output reads a tag of this timeline.
