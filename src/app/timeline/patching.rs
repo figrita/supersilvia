@@ -69,14 +69,8 @@ impl App {
             self.fail(format!("no effect was added: {e}"));
             return;
         }
-        let graph = self.doc.graph();
-        let cuts = graph.workspaces().last().is_some_and(|made| {
-            let mut nodes = graph.on_workspace(made.id);
-            nodes.any(|(_, node)| node.def.outline.is_some())
-        });
         // The clip it made is the first thing named after all there was.
-        self.desk_mut(timeline)
-            .choose_effect(ClipId(held.next()), cuts);
+        self.desk_mut(timeline).choose_effect(ClipId(held.next()));
     }
 
     fn timeline_of(&self, node: NodeId) -> Option<Arc<Timeline>> {

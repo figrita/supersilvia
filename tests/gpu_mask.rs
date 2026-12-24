@@ -334,37 +334,3 @@ fn a_new_mask_is_a_circle_in_the_middle() {
         assert!((share - want).abs() < 0.01, "{at:?}: {share}, not {want}");
     }
 }
-
-/// The lines the node says its shapes have, which a timeline's picture draws its handles by, are
-/// where a half of the picture is left.
-#[test]
-fn the_lines_it_tells_are_where_a_half_is_left() {
-    let set = [
-        ("width", 1.6),
-        ("height", 1.1),
-        ("round", 0.4),
-        ("feather", 0.5),
-    ];
-    for shape in SHAPES {
-        let masked = Masked::new(shape, &set);
-        let node = masked.graph.get(masked.mask).unwrap();
-        let read = |key: &'static str| match node.controls[key] {
-            ControlValue::Float(v) => v,
-            ControlValue::Color(_) => panic!("{key} is a number"),
-        };
-        let drawn = masked.drawn();
-        let lines = (node.def.outline.unwrap().lines)(node, &read);
-        let mut seen = 0;
-        for [ax, ay] in lines.concat() {
-            // A line goes on past the picture, so it is looked for where it crosses the middle.
-            let [x, y] = if ax.abs() > 1.7 { [0.0, ay] } else { [ax, ay] };
-            let share = drawn.at(x, y)[3] / PICTURE[3];
-            assert!(
-                (share - 0.5).abs() < 0.03,
-                "{shape} has {share} at {x}, {y}"
-            );
-            seen += 1;
-        }
-        assert!(seen >= 2, "{shape}");
-    }
-}

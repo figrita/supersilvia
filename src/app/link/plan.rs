@@ -16,6 +16,7 @@ use crate::compile;
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};
 use crate::maininput::MainInput;
 use crate::mixer::Mixer;
+use crate::nodes::lens;
 use crate::project::AssetPaths;
 use crate::render::Display;
 use crate::render::{FrameJob, PassKey};
@@ -269,6 +270,8 @@ pub(in crate::app) fn asks(graph: &Graph, output: NodeId) -> Asks {
             }
         }
     }
+    // A walk of its own, for the few Outputs there is a use for it.
+    found.instead = !found.beneath.is_empty() && lens::is_instead(graph, output);
     found
 }
 

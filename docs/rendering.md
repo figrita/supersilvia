@@ -346,9 +346,9 @@ slopes from banding. The clip's X, Y, Scale and Turn are the picture's in front.
 in or a transition adds is both's: `Shot::moved` keeps it apart, and `Shot::behind` places the frame
 by it.
 
-**A clip's edge is shaped by how far a pixel is inside it** (`Shot::round`, `Shot::soft`). Round is
+**A clip's edge is shaped by how far a pixel is inside it** (`Shot::round`, `Shot::feather`). Round is
 the radius of the corners of what the crop leaves, 1 being half its shorter side: a square one is
-then a circle and a wide one a pill. Soft is how wide the edge fades, inward, as a share of the
+then a circle and a wide one a pill. Feather is how wide the edge fades, inward, as a share of the
 shorter side, up to half of it. A hard edge covers the part of a pixel it is on, as a square one's
 does. A soft one has corners at least as round as it is wide, since two fades that met along a sharp
 corner would leave a crease. The shape is turned, scaled and mirrored with the picture, and applies
@@ -394,11 +394,25 @@ measurement, a node on the CPU, another Output in a loop. The rest of the pictur
 clip's own. Where the clip reaches the Output through those alone every take would be the same
 picture, so none are drawn (`OutputRenderer::splits`), and all show the one in front.
 
+**A clip that changes what is beneath it is shown instead of that**, and not over it, as far as its
+box, its edge and its opacity cover a pixel (`onto` in `composite.wgsl`): with the edge half faded, a
+pixel is half of the changed picture and half of what was there. Laid over it, a blurred title would
+have the sharp one behind it, and a picture blurred past its own edge would keep the hard one. Over an
+opaque picture the two are the same.
+
+- That is so for a patch that is one line of effects from its Lens to its Output, each of which keeps
+  the whole of a picture (`lens::is_instead`), at Normal. The shader needs a copy of the part of the
+  frame it covers, as for the modes below.
+- **What a Mask, a Chroma Key or a region leaves out is there as it was**, since such a patch is laid
+  over: that is how a hand says where the rest of a patch works. A patch that draws something of its
+  own, or puts a second picture in, is laid over too.
+
 **The picture of what is beneath is the frame through the inverse of the clip's placing**
 (`composite::beneath`). All of it is the whole of the clip's picture before its crop, at the size
 that has in the timeline's frame at a Scale of 1, so a clip that fills the frame has the frame there
-texel for texel, whatever its Output's resolution. A long thin picture is held to twice the frame's
-longest side. Each Output has its own because thumbnails, inlets and workspace passes read it
+texel for texel, whatever its Output's resolution. A clip that reaches off the frame has the frame
+there as in a mirror, as every picture goes on past its edge, so a blur beside the frame's edge is no
+darker. A long thin picture is held to twice the frame's longest side. Each Output has its own because thumbnails, inlets and workspace passes read it
 [after every Output](#the-workspace-pass).
 
 **Normal, Add, Screen and Exclusion are blended by the GPU.** On premultiplied colors each is

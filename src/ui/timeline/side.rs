@@ -151,11 +151,10 @@ impl Side {
 }
 
 impl Desk {
-    /// Choose the clip of a new effect, with its handles on the picture: those of the shape it
-    /// `cuts` where it is one that does.
-    pub(crate) fn choose_effect(&mut self, clip: ClipId, cuts: bool) {
+    /// Choose the clip of a new effect, with the handles that move it on the picture.
+    pub(crate) fn choose_effect(&mut self, clip: ClipId) {
         self.selected = BTreeSet::from([clip]);
-        self.viewer.handles = if cuts { Handles::Mask } else { Handles::Move };
+        self.viewer.handles = Handles::Move;
     }
 
     /// Choosing a clip leaves Export for what the clip has to set.
