@@ -2351,7 +2351,6 @@ fn tags(ui: &mut Ui, pass: &Pass<'_>, slot: &PortSlot, zoom: f32, fx: &mut Effec
     let Some(ends) = ends else {
         return;
     };
-    let theme = pass.frame.theme;
     let outwards = if slot.is_input { -1.0 } else { 1.0 };
     let mut at = slot.center + vec2(outwards * theme::TAG_GAP * zoom, 0.0);
     let mut shown: Vec<NodeId> = Vec::new();
@@ -2362,52 +2361,62 @@ fn tags(ui: &mut Ui, pass: &Pass<'_>, slot: &PortSlot, zoom: f32, fx: &mut Effec
             }
             shown.push(end.node);
         }
-        let Some((home, is_open)) = tag_home(pass.frame, end.node) else {
+        let end = (*end, slot.ty, slot.is_input);
+        let Some(placed) = far_end(ui, at, pass.frame, end, zoom, fx) else {
             continue;
         };
-        let Some(far) = pass.frame.graph.get(end.node) else {
-            continue;
-        };
-        let name = if slot.is_input {
-            format!(
-                "tag from {}{}.{} on {}",
-                far.def.slug, end.node, end.key, home.name
-            )
-        } else {
-            format!("tag to {}{} on {}", far.def.slug, end.node, home.name)
-        };
-        let hover = if is_open {
-            format!("{} on {} — click to show it", far.def.label, home.name)
-        } else {
-            format!(
-                "{} on {}, which is closed — click to open it and show the node",
-                far.def.label, home.name
-            )
-        };
-        let (placed, response) = node_widget::tag(
-            ui,
-            at,
-            &node_widget::Tag {
-                icon: far.def.icon,
-                label: &home.name,
-                name: &name,
-                hover: &hover,
-                ty: slot.ty,
-                closed: !is_open,
-                leftwards: slot.is_input,
-            },
-            theme,
-            zoom,
-        );
-        if response.clicked() {
-            fx.navigate = Some((home.id, end.node));
-        }
         at.x = if slot.is_input {
             placed.min.x - theme::TAG_GAP * zoom
         } else {
             placed.max.x + theme::TAG_GAP * zoom
         };
     }
+}
+
+/// The pill for one end of a cable that is elsewhere, with its near edge at `at`, and where it
+/// is. `end` is that port, `from_there` whether the cable comes from it.
+fn far_end(
+    ui: &mut Ui,
+    at: Pos2,
+    frame: &CanvasFrame<'_>,
+    (end, ty, from_there): (PortRef, PortType, bool),
+    zoom: f32,
+    fx: &mut Effects,
+) -> Option<Rect> {
+    let (home, is_open) = tag_home(frame, end.node)?;
+    let far = frame.graph.get(end.node)?;
+    let name = if from_there {
+        format!(
+            "tag from {}{}.{} on {}",
+            far.def.slug, end.node, end.key, home.name
+        )
+    } else {
+        format!("tag to {}{} on {}", far.def.slug, end.node, home.name)
+    };
+    let hover = if is_open {
+        format!("{} on {} — click to show it", far.def.label, home.name)
+    } else {
+        format!(
+            "{} on {}, which is closed — click to open it and show the node",
+            far.def.label, home.name
+        )
+    };
+    let tag = node_widget::Tag {
+        icon: far.def.icon,
+        // A row of a timeline is no node to look at, and has its tab's mark.
+        mark: tabs::icon_of(home.kind).filter(|_| !home.kind.is_canvas()),
+        label: &home.name,
+        name: &name,
+        hover: &hover,
+        ty,
+        closed: !is_open,
+        leftwards: from_there,
+    };
+    let (placed, response) = node_widget::tag(ui, at, &tag, frame.theme, zoom);
+    if response.clicked() {
+        fx.navigate = Some((home.id, end.node));
+    }
+    Some(placed)
 }
 
 /// The node drag itself, once for however many nodes are in the hand.
@@ -2962,8 +2971,20 @@ fn range_editor(
         None if bindable => number::MidiRow::Unbound,
         None => number::MidiRow::Unbindable,
     };
-    let edit = number::range_popup(ui, at, &name, &title, &spec, midi, frame.theme);
+    let port = PortRef::new(node, key);
+    // Only a number with a port can be driven by a cable.
+    let takes = graph.get(node).is_some_and(|n| n.input(key).is_some());
+    let timelines = graph.workspaces().iter().filter(|_| takes);
+    let timelines: Vec<(NodeId, &str)> = timelines
+        .filter_map(|w| Some((graph.timeline_on(w.id)?.0, w.name.as_str())))
+        .collect();
+    let drives = (midi, &timelines[..]);
+    let edit = number::range_popup(ui, at, &name, &title, &spec, drives, frame.theme);
     let mut keep = true;
+    if let Some(timeline) = edit.automate {
+        fx.automate = Some((port, timeline));
+        keep = false;
+    }
     if edit.learn {
         fx.learn_midi = Some(PortRef::new(node, key));
         keep = false;

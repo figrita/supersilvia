@@ -461,7 +461,7 @@ pub fn fader(
 }
 
 /// A panel's number: no unit, no cable and no range of its own.
-fn spec(value: f32, default: f32, range: ControlRange, learning: bool) -> NumberSpec {
+pub(super) fn spec(value: f32, default: f32, range: ControlRange, learning: bool) -> NumberSpec {
     NumberSpec {
         label: "",
         fader: None,

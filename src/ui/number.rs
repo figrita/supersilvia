@@ -24,7 +24,7 @@
 //! landed and scrubs on from there. The split is a drag's, not a click's — clicking anywhere
 //! but a stepper still opens the typed entry, because there is nowhere else to put it.
 
-use crate::graph::ControlRange;
+use crate::graph::{ControlRange, NodeId};
 use crate::nodes::NumberField;
 use crate::ui::icon::{self, Icon};
 use crate::ui::surface::RaisedButton as _;
@@ -178,7 +178,7 @@ impl NumberSpec {
 
     /// 0..1 position of any value within the range: the fill's for the value, the ghost
     /// mark's for a fader.
-    fn fraction_of(&self, value: f32) -> f32 {
+    pub(super) fn fraction_of(&self, value: f32) -> f32 {
         if self.max() <= self.min() {
             return 0.0;
         }
@@ -198,7 +198,7 @@ impl NumberSpec {
 
     /// The value at a 0..1 position along the bar: the inverse of `fraction`, so a jump lands
     /// where the fill's edge is drawn.
-    fn at_fraction(&self, t: f32) -> f32 {
+    pub(super) fn at_fraction(&self, t: f32) -> f32 {
         let t = t.clamp(0.0, 1.0);
         if let Some((low, span)) = self.log_span() {
             return (low + t * span).exp().clamp(self.min(), self.max());
@@ -238,7 +238,7 @@ impl NumberSpec {
 
     /// Any number at this control's own precision, so a readout, a typed buffer and a
     /// default shown beside a field cannot disagree about how many places to give it.
-    fn shown(&self, v: f32) -> String {
+    pub(super) fn shown(&self, v: f32) -> String {
         let text = format!("{:.*}", self.decimals(), v);
         // A value a hair under zero rounds to a zero wearing a minus.
         match text.strip_prefix('-') {
@@ -1339,6 +1339,8 @@ pub struct RangeEdit {
     /// the menu a right-click already opens — which is where a gesture nobody has been told
     /// about is findable.
     pub learn: bool,
+    /// Have it move along this timeline.
+    pub automate: Option<NodeId>,
     /// Forget whatever drives it.
     pub unbind: bool,
     pub dismissed: bool,
@@ -1382,7 +1384,7 @@ pub fn range_popup(
     label: &str,
     title: &str,
     spec: &NumberSpec,
-    midi: MidiRow<'_>,
+    (midi, timelines): (MidiRow<'_>, &[(NodeId, &str)]),
     theme: &Theme,
 ) -> RangeEdit {
     use eframe::egui::{Grid, RichText, Sense, UiBuilder};
@@ -1392,6 +1394,7 @@ pub fn range_popup(
         value: None,
         reset: false,
         learn: false,
+        automate: None,
         unbind: false,
         dismissed: false,
     };
@@ -1549,6 +1552,23 @@ pub fn range_popup(
                     }
                 }
                 MidiRow::Unbindable => {}
+            }
+            match timelines {
+                [] => {}
+                [(id, name)] => {
+                    if ui.raised_button(format!("Automate on {name}")).clicked() {
+                        out.automate = Some(*id);
+                    }
+                }
+                several => {
+                    ui.menu_button("Automate on", |ui| {
+                        for (id, name) in several {
+                            if ui.button(*name).clicked() {
+                                out.automate = Some(*id);
+                            }
+                        }
+                    });
+                }
             }
             ui.separator();
             if ui.raised_button("Reset all").clicked() {

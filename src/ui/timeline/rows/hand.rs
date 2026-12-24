@@ -8,10 +8,13 @@
 //! to undo; a drag put back, with `Escape` or by hand, leaves none.
 
 use super::acts::Acts;
+use super::automation::{self, Held};
 use super::clips::{self, Spot, spot};
 use super::lay::Lay;
 use super::time;
+use crate::graph::NodeId;
 use crate::nodes::Control;
+use crate::timeline::automation::Automation;
 use crate::timeline::edit::{self, Change, Edit};
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Shape, Source, Timeline};
 use crate::transport;
@@ -104,6 +107,14 @@ pub(super) enum Grab {
         id: ClipId,
         at: Frames,
         to: Frames,
+    },
+    /// An automation row's key, or its line at the playhead: the row as it was, the frame that
+    /// was on, and what is held by now.
+    Number {
+        id: NodeId,
+        began: Automation,
+        from: Frames,
+        held: Held,
     },
     /// Nothing: a box round what is to be selected, beside these.
     Box {
@@ -318,6 +329,7 @@ impl Hand {
             Grab::Slip { .. } | Grab::Range { .. } | Grab::Scrub { .. } => {
                 CursorIcon::ResizeHorizontal
             }
+            Grab::Number { held, .. } => automation::cursor(held),
             Grab::Fixed { .. } | Grab::Box { .. } | Grab::Spent => return None,
         })
     }
@@ -332,6 +344,10 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
     let Some(at) = at.filter(|_| lanes.contains_pointer() && acts.desk.rows.hand.is_none()) else {
         return;
     };
+    if automation::press(ui, lay, acts, at, pressed) {
+        acts.desk.rows.hot = None;
+        return;
+    }
     let timeline = acts.view.timeline;
     let spot = spot(lay, timeline, &acts.desk.selected, at).map(|spot| match spot {
         // What is held is about the whole clip, and a file that is gone has no line.
@@ -441,7 +457,7 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
         hand.at = at;
     }
     let slop = match hand.grab {
-        Grab::Volume { .. } | Grab::Height { .. } => LINE_SLOP,
+        Grab::Volume { .. } | Grab::Number { .. } | Grab::Height { .. } => LINE_SLOP,
         _ => SLOP,
     };
     if !hand.moved && hand.at.distance(hand.press) > slop {
@@ -485,7 +501,10 @@ impl Hand {
     /// Everything where it was before this hand.
     fn put_back(&mut self, acts: &mut Acts<'_, '_>) {
         if std::mem::take(&mut self.sent) {
-            acts.out.effects.cancel_timeline = Some(acts.view.node);
+            acts.out.effects.cancel_timeline = Some(match self.grab {
+                Grab::Number { id, .. } => id,
+                _ => acts.view.node,
+            });
         }
         if matches!(self.grab, Grab::Clips { copy: true, .. }) {
             acts.desk.selected.clone_from(&self.on);
@@ -524,6 +543,9 @@ impl Hand {
             Grab::Fade { id, end } => self.move_fade(lay, acts, (id, end), by, catching),
             Grab::Volume { id, at, .. } => self.turn_volume(lay, acts, (id, at), !held.shift),
             Grab::Key { id, at, .. } => self.move_key(lay, acts, (id, at), by, catching),
+            Grab::Number {
+                id, began, from, ..
+            } => self.move_number(lay, acts, (id, began, from), (by, catching)),
             Grab::Box { kept } => {
                 if let Some(band) = self.band(lay) {
                     let mut ids = boxed(lay, acts.view.timeline, band);
@@ -877,6 +899,47 @@ impl Hand {
         self.send(acts, "Move key", then);
     }
 
+    /// A key of an automation row, both ways, or its line, up and down. With the magnet it stays
+    /// where it was, along and up, for a little.
+    fn move_number(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        (id, mut row, from): (NodeId, Automation, Frames),
+        (by, catching): (Frames, bool),
+    ) {
+        let Some(shown) = automation::rows(lay, acts.view.graph).find(|r| r.id == id) else {
+            return;
+        };
+        let Grab::Number { began, held, .. } = &mut self.grab else {
+            return;
+        };
+        let (mut to, value) = (from, row.at(from as f64));
+        if let Held::Key(at) = held {
+            let mut on = edit::catches(&self.began, &BTreeSet::new(), acts.head());
+            let own = on.partition_point(|at| *at < from);
+            on.insert(own, from);
+            let reach = if catching { lay.reach(REACH) } else { 0 };
+            let (by, caught) = edit::caught(&[from], by, &on, reach);
+            to = (from + by).max(0);
+            self.caught = caught.filter(|at| catching && *at == to && to != from);
+            row.keys.shift_key(from, to);
+            *at = to;
+        }
+        let up = self.press.y - self.at.y;
+        if !catching || up.abs() > SLOP {
+            row.keys.put(to, shown.raised(value, up));
+        }
+        let said = shown.said(row.at(to as f64));
+        self.said = Some(format!("{}  {said}", time::stamp(to, self.began.fps)));
+        if row == *began {
+            self.put_back(acts);
+        } else {
+            self.sent = true;
+            acts.automate(id, row);
+        }
+    }
+
     fn move_mark(
         &mut self,
         lay: &Lay,
@@ -974,7 +1037,15 @@ impl Hand {
                     acts.seek(clip.start + at);
                 }
             }
-            Grab::Mark { at } if !self.moved => acts.seek(*at),
+            Grab::Number {
+                held: Held::Key(at),
+                ..
+            }
+            | Grab::Mark { at }
+                if !self.moved =>
+            {
+                acts.seek(*at);
+            }
             Grab::Row { id, to: Some(to) } => acts.move_row(*id, *to),
             Grab::Scrub { resume: true } => {
                 acts.out.transport.push(transport::Command::Play);

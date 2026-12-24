@@ -5,6 +5,10 @@
 
 use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
 use super::Soloed;
+use crate::command::Command;
+use crate::graph::{NodeId, Value};
+use crate::nodes::automationrow::KEYS;
+use crate::timeline::automation::Automation;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
 use crate::timeline::paint::Paint;
@@ -447,6 +451,24 @@ impl Acts<'_, '_> {
                 curve.ease(at, ease);
             }
         });
+    }
+
+    /// An automation row as it is from now on.
+    pub fn automate(&mut self, node: NodeId, row: Automation) {
+        if self.open() {
+            self.out.effects.commands.push(Command::SetValue {
+                node,
+                key: KEYS,
+                value: Value::Automation(row),
+            });
+        }
+    }
+
+    pub fn remove_automation(&mut self, node: NodeId) {
+        if self.open() {
+            let remove = Command::RemoveNodes(vec![node]);
+            self.out.effects.commands.push(remove);
+        }
     }
 
     /// Words at the playhead, in front of what is there.

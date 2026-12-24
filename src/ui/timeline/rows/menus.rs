@@ -5,6 +5,7 @@
 use super::super::{crossings, speeds, voice};
 use super::acts::Acts;
 use super::{Named, Rename, keys};
+use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{are_off, closing, ending, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
@@ -20,6 +21,8 @@ pub(super) enum Target {
     Clip(ClipId),
     /// A clip's keys on one frame of it.
     Key(ClipId, Frames),
+    /// An automation row, or its key on this frame.
+    Automation(NodeId, Option<Frames>),
     /// No clip: the frame and the row that were there, and what kind of row belongs there.
     Empty(Frames, Option<RowId>, RowKind),
 }
@@ -49,6 +52,8 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
         match target {
             Target::Clip(id) => clip(ui, acts, id),
             Target::Key(id, at) => key(ui, acts, id, at),
+            Target::Automation(id, Some(at)) => automation_key(ui, acts, id, at),
+            Target::Automation(id, None) => remove_automation(ui, acts, id),
             Target::Empty(at, row, kind) => empty(ui, acts, at, (row, kind)),
         }
     });
@@ -230,14 +235,53 @@ fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
     if entry(ui, "Delete key", None, open) {
         acts.unkey(id, at);
     }
+    if let Some(ease) = pick_ease(ui, &eases, open) {
+        acts.ease(id, at, ease);
+    }
+}
+
+/// The ways to leave the keys that are left as `eases`, and the one chosen.
+fn pick_ease(ui: &mut Ui, eases: &[Ease], open: bool) -> Option<Ease> {
     ui.separator();
+    let mut picked = None;
     for ease in Ease::ALL {
         let on = eases.iter().all(|e| *e == ease);
         if radio(ui, ease.label(), on, open) {
-            acts.ease(id, at, ease);
+            picked = Some(ease);
             ui.close();
         }
     }
+    picked
+}
+
+fn automation_key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, at: Frames) {
+    let row = acts.view.graph.get(id).and_then(|n| n.automation());
+    let Some((mut row, key)) = row.and_then(|row| Some((row.clone(), *row.keys.key(at)?))) else {
+        ui.close();
+        return;
+    };
+    let (open, last) = (acts.open(), row.keys.keys().len() == 1);
+    if entry(ui, "Delete key", None, open && !last) {
+        row.keys.take(at);
+        acts.automate(id, row);
+    } else if let Some(ease) = pick_ease(ui, &[key.ease], open) {
+        row.keys.ease(at, ease);
+        acts.automate(id, row);
+    }
+}
+
+fn remove_automation(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId) {
+    if entry(ui, "Remove row", None, acts.open()) {
+        acts.remove_automation(id);
+    }
+}
+
+/// An automation row's own menu, on its name.
+pub(super) fn automation_row(response: &Response, id: NodeId, acts: &mut Acts<'_, '_>) {
+    Popup::context_menu(response).show(|ui| {
+        ui.set_min_width(140.0);
+        remove_automation(ui, acts, id);
+    });
 }
 
 fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {

@@ -8,6 +8,7 @@
 
 use super::time;
 use super::verbs::Reach;
+use crate::graph::NodeId;
 use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
 use eframe::egui::{Pos2, Rect};
 use std::collections::HashMap;
@@ -24,6 +25,8 @@ pub(super) const HEADS: f32 = 132.0;
 const PICTURE: f32 = 56.0;
 const SOUND: f32 = 42.0;
 const CAPTIONS: f32 = 26.0;
+/// And one that is a number.
+const AUTOMATION: f32 = 56.0;
 
 /// The line between the pictures and the sounds.
 pub(super) const MIDDLE: f32 = 6.0;
@@ -55,22 +58,29 @@ pub(super) fn height(row: &Row) -> f32 {
     }
 }
 
-/// How tall the rows are that a hand has made taller or shorter. Every other is as tall as its
-/// kind is.
+/// How tall the rows are together.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Heights(HashMap<RowId, f32>);
+pub(super) struct Heights {
+    /// Those that a hand has made taller or shorter. Every other is as tall as its kind is.
+    set: HashMap<RowId, f32>,
+    /// The automation rows there are, under the pictures.
+    pub automation: Vec<NodeId>,
+}
 
 impl Heights {
     pub fn of(&self, row: &Row) -> f32 {
-        self.0.get(&row.id).copied().unwrap_or_else(|| height(row))
+        self.set
+            .get(&row.id)
+            .copied()
+            .unwrap_or_else(|| height(row))
     }
 
     pub fn set(&mut self, row: &Row, tall: f32) {
         let tall = tall.round().clamp(HEIGHTS.0, HEIGHTS.1);
         if (tall - height(row)).abs() < 0.5 {
-            self.0.remove(&row.id);
+            self.set.remove(&row.id);
         } else {
-            self.0.insert(row.id, tall);
+            self.set.insert(row.id, tall);
         }
     }
 
@@ -81,6 +91,7 @@ impl Heights {
         };
         Stack {
             pictures: tall(RowKind::Picture),
+            automation: self.automation.len() as f32 * AUTOMATION,
             sounds: tall(RowKind::Sound),
         }
     }
@@ -90,13 +101,14 @@ impl Heights {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Stack {
     pictures: f32,
+    automation: f32,
     sounds: f32,
 }
 
 impl Stack {
     /// With the room round them.
     fn all(self) -> f32 {
-        self.pictures + self.sounds + MIDDLE + 2.0 * AIR
+        self.pictures + self.automation + self.sounds + MIDDLE + 2.0 * AIR
     }
 }
 
@@ -162,7 +174,7 @@ impl Lay {
                 }
                 RowKind::Sound => {
                     if sounds == 0 {
-                        y = self.middle + MIDDLE;
+                        y = self.sounds();
                     }
                     sounds += 1;
                     sounds - 1
@@ -177,6 +189,21 @@ impl Lay {
             });
             y = bottom;
         }
+    }
+
+    /// Where the sounds begin.
+    pub fn sounds(&self) -> f32 {
+        self.middle + self.heights.automation.len() as f32 * AUTOMATION + MIDDLE
+    }
+
+    /// Where each automation row is.
+    pub fn automation(&self) -> impl Iterator<Item = (NodeId, Rect)> {
+        let ids = self.heights.automation.iter().enumerate();
+        ids.map(|(i, id)| {
+            let y = self.middle + i as f32 * AUTOMATION;
+            let y = y..=y + AUTOMATION;
+            (*id, Rect::from_x_y_ranges(self.lanes.x_range(), y))
+        })
     }
 
     /// Where a frame is, or a part of one.

@@ -21,6 +21,7 @@ pub mod audioin;
 pub mod autoexposure;
 pub mod autogain;
 pub mod automation;
+pub mod automationrow;
 pub mod brickgame;
 pub mod bridge;
 pub mod button;
@@ -791,6 +792,9 @@ pub enum ValueKind {
     /// Clips on rows, the timeline's: drawn by a tab of its own and never on a node. A new node
     /// holds an empty one. Written by [`crate::command::Command::EditTimeline`] alone.
     Timeline,
+    /// A number that moves by keys along a timeline, which draws it as one of its rows. A new
+    /// node holds none: [`crate::command::Command::Automate`] makes the two together.
+    Automation,
 }
 
 /// One piece of state a node declares for itself: not a port's value, and not a choice out of
@@ -827,7 +831,8 @@ impl ValueDef {
             | ValueKind::Cells { .. }
             | ValueKind::Painting
             | ValueKind::Numbers
-            | ValueKind::Timeline => 0,
+            | ValueKind::Timeline
+            | ValueKind::Automation => 0,
         }
     }
 
@@ -842,7 +847,8 @@ impl ValueDef {
             | ValueKind::Cells { .. }
             | ValueKind::Painting
             | ValueKind::Numbers
-            | ValueKind::Timeline => "",
+            | ValueKind::Timeline
+            | ValueKind::Automation => "",
         }
     }
 }
@@ -1616,6 +1622,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &mask::DEF,
     &output::DEF,
     &timeline::DEF,
+    &automationrow::DEF,
     &rgba::DEF,
     &hsla::DEF,
     &edgedetection::DEF,

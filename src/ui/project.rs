@@ -710,7 +710,7 @@ mod tests {
     use super::*;
     use crate::timeline::{Clip, ClipId, Row, RowId, RowKind, Source};
 
-    /// A timeline is one node, which is nothing to say of it: it says how long it is instead.
+    /// A timeline's nodes are nothing to say of it: it says how long it is instead.
     #[test]
     fn a_timeline_says_how_long_it_is_and_not_how_many_nodes() {
         let mut timeline = Timeline::default();

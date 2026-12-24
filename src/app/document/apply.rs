@@ -12,11 +12,13 @@ use super::history::{Origin, Step};
 use crate::app::files::{Brought, bring_media};
 use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
 use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
-use crate::nodes::ValueKind;
 use crate::nodes::library::Starter;
+use crate::nodes::{Control, ValueKind, automationrow};
 use crate::project::Project;
+use crate::timeline::automation::Automation;
+use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::edit::Change;
-use crate::timeline::{ClipId, RowKind};
+use crate::timeline::{ClipId, Frames, RowKind};
 use emath::Pos2;
 
 /// What an edit reads that is not the document's.
@@ -503,6 +505,10 @@ impl Document {
                 self.add_effect(&mut out, (what, timeline), (into, made), env)?;
             }
             Command::RemoveEffect(node) => self.remove_effect(&mut out, node)?,
+            Command::Automate { to, timeline, at } => {
+                self.graph = std::sync::Arc::new(self.automated(to, timeline, at, env)?);
+                self.mark(&mut out, to.node);
+            }
             Command::SetFormula {
                 node,
                 key,
@@ -999,8 +1005,8 @@ impl Document {
         Ok(())
     }
 
-    /// The workspace exists and is one a node can be put on: a timeline holds the one node it is
-    /// and no other.
+    /// The workspace exists and is one a node can be put on: a timeline holds the node it is and
+    /// its automation rows, and nothing is put there by hand.
     fn canvas(&self, workspace: WorkspaceId) -> Result<(), CommandError> {
         match self.graph.workspace(workspace) {
             None => Err(CommandError::NoSuchWorkspace(workspace)),
@@ -1279,6 +1285,45 @@ impl Document {
         let n = self.graph_mut().get_mut(node).expect("just read");
         n.values.insert(key.key, now);
         Ok(true)
+    }
+
+    /// The graph with a row on this timeline for one of a node's numbers.
+    fn automated(
+        &self,
+        to: PortRef,
+        timeline: NodeId,
+        at: Frames,
+        env: &Env<'_>,
+    ) -> Result<Graph, CommandError> {
+        let no = || CommandError::NoSuchKey(to.node, to.key);
+        let node = self.graph.get(to.node);
+        let node = node.ok_or(CommandError::NoSuchNode(to.node))?;
+        let input = node.def.input(to.key).ok_or_else(no)?;
+        let range = crate::nodes::control_range(node.def, node, to.key).ok_or_else(no)?;
+        let key = Key {
+            at,
+            value: node.number(to.key),
+            ease: Ease::default(),
+        };
+        let row = Automation {
+            name: input.label.to_owned(),
+            range,
+            log: matches!(input.control, Control::Number { log: true, .. }),
+            keys: Curve::new(key),
+        };
+        let on = self.graph.get(timeline).filter(|n| n.timeline().is_some());
+        let on = on.and_then(|n| n.workspaces.first().copied());
+        let on = on.ok_or(CommandError::NoSuchNode(timeline))?;
+        let mut graph = Graph::clone(&self.graph);
+        let slug = automationrow::DEF.slug;
+        let id = add_node(&mut graph, slug, Pos2::ZERO, on, env);
+        let id = id.ok_or(CommandError::NoSuchNodeKind(slug))?;
+        let node = graph.get_mut(id).expect("just added");
+        node.values
+            .insert(automationrow::KEYS, Value::Automation(row));
+        let from = PortRef::new(id, automationrow::VALUE);
+        graph.connect(from, to).map_err(CommandError::Refused)?;
+        Ok(graph)
     }
 
     /// Whether a patch can be made of this clip: it is there and on no locked row, has a picture,

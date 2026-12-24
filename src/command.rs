@@ -357,6 +357,14 @@ pub enum Command {
     /// everything its picture went to. Where nothing came in, or a cable cannot be joined up, it
     /// is gone as [`Self::RemoveNodes`] would have it.
     RemoveEffect(NodeId),
+    /// Have one of a node's numbers move along a timeline: an automation row there, named and
+    /// ranged as the number is, with a key on this frame where the number stands, and the cable
+    /// from it.
+    Automate {
+        to: PortRef,
+        timeline: NodeId,
+        at: Frames,
+    },
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -638,6 +646,7 @@ impl Command {
             Self::EditTimeline { edit, .. } => edit.name.to_owned(),
             Self::AddEffect { slug, .. } => format!("Add {}", crate::nodes::label_of(slug)),
             Self::RemoveEffect(id) => format!("Remove {}", nodes(&[*id])),
+            Self::Automate { to, .. } => format!("Automate {}", row(to.node, to.key)),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -736,6 +745,7 @@ impl Command {
             | Self::AddEffect { timeline: node, .. }
             | Self::RemoveEffect(node)
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
+            Self::Automate { to, .. } => (vec![to.node], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
             | Self::MoveTo { nodes, workspace } => (nodes.clone(), Some(*workspace)),
