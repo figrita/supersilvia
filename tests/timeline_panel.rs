@@ -1620,11 +1620,12 @@ fn the_timeline_is_set_with_nothing_selected() {
     tab.h.get_by_label("timeline size Square").click();
     tab.h.run_steps(2);
     assert_eq!(tab.timeline().frame, (1080, 1080));
-    // The Output's own rows are the ones a node has.
+    // The Output's own rows are the ones a node has, less Render, which is Export's.
     let own = |key: &str| format!("timeline{}.{key}", tab.node);
-    for key in ["show_a", "show_b", "snap", "offline", "recording", "send"] {
+    for key in ["show_a", "show_b", "snap", "recording", "send"] {
         assert!(tab.h.query_by_label(&own(key)).is_some(), "{key}");
     }
+    assert!(tab.h.query_by_label(&own("offline")).is_none());
 }
 
 #[test]

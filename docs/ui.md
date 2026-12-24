@@ -4283,7 +4283,7 @@ picture, so no window, file or deck has it, and it is session state as the rest 
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
   so it has no Fit.
 - **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
-  what draws them on a node.
+  what draws them on a node. It has no Render section, since that is what Export is.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
   video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
   the timeline's own frame too, which is a step to undo; the row under them says what the frame
