@@ -11,7 +11,6 @@
 use super::{
     Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
 };
-use crate::timeline::ways::{Enter, Way};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
 };
@@ -312,8 +311,7 @@ pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Chan
     still.start = at;
     still.length = timeline.fps.nearest(FROZEN).max(1);
     still.from = clip.second_at(at, timeline.fps).max(0.0);
-    (still.link, still.enter) = (None, Enter::default());
-    (still.comes, still.goes) = (Way::default(), Way::default());
+    still.link = None;
     for knob in clip.curves.keys() {
         still.set(*knob, clip.knob(*knob, at));
     }

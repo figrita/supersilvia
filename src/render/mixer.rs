@@ -75,21 +75,14 @@ impl Default for MixerJob {
     }
 }
 
-/// Whether a pixel shows the second of two pictures part of the way from one to the other, by
-/// [`crate::mixer::Method::index`]: `crossed`, which [`MIX`] and a timeline's transitions
-/// ([`super::composite`]) both call.
-pub const CROSS: &str = include_str!("cross.wgsl");
-
-/// The crossfade, ported from silvia's `MIXING_FRAGMENT_SHADER`, after [`CROSS`].
+/// The crossfade, ported from silvia's `MIXING_FRAGMENT_SHADER`.
 ///
 /// Each deck is scaled about its center by the mix's aspect over its own, full height, so a
 /// deck of another shape is cropped or mirrored out to the sides — the sampler mirrors — and
 /// never letterboxed; the mix fills the projector, as silvia's does. The branch taken is
 /// `method`, [`crate::mixer::Method::index`]: all eight are in the one pipeline and nothing
 /// ever rebuilds it.
-pub const MIX: &str = concat!(
-    include_str!("cross.wgsl"),
-    "
+pub const MIX: &str = "
 struct Mix {
     resolution: vec2f,
     balance: f32,
@@ -109,6 +102,10 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
     return vec4f(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
+fn mix_odd(x: f32) -> bool {
+    return x - 2.0 * floor(x / 2.0) > 0.5;
+}
+
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let uv = frag_coord.xy / m.resolution;
@@ -119,13 +116,35 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let color_b = textureSampleLevel(channel_b, deck_sampler, uv_b, 0.0);
 
     let amount = clamp(0.5 + 0.5 * tan(clamp(m.balance, -0.999, 0.999) * 1.5707963), 0.0, 1.0);
-    if (m.method == 0) {
-        return mix(color_a, color_b, amount);
+    let method = m.method;
+
+    if (method == 1) {
+        return select(color_a, color_b, uv.x < amount);
+    } else if (method == 2) {
+        return select(color_a, color_b, uv.y < amount);
+    } else if (method == 3) {
+        let offset = uv - vec2f(0.5, 0.5);
+        let max_dist = sqrt(0.25 + 0.25 * viewport_aspect * viewport_aspect);
+        let dist = length(vec2f(offset.x * viewport_aspect, offset.y));
+        return select(color_a, color_b, dist / max_dist < amount);
+    } else if (method == 4) {
+        let lum_a = dot(color_a.rgb, vec3f(0.299, 0.587, 0.114));
+        return select(color_a, color_b, lum_a < amount);
+    } else if (method == 5) {
+        let lum_a = dot(color_a.rgb, vec3f(0.299, 0.587, 0.114));
+        return select(color_a, color_b, lum_a > 1.0 - amount);
+    } else if (method == 6) {
+        let checker = floor(uv * 8.0);
+        let show_b = select((1.0 - uv.y) < amount, uv.y < amount, mix_odd(checker.x + checker.y));
+        return select(color_a, color_b, show_b);
+    } else if (method == 7) {
+        let checker = floor(uv * vec2f(16.0, 8.0));
+        let show_b = select((1.0 - uv.x) < amount, uv.x < amount, mix_odd(checker.y));
+        return select(color_a, color_b, show_b);
     }
-    return select(color_a, color_b, crossed(m.method, amount, uv, viewport_aspect, color_a));
+    return mix(color_a, color_b, amount);
 }
-"
-);
+";
 
 /// The size of `Mix` in [`MIX`], in bytes.
 const BLOCK: u64 = 32;

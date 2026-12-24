@@ -14,12 +14,10 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{ControlValue, NodeId, PortRef, WorkspaceKind};
-use supersilvia::mixer::Method;
 use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
-use supersilvia::timeline::ways::{Crossing, Enter, Way};
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
@@ -1805,8 +1803,6 @@ fn a_video_and_its_sound_are_set_together() {
     tab.pick("keep pitch");
     assert_eq!((tab.clip(10).tape, tab.clip(11).tape), (false, true));
     tab.select(&[11]);
-    // A sound comes and goes by fading alone.
-    assert!(tab.h.query_by_label_contains("choose how it").is_none());
     tab.pick("keep pitch");
     assert!(!tab.clip(11).tape);
     tab.select(&[10, 11]);
@@ -1814,14 +1810,6 @@ fn a_video_and_its_sound_are_set_together() {
     assert_eq!(tab.clip(10).speed, -2.0);
     tab.pick("plays Hold");
     assert_eq!(tab.clip(10).speed, 0.0);
-    // How the picture comes in and goes is nothing to its sound.
-    for section in ["section Place", "section Look"] {
-        tab.pick(section);
-    }
-    pick(&mut tab, "choose how it comes", "Slide left");
-    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 0), (0, 0)));
-    pick(&mut tab, "choose how it goes", "Slide left");
-    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 15), (0, 0)));
 }
 
 /// The diamond puts a key at the playhead, a number turned elsewhere puts another, the arrows go
@@ -2500,28 +2488,8 @@ fn a_color_is_set_in_the_panel() {
     assert_eq!((of(&tab, 10).to, of(&tab, 10).turn), (None, 125));
 }
 
-/// How a picture comes in is beside how long it takes, and one given to a clip with no fade is
-/// given half a second to be seen in.
 #[test]
-fn a_picture_comes_in_and_goes_its_own_way() {
-    let mut tab = chosen();
-    assert!(tab.h.query_by_label("keep pitch").is_none(), "a patch");
-    pick(&mut tab, "choose how it comes", "Slide left");
-    pick(&mut tab, "choose how it goes", "Pop");
-    let clip = tab.clip(10);
-    assert_eq!((clip.comes, clip.goes), (Way::SlideLeft, Way::Pop));
-    assert_eq!(clip.fade, (15, 15));
-    type_into(&mut tab, "clip fade in ", "0.2");
-    pick(&mut tab, "choose how it comes", "Rise");
-    assert_eq!(tab.clip(10).fade, (6, 15), "one with a length keeps it");
-    // The handles stay on where it rests, in the middle of its coming in.
-    tab.seek(0.0);
-    let corner = tab.frame().left_top();
-    at(tab.rect("scale top left").center(), corner);
-}
-
-#[test]
-fn a_transition_is_chosen_where_two_clips_meet() {
+fn a_cross_fade_is_a_length_where_two_clips_meet() {
     let mut tab = Tab::new();
     let clips = [(10, 0, 60), (11, 60, 60), (12, 150, 60)];
     let clips = clips.map(|(id, start, length)| Change::Put {
@@ -2530,32 +2498,23 @@ fn a_transition_is_chosen_where_two_clips_meet() {
     });
     tab.edit(clips.to_vec());
     let place = |tab: &Tab<'_>, id| (tab.clip(id).start, tab.clip(id).end());
-    let choose = |tab: &mut Tab<'_>, way: &str| {
-        tab.h.get_by_label_contains("choose method").click();
-        tab.h.run_steps(3);
-        tab.h.get_by_label(way).click();
-        tab.h.run_steps(2);
-    };
     let middle = tab.frame().center();
     // Neither the first nor one with a gap before it meets another.
     for second in [0.5, 6.0] {
         tab.seek(second);
         tab.click(middle);
-        assert!(tab.h.query_by_label("section Transition").is_none());
+        assert!(tab.h.query_by_label("section Cross-fade").is_none());
     }
     tab.seek(3.0);
     tab.click(middle);
-    assert!(tab.h.query_by_label("choose method Cut").is_some());
-    // Half a second about the cut, and as much from there on as is asked.
-    choose(&mut tab, "Radial wipe");
-    assert_eq!(tab.clip(11).enter, Enter::Mixed(Method::RadialWipe));
+    let lasts = |tab: &Tab<'_>| tab.h.query_by_label("cross-fade lasts 0.00 s").is_some();
+    assert!(lasts(&tab), "a cut");
+    // About the cut, for as long as is asked.
+    type_into(&mut tab, "cross-fade lasts", "0.5");
     assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 68), (53, 120)));
-    type_into(&mut tab, "transition lasts", "1");
+    type_into(&mut tab, "cross-fade lasts", "1");
     assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 75), (45, 120)));
-    choose(&mut tab, "Push left");
-    assert_eq!(tab.clip(11).enter, Enter::Moved(Crossing::PushLeft));
-    assert_eq!(place(&tab, 11), (45, 120), "as long as it was");
-    choose(&mut tab, "Cut");
+    type_into(&mut tab, "cross-fade lasts", "0");
     assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 60), (60, 120)));
 }
 
@@ -2748,7 +2707,6 @@ fn looks(name: &str, theme: Option<Theme>) {
     clip.set(Knob::Turn, 0.03);
     clip.key(Knob::Opacity, 60);
     clip.fade = (0, 15);
-    clip.goes = Way::SlideDown;
     tab.edit(vec![
         Change::Put {
             row: ROW,

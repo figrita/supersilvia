@@ -62,14 +62,14 @@ class Film:
         self.rows.insert(0, made)
         return made
 
-    def clip(self, row, source, start, end, fade=(0, 0), comes=None, goes=None, enter=None, blend=None, fit=None, keys=None, **knobs):
+    def clip(self, row, source, start, end, fade=(0, 0), blend=None, fit=None, keys=None, **knobs):
         """`source` on `row` from `start` to `end`, in seconds, as are the fades and the keys:
         `keys` is a knob's, each its second, its value and, where it is not smooth, its ease."""
         frames = lambda seconds: round(seconds * FPS)  # noqa: E731
         made = {"id": self.next(), "source": source, "start": frames(start), "length": frames(end) - frames(start)}
         if any(fade):
             made["fade"] = [frames(f) for f in fade]
-        for key, value in {"comes": comes, "goes": goes, "enter": enter, "blend": blend, "fit": fit}.items():
+        for key, value in {"blend": blend, "fit": fit}.items():
             if value:
                 made[key] = value
         assert all(k in PLAIN for k in knobs), f"no such number among {sorted(knobs)}"

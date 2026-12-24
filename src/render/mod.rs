@@ -171,7 +171,7 @@ fn timelines<'a>(
     })
 }
 
-/// The pictures of a layer, each with its clip: one, or the two of a transition.
+/// The pictures of a layer, each with its clip: one, or the two of a cross-fade.
 fn pictures(layers: &Layers) -> impl Iterator<Item = (ClipId, Layered)> + '_ {
     layers.layers.iter().flat_map(|layer| {
         let over = layer.over.as_ref().map(|o| (o.clip, o.shot.picture));

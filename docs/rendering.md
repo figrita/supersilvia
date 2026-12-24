@@ -317,34 +317,25 @@ timer.
 **It is drawn after every other Output of the tick**, whatever the job's order, so each clip is
 the frame its Output has just drawn, live and in a render. An Output that samples a timeline's
 `frame` therefore reads the last tick's. A timeline never reads a timeline. A
-picture that is not there is left out, and where it is one half of a transition the other half
+picture that is not there is left out, and where it is one half of a cross-fade the other half
 is shown whole. A frame with no layers is transparent.
 
 **A frame is a walk over the layers, back first, in runs.** A run is one render pass. A new one
 starts where a layer has to read what is beneath it. A run leaves everything in the target, so
 the walk can stop between two.
 
-**A transition is one layer of two pictures**, but for *Out, then in*, which is two. Each is placed and
-blended with what is beneath, and the way across is from one result to the other. The mixer's eight
-crossings are its own functions (`render/cross.wgsl`), with the radial wipe's circle softened over a
-pixel here. A push and a cover move a clip's **whole frame** (`Across::Slid`): what is inside the
-second clip's frame is that clip or nothing, and the rest is the first. So a picture larger than the
-frame comes no sooner than one that fits it, one that is smaller leaves nothing of the first beside
-it to vanish at the end, and there is no seam, since the two add up to the whole of the pixel the edge
-is on. A clip that slides in on its own is cut to its moving frame in the same way (`Moved::by`).
-**Zoom through** draws each picture larger or smaller inside its own sides (`Moved::zoom`), mirrored
-past its edge, so the one that comes in fills its place from the first frame.
+**A cross-fade is one layer of two pictures.** Each is placed and blended with what is beneath by its
+own mode, and the fade is from one result to the other. A clip's own fade is of its opacity.
 
 **Blurred behind is one picture of two** (`Fit::Blurred`, `composite/backdrop.rs`): the clip's
 fitted inside the frame, over the same picture filling it, blurred and at 0.65 of its light. The
 two are laid together in the layer's own shader, before its opacity, its blend mode and a
-transition. What is behind is drawn from what the clip's crop leaves, averaged down to 128 texels
+cross-fade. What is behind is drawn from what the clip's crop leaves, averaged down to 128 texels
 along its longer side, blurred there by a fortieth of that, and drawn back through a cubic B-spline.
 That is three passes of a few thousand pixels, just before the run its layer is in, and the same
 picture whatever size the frame is drawn at. Less than an eight-bit step of fixed grain keeps its slow
-slopes from banding. The clip's X, Y, Scale and Turn are the picture's in front. What the way it comes
-in or a transition adds is both's: `Shot::moved` keeps it apart, and `Shot::behind` places the frame
-by it.
+slopes from banding. The clip's X, Y, Scale and Turn are the picture's in front, and its
+opacity is both's (`Shot::behind`).
 
 **A clip's edge is shaped by how far a pixel is inside it** (`Shot::round`, `Shot::soft`). Round is
 the radius of the corners of what the crop leaves, 1 being half its shorter side: a square one is
@@ -361,7 +352,7 @@ a plain layer's time.
 it. The frame so far is drawn into a picture of that Output's own, then its passes run, then the
 walk goes on. So it is made of this tick's frame, and one over another sees what the lower did. A
 clip faded out or off the frame draws it all the same, since it may remember its frames. For a
-transition, what is beneath is the frame under the whole layer. `OutputJob::asks` names the Lens ports, which
+cross-fade, what is beneath is the frame under the whole layer. `OutputJob::asks` names the Lens ports, which
 the plan finds over every cable upstream and not only in the shader, since a simulation or a
 measurement may stand between. A Lens is transparent where nothing is beneath it and wherever no
 timeline draws it. A timeline's GPU time is over its whole walk, so it has these Outputs' in it.
@@ -407,10 +398,6 @@ are not. The part of the frame such a layer covers is copied first, and the shad
 the copy, through the functions Layer Blend compiles. All timelines share one copy, as large as
 the largest of them.
 
-**A transition places both pictures and then crosses them over the frame**, by the mixer's own
-ways across: `cross.wgsl` is compiled into both. Each clip keeps its own blend mode, and the
-way across is between the two results.
-
 **Edges cover the part of a pixel they cover.** A picture at the size it is drawn is its own
 texels to the bit, as a Video node draws it. One drawn smaller is averaged: up to 16 by 16
 linear samples a pixel, a texel and a third apart. No texture has mips, because a clip's changes
@@ -419,8 +406,7 @@ frame down gives them back. `Shot::half` gives a picture's size in the frame, to
 to the handles over the viewer.
 
 **A plain layer has pipelines of its own**: each of its pictures is one sample at a pixel, with
-nothing behind it, nothing larger inside its sides and a square hard edge, as a video at its own
-size is and a cross-fade of two. They are the same shader with the rest left out (`PLAIN`), and draw
+nothing behind it and a square hard edge, as a video at its own size is and a cross-fade of two. They are the same shader with the rest left out (`PLAIN`), and draw
 the same picture in about half of the GPU time.
 
 **The pipelines link once, on a thread of their own**, when the first job with a timeline

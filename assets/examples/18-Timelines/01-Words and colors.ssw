@@ -81,7 +81,7 @@
                     "id": 17,
                     "source": {
                       "text": {
-                        "text": "Choose how under In and Out",
+                        "text": "Pull a corner of one to fade it",
                         "style": {
                           "font": "Red Hat Display",
                           "weight": "heavy",
@@ -195,8 +195,6 @@
                       15,
                       9
                     ],
-                    "comes": "pop",
-                    "goes": "zoom",
                     "knobs": {
                       "y": 0.12
                     }
@@ -224,9 +222,7 @@
                     "fade": [
                       12,
                       9
-                    ],
-                    "comes": "slide_left",
-                    "goes": "fade"
+                    ]
                   },
                   {
                     "id": 16,
@@ -252,8 +248,6 @@
                       14,
                       12
                     ],
-                    "comes": "rise",
-                    "goes": "slide_down",
                     "knobs": {
                       "x": 0.66
                     }
@@ -356,7 +350,6 @@
                       12,
                       12
                     ],
-                    "comes": "rise",
                     "knobs": {
                       "y": 0.05
                     }
@@ -391,8 +384,6 @@
                       14,
                       12
                     ],
-                    "comes": "rise",
-                    "goes": "slide_down",
                     "knobs": {
                       "x": -0.45
                     }
@@ -416,8 +407,6 @@
                       15,
                       9
                     ],
-                    "comes": "slide_right",
-                    "goes": "slide_left",
                     "knobs": {
                       "opacity": 0.55,
                       "top": 0.36,
@@ -448,8 +437,6 @@
                       14,
                       12
                     ],
-                    "comes": "rise",
-                    "goes": "slide_down",
                     "knobs": {
                       "x": -1.11
                     }
@@ -483,8 +470,7 @@
                       }
                     },
                     "start": 87,
-                    "length": 111,
-                    "enter": "push_left"
+                    "length": 111
                   },
                   {
                     "id": 13,
@@ -496,8 +482,7 @@
                       }
                     },
                     "start": 183,
-                    "length": 114,
-                    "enter": "radial_wipe"
+                    "length": 114
                   },
                   {
                     "id": 18,
@@ -509,8 +494,7 @@
                       }
                     },
                     "start": 282,
-                    "length": 114,
-                    "enter": "through"
+                    "length": 114
                   },
                   {
                     "id": 21,
@@ -520,8 +504,7 @@
                       }
                     },
                     "start": 381,
-                    "length": 99,
-                    "enter": "vertical_wipe"
+                    "length": 99
                   }
                 ]
               }

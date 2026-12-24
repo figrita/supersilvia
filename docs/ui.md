@@ -4383,24 +4383,22 @@ under the list of its lines, in *Letters*, which keeps the box and the list in s
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
-- **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
-  its [patch](#patches-and-effects), Sound and Time, each but the patch a heading that folds. **A transition is
-  chosen where two clips touch**: *Method* is *Cut* there, and anything else makes the two overlap
-  for half a second about the cut, or for what *Lasts* says (`edit::crossing`). Nothing after them
-  moves. Each clip plays on under the other from what its file has, one making up for what the
+- **Clips.** Cross-fade, where one meets the clip before it, then Place, Crop, Look,
+  its [patch](#patches-and-effects), Sound and Time, each but the patch a heading that folds. **A
+  cross-fade is a length** where two clips touch: *Lasts* at 0 is a cut, and anything more makes the
+  two overlap for as long about the cut (`edit::crossing`). Nothing after them moves. Each clip plays on under the other from what its file has, one making up for what the
   other has not, and where neither has enough the picture stands still. Several clips chosen get it
   at every cut they meet at. Several clips are set at once, and a row where they differ shows a
   dash. So does a tick for what only some of them have: a click gives it to the rest, and its color
   is changed for those that have it. With a line of captions chosen, every line of its row is
   listed, and taking that one out chooses the one after it. A video and its own sound are one: the
   picture's rows and the sound's Volume together. A
-  right-click on a number is its default. *In* and *Out* are how a picture comes and goes
-  (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
-  it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
+  right-click on a number is its default. *Fade in* and *Fade out* are how long a clip takes to
+  come and to go. Beside the speed of a clip with sound is
   *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
   stays in its place** (`edit::pacing_all`): a slower one gets no longer than up to where the next
   begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
-  the one before it, which keeps the transition between them. Its speed is then what plays all of
+  the one before it, which keeps the cross-fade between them. Its speed is then what plays all of
   its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
@@ -4426,7 +4424,7 @@ under the list of its lines, in *Letters*, which keeps the box and the list in s
   or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
   clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
   the file has no more to play and where the next clip begins: an end drawn over that by hand makes
-  a transition, and a length makes none and makes none longer. **With
+  a cross-fade, and a length makes none and makes none longer. **With
   [Ripple](#a-timelines-rows) on nothing is in the way**, since what comes after each goes with its
   end. Of a video chosen with its own sound it is the picture's. The default is five seconds, or all
   there is left of a file, and it goes to ten minutes, or further for a clip that is longer or has
@@ -4530,17 +4528,17 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   are marked, and `Drawn::dropped` says them to the app.
 - **With `Alt` held a file is for the clip it is over**, which says *Replace* and plays that file
   from its beginning (`edit::replacing`). Its place, its numbers and their keys, its fades,
-  transitions and patch stay, and its length where the file is as long; its speed goes back to 1.
+  cross-fades and patch stay, and its length where the file is as long; its speed goes back to 1.
   The sound that is linked to it and its own goes with it. Only a file its row takes is for it,
   and only one: several let go of together are clips of their own. A file from outside is measured
   first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
-  coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
-  about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the
-  one coming in, which has the same ones with the one it is ticked (`ui/timeline/crossings.rs`).
-  With several selected it is every cut they come in at. **`X` is a cross-fade** at those cuts, or
-  with none of them selected at the one of the film nearest the playhead, and a cut again where they
-  have it already (`Meeting::meant`). A clip moved to where it has room for its middle goes on the
+  coming in, whose panel has the Cross-fade. One is made by moving or trimming a clip, which is
+  about its edge, or where two touch: by its length in the panel, or by *Cross-fade* in the menu of
+  the one coming in, which is half a second (`ui/timeline/crossings.rs`). With several selected it is
+  every cut they come in at. **`X` does the same** at those cuts, or with none of them selected at
+  the one of the film nearest the playhead, and makes a cut again where they have it already
+  (`Meeting::meant`). A clip moved to where it has room for its middle goes on the
   row, and one that has none on the next row out.
 - **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
   outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the
@@ -4678,7 +4676,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
   (`edit::nudging`). It stops where a clip would meet one that stays, so a nudge makes no
-  transition; a clip that is in one already makes it longer or shorter. A key held down, or pressed
+  cross-fade; a clip that is in one already makes it longer or shorter. A key held down, or pressed
   again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. It is low on the

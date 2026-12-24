@@ -8,7 +8,6 @@ use super::Soloed;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
 use crate::timeline::paint::Paint;
-use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -406,21 +405,19 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// How each of `ids`, which meet the clip before them, comes in from it.
-    pub fn enter(&mut self, ids: &BTreeSet<ClipId>, way: Option<Enter>) {
-        let changes = crossings::entering(self.view, ids, way);
-        self.change(Edit::new(crossings::STEP, changes));
-    }
-
     /// A cross-fade at the cuts a key is for, or a cut again where every one of them has it.
     pub fn cross(&mut self) {
         let (timeline, at) = (self.view.timeline, self.head());
         let meeting = crossings::Meeting::on(timeline);
         let ids = meeting.meant(timeline, &self.desk.selected, at);
-        let way = Some(Enter::default());
-        let mut clips = timeline.clips().filter(|c| ids.contains(&c.id));
-        let crossed = clips.all(|c| meeting.way(c) == way);
-        self.enter(&ids, way.filter(|_| !crossed));
+        let half = crossings::half(timeline.fps);
+        let long = |over: Frames| match (meeting.all_cross(timeline, &ids), over) {
+            (true, _) => 0,
+            (false, 0) => half,
+            (false, over) => over,
+        };
+        let changes = crossings::crossed(self.view, timeline, &ids, long);
+        self.change(Edit::new("Change cross-fade", changes));
     }
 
     pub fn reset_fades(&mut self) {

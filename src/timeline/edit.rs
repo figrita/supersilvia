@@ -14,7 +14,7 @@
 
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Knob, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source,
-    Timeline, fitted_speed, ways::Enter, ways::Way, words::Style,
+    Timeline, fitted_speed, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -1073,8 +1073,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
             Left::Before => changes.push(put(up_to(clip, at))),
             Left::After => changes.push(put(from_there(clip, at, timeline.fps))),
             Left::Both => {
-                let (before, mut later) = (up_to(clip, at), from_there(clip, at, timeline.fps));
-                later.enter = Enter::default();
+                let (before, later) = (up_to(clip, at), from_there(clip, at, timeline.fps));
                 let stays = clip.link.is_some_and(|link| after.contains(&link));
                 let (own, mut other) = if stays {
                     (later, before)
@@ -1096,7 +1095,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
 fn up_to(clip: &Clip, at: Frames) -> Clip {
     let mut before = clip.clone();
     before.length = at - clip.start;
-    (before.fade.1, before.goes) = (0, Way::default());
+    before.fade.1 = 0;
     before.fit_fades(End::Start);
     before
 }
@@ -1108,7 +1107,7 @@ fn from_there(clip: &Clip, at: Frames, fps: Fps) -> Clip {
     after.length = clip.end() - at;
     after.start = at;
     after.retime_keys(|key| key - (at - clip.start));
-    (after.fade.0, after.comes) = (0, Way::default());
+    after.fade.0 = 0;
     after.fit_fades(End::Finish);
     after
 }

@@ -32,7 +32,7 @@ The program stays about the size it is and starts as fast as it does.
 | reading and seeking video | GStreamer, all-intra copies, any frame at one cost | nothing |
 | pictures and GIFs | the decoders the nodes use | nothing |
 | words | the Text node's rasterizer | nothing |
-| layering, fades, wipes | the renderer, the mixer's blends | shaders |
+| layering, fades | the renderer, the mixer's blends | shaders |
 | writing MP4, WebM and GIF | the render job and its encoders | nothing |
 | sound in the file | the render and the recording have it, from the one mix | nothing |
 | hearing several sounds at once | the monitor mixes any number, in stereo | nothing |
@@ -127,12 +127,10 @@ Everything on the other rows goes with the picture it begins over, and what is l
 with it.
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
-transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
-it one of the mixer's wipes, a push, a cover, a dip or a zoom through. Choosing one for a clip that
+cross-fade**. Drag one clip's edge over the next and they cross-fade. Giving one to a clip that
 only touches the one before makes the overlap, about the cut and moving nothing else. A new clip
 never makes one: it goes after the clip it is dropped on. There is no transition object to add, lose
-or line up. A clip on its own comes in and goes over its fades the same way: it fades, slides, rises,
-pops, zooms or spins.
+or line up. A clip on its own fades in and out.
 
 **A picture of another shape than the frame** fits inside it, fills it, or is its own size, by the
 clip's **Fit**. **Blurred behind** fits it inside and fills the frame behind it with the same
@@ -153,7 +151,7 @@ front.
 | `Shift`+`Delete` | takes it out and closes the gap |
 | `B` | Ripple on or off: with it on, what comes after an edit moves with it |
 | *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
-| *Transition* | how a clip comes in from the one it meets: a cut, a cross-fade, a wipe, a push |
+| *Cross-fade*, `X` | half a second of the two clips that meet there, or a cut again |
 | *Cut to the beat* | the selected pictures one after another, each for one, two, four or eight beats of the music |
 | *Select from here on* | every clip from there on, on every row, to move together |
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |
@@ -394,7 +392,7 @@ Each step is something to use. The first four are built, and `docs/` says how ea
 2. **Cut.** The tab, the rows, drag from Media, move, trim, cut, catch, undo. The
    viewer with handles. Outputs as clips. Fades and cross-fades. Volumes. The frame shapes. The
    timeline as an output: A and B, a window, Render, Record and Send. *A finished video.*
-3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. The wipes. Marks and beats
+3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. Marks and beats
    to catch on. Loop and GIF. *A post, and a loop.*
 4. **Patches.** Make a patch of it, and Lens. Keyframes on clips. *What no other editor does.*
    Not built: cycles, and lanes on knobs.

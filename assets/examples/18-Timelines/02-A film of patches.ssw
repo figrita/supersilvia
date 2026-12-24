@@ -170,9 +170,7 @@
                     "fade": [
                       18,
                       12
-                    ],
-                    "comes": "rise",
-                    "goes": "zoom"
+                    ]
                   },
                   {
                     "id": 16,
@@ -197,9 +195,7 @@
                     "fade": [
                       12,
                       18
-                    ],
-                    "comes": "pop",
-                    "goes": "fade"
+                    ]
                   }
                 ]
               },
@@ -219,8 +215,6 @@
                       15,
                       12
                     ],
-                    "comes": "pop",
-                    "goes": "spin",
                     "blend": "screen",
                     "curves": {
                       "scale": [
@@ -263,8 +257,7 @@
                       "output": 10
                     },
                     "start": 114,
-                    "length": 135,
-                    "enter": "through"
+                    "length": 135
                   },
                   {
                     "id": 10,
@@ -272,8 +265,7 @@
                       "output": 18
                     },
                     "start": 234,
-                    "length": 141,
-                    "enter": "radial_wipe"
+                    "length": 141
                   },
                   {
                     "id": 12,
@@ -282,7 +274,6 @@
                     },
                     "start": 360,
                     "length": 135,
-                    "enter": "push_left",
                     "knobs": {
                       "opacity": 0.45
                     }
@@ -297,8 +288,7 @@
                     "fade": [
                       0,
                       24
-                    ],
-                    "enter": "cover_up"
+                    ]
                   }
                 ]
               }

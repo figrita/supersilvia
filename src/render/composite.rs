@@ -17,7 +17,7 @@
 //! upstream ([`Made::Beneath`]). The frame so far is drawn into a picture of that clip's own,
 //! through the inverse of its placing ([`beneath`]), then the Output's passes run over it, and
 //! the walk goes on with a layer that shows them. So an adjustment is of this frame, and one over
-//! another sees what the lower did. The two sides of a transition are of the frame under the
+//! another sees what the lower did. The two sides of a cross-fade are of the frame under the
 //! whole layer. Two clips of one Output are each of what is beneath their own ([`super::takes`]).
 //!
 //! **Most layers need no copy.** On premultiplied colors Normal, Add, Screen and Exclusion are
@@ -25,12 +25,9 @@
 //! other five are not, and [`Blend::Multiply`] only over an opaque ground. Over nothing every mode
 //! is the picture itself, so the layer at the back is never copied for.
 //!
-//! **A transition is from one result to the other**: each picture is placed and blended with what
-//! is beneath by its own mode, and the way across is between those two, by the mixer's own
-//! crossings ([`super::mixer::CROSS`]). Where both modes are one the GPU blends, that is the same
-//! as crossing the pictures and blending once, which is what is drawn. Where one clip's frame moves
-//! over the other's each picture has its own part of the frame, and the pixel the edge is on is
-//! the sum of the two: laid one over the other they would leave a dark line there.
+//! **A cross-fade is from one result to the other**: each picture is placed and blended with what
+//! is beneath by its own mode, and the fade is between those two. Where both modes are one the GPU
+//! blends, that is the same as mixing the pictures and blending once, which is what is drawn.
 //!
 //! **A picture drawn smaller is averaged and not mipped.** No texture here has mips, and one
 //! that changes each frame would need them made each frame. A pixel takes as many linear samples
@@ -39,12 +36,12 @@
 //! ([`taps`]).
 //!
 //! **A picture with the frame filled behind it is one picture** ([`Fit::Blurred`]): the two are laid
-//! together in the layer's own shader, before its opacity, its mode and the way across. What is
+//! together in the layer's own shader, before its opacity, its mode and a cross-fade. What is
 //! behind is drawn just before the run its layer is in ([`backdrop`]).
 //!
 //! **A clip's edge is shaped in the layer's shader**: how much of a pixel is inside a box with round
 //! corners, by the distance to it, and how far in it is where the edge fades. It is what the
-//! picture covers, before what fills the frame behind it, its opacity, its mode and the way across.
+//! picture covers, before what fills the frame behind it, its opacity, its mode and a cross-fade.
 //!
 //! **A plain layer has pipelines of its own**, from the same shader told that each picture is one
 //! sample at a pixel with nothing behind it and a square hard edge ([`Placed::plain`]). A video at its own size is that,
@@ -65,8 +62,7 @@ use super::takes::Take;
 use super::uniforms::Growing;
 use crate::compile::wgsl::{self, Sampler};
 use crate::graph::{NodeId, PortRef};
-use crate::mixer::Method;
-use crate::timeline::{Across, Blend, ClipId, Fit, Layer, Layers, Picture, Shot};
+use crate::timeline::{Blend, ClipId, Fit, Layer, Layers, Picture, Shot};
 use backdrop::{Backdrops, Behind, Small};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -76,10 +72,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 const ONTO_ENTRY: &str = "fs_onto";
 
 /// The size of `Layer` in `composite.wgsl`, in bytes.
-const BLOCK: usize = 480;
+const BLOCK: usize = 416;
 
 /// The size of `Shot` in it.
-const SHOT: usize = 112;
+const SHOT: usize = 96;
 
 /// The size of `Beneath` in it.
 const BENEATH: usize = 32;
@@ -90,14 +86,13 @@ const BENEATH_ENTRY: &str = "fs_beneath";
 /// The most samples across a pixel: a picture drawn 21 times smaller than it is, still whole.
 const MOST_TAPS: i32 = 16;
 
-/// The module: the prelude, the mixer's crossings, Layer Blend's modes and the layer's stage, for
+/// The module: the prelude, Layer Blend's modes and the layer's stage, for
 /// any layer or for a `plain` one ([`Placed::plain`]).
 pub fn composite_wgsl(plain: bool) -> String {
     let plain = format!("const PLAIN: bool = {plain};");
     [
         wgsl::PRELUDE,
         &plain,
-        super::mixer::CROSS,
         &crate::nodes::mix::layer_blend_wgsl(),
         include_str!("composite.wgsl"),
     ]
@@ -416,7 +411,7 @@ impl Composer {
     }
 
     /// Work out one timeline's frame. `seen` says what the picture of a clip is, or nothing for one
-    /// that is not there, which is left out: the other half of a transition is then shown whole.
+    /// that is not there, which is left out: the other half of a cross-fade is then shown whole.
     ///
     /// An Output or a take made of what is beneath its clip is drawn from beneath the first layer
     /// to show it. That is so for a clip that shows nothing of it too, faded out or off the frame:
@@ -954,11 +949,11 @@ fn laid(
     let over = layer.over.as_ref();
     let first = of(layer.clip, &layer.shot, layer.blend);
     let second = over.and_then(|o| of(o.clip, &o.shot, o.blend));
-    let crossing = first.is_some() && second.is_some();
     let (first, second) = match first {
         Some(first) => (first, second),
         None => (second?, None),
     };
+    let amount = over.filter(|_| second.is_some()).map_or(0.0, |o| o.amount);
     let blends = [
         first.blend,
         second.as_ref().map_or(first.blend, |s| s.blend),
@@ -1001,19 +996,10 @@ fn laid(
     let rest = 2 * SHOT;
     put(rest, &(frame.size.0 as f32).to_ne_bytes());
     put(rest + 4, &(frame.size.1 as f32).to_ne_bytes());
-    let (amount, method) = over.map_or((0.0, 0), |o| {
-        let method = match o.across {
-            Across::Mixed(method) => method.index(),
-            Across::Slid => Method::ALL.len() as i32,
-        };
-        (o.amount, method)
-    });
-    put(rest + 8, &amount.to_ne_bytes());
-    put(rest + 12, &method.to_ne_bytes());
-    put(rest + 16, &blends[0].index().to_ne_bytes());
-    put(rest + 20, &blends[1].index().to_ne_bytes());
-    put(rest + 24, &u32::from(crossing).to_ne_bytes());
-    put(rest + 28, &backed.to_ne_bytes());
+    put(rest + 8, &blends[0].index().to_ne_bytes());
+    put(rest + 12, &blends[1].index().to_ne_bytes());
+    put(rest + 16, &amount.to_ne_bytes());
+    put(rest + 20, &backed.to_ne_bytes());
     let small = |half: &Half| half.behind.as_ref().map(|(_, small)| *small);
     let numbers = Numbers {
         layer: block,
@@ -1030,9 +1016,6 @@ fn laid(
     Some((drawn, numbers))
 }
 
-/// Sides past every frame's.
-const EVERYWHERE: [f64; 4] = [-1e6, -1e6, 1e6, 1e6];
-
 /// A picture in the frame: `Shot` in `composite.wgsl`, and what it touches.
 struct Placed {
     turn: [f64; 4],
@@ -1040,12 +1023,9 @@ struct Placed {
     onto: [f64; 2],
     keep: [f64; 4],
     inside: [f64; 4],
-    /// The frame its clip is seen in.
-    within: [f64; 4],
     taps: i32,
     opacity: f32,
     sharp: f32,
-    zoom: f32,
     /// The radius of its corners and how wide its edge fades, in pixels.
     edge: [f32; 2],
     /// The pixels it is on, from the low corner to past the high one. None where it is on none.
@@ -1053,11 +1033,10 @@ struct Placed {
 }
 
 impl Placed {
-    /// It is one sample at a pixel, no larger inside its own sides, and square and hard at its
-    /// edge.
+    /// It is one sample at a pixel, and square and hard at its edge.
     fn plain(&self) -> bool {
         let hard = self.edge.iter().all(|by| *by <= 0.0);
-        hard && self.taps == 1 && self.sharp <= 1.0 && self.zoom.to_bits() == 1.0f32.to_bits()
+        hard && self.taps == 1 && self.sharp <= 1.0
     }
 
     /// It as the shader reads it.
@@ -1068,18 +1047,16 @@ impl Placed {
             &self.onto,
             &self.keep,
             &self.inside,
-            &self.within,
         ];
         let mut words = [0u8; SHOT];
         for (at, v) in numbers.into_iter().flatten().enumerate() {
             words[at * 4..at * 4 + 4].copy_from_slice(&(*v as f32).to_ne_bytes());
         }
-        words[80..84].copy_from_slice(&self.taps.to_ne_bytes());
-        words[84..88].copy_from_slice(&self.opacity.to_ne_bytes());
-        words[88..92].copy_from_slice(&self.sharp.to_ne_bytes());
-        words[92..96].copy_from_slice(&self.zoom.to_ne_bytes());
-        words[96..100].copy_from_slice(&self.edge[0].to_ne_bytes());
-        words[100..104].copy_from_slice(&self.edge[1].to_ne_bytes());
+        words[64..68].copy_from_slice(&self.taps.to_ne_bytes());
+        let more = [self.opacity, self.sharp, self.edge[0], self.edge[1]];
+        for (i, v) in more.iter().enumerate() {
+            words[68 + i * 4..72 + i * 4].copy_from_slice(&v.to_ne_bytes());
+        }
         words
     }
 }
@@ -1217,21 +1194,8 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
     // At its own size in a frame drawn larger its pixels are kept whole, so where they lie on the
     // timeline's, averaging the frame down gives them back.
     let scale = f64::from(frame.scale);
-    let zoom = f64::from(shot.moved.zoom);
-    let whole_pixels = (0..2).all(|i| (whole[i] * zoom - texels[i] * scale).abs() < 1e-3);
+    let whole_pixels = (0..2).all(|i| (whole[i] - texels[i] * scale).abs() < 1e-3);
     let sharp = if whole_pixels { frame.scale.max(1) } else { 1 };
-
-    // A clip that slides takes its frame along.
-    let within = if shot.moved.by == [0.0; 2] {
-        EVERYWHERE
-    } else {
-        let [x, y] = shot
-            .moved
-            .by
-            .map(|by| 0.5 * f64::from(frame.size.1) * f64::from(by));
-        let [width, height] = [frame.size.0, frame.size.1].map(f64::from);
-        [x, y, x + width, y + height]
-    };
 
     let shorter = (to[0] - from[0]).min(to[1] - from[1]).max(0.0);
     // An edge that fades is at least as round as it is wide: along a sharp corner two fades would
@@ -1239,8 +1203,7 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
     let soft = f64::from(shot.soft).clamp(0.0, 0.5) * shorter;
     let round = (f64::from(shot.round).clamp(0.0, 1.0) * 0.5 * shorter).max(soft);
 
-    let seen =
-        shot.opacity > 0.0 && zoom > 0.0 && whole[0] > 0.0 && from[0] < to[0] && from[1] < to[1];
+    let seen = shot.opacity > 0.0 && whole[0] > 0.0 && from[0] < to[0] && from[1] < to[1];
     Placed {
         turn: [cos, sin, -sin, cos],
         center,
@@ -1251,30 +1214,23 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
             [0.0; 4]
         },
         inside,
-        within,
-        taps: if seen {
-            taps(texels[0] / (whole[0] * zoom))
-        } else {
-            1
-        },
+        taps: if seen { taps(texels[0] / whole[0]) } else { 1 },
         opacity: shot.opacity.clamp(0.0, 1.0),
         sharp: sharp as f32,
-        zoom: zoom as f32,
         edge: [round as f32, soft as f32],
         touches: seen
-            .then(|| touched([from, to], [cos, sin], center, (within, frame.size)))
+            .then(|| touched([from, to], [cos, sin], center, frame.size))
             .flatten(),
     }
 }
 
 /// The pixels of a frame of `size` under the box from the first of `corners` to the second, turned
-/// about the frame's `center`, with the half pixel its edges are softened over: those `within`
-/// what is seen of it.
+/// about the frame's `center`, with the half pixel its edges are softened over.
 fn touched(
     [from, to]: [[f64; 2]; 2],
     [cos, sin]: [f64; 2],
     center: [f64; 2],
-    (within, size): ([f64; 4], (u32, u32)),
+    size: (u32, u32),
 ) -> Option<[u32; 4]> {
     let (mut low, mut high) = ([f64::MAX; 2], [f64::MIN; 2]);
     for x in [from[0] - 0.5, to[0] + 0.5] {
@@ -1286,10 +1242,6 @@ fn touched(
             }
         }
     }
-    for i in 0..2 {
-        low[i] = low[i].max(within[i] - 0.5);
-        high[i] = high[i].min(within[i + 2] + 0.5);
-    }
     let side = [size.0, size.1].map(f64::from);
     // Those whose middle is inside.
     let [left, bottom] = [0, 1].map(|i| (low[i] + 0.5).floor().clamp(0.0, side[i]) as u32);
@@ -1300,7 +1252,6 @@ fn touched(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::Moved;
 
     fn shot() -> Shot {
         Shot {
@@ -1315,7 +1266,6 @@ mod tests {
             soft: 0.0,
             mirror: false,
             opacity: 1.0,
-            moved: Moved::default(),
         }
     }
 

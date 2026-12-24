@@ -20,7 +20,6 @@ use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
 use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::wave::{Loud, Wave};
-use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
     Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -2848,13 +2847,6 @@ fn a_frame_is_frozen_from_a_videos_menu() {
     assert!(is_off(&h, "Freeze frame"));
 }
 
-/// Point at a submenu's entry, and choose one in it.
-fn choose_in(h: &mut Tab<'_>, menu: &str, entry: &str) {
-    h.get_by_label(menu).hover();
-    h.run_steps(4);
-    choose(h, entry);
-}
-
 /// A video from frame 10 and music under all of it, on the row below its own sound.
 fn scored<'a>() -> Tab<'a> {
     tab(|stage| {
@@ -2908,7 +2900,9 @@ fn a_clip_is_given_the_look_of_the_one_copied() {
 }
 
 #[test]
-fn a_cut_becomes_a_transition_from_the_menu() {
+fn a_cut_becomes_a_cross_fade_from_the_menu() {
+    const ON: &str = "Cross-fade X";
+    const OFF: &str = "Take the cross-fade off X";
     let mut h = tab(|stage| {
         let clips = [(20, 10, 60), (21, 70, 60), (22, 130, 60), (23, 200, 60)];
         let clips = clips.map(|(id, at, long)| clip(id, video(A), at, long));
@@ -2917,18 +2911,11 @@ fn a_cut_becomes_a_transition_from_the_menu() {
             clips.into_iter().map(|c| Clip { from: 2.0, ..c }).collect(),
         );
     });
-    let enter = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().enter;
-    let ticked = |h: &mut Tab<'_>, entry| {
-        h.get_by_label("Transition").hover();
-        h.run_steps(4);
-        let toggled = h.get_by_label(entry).accesskit_node().toggled();
-        toggled == Some(egui::accesskit::Toggled::True)
-    };
     let [first, second, last] = [40.0, 100.0, 205.0].map(|at_| at(&h, at_, "Picture 1"));
     // Half a second about the cut, and nothing else moves.
+    let cut = places(&h);
     right_click(&mut h, second);
-    assert!(ticked(&mut h, "Cut"));
-    choose(&mut h, "Push left");
+    choose(&mut h, ON);
     let crossed = [
         place("Picture 1", 10, 78),
         place("Picture 1", 63, 130),
@@ -2936,31 +2923,26 @@ fn a_cut_becomes_a_transition_from_the_menu() {
         place("Picture 1", 200, 260),
     ];
     assert_eq!(places(&h), crossed);
-    assert_eq!(enter(&h, 21), Enter::Moved(Crossing::PushLeft));
-    // Another way takes as long.
     right_click(&mut h, second);
-    assert!(ticked(&mut h, "Push left"));
-    choose(&mut h, "Cross-fade");
-    assert_eq!(places(&h), crossed);
-    assert_eq!(enter(&h, 21), Enter::default());
+    choose(&mut h, OFF);
+    assert_eq!(places(&h), cut);
     h.state_mut().app.undo();
-    undo(&mut h, "Change transition");
+    undo(&mut h, "Change cross-fade");
 
     // The first meets nothing before it, and neither does the last.
     for alone in [first, last] {
         right_click(&mut h, alone);
-        assert!(is_off(&h, "Transition"));
+        assert!(is_off(&h, ON));
         bare(&mut h, Key::Escape);
     }
     // With all of them it is every cut there is.
     key(&mut h, Modifiers::COMMAND, Key::A);
     right_click(&mut h, first);
-    choose_in(&mut h, "Transition", "Dark fade first");
+    choose(&mut h, ON);
     let starts: Vec<Frames> = places(&h).iter().map(|(_, from, _)| *from).collect();
     assert_eq!(starts, [10, 63, 123, 200]);
     right_click(&mut h, first);
-    assert!(ticked(&mut h, "Dark fade first"));
-    choose(&mut h, "Cut");
+    choose(&mut h, OFF);
     let ends: Vec<Frames> = places(&h).iter().map(|(.., to)| *to).collect();
     assert_eq!(ends, [70, 130, 190, 260]);
 }
@@ -3004,12 +2986,6 @@ fn a_key_crosses_a_cut_and_cuts_it_again() {
     assert_eq!(starts(&h), [10, 63, 123, 200]);
     bare(&mut h, Key::X);
     assert_eq!(starts(&h), cut);
-    // Another way there is a cross-fade first.
-    right_click(&mut h, second);
-    choose_in(&mut h, "Transition", "Push left");
-    bare(&mut h, Key::X);
-    let second = h.state().timeline().clip(ClipId(21)).unwrap().clone();
-    assert_eq!((second.start, second.enter), (63, Enter::default()));
 }
 
 #[test]

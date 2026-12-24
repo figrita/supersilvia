@@ -18,12 +18,10 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::command::Seed;
 use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use supersilvia::mixer::Method;
 use supersilvia::render::takes::MOST;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::paint::Paint;
-use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Source};
 use supersilvia::transport::Command as Transport;
@@ -698,24 +696,14 @@ fn two_clips_through_one_output_are_each_its_own() {
     }
 }
 
-/// **Two clips that cross through one patch cross as two pictures**, whatever way they cross by,
-/// on every frame of it: the last of one, some of each and the first of the other.
+/// **Two clips that cross through one patch cross as two pictures**, on every frame of it: the last of one, some of each and the first of the other.
 #[test]
 fn a_cross_fade_through_one_patch_is_of_both_clips() {
     let mut scene = Scene::new("clip-cross");
     let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
     let mut second = clip(2, &blue, 8, 12);
     scene.over(vec![clip(1, &red, 0, 12), second.clone()]);
-    let ways = [
-        Enter::default(),
-        Enter::Mixed(Method::HorizontalWipe),
-        Enter::Moved(Crossing::PushLeft),
-    ];
-    let mut bare = Vec::new();
-    for enter in ways {
-        scene.set(2, |clip| clip.enter = enter);
-        bare.push(scene.film("bare", 20));
-    }
+    let bare = scene.film("bare", 20);
     let patch = scene.patch(1, (64, 36));
     let invert = scene.between(patch, "invert");
     // A blur, which reads its clip from many places, is of one color what that is.
@@ -723,34 +711,27 @@ fn a_cross_fade_through_one_patch_is_of_both_clips() {
     connect(&mut scene.app, (patch.clip.node, "frame"), (blur, "input"));
     connect(&mut scene.app, (blur, "output"), (invert, "input"));
     second.through = Some(patch.output);
-    for (enter, bare) in ways.into_iter().zip(bare) {
-        scene.set(2, |clip| {
-            *clip = Clip {
-                enter,
-                ..second.clone()
-            }
-        });
-        let through = scene.film("through", 20);
-        assert!(through == scene.film("again", 20), "{enter:?}: to the byte");
-        // And as it is looked at, clear of the seam between two pushed pictures.
-        let places = [(12, 18), (44, 18), (4, 30)];
-        let want = places.map(|(x, y)| ((x, y), through[10][64 * (35 - y) + x]));
-        scene.seek(10);
-        scene.shows(scene.timeline, "frame 10", &want);
-        let mut both = 0;
-        for (i, (got, was)) in through.iter().zip(&bare).enumerate() {
-            for at in [0, 64 * 18 + 20, 64 * 18 + 44, 64 * 36 - 1] {
-                // The frame is opaque: the negative of what it is with no patch.
-                let [r, g, b, a] = was[at];
-                let want = [255 - r, 255 - g, 255 - b, a];
-                let off = got[at].iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
-                assert!(!off, "{enter:?}, frame {i}: {:?} and not {want:?}", got[at]);
-            }
-            let has = |channel: usize| was.iter().any(|texel| texel[channel] > 20);
-            both += usize::from(has(0) && has(2));
+    scene.set(2, |clip| *clip = second.clone());
+    let through = scene.film("through", 20);
+    assert!(through == scene.film("again", 20), "to the byte");
+    // And as it is looked at.
+    let places = [(12, 18), (44, 18), (4, 30)];
+    let want = places.map(|(x, y)| ((x, y), through[10][64 * (35 - y) + x]));
+    scene.seek(10);
+    scene.shows(scene.timeline, "frame 10", &want);
+    let mut both = 0;
+    for (i, (got, was)) in through.iter().zip(&bare).enumerate() {
+        for at in [0, 64 * 18 + 20, 64 * 18 + 44, 64 * 36 - 1] {
+            // The frame is opaque: the negative of what it is with no patch.
+            let [r, g, b, a] = was[at];
+            let want = [255 - r, 255 - g, 255 - b, a];
+            let off = got[at].iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
+            assert!(!off, "frame {i}: {:?} and not {want:?}", got[at]);
         }
-        assert!(both >= 3, "{enter:?}: {both} frames of both");
+        let has = |channel: usize| was.iter().any(|texel| texel[channel] > 20);
+        both += usize::from(has(0) && has(2));
     }
+    assert!(both >= 3, "{both} frames of both");
 }
 
 /// Clips past the most drawn apart show what the one in front does, and the rest are each their

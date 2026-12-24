@@ -13,7 +13,6 @@ use supersilvia::timeline::edit::{
     stretching, trimming, trimming_to, turning_off, unlinking,
 };
 use supersilvia::timeline::paint::Paint;
-use supersilvia::timeline::ways::{Enter, Way};
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
     Clip, ClipId, End, Fps, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -168,7 +167,6 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             "through",
             setting(timeline, &some, |c| {
                 c.through = (at % 2 == 0).then_some(NodeId(5));
-                (c.comes, c.enter) = (Way::Pop, Enter::all().last().unwrap());
             }),
         ),
         23 => {

@@ -7,7 +7,7 @@ use crate::timeline::{Clip, ClipId, End, Knob, RowKind, Source, Timeline};
 use std::collections::BTreeSet;
 
 /// `ids` and what is linked to them set as what was lifted is, each as the first of its own sort:
-/// a picture's place, crop, look, ways and patch, a sound's volume, tape and cleaning, the
+/// a picture's place, crop, look and patch, a sound's volume, tape and cleaning, the
 /// fades of either and every key. What each plays, where it is, how long and how fast stay its own.
 ///
 /// Words are set in the style of words. Those of a row of captions keep that row's.
@@ -56,7 +56,6 @@ fn dress(clip: &mut Clip, of: &Clip) {
     clip.curves.remove(&Knob::Speed);
     clip.curves.extend(own);
     (clip.fade, clip.tape, clip.clean) = (of.fade, of.tape, of.clean);
-    (clip.comes, clip.goes) = (of.comes, of.goes);
     (clip.fit, clip.blend, clip.mirror) = (of.fit, of.blend, of.mirror);
     // A patch is of a picture that is not one already.
     if clip.source.is_patchable() && of.source.is_patchable() {

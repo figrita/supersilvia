@@ -195,7 +195,6 @@
                       0,
                       9
                     ],
-                    "goes": "zoom",
                     "knobs": {
                       "y": 0.42
                     }
@@ -224,8 +223,6 @@
                       12,
                       12
                     ],
-                    "comes": "rise",
-                    "goes": "fade",
                     "knobs": {
                       "y": 0.42
                     }
@@ -248,8 +245,6 @@
                       12,
                       9
                     ],
-                    "comes": "pop",
-                    "goes": "zoom",
                     "knobs": {
                       "y": 0.42,
                       "scale": 1.45,
@@ -293,7 +288,6 @@
                     },
                     "start": 84,
                     "length": 105,
-                    "enter": "push_up",
                     "fit": "blurred"
                   },
                   {
@@ -303,7 +297,6 @@
                     },
                     "start": 174,
                     "length": 105,
-                    "enter": "through",
                     "fit": "fill",
                     "knobs": {
                       "opacity": 0.45
@@ -316,7 +309,6 @@
                     },
                     "start": 264,
                     "length": 105,
-                    "enter": "radial_wipe",
                     "fit": "fill"
                   }
                 ]

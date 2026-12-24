@@ -1,10 +1,9 @@
-// A timeline's layer: one picture placed in the frame, or two and the way from one to the other.
-// After the prelude, `cross.wgsl` and Layer Blend's own functions. The target's rows are bottom
+// A timeline's layer: one picture placed in the frame, or two and a fade from one to the other.
+// After the prelude and Layer Blend's own functions. The target's rows are bottom
 // first, as an Output's are, so a pixel's y counts up.
 //
-// `PLAIN` is true in the module of a layer whose pictures are each one sample at a pixel, no larger
-// inside their own sides, with nothing behind them and square and hard at the edge. What it leaves
-// out is half of the cost.
+// `PLAIN` is true in the module of a layer whose pictures are each one sample at a pixel, with
+// nothing behind them and square and hard at the edge. What it leaves out is half of the cost.
 
 // A picture and where it goes. `q` below is a pixel from the picture's middle, turned back to
 // lie along the picture's own sides.
@@ -14,11 +13,9 @@ struct Shot {
     onto: vec2f,     // pixels from the middle to the texture's 0 to 1, negative where it is flipped
     keep: vec4f,     // what the cut leaves, from its low corner to its high one, in pixels
     inside: vec4f,   // the same in the texture, half a texel in
-    within: vec4f,   // what is seen of it, from low corner to high one, in pixels of the frame
     taps: i32,       // samples across a pixel
     opacity: f32,
     sharp: f32,      // see `sharpened`
-    zoom: f32,       // how much larger it is drawn inside its own sides
     corner: f32,     // the radius of its corners, in pixels
     fade: f32,       // how wide its edge fades inward, in pixels
 }
@@ -27,10 +24,8 @@ struct Layer {
     first: Shot,
     second: Shot,
     frame: vec2f,
-    amount: f32,
-    method: i32,
     blends: vec2u,   // each picture's, by its place in Layer Blend's menu
-    crossing: u32,   // whether there is a second picture
+    amount: f32,     // how much of the second picture: 0 where there is none
     backed: u32,     // which has the frame filled behind it: 1 the first, 2 the second
     first_behind: Shot,
     second_behind: Shot,
@@ -59,11 +54,6 @@ const BEHIND: f32 = 0.65;
 
 // How far it is blurred, in its own texels: `composite::BACKDROP` of them are the longest side.
 const BLUR: f32 = 3.2;
-
-// The ways across that are not one or the other picture at each pixel: `mixer::Method`'s circle,
-// and past the last of those the second clip's frame moving over the first's.
-const RADIAL: i32 = 3;
-const SLID: i32 = 8;
 
 // A place in a picture, in its texels, moved so that each texel is drawn as a square: where one
 // is `sharp` pixels wide, a pixel is a mix of two only where it lies on both. A linear sample
@@ -103,25 +93,16 @@ fn shaped(at: vec2f, box: vec4f, corner: f32, fade: f32) -> f32 {
     return mix(along, along * along * (3.0 - 2.0 * along), fade / (1.0 + fade));
 }
 
-// A place along a picture's own sides, as a place in its texture. One drawn larger or smaller
-// inside its sides is about the middle of them, and goes on past its own edge as in a mirror.
+// A place along a picture's own sides, as a place in its texture.
 fn into(shot: Shot, q: vec2f) -> vec2f {
-    if (PLAIN || shot.zoom == 1.0) {
-        return clamp(q * shot.onto + 0.5, shot.inside.xy, shot.inside.zw);
-    }
-    let middle = 0.5 * (shot.keep.xy + shot.keep.zw);
-    let t = (middle + (q - middle) / shot.zoom) * shot.onto + 0.5;
-    let size = max(shot.inside.zw - shot.inside.xy, vec2f(1e-6));
-    let along = (t - shot.inside.xy) / size;
-    let there = along - 2.0 * floor(along * 0.5);
-    return shot.inside.xy + size * (1.0 - abs(there - 1.0));
+    return clamp(q * shot.onto + 0.5, shot.inside.xy, shot.inside.zw);
 }
 
-// The picture at a pixel, premultiplied, and transparent where it is not. It covers `most` of the
-// pixel at most. A picture drawn smaller than it is is averaged over the pixel.
-fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f, most: f32) -> vec4f {
+// The picture at a pixel, premultiplied, and transparent where it is not. One drawn smaller
+// than it is is averaged over the pixel.
+fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f) -> vec4f {
     let q = turned(shot, at);
-    var covered = min(boxed(q, shot.keep), most);
+    var covered = boxed(q, shot.keep);
     if (!PLAIN && max(shot.corner, shot.fade) > 0.0) {
         covered = min(covered, shaped(q, shot.keep, shot.corner, shot.fade));
     }
@@ -174,17 +155,9 @@ fn smoothly(picture: texture_2d<f32>, uv: vec2f) -> vec4f {
 }
 
 // A picture with the frame filled behind it: `front` over that, which is moved as `shot` says.
-// What the two are cut by they are cut by together, so there the front one has all of the pixel
-// that either has.
-fn over_behind(
-    front: vec4f,
-    shot: Shot,
-    picture: texture_2d<f32>,
-    at: vec2f,
-    most: f32,
-) -> vec4f {
+fn over_behind(front: vec4f, shot: Shot, picture: texture_2d<f32>, at: vec2f) -> vec4f {
     let q = turned(shot, at);
-    let covered = min(boxed(q, shot.keep), most) - front.a;
+    let covered = boxed(q, shot.keep) - front.a;
     if (covered <= 0.0) {
         return front;
     }
@@ -196,79 +169,43 @@ fn over_behind(
     return front + vec4f(light, filled.a) * covered;
 }
 
-// Whether the second clip's frame moves over the first's.
-fn slides() -> bool {
-    return layer.crossing != 0u && layer.method == SLID;
-}
-
-// Everything the first clip shows at a pixel, and everything the second does. Each is seen in its
-// own frame. Where the second's moves over the first's the first has what that leaves, to the part
-// of a pixel, so the two are the whole of the one the edge is on.
+// Everything the first clip shows at a pixel, and everything the second does.
 fn first_at(at: vec2f) -> vec4f {
-    var most = boxed(at, layer.first.within);
-    if (slides()) {
-        most = 1.0 - boxed(at, layer.second.within);
-    }
-    var seen = placed(layer.first, first_picture, at, most);
+    var seen = placed(layer.first, first_picture, at);
     if (!PLAIN && (layer.backed & 1u) != 0u) {
-        seen = over_behind(seen, layer.first_behind, behind_first, at, most);
+        seen = over_behind(seen, layer.first_behind, behind_first, at);
     }
     return seen * layer.first.opacity;
 }
 
 fn second_at(at: vec2f) -> vec4f {
-    let most = boxed(at, layer.second.within);
-    var seen = placed(layer.second, second_picture, at, most);
+    var seen = placed(layer.second, second_picture, at);
     if (!PLAIN && (layer.backed & 2u) != 0u) {
-        seen = over_behind(seen, layer.second_behind, behind_second, at, most);
+        seen = over_behind(seen, layer.second_behind, behind_second, at);
     }
     return seen * layer.second.opacity;
-}
-
-// The way from `a` to `b` at a pixel, where `first` is the first picture there.
-fn crossing(a: vec4f, b: vec4f, first: vec4f, at: vec2f) -> vec4f {
-    if (layer.method == 0) {
-        return mix(a, b, layer.amount);
-    }
-    let aspect = layer.frame.x / layer.frame.y;
-    if (layer.method == RADIAL) {
-        // The edge of the circle covers part of a pixel.
-        let radius = 0.5 * length(layer.frame);
-        let inside = (layer.amount - cross_from_middle(at / layer.frame, aspect)) * radius;
-        return mix(a, b, clamp(inside + 0.5, 0.0, 1.0));
-    }
-    return select(a, b, crossed(layer.method, layer.amount, at / layer.frame, aspect, first));
 }
 
 // The layer alone, for the pipeline to blend.
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let first = first_at(frag_coord.xy);
-    if (layer.crossing == 0u) {
+    if (layer.amount == 0.0) {
         return first;
     }
-    let second = second_at(frag_coord.xy);
-    if (slides()) {
-        return first + second;
-    }
-    return crossing(first, second, first, frag_coord.xy);
+    return mix(first, second_at(frag_coord.xy), layer.amount);
 }
 
 // The layer blended with what is beneath it, to be written in its place.
 @fragment
 fn fs_onto(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let under = textureLoad(beneath, vec2i(frag_coord.xy), 0);
-    let first = first_at(frag_coord.xy);
-    let a = layer_blend(layer.blends.x, under, first);
-    if (layer.crossing == 0u) {
-        return a;
+    let first = layer_blend(layer.blends.x, under, first_at(frag_coord.xy));
+    if (layer.amount == 0.0) {
+        return first;
     }
-    let second = second_at(frag_coord.xy);
-    let b = layer_blend(layer.blends.y, under, second);
-    if (slides()) {
-        return a + b - under;
-    }
-    return crossing(a, b, first, frag_coord.xy);
+    let second = layer_blend(layer.blends.y, under, second_at(frag_coord.xy));
+    return mix(first, second, layer.amount);
 }
 
 // A pixel of what is beneath a clip: the frame so far, `first_picture`, at the place the clip puts

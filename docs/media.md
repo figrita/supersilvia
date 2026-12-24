@@ -1291,8 +1291,7 @@ and it is as even round a corner as along an edge.
 **Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
 largest Scale their clip has while it is on, up to four times, with the line round them and the
 panel in proportion. A Scale that moves is one picture for the whole clip and not one a frame. Very
-wide or tall words stop sooner, at 8000 pixels a side with what is round them. What Pop and Zoom add for a moment is not
-counted, so words that come in that way are pixel for pixel once they stand still. Through a patch
+wide or tall words stop sooner, at 8000 pixels a side with what is round them. Through a patch
 words are drawn at the frame's size, and a Scale enlarges the patch's picture.
 
 **A color is drawn in the tick that first wants it** (`nodes/timeline/paint.rs`), and again when it or

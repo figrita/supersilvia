@@ -13,7 +13,6 @@ use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use crate::ui::timeline::CaptionFile;
 use eframe::egui::{KeyboardShortcut, Popup, PopupCloseBehavior, RadioButton, Response, Ui};
-use std::collections::BTreeSet;
 
 /// What the menu over the rows was opened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,7 +138,16 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Freeze frame", None, open && freezes) {
         acts.freeze(id);
     }
-    transition(ui, acts, &selected);
+    let meeting = crossings::Meeting::on(timeline);
+    let cuts = meeting.of(timeline, &selected);
+    let cross = if !cuts.is_empty() && meeting.all_cross(timeline, &cuts) {
+        "Take the cross-fade off"
+    } else {
+        "Cross-fade"
+    };
+    if entry(ui, cross, Some(&keys::CROSS), open && !cuts.is_empty()) {
+        acts.cross();
+    }
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
@@ -149,32 +157,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         acts.end_with_pictures();
     }
     patch(ui, acts, clip);
-}
-
-/// How the pictures of a selection come in from the ones they meet.
-fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
-    let timeline = acts.view.timeline;
-    let on = crossings::Meeting::on(timeline);
-    let meeting = |c: &&Clip| {
-        let picture = c.source.kind() == RowKind::Picture;
-        picture && selected.contains(&c.id) && on.over(c).is_some()
-    };
-    let meeting: Vec<&Clip> = timeline.clips().filter(meeting).collect();
-    ui.add_enabled_ui(acts.open() && !meeting.is_empty(), |ui| {
-        let offered = icon::submenu_button(ui, "Transition", |ui| {
-            for (label, way) in crossings::ways() {
-                let now = |c: &&Clip| on.way(c) == way;
-                if radio(ui, label, meeting.iter().all(now), true) {
-                    acts.enter(&meeting.iter().map(|c| c.id).collect(), way);
-                    ui.close();
-                }
-            }
-        });
-        if meeting.is_empty() {
-            let why = "It is for a picture that meets the one before it.";
-            offered.response.on_disabled_hover_text(why);
-        }
-    });
 }
 
 /// The patch a clip is, or is shown through, or the one that could be made of it.

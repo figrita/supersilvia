@@ -18,7 +18,6 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::compile::{self, Shader};
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, WorkspaceKind};
-use supersilvia::mixer::Method;
 use supersilvia::nodes::{Frame, Pixels};
 use supersilvia::render::readback::Alpha;
 use supersilvia::render::{
@@ -26,7 +25,7 @@ use supersilvia::render::{
 };
 use supersilvia::timeline::edit::{Change, Edit, placing};
 use supersilvia::timeline::{
-    Across, Asks, Blend, ClipId, Fit, Layer, Layers, Moved, Over, Picture, Shape, Shot, Source,
+    Asks, Blend, ClipId, Fit, Layer, Layers, Over, Picture, Shape, Shot, Source,
 };
 use supersilvia::{App, Command};
 
@@ -294,7 +293,6 @@ fn shot(picture: Picture) -> Shot {
         soft: 0.0,
         mirror: false,
         opacity: 1.0,
-        moved: Moved::default(),
     }
 }
 
@@ -325,13 +323,12 @@ fn of_clip(id: u32, layer: Layer) -> Layer {
 }
 
 /// `amount` of the way from one shot to another.
-fn across(first: Shot, second: Shot, method: Method, amount: f32) -> Layer {
+fn across(first: Shot, second: Shot, amount: f32) -> Layer {
     Layer {
         over: Some(Over {
             clip: ClipId(2),
             shot: second,
             blend: Blend::Normal,
-            across: Across::Mixed(method),
             amount,
         }),
         ..normal(first)
@@ -426,132 +423,6 @@ fn a_picture_fits_inside_the_frame_or_fills_it() {
     }
 }
 
-/// **A picture drawn smaller inside its own sides goes on to them as in a mirror**, and one drawn
-/// larger is cut by them: half as large, each quarter of a frame's side is half of the picture.
-#[test]
-fn a_picture_zoomed_inside_its_sides_has_no_edge() {
-    let mut bench = Bench::new(&[]);
-    let picture = bench.publish("frame", &quarters(32, 16));
-    let zoomed = |zoom, crop| Shot {
-        crop,
-        moved: Moved {
-            zoom,
-            ..Moved::default()
-        },
-        ..shot(picture)
-    };
-    // The pixels clear of where two colors meet.
-    let clear = |x: usize| (1..7).contains(&(x % 8));
-    let seen = bench.draw((32, 16), vec![normal(zoomed(0.5, [0.0; 4]))]);
-    for (y, x) in (0..16).flat_map(|y| (0..32).map(move |x| (y, x))) {
-        if clear(x) && (1..3).contains(&(y % 4)) {
-            // From the middle out the picture and then its mirror.
-            let want = quarter(x >= 16, y < 8);
-            near(seen.at(x, y), want, &format!("half as large, {x}, {y}"));
-        }
-    }
-    let seen = bench.draw((32, 16), vec![normal(zoomed(2.0, [0.0; 4]))]);
-    for (x, y) in [(0, 0), (14, 6), (17, 9), (31, 15)] {
-        near(seen.at(x, y), quarter(x >= 16, y < 8), "twice as large");
-    }
-    // Cut to its right half, it is that half that is mirrored and none of what was cut away.
-    let seen = bench.draw((32, 16), vec![normal(zoomed(0.5, [0.5, 0.0, 0.0, 0.0]))]);
-    for (x, y) in [(17, 1), (24, 2), (31, 14)] {
-        near(seen.at(x, y), quarter(true, y < 8), "what is left of it");
-    }
-    near(seen.at(14, 3), CLEAR, "where it is cut");
-}
-
-/// Two shots as a transition that moves the second clip's frame over the first's, this far off its
-/// place.
-fn slid(first: Shot, second: &Shot, by: [f32; 2]) -> Layer {
-    let at = [second.at[0] + by[0], second.at[1] + by[1]];
-    let moved = Moved {
-        by,
-        ..Moved::default()
-    };
-    let mut layer = across(
-        first,
-        Shot {
-            at,
-            moved,
-            ..second.clone()
-        },
-        Method::Blend,
-        0.5,
-    );
-    layer.over.as_mut().expect("there are two").across = Across::Slid;
-    layer
-}
-
-/// **There is no seam between two pictures that push one another**, wherever in a pixel it falls
-/// and whatever they are blended by.
-#[test]
-fn a_push_has_no_seam() {
-    let mut bench = Bench::new(&[WHITE, WHITE, BLUE]);
-    for part in [0.0, 0.25, 0.5, 0.9] {
-        // Of 8 pixels, 3 and a part. The frame is 2 tall.
-        let by = (3.0 + part) / 4.0;
-        for blend in [Blend::Normal, Blend::Multiply] {
-            let mut push = slid(output(1), &output(2), [by, 0.0]);
-            push.shot.at = [by - 2.0, 0.0];
-            push.shot.moved.by = [by - 2.0, 0.0];
-            push.blend = blend;
-            push.over.as_mut().unwrap().blend = blend;
-            let want = if blend == Blend::Normal { WHITE } else { BLUE };
-            let seen = bench.draw((8, 8), vec![normal(output(3)), push]);
-            seen.holds(&format!("{blend:?} at {part}"), |_, _| want);
-        }
-    }
-}
-
-/// A clip slides in as the frame it is seen in: a picture that is larger comes no sooner than its
-/// frame does, and beside one that is smaller the frame is as empty as it is once it is there.
-#[test]
-fn a_clip_slides_as_its_whole_frame() {
-    let mut bench = Bench::new(&[RED]);
-    // Three times as wide as the frame, a pixel of it is a pixel of the frame.
-    let picture = bench.publish("frame", &quarters(48, 24));
-    let ground = output(1);
-    let (large, small) = (
-        Shot {
-            scale: 3.0,
-            ..shot(picture)
-        },
-        Shot {
-            scale: 0.5,
-            ..shot(picture)
-        },
-    );
-    // Half of the frame's width, which is 4 units.
-    let by = [1.0, 0.0];
-    let seen = bench.draw((16, 16), vec![slid(ground.clone(), &large, by)]);
-    seen.holds("over the first", |x, y| match x {
-        ..8 => RED,
-        _ => quarter(x >= 16, y < 8),
-    });
-    let seen = bench.draw((16, 16), vec![slid(ground.clone(), &small, by)]);
-    seen.holds("in an empty frame", |x, y| match (x, y) {
-        (..8, _) => RED,
-        (12.., 6..10) => quarter(false, y < 8),
-        _ => CLEAR,
-    });
-    // By itself, over a row beneath it.
-    let alone = |shot: Shot| Shot {
-        at: by,
-        moved: Moved {
-            by,
-            ..Moved::default()
-        },
-        ..shot
-    };
-    let seen = bench.draw((16, 16), vec![normal(ground), normal(alone(large))]);
-    seen.holds("over another row", |x, y| match x {
-        ..8 => RED,
-        _ => quarter(x >= 16, y < 8),
-    });
-}
-
 /// What fills the frame behind a picture is this much of it.
 fn dark(color: Color) -> Color {
     let [r, g, b, a] = color;
@@ -560,7 +431,7 @@ fn dark(color: Color) -> Color {
 
 /// **A picture with the frame filled behind it is one picture**: a wide one in an upright frame is
 /// in the middle and its own middle, blurred and darker, is over the rest. The clip's place and
-/// size are the picture's in front, and its opacity and the way it comes in are both's.
+/// size are the picture's in front, and its opacity is both's.
 #[test]
 fn the_frame_is_filled_behind_a_picture_that_does_not_fill_it() {
     let mut bench = Bench::new(&[BLUE]);
@@ -613,27 +484,6 @@ fn the_frame_is_filled_behind_a_picture_that_does_not_fill_it() {
     for ((x, y), color) in [((15, 42), RED), ((15, 53), GREEN), ((20, 42), BLUE)] {
         near(seen.at(x, y), half(color), "one moved");
     }
-
-    // Half a frame up on its way in, and half as large.
-    let coming = |by, times| Shot {
-        at: by,
-        scale: times,
-        moved: Moved {
-            by,
-            times,
-            ..Moved::default()
-        },
-        ..blurred.clone()
-    };
-    let seen = over(&mut bench, coming([0.0, 1.0], 1.0));
-    near(seen.at(4, 20), BLUE, "under one that slides up");
-    near(seen.at(4, 40), dark(BLUE), "its low part");
-    let seen = over(&mut bench, coming([0.0, 0.0], 0.5));
-    for (x, y) in [(4, 32), (31, 32), (18, 12), (18, 51)] {
-        near(seen.at(x, y), BLUE, "round one that grows");
-    }
-    near(seen.at(12, 20), dark(BLUE), "its low corner");
-    near(seen.at(23, 43), dark(GREEN), "its high one");
 }
 
 /// What is behind a picture is of what its cut leaves, mirrored as it is, and as an Output's rows
@@ -806,7 +656,7 @@ fn a_plain_layer_is_drawn_as_any_is() {
     };
     for (what, shot) in [("whole", picture), ("placed", placed)] {
         for blend in Blend::ALL {
-            let mut any = across(shot.clone(), large.clone(), Method::Blend, 0.0);
+            let mut any = across(shot.clone(), large.clone(), 0.0);
             any.blend = blend;
             any.over.as_mut().unwrap().blend = blend;
             let plain = bench.draw(
@@ -1038,7 +888,7 @@ fn a_round_clip_turns_with_its_corners() {
 /// Outside its round corners a clip leaves what is beneath it as it was, by every mode, and inside
 /// them it is what a square one is. Half way across a fade each has half.
 #[test]
-fn a_round_clip_goes_by_every_mode_and_way() {
+fn a_round_clip_goes_by_every_mode() {
     const SIZE: (u32, u32) = (64, 36);
     let mut bench = Bench::new(&[at_alpha(GROUND, 1.0), at_alpha(FRONT, 0.8), RED]);
     let fill = |id| Shot {
@@ -1064,7 +914,7 @@ fn a_round_clip_goes_by_every_mode_and_way() {
             near(round.at(x, y), square.at(x, y), &format!("{mode:?} inside"));
         }
     }
-    let faded = bench.draw(SIZE, vec![across(fill(3), round, Method::Blend, 0.5)]);
+    let faded = bench.draw(SIZE, vec![across(fill(3), round, 0.5)]);
     near(faded.at(0, 0), RED.map(|c| c * 0.5), "a corner of it");
     let both = at_alpha(FRONT, 0.8);
     let both = std::array::from_fn(|i| 0.5 * RED[i] + 0.5 * both[i]);
@@ -1357,103 +1207,18 @@ fn a_mode_reads_every_layer_beneath_it() {
     near(seen.at(1, 1), [0.375, 0.75, 1.5, 1.0], "all three");
 }
 
-// ------------------------------------------------------------------------------ the way across
-
-/// Dark on the left and light on the right, crossed to blue in a frame of 16 by 8 by each of the
-/// eight ways, at the start, half way and at the end.
-#[test]
-fn every_way_across_starts_at_one_picture_and_ends_at_the_other() {
-    let sides = module(
-        &[],
-        &[],
-        "
-@fragment
-fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
-    return vec4f(vec3f(select(0.25, 0.75, frag_coord.x >= 4.0)), 1.0);
-}
-",
-    );
-    let mut bench = Bench::with(vec![sides, card(BLUE)]);
-    let fill = |id| Shot {
-        fit: Fit::Fill,
-        ..output(id)
-    };
-    let gray = |x: usize| if x < 8 { 0.25 } else { 0.75 };
-    // The pixels either side of the middle are between the two grays.
-    let clear = |x: usize| !(7..9).contains(&x);
-    for method in Method::ALL {
-        for (amount, second) in [(0.0, false), (1.0, true)] {
-            let seen = bench.draw((16, 8), vec![across(fill(1), fill(2), method, amount)]);
-            for (x, y) in [(0, 0), (6, 3), (9, 4), (15, 7), (2, 7), (13, 0)] {
-                let g = gray(x);
-                let want = if second { BLUE } else { [g, g, g, 1.0] };
-                near(
-                    seen.at(x, y),
-                    want,
-                    &format!("{method:?} at {amount}: {x}, {y}"),
-                );
-            }
-        }
-        let seen = bench.draw((16, 8), vec![across(fill(1), fill(2), method, 0.5)]);
-        for (i, got) in seen.pixels.iter().enumerate() {
-            let (x, y) = (i % 16, i / 16);
-            if !clear(x) {
-                continue;
-            }
-            let second = match method {
-                Method::Blend => {
-                    let g = gray(x) / 2.0;
-                    near(*got, [g, g, g + 0.5, 1.0], "half of each");
-                    continue;
-                }
-                // Half of the way across, or the dark half.
-                Method::HorizontalWipe | Method::DarkFirst => x < 8,
-                Method::VerticalWipe => y < 4,
-                // Half of the way to a corner, which is 8.94 pixels from the middle. A pixel the
-                // circle goes through is some of each.
-                Method::RadialWipe => {
-                    let from_middle = (x as f32 - 7.5).hypot(y as f32 - 3.5) - 4.472;
-                    if from_middle.abs() < 0.5 {
-                        assert!(got[2] > gray(x) && got[2] < 1.0, "{x}, {y}: {got:?}");
-                        continue;
-                    }
-                    from_middle < 0.0
-                }
-                Method::LightFirst => x >= 8,
-                // Squares of an eighth: two pixels by one, every other the other way up.
-                Method::Checkerboard => {
-                    if (x / 2 + y) % 2 == 1 {
-                        y < 4
-                    } else {
-                        y >= 4
-                    }
-                }
-                // A row a line, every other from the other side.
-                Method::HorizontalLines => {
-                    if y % 2 == 1 {
-                        x < 8
-                    } else {
-                        x >= 8
-                    }
-                }
-            };
-            let g = gray(x);
-            let want = if second { BLUE } else { [g, g, g, 1.0] };
-            near(*got, want, &format!("{method:?} half way: {x}, {y}"));
-        }
-    }
-}
+// --------------------------------------------------------------------------------- a cross-fade
 
 /// Each picture is placed first and the two are crossed over the frame: a small one comes in over
 /// a large one, which is half gone all over.
 #[test]
-fn a_transition_crosses_two_pictures_of_different_sizes() {
+fn a_cross_fade_mixes_two_pictures_of_different_sizes() {
     let mut bench = Bench::new(&[RED, GREEN, WHITE]);
     let small = Shot {
         scale: 0.5,
         ..output(2)
     };
-    let cross = across(output(1), small, Method::Blend, 0.5);
+    let cross = across(output(1), small, 0.5);
     let middle = |x: usize, y: usize| (2..6).contains(&x) && (2..6).contains(&y);
     let seen = bench.draw((8, 8), vec![cross.clone()]);
     seen.holds("over nothing", |x, y| {
@@ -1470,12 +1235,12 @@ fn a_transition_crosses_two_pictures_of_different_sizes() {
     });
 }
 
-/// The two clips of a transition may blend differently, and each does all the way across.
+/// The two clips of a cross-fade may blend differently, and each does all the way across.
 #[test]
-fn a_transition_keeps_each_clips_own_mode() {
+fn a_cross_fade_keeps_each_clips_own_mode() {
     let gray = [0.5, 0.5, 0.5, 1.0];
     let mut bench = Bench::new(&[gray, RED, [0.25, 0.25, 0.25, 1.0]]);
-    let mut cross = across(output(2), output(3), Method::Blend, 0.5);
+    let mut cross = across(output(2), output(3), 0.5);
     if let Some(over) = &mut cross.over {
         over.blend = Blend::Add;
     }
@@ -1483,12 +1248,10 @@ fn a_transition_keeps_each_clips_own_mode() {
     // Half red, and half of gray with a quarter added.
     seen.holds("half way", |_, _| [0.875, 0.375, 0.375, 1.0]);
     if let Some(over) = &mut cross.over {
-        (over.across, over.amount) = (Across::Mixed(Method::HorizontalWipe), 0.25);
+        over.amount = 0.25;
     }
     let seen = bench.draw((8, 8), vec![normal(output(1)), cross]);
-    seen.holds("a quarter across", |x, _| {
-        if x < 2 { [0.75, 0.75, 0.75, 1.0] } else { RED }
-    });
+    seen.holds("a quarter across", |_, _| [0.9375, 0.1875, 0.1875, 1.0]);
 }
 
 // ------------------------------------------------------------------------- what is beneath a clip
@@ -1687,15 +1450,15 @@ fn an_output_on_two_rows_is_drawn_from_beneath_each() {
     assert_eq!(bench.renderer.takes(node), 0, "one clip has none");
 }
 
-/// Beneath a transition is the frame under all of it, whichever side the Lens is on.
+/// Beneath a cross-fade is the frame under all of it, whichever side the Lens is on.
 #[test]
-fn a_lens_in_a_transition_is_of_the_frame_under_the_layer() {
+fn a_lens_in_a_cross_fade_is_of_the_frame_under_the_layer() {
     let mut bench = Bench::new(&[GRAY, GREEN]);
     let invert = bench.lens(&mut patching(), &["invert"], (8, 8));
     // Half of green and half of the negative of the ground.
     let want = [0.375, 0.625, 0.25, 1.0];
     for (first, second) in [(output(2), invert.clone()), (invert, output(2))] {
-        let cross = across(first, second, Method::Blend, 0.5);
+        let cross = across(first, second, 0.5);
         let seen = bench.draw((8, 8), vec![normal(output(1)), cross]);
         seen.holds("half across", |_, _| want);
     }
@@ -1852,7 +1615,7 @@ fn a_supersampled_render_keeps_what_is_at_its_own_size() {
 
 // ---------------------------------------------------------------------------- what it is of
 
-/// A picture that is not there is left out, and the other half of its transition is whole. So is
+/// A picture that is not there is left out, and the other half of its cross-fade is whole. So is
 /// an Output with no program, and another timeline.
 #[test]
 fn a_picture_that_is_not_there_is_left_out() {
@@ -1864,8 +1627,8 @@ fn a_picture_that_is_not_there_is_left_out() {
     let seen = bench.draw((8, 8), vec![normal(missing.clone()), normal(nobody)]);
     seen.holds("nothing there", |_, _| CLEAR);
     for cross in [
-        across(missing.clone(), output(1), Method::Blend, 0.25),
-        across(output(1), missing, Method::HorizontalWipe, 0.75),
+        across(missing.clone(), output(1), 0.25),
+        across(output(1), missing, 0.75),
     ] {
         let seen = bench.draw((8, 8), vec![cross]);
         seen.holds("the other half", |_, _| RED);
@@ -2325,7 +2088,7 @@ fn ten_layers_at_1080p() {
         ("ten, Multiply", ten(layer(half(&hd), Blend::Multiply))),
         (
             "ten cross-fades",
-            ten(across(half(&hd), half(&turned), Method::Blend, 0.5)),
+            ten(across(half(&hd), half(&turned), 0.5)),
         ),
     ];
     for (name, layers) in cases {
