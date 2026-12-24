@@ -434,21 +434,32 @@ const SPELLED: [(&str, &str); 6] = [
     ("&amp;", "&"),
 ];
 
+/// The most letters a time takes: `00:00:01.200` and room to spare.
+const TIME: usize = 32;
+
 /// A line without its `<i>`, `<00:01.200>` and `{\an8}`, and with what it spells out.
 fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line.trim();
+    // Where the last of each is, so that one no other closes is not looked for again.
+    let (angle, brace) = (rest.rfind('>'), rest.rfind('}'));
+    let whole = rest.len();
     while let Some(at) = rest.find(['<', '{']) {
         let after = &rest[at + 1..];
-        let (close, tag) = if rest[at..].starts_with('<') {
+        let (close, last, tag) = if rest[at..].starts_with('<') {
             let named = |c: char| c.is_alphabetic() || c == '/';
-            let timed = |(time, _): (&str, &str)| time.contains(':') && seconds(time).is_some();
-            let tag = after.starts_with(named) || after.split_once('>').is_some_and(timed);
-            ('>', tag)
+            let timed = || {
+                let time = after.bytes().take(TIME).position(|b| b == b'>');
+                let time = time.map(|end| &after[..end]);
+                time.is_some_and(|time| time.contains(':') && seconds(time).is_some())
+            };
+            ('>', angle, after.starts_with(named) || timed())
         } else {
-            ('}', after.starts_with('\\'))
+            ('}', brace, after.starts_with('\\'))
         };
-        let end = rest[at..].find(close).filter(|_| tag);
+        let here = whole - rest.len() + at;
+        let closed = tag && last.is_some_and(|last| last > here);
+        let end = closed.then(|| rest[at..].find(close)).flatten();
         out.push_str(&rest[..at]);
         let next = end.map_or(at + 1, |end| at + end + 1);
         if end.is_none() {
@@ -486,18 +497,21 @@ impl Timeline {
         row.captions.as_ref().unwrap_or(&words.style)
     }
 
-    /// What a row of captions says, in seconds from the timeline's start.
+    /// What a row of captions says over what is exported, in seconds from where that starts, so a
+    /// file of them goes beside a film of a part.
     pub fn captions(&self, row: RowId) -> Vec<Caption> {
         let clips = self.row(row).map_or(&[][..], |row| &row.clips[..]);
+        let (first, last) = self.plays();
         clips
             .iter()
             .filter_map(|clip| {
                 let Source::Text(words) = &clip.source else {
                     return None;
                 };
-                Some(Caption {
-                    from: self.fps.seconds(clip.start),
-                    to: self.fps.seconds(clip.end()),
+                let (from, to) = (clip.start.max(first), clip.end().min(last));
+                (from < to).then(|| Caption {
+                    from: self.fps.seconds(from - first),
+                    to: self.fps.seconds(to - first),
                     text: words.text.clone(),
                 })
             })
@@ -549,7 +563,8 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
         if let Some(last) = row.clips.last_mut() {
             if last.start >= start {
                 if let Source::Text(words) = &mut last.source {
-                    words.text = format!("{}\n{}", words.text, caption.text);
+                    words.text.push('\n');
+                    words.text.push_str(&caption.text);
                 }
                 last.length = last.length.max(length);
                 continue;
@@ -644,6 +659,61 @@ mod tests {
             written(&read_once).starts_with(
                 "1\n00:00:01,000 --> 00:00:02,500\nHello there\nyou\n\n2\n00:01:02,040"
             )
+        );
+    }
+
+    /// A line of a million marks that nothing closes, and as many captions at one moment, take no
+    /// longer than reading them does.
+    #[test]
+    fn a_file_made_to_be_slow_is_not() {
+        let began = std::time::Instant::now();
+        for mark in ["<", "<b", "<0:", "{\\", "{\\<"] {
+            let line = mark.repeat(1_000_000 / mark.len());
+            assert_eq!(plain(&line), line);
+        }
+        let same = |i: usize| Caption {
+            from: 1.0,
+            to: 2.0,
+            text: i.to_string(),
+        };
+        let captions: Vec<_> = (0..200_000).map(same).collect();
+        let (changes, _) = captioning(&Timeline::default(), &captions);
+        let [Change::AddRow { row, .. }] = &changes[..] else {
+            panic!("one row");
+        };
+        assert_eq!(row.clips.len(), 1);
+        let took = began.elapsed();
+        assert!(took.as_secs() < 5, "{took:?}");
+    }
+
+    /// A film of a part has a file of captions that begins where it does.
+    #[test]
+    fn a_part_has_its_own_captions() {
+        let timeline = Timeline::default();
+        let line = |from: f64, to: f64, text: &str| Caption {
+            from,
+            to,
+            text: text.into(),
+        };
+        let all = [
+            line(0.0, 1.0, "before"),
+            line(1.0, 3.0, "into it"),
+            line(3.0, 4.0, "in it"),
+            line(4.0, 6.0, "out of it"),
+            line(6.0, 7.0, "after"),
+        ];
+        let (changes, row) = captioning(&timeline, &all);
+        let timeline = timeline.apply(&changes).unwrap();
+        assert_eq!(timeline.captions(row), all);
+        let part = [Change::Range(Some((60, 150)))];
+        let part = timeline.apply(&part).unwrap();
+        assert_eq!(
+            part.captions(row),
+            [
+                line(0.0, 1.0, "into it"),
+                line(1.0, 2.0, "in it"),
+                line(2.0, 3.0, "out of it"),
+            ]
         );
     }
 

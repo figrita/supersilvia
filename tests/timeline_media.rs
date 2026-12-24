@@ -718,6 +718,44 @@ fn files_are_added_as_fast_as_they_are_clicked() {
     );
 }
 
+/// Where what comes after an edit goes along, a file is added in between two clips, by a double
+/// click at the playhead and by hand from outside.
+#[test]
+fn a_file_is_added_between_two_while_the_timeline_ripples() {
+    let mut w = Window::new("add-between");
+    for file in ["clip.mkv", "clip.mkv"] {
+        w.double_click(&format!("asset card {file}"));
+    }
+    w.until("added", |w| w.clips().len() == 4);
+    let node = w.timeline.0;
+    w.h.state_mut().desk_mut(node).ripple(true);
+    w.seek(1.0);
+    w.double_click("asset card logo.png");
+    w.until("added", |w| w.clips().len() == 5);
+    let film = |w: &Window<'_>| -> Vec<_> {
+        let mut is = w.clips();
+        is.retain(|c| !matches!(c.source, Source::Sound(_)));
+        is.sort_by_key(|c| c.start);
+        is.iter().map(|c| (c.start, c.length)).collect()
+    };
+    // After the clip the playhead is in, and the second one after that.
+    assert_eq!(film(&w), [(0, 50), (50, 125), (175, 50)]);
+
+    let desk = w.h.state_mut().desk_mut(node);
+    (desk.first, desk.scale, desk.catching) = (0.0, Some(2.0), false);
+    w.h.run_steps(2);
+    let path = w.root.join("logo two.png");
+    std::fs::copy(w.root.join("project/assets/logo.png"), &path).unwrap();
+    let (row, rows) = ["Row Picture 1", "Rows"]
+        .map(|name| w.h.get_by_label(name).rect())
+        .into();
+    w.point(egui::pos2(rows.min.x + 2.0 * 40.0, row.center().y));
+    let dropped = std::sync::Arc::new(DroppedPath(path));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.until("put down", |w| w.clips().len() == 6);
+    assert_eq!(film(&w), [(0, 50), (50, 125), (175, 125), (300, 50)]);
+}
+
 /// **The project's patches are beside its files while a timeline is in front**, by workspace, and
 /// a timeline is none of them. On a workspace there are the files alone.
 #[test]

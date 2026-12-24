@@ -109,14 +109,39 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("Cut at playhead", changes));
     }
 
-    /// One end of what is under the playhead to it: of the clips a cut there would be of.
+    /// What comes after an edit moves with it, or not.
+    pub fn ripple(&mut self) {
+        let on = self.desk.rippling();
+        self.desk.ripple(!on);
+    }
+
+    /// One end of what is under the playhead to it: of the clips a cut there would be of. Rippling
+    /// it is of the film where none is chosen, and the playhead goes with its picture.
     pub fn trim(&mut self, end: End) {
         let changes = self.trimmed(end);
+        let (timeline, at) = (self.timeline(), self.head());
+        let start = if self.desk.rippling() && end == End::Start && !changes.is_empty() {
+            let trims = edit::ripple::trims(timeline, &self.desk.selected, end, at);
+            let clips = trims.iter().filter_map(|id| timeline.clip(*id));
+            let clips = clips.min_by_key(|c| c.source.kind() == RowKind::Sound);
+            clips.map(|clip| clip.start)
+        } else {
+            None
+        };
+        self.say_gone(&changes);
         self.edit(Edit::new("Trim to playhead", changes));
+        if let Some(start) = start {
+            self.seek(start);
+        }
     }
 
     pub fn trimmed(&self, end: End) -> Vec<Change> {
-        edit::trimming_to(self.timeline(), &self.desk.selected, end, self.head())
+        let (timeline, selected, at) = (self.timeline(), &self.desk.selected, self.head());
+        if self.desk.rippling() {
+            edit::ripple::trimming_to(timeline, selected, end, at, |s| self.shape(s))
+        } else {
+            edit::trimming_to(timeline, selected, end, at)
+        }
     }
 
     pub fn delete(&mut self) {
@@ -125,19 +150,56 @@ impl Acts<'_, '_> {
         } else {
             "Delete clip"
         };
-        let changes = edit::removing(self.timeline(), &self.desk.selected);
+        self.take_out(name);
+    }
+
+    /// Take the selection out as the switch has it: with the gap left, or closed.
+    fn take_out(&mut self, name: &'static str) {
+        let (timeline, selected) = (self.timeline(), &self.desk.selected);
+        let changes = if self.desk.rippling() {
+            edit::ripple::removing(timeline, selected)
+        } else {
+            edit::removing(timeline, selected)
+        };
+        self.say_gone(&changes);
         self.edit(Edit::new(name, changes));
     }
 
-    /// Take the selection out and close the gap it leaves, as far as there is room to.
-    pub fn delete_closing(&mut self) {
-        let changes = edit::extracting(self.timeline(), &self.desk.selected);
-        self.edit(Edit::new("Delete and close gap", changes));
+    /// Say how many words an edit takes with the pictures they were over: nobody chose them.
+    fn say_gone(&mut self, changes: &[Change]) {
+        let chosen = self.timeline().with_links(&self.desk.selected);
+        let gone = |c: &&Change| matches!(c, Change::Take(id) if !chosen.contains(id));
+        let said = match changes.iter().filter(gone).count() {
+            0 => return,
+            1 => "1 clip of words went with its picture.".to_owned(),
+            many => format!("{many} clips of words went with their pictures."),
+        };
+        if self.open() {
+            self.out.said = Some(said);
+        }
+    }
+
+    /// Take the selection out the other way round: close the gap it leaves, as far as there is room
+    /// to, or leave it where [`Self::delete`] closes it.
+    pub fn delete_other(&mut self) {
+        let (timeline, selected) = (self.timeline(), &self.desk.selected);
+        let edit = if self.desk.rippling() {
+            let changes = edit::removing(timeline, selected);
+            Edit::new("Delete and leave gap", changes)
+        } else {
+            let changes = edit::extracting(timeline, selected);
+            Edit::new("Delete and close gap", changes)
+        };
+        self.edit(edit);
     }
 
     /// Close the gap that `at` is in on this row.
     pub fn close_gap(&mut self, row: RowId, at: Frames) {
-        let changes = edit::closing(self.timeline(), row, at);
+        let changes = if self.desk.rippling() {
+            edit::ripple::closing(self.timeline(), row, at)
+        } else {
+            edit::closing(self.timeline(), row, at)
+        };
         self.edit(Edit::new("Close gap", changes));
     }
 
@@ -169,8 +231,7 @@ impl Acts<'_, '_> {
 
     pub fn cut_out(&mut self, ctx: &Context) {
         if self.open() && self.copy(ctx) {
-            let changes = edit::removing(self.timeline(), &self.desk.selected);
-            self.edit(Edit::new("Cut out clips", changes));
+            self.take_out("Cut out clips");
         }
     }
 
@@ -185,8 +246,13 @@ impl Acts<'_, '_> {
             _ if !self.open() => {}
             Clipboard::Empty => {}
             Clipboard::Here(lifted) => {
-                let end = self.put_down(lifted, "Paste clips", at);
-                self.seek(end);
+                let copies = if self.desk.rippling() {
+                    edit::ripple::pasting(self.timeline(), lifted, at)
+                } else {
+                    lifted.pasted(self.timeline(), at)
+                };
+                let end = self.put_down("Paste clips", copies);
+                self.seek(end.unwrap_or(at));
             }
             Clipboard::Elsewhere => self.out.paste = Some(at),
         }
@@ -248,20 +314,30 @@ impl Acts<'_, '_> {
 
     /// Copies of the selection, right after it.
     pub fn duplicate(&mut self) {
-        let lifted = Lifted::of(self.timeline(), &self.desk.selected);
-        let ids = self.timeline().with_links(&self.desk.selected);
-        let clips = self.timeline().clips().filter(|c| ids.contains(&c.id));
-        if let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) {
-            self.put_down(&lifted, "Duplicate clips", end);
-        }
+        let (timeline, selected) = (self.timeline(), &self.desk.selected);
+        let ids = timeline.with_links(selected);
+        let clips = timeline.clips().filter(|c| ids.contains(&c.id));
+        let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) else {
+            return;
+        };
+        let copies = if self.desk.rippling() {
+            edit::ripple::duplicating(timeline, selected)
+        } else {
+            Lifted::of(timeline, selected).pasted(timeline, end)
+        };
+        self.put_down("Duplicate clips", copies);
     }
 
-    /// The frame after the last of them.
-    fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) -> Frames {
-        let (changes, ids) = lifted.pasted(self.timeline(), at);
-        let end = edit::end_of(&changes).unwrap_or(at);
+    /// Put copies down and select them. The frame after the last of them.
+    fn put_down(
+        &mut self,
+        name: &'static str,
+        (changes, ids): (Vec<Change>, Vec<ClipId>),
+    ) -> Option<Frames> {
+        let ids: BTreeSet<ClipId> = ids.into_iter().collect();
+        let end = edit::end_of(&changes, &ids);
         self.edit(Edit::new(name, changes));
-        self.desk.selected = ids.into_iter().collect();
+        self.desk.selected = ids;
         end
     }
 

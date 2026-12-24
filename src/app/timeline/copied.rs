@@ -14,9 +14,9 @@ use crate::app::files::{FileAsk, pasted_with};
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::project::Project;
-use crate::timeline::edit::{Edit, Lifted, end_of};
-use crate::timeline::{Frames, Source};
-use crate::ui::timeline::Clipboard;
+use crate::timeline::edit::{Edit, Lifted, end_of, ripple};
+use crate::timeline::{ClipId, Frames, Source};
+use crate::ui::timeline::{Clipboard, Desk};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -160,8 +160,14 @@ impl App {
             self.fail(format!("nothing pasted: {}", said.join("; ")));
             return;
         }
-        let (changes, ids) = clips.pasted(timeline, at);
-        let (fps, end) = (timeline.fps, end_of(&changes).unwrap_or(at));
+        let rippling = self.desks.get(&node).is_some_and(Desk::rippling);
+        let (changes, ids) = if rippling {
+            ripple::pasting(timeline, &clips, at)
+        } else {
+            clips.pasted(timeline, at)
+        };
+        let ids: BTreeSet<ClipId> = ids.into_iter().collect();
+        let (fps, end) = (timeline.fps, end_of(&changes, &ids).unwrap_or(at));
         let edit = Edit::new("Paste clips", changes);
         if let Err(e) = self.apply(Command::EditTimeline { node, edit }) {
             self.fail(format!("not pasted: {e}"));
@@ -169,7 +175,7 @@ impl App {
         }
         let was = self.link.snapshot().heads.get(&node).map(|head| head.at);
         let desk = self.desks.entry(node).or_default();
-        desk.selected = ids.into_iter().collect();
+        desk.selected = ids;
         desk.head_to(was.unwrap_or_default(), end);
         self.timeline_transport(node, crate::transport::Command::Seek(fps.seconds(end)));
         if lost {

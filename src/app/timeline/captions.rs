@@ -38,6 +38,19 @@ fn read(path: &Path) -> Result<Vec<words::Caption>, String> {
     Ok(captions)
 }
 
+/// `path` as a `.srt` there is no file of: `final.srt`, or `final 2.srt`.
+fn unused(path: &Path) -> PathBuf {
+    let named = |more: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(more);
+        name.push(".srt");
+        PathBuf::from(name)
+    };
+    let more = (2..).map(|n| named(&format!(" {n}")));
+    let mut all = std::iter::once(named("")).chain(more);
+    all.find(|path| !path.exists()).unwrap_or_else(|| named(""))
+}
+
 fn lines(count: usize) -> String {
     match count {
         1 => "1 line of captions".to_owned(),
@@ -94,12 +107,13 @@ impl App {
     pub(in crate::app) fn write_captions(&mut self, node: NodeId, row: RowId, mut path: PathBuf) {
         let timeline = self.doc.graph().get(node).and_then(|n| n.timeline());
         let captions = timeline.map_or_else(Vec::new, |t| t.captions(row));
-        // A dialog may leave off what its filter says, and the words are never a `.vtt`'s.
-        if !path
+        // A dialog may leave off what its filter says, and the words are never a `.vtt`'s. It
+        // asked about the name it gave, so one made here is never written over.
+        let is_named = path
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("srt"))
-        {
-            path.as_mut_os_string().push(".srt");
+            .is_some_and(|e| e.eq_ignore_ascii_case("srt"));
+        if !is_named {
+            path = unused(&path);
         }
         match std::fs::write(&path, words::written(&captions)) {
             Ok(()) => {
@@ -108,5 +122,24 @@ impl App {
             }
             Err(e) => self.fail(format!("could not write {}: {e}", name_of(&path))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_that_was_not_asked_about_is_a_new_file() {
+        let name = format!("supersilvia-srt-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let film = dir.join("final v2.1");
+        for name in ["final v2.1.srt", "final v2.1 2.srt"] {
+            let path = unused(&film);
+            assert_eq!(name_of(&path), name);
+            std::fs::write(path, "").unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -4303,6 +4303,22 @@ the app runs; until then the tiles are there and empty.
   ones before and after. A number is read and set at the playhead, or with the playhead outside
   the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
+  *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
+  it has. One of them puts a key
+  on the clip's first frame and one on its last (`edit::animating`), slow at both ends, on those of
+  X, Y and Scale that move. That is all there is of it, so they are changed and taken off like any
+  keys. A pan is the way the view goes, and the picture itself goes the other way. A zoom is a
+  fifth larger at its near end; a pan is 18% of the frame. **No side that was out of the frame
+  comes into it**, whatever its Fit, crop and turn: a pan stays the size it is where the picture
+  has enough over, and comes a fifth nearer where it has not. A side that was seen is seen.
+  *Zoom & pan* is in to the top right, out from the top left, in to the bottom left and out from
+  the bottom right, by the clip's place on its row, so it is the same each time. Another choice
+  takes the place of the last, and *None* takes the keys off and leaves the picture where it was
+  before them, or, of keys made by hand, where they had it at the clip's middle. The row says
+  *Keys* where they are nobody's motion. **A clip trimmed keeps its keys where they were**, as it keeps
+  all of them: a shorter one is cut off in the middle of the movement and a longer one stands still
+  at its end. Its keys are then no motion's, and choosing one spreads it over the clip as it is.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
@@ -4312,7 +4328,7 @@ the app runs; until then the tiles are there and empty.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
   video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
   the timeline's own frame too, which is a step to undo; the row under them says what the frame
-  was, with a button that puts it back. Everything a preset sets is changed by hand below it.
+  was, with a button that puts it back, until another is chosen by hand. Everything a preset sets is changed by hand below it.
   *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
@@ -4419,13 +4435,44 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   of them is only what a hand puts on a row there. Lines of captions stay on their row while
   pictures chosen with them go up or down, and one put where another is said is on another row of
   the same look. Taken off the captions, a line keeps the look it had.
-- **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
-  brings back what is after it on that row to meet what is before it (`edit::closing`), and
-  `Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What
-  is linked to a clip that moves goes along, so a sound stays with its picture. Where a clip on
-  another row is in the way it closes as far as there is room, and the entry is grey where that is
-  nothing. Windows has `Shift`+`Delete` for a cut and egui says it as one there, so a cut with
-  `Shift` and without `Ctrl` is this.
+- **Ripple, the switch beside the magnet, has what comes after an edit move with it**
+  (`timeline::edit::ripple`), so no edit leaves a gap or an overlap. It is off to begin with, `B`
+  turns it, and it is kept in the desk as the magnet is. With it on:
+  - A trim, by hand or by `[` and `]`, moves what is after the clip on its row by as much. A clip
+    keeps its place when its start is trimmed, and the rest of it comes up.
+  - `[` and `]` with nothing chosen are for the film alone, and not for a song that lies along it.
+    `[` takes the playhead to where its picture has gone.
+  - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
+  - A file let go of between two clips, a double click in Media, a paste and a duplicate **go in at
+    a cut and push what is after to make the room** (`ripple::put`), and look for no other row. Over
+    a clip that is the nearer of its ends, and past the end of the film right after it. Added or
+    pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
+    file is held. An empty stretch is filled before anything moves, and film clips that are pasted
+    come one after another.
+  - A sound let go of among the film's own sounds goes to another row, as it does without: making
+    room there would take the pictures apart.
+  - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
+    sounds of the film's own shots would come to lie on each other, a trim stops there.
+  - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,
+    voices, songs, words and marks. The film they are held to is the first row out from the middle
+    with a picture on it that is not words. So a song that begins with the first shot stays while
+    later ones are cut. What begins over something that is trimmed away or taken out begins at the
+    cut there is then.
+  - A cutaway or a sound is never cut short or taken out by that. Where the one before it on its row
+    is still on, it begins right after, and with no room at its place it is on another row there.
+  - Words are about the picture: a line over a cut has what is left of it, one that was only over
+    what is gone goes with it, and one that would run onto the next ends there. Where words go with
+    what is deleted or trimmed to the playhead, the status line says how many.
+  - An edit of a clip on another row than the film's moves what is after it on that row and nothing
+    else. One of words over the film moves nothing.
+  - What goes along with a dragged end is no place for the end to catch on.
+- **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
+  empty stretch, brings back what is after it on that row to meet what is before it
+  (`edit::closing`), and `Shift`+`Delete` takes the selection out and closes the gaps it leaves
+  (`edit::extracting`). What is linked to a clip that moves goes along, so a sound stays with its
+  picture. Where a clip on another row is in the way it closes as far as there is room, and the
+  entry is grey where that is nothing. Windows has `Shift`+`Delete` for a cut and egui says it as
+  one there, so a cut with `Shift` and without `Ctrl` is this.
 - **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
   cut there, the frame is a clip of its own between the halves, and what is after it on the row
   goes later by as much, with what is linked to it and with what that would run into on another row
@@ -4443,8 +4490,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   with nothing to hear.
 - **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
   first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
-  Play, the loop, the time, the rate, the magnet, the cut, the picture's button and **Export…**
-  always stay.
+  Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
+  **Export…** always stay.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down
@@ -4494,7 +4541,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   frame that is made upright, or wide again (`words::framing`). Where a line is
   said already, `C` selects it. *Add line* in the panel puts one after it instead
   (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
-  the panel does (`Drawn::captions`).
+  the panel does (`Drawn::captions`). *Save…* under the lines writes what is said over the range, counted
+  from its start, so the file goes beside the film of it.
 - **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
   on a picture row puts one over what is below.
 - **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
@@ -4542,7 +4590,8 @@ that, since showing one would be listening.
 **The timeline plays from its playhead while the voice is said** (`app/timeline/voice.rs`). It waits
 at the start until the input has given a tenth of a second, so a slow one loses no words, and goes on
 past its own end, where it neither stops nor loops until this is over. The button has a red dot and
-the time in it, at the size it always is, and is what stops it, as `Space` and the pause button are.
+the time in it, at the size it always is, and is what stops it, as `Space`, `K` and the pause
+button are.
 `Escape` throws the voice away and puts the playhead back. The clip grows on its row with its wave
 under it. The timeline is not edited until it is over: the rows are drawn from it with the clip as it
 would be by now, and nothing else on the tab can be changed meanwhile, Export… among it.
@@ -4688,6 +4737,9 @@ decoded frame is uploaded top row first where a framebuffer is filled bottom row
 is the same flip `video`'s own generator does in WGSL.
 
 ## The strip on a picture
+
+The marks in a picture's corner, which pop it out and fill the screen, each have a dark plate, so
+they are found on a picture as bright as they are.
 
 A picture carries the controls every video player has put along its bottom edge, on the same
 hover rule as the marks in the corner above them: a **scrubber**, a **speaker** that mutes,

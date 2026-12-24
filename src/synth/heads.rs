@@ -85,7 +85,8 @@ impl Heads {
         put(transport, next);
     }
 
-    /// Play, pause or seek one timeline.
+    /// Play, pause or seek one timeline. While a render has the playhead, the one in front has no
+    /// other place to go to.
     pub fn command(
         &mut self,
         id: NodeId,
@@ -93,6 +94,10 @@ impl Heads {
         timeline: Option<&Timeline>,
         transport: &mut Transport,
     ) {
+        if self.front == Some(id) && transport.is_rendering() {
+            // Whether it plays is for when the render is over.
+            return transport.apply(command);
+        }
         let mut head = self.head(id, transport, None);
         match command {
             Command::Pause => head.playing = false,
@@ -477,6 +482,23 @@ mod tests {
             transport.follow(*clock);
             heads.tick(graph, transport, |_| air);
         }
+    }
+
+    /// A seek in the timeline in front as something is rendered goes nowhere, and is not what
+    /// starts it playing when that is done.
+    #[test]
+    fn a_seek_during_a_render_is_no_play() {
+        let mut s = setup(4, false);
+        s.1.ask(Some(T), &mut s.2);
+        s.1.command(T, Command::Seek(1.0), None, &mut s.2);
+        let live = s.2.start_render(0.0);
+        s.1.command(T, Command::Seek(2.0), None, &mut s.2);
+        s.2.resume(live, s.3);
+        assert_eq!((s.2.playhead(), s.2.playing()), (1.0, false));
+        let live = s.2.start_render(0.0);
+        s.1.command(T, Command::Play, None, &mut s.2);
+        s.2.resume(live, s.3);
+        assert_eq!((s.2.playhead(), s.2.playing()), (1.0, true));
     }
 
     /// A range past the clips, which were longer when it was set, is as none: Space plays them,
