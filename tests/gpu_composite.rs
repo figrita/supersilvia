@@ -26,7 +26,7 @@ use supersilvia::render::{
 };
 use supersilvia::timeline::edit::{Change, Edit, placing};
 use supersilvia::timeline::{
-    Asks, Blend, ClipId, Fit, Layer, Layers, Over, Picture, Shape, Shot, Source,
+    Across, Asks, Blend, ClipId, Fit, Layer, Layers, Moved, Over, Picture, Shape, Shot, Source,
 };
 use supersilvia::{App, Command};
 
@@ -91,6 +91,12 @@ impl Seen {
     /// The pixel `x` from the left and `y` from the bottom.
     fn at(&self, x: usize, y: usize) -> Color {
         self.pixels[y * self.width + x]
+    }
+
+    #[track_caller]
+    fn each(&self, what: &str, is: impl Fn(Color) -> bool) {
+        let off = self.pixels.iter().position(|pixel| !is(*pixel));
+        assert!(off.is_none(), "{what}: pixel {off:?}");
     }
 
     /// Hold every pixel to what `want` says is there, within a step of eight bits.
@@ -278,6 +284,7 @@ impl Bench {
 fn shot(picture: Picture) -> Shot {
     Shot {
         picture,
+        fine: 1.0,
         fit: Fit::Inside,
         at: [0.0, 0.0],
         scale: 1.0,
@@ -285,6 +292,7 @@ fn shot(picture: Picture) -> Shot {
         crop: [0.0; 4],
         mirror: false,
         opacity: 1.0,
+        moved: Moved::default(),
     }
 }
 
@@ -306,6 +314,14 @@ fn normal(shot: Shot) -> Layer {
     layer(shot, Blend::Normal)
 }
 
+/// The same layer of another clip.
+fn of_clip(id: u32, layer: Layer) -> Layer {
+    Layer {
+        clip: ClipId(id),
+        ..layer
+    }
+}
+
 /// `amount` of the way from one shot to another.
 fn across(first: Shot, second: Shot, method: Method, amount: f32) -> Layer {
     Layer {
@@ -313,7 +329,7 @@ fn across(first: Shot, second: Shot, method: Method, amount: f32) -> Layer {
             clip: ClipId(2),
             shot: second,
             blend: Blend::Normal,
-            method,
+            across: Across::Mixed(method),
             amount,
         }),
         ..normal(first)
@@ -405,6 +421,292 @@ fn a_picture_fits_inside_the_frame_or_fills_it() {
     let seen = bench.draw((16, 8), vec![normal(fill)]);
     for (x, y) in [(0, 0), (6, 2), (9, 2), (15, 5), (0, 7), (15, 7)] {
         near(seen.at(x, y), quarter(x >= 8, y < 4), "filling");
+    }
+}
+
+/// **A picture drawn smaller inside its own sides goes on to them as in a mirror**, and one drawn
+/// larger is cut by them: half as large, each quarter of a frame's side is half of the picture.
+#[test]
+fn a_picture_zoomed_inside_its_sides_has_no_edge() {
+    let mut bench = Bench::new(&[]);
+    let picture = bench.publish("frame", &quarters(32, 16));
+    let zoomed = |zoom, crop| Shot {
+        crop,
+        moved: Moved {
+            zoom,
+            ..Moved::default()
+        },
+        ..shot(picture)
+    };
+    // The pixels clear of where two colors meet.
+    let clear = |x: usize| (1..7).contains(&(x % 8));
+    let seen = bench.draw((32, 16), vec![normal(zoomed(0.5, [0.0; 4]))]);
+    for (y, x) in (0..16).flat_map(|y| (0..32).map(move |x| (y, x))) {
+        if clear(x) && (1..3).contains(&(y % 4)) {
+            // From the middle out the picture and then its mirror.
+            let want = quarter(x >= 16, y < 8);
+            near(seen.at(x, y), want, &format!("half as large, {x}, {y}"));
+        }
+    }
+    let seen = bench.draw((32, 16), vec![normal(zoomed(2.0, [0.0; 4]))]);
+    for (x, y) in [(0, 0), (14, 6), (17, 9), (31, 15)] {
+        near(seen.at(x, y), quarter(x >= 16, y < 8), "twice as large");
+    }
+    // Cut to its right half, it is that half that is mirrored and none of what was cut away.
+    let seen = bench.draw((32, 16), vec![normal(zoomed(0.5, [0.5, 0.0, 0.0, 0.0]))]);
+    for (x, y) in [(17, 1), (24, 2), (31, 14)] {
+        near(seen.at(x, y), quarter(true, y < 8), "what is left of it");
+    }
+    near(seen.at(14, 3), CLEAR, "where it is cut");
+}
+
+/// Two shots as a transition that moves the second clip's frame over the first's, this far off its
+/// place.
+fn slid(first: Shot, second: &Shot, by: [f32; 2]) -> Layer {
+    let at = [second.at[0] + by[0], second.at[1] + by[1]];
+    let moved = Moved {
+        by,
+        ..Moved::default()
+    };
+    let mut layer = across(
+        first,
+        Shot {
+            at,
+            moved,
+            ..second.clone()
+        },
+        Method::Blend,
+        0.5,
+    );
+    layer.over.as_mut().expect("there are two").across = Across::Slid;
+    layer
+}
+
+/// **There is no seam between two pictures that push one another**, wherever in a pixel it falls
+/// and whatever they are blended by.
+#[test]
+fn a_push_has_no_seam() {
+    let mut bench = Bench::new(&[WHITE, WHITE, BLUE]);
+    for part in [0.0, 0.25, 0.5, 0.9] {
+        // Of 8 pixels, 3 and a part. The frame is 2 tall.
+        let by = (3.0 + part) / 4.0;
+        for blend in [Blend::Normal, Blend::Multiply] {
+            let mut push = slid(output(1), &output(2), [by, 0.0]);
+            push.shot.at = [by - 2.0, 0.0];
+            push.shot.moved.by = [by - 2.0, 0.0];
+            push.blend = blend;
+            push.over.as_mut().unwrap().blend = blend;
+            let want = if blend == Blend::Normal { WHITE } else { BLUE };
+            let seen = bench.draw((8, 8), vec![normal(output(3)), push]);
+            seen.holds(&format!("{blend:?} at {part}"), |_, _| want);
+        }
+    }
+}
+
+/// A clip slides in as the frame it is seen in: a picture that is larger comes no sooner than its
+/// frame does, and beside one that is smaller the frame is as empty as it is once it is there.
+#[test]
+fn a_clip_slides_as_its_whole_frame() {
+    let mut bench = Bench::new(&[RED]);
+    // Three times as wide as the frame, a pixel of it is a pixel of the frame.
+    let picture = bench.publish("frame", &quarters(48, 24));
+    let ground = output(1);
+    let (large, small) = (
+        Shot {
+            scale: 3.0,
+            ..shot(picture)
+        },
+        Shot {
+            scale: 0.5,
+            ..shot(picture)
+        },
+    );
+    // Half of the frame's width, which is 4 units.
+    let by = [1.0, 0.0];
+    let seen = bench.draw((16, 16), vec![slid(ground.clone(), &large, by)]);
+    seen.holds("over the first", |x, y| match x {
+        ..8 => RED,
+        _ => quarter(x >= 16, y < 8),
+    });
+    let seen = bench.draw((16, 16), vec![slid(ground.clone(), &small, by)]);
+    seen.holds("in an empty frame", |x, y| match (x, y) {
+        (..8, _) => RED,
+        (12.., 6..10) => quarter(false, y < 8),
+        _ => CLEAR,
+    });
+    // By itself, over a row beneath it.
+    let alone = |shot: Shot| Shot {
+        at: by,
+        moved: Moved {
+            by,
+            ..Moved::default()
+        },
+        ..shot
+    };
+    let seen = bench.draw((16, 16), vec![normal(ground), normal(alone(large))]);
+    seen.holds("over another row", |x, y| match x {
+        ..8 => RED,
+        _ => quarter(x >= 16, y < 8),
+    });
+}
+
+/// What fills the frame behind a picture is this much of it.
+fn dark(color: Color) -> Color {
+    let [r, g, b, a] = color;
+    [r * 0.65, g * 0.65, b * 0.65, a]
+}
+
+/// **A picture with the frame filled behind it is one picture**: a wide one in an upright frame is
+/// in the middle and its own middle, blurred and darker, is over the rest. The clip's place and
+/// size are the picture's in front, and its opacity and the way it comes in are both's.
+#[test]
+fn the_frame_is_filled_behind_a_picture_that_does_not_fill_it() {
+    let mut bench = Bench::new(&[BLUE]);
+    let picture = bench.publish("frame", &quarters(64, 36));
+    let blurred = Shot {
+        fit: Fit::Blurred,
+        ..shot(picture)
+    };
+    let size = (36, 64);
+    // Clear of where two colors meet, by three times the blur and more. The picture is 36 by 20
+    // about the middle.
+    let corners = [(4, 4), (31, 4), (4, 59), (31, 59)];
+    let front = [(4, 26), (31, 26), (4, 37), (31, 37)];
+    let of = |(x, y): (usize, usize)| quarter(x >= 18, y < 32);
+    let ground = Shot {
+        fit: Fit::Fill,
+        ..output(1)
+    };
+    let over = |bench: &mut Bench, shot: Shot| {
+        bench.draw(size, vec![normal(ground.clone()), normal(shot)])
+    };
+    let seen = over(&mut bench, blurred.clone());
+    for at in corners {
+        near(
+            seen.at(at.0, at.1),
+            dark(of(at)),
+            &format!("behind at {at:?}"),
+        );
+    }
+    for at in front {
+        near(seen.at(at.0, at.1), of(at), &format!("in front at {at:?}"));
+    }
+    seen.each("it covers all of the frame", |[.., a]| {
+        (a - 1.0).abs() < 1e-3
+    });
+
+    let small = Shot {
+        at: [0.0, 0.5],
+        scale: 0.5,
+        turn: 0.25,
+        opacity: 0.5,
+        ..blurred.clone()
+    };
+    let seen = over(&mut bench, small);
+    let half = |c: Color| -> Color { std::array::from_fn(|i| 0.5 * c[i] + 0.5 * BLUE[i]) };
+    for at in corners {
+        near(seen.at(at.0, at.1), half(dark(of(at))), "behind one moved");
+    }
+    // A quarter turn counter-clockwise, 10 by 18 about (18, 48): its right is up.
+    for ((x, y), color) in [((15, 42), RED), ((15, 53), GREEN), ((20, 42), BLUE)] {
+        near(seen.at(x, y), half(color), "one moved");
+    }
+
+    // Half a frame up on its way in, and half as large.
+    let coming = |by, times| Shot {
+        at: by,
+        scale: times,
+        moved: Moved {
+            by,
+            times,
+            ..Moved::default()
+        },
+        ..blurred.clone()
+    };
+    let seen = over(&mut bench, coming([0.0, 1.0], 1.0));
+    near(seen.at(4, 20), BLUE, "under one that slides up");
+    near(seen.at(4, 40), dark(BLUE), "its low part");
+    let seen = over(&mut bench, coming([0.0, 0.0], 0.5));
+    for (x, y) in [(4, 32), (31, 32), (18, 12), (18, 51)] {
+        near(seen.at(x, y), BLUE, "round one that grows");
+    }
+    near(seen.at(12, 20), dark(BLUE), "its low corner");
+    near(seen.at(23, 43), dark(GREEN), "its high one");
+}
+
+/// What is behind a picture is of what its cut leaves, mirrored as it is, and as an Output's rows
+/// lie.
+#[test]
+fn what_is_behind_a_picture_is_what_is_left_of_it() {
+    let mut bench = Bench::new(&[]);
+    let picture = bench.publish("frame", &quarters(64, 36));
+    let blurred = Shot {
+        fit: Fit::Blurred,
+        ..shot(picture)
+    };
+    let cut = Shot {
+        crop: [0.5, 0.0, 0.0, 0.0],
+        ..blurred.clone()
+    };
+    let seen = bench.draw((36, 64), vec![normal(cut)]);
+    for (x, y) in [(4, 4), (31, 4), (4, 59), (31, 59)] {
+        near(
+            seen.at(x, y),
+            dark(quarter(true, y < 32)),
+            "of the right half",
+        );
+    }
+    let mirrored = Shot {
+        mirror: true,
+        ..blurred
+    };
+    let seen = bench.draw((36, 64), vec![normal(mirrored)]);
+    for (x, y) in [(4, 4), (31, 4), (4, 59), (31, 59)] {
+        near(seen.at(x, y), dark(quarter(x < 18, y < 32)), "mirrored");
+    }
+}
+
+/// The blur is a share of the frame: an export of any size has what a preview has, and one drawn
+/// larger and averaged down too.
+#[test]
+fn what_is_behind_a_picture_is_the_same_at_any_size() {
+    let mut bench = Bench::new(&[]);
+    let rows: Vec<Vec<[u8; 4]>> = (0..90u32)
+        .map(|y| {
+            let at = |x: u32| {
+                let on = (x / 7 + y / 9).is_multiple_of(3);
+                [
+                    if on { 255 } else { 20 },
+                    (x * 255 / 159) as u8,
+                    (y * 2) as u8,
+                    255,
+                ]
+            };
+            (0..160).map(at).collect()
+        })
+        .collect();
+    let picture = bench.publish("frame", &rows);
+    let blurred = Shot {
+        fit: Fit::Blurred,
+        ..shot(picture)
+    };
+    let small = bench.draw((36, 64), vec![normal(blurred.clone())]);
+    for times in [2, 5, 20] {
+        let large = bench.draw((36 * times, 64 * times), vec![normal(blurred.clone())]);
+        let times = times as usize;
+        for y in (0..20).chain(44..64) {
+            for x in 0..36 {
+                let mut sum = [0.0; 4];
+                for i in 0..times * times {
+                    let at = large.at(x * times + i % times, y * times + i / times);
+                    (0..4).for_each(|c| sum[c] += at[c] / (times * times) as f32);
+                }
+                // A pixel's middle is not quite the average of the pixel.
+                let off = sum.iter().zip(small.at(x, y)).map(|(a, b)| (a - b).abs());
+                let off = off.fold(0.0, f32::max);
+                assert!(off < 0.01, "{times} times as large, {x}, {y}: {off}");
+            }
+        }
     }
 }
 
@@ -838,8 +1140,16 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
                 // Half of the way across, or the dark half.
                 Method::HorizontalWipe | Method::DarkFirst => x < 8,
                 Method::VerticalWipe => y < 4,
-                // Half of the way to a corner, which is 8.94 pixels from the middle.
-                Method::RadialWipe => (x as f32 - 7.5).hypot(y as f32 - 3.5) < 4.472,
+                // Half of the way to a corner, which is 8.94 pixels from the middle. A pixel the
+                // circle goes through is some of each.
+                Method::RadialWipe => {
+                    let from_middle = (x as f32 - 7.5).hypot(y as f32 - 3.5) - 4.472;
+                    if from_middle.abs() < 0.5 {
+                        assert!(got[2] > gray(x) && got[2] < 1.0, "{x}, {y}: {got:?}");
+                        continue;
+                    }
+                    from_middle < 0.0
+                }
                 Method::LightFirst => x >= 8,
                 // Squares of an eighth: two pixels by one, every other the other way up.
                 Method::Checkerboard => {
@@ -904,7 +1214,7 @@ fn a_transition_keeps_each_clips_own_mode() {
     // Half red, and half of gray with a quarter added.
     seen.holds("half way", |_, _| [0.875, 0.375, 0.375, 1.0]);
     if let Some(over) = &mut cross.over {
-        (over.method, over.amount) = (Method::HorizontalWipe, 0.25);
+        (over.across, over.amount) = (Across::Mixed(Method::HorizontalWipe), 0.25);
     }
     let seen = bench.draw((8, 8), vec![normal(output(1)), cross]);
     seen.holds("a quarter across", |x, _| {
@@ -1059,11 +1369,15 @@ fn a_lens_over_a_lens_sees_what_it_did() {
     });
 }
 
-/// An Output under two clips at once is drawn once, from beneath the lower, and both show it.
+/// An Output under two clips at once is drawn for each, from what is beneath that, and its own
+/// frame is the one in front's.
 #[test]
-fn an_output_on_two_rows_is_drawn_from_beneath_the_lower() {
+fn an_output_on_two_rows_is_drawn_from_beneath_each() {
     let mut bench = Bench::new(&[GRAY, BLUE]);
     let invert = bench.lens(&mut patching(), &["invert"], (8, 8));
+    let Picture::Output(node) = invert.picture else {
+        unreachable!("a patch is an Output");
+    };
     let left = Shot {
         crop: [0.0, 0.5, 0.0, 0.0],
         ..invert.clone()
@@ -1080,13 +1394,28 @@ fn an_output_on_two_rows_is_drawn_from_beneath_the_lower() {
         normal(output(1)),
         normal(left),
         normal(small),
-        normal(right),
+        of_clip(2, normal(right)),
     ];
-    let seen = bench.draw((8, 8), layers);
-    seen.holds("one picture twice", |x, _| match x {
+    let seen = bench.draw((8, 8), layers.clone());
+    let turned = [1.0, 1.0, 0.0, 1.0];
+    seen.holds("two pictures", |x, _| match x {
+        ..2 => NEGATIVE,
         2..6 => BLUE,
-        _ => NEGATIVE,
+        _ => turned,
     });
+    let own = |bench: &Bench| {
+        let texture = bench.renderer.texture_of(node).expect("drawn");
+        floats_of(&bench.gpu, &texture)
+    };
+    // The middle row's first pixel, which the clip beneath has turned already, and its last.
+    let frame = own(&bench);
+    let at = |x: usize| -> Color { std::array::from_fn(|c| frame[(4 * 8 + x) * 4 + c]) };
+    near(at(0), GRAY, "turned twice");
+    near(at(7), turned, "what the one in front is of");
+    assert_eq!(bench.renderer.takes(node), 1);
+    bench.draw((8, 8), layers[..2].to_vec());
+    bench.draw((8, 8), layers[..2].to_vec());
+    assert_eq!(bench.renderer.takes(node), 0, "one clip has none");
 }
 
 /// Beneath a transition is the frame under all of it, whichever side the Lens is on.
@@ -1175,7 +1504,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let twice = vec![
         ground.clone(),
         normal(counts.clone()),
-        normal(counts.clone()),
+        of_clip(2, normal(counts.clone())),
     ];
     for (what, layers, beneath) in [
         ("on two rows", twice, 0.75),

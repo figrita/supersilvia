@@ -1041,7 +1041,8 @@ since containers round them, and times that start over in the middle go on from 
 
 **Only the sound is decoded.** `decodebin` is told to leave the picture as it is in the file, so a
 track costs reading the file: two minutes of 1080p take 0.13 seconds, where decoding the pictures to
-throw them away took 6.7, and a hundred clips let go of at once take 96 MB and not 1.5 GB.
+throw them away took 6.7, and a hundred clips let go of at once take 96 MB and not 1.5 GB. What
+is decoded waits for the disk, so a film on a slow drive is not held in memory instead.
 
 The decode writes into a temporary named for itself and renames it over the track once whole,
 so a `video` node and the Main Input decoding one clip at once both get the whole track. A
@@ -1153,6 +1154,12 @@ file and not of a clip, so a cut between two clips that go on in the same file k
 playing, and two clips of one file on screen together have two. One that nothing is near is closed
 a second later. Decoders are opened and closed on threads of their own (`video/reel.rs`).
 
+**On Linux every pipeline has the one VA-API display** (`platform::video::one_display`), which is
+never closed. Intel's driver keeps some things of all displays in one place and frees them when any
+is closed, so a decoder closed while another opened took the app down about once in a thousand.
+Twenty-four 1080p decoders stepping together take 21 ms a frame with it, the same as with a display
+each, as long as frames stay on the GPU. Copied to system memory they take 56 ms and not 22.
+
 **A video plays from the conversion a Video node makes**, at the same cap, so a file on both is
 converted once. The clips near the playhead are converted first and at once, and the others one at a
 time. A video that is not converted yet shows its poster, where it has one.
@@ -1162,9 +1169,21 @@ wanted and shows the last one it was given. Where a clip on screen has no pictur
 whole frame stays as it was, for a second at most. A file that is missing, or a patch that is gone,
 shows nothing, and the node says which.
 
-**Words are drawn as they come** (`video/lettering.rs`), on a worker, at most three at once: the
-picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
-picture until the new one is in, and one drawn ahead is not shown before its word's turn.
+**Words are drawn before they are seen** (`video/lettering.rs`), on workers: the picture of a text
+clip at this word, then the next two words' and the next clips', and with nothing else to draw every
+text clip within ten seconds of the playhead, one at a time and nearest first. So captions that play
+are never late, a hand that goes over them finds them drawn, and one gone to from far off is there in
+the frame or two it takes to draw. At most three are drawn at once, and six with those on the frame,
+which wait for none that was passed over. Drawn words are kept up to 64 MB past those in use. A clip
+keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
+turn.
+
+**Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
+largest Scale their clip has while it is on, up to four times, with the line round them and the
+panel in proportion. A Scale that moves is one picture for the whole clip and not one a frame. Very
+wide or tall words stop sooner, at 7680 pixels a side. What Pop and Zoom add for a moment is not
+counted, so words that come in that way are pixel for pixel once they stand still. Through a patch
+words are drawn at the frame's size, and a Scale enlarges the patch's picture.
 
 **A color is drawn in the tick that first wants it** (`nodes/timeline/paint.rs`), and again when it or
 the frame changes. It is a picture about 144 pixels along its shorter side with the frame's shape,

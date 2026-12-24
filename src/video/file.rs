@@ -84,6 +84,7 @@ pub(crate) fn launch(path: &Path, bin: &str, rest: &str) -> Result<gst::Pipeline
         .map_err(|e| e.to_string())?
         .downcast::<gst::Pipeline>()
         .map_err(|_| "not a pipeline".to_string())?;
+    crate::platform::video::one_display(&pipeline);
     crate::video::locate(&pipeline, "in", path)?;
     let dec = pipeline.by_name("dec").ok_or("no decodebin")?;
     let refusal = format!(

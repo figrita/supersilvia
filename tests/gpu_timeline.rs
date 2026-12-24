@@ -194,6 +194,7 @@ fn ball(path: &Path, codec: &Codec) {
         path.display()
     );
     let pipeline = gst::parse::launch(&description).unwrap();
+    supersilvia::platform::video::one_display(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     let end = pipeline.bus().unwrap().timed_pop_filtered(
         gst::ClockTime::from_seconds(30),
@@ -238,6 +239,7 @@ fn heard(file: &Path) -> Vec<f32> {
     source.set_property("location", file);
     let sink = pipeline.by_name("sink").unwrap();
     let sink = sink.downcast::<gstreamer_app::AppSink>().unwrap();
+    supersilvia::platform::video::one_display(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     let mut left = Vec::new();
     while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(10)) {
@@ -300,7 +302,6 @@ fn a_film_is_the_same_with_patches_made_of_its_clips() {
     let bare = project.pictures("bare");
     for (clip, size) in [(100, (320, 240)), (101, (320, 240)), (103, (160, 90))] {
         let seed = Seed::Clip {
-            width: 800.0,
             timeline: node,
             clip: ClipId(clip),
             size,

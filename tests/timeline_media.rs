@@ -96,6 +96,7 @@ fn make(path: &Path, how: &Making<'_>) {
         src.downcast::<gst_app::AppSrc>().ok()
     };
     let (src, voice) = (app_src("src").unwrap(), app_src("sound"));
+    supersilvia::platform::video::one_display(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     if let Some(voice) = voice {
         let samples = (how.seconds * RATE as f64) as usize;
@@ -711,6 +712,21 @@ fn a_patch_is_put_on_a_timeline_from_the_panel() {
         !w.there("show Patches 1"),
         "a workspace has the files alone"
     );
+}
+
+/// A project with patches and no files begins on the patches, and stays on what is chosen.
+#[test]
+fn a_project_of_patches_alone_shows_them() {
+    let mut w = Window::new("patches-alone");
+    let app = w.h.state_mut();
+    app.new_project(w.root.join("bare"));
+    let first = app.graph().default_workspace();
+    picture_on(app, first);
+    app.add_workspace(WorkspaceKind::Timeline);
+    w.h.run_steps(5);
+    assert!(w.there("patch card Workspace 1"));
+    w.click("show Files 0");
+    assert!(!w.there("patch card Workspace 1"));
 }
 
 /// **What is let go of over the rows is a clip there, once**: a patch and a file out of the panel,

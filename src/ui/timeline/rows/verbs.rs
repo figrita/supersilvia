@@ -3,7 +3,7 @@
 //! What the Edit menu asks of a timeline's clips, done by the rows as their own keys do it.
 
 use super::super::Desk;
-use super::acts::{self, Acts};
+use super::acts::Acts;
 use crate::timeline::Timeline;
 use eframe::egui::Context;
 
@@ -13,6 +13,8 @@ pub enum Verb {
     Copy,
     Cut,
     Paste,
+    /// The look and the sound of what was copied, on the selection.
+    Dress,
     Duplicate,
     SelectAll,
     Delete,
@@ -44,7 +46,7 @@ pub struct Reach {
 }
 
 impl Desk {
-    pub fn clips(&self, ctx: &Context, timeline: &Timeline) -> Clips {
+    pub fn clips(&self, timeline: &Timeline, copied: bool) -> Clips {
         let mut left = self.selected.clone();
         left.retain(|id| timeline.clip(*id).is_some());
         let mut selected = 0;
@@ -56,7 +58,7 @@ impl Desk {
         Clips {
             any: timeline.clips().next().is_some(),
             selected,
-            copied: acts::copied(ctx).is_some(),
+            copied,
             zoom: self.rows.reach,
         }
     }
@@ -75,7 +77,8 @@ pub(super) fn answer(ctx: &Context, acts: &mut Acts<'_, '_>) {
                 acts.copy(ctx);
             }
             Verb::Cut => acts.cut_out(ctx),
-            Verb::Paste => acts.paste(ctx, acts.head()),
+            Verb::Paste => acts.paste(acts.head()),
+            Verb::Dress => acts.dress(),
             Verb::Duplicate => acts.duplicate(),
             Verb::SelectAll => acts.select_all(),
             Verb::Delete => acts.delete(),

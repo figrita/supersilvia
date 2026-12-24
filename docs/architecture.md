@@ -520,7 +520,9 @@ patch runs its timelines with it.
 
 Playing, a timeline that loops goes from the end of its range to the start of it without losing time,
 and one that does not stops on its last frame. Playing from there starts it again. Put past its
-range, it plays on to the last frame there is.
+range, it plays on to the last frame there is. The range goes as far as there are clips
+(`Timeline::span`), and is kept as it was set for when there are clips there again. Where it has none
+in it there is nothing to export, which the status line says, and all of the timeline plays.
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an
 `Arc<Timeline>`. It gives back three things: the frames of its clips, published as any source's
@@ -1370,7 +1372,9 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   a launch can be left on has none, and it is not autosaved.
 - **A stray file in `workspaces/` is adopted on open**: a `.ssw` the project file does not
   list is imported with an id remap, every cable inside it re-pointed, and reported. Someone
-  who drops a workspace into the folder from a file manager gets what they meant.
+  who drops a workspace into the folder from a file manager gets what they meant. A timeline's
+  clip on a patch the file does not hold is a clip whose patch is missing, and never one of this
+  project's that has its number.
 - **Open replaces everything and clears the undo history.** It is not an undo step: undoing
   your way out of one project into the previous one is not a thing anyone wants at a show,
   and a snapshot from before the switch describes nodes the project on screen never had. New

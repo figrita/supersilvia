@@ -7,11 +7,11 @@ use super::acts::{self, Acts};
 use super::{Named, Rename};
 use super::{beats, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{closing, freezing, from_on};
+use crate::timeline::edit::{closing, dips, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
-use crate::ui::timeline::CaptionFile;
+use crate::ui::timeline::{CaptionFile, On};
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
 use std::collections::BTreeSet;
 
@@ -90,6 +90,10 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         let ctx = ui.ctx().clone();
         acts.copy(&ctx);
     }
+    let dresses = open && acts.dresses();
+    if entry(ui, menu::DRESS, Some(&keys::DRESS), dresses) {
+        acts.dress();
+    }
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
     }
@@ -136,7 +140,27 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
+    sound(ui, acts);
     patch(ui, acts, clip);
+}
+
+/// The volume of a selection's sounds, by how loud they are.
+fn sound(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
+    let sounds = acts.sounds();
+    if sounds.is_empty() {
+        return;
+    }
+    ui.add_enabled_ui(acts.open(), |ui| {
+        icon::submenu_button(ui, "Volume", |ui| {
+            if entry(ui, "Normalize", None, true) {
+                acts.level();
+            }
+            let dips = dips(acts.view.timeline, &sounds);
+            if entry(ui, "Dip under other sounds", None, dips) {
+                acts.dip();
+            }
+        });
+    });
 }
 
 /// The pictures of a selection cut to the beats of the music.
@@ -199,8 +223,14 @@ fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>)
 fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
     let open = acts.open();
     let there = |id| acts.view.graph.get(id).is_some();
-    if let Some(id) = clip.through {
+    if acts.view.chains.takes(clip) {
         ui.separator();
+        if entry(ui, "Add an effect…", None, open) {
+            let on = On::Clips(acts.desk.selected.clone());
+            acts.desk.add_effect(ui.ctx(), on);
+        }
+    }
+    if let Some(id) = clip.through {
         if entry(ui, "Open its patch", None, there(id)) {
             acts.open_patch(clip);
         }
@@ -218,15 +248,14 @@ fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
             acts.take_patch_off();
         }
     } else if let Some(id) = clip.source.output() {
-        ui.separator();
+        if !acts.view.chains.takes(clip) {
+            ui.separator();
+        }
         if entry(ui, "Open patch", None, there(id)) {
             acts.open_patch(clip);
         }
-    } else if clip.source.is_patchable() {
-        ui.separator();
-        if entry(ui, "Make a patch of it", None, open) {
-            acts.make_patch(clip.id);
-        }
+    } else if clip.source.is_patchable() && entry(ui, "Make a patch of it", None, open) {
+        acts.make_patch(clip.id);
     }
 }
 
@@ -264,10 +293,9 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
         acts.close_gap(row, at);
     }
     ui.separator();
-    let ctx = ui.ctx().clone();
-    let some = acts::copied(&ctx).is_some();
+    let some = acts.copied();
     if entry(ui, "Paste", Some(&shared::PASTE), open && some) {
-        acts.paste(&ctx, at);
+        acts.paste(at);
     }
     if entry(ui, "Add text", Some(&keys::TEXT), open) {
         acts.add_text();
@@ -280,6 +308,11 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);
+    }
+    let below = "Add an effect to what is below…";
+    if kind == RowKind::Picture && entry(ui, below, None, open) {
+        let on = On::Beneath { clicked: row, at };
+        acts.desk.add_effect(ui.ctx(), on);
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);

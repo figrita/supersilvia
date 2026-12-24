@@ -924,7 +924,7 @@ pub fn region_open(node: &Node, region: crate::nodes::Region) -> bool {
 /// A region's heading plus its content where it is open, and the heading alone where it is
 /// closed: that is the whole of hiding, and nothing above the region carries a notion of
 /// visible. A closed region still says it is there.
-fn region_height(node: &Node, region: Region) -> Option<f32> {
+pub(in crate::ui) fn region_height(node: &Node, region: Region) -> Option<f32> {
     if node.collapsed {
         return None;
     }
@@ -1018,6 +1018,9 @@ pub struct NodeLayout<'a> {
     pub regions: &'a [RegionBox],
     /// Every port's dot in world units, inputs first: where a cable ends.
     pub ports: &'a [PortSlot],
+    /// How far from the right edge every control ends, where the rows are in a column of others
+    /// and not on a body with ports to stand clear of. Headings reach the edge.
+    pub end: Option<f32>,
 }
 
 impl NodeLayout<'_> {
@@ -1027,14 +1030,24 @@ impl NodeLayout<'_> {
         self.rows
             .iter()
             .find(|r| r.row == row)
-            .map(|r| row_block(self.rect, r.row, r.top, r.height))
+            .map(|r| self.placed(r))
     }
 
     /// Every row with its own block, top to bottom.
     pub fn blocks(&self) -> impl Iterator<Item = (RowBox, Rect)> + '_ {
-        self.rows
-            .iter()
-            .map(|r| (*r, row_block(self.rect, r.row, r.top, r.height)))
+        self.rows.iter().map(|r| (*r, self.placed(r)))
+    }
+
+    fn placed(&self, r: &RowBox) -> Rect {
+        let block = row_block(self.rect, r.row, r.top, r.height);
+        let end = self.end.map(|end| match r.row {
+            Row::TimingHeading
+            | Row::TransformHeading
+            | Row::PerCopyHeading
+            | Row::PresetsHeading => self.rect.max.x,
+            _ => self.rect.max.x - end,
+        });
+        block.with_max_x(end.unwrap_or(block.max.x))
     }
 
     /// The band one region occupies, heading included, or an empty rect at the body's foot for
@@ -1270,6 +1283,7 @@ impl Layouts {
             rows: &self.rows[laid.rows.clone()],
             regions: &self.regions[laid.regions.clone()],
             ports: &self.ports[laid.ports.clone()],
+            end: None,
         }
     }
 

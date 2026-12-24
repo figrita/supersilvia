@@ -38,8 +38,9 @@ use crate::nodes::{Frame, Pixels};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// Everything a rendering depends on. A tick builds one and compares it with the last, so a
@@ -357,6 +358,15 @@ fn largest<T>(
     }
 }
 
+/// How tall a line of each font is set, by its description, once it has been asked.
+static LINES: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
+
+/// How tall a line is, or the one line and the two it is the difference of.
+enum Line {
+    Known(u32),
+    Asked(Pipeline, Pipeline),
+}
+
 /// The words of `spec` on a sheet tall enough for all of them, `down` from its top, and how far
 /// down their lines are set: a font's own height to each, whichever letters are in it.
 pub(super) fn sheet(spec: &Spec, down: u32) -> Result<(Frame, u32), String> {
@@ -365,6 +375,9 @@ pub(super) fn sheet(spec: &Spec, down: u32) -> Result<(Frame, u32), String> {
         ..spec.clone()
     };
     // `textoverlay` says where the lowest letter ends. What a line takes is what one more adds.
+    let lines = || LINES.lock().unwrap_or_else(PoisonError::into_inner);
+    let font = spec.font_desc();
+    let known = lines().get(&font).copied();
     let ruled = |text: &str| {
         Pipeline::play(
             &Spec {
@@ -376,7 +389,11 @@ pub(super) fn sheet(spec: &Spec, down: u32) -> Result<(Frame, u32), String> {
             (0, 0),
         )
     };
-    let (one, two) = (ruled("x")?, ruled("x\nx")?);
+    let line = match known {
+        Some(line) => Line::Known(line),
+        // Drawn beside the words.
+        None => Line::Asked(ruled("x")?, ruled("x\nx")?),
+    };
     let (frame, tall) = loop {
         let pipeline = Pipeline::play(&sheet, (0, down))?;
         let frame = pipeline.frame()?;
@@ -386,9 +403,16 @@ pub(super) fn sheet(spec: &Spec, down: u32) -> Result<(Frame, u32), String> {
         }
         sheet.height *= 3;
     };
-    one.frame()?;
-    two.frame()?;
-    let line = two.extent().1.saturating_sub(one.extent().1).max(1);
+    let line = match line {
+        Line::Known(line) => line,
+        Line::Asked(one, two) => {
+            one.frame()?;
+            two.frame()?;
+            let line = two.extent().1.saturating_sub(one.extent().1).max(1);
+            lines().insert(font, line);
+            line
+        }
+    };
     Ok((frame, tall.div_ceil(line) * line))
 }
 

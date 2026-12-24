@@ -583,13 +583,61 @@ fn copies_are_new_clips_with_links_of_their_own() {
     let (changes, placed) = placing(&Timeline::default(), &[video(2.0, true)], 5, 0);
     let timeline = Timeline::default().apply(&changes).unwrap();
     let lifted = Lifted::of(&timeline, &BTreeSet::from([placed[0]]));
-    assert_eq!(lifted.length(), 60);
     let (changes, copies) = lifted.pasted(&timeline, 200);
     let after = timeline.apply(&changes).unwrap();
     assert_eq!(copies.len(), 2);
     assert!(copies.iter().all(|c| !placed.contains(c)));
     assert_eq!(after.linked(copies[0]), copies.iter().copied().collect());
     assert!(copies.iter().all(|c| after.clip(*c).unwrap().start == 200));
+}
+
+/// A video too large to be a frame still gives the timeline its rate.
+#[test]
+fn a_video_too_large_for_a_frame_gives_its_rate() {
+    let mut media = video(2.0, false);
+    (media.1.size, media.1.fps) = (Some((20_000, 100)), Some(25.0));
+    let (changes, placed) = placing(&Timeline::default(), &[media], 0, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(timeline.frame, Timeline::default().frame);
+    assert_eq!(timeline.fps, Fps::whole(25));
+    assert_eq!(timeline.clip(placed[0]).unwrap().length, 50);
+}
+
+/// **The range plays as far as there are clips**, and is kept as it was set: with clips there
+/// again it is as long as before.
+#[test]
+fn a_range_ends_where_the_clips_do() {
+    let (timeline, ids) = with(&[(0, 50), (50, 50)]);
+    let ranged = |range| timeline.apply(&[Change::Range(Some(range))]).unwrap();
+    let set = ranged((10, 90));
+    assert_eq!(set.span(), (10, 90));
+    let shorter = set
+        .apply(&removing(&set, &BTreeSet::from([ids[1]])))
+        .unwrap();
+    assert_eq!((shorter.span(), shorter.range), ((10, 50), Some((10, 90))));
+    // One with no clip in it has no frame in it.
+    let set = ranged((60, 90));
+    let none = set
+        .apply(&removing(&set, &BTreeSet::from([ids[1]])))
+        .unwrap();
+    assert_eq!(none.span(), (50, 50));
+}
+
+/// **A copy lasts the seconds it did on a timeline of another rate**, with its fades, and what
+/// met still meets.
+#[test]
+fn a_copy_lasts_as_long_at_another_rate() {
+    let (mut timeline, ids) = with(&[(0, 30), (30, 31), (90, 15)]);
+    timeline.rows[0].clips[0].fade = (15, 6);
+    let lifted = Lifted::of(&timeline, &ids.iter().copied().collect());
+    let double = Timeline {
+        fps: Fps::whole(60),
+        ..Timeline::default()
+    };
+    let (changes, copies) = lifted.pasted(&double, 100);
+    let after = double.apply(&changes).unwrap();
+    assert_eq!(places(&after), [[(100, 160), (160, 222), (280, 310)]]);
+    assert_eq!(after.clip(copies[0]).unwrap().fade, (30, 12));
 }
 
 #[test]
@@ -663,6 +711,24 @@ fn a_cut_where_two_fades_meet_cuts_the_other_rows() {
 }
 
 #[test]
+fn the_most_a_number_is_at_is_while_its_clip_is_on() {
+    let (timeline, ids) = with(&[(10, 60)]);
+    let mut clip = timeline.clip(ids[0]).unwrap().clone();
+    assert_eq!(clip.most(Knob::Scale), 1.0);
+    clip.set(Knob::Scale, 0.5);
+    assert_eq!(clip.most(Knob::Scale), 0.5);
+    clip.key(Knob::Scale, 20);
+    clip.turn(Knob::Scale, 30, 3.0);
+    clip.turn(Knob::Scale, 40, 1.0);
+    assert_eq!(clip.most(Knob::Scale), 3.0);
+    // The key past its new end is where the number is going and not where it gets to.
+    clip.length = 16;
+    let last = clip.knob(Knob::Scale, 25);
+    assert!((1.0..2.0).contains(&last));
+    assert_eq!(clip.most(Knob::Scale), last);
+}
+
+#[test]
 fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let (timeline, ids) = with(&[(10, 60)]);
     let ids = BTreeSet::from([ids[0]]);
@@ -723,6 +789,11 @@ fn a_picture_is_as_large_as_its_fit_and_scale_make_it() {
     let (wide, square) = ((1920, 960), (500, 500));
     assert_eq!(half(Fit::Inside, 1.0, square, wide), [1.0, 1.0]);
     assert_eq!(half(Fit::Fill, 1.0, square, wide), [2.0, 2.0]);
+    assert_eq!(
+        half(Fit::Blurred, 1.0, square, wide),
+        [1.0, 1.0],
+        "in front"
+    );
     assert_eq!(half(Fit::Inside, 0.5, wide, wide), [1.0, 0.5]);
     // 16:9 but for a rounding: 1079.16 of the frame's 1080 rows.
     let hd = half(Fit::Inside, 1.0, (854, 480), (1920, 1080));

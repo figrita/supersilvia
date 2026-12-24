@@ -132,6 +132,12 @@ never makes one: it goes after the clip it is dropped on. There is no transition
 or line up. A clip on its own comes in and goes over its fades the same way: it fades, slides, rises,
 pops, zooms or spins.
 
+**A picture of another shape than the frame** fits inside it, fills it, or is its own size, by the
+clip's **Fit**. **Blurred behind** fits it inside and fills the frame behind it with the same
+picture, blurred and a little darker, as a wide video is shown on an upright phone. The two are
+one picture: they fade, cross and come in together. The handles, Scale and Turn are for the one in
+front.
+
 ### The gestures
 
 | | |
@@ -204,15 +210,21 @@ line of them is another size, and an Output has one. So a patch can put somethin
 handles and the crop are the frame's then.
 
 A patch with a Clip in it is an effect. Dropped on a clip it goes on that one too, and a clip that is
-cut or copied keeps its own. Two clips through one patch at one moment show the one that is in front,
-so a cross-fade between two shows one of them twice.
+cut or copied keeps its own. Clips that cross-fade through one patch are each their own picture on
+every frame of the crossing, and one number in the patch turns it for all of them.
 
 **The timeline is in front while a patch of it is.** Play and `Space` play it there, so the clip runs
 through what is being built, and the show has its own place back on any other tab. The same goes for
 a patch with a Lens. Off its clip, a patch has the nearest frame of the nearest clip through it.
 
 This is the effects panel. There is no second list of effects to build and learn, since every node
-in the library is one, and a chain saved as a preset goes on the next clip in one step.
+that takes a picture and gives one is an effect, and a chain saved as a preset goes on the next clip
+in one step.
+
+**A patch need not be opened to be made.** *Add an effect…* on a clip puts a node into its patch, and
+makes the patch where there is none; the panel shows the nodes of the patch under the clip's own
+rows, each with its own, and takes them off. Clips given one effect together share a patch, and so do
+the copies of a clip.
 
 ### Lens: a patch that changes what is beneath it
 
@@ -220,7 +232,8 @@ in the library is one, and a chain saved as a preset goes on the next clip in on
 its clip this frame. Cabled through any chain into an Output, it makes that Output's clip an
 adjustment layer: an `invert` between `Lens` and the Output inverts what is beneath, a blur
 blurs it, a Rotozoom spins it. There is no adjustment flag on a clip and no second kind of
-layer. **Putting `Lens` in the graph is what makes a clip one.**
+layer. **Putting `Lens` in the graph is what makes a clip one.** *Add an effect to what is below…* on an empty
+place of a picture row does that, with the effect after it.
 
 The clip's own controls then mean what they mean on an adjustment layer elsewhere, with
 nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untouched one. A
@@ -241,9 +254,10 @@ Four rulings settle what `Lens` means everywhere it could be ambiguous:
    the picture under a clip at partial opacity twice, a frame apart, on anything moving, and
    the edge of a partly covering clip would tear the same way. So the compositor stops for it:
    what is beneath is drawn, the Output is drawn from it, and the walk goes on.
-2. **An Output is drawn once a frame.** Shown by two clips at once, one with `Lens` in it is drawn
-   from what is beneath the lower of them, and both show that picture. Pieces of a cut clip follow
-   each other, so each is its own.
+2. **An Output is drawn once a frame for each clip that shows it**, up to eight, one with `Lens` in
+   it from what is beneath that clip. Everything else sees the one in front: the patch's preview, its
+   window, another graph. A trail is each clip's own. A simulation, a measurement and a node on the
+   CPU are one for the patch, and of the clip in front.
 3. **Off a timeline, `Lens` is transparent.** An Output on none, or whose clip is
    not under the playhead, still previews in the graph, and the chain has nothing to work on.
 4. **Another graph sampling that Output gets the adjusted picture of the last frame.**
@@ -254,7 +268,7 @@ twice when they are, and it carries nothing across a loop's wrap that they do no
 ## Words
 
 A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
-behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
+behind it, and is placed by the same handles as a picture, sharp at any Scale. A few **styles** come with it and a
 person's own are saved beside them.
 
 A **color clip** is one color over the whole frame, or a gradient from one to another: behind a title,

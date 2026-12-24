@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Which clips a timeline needs at one moment: those on the frame, those about to be, and the
-//! ones a patch that is looked at is to be made of while none of its clips is on.
+//! ones a patch that is looked at is to be made of while none of its clips is on. Words, which
+//! are quick to draw and small to keep, are wanted from farther off.
 
 use crate::graph::NodeId;
-use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Source, Timeline};
 
 /// How long before it is seen a clip is made ready, in seconds.
 pub const AHEAD: f64 = 1.0;
 
 /// How many clips of one row are made ready at once, where they are short.
 const NEXT: usize = 4;
+
+/// How far from the playhead words are drawn when nothing else is to be, in seconds.
+pub const ABOUT: f64 = 10.0;
 
 /// Where a timeline is, and which way it is going.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +61,9 @@ pub struct Near<'a> {
     pub beside: Vec<Want<'a>>,
     /// Soon on it, each for the first frame it will be on.
     pub next: Vec<Want<'a>>,
+    /// Text clips within [`ABOUT`] of the playhead that are none of those, nearest first, each
+    /// for its first frame.
+    pub about: Vec<Want<'a>>,
     /// The Outputs that are soon on the frame and are not on it, where it plays. Before the
     /// first frame of a film, those that are on that one: a warm-up is for them.
     pub warming: Vec<NodeId>,
@@ -85,7 +92,10 @@ impl<'a> Near<'a> {
             };
             let next = next.into_iter().map(|(clip, at)| want(row, clip, at));
             near.next.extend(next);
+            let about = about(row, frame, timeline.fps);
+            near.about.extend(about.map(|c| want(row, c, c.start)));
         }
+        near.about.sort_by_key(|want| away(want.clip, frame));
         if place.playing {
             let first = place.before.map(|from| {
                 let rows = shown(timeline).flat_map(|row| row.clips.iter().map(move |c| (row, c)));
@@ -137,19 +147,15 @@ impl<'a> Near<'a> {
         self.showing.iter().chain(&self.beside).chain(&self.next)
     }
 
-    /// The clip each Output shows, of those on the frame that are shown through one: the one in
-    /// front, of two. One whose picture is not `there` is passed over.
-    pub fn in_front(&self, there: impl Fn(ClipId) -> bool) -> Vec<Want<'a>> {
+    /// The clips on the frame that are shown through an Output, front first, and without those
+    /// whose picture is not `there`.
+    pub fn front_first(&self, there: impl Fn(ClipId) -> bool) -> Vec<Want<'a>> {
         let mut front: Vec<Want<'a>> = Vec::new();
         // The rows are front first, and in one row the clip that comes in is over the other.
         for want in &self.showing {
-            if want.through.is_none() || !there(want.clip.id) {
-                continue;
-            }
-            match front.iter_mut().find(|f| f.through == want.through) {
-                Some(held) if held.row.id == want.row.id => *held = *want,
-                Some(_) => {}
-                None => front.push(*want),
+            if want.through.is_some() && there(want.clip.id) {
+                let row = front.iter().position(|held| held.row.id == want.row.id);
+                front.insert(row.unwrap_or(front.len()), *want);
             }
         }
         front
@@ -171,6 +177,20 @@ fn nearest(timeline: &Timeline, output: NodeId, frame: Frames) -> Option<(&Row, 
         .filter(|(_, clip)| clip.through == Some(output))
         .map(|(row, clip)| (row, clip, frame.clamp(clip.start, clip.end() - 1)))
         .min_by_key(|(row, _, at)| (row.off, (at - frame).abs()))
+}
+
+/// The text clips of `row` near `frame` that are not on it.
+fn about(row: &Row, frame: Frames, fps: Fps) -> impl Iterator<Item = &Clip> {
+    let reach = fps.frames(ABOUT).ceil() as Frames;
+    let first = row.clips.partition_point(|c| c.end() < frame - reach);
+    let near = row.clips[first..].iter();
+    near.take_while(move |c| c.start <= frame + reach)
+        .filter(move |c| matches!(c.source, Source::Text(_)) && !c.holds(frame))
+}
+
+/// How far a clip is from `frame`, and nothing where it is on it.
+fn away(clip: &Clip, frame: Frames) -> Frames {
+    (clip.start - frame).max(frame - clip.end()).max(0)
 }
 
 /// The clips of `row` that come up after `frame`, nearest first, and those a loop goes back to,
@@ -297,6 +317,31 @@ mod tests {
         let near = of(&timeline, at(100));
         assert_eq!(ids(&near.showing), [(4, 60)]);
         assert_eq!(ids(&near.next), []);
+    }
+
+    #[test]
+    fn captions_are_wanted_before_they_are_on_however_short() {
+        let said = |i: u32| {
+            let words = Source::Text(crate::timeline::words::Words::new(format!("{i}")));
+            Clip::new(ClipId(10 + i), words, i64::from(i) * 15, 15)
+        };
+        let timeline = row((0..80).map(said).collect());
+        for frame in 0..900 {
+            let near = of(&timeline, at(frame));
+            let on = 10 + frame as u32 / 15;
+            assert_eq!(near.showing[0].clip.id.0, on);
+            // Each for a second before it is, so two of them.
+            let next: Vec<u32> = near.next.iter().map(|w| w.clip.id.0).collect();
+            assert_eq!(next[..2], [on + 1, on + 2], "{frame}");
+            let about: Vec<u32> = near.about.iter().map(|w| w.clip.id.0).collect();
+            assert!(about[..3].contains(&(on + 1)), "nearest first");
+            assert!(!about.contains(&on));
+            let far = |id: &u32| (i64::from(id - 10) * 15 - frame).abs();
+            assert!(about.iter().all(|id| far(id) <= 316));
+            assert!(about.len() >= 20);
+        }
+        // Nothing but words is wanted from there.
+        assert!(of(&row(vec![video(3, 100, 5)]), at(0)).about.is_empty());
     }
 
     #[test]
@@ -455,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn the_clip_in_front_is_what_an_output_shows() {
+    fn the_clips_through_an_output_are_front_first() {
         let timeline = rows(vec![
             vec![video(3, 0, 50)],
             vec![through(70, video(4, 0, 50)), through(70, video(5, 40, 50))],
@@ -463,10 +508,15 @@ mod tests {
         ]);
         let front = |frame, gone: u32| {
             let near = of(&timeline, at(frame));
-            through_of(&near.in_front(|clip| clip.0 != gone))
+            through_of(&near.front_first(|clip| clip.0 != gone))
         };
-        assert_eq!(front(10, 0), [(4, 70, 10)]);
-        assert_eq!(front(45, 0), [(5, 70, 45)], "the one that comes in");
+        assert_eq!(front(10, 0), [(4, 70, 10), (6, 70, 10)]);
+        let three = [(5, 70, 45), (4, 70, 45), (6, 70, 45)];
+        assert_eq!(
+            front(45, 0),
+            three,
+            "the one that comes in is over the other"
+        );
         assert_eq!(front(10, 4), [(6, 70, 10)], "one with no picture");
         assert_eq!(front(90, 0), [(7, 71, 90)]);
     }
@@ -512,7 +562,7 @@ mod tests {
     fn a_clip_whose_patch_is_gone_is_shown_through_nothing() {
         let timeline = row(vec![through(99, video(3, 0, 50))]);
         let near = looked_at(&timeline, at(10), &[99]);
-        assert!(near.showing[0].through.is_none() && near.in_front(|_| true).is_empty());
+        assert!(near.showing[0].through.is_none() && near.front_first(|_| true).is_empty());
     }
 
     #[test]

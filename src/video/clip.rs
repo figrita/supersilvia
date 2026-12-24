@@ -1530,6 +1530,7 @@ mod tests {
             .unwrap();
         locate(&p, "out", &path).unwrap();
         crate::platform::video::settle_before_eos(&p);
+        crate::platform::video::one_display(&p);
         p.set_state(gst::State::Playing).unwrap();
         let bus = p.bus().unwrap();
         // The pattern is drawn and converted on one CPU thread, about ten seconds for 900
@@ -1805,6 +1806,7 @@ mod tests {
             .downcast::<gst_app::AppSink>()
             .unwrap();
         crate::platform::video::settle_before_eos(&pipeline);
+        crate::platform::video::one_display(&pipeline);
         pipeline.set_state(gst::State::Playing).unwrap();
         let (mut out, mut deltas) = (0, 0);
         while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(30)) {

@@ -4,6 +4,7 @@
 
 mod arrivals;
 mod captions;
+mod copied;
 mod facing;
 mod patching;
 mod shelf;
@@ -13,6 +14,7 @@ mod tests;
 use super::App;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
+use crate::nodes::effects::Chains;
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
@@ -21,6 +23,8 @@ use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+pub(super) use copied::Copied;
 
 /// How each timeline is being looked at, while the project is open.
 pub(super) type Desks = HashMap<NodeId, Desk>;
@@ -39,8 +43,8 @@ pub(super) struct Backstage {
     /// Where the rows are, on a frame that has drawn them: they show what is in the hand
     /// themselves.
     pub(super) rows: Option<Rect>,
-    /// The clips copied in the project before this one are forgotten.
-    parted: bool,
+    /// What is in the patches of each timeline's clips, and the shape the graph had then.
+    chains: HashMap<NodeId, (u64, Arc<Chains>)>,
 }
 
 /// What the project knows of its media, as the rows ask for it.
@@ -103,9 +107,6 @@ impl App {
     /// Keep up with the media on the timelines that are open, and measure the project's files,
     /// those first. Once a frame, whatever it is drawing; it never waits.
     pub(super) fn keep_media(&mut self, ctx: &eframe::egui::Context) {
-        if !std::mem::replace(&mut self.backstage.parted, true) {
-            crate::ui::timeline::forget_copied(ctx);
-        }
         let front = self.active_workspace();
         let open = self.project.session().open.iter().copied();
         let open: Vec<WorkspaceId> = (front.into_iter())
@@ -150,16 +151,20 @@ impl App {
         };
         let timeline = Arc::clone(timeline);
         let mut desk = self.desks.remove(&node).unwrap_or_default();
+        let chains = self.chains_of(node, &timeline);
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
         let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
         let head = self.link.snapshot().heads.get(&node).copied();
+        let loud = self.link.snapshot().loud.get(&node).copied();
         let view = View {
             graph: self.doc.graph(),
             node,
             timeline: &timeline,
             head: head.unwrap_or_default(),
+            loud: loud.unwrap_or_default(),
             media: &Known { app: self },
+            chains: &chains,
             lettered: &self.lettered(node, &timeline),
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
@@ -168,12 +173,13 @@ impl App {
             popped: self.wall.open(),
             frame: &frame,
             ended: self.render_ended(node),
+            clipboard: self.clipboard(),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
         let whole = eframe::egui::UiBuilder::new().max_rect(ui.max_rect() + margin);
         let shown = ui.scope_builder(whole, |ui| crate::ui::timeline::show(ui, &mut desk, &view));
-        let out = shown.inner;
+        let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
         for command in out.transport {
@@ -182,11 +188,20 @@ impl App {
         if let Some(line) = out.said {
             self.say(line);
         }
+        if let Some(clips) = out.copied {
+            self.keep_copied(clips);
+        }
+        if let Some(at) = out.paste {
+            self.bring_clips(node, at);
+        }
         if let Some(file) = out.captions {
             self.ask_captions(node, file);
         }
         if let Some(clip) = out.patch {
             self.make_patch_of(node, clip);
+        }
+        if let Some((slug, on)) = out.effect {
+            self.add_effect(node, slug, on);
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {
@@ -194,6 +209,13 @@ impl App {
             } else {
                 crate::platform::files::reveal_file(file);
             }
+        }
+        // The way into a patch is to all of it, and to any other node it is to that one.
+        if let Some((workspace, node)) = out.effects.navigate
+            && self.doc.graph().get(node).is_some_and(|n| n.def.is_output)
+        {
+            out.effects.navigate = None;
+            self.open_patch(workspace, node);
         }
         self.apply_canvas(ui, out.effects);
         true
@@ -210,8 +232,9 @@ impl App {
         self.link.send(command);
     }
 
-    /// How large the words on this timeline's frame are drawn, by their clip.
-    fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, (u32, u32)> {
+    /// How large the words on this timeline's frame are drawn, by their clip, and how much larger
+    /// that is than at a Scale of 1.
+    fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, ((u32, u32), f32)> {
         let snapshot = self.link.snapshot();
         let layers = snapshot.layers.get(&node).into_iter();
         let shots = layers.flat_map(|l| &l.layers).flat_map(|layer| {
@@ -229,7 +252,7 @@ impl App {
                     return None;
                 };
                 let frame = snapshot.frames.get(&port)?;
-                Some((clip, (frame.width, frame.height)))
+                Some((clip, ((frame.width, frame.height), shot.fine)))
             })
             .collect()
     }

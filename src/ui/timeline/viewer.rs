@@ -99,9 +99,11 @@ impl Lying {
     /// `clip` on `now`, in a frame drawn at `on`. `None` for words that have not been drawn.
     fn of(clip: &Clip, now: Frames, view: &View<'_>, on: Rect) -> Option<Self> {
         // Which texture it is has no part in where it goes.
-        let shot = Timeline::shot(clip, now, Picture::Output(view.node));
+        let mut shot = Timeline::shot(clip, now, Picture::Output(view.node));
         let unit = on.height() * 0.5;
-        let half = shot.half(size_of(clip, view)?, view.timeline.frame);
+        let (size, fine) = size_of(clip, view)?;
+        shot.fine = fine;
+        let half = shot.half(size, view.timeline.frame);
         let [left, right, top, bottom] = shot.crop;
         Some(Self {
             middle: on.center() + vec2(shot.at[0], -shot.at[1]) * unit,
@@ -164,16 +166,17 @@ impl Lying {
 }
 
 /// How large a clip's picture is: the Output's that draws it, where one does, or else its source's,
-/// and the frame's own size until that is known. Words are as large as they were drawn.
-fn size_of(clip: &Clip, view: &View<'_>) -> Option<(u32, u32)> {
+/// and the frame's own size until that is known. Words are as large as they were drawn. Beside it
+/// is how much larger that is than the clip's own size ([`Shot::fine`](crate::timeline::Shot)).
+fn size_of(clip: &Clip, view: &View<'_>) -> Option<((u32, u32), f32)> {
     if let Some(patch) = clip.patch().and_then(|output| view.graph.get(output)) {
-        return Some(crate::nodes::output::resolution_of(patch));
+        return Some((crate::nodes::output::resolution_of(patch), 1.0));
     }
     if matches!(clip.source, Source::Text(_)) {
         return view.lettered.get(&clip.id).copied();
     }
     let known = view.media.shape(&clip.source).and_then(|s| s.size);
-    Some(known.unwrap_or(view.timeline.frame))
+    Some((known.unwrap_or(view.timeline.frame), 1.0))
 }
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
@@ -208,6 +211,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         rows: &[],
         regions: &[],
         ports: &[],
+        end: None,
     };
     let fires = HashMap::new();
     if let Some(cx) = node_ctx(view, layout, (on.min, 1.0), &fires) {

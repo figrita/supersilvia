@@ -9,10 +9,10 @@ use crate::app::App;
 use crate::app::render::{Format, RenderSettings};
 use crate::command::Command;
 use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use crate::timeline::edit::{Edit, placing};
+use crate::timeline::edit::{Change, Edit, placing};
 use crate::timeline::words::Words;
 use crate::timeline::{Clip, ClipId, RowKind, Shape, Source, Timeline};
-use crate::ui::timeline::{LetGo, Media as _, State};
+use crate::ui::timeline::{LetGo, Media as _, On, State};
 use crate::video::clip::{self, Codec, Settings, Transcode};
 use eframe::egui;
 use gstreamer as gst;
@@ -246,6 +246,30 @@ fn what_arrives_during_a_render_waits_for_its_end() {
     b.until("put down", |b| b.clips(RowKind::Picture).len() == 2);
 }
 
+/// **A file renamed or removed before its clip is down** is a clip of its new name, or is not
+/// waited for: what was let go of with it goes down.
+#[test]
+fn a_file_on_its_way_can_be_renamed_or_removed() {
+    let mut b = Bench::new("on-its-way");
+    let files = ["one.wav", "two.wav", "three.wav"].map(|name| b.outside(name));
+    for (file, seconds) in files.iter().zip(1..) {
+        wav(file, seconds);
+    }
+    b.app.hold_for_timeline(b.node, files.to_vec());
+    b.app.land_on_timeline();
+    assert!(b.app.project().resolve("assets/three.wav").is_file());
+    b.app.rename_file("assets/one.wav", "first");
+    b.app.remove_file("assets/two.wav");
+    b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
+    let clips = b.clips(RowKind::Sound);
+    let on: Vec<_> = clips
+        .iter()
+        .map(|c| (c.source.asset().unwrap(), c.length))
+        .collect();
+    assert_eq!(on, [("assets/first.wav", 30), ("assets/three.wav", 90)]);
+    assert_eq!(b.app.file_status(), "removed assets/two.wav");
+}
+
 /// **A file let go of for a clip is what that clip plays**, once it is here and measured. One
 /// that does not fit there is in the project and says so.
 #[test]
@@ -278,6 +302,54 @@ fn a_file_from_outside_takes_a_clips_place() {
     });
     assert!(plays(&b, "assets/one.wav"));
     assert!(b.app.project().resolve("assets/logo.png").is_file());
+}
+
+/// **An edit a timeline refuses says why**: nothing else on screen would, since nothing moved.
+#[test]
+fn a_refused_edit_says_why() {
+    let mut b = Bench::new("not-done");
+    let words = Source::Text(Words::new("Hello"));
+    b.place(std::slice::from_ref(&words));
+    let there = b.clips(RowKind::Picture)[0].clone();
+    let row = b.timeline().find(there.id).unwrap().0.id;
+    let clip = Clip::new(ClipId(90), words, there.start, there.length);
+    let edit = Edit::new("Add text", vec![Change::Put { row, clip }]);
+    let mut out = crate::ui::Effects::default();
+    let node = b.node;
+    out.commands.push(Command::EditTimeline { node, edit });
+    let mut out = Some(out);
+    let mut drawn = b.ctx.clone().run_ui(egui::RawInput::default(), |ui| {
+        if let Some(out) = out.take() {
+            b.app.apply_canvas(ui, out);
+        }
+    });
+    drawn.textures_delta.clear();
+    assert_eq!(b.clips(RowKind::Picture).len(), 1);
+    assert_eq!(
+        b.app.file_status(),
+        "not done: there is no room for the clip there"
+    );
+}
+
+/// **A range with no clip in it exports nothing**, and that is what is said: not a film of black.
+#[test]
+fn a_range_past_the_clips_is_not_exported() {
+    let mut b = Bench::new("range");
+    b.place(&[Source::Text(Words::new("Hello"))]);
+    let end = b.timeline().end();
+    let range = |from, to| vec![Change::Range(Some((from, to)))];
+    let node = b.node;
+    let mut set = |changes| {
+        let edit = Edit::new("Set range", changes);
+        b.app.apply(Command::EditTimeline { node, edit }).unwrap();
+        b.app.render_settings_of(node).unwrap()
+    };
+    assert_eq!(i64::from(set(range(10, end + 60)).frames), end - 10);
+    let settings = set(range(end + 30, end + 60));
+    assert_eq!(
+        b.app.start_render(node, &settings).unwrap_err(),
+        "there is nothing on the timeline inside its range"
+    );
 }
 
 /// What a timeline does not take is said, and what was let go of with it still goes on.
@@ -626,5 +698,56 @@ fn a_patch_is_made_of_a_clip_in_one_step() {
         assert!(b.app.undo());
     }
     assert_eq!(*b.timeline(), before);
+    assert_eq!(b.app.graph().workspaces().len(), spaces);
+}
+
+/// **Clips given one effect together share a patch where their pictures are of one size**, since an
+/// Output has one, and those of another size have one of their own, all in one step.
+#[test]
+fn clips_of_two_sizes_have_a_patch_for_each() {
+    let mut b = Bench::new("sizes");
+    let names = ["wide.png", "same.png", "tall.png"];
+    picture(&b.outside(names[0]));
+    for (name, wide, high) in [(names[1], 80, 40), (names[2], 40, 80)] {
+        let picture = image::RgbaImage::new(wide, high);
+        picture.save(b.outside(name)).unwrap();
+    }
+    let files = names.map(|name| Source::Picture(b.import(name)));
+    b.place(&files);
+    b.until("measured", |b| b.app.media.shapes().len() == 3);
+    let ids: Vec<ClipId> = b.clips(RowKind::Picture).iter().map(|c| c.id).collect();
+    let (undo, spaces) = (b.app.undo_len(), b.app.graph().workspaces().len());
+
+    b.app
+        .add_effect(b.node, "blur", On::Clips(ids.iter().copied().collect()));
+    assert_eq!(b.app.undo_len(), undo + 1);
+    let through = |b: &Bench| {
+        let of = |id: &ClipId| b.timeline().clip(*id).unwrap().through;
+        ids.iter().map(of).collect::<Vec<_>>()
+    };
+    let on = through(&b);
+    assert_eq!(on[0], on[1]);
+    let size = |id: Option<NodeId>| {
+        let node = b.app.graph().get(id.unwrap()).unwrap();
+        crate::nodes::output::resolution_of(node)
+    };
+    assert_eq!((size(on[0]), size(on[2])), ((80, 40), (40, 80)));
+    let made = &b.app.graph().workspaces()[spaces..];
+    let made: Vec<_> = made.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(made, ["wide", "tall"]);
+    // Where patches are listed, each says what it does to a clip.
+    let listed = b.app.patches();
+    let does = |name: &str| {
+        listed
+            .iter()
+            .find(|p| p.name == name)
+            .unwrap()
+            .effects
+            .clone()
+    };
+    assert_eq!((does("wide"), does("tall")), (vec!["Blur"], vec!["Blur"]));
+
+    assert!(b.app.undo());
+    assert_eq!(through(&b), [None; 3]);
     assert_eq!(b.app.graph().workspaces().len(), spaces);
 }

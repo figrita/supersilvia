@@ -6,6 +6,7 @@ use super::App;
 use super::files::{FileAsk, name_of};
 use crate::command::Command;
 use crate::graph::NodeId;
+use crate::nodes::effects;
 use crate::project;
 use crate::project::{AssetInfo, asset_users};
 use crate::ui::ask::{Answer, Ask};
@@ -30,11 +31,19 @@ impl App {
         let graph = self.doc.graph();
         let holds = |id: crate::graph::WorkspaceId| {
             let on_it = graph.on_workspace(id);
-            on_it.fold(Holds::default(), |holds, (_, node)| Holds {
+            let holds = on_it.fold(Holds::default(), |holds, (_, node)| Holds {
                 nodes: holds.nodes + 1,
                 output: holds.output || node.def.is_output,
                 timeline: holds.timeline.or(node.timeline().map(|t| &**t)),
-            })
+                effects: Vec::new(),
+            });
+            let given = graph.on_workspace(id).any(|(_, n)| effects::is_given(n));
+            let output = graph.shown_output(id).filter(|_| given);
+            let effects = output.map(|output| effects::labels(graph, output));
+            Holds {
+                effects: effects.unwrap_or_default(),
+                ..holds
+            }
         };
         let files = self.file_cards();
         let page = ProjectPage {
@@ -220,10 +229,14 @@ impl App {
             Ok(to) => {
                 if asset {
                     self.doc.rename_asset(from, &to, self.project.root());
+                    if let Some(copied) = &mut self.copied {
+                        copied.rename(from, &to, self.project.root());
+                    }
                     self.publish_graph();
                 }
                 self.media.rename_asset(from, &to, &self.project);
                 self.backstage.shelf.rename(from, &to);
+                self.backstage.arrivals.rename(from, &to);
                 self.media.set_status(format!("renamed {from} to {to}"));
                 self.project_tab.select(to);
             }
@@ -298,6 +311,7 @@ impl App {
         match removed {
             Ok(()) => {
                 self.media.forget_asset(reference, &self.project);
+                self.backstage.arrivals.removed(reference);
                 self.media.set_status(format!("removed {reference}"));
             }
             Err(e) => self.fail(e),

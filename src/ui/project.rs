@@ -208,13 +208,19 @@ pub struct Holds<'a> {
     pub output: bool,
     /// The timeline it is, where it is one.
     pub timeline: Option<&'a Timeline>,
+    /// What it does to a timeline's clip, where it is one line of effects on it.
+    pub effects: Vec<&'static str>,
 }
 
 impl Holds<'_> {
-    /// In words: how many nodes, or how long a timeline is and of how many clips.
+    /// In words: how many nodes, or its effects by name for the patch of a clip, or how long a
+    /// timeline is and of how many clips.
     fn said(&self) -> String {
         let Some(timeline) = self.timeline else {
-            return node_count(self.nodes);
+            return match self.effects[..] {
+                [] => node_count(self.nodes),
+                _ => self.effects.join(", "),
+            };
         };
         let clips = match timeline.clips().count() {
             0 => return "No clips yet".to_owned(),
@@ -711,6 +717,7 @@ mod tests {
                 nodes: 1,
                 output: true,
                 timeline: Some(timeline),
+                effects: Vec::new(),
             }
             .said()
         };
@@ -731,10 +738,16 @@ mod tests {
         assert_eq!(said(&timeline), "0:02, 1 clip");
         timeline.rows[0].clips.push(clip(2, 60, 90));
         assert_eq!(said(&timeline), "0:05, 2 clips");
-        let patch = Holds {
-            nodes: 3,
+        let mut patch = Holds {
+            nodes: 4,
             ..Holds::default()
         };
-        assert_eq!(patch.said(), "3 nodes");
+        assert_eq!(patch.said(), "4 nodes");
+        patch.effects = vec!["Blur", "Vignette"];
+        assert_eq!(
+            patch.said(),
+            "Blur, Vignette",
+            "and a clip's says what is on it"
+        );
     }
 }

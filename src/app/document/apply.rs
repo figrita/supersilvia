@@ -13,6 +13,7 @@ use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::ValueKind;
 use crate::nodes::library::Starter;
 use crate::project::Project;
+use crate::timeline::edit::Change;
 use crate::timeline::{ClipId, RowKind};
 use emath::Pos2;
 
@@ -28,7 +29,7 @@ pub(in crate::app) struct Env<'a> {
 /// Insert a node of the named kind as [`crate::nodes::add_to_graph_on`] does, and give a new
 /// Output the size `env` asks for: every option of an Output drawn by the resolution picker,
 /// where the size is one a file would open with.
-fn add_node(
+pub(super) fn add_node(
     graph: &mut Graph,
     slug: &str,
     at: Pos2,
@@ -52,7 +53,7 @@ fn add_node(
 
 /// Take the cable between `ends` out and carry it through `node` instead, in by the first of
 /// `ports` and out by the second. On a caller's copy, so a refusal changes nothing.
-fn splice(
+pub(super) fn splice(
     graph: &mut Graph,
     node: NodeId,
     (from, to): (PortRef, PortRef),
@@ -477,26 +478,20 @@ impl Document {
                 // Deliberately no recompile: a value reaches no generator and no uniform.
             }
             Command::EditTimeline { node, ref edit } => {
-                let held = self.graph.get(node).ok_or(CommandError::NoSuchNode(node))?;
-                let key = held
-                    .def
-                    .values
-                    .iter()
-                    .find(|v| v.kind == ValueKind::Timeline);
-                let (Some(key), Some(timeline)) = (key, held.timeline()) else {
-                    return Err(CommandError::NoSuchKey(node, crate::nodes::timeline::CLIPS));
-                };
-                let now = timeline
-                    .apply(&edit.changes)
-                    .map_err(CommandError::Timeline)?;
-                if now == **timeline {
+                if !self.edit_timeline(node, &edit.changes)? {
                     out.nothing = true;
                     return Ok(out);
                 }
-                let now = Value::Timeline(std::sync::Arc::new(now));
-                let n = self.graph_mut().get_mut(node).expect("just read");
-                n.values.insert(key.key, now);
             }
+            Command::AddEffect {
+                slug,
+                timeline,
+                ref into,
+                ref made,
+            } => {
+                self.add_effect(&mut out, (slug, timeline), (into, made), env)?;
+            }
+            Command::RemoveEffect(node) => self.remove_effect(&mut out, node)?,
             Command::SetFormula {
                 node,
                 key,
@@ -700,15 +695,15 @@ impl Document {
                         self.seed_workspace(&mut out, id, starter, width, env);
                     }
                     Seed::Clip {
-                        width,
                         timeline,
                         clip,
                         size,
                     } => {
                         let starter = crate::nodes::library::PATCHED;
+                        let width = super::effects::WIDTH;
                         let placed = self.seed_workspace(&mut out, id, starter, width, env);
                         if let Some(output) = placed.last() {
-                            self.patch_clip(timeline, clip, *output, size);
+                            self.patch_clips(timeline, &[clip], *output, size);
                         }
                     }
                 }
@@ -1111,7 +1106,7 @@ impl Document {
     ///
     /// Only structural change reaches here. A parameter edit sets a uniform and never
     /// recompiles, which is what makes the instrument playable.
-    fn mark(&self, out: &mut Applied, node: NodeId) {
+    pub(super) fn mark(&self, out: &mut Applied, node: NodeId) {
         for output in self.graph.downstream_outputs(node) {
             if !out.stale.contains(&output) {
                 out.stale.push(output);
@@ -1162,7 +1157,7 @@ impl Document {
     /// The Output is placed against `width`, the canvas as it was when the tab was asked for.
     /// A window narrower than the nodes side by side falls back to a fixed step between each
     /// rather than stacking them on top of each other.
-    fn seed_workspace(
+    pub(super) fn seed_workspace(
         &mut self,
         out: &mut Applied,
         workspace: WorkspaceId,
@@ -1227,9 +1222,31 @@ impl Document {
         placed.into_iter().map(|(id, _)| id).collect()
     }
 
+    /// Change a timeline, and say whether that left it other than it was.
+    pub(super) fn edit_timeline(
+        &mut self,
+        node: NodeId,
+        changes: &[Change],
+    ) -> Result<bool, CommandError> {
+        let held = self.graph.get(node).ok_or(CommandError::NoSuchNode(node))?;
+        let mut values = held.def.values.iter();
+        let key = values.find(|v| v.kind == ValueKind::Timeline);
+        let (Some(key), Some(timeline)) = (key, held.timeline()) else {
+            return Err(CommandError::NoSuchKey(node, crate::nodes::timeline::CLIPS));
+        };
+        let now = timeline.apply(changes).map_err(CommandError::Timeline)?;
+        if now == **timeline {
+            return Ok(false);
+        }
+        let now = Value::Timeline(std::sync::Arc::new(now));
+        let n = self.graph_mut().get_mut(node).expect("just read");
+        n.values.insert(key.key, now);
+        Ok(true)
+    }
+
     /// Whether a patch can be made of this clip: it is there, has a picture, and is not a patch
     /// already.
-    fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
+    pub(super) fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
         let node = self.graph.get(timeline);
         let held = node.ok_or(CommandError::NoSuchNode(timeline))?.timeline();
         let clip = held.and_then(|t| t.clip(clip));
@@ -1241,8 +1258,14 @@ impl Document {
         }
     }
 
-    /// Show a clip through this Output, which is made as large as the clip's picture.
-    fn patch_clip(&mut self, timeline: NodeId, clip: ClipId, output: NodeId, size: (u32, u32)) {
+    /// Show clips through this Output, which is made as large as their picture.
+    pub(super) fn patch_clips(
+        &mut self,
+        timeline: NodeId,
+        clips: &[ClipId],
+        output: NodeId,
+        size: (u32, u32),
+    ) {
         if let Some(node) = self.graph_mut().get_mut(output) {
             crate::nodes::output::resize(node, size);
         }
@@ -1254,8 +1277,8 @@ impl Document {
                 continue;
             };
             let held = std::sync::Arc::make_mut(held);
-            let clips = held.rows.iter_mut().flat_map(|row| &mut row.clips);
-            for clip in clips.filter(|c| c.id == clip) {
+            let all = held.rows.iter_mut().flat_map(|row| &mut row.clips);
+            for clip in all.filter(|c| clips.contains(&c.id)) {
                 clip.through = Some(output);
             }
         }

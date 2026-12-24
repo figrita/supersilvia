@@ -6,7 +6,7 @@
 //! A number is read at the playhead, or at the end of the clip nearest it, and set there: one with
 //! keys gets another, and one without is what it is all through the clip.
 
-use super::super::{Desk, Drawn, View, crossings, nearest};
+use super::super::{Desk, Drawn, View, crossings, naming, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
@@ -108,6 +108,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
+        super::effects::show(ui, rows, desk, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
         }
@@ -125,6 +126,10 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
+        Source::Output(_) if view.chains.home(clip).is_some() => {
+            // Its effects, as on its row: the clip is nothing else.
+            return (naming::called(view, clip), "Adjustment".to_owned());
+        }
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
         // A plain one is called that already.
@@ -661,12 +666,15 @@ fn pitch(ui: &mut Ui, view: &View<'_>, timed: &Set<'_>, slot: Rect, out: &mut Dr
     if sounds.is_empty() {
         return;
     }
-    let keeps = sounds.iter().all(|c| !c.tape);
+    let keeps = !sounds[0].tape;
+    let keeps = sounds.iter().all(|c| c.tape != keeps).then_some(keeps);
     let name = "keep pitch";
     let tick = check::tick(ui, slot, "Keep pitch", keeps, name, view.theme, ZOOM);
     if tick.clicked() {
         let ids = sounds.iter().map(|c| c.id).collect();
-        set(view, out, "Keep pitch", &ids, |c| c.tape = keeps);
+        set(view, out, "Keep pitch", &ids, |c| {
+            c.tape = keeps == Some(true);
+        });
     }
 }
 

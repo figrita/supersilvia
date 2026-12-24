@@ -27,6 +27,10 @@ pub use commands::{
 };
 mod crossing;
 pub use crossing::{before, crossing};
+mod dress;
+pub use dress::dressing;
+mod level;
+pub use level::{dipping, dips, leveling};
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -902,8 +906,9 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
 pub const STILL: f64 = 5.0;
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
-/// clips it makes, none of which crosses one that is there. A video brings its sound, linked. The first video on a timeline nobody has set
-/// gives it its frame and its rate, and is at the moment `at` was before it did.
+/// clips it makes, none of which crosses one that is there. A video brings its sound, linked. The
+/// first video on a timeline nobody has set gives it its frame, where it can be one, and its rate,
+/// and is at the moment `at` was before it did.
 pub fn placing(
     timeline: &Timeline,
     media: &[(Source, Shape)],
@@ -918,15 +923,14 @@ pub fn placing(
         let video = media.iter().find(|(s, _)| matches!(s, Source::Video(_)));
         let size = video.and_then(|(_, shape)| shape.size);
         // Even sides, which is what a video file can have.
-        changes.extend(size.map(|(w, h)| Change::Frame(w & !1, h & !1)));
+        let frame = size.map(|(w, h)| Change::Frame(w & !1, h & !1));
         let fps = video.and_then(|(_, shape)| Fps::near(shape.fps?));
-        changes.extend(fps.map(Change::Fps));
-        match timeline.apply(&changes) {
-            Ok(set) => {
+        for change in frame.into_iter().chain(fps.map(Change::Fps)) {
+            if let Ok(set) = timeline.apply(std::slice::from_ref(&change)) {
                 at = set.fps.nearest(timeline.fps.seconds(at));
                 timeline = set;
+                changes.push(change);
             }
-            Err(_) => changes.clear(),
         }
     }
     let mut placed = Vec::new();
@@ -969,9 +973,13 @@ pub fn placing(
     (changes, placed)
 }
 
-/// Clips lifted off a timeline to be put down again.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Lifted(Vec<Seated>);
+/// Clips lifted off a timeline to be put down again, at the seconds they were on one of any rate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lifted {
+    /// A row's together, in order.
+    clips: Vec<Seated>,
+    fps: Fps,
+}
 
 impl Lifted {
     /// Copies of `ids` and what is linked to them.
@@ -982,42 +990,72 @@ impl Lifted {
                 keep_look(row, clip);
             }
         }
-        Self(clips)
+        let fps = timeline.fps;
+        Self { clips, fps }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.clips.is_empty()
     }
 
-    /// How many frames they span.
-    pub fn length(&self) -> Frames {
-        let start = self.0.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
-        let end = self.0.iter().map(|(_, _, c)| c.end()).max().unwrap_or(0);
-        end - start
+    /// Change each and keep those of which this is so. No place on a row is changed here.
+    pub fn keep(&mut self, mut keep: impl FnMut(&mut Clip) -> bool) {
+        self.clips.retain_mut(|(_, _, clip)| keep(clip));
+    }
+
+    /// The clips with their places in frames of this rate.
+    fn at_rate(&self, fps: Fps) -> Vec<Seated> {
+        let rows = self.clips.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1));
+        let rows = rows.map(|seated| {
+            let mut row = Row::new(RowId(0), seated[0].0);
+            row.clips = seated.iter().map(|(_, _, clip)| clip.clone()).collect();
+            row
+        });
+        let mut timeline = Timeline {
+            fps: self.fps,
+            rows: rows.collect(),
+            ..Timeline::default()
+        };
+        if fps != self.fps {
+            timeline.retime(fps);
+        }
+        let clips = timeline.rows.into_iter().flat_map(|row| row.clips);
+        let seats = self.clips.iter().map(|(kind, level, _)| (*kind, *level));
+        let seated = seats.zip(clips);
+        seated.map(|((kind, at), clip)| (kind, at, clip)).collect()
     }
 
     /// Put copies down with the first at `at`, as new clips are, and say which they are.
     pub fn pasted(&self, timeline: &Timeline, at: Frames) -> (Vec<Change>, Vec<ClipId>) {
-        let first = self.0.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
+        let lifted = self.at_rate(timeline.fps);
+        let first = lifted.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
         let mut next = timeline.next();
         let mut links: BTreeMap<u32, u32> = BTreeMap::new();
         let mut fresh = || {
             next += 1;
             next - 1
         };
-        let clips = self.0.iter().map(|(kind, level, clip)| {
-            let mut clip = clip.clone();
+        let clips = lifted.into_iter().map(|(kind, level, mut clip)| {
             clip.id = ClipId(fresh());
             clip.link = clip
                 .link
                 .map(|link| *links.entry(link).or_insert_with(&mut fresh));
             clip.start += at.max(0) - first;
-            (*kind, *level, clip)
+            (kind, level, clip)
         });
         let clips: Vec<Seated> = clips.collect();
         let ids = clips.iter().map(|(_, _, c)| c.id).collect();
         (landing(timeline, clips, at.max(0)), ids)
     }
+}
+
+/// The frame after the last clip that `changes` put down. `None` where they put none.
+pub fn end_of(changes: &[Change]) -> Option<Frames> {
+    let ends = changes.iter().filter_map(|change| match change {
+        Change::Put { clip, .. } => Some(clip.end()),
+        _ => None,
+    });
+    ends.max()
 }
 
 /// `ids` and nothing linked to them, each as `set` leaves it, where it is. Where that changes any,

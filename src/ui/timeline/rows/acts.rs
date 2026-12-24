@@ -3,7 +3,7 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Desk, Drawn, View, crossings};
+use super::super::{Clipboard, Desk, Drawn, View, crossings};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
@@ -14,9 +14,8 @@ use crate::timeline::{
     Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
 use crate::transport;
-use eframe::egui::{Context, Id};
+use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 /// The speeds a menu offers.
 pub(super) const OFFERED: [f64; 10] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 16.0];
@@ -26,15 +25,6 @@ pub(super) struct Acts<'a, 'v> {
     pub desk: &'a mut Desk,
     pub view: &'a View<'v>,
     pub out: &'a mut Drawn,
-}
-
-/// Where the clips last copied are, whichever timeline they were on.
-fn shelf() -> Id {
-    Id::new("timeline clipboard")
-}
-
-pub(super) fn copied(ctx: &Context) -> Option<Arc<Lifted>> {
-    ctx.data(|d| d.get_temp(shelf()))
 }
 
 /// Several, or the one, for a step's name.
@@ -83,7 +73,7 @@ impl Acts<'_, '_> {
     pub fn seek(&mut self, to: Frames) {
         if self.open() {
             let to = to.max(0);
-            self.desk.rows.ask(self.view, to);
+            self.desk.rows.ask(self.view.head.at, to);
             self.desk.rows.reveal = true;
             self.out.seek(self.view.timeline, to);
         }
@@ -176,7 +166,7 @@ impl Acts<'_, '_> {
             .map(|c| self.view.media.name(&c.source))
             .collect();
         ctx.copy_text(named.join("\n"));
-        ctx.data_mut(|d| d.insert_temp(shelf(), Arc::new(lifted)));
+        self.out.copied = Some(lifted);
         true
     }
 
@@ -187,12 +177,70 @@ impl Acts<'_, '_> {
         }
     }
 
+    /// Whether there is anything to paste.
+    pub fn copied(&self) -> bool {
+        !matches!(self.view.clipboard, Clipboard::Empty)
+    }
+
     /// Put what was copied down at `at`, and the playhead after it, so the next goes there.
-    pub fn paste(&mut self, ctx: &Context, at: Frames) {
-        if let Some(lifted) = copied(ctx).filter(|_| self.open()) {
-            let end = self.put_down(&lifted, "Paste clips", at);
-            self.seek(end);
+    pub fn paste(&mut self, at: Frames) {
+        match self.view.clipboard {
+            _ if !self.open() => {}
+            Clipboard::Empty => {}
+            Clipboard::Here(lifted) => {
+                let end = self.put_down(lifted, "Paste clips", at);
+                self.seek(end);
+            }
+            Clipboard::Elsewhere => self.out.paste = Some(at),
         }
+    }
+
+    /// The look and the sound of what was copied, on the selection.
+    pub fn dress(&mut self) {
+        match self.view.clipboard {
+            Clipboard::Here(lifted) => {
+                let changes = edit::dressing(self.timeline(), &self.desk.selected, lifted);
+                self.edit(Edit::new("Paste attributes", changes));
+            }
+            // It has patches and files that are not here.
+            Clipboard::Elsewhere => {
+                let why = "Attributes are pasted from a clip of the same project.";
+                self.out.said = Some(why.to_owned());
+            }
+            Clipboard::Empty => {}
+        }
+    }
+
+    /// Whether there are any to paste.
+    pub fn dresses(&self) -> bool {
+        matches!(self.view.clipboard, Clipboard::Here(_))
+    }
+
+    /// The selected sounds down while another is heard over them.
+    pub fn dip(&mut self) {
+        let (ids, media) = (self.sounds(), self.view.media);
+        let changes = edit::dipping(self.timeline(), &ids, |s| media.wave(s));
+        if changes.is_empty() {
+            self.out.said = Some("Nothing is heard over it.".to_owned());
+        }
+        self.edit(Edit::new("Dip under other sounds", changes));
+    }
+
+    /// The selected sounds as loud as they go.
+    pub fn level(&mut self) {
+        let (ids, media) = (self.sounds(), self.view.media);
+        let changes = edit::leveling(self.timeline(), &ids, |s| media.wave(s));
+        self.edit(Edit::new("Normalize volume", changes));
+    }
+
+    /// The sounds of the selection, a video's own with it.
+    pub fn sounds(&self) -> BTreeSet<ClipId> {
+        let mut ids = self.timeline().with_links(&self.desk.selected);
+        ids.retain(|id| {
+            let clip = self.timeline().clip(*id);
+            clip.is_some_and(|c| c.source.kind() == RowKind::Sound)
+        });
+        ids
     }
 
     /// Copies of the selection, right after it.
@@ -208,11 +256,7 @@ impl Acts<'_, '_> {
     /// The frame after the last of them.
     fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) -> Frames {
         let (changes, ids) = lifted.pasted(self.timeline(), at);
-        let put = changes.iter().filter_map(|change| match change {
-            Change::Put { clip, .. } => Some(clip.end()),
-            _ => None,
-        });
-        let end = put.max().unwrap_or(at);
+        let end = edit::end_of(&changes).unwrap_or(at);
         self.edit(Edit::new(name, changes));
         self.desk.selected = ids.into_iter().collect();
         end
