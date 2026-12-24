@@ -1382,7 +1382,7 @@ from [the timer](#the-gpu-timer), against one vsync interval and in the accent c
 and the frames it [dropped](#draws-and-skips) in the last second. On every other node
 it is how many times that node's function ran: per pixel of the Outputs it is compiled into,
 and per frame in all, the bar being its share of the busiest node's. That multiplier is what
-makes a patch fall over — a blur samples its input nine times, so everything upstream of it
+makes a patch fall over — a 3x3 blur samples its input nine times, so everything upstream of it
 runs nine times per pixel, and a bloom downstream of an edge detection multiplies the two — and
 it is invisible in the graph until it is drawn.
 
@@ -1493,7 +1493,7 @@ what it was. Sky Tilt tips the pole; turning the sky round it is a Translate alo
 the Sky input, so there is no number for it.
 
 **A video effect after a render multiplies the march.** A field is a function, so a blur that
-taps its input nine times runs the whole render nine times a pixel. An Output between them
+taps its input forty-nine times runs the whole render forty-nine times a pixel. An Output between them
 pays the march once: cable the render into an Output, and the effect into that Output's
 `frame`. [The cost probe](#the-cost-probe) shows either figure. Its warning on a header leaves
 out a render's calls into its solid input (`app::link::measure`). A march calls its solid at

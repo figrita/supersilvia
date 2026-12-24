@@ -43,13 +43,13 @@ fn vignette5_mask(uv: vec2f) -> f32 {
 fn blur1_output(uv: vec2f) -> vec4f {
     let blurStep = vec2f(vignette4_mask(uv), vignette5_mask(uv)) / 720.0;
     var sum = vec4f(0.0);
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
+    for (var y = -3; y <= 3; y++) {
+        for (var x = -3; x <= 3; x++) {
             let offset = vec2f(f32(x), f32(y)) * blurStep;
             sum += checkerboard3_output(uv + offset);
         }
     }
-    return sum / 9.0;
+    return sum / 49.0;
 }
 
 @fragment
