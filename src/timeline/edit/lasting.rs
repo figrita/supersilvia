@@ -28,15 +28,15 @@ pub fn lasting(
 
 #[cfg(test)]
 mod tests {
-    use super::super::ripple::resizing;
+    use super::super::ripple::{Along, resizing};
     use super::super::tests::{places, set, ten, with};
     use super::*;
     use crate::timeline::edit::{pacing, setting};
 
     fn long(timeline: &Timeline, id: ClipId, to: Frames, rippling: bool) -> Timeline {
-        let mut keys = Vec::new();
-        let rippling = rippling.then_some(&mut keys);
-        let changes = resizing(timeline, id, rippling, |timeline| {
+        let mut along = Along::default();
+        let along = rippling.then_some(&mut along);
+        let changes = resizing(timeline, id, along, |timeline| {
             lasting(timeline, id, to, ten)
         });
         timeline.apply(&changes).unwrap()

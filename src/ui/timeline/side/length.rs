@@ -45,8 +45,8 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clip: &Clip, ou
 
     let rippling = desk.rippling();
     let (began, keys) = desk.side.began.get_or_insert_with(|| as_it_is(view));
-    let mut keys = rippling.then(|| keys.clone());
-    let changes = ripple::resizing(began, clip.id, keys.as_mut(), |timeline| {
+    let mut along: Option<ripple::Along> = rippling.then(|| keys.clone().into());
+    let changes = ripple::resizing(began, clip.id, along.as_mut(), |timeline| {
         lasting(timeline, clip.id, to, |s| view.shape(s))
     });
     let Ok(then) = began.apply(&changes) else {
@@ -59,5 +59,5 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clip: &Clip, ou
         restating(view.timeline, &then, &ids)
     };
     let edit = Edit::live("Change length", changes);
-    out.edit(view.node, edit.by(&ids).along(keys));
+    out.edit(view.node, edit.by(&ids).along(along));
 }

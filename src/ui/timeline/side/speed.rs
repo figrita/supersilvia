@@ -41,7 +41,7 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, timed: &Set<'_>
     match action {
         Some(NumberAction::Set(to)) => {
             let (from, keys) = side.turning(view).from.clone();
-            let along = along.is_some().then_some(keys);
+            let along = along.is_some().then(|| keys.into());
             let turned = |was: f64| f64::from(to).copysign(was);
             let mut edit = speeds::pacing(view, NAME, &from, &timed.ids, along, turned);
             edit.live = true;

@@ -14,11 +14,11 @@ use crate::app::timeline::captions::is_captions;
 use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
-use crate::timeline::automation::Automations;
-use crate::timeline::edit::{Edit, adding, ripple};
+use crate::timeline::edit::ripple::{self, Along};
+use crate::timeline::edit::{Edit, adding};
 use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
-use crate::ui::timeline::{LetGo, source_of};
+use crate::ui::timeline::{LetGo, gap_stays, source_of};
 use crate::video::look::Shapes;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -158,26 +158,26 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     })
 }
 
-/// What puts these down where they were let go of, and the clips that are them. `rippling`, what is
-/// after them makes the room, and these keys of the automation rows go along.
+/// What puts these down where they were let go of, and the clips that are them. Where that
+/// ripples, what is after them makes the room.
 fn put(
     timeline: &Timeline,
     media: &[(Source, Shape)],
     to: LetGo,
-    mut rippling: Option<Automations>,
+    mut along: Option<Along>,
 ) -> (Edit, Vec<ClipId>) {
-    let (added, keys) = (adding(media.len()), rippling.as_mut());
+    let (added, goes) = (adding(media.len()), along.as_mut());
     let (name, (changes, clips)) = match to {
-        LetGo::Next(from) => (added, ripple::adding(timeline, media, from, keys)),
-        LetGo::At(at, level) => (added, ripple::placing(timeline, media, (at, level), keys)),
+        LetGo::Next(from) => (added, ripple::adding(timeline, media, from, goes)),
+        LetGo::At(at, level) => (added, ripple::placing(timeline, media, (at, level), goes)),
         LetGo::On(clip) => {
             let changes = media.first().map_or(Vec::new(), |(source, shape)| {
-                ripple::replacing(timeline, clip, (source, *shape), keys)
+                ripple::replacing(timeline, clip, (source, *shape), goes)
             });
             ("Replace clip", (changes, vec![clip]))
         }
     };
-    (Edit::new(name, changes).along(rippling), clips)
+    (Edit::new(name, changes).along(along), clips)
 }
 
 impl App {
@@ -331,12 +331,18 @@ impl App {
                 }
                 continue;
             }
+            let over = edit.gap_for.and_then(|id| timeline.clip(id));
+            let over = over.and_then(|clip| clip.source.asset());
+            let gap = over.map(|file| gap_stays(&name_of(std::path::Path::new(file))));
             let edit = Command::EditTimeline {
                 node: batch.node,
                 edit,
             };
             match self.apply(edit) {
                 Ok(()) => {
+                    if let Some(gap) = gap {
+                        self.say(gap);
+                    }
                     let added = matches!(batch.to, LetGo::Next(_)).then(|| clips.first());
                     self.go_to_added(batch.node, added.flatten().copied());
                     let desk = self.desks.entry(batch.node).or_default();

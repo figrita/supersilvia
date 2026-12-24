@@ -2614,6 +2614,11 @@ functions. A key in a stretch that is taken out goes, since it says how the numb
 that is not there. **Rejected: rippling as a property of a row**, saved with it. It is how a hand works
 and not what a timeline is, as catching on edges is. **Rejected: leaving what is linked to nothing
 where it is.** After one shot is deleted every cutaway after it would be over another scene.
+**Rippling stops for somebody who is talking.** A video with its own sound that is on another row all
+across a stretch stays where it is when the stretch goes, and the captions after it would come up
+under words they are not of. So the gap stays, and it is said which video that is for. A song and a
+logo have nothing after them that is in step with them. **Rejected: leaving only that video's captions
+where they are.** Nothing says whose a line is.
 **Rejected: cutting short or taking out what lay over a shot that goes.** Nothing would say what the
 film has lost.
 

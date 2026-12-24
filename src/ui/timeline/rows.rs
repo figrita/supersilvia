@@ -25,7 +25,7 @@ mod verbs;
 
 use super::{Desk, Drawn, View};
 use crate::graph::{Graph, NodeId};
-use crate::timeline::automation::Automations;
+use crate::timeline::edit::ripple::Along;
 use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
@@ -164,9 +164,10 @@ impl Desk {
         self.rows.rippling = on;
     }
 
-    /// The keys of a timeline's automation rows, where they are to move with it as well.
-    pub fn along(&self, graph: &Graph, timeline: NodeId) -> Option<Automations> {
-        self.rippling().then(|| graph.automation_keys(timeline))
+    /// What goes along with an edit of a timeline, where it ripples.
+    pub fn along(&self, graph: &Graph, timeline: NodeId) -> Option<Along> {
+        self.rippling()
+            .then(|| graph.automation_keys(timeline).into())
     }
 
     /// Look closer, less closely, or at all of it: the next pass does, about the playhead where

@@ -33,7 +33,7 @@ pub(super) fn set(ids: &[u32]) -> BTreeSet<ClipId> {
 }
 
 /// One automation row with a key on each of these frames, whose value is that frame.
-pub(super) fn keyed(at: &[Frames]) -> Automations {
+pub(super) fn keyed(at: &[Frames]) -> ripple::Along {
     let ease = Ease::Straight;
     let key = |at: &Frames| Key {
         at: *at,
@@ -41,7 +41,7 @@ pub(super) fn keyed(at: &[Frames]) -> Automations {
         ease,
     };
     let keys: Vec<Key> = at.iter().map(key).collect();
-    vec![(NodeId(7), Curve::try_from(keys).unwrap())]
+    vec![(NodeId(7), Curve::try_from(keys).unwrap())].into()
 }
 
 /// A timeline with `starts` and lengths of the one video on its picture row.

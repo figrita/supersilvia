@@ -6,7 +6,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use supersilvia::graph::NodeId;
-use supersilvia::timeline::automation::Automations;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
     Change, Lifted, closing, cutting, extracting, fading, freezing, lasting, linking, moving,
@@ -241,8 +240,8 @@ fn commands(
         }
         4 | 5 => {
             let (long, rippling) = (dice.roll(400), dice.roll(2) == 0);
-            let mut keys = Automations::new();
-            let rippling = rippling.then_some(&mut keys);
+            let mut along = ripple::Along::default();
+            let rippling = rippling.then_some(&mut along);
             let long = |timeline: &Timeline| lasting(timeline, id, long, ten);
             ("length", ripple::resizing(timeline, id, rippling, long))
         }
@@ -272,16 +271,16 @@ fn rippled(
 ) -> Vec<Change> {
     let (row, clip) = timeline.find(id).unwrap();
     let video = [(Source::Video("assets/b.mp4".into()), ten(&clip.source))];
-    let keys = &mut Automations::new();
+    let along = &mut ripple::Along::default();
     match dice.roll(9) {
-        0..=2 => ripple::trimming(timeline, id, end, at, Some(keys), ten),
-        3 => ripple::removing(timeline, some, Some(keys)),
-        4 => ripple::closing(timeline, row.id, clip.end() + at % 9, Some(keys)),
-        5 => ripple::placing(timeline, &video, (at, 0), Some(keys)).0,
-        6 => ripple::duplicating(timeline, some, Some(keys)).0,
-        7 => ripple::replacing(timeline, id, (&video[0].0, video[0].1), Some(keys)),
+        0..=2 => ripple::trimming(timeline, id, end, at, Some(along), ten),
+        3 => ripple::removing(timeline, some, Some(along)),
+        4 => ripple::closing(timeline, row.id, clip.end() + at % 9, Some(along)),
+        5 => ripple::placing(timeline, &video, (at, 0), Some(along)).0,
+        6 => ripple::duplicating(timeline, some, Some(along)).0,
+        7 => ripple::replacing(timeline, id, (&video[0].0, video[0].1), Some(along)),
         _ => {
-            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length, Some(keys));
+            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length, Some(along));
             frozen.map_or(Vec::new(), |(changes, _)| changes)
         }
     }
@@ -522,7 +521,7 @@ fn a_drag_of_a_long_selection_keeps_up() {
             ClipId(1001),
             End::Finish,
             30,
-            Some(&mut Automations::new()),
+            Some(&mut ripple::Along::default()),
             shape,
         ));
     }));

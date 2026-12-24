@@ -14,7 +14,8 @@ use super::lay::Lay;
 use super::time;
 use crate::graph::NodeId;
 use crate::nodes::Control;
-use crate::timeline::automation::{Automation, Automations};
+use crate::timeline::automation::Automation;
+use crate::timeline::edit::ripple::Along;
 use crate::timeline::edit::{self, Change, Edit};
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Timeline};
 use crate::transport;
@@ -142,9 +143,8 @@ pub(super) struct Hand {
     pub moved: bool,
     /// An edit has been sent, and is the step on top of the ring.
     sent: bool,
-    /// The keys of the automation rows as they were, where what comes after what it does goes
-    /// along and they too.
-    rippling: Option<Automations>,
+    /// What goes along with what it does, where that ripples, as it was.
+    rippling: Option<Along>,
     /// The clips it was put on, and those every edit it sends names: the same, or copies of them.
     on: BTreeSet<ClipId>,
     ids: BTreeSet<ClipId>,
@@ -570,14 +570,14 @@ impl Hand {
         self.send_along(acts, name, then, None);
     }
 
-    /// Send what is left to change to come to `then`, with the automation rows' keys as these are,
-    /// or put it all back where that is how it began.
+    /// Send what is left to change to come to `then`, with what goes along, or put it all back where
+    /// that is how it began.
     fn send_along(
         &mut self,
         acts: &mut Acts<'_, '_>,
         name: &'static str,
         then: Timeline,
-        keys: Option<Automations>,
+        along: Option<Along>,
     ) {
         let now = acts.view.timeline;
         let began = &self.began;
@@ -599,7 +599,7 @@ impl Hand {
             self.sent |= !changes.is_empty();
             let mut edit = Edit::live(name, changes);
             if rippling {
-                edit = edit.by(&self.ids).along(keys);
+                edit = edit.by(&self.ids).along(along);
             }
             acts.out.edit(acts.view.node, edit);
         }
@@ -680,15 +680,15 @@ impl Hand {
         let (by, caught) = self.catch(lay, acts, &[was], by, catching);
         let shape = |s: &_| acts.view.shape(s);
         let (began, to) = (&self.began, was + by);
-        let mut keys = self.rippling.clone();
+        let mut along = self.rippling.clone();
         let changes = if alone {
             edit::trimming_alone(began, id, end, to, shape)
         } else {
-            edit::ripple::trimming(began, id, end, to, keys.as_mut(), shape)
+            edit::ripple::trimming(began, id, end, to, along.as_mut(), shape)
         };
         let then = self.after(&changes);
         let long = then.clip(id).map_or(0, |c| c.length);
-        let is = if keys.is_some() && end == End::Start {
+        let is = if along.is_some() && end == End::Start {
             // It begins where it did: what the hand has moved is how much of it there is.
             was + self.began.clip(id).map_or(0, |c| c.length) - long
         } else {
@@ -700,7 +700,7 @@ impl Hand {
             time::change(is - was, then.fps),
             time::stamp(long, then.fps)
         ));
-        self.send_along(acts, "Trim clip", then, keys);
+        self.send_along(acts, "Trim clip", then, along);
     }
 
     /// What a clip plays, along with the hand: to the right it begins earlier in its source.

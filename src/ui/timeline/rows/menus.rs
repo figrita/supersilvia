@@ -260,7 +260,8 @@ pub(super) fn automation_row(response: &Response, id: NodeId, acts: &mut Acts<'_
 fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {
     let open = acts.open();
     let closes = row.map(|row| acts.closing(row, at));
-    let closes = closes.filter(|edit| open && !edit.changes.is_empty());
+    // One that has to stay says so when it is asked to close.
+    let closes = closes.filter(|e| open && (!e.changes.is_empty() || e.gap_for.is_some()));
     let chosen = entry(ui, "Close this gap", None, closes.is_some());
     if let Some(edit) = closes.filter(|_| chosen) {
         acts.edit(edit);

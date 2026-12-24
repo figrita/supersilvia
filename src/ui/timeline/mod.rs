@@ -189,6 +189,8 @@ pub struct Desk {
     typing: Option<ClipId>,
     /// The search for an effect to put on, while it is up.
     adding: Option<adding::Adding>,
+    /// The clip that what the hand is doing leaves a gap for.
+    gap_for: Option<ClipId>,
     rows: rows::Rows,
     viewer: viewer::Viewer,
     side: side::Side,
@@ -207,6 +209,7 @@ impl Default for Desk {
             exporting: false,
             typing: None,
             adding: None,
+            gap_for: None,
             rows: rows::Rows::default(),
             viewer: viewer::Viewer::default(),
             side: side::Side::default(),
@@ -277,8 +280,10 @@ pub struct Drawn {
     pub landed: Option<(Vec<Source>, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
-    /// A line for the status bar.
+    /// A line to be said.
     pub said: Option<String>,
+    /// The clip that the last edit leaves a gap for.
+    gap_for: Option<ClipId>,
     /// A file to show in the file manager.
     pub reveal: Option<std::path::PathBuf>,
     /// A file of captions to be asked for.
@@ -316,6 +321,7 @@ pub enum CaptionFile {
 impl Drawn {
     /// Edit this timeline. An edit that changes nothing is not sent.
     fn edit(&mut self, node: NodeId, edit: Edit) {
+        self.gap_for = edit.gap_for;
         if !edit.changes.is_empty() {
             let edit = Command::EditTimeline { node, edit };
             self.effects.commands.push(edit);
@@ -388,7 +394,10 @@ const SEAM: f32 = 8.0;
 
 /// Draw the tab in the whole of `ui`.
 pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
-    let mut out = Drawn::default();
+    let mut out = Drawn {
+        gap_for: desk.gap_for.take(),
+        ..Drawn::default()
+    };
     desk.keep(view.timeline);
     desk.follow();
     // What makes a file is beside the picture.
@@ -406,11 +415,30 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
     adding::show(ui, desk, view, whole, &mut out);
+    say_gap(ui, desk, view, &mut out);
     let ctx = ui.ctx();
     desk.rows.keyboard_elsewhere = ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx);
     out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
     out
+}
+
+/// What is said of a gap that is left for the clip of this name ([`Edit::gap_for`]).
+pub fn gap_stays(name: &str) -> String {
+    format!(
+        "The gap stays. {name} plays across it, and what comes after has to stay in step with it."
+    )
+}
+
+/// Say which clip a gap was left for, once the hand lets go.
+fn say_gap(ui: &Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
+    let is_back = out.effects.cancel_timeline.is_some();
+    let gap_for = out.gap_for.filter(|_| !is_back);
+    if ui.input(|i| i.pointer.any_down()) {
+        desk.gap_for = gap_for;
+    } else if let Some(clip) = gap_for.and_then(|id| view.timeline.clip(id)) {
+        out.said = Some(gap_stays(&view.media.name(&clip.source)));
+    }
 }
 
 impl Desk {

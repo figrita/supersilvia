@@ -3026,6 +3026,83 @@ fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
+/// **With somebody talking on another row all across the middle shot, time does not go from under
+/// them**: the gap is left, everything after it stays, and that is said once, when it is done.
+#[test]
+fn a_shot_under_somebody_talking_leaves_a_gap_while_it_ripples() {
+    let mut h = rippling();
+    let stage = h.state_mut();
+    let mut talk = [
+        clip(50, video("assets/talk.mp4"), 30, 120),
+        clip(51, Source::Sound("assets/talk.mp4".into()), 30, 120),
+    ];
+    let next = stage.timeline().next();
+    let rows = talk.each_mut().map(|clip| {
+        clip.link = Some(next + 2);
+        let kind = clip.source.kind();
+        let mut row = Row::new(RowId(next + u32::from(kind == RowKind::Sound)), kind);
+        row.clips = vec![clip.clone()];
+        let at = if kind == RowKind::Picture { 1 } else { 99 };
+        Change::AddRow { row, at }
+    });
+    stage.edit(rows.to_vec());
+    stage.set_up = stage.app.undo_len();
+    taller(&mut h);
+    let began = places(&h);
+    // What is at another place than it was, by its row.
+    let moved = |h: &Tab<'_>| {
+        let mut now = places(h);
+        now.retain(|place| !began.contains(place));
+        now
+    };
+    let line = "The gap stays. talk.mp4 plays across it, and what comes after has to stay in step \
+        with it.";
+    let said = |h: &mut Tab<'_>| h.state_mut().said.take();
+
+    let middle = at(&h, 80.0, "Picture 1");
+    click(&mut h, middle);
+    bare(&mut h, Key::Delete);
+    assert_eq!((places(&h).len(), moved(&h)), (began.len() - 2, vec![]));
+    assert_eq!(said(&mut h).as_deref(), Some(line));
+    h.run_steps(3);
+    assert_eq!(said(&mut h), None, "once");
+    // Asked to close it says so again.
+    let left = places(&h);
+    right_click(&mut h, middle);
+    choose(&mut h, "Close this gap");
+    assert_eq!((places(&h), steps(&h)), (left, 1));
+    assert_eq!(said(&mut h).as_deref(), Some(line));
+    undo(&mut h, "Delete clip");
+
+    // An end that is dragged says it as it is let go of, and not where it is put back.
+    let end = at(&h, 119.0, "Picture 1");
+    for escapes in [false, true] {
+        press(&mut h, end, Modifiers::NONE);
+        for by in [-20.0, -40.0, -60.0] {
+            go(&mut h, end + vec2(by, 0.0));
+        }
+        let shorter = ["Picture 1", "Sound 1"].map(|row| place(row, 60, 105));
+        assert_eq!((moved(&h), said(&mut h)), (shorter.to_vec(), None));
+        if escapes {
+            bare(&mut h, Key::Escape);
+        }
+        let_go(&mut h, end + vec2(-60.0, 0.0));
+        assert_eq!(said(&mut h).as_deref(), (!escapes).then_some(line));
+        if !escapes {
+            undo(&mut h, "Trim clip");
+        }
+        assert_eq!(places(&h), began);
+    }
+
+    // Its start goes to the playhead, which stays on the picture that was there.
+    h.state_mut().head.at = 80.0 / 30.0;
+    h.run_steps(2);
+    bare(&mut h, Key::OpenBracket);
+    let shorter = ["Picture 1", "Sound 1"].map(|row| place(row, 80, 120));
+    assert_eq!((moved(&h), head(&h)), (shorter.to_vec(), 80));
+    assert_eq!(said(&mut h).as_deref(), Some(line));
+}
+
 /// The keys of an automation row go along with the clips from where they were when a drag began, in
 /// one step with it. With the switch off they stay.
 #[test]

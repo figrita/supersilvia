@@ -3,7 +3,6 @@
 //! How fast a clip goes through its source.
 
 use super::{Change, Seated, lifted, longest, ripple, seat, whole};
-use crate::timeline::automation::Automations;
 use crate::timeline::{Clip, ClipId, End, Frames, Shape, Source, Timeline, fitted_speed};
 use std::collections::BTreeSet;
 
@@ -22,12 +21,11 @@ pub(super) fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
 }
 
 /// The timeline with each of these clips, and what is linked to it, at the speed that `to` makes of
-/// its own ([`pacing`]). `rippling`, what is after them goes along ([`ripple`]), and these keys of
-/// the automation rows with it.
+/// its own ([`pacing`]). With `along`, what is after them goes with it ([`ripple`]).
 pub fn pacing_all(
     timeline: &Timeline,
     ids: &BTreeSet<ClipId>,
-    mut rippling: Option<&mut Automations>,
+    mut along: Option<&mut ripple::Along>,
     shape: impl Fn(&Source) -> Shape,
     to: impl Fn(f64) -> f64,
 ) -> Timeline {
@@ -45,7 +43,7 @@ pub fn pacing_all(
         done.extend(timeline.linked(clip.id));
         let speed = to(clip.speed);
         let paced = |timeline: &Timeline| pacing(timeline, clip.id, speed, &shape);
-        let changes = ripple::resizing(&then, clip.id, rippling.as_deref_mut(), paced);
+        let changes = ripple::resizing(&then, clip.id, along.as_deref_mut(), paced);
         if let Ok(next) = then.apply(&changes) {
             then = next;
         }
