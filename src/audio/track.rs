@@ -432,7 +432,7 @@ fn pull(
         &format!(
             "dec. ! queue ! audioconvert ! audioresample \
              ! audio/x-raw,format=S16LE,channels={channels},rate={rate},layout=interleaved \
-             ! appsink name=sink sync=false max-buffers=0"
+             ! appsink name=sink sync=false max-buffers=64"
         ),
     )?;
     only_sound(&pipeline);
