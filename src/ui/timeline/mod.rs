@@ -188,9 +188,8 @@ pub struct Drawn {
     pub effects: Effects,
     /// Play, pause and where to, for this timeline's playhead.
     pub transport: Vec<crate::transport::Command>,
-    /// Files let go of over the rows from outside, and where: a frame, and a row counted from
-    /// the middle ([`crate::timeline::edit::placing`]).
-    pub dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    /// Files let go of over the rows from outside, and where.
+    pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
     /// A line for the status bar.
@@ -201,6 +200,15 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// A clip to make a patch of.
     pub patch: Option<ClipId>,
+}
+
+/// Where on the rows files were let go of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LetGo {
+    /// On a frame, and a row counted from the middle ([`crate::timeline::edit::placing`]).
+    At(Frames, usize),
+    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
+    On(ClipId),
 }
 
 /// What a file of captions is asked for to do.

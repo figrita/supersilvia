@@ -24,12 +24,12 @@ mod verbs;
 use super::{Desk, Drawn, View};
 use crate::timeline::{Frames, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
-use crate::ui::theme;
+use crate::ui::theme::{self, Theme};
 use acts::Acts;
 use clips::{Drawing, Spot};
 use eframe::egui::{
-    Align2, Key, PointerButton, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
-    WidgetType, pos2, vec2,
+    Align2, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 use hand::Hand;
 use lay::{Lay, MIDDLE, Seen, Sight};
@@ -218,13 +218,18 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         None => hand.as_ref().and_then(|hand| hand.caught),
     };
     over_clips(ui, &lay, &acts, shown, hand.as_ref(), caught);
-    drops::outside(ui, &lay, &mut acts);
+    let onto = drops::outside(ui, &lay, &mut acts);
     heads::show(ui, &lay, &mut acts, shown, hand.as_ref());
     ruler::show(ui, &lay, &mut acts, shown);
     bar::show(ui, &lay, &mut acts);
     menus::rows(&lanes, &mut acts);
-    if let Some(hand) = hand.filter(|h| h.moved) {
-        pill(ui, &lay, view, &hand);
+    if let Some(clip) = over.as_ref().and_then(|o| o.replaced).or(onto) {
+        drops::says_replace(ui, &lay, view, shown, clip);
+    }
+    if let Some(hand) = hand.filter(|h| h.moved)
+        && let Some(said) = &hand.said
+    {
+        pill(ui, &lay, view.theme, hand.at, said);
     }
 }
 
@@ -387,18 +392,14 @@ fn over_clips(
     }
 }
 
-/// How far a drag has gone, beside the hand and out of its way.
-fn pill(ui: &Ui, lay: &Lay, view: &View<'_>, hand: &Hand) {
-    let Some(said) = &hand.said else {
-        return;
-    };
-    let theme = view.theme;
+/// What a drag comes to, beside the hand and out of its way.
+fn pill(ui: &Ui, lay: &Lay, theme: &Theme, hand: Pos2, said: &str) {
     let whole = lay.ruler.union(lay.lanes);
     let painter = ui.painter().with_clip_rect(whole);
     let font = theme::ui_font(theme::FONT_BASE - 1.0);
-    let text = painter.layout_no_wrap(said.clone(), font, theme.text_primary());
+    let text = painter.layout_no_wrap(said.to_owned(), font, theme.text_primary());
     let size = text.size() + vec2(12.0, 6.0);
-    let corner = hand.at + vec2(14.0, -size.y - 10.0);
+    let corner = hand + vec2(14.0, -size.y - 10.0);
     let most = whole.max - size - vec2(2.0, 2.0);
     let corner = corner.max(whole.min + vec2(2.0, 2.0)).min(most);
     let rect = Rect::from_min_size(corner, size);

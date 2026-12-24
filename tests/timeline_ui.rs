@@ -26,7 +26,7 @@ use supersilvia::timeline::{
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
-use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, Media, State, View};
+use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, LetGo, Media, State, View};
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
 
@@ -184,7 +184,7 @@ struct Stage {
     theme: Theme,
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
-    dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     make_patch: Option<ClipId>,
     /// How long the last pass of it was.
     took: Duration,
@@ -1424,12 +1424,13 @@ fn a_patch_is_made_of_a_clip_with_a_picture_of_its_own() {
     }
 }
 
-/// Take a patch in the hand and hold it at `to`.
-fn carry(h: &mut Tab<'_>, patch: NodeId, to: Pos2) {
+/// Take a file or a patch in the hand and hold it at `to`.
+fn carry(h: &mut Tab<'_>, source: Source, to: Pos2) {
     h.hover_at(to);
     h.step();
-    button(h, to, PointerButton::Primary, true, Modifiers::NONE);
-    h.state_mut().carry = Some(Source::Output(patch));
+    let held = h.ctx.input(|i| i.modifiers);
+    button(h, to, PointerButton::Primary, true, held);
+    h.state_mut().carry = Some(source);
     h.run_steps(2);
 }
 
@@ -1438,7 +1439,7 @@ fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
     let mut h = two();
     let patch = h.state().patch;
     let to = at(&h, 40.0, "Picture 1");
-    carry(&mut h, patch, to);
+    carry(&mut h, Source::Output(patch), to);
     let_go(&mut h, to);
     assert_eq!(through(&h).len(), 3);
     assert!(through(&h).iter().all(|(_, through)| through.is_none()));
@@ -1462,7 +1463,7 @@ fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
     let patch = h.state().patch;
     let was = places(&h);
     let to = at(&h, 40.0, "Picture 1");
-    carry(&mut h, patch, to);
+    carry(&mut h, Source::Output(patch), to);
     // Shown as it will be, with nothing done yet.
     assert!(h.query_by_label_contains("a.mp4 · Tunnel").is_some());
     assert_eq!(steps(&h), 0);
@@ -1475,9 +1476,48 @@ fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
     let count = was.len();
     for (frame, row) in [(69.0, "Picture 1"), (40.0, "Sound 1")] {
         let to = at(&h, frame, row);
-        carry(&mut h, patch, to);
+        carry(&mut h, Source::Output(patch), to);
         let_go(&mut h, to);
         assert_eq!(places(&h).len(), count + 1, "{row}");
+        undo(&mut h, "Add clip");
+    }
+}
+
+/// **With `Alt` held a file is for the clip it is over**: that plays it from its beginning, and
+/// nothing else about it is another.
+#[test]
+fn a_file_held_with_alt_takes_a_clips_place() {
+    let mut h = tab(|stage| {
+        let mut one = clip(10, video(A), 10, 60);
+        (one.from, one.fade, one.through) = (2.0, (5, 6), Some(stage.patch));
+        one.knobs.insert(Knob::Opacity, 0.5);
+        put(stage, vec![one, clip(11, video(B), 100, 60)]);
+    });
+    let was = h.state().timeline().clip(ClipId(10)).unwrap().clone();
+    let to = at(&h, 40.0, "Picture 1");
+    hold(&mut h, Modifiers::ALT);
+    carry(&mut h, video(B), to);
+    let shown = h.query_by_label_contains("b.mp4 · Tunnel, Picture 1, 00:00:10");
+    assert!(shown.is_some(), "drawn as it will be");
+    assert_eq!(steps(&h), 0);
+    h.snapshot("timeline_rows_replace");
+    let_go(&mut h, to);
+    let now = Clip {
+        source: video(B),
+        from: 0.0,
+        ..was
+    };
+    assert_eq!(h.state().timeline().clip(ClipId(10)), Some(&now));
+    assert_eq!(selected(&h), [10]);
+    undo(&mut h, "Replace clip");
+
+    // A sound over a picture, and any file with no `Alt`, is a clip of its own.
+    let sound = Source::Sound("assets/rain.wav".into());
+    for (held, source) in [(Modifiers::ALT, sound), (Modifiers::NONE, video(B))] {
+        hold(&mut h, held);
+        carry(&mut h, source, to);
+        let_go(&mut h, to);
+        assert!(places(&h).len() > 2);
         undo(&mut h, "Add clip");
     }
 }
@@ -1499,8 +1539,26 @@ fn files_from_outside_are_told_where_they_fell() {
     h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
     h.step();
     h.input_mut().dropped_files.clear();
-    assert_eq!(h.state().dropped, [(vec![file], 90, 0)]);
+    assert_eq!(h.state().dropped, [(vec![file], LetGo::At(90, 0))]);
     assert_eq!(steps(&h), 0);
+
+    // With `Alt` held one is for the clip under it, and more than one never are.
+    let still: std::path::PathBuf = "/elsewhere/still.png".into();
+    let to = at(&h, 40.0, "Picture 1");
+    hold(&mut h, Modifiers::ALT);
+    h.hover_at(to);
+    h.step();
+    for (files, onto) in [
+        (vec![still.clone()], LetGo::On(ClipId(10))),
+        (vec![still.clone(), still], LetGo::At(40, 0)),
+    ] {
+        h.state_mut().dropped.clear();
+        let fell = files.iter().cloned().map(|file| Arc::new(Fell(file)) as _);
+        h.input_mut().dropped_files = fell.collect();
+        h.step();
+        h.input_mut().dropped_files.clear();
+        assert_eq!(h.state().dropped, [(files, onto)]);
+    }
 }
 
 #[derive(Debug)]

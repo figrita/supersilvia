@@ -4297,6 +4297,12 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **What is carried from Media is drawn as the clips it would be**, from the same `edit::placing`
   that puts them down. A file from outside is not known before it lands, so its row and its frame
   are marked, and `Drawn::dropped` says them to the app.
+- **With `Alt` held a file is for the clip it is over**, which says *Replace* and plays that file
+  from its beginning (`edit::replacing`). Its place, its numbers and their keys, its fades,
+  transitions and patch stay, and its length where the file is as long; its speed goes back to 1.
+  The sound that is linked to it and its own goes with it. Only a file its row takes is for it,
+  and only one: several let go of together are clips of their own. A file from outside is measured
+  first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. This is so for a paste, a duplicate and a drop
   as it is for a drag: one that has room for its middle goes on the row, and one that has none on

@@ -135,6 +135,7 @@ slides, rises, pops, zooms or spins.
 | | |
 | --- | --- |
 | drag from Media, or from a file manager | a clip where it is dropped; a file from outside is imported on the way |
+| the same with `Alt`, onto a clip | the clip shows that file instead, and keeps all else |
 | drag its middle, its end | moves it, trims it |
 | `S` | cuts what is under the playhead, on the selected clips or on every row |
 | `[` and `]` | bring the start or the end of the same clips to the playhead |

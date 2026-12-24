@@ -11,7 +11,7 @@ use crate::command::Command;
 use crate::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use crate::timeline::edit::{Edit, placing};
 use crate::timeline::{Clip, RowKind, Shape, Source, Timeline};
-use crate::ui::timeline::{Media as _, State};
+use crate::ui::timeline::{LetGo, Media as _, State};
 use crate::video::clip::{self, Codec, Settings, Transcode};
 use eframe::egui;
 use gstreamer as gst;
@@ -165,7 +165,7 @@ fn files_from_outside_go_where_they_are_let_go_in_one_step() {
     });
     let undo = b.app.undo_len();
     b.app.hold_for_timeline(b.node, files.to_vec());
-    b.app.backstage.dropped = vec![(files.to_vec(), 48, 0)];
+    b.app.backstage.dropped = vec![(files.to_vec(), LetGo::At(48, 0))];
     b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
 
     let clips = b.clips(RowKind::Sound);
@@ -196,7 +196,7 @@ fn the_first_video_gives_a_timeline_its_frame_and_its_rate() {
     let path = b.outside("first.mkv");
     film(&path, (320, 180));
     b.app.hold_for_timeline(b.node, vec![path.clone()]);
-    b.app.backstage.dropped = vec![(vec![path], 0, 0)];
+    b.app.backstage.dropped = vec![(vec![path], LetGo::At(0, 0))];
     let new = Timeline::default();
     assert_ne!((new.frame, new.fps.rate()), ((320, 180), 25.0));
     let put = |b: &Bench| b.timeline().clips().next().is_some();
@@ -236,6 +236,40 @@ fn what_arrives_during_a_render_waits_for_its_end() {
     b.until("put down", |b| b.clips(RowKind::Picture).len() == 2);
 }
 
+/// **A file let go of for a clip is what that clip plays**, once it is here and measured. One
+/// that does not fit there is in the project and says so.
+#[test]
+fn a_file_from_outside_takes_a_clips_place() {
+    let mut b = Bench::new("replace");
+    wav(&b.outside("one.wav"), 3);
+    wav(&b.outside("two.wav"), 2);
+    let one = b.import("one.wav");
+    b.place(&[Source::Sound(one)]);
+    let was = b.clips(RowKind::Sound)[0].clone();
+    let undo = b.app.undo_len();
+    let two = b.outside("two.wav");
+    let plays = |b: &Bench, file: &str| b.clips(RowKind::Sound)[0].source.asset() == Some(file);
+    b.app.hold_for_timeline(b.node, vec![two.clone()]);
+    b.app.backstage.dropped = vec![(vec![two.clone()], LetGo::On(was.id))];
+    b.until("replaced", |b| plays(b, "assets/two.wav"));
+    let now = b.clips(RowKind::Sound);
+    assert_eq!((now.len(), now[0].id, now[0].start), (1, was.id, was.start));
+    // Two seconds, at thirty frames a second: no longer than the file.
+    assert_eq!(now[0].length, 60);
+    assert_eq!(b.app.undo_len(), undo + 1);
+    assert!(b.app.undo());
+
+    let logo = b.outside("logo.png");
+    picture(&logo);
+    b.app.hold_for_timeline(b.node, vec![logo.clone()]);
+    b.app.backstage.dropped = vec![(vec![logo], LetGo::On(was.id))];
+    b.until("said", |b| {
+        b.app.file_status().contains("not replaced: logo.png")
+    });
+    assert!(plays(&b, "assets/one.wav"));
+    assert!(b.app.project().resolve("assets/logo.png").is_file());
+}
+
 /// What a timeline does not take is said, and what was let go of with it still goes on.
 #[test]
 fn what_no_row_holds_is_refused_in_words() {
@@ -259,7 +293,7 @@ fn what_no_row_holds_is_refused_in_words() {
     // The rows name what they take; the rest is still this drop's.
     let files = vec![folder, notes, logo.clone()];
     b.app.hold_for_timeline(b.node, files);
-    b.app.backstage.dropped = vec![(vec![logo], 10, 0)];
+    b.app.backstage.dropped = vec![(vec![logo], LetGo::At(10, 0))];
     b.frame();
     let said = b.app.file_status().to_owned();
     assert!(said.contains("holiday is a folder"), "{said}");

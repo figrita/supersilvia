@@ -14,8 +14,8 @@ use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::{ClipId, Frames, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, Media, State, View};
+use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -33,7 +33,7 @@ pub(super) struct Backstage {
     /// Files let go of over the window while this timeline was in front, and where its rows say
     /// that was, once they have been drawn.
     held: Option<(NodeId, Vec<PathBuf>)>,
-    dropped: Vec<(Vec<PathBuf>, Frames, usize)>,
+    dropped: Vec<(Vec<PathBuf>, LetGo)>,
     /// Where the rows are, on a frame that has drawn them: they show what is in the hand
     /// themselves.
     pub(super) rows: Option<Rect>,
