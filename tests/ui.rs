@@ -10550,8 +10550,9 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.get_by_label("asset card gumbasia.webm").click();
     h.run_steps(4);
     assert!(h.query_by_label("search media").is_some());
-    // The six bytes are no clip, which the decoder says on its own thread, in its own time.
-    for _ in 0..200 {
+    // The six bytes are no clip, which the decoder says on its own thread, in its own time: a
+    // second here, and many times that on a machine with other work.
+    for _ in 0..3000 {
         if h.query_by_label_contains("gumbasia.webm: ").is_some() {
             break;
         }
