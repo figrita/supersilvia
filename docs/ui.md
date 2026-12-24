@@ -3292,7 +3292,8 @@ whether it is open or closed, which is what says *this part of the node is here,
 the same thing the scope and the preview already say. The bar is drawn on the body's own
 ground rather than on a banded row, and it takes no turn in the row alternation, so the rows
 under it keep the banding they had. The button reads **Render**, and while that Output's render runs it reads
-**Cancel n / N** with the progress filling it from the left: the button is the progress bar,
+**Cancel n / N** with the progress filling it from the left and its words dark over what is
+filled: the button is the progress bar,
 which is where silvia puts its own. A click is a `RenderRequest` — not a command, since a
 render is done to the instrument — and `App` starts or cancels from it. Where it is to be saved as
 a video and no hardware encoder here [works](media.md#which-encoder-works), it reads **No video
