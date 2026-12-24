@@ -13,6 +13,13 @@
 //! reading counts by how close it is to the Key Color. Their mean is the screen's color here.
 //! Where none of them is the screen, inside a person, it is the Key Color.
 //!
+//! **A reading around the fragment that is alone is not taken at its word.** Inside a person one
+//! may land on their own soft edge and be half a screen, and so weak a green makes a dark green
+//! pocket a part of the screen, in a line down it. The Key Color outweighs such a one, and counts for
+//! nothing where another agrees with it or the fragment is the screen itself, as in the gap between
+//! an arm and a side. The price is a soft edge before a screen much duller than the Key Color, which
+//! holds its cover a little longer. The screen's own color as the Key Color has none of that.
+//!
 //! **A distance is a share of the screen color's own strength.** Both colors go to YCbCr, and
 //! the length between their Cb/Cr pairs is divided by the length of the screen's own pair, so 0
 //! is the screen and 1 is as far from it as gray is. A pure green, a camera's green and a dull
@@ -34,9 +41,10 @@
 //!
 //! **Spill Suppression works on all that is kept.** The light a screen throws on a person lies
 //! on skin and cloth the key keeps in full, so it does not ask the key. What lead is left is
-//! light of the screen's color, and as much of that color is taken off as makes the lead. A
-//! limit of the mean alone turns yellow to orange, and of the larger channel alone leaves a
-//! green rim on skin. A red or a gray key has no lead and takes nothing.
+//! light of the screen's color, and as much of the Key Color is taken off as makes the lead: what is
+//! read near by may be a weak green, which would take the light out with the spill. A limit of the
+//! mean alone turns yellow to orange, and of the larger channel alone leaves a green rim on skin. A
+//! red or a gray key has no lead and takes nothing.
 //!
 //! It is `Category::Effect`, not `Color`, by the test in [nodes.md]: it reads the picture
 //! somewhere other than under the fragment.
@@ -105,19 +113,25 @@ node! {
         VaryingColor "background" "Background" = Control::color("#00000000"),
     ],
     wgsl_utils: [YCC_WGSL, APART_WGSL, LEAD_WGSL],
-    // The last reading is the fragment's own. The Key Color weighs next to nothing, so it is
-    // the screen only where no reading is. `pure` is 0 for a key that is neither green nor blue.
+    // The last reading is the fragment's own, and no two of the others cross an upright or a level
+    // edge at once. The Key Color weighs eight times a reading around it that is alone, and next to
+    // nothing where the rest add a third to the heaviest. `pure` is 0 for a key that is neither
+    // green nor blue.
     wgsl_common: "    let key = unpremultiply({keyColor}).rgb;
     let reach = max({threshold}, 1e-4);
     var picture = vec4f(0.0);
-    var around = vec4f(key, 1.0) * 3e-4;
+    var around = vec4f(0.0);
+    var most = 0.0;
     for (var i = 0; i < 9; i++) {
-        let turn = (f32(i) + 0.5) * 0.7853982;
+        let turn = (f32(i) + 0.25) * 0.7853982;
         let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
         picture = {input};
         let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
-        around += picture * near * near * near * near;
+        let weight = near * near * near * near;
+        around += picture * weight;
+        most = select(most, max(most, picture.a * weight), i < 8);
     }
+    around += vec4f(key, 1.0) * max(32.0 * most - 24.0 * around.a, 1e-3);
     let foreground = unpremultiply(picture).rgb;
     let screen = around.rgb / around.a;
     let blue = key.b > key.g;
@@ -132,8 +146,8 @@ node! {
     outputs: [
         VaryingColor "color" "Color" = "    let bg = {background};
     let person = max(foreground - screen * (1.0 - mask), vec3f(0.0));
-    let spilled = pure * max(screen_lead(person, blue), 0.0) / screenLead;
-    let cleaned = max(person - screen * (spilled * clamp({spill}, 0.0, 1.0)), vec3f(0.0));
+    let spilled = pure * max(screen_lead(person, blue), 0.0) / max(screen_lead(key, blue), 0.05);
+    let cleaned = max(person - key * (spilled * clamp({spill}, 0.0, 1.0)), vec3f(0.0));
     let whole = mask * max(foreground, vec3f(1.0));
     let kept = vec4f(min(cleaned, whole), mask) * picture.a;
     return kept + bg * (1.0 - kept.a);",

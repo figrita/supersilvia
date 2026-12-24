@@ -1735,8 +1735,9 @@ screen's share out of the color, and lays what is left over the Background at `a
 has to know the screen's own color at that place, which is darker in a corner and duller in a
 shadow, so it reads the picture at the fragment and at eight places around it, a tenth of the
 frame's height away, and takes the mean of what is near the Key Color. Inside a person, where
-no reading is the screen, the Key Color stands in. It is an `Effect` for that, and nine samples of
-everything upstream.
+no reading is the screen, the Key Color stands in, and so it does where one reading alone is:
+that one may be on the person's own soft edge, and half a screen. It is an `Effect` for that, and
+nine samples of everything upstream.
 
 How far a color is from the screen is the larger of two measures. Both are 0 at the screen and 1
 about as far from it as gray is, so one Threshold and Softness fit every green, and picking the
@@ -1757,9 +1758,9 @@ the screen's light on it is still solid. An edge of a person who leans from the 
 skin does from green, is whole from a little over half its share on, which leaves it slightly wide.
 
 **Spill Suppression** works on all that is kept, since the light a screen throws lies on skin and
-cloth the key keeps in full. What lead is left is the screen's light, and as much of the screen's
-color is taken off as makes it. A limit of the mean alone turns yellow orange, and of the larger
-alone leaves a green rim on skin. Its default is 1, all of the light. Lower keeps more of a teal
+cloth the key keeps in full. What lead is left is the screen's light, and as much of the Key Color
+is taken off as makes it. A limit of the mean alone turns yellow orange, and of the larger alone
+leaves a green rim on skin. Its default is 1, all of the light. Lower keeps more of a teal
 or a lime shirt's own color, and 0 leaves what is kept as it is.
 
 The measures read the picture's own color, unpremultiplied, and what is kept, scaled by the

@@ -1179,6 +1179,90 @@ fn spill_is_taken_off_what_is_kept() {
     assert!(yellow[1] >= 180, "yellow turned orange: {yellow:?}");
 }
 
+/// A patch of one color in somebody is one color still when it is keyed, though what is read around
+/// it crosses their soft edge into the screen: no pixel of it is over two steps from the next.
+#[test]
+fn a_flat_patch_beside_a_soft_edge_stays_flat() {
+    const SIZE: usize = 256;
+    // This color, as wide about the middle and as soft at its sides, over what there is.
+    let upright = |g: &mut Graph, under: PortRef, color, width, feather| {
+        let color = swatch(g, bytes(color));
+        let [cut, over] = ["mask", "layerblend"].map(|slug| add(g, slug));
+        nodes::set_option(g.get_mut(cut).unwrap(), "shape", "rectangle".into());
+        for (key, value) in [("width", width), ("height", 4.0), ("feather", feather)] {
+            set(g, cut, key, value);
+        }
+        for (from, to) in [
+            (PortRef::new(color, "output"), PortRef::new(cut, "input")),
+            (under, PortRef::new(over, "background")),
+            (PortRef::new(cut, "color"), PortRef::new(over, "foreground")),
+        ] {
+            g.connect(from, to).unwrap();
+        }
+        PortRef::new(over, "output")
+    };
+    let dull = [[50, 120, 60], [80, 150, 88]];
+    for screen in SCREENS {
+        for patch in [[53, 79, 62], [212, 172, 30], [220, 170, 140]] {
+            for (feather, picked) in [(0.05, false), (0.2, false), (0.05, true), (0.2, true)] {
+                if patch == [53, 79, 62] && dull.contains(&screen) {
+                    continue;
+                }
+                let mut g = Graph::new();
+                let ground = swatch(&mut g, bytes(screen));
+                let ground = PortRef::new(ground, "output");
+                let person = upright(&mut g, ground, [135, 135, 140], 1.0, feather);
+                let person = upright(&mut g, person, patch, 0.76, 0.0);
+                let [key, out] = ["chromakey", "output"].map(|slug| add(&mut g, slug));
+                g.connect(person, PortRef::new(key, "input")).unwrap();
+                if picked {
+                    set_color(&mut g, key, "keyColor", bytes(screen));
+                }
+                let keyed = PortRef::new(key, "color");
+                g.connect(keyed, PortRef::new(out, "input")).unwrap();
+                let row = &rendered(&g, out, SIZE as u32)[SIZE / 2 * SIZE..][..SIZE];
+                for (at, two) in row[82..174].windows(2).enumerate() {
+                    let apart = two[0].iter().zip(two[1]).map(|(a, b)| a.abs_diff(b)).max();
+                    assert!(
+                        apart <= Some(2),
+                        "{patch:?} before {screen:?}, picked {picked}, at {at}: {two:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A small hole in somebody that the screen shows through is cut to nothing, though all that is read
+/// around it is them: no screen is too dull for that.
+#[test]
+fn a_gap_in_somebody_is_cut() {
+    const SIZE: usize = 64;
+    for screen in SCREENS {
+        let mut g = Graph::new();
+        let green = swatch(&mut g, bytes(screen));
+        let cloth = swatch(&mut g, bytes([135, 135, 140]));
+        let [gap, over, key, out] =
+            ["mask", "layerblend", "chromakey", "output"].map(|slug| add(&mut g, slug));
+        for (key, value) in [("width", 0.2), ("height", 0.2), ("feather", 0.05)] {
+            set(&mut g, gap, key, value);
+        }
+        for (from, to) in [
+            ((green, "output"), (gap, "input")),
+            ((cloth, "output"), (over, "background")),
+            ((gap, "color"), (over, "foreground")),
+            ((over, "output"), (key, "input")),
+            ((key, "color"), (out, "input")),
+        ] {
+            g.connect(PortRef::new(from.0, from.1), PortRef::new(to.0, to.1))
+                .unwrap();
+        }
+        let row = &rendered(&g, out, SIZE as u32)[SIZE / 2 * SIZE..][..SIZE];
+        assert_eq!(row[SIZE / 2], [0; 4], "{screen:?}");
+        assert_eq!(row[SIZE / 4], [135, 135, 140, 255], "{screen:?}");
+    }
+}
+
 /// A soft edge between a person and a screen is keyed as the share of the person it is. A strip
 /// that goes from cloth to screen, over nothing, comes out as the cloth times its cover, whether
 /// the screen is as bright as the Key Color, dimmer or yellower. Skin and dark hair, which lean
@@ -1207,7 +1291,7 @@ fn a_soft_edge_loses_the_screen_and_keeps_its_share() {
     assert!(cover.iter().filter(|c| (1..255).contains(&c[0])).count() >= 8);
     for screen in [[56, 176, 72], [50, 120, 60], [100, 170, 50]] {
         for (what, person, off) in [
-            ("cloth", [135, 135, 140], 0.27),
+            ("cloth", [135, 135, 140], 0.28),
             ("skin", [220, 170, 140], 0.45),
             ("hair", [66, 44, 32], 0.35),
         ] {
