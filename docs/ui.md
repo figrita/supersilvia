@@ -4702,7 +4702,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
 **What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's
-pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it),
+pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it,
+and drawn on a curve that lifts what is quiet, so that speech has words with pauses between them),
 its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
 chain where it is linked. Each kind has a color of the theme's: files, patches, words and sounds. A
 color clip is its own color, or its gradient, and what is written on it is black or white, whichever
