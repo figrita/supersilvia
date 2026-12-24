@@ -1134,6 +1134,111 @@ fn a_click_on_a_tile_puts_a_look_on() {
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
 }
 
+/// **What words look like is kept with one click and is there for every project**: named by typing,
+/// put on by its tile, and taken away again with the words that are in it as they were.
+#[test]
+fn a_look_is_kept_named_and_taken_away() {
+    let mine = Style {
+        ink: Ink([255, 0, 0, 255]),
+        align: Align::Left,
+        size: 210,
+        ..look("Clean")
+    };
+    let kept = |tab: &Tab<'_>| -> Vec<Look> { tab.h.state().preferences().looks.clone() };
+    let has = |tab: &Tab<'_>, name: &str| tab.h.query_by_label(name).is_some();
+    let says = |tab: &mut Tab<'_>, name: &str| {
+        tab.h.event(egui::Event::Text(name.into()));
+        tab.key(egui::Key::Enter);
+        tab.h.run_steps(2);
+    };
+    let mut tab = two_texts(&mine, &look("Yellow"));
+    // What two texts have is no one look, and what is in one already is kept.
+    for chosen in [&[10, 11][..], &[11]] {
+        tab.select(chosen);
+        tab.h.get_by_label("keep this look").click();
+        tab.h.run_steps(2);
+        assert_eq!(kept(&tab), [], "{chosen:?}");
+    }
+
+    tab.select(&[10]);
+    let under = tab.rect("section Letters");
+    tab.h.get_by_label("keep this look").click();
+    tab.h.run_steps(3);
+    assert!(has(&tab, "look name"));
+    assert_eq!(tab.rect("section Letters"), under, "nothing moves for it");
+    says(&mut tab, "Sunday");
+    let sunday = Look {
+        name: "Sunday".into(),
+        style: mine.clone(),
+    };
+    assert_eq!(kept(&tab), std::slice::from_ref(&sunday));
+    assert!(tab.h.get_by_label("look Sunday").rect().is_positive());
+    tab.h.get_by_label("keep this look").click();
+    tab.h.run_steps(3);
+    assert_eq!(kept(&tab).len(), 1, "these words are in it");
+
+    // Another text, whose size and side are its own.
+    tab.select(&[11]);
+    wear(&mut tab, "Sunday");
+    let worn = Style {
+        ink: mine.ink,
+        size: look("Yellow").size,
+        ..look("Clean")
+    };
+    assert_eq!(style(&tab, 11), worn);
+
+    // A name that is taken has a number after it, and no name is none.
+    for (typed, named) in [("Clean", "Clean 2"), ("  ", "Clean 2"), ("Mine", "Mine")] {
+        let was = kept(&tab)[0].name.clone();
+        let tile = tab.h.get_by_label(&format!("look {was}")).rect().center();
+        tab.secondary(tile);
+        tab.h.get_by_label("Rename").click();
+        tab.h.run_steps(3);
+        says(&mut tab, typed);
+        assert_eq!(kept(&tab)[0].name, named);
+    }
+    let tile = tab.h.get_by_label("look Mine").rect().center();
+    tab.secondary(tile);
+    tab.h.get_by_label("Remove").click();
+    tab.h.run_steps(2);
+    assert_eq!(kept(&tab), []);
+    assert!(!has(&tab, "look Mine"));
+    assert_eq!(style(&tab, 10), mine);
+    assert_eq!(style(&tab, 11), worn);
+    // It is not of the project, so nothing of it is undone.
+    assert!(tab.h.state_mut().undo());
+    tab.h.run_steps(2);
+    assert_eq!(style(&tab, 11), look("Yellow"));
+}
+
+/// A look's name is left as it was with `Escape`, and is what was typed where its field goes.
+#[test]
+fn a_name_being_typed_is_said_when_its_field_goes() {
+    let mine = Style {
+        capitals: true,
+        ..look("Clean")
+    };
+    let name = |tab: &Tab<'_>| tab.h.state().preferences().looks[0].name.clone();
+    let mut tab = two_texts(&mine, &look("Yellow"));
+    tab.select(&[10]);
+    tab.h.get_by_label("keep this look").click();
+    tab.h.run_steps(3);
+    tab.h.event(egui::Event::Text("Sun".into()));
+    tab.h.run_steps(2);
+    tab.key(egui::Key::Escape);
+    tab.h.run_steps(2);
+    assert_eq!(name(&tab), "My look");
+    let tile = tab.h.get_by_label("look My look").rect().center();
+    tab.secondary(tile);
+    tab.h.get_by_label("Rename").click();
+    tab.h.run_steps(3);
+    tab.h.event(egui::Event::Text("Moon".into()));
+    tab.h.run_steps(2);
+    tab.select(&[]);
+    tab.h.run_steps(3);
+    assert_eq!(name(&tab), "Moon");
+}
+
 /// What a panel goes round and what lights a word are asked once there is one, and forgotten
 /// with it, so words that look the same are in the same look.
 #[test]
