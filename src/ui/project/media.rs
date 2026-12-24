@@ -636,16 +636,18 @@ fn one(
         picture.filter(|_| why.is_none()),
         rect,
     );
-    // Why there is no picture is where it would be, under the icon that is.
+    // Why there is no picture is where it would be, under the icon that is. Its place is taken
+    // whether or not there is a reason: one that comes between a press and its release would give
+    // every button below another id, and the click would be lost.
+    let under = rect
+        .with_min_y(rect.center().y + 32.0)
+        .shrink2(vec2(8.0, 0.0));
+    let within = UiBuilder::new()
+        .max_rect(under)
+        .layout(Layout::top_down(Align::Center));
+    let mut under = ui.new_child(within);
     if let Some(why) = why {
-        let under = rect
-            .with_min_y(rect.center().y + 32.0)
-            .shrink2(vec2(8.0, 0.0));
-        let within = UiBuilder::new()
-            .max_rect(under)
-            .layout(Layout::top_down(Align::Center));
-        let why = eframe::egui::RichText::new(why).color(theme.text_muted());
-        ui.new_child(within).label(why);
+        under.label(eframe::egui::RichText::new(why).color(theme.text_muted()));
     }
     outline(ui, rect, theme.border_subtle());
     ui.add_space(4.0);
@@ -692,17 +694,20 @@ fn one(
     }
 
     name_row(ui, state, page, file, theme, actions);
-    let format = shown.map(|s| format_of(s, kind)).unwrap_or_default();
+    let read = shown.map(|s| format_of(s, kind)).unwrap_or_default();
+    let format = if read.is_empty() && why.is_some() {
+        "Unknown"
+    } else {
+        &read
+    };
     let what = if file.info.frames > 0 {
         "PNG sequence".to_owned()
     } else {
         format!("{} ({})", kind.label(), stem_of(file).1.to_uppercase())
     };
     fact(ui, "Type", &what, theme);
-    // There from the start, so the line arriving moves nothing.
-    if failed.is_none() {
-        fact(ui, "Format", &format, theme);
-    }
+    // Always a row, so the line arriving moves nothing.
+    fact(ui, "Format", format, theme);
     fact(ui, "Size", &size_of(file.info.size), theme);
     let came = if file.info.is_made() { "Made" } else { "Added" };
     fact(ui, came, &file.added, theme);

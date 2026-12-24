@@ -10689,8 +10689,8 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.get_by_label("asset card gumbasia.webm").click();
     h.run_steps(4);
     assert!(h.query_by_label("search media").is_some());
-    // Why is said once, and there is no row for a format it has not.
-    until(&mut h, |h| h.query_by_label("Format").is_none());
+    // Why is said once, and the row for its format says there is none that can be read.
+    until(&mut h, |h| h.query_by_label("Unknown").is_some());
     assert_eq!(h.query_all_by_label_contains("gumbasia.webm: ").count(), 1);
     h.snapshot("project_tab");
     std::fs::remove_dir_all(&dir).ok();

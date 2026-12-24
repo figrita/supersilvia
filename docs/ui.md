@@ -292,8 +292,8 @@ a button back to them. They hold:
 - **its name**, typed over, without its ending. A name is [the file's
   everywhere](architecture.md#assets), so every node goes on playing it. A painting's is not
   editable, since its node names it.
-- what it is, its format where it has one that can be read, its size and when it came. The card of
-  a file that can't be read, or whose picture can't, says that.
+- what it is, its format, its size and when it came. The format of a file that can't be read is
+  *Unknown*. The card of such a file, or of one whose picture can't be read, says that.
 - **Used by**: every node that plays it and the Main Input where it does, each going there when
   it is clicked, the way a cross-workspace tag does.
 - **Replace…** points everything in the graph that plays it at another file, as one undo step.
