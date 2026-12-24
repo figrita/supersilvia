@@ -241,6 +241,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let on = letterbox(room, w as f32 / h as f32);
     let first = out.effects.thumbnails.len();
     picture(ui, view, on, out);
+    out.color_of = before_effects(ui, view, on);
     let upright = h > w;
     if desk.viewer.safe {
         safe::show(ui.painter(), on, upright);
@@ -382,6 +383,34 @@ fn choose(desk: &mut Desk, timeline: &Timeline, clip: Option<ClipId>, more: bool
     } else {
         desk.selected.extend(clips);
     }
+}
+
+/// The clip whose own picture an [eyedropper](crate::ui::eyedropper) is to read, and where on it:
+/// one that has the color's node among its effects and is under the pointer.
+///
+/// What is on screen there is what the patch made. A key's screen is gone from that, and it is the
+/// screen's color that is wanted.
+fn before_effects(ui: &Ui, view: &View<'_>, on: Rect) -> Option<(ClipId, [f32; 2])> {
+    let (at, node) = crate::ui::eyedropper::pointed(ui.ctx())?;
+    let node = node?;
+    let now = view.timeline.fps.frame(view.head.at);
+    let place = |id: ClipId| {
+        let clip = view.timeline.clip(id)?;
+        let chain = view.chains.get(view.chains.home(clip)?)?;
+        let lying = Lying::of(clip, now, view, on)?;
+        let from = lying.along(at - lying.middle) / lying.half.y;
+        let across = if lying.mirror { -from.x } else { from.x };
+        let there = chain.effects.contains(&node) && on.contains(at) && lying.holds(at);
+        there.then_some((id, [across, -from.y]))
+    };
+    let layers = view
+        .timeline
+        .layers(now, |_| Some(Picture::Output(view.node)));
+    let clips = layers.iter().rev().flat_map(|layer| {
+        let over = layer.over.as_ref().map(|over| over.clip);
+        over.into_iter().chain([layer.clip])
+    });
+    clips.into_iter().find_map(place)
 }
 
 /// The frontmost clip whose picture is under a point.

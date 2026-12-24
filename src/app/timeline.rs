@@ -267,6 +267,10 @@ impl App {
             self.draw_levels(ui, node, levels);
         }
         self.apply_canvas(ui, out.effects);
+        // After the frame's own picture was offered, which this is read in place of.
+        if let Some((clip, at)) = out.color_of {
+            self.offer_clip(node, clip, at);
+        }
         true
     }
 

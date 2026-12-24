@@ -280,6 +280,9 @@ pub struct Drawn {
     pub voice: Option<VoiceAsk>,
     /// Where the levels of the picture go, while they are shown.
     pub levels: Option<Levels>,
+    /// The clip a color is taken from, as it is before its effects, and where on its picture: as
+    /// a shader reads its Output, from the middle, up, and 1 at the top.
+    pub color_of: Option<(ClipId, [f32; 2])>,
 }
 
 /// The slot for the levels of the picture, and where each scope is in it.

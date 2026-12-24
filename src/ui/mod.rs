@@ -14,6 +14,7 @@ pub mod check;
 pub mod color;
 pub mod context;
 pub mod emoji;
+pub mod eyedropper;
 pub mod far;
 pub mod formula;
 pub mod history;
@@ -2732,7 +2733,8 @@ pub(in crate::ui) fn popups(
                 });
             match value {
                 Some(value) => {
-                    let (changed, dismissed) = color::picker(ui, at, (node, key), value, theme);
+                    let (changed, dismissed) =
+                        color::picker(ui, at, (node, key), Some(node), value, theme);
                     if let Some(next) = changed {
                         fx.commands.push(Command::SetControl {
                             node,
