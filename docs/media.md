@@ -1285,6 +1285,9 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
 - **A clip begins and ends on a whole sample**, so clips that meet have no sample between them and
   none twice. At its own speed a clip's samples come out untouched, and one cut in two is, sample
   for sample, the one it was.
+- **A hard cut does not tick**: a clip that neither fades nor crosses another there comes in and goes
+  out over two thousandths of a second. Not where the clip beside it goes on with the same sound,
+  where nothing is cut; where that is only louder or quieter, the change is eased instead.
 - **Clips that overlap cross-fade at equal power**: a cosine going and a sine coming. A clip's own
   fades are straight lines, over that. A volume with keys is read at every sample.
 - **At another speed it keeps its pitch** (`audio/stretch.rs`): it is laid from short grains of the

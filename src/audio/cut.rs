@@ -11,6 +11,10 @@
 //! sample between them and none twice. Played as it was recorded a clip's samples come out
 //! untouched, so one cut in two is, sample for sample, the one it was.
 //!
+//! **A hard cut does not tick.** A clip that neither fades nor crosses another comes in and goes out
+//! over [`EASE`], unless the one beside it goes on with the same sound: then nothing is cut, and
+//! only a volume that is another there is eased into.
+//!
 //! **At another speed it keeps its pitch**, laid from the grains of its take ([`super::takes`]).
 //! It goes as tape does, up and down with the speed, where the clip says so and until its grains are
 //! there.
@@ -28,7 +32,7 @@
 use super::clean::{self, Levels, Measured};
 use super::scrub::Scrub;
 use super::stretch::Grains;
-use super::takes::Takes;
+use super::takes::{Takes, goes_on};
 use super::tape::{Stereo, grid};
 use super::track::{
     ASLEEP, CONTINUOUS, Listener, Loading, RATE, Read, SLOWEST, Track, between, joined, middle,
@@ -39,6 +43,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// How long a clip takes to come in or go out where it is cut hard, in samples: two thousandths of a
+/// second, which is over before it is heard as a fade.
+const EASE: f64 = RATE as f64 * 0.002;
 
 /// Under a sample's rounding: a place this near a whole sample is on it.
 const TINY: f64 = 1e-4;
@@ -84,15 +92,18 @@ pub fn mix<'a>(
             };
             // It fades across one that is heard.
             let on = |clip: &&Clip| !clip.off;
-            let before = i.checked_sub(1).map(|i| &row.clips[i]);
-            let before = before.filter(on).map(|c| edges(c).1);
-            let after = row.clips.get(i + 1).filter(on).map(|c| edges(c).0);
+            let before = i.checked_sub(1).map(|i| &row.clips[i]).filter(on);
+            let after = row.clips.get(i + 1).filter(on);
             Voice {
                 clip,
                 track,
                 levels: file.and_then(&levels),
                 fps: timeline.fps,
-                over: (before, after),
+                over: (before.map(|c| edges(c).1), after.map(|c| edges(c).0)),
+                least: (
+                    before.map_or(0.0, |before| join(before, clip, timeline.fps).1),
+                    after.map_or(0.0, |after| join(clip, after, timeline.fps).0),
+                ),
                 grains: grains(clip.id),
             }
             .sing(stretch, &mut out);
@@ -107,6 +118,22 @@ fn edges(clip: &Clip, fps: Fps) -> (f64, f64) {
     (at(clip.start), at(clip.end()))
 }
 
+/// How much of its volume `clip` keeps at its end, and how much the one `after` it has at its start.
+/// All of it where that is more of the same sound, and none where it is not; where it is another
+/// volume, the louder is as loud there as the other.
+fn join(clip: &Clip, after: &Clip, fps: Fps) -> (f32, f32) {
+    let whole = clip.fade.1 == 0 && after.fade.0 == 0 && clip.clean == after.clean;
+    if !whole || !goes_on(clip, after, fps) {
+        return (0.0, 0.0);
+    }
+    let volumes = (
+        clip.knob_at(Knob::Volume, clip.length as f64),
+        after.knob_at(Knob::Volume, 0.0),
+    );
+    let part = |of: f32, other: f32| if of - other > 1e-4 { other / of } else { 1.0 };
+    (part(volumes.0, volumes.1), part(volumes.1, volumes.0))
+}
+
 /// One clip in the mix.
 struct Voice<'a> {
     clip: &'a Clip,
@@ -115,6 +142,9 @@ struct Voice<'a> {
     fps: Fps,
     /// Where the clip before it ends and the one after it starts, in samples of the timeline.
     over: (Option<f64>, Option<f64>),
+    /// How much of its volume it has at its very start and end, where it neither fades nor crosses
+    /// another there ([`EASE`]).
+    least: (f32, f32),
     /// What it is laid from, and the sample of the timeline that begins on.
     grains: Option<(&'a Grains, i64)>,
 }
@@ -221,12 +251,25 @@ impl Voice<'_> {
         let quarter = std::f64::consts::FRAC_PI_2;
         if let Some(before) = self.over.0.filter(|e| *e > start) {
             gain *= (across(start, before) * quarter).sin();
+        } else if self.clip.fade.0 == 0 {
+            gain *= eased(place - start, self.least.0);
         }
         if let Some(after) = self.over.1.filter(|s| *s < end) {
             gain *= (across(after, end) * quarter).cos();
+        } else if self.clip.fade.1 == 0 {
+            gain *= eased(end - place, self.least.1);
         }
         gain as f32
     }
+}
+
+/// How loud a clip is so many samples from an edge it is at `least` at.
+fn eased(gone: f64, least: f32) -> f64 {
+    let (part, least) = ((gone / EASE).clamp(0.0, 1.0), f64::from(least));
+    if part >= 1.0 || least >= 1.0 {
+        return 1.0;
+    }
+    least + (1.0 - least) * part * part * (3.0 - 2.0 * part)
 }
 
 /// How long until a file that could not be read is tried again.
@@ -727,11 +770,61 @@ mod tests {
         let mut clip = sound(9, 2, 3);
         clip.from = 0.25;
         let out = all(&cut(vec![clip]), &track, 0, 10_000);
-        // Frame 2 is sample 3200, and 3 frames are 4800. 0.25 s in is sample 12000.
-        assert_eq!(out[3199], [0.0; 2]);
-        assert_eq!(count(out[3200]), 12_000);
-        assert_eq!(count(out[7999]), 16_799);
-        assert_eq!(out[8000], [0.0; 2]);
+        // Frame 2 is sample 3200, and 3 frames are 4800. 0.25 s in is sample 12000. It is all there
+        // from 96 samples in to 96 before its end.
+        assert_eq!(out[..3200], [[0.0; 2]; 3200]);
+        assert_eq!(count(out[3296]), 12_096);
+        assert_eq!(count(out[7904]), 16_704);
+        assert!(out[3201][0] > 0.0 && out[7999][0] > 0.0);
+        assert_eq!(out[8000..], [[0.0; 2]; 2000]);
+    }
+
+    /// A sound at a half that is cut to another place of its file, or ends: it comes and goes by
+    /// `3x² - 2x³` of the 96 samples it has, which is 5/32 a quarter of the way, and a half half way.
+    #[test]
+    fn a_hard_cut_is_eased_and_one_that_cuts_nothing_is_not() {
+        let halves = Track::from_samples(vec![0.5; 2 * SECOND]);
+        let mut next = sound(10, 10, 10);
+        next.from = 1.0;
+        let at_cut = |change: &dyn Fn(&mut Clip, &mut Clip)| {
+            let (mut clip, mut next) = (sound(9, 0, 10), next.clone());
+            change(&mut clip, &mut next);
+            let out = all(&cut(vec![clip, next]), &halves, 16_000 - 96, 193);
+            [0, 48, 72, 96, 120, 144, 192].map(|i| (out[i][0] * 1024.0).round() / 1024.0)
+        };
+        let dip = [0.5, 0.25, 0.078_125, 0.0, 0.078_125, 0.25, 0.5];
+        assert_eq!(at_cut(&|_, _| ()), dip);
+        let goes_on = |next: &mut Clip| next.from = 1.0 / 3.0;
+        assert_eq!(at_cut(&|_, next| goes_on(next)), [0.5; 7]);
+        // From the same place backwards, or of another file.
+        let cuts: [&dyn Fn(&mut Clip); 2] = [&|next| next.speed = -1.0, &|next| {
+            next.source = Source::Sound("b".into())
+        }];
+        for change in cuts {
+            let both = |_: &mut Clip, next: &mut Clip| {
+                goes_on(next);
+                change(next);
+            };
+            assert_eq!(at_cut(&both), dip);
+        }
+        // Half as loud from there on: it goes down before the cut, and not to nothing.
+        let quieter = at_cut(&|_, next| {
+            goes_on(next);
+            next.set(Knob::Volume, 0.5);
+        });
+        assert_eq!(quieter, [0.5, 0.375, 0.289_062_5, 0.25, 0.25, 0.25, 0.25]);
+        let louder = at_cut(&|clip, next| {
+            goes_on(next);
+            clip.set(Knob::Volume, 0.5);
+        });
+        assert_eq!(louder, [0.25, 0.25, 0.25, 0.25, 0.289_062_5, 0.375, 0.5]);
+        // What fades is not eased as well: a frame of it is 1600 samples.
+        let fades = at_cut(&|clip, next| (clip.fade.1, next.fade.0) = (1, 1));
+        let left = [96.0, 48.0, 24.0, 0.0, 24.0, 48.0, 96.0].map(|by: f32| by / 1600.0 * 0.5);
+        assert!(
+            fades.iter().zip(left).all(|(a, b)| (a - b).abs() < 1e-3),
+            "{fades:?}"
+        );
     }
 
     #[test]
@@ -878,13 +971,13 @@ mod tests {
         let mut back = sound(9, 0, 5);
         (back.from, back.speed) = (4.0 / 30.0, -1.0);
         let out = all(&cut(vec![back]), &track, 0, 8000);
-        for i in [0, 1, 1599, 1600, 7998, 7999] {
+        for i in [96, 97, 1599, 1600, 7903, 7904] {
             assert_eq!(count(out[i]), 7999 - i as i64, "sample {i}");
         }
         let mut fast = sound(9, 0, 5);
         fast.speed = 2.0;
         let out = all(&cut(vec![fast]), &track, 0, 8000);
-        for i in [0, 1, 4000, 7999] {
+        for i in [96, 97, 4000, 7904] {
             assert_eq!(count(out[i]), 2 * i as i64, "sample {i}");
         }
         let mut held = sound(9, 0, 5);
@@ -1215,8 +1308,14 @@ mod tests {
 
     #[test]
     fn it_plays_its_last_frame_out_and_is_silent() {
-        let ones = Track::from_samples(vec![0.5; SECOND]);
-        let mut show = Show::new(cut(vec![sound(9, 0, 10)]), ones);
+        // A sound that goes on after what is played.
+        let upto = |end| {
+            let mut timeline = cut(vec![sound(9, 0, 20)]);
+            timeline.range = Some((0, end));
+            timeline
+        };
+        let halves = Track::from_samples(vec![0.5; SECOND]);
+        let mut show = Show::new(upto(10), halves);
         // The end is at 1/3 s; it stops on frame 9, at 0.3.
         show.tick(0.0, 0.325);
         show.playing = false;
@@ -1231,8 +1330,8 @@ mod tests {
         assert!(show.out[500..].iter().all(|s| *s == [0.0; 2]));
 
         // Where a tick ends with it, the next eases from it.
-        let ones = Track::from_samples(vec![0.5; SECOND]);
-        let mut show = Show::new(cut(vec![sound(9, 0, 10)]), ones);
+        let halves = Track::from_samples(vec![0.5; SECOND]);
+        let mut show = Show::new(upto(10), halves);
         show.tick(0.0, 1.0 / 3.0 - 0.01);
         show.playing = false;
         show.tick(0.01, 0.3);
@@ -1382,7 +1481,9 @@ mod tests {
         // A frame is 1601.6 samples, so 30 are 48048, and the 107,700 before them 172,492,320.
         assert_eq!(first, Some(172_492_320));
         assert_eq!(played.len(), 480_480);
-        for (i, s) in played.iter().enumerate() {
+        // Each is cut hard, so the 96 samples at either end of it are quieter.
+        let whole = |(i, _): &(usize, &Stereo)| (96..=48_048 - 96).contains(&(i % 48_048));
+        for (i, s) in played.iter().enumerate().filter(whole) {
             assert_eq!(count(*s), (12_000 + i as i64 % 48_048) % 30_000, "{i}");
         }
     }
