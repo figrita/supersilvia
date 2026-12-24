@@ -253,11 +253,16 @@ impl Synth {
             .collect()
     }
 
-    /// Every timeline that moves: those something shows, and those that give a picture to a patch
-    /// something shows.
+    /// Every timeline that moves: those something shows, and those that give a picture or a number
+    /// to a patch something shows.
     pub(super) fn moving_timelines(&self) -> HashSet<NodeId> {
         let mut moving = self.shown_timelines();
         moving.extend(self.giving());
+        let rows = self.graph.iter().filter(|(_, n)| n.automation().is_some());
+        let looked_at = self.looked_at();
+        let goes = |id| self.graph.downstream_outputs(id).into_iter();
+        let rows = rows.filter(|(id, _)| goes(*id).any(|output| looked_at.contains(&output)));
+        moving.extend(rows.filter_map(|(id, _)| Some(self.graph.timeline_of(id)?.0)));
         moving
     }
 
@@ -361,8 +366,10 @@ impl Synth {
     pub(super) fn cue(&self, id: NodeId, timeline: &Timeline) -> Cue {
         let output = self.offline.as_ref().map(offline::Render::output);
         let filmed = self.filmed();
+        let head = self.heads.head(id, &self.transport, filmed.as_deref());
         Cue {
-            head: self.heads.head(id, &self.transport, filmed.as_deref()),
+            head,
+            frame: timeline.fps.frames(head.at),
             volume: if output == Some(id) {
                 1.0
             } else {
@@ -372,6 +379,21 @@ impl Synth {
             rendering: filmed.is_some_and(|filmed| filmed.contains(&id)),
             looked_at: self.looked_through(timeline),
         }
+    }
+
+    /// What an automation row moves by this tick: where its timeline is. In a film it is where the
+    /// film is, whether that is of the timeline or of a patch the row goes into.
+    pub(super) fn cue_of_row(&self, row: NodeId) -> Option<Cue> {
+        let (id, timeline) = self.graph.timeline_of(row)?;
+        let filmed = self.offline.as_ref().map(|_| [id]);
+        let filmed = filmed.as_ref().map(<[NodeId; 1]>::as_slice);
+        let head = self.heads.head(id, &self.transport, filmed);
+        let frame = timeline.fps.frames(head.at);
+        Some(Cue {
+            head,
+            frame,
+            ..Cue::default()
+        })
     }
 
     /// The Outputs clips of `timeline` are shown through that are looked at, or that another of

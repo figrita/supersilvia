@@ -386,12 +386,15 @@ impl Document {
         mine && self.drop_step()
     }
 
-    /// Drop the open gesture's step, where the hand is dragging on this timeline: a drag on its
-    /// rows put back, on the terms [`Self::cancel_scrub`] gives a scrub.
+    /// Drop the open gesture's step, where the hand is dragging on this timeline, or on this
+    /// automation row of one: a drag on its rows put back, on the terms [`Self::cancel_scrub`] gives a scrub.
     pub(in crate::app) fn cancel_timeline(&mut self, node: NodeId) -> bool {
         let mine = matches!(
             &self.gesture.hand,
             Some(Command::EditTimeline { node: n, edit }) if *n == node && edit.live
+        ) || matches!(
+            &self.gesture.hand,
+            Some(Command::SetValue { node: n, .. }) if *n == node
         );
         mine && self.drop_step()
     }

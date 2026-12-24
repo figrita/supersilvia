@@ -13,6 +13,7 @@
 //! **A row holds one clip at a time, except where two neighbors overlap, and the overlap is the
 //! transition.** What a row may hold is [`Row::check`], and every edit keeps it.
 
+pub mod automation;
 pub mod curve;
 pub mod edit;
 pub mod layer;

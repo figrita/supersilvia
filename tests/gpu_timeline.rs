@@ -21,8 +21,9 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::tape::Takes;
 use supersilvia::clock::Warmup;
 use supersilvia::command::Seed;
-use supersilvia::graph::{ControlValue, LayoutMode, NodeId, WorkspaceKind};
+use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, Value, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
+use supersilvia::nodes::automationrow;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, RowId, RowKind, Source};
@@ -323,6 +324,61 @@ fn a_film_is_the_same_with_patches_made_of_its_clips() {
     let again = project.pictures("patched again");
     for i in 0..FRAMES as usize {
         assert!(patched[i] == again[i], "frame {i} of a second film");
+    }
+}
+
+/// **A number a row moves is the same on every frame of a film as its keys have it**, from cold and
+/// after it was played: each frame is the one there is with the number put there by hand and no row.
+#[test]
+fn a_row_moves_its_number_in_a_film_as_its_keys_have_it() {
+    let Some(mut project) = Project::cold("tl-automation") else {
+        return;
+    };
+    let node = project.timeline;
+    let app = &mut project.app;
+    let patches = app.graph().default_workspace();
+    let [noise, board, mix, out] =
+        ["perlin", "checkerboard", "mix", "output"].map(|s| add_on(app, s, patches));
+    connect(app, (noise, "color"), (mix, "a"));
+    connect(app, (board, "output"), (mix, "b"));
+    connect(app, (mix, "output"), (out, "input"));
+    // Over all of the film.
+    let mut row = app.graph().get(node).unwrap().timeline().unwrap().rows[0].clone();
+    let clip = Clip::new(ClipId(110), Source::Output(out), 0, 30);
+    (row.id, row.clips) = (RowId(91), vec![clip]);
+    let edit = Edit::new("Edit", vec![Change::AddRow { row, at: 0 }]);
+    app.apply(Command::EditTimeline { node, edit }).unwrap();
+
+    let to = PortRef::new(mix, "amount");
+    let (timeline, at) = (node, 0);
+    let automate = Command::Automate { to, timeline, at };
+    app.apply(automate).unwrap();
+    let (row, held) = app.graph().automation_of(node).next().unwrap();
+    let mut held = held.clone();
+    held.keys.put(0, 0.0);
+    held.keys.put(29, 1.0);
+    let (key, value) = (automationrow::KEYS, Value::Automation(held.clone()));
+    let node = row;
+    app.apply(Command::SetValue { node, key, value }).unwrap();
+
+    let cold = project.pictures("cold");
+    project.play(20);
+    let warm = project.pictures("warm");
+    for i in 0..FRAMES as usize {
+        assert!(cold[i] == warm[i], "frame {i} differs once it has played");
+    }
+    let nodes = vec![row];
+    let app = &mut project.app;
+    app.apply(Command::RemoveNodes(nodes)).unwrap();
+    for i in [0, 9, 20, 29] {
+        let value = ControlValue::Float(held.at(f64::from(i)));
+        let (node, key) = (mix, "amount");
+        let by_hand = Command::SetControl { node, key, value };
+        project.app.apply(by_hand).unwrap();
+        let by_hand = project.pictures(&format!("by hand {i}"));
+        let i = i as usize;
+        assert!(by_hand[i] == cold[i], "frame {i}");
+        assert!(by_hand[i] != cold[(i + 5) % 30], "the number is seen");
     }
 }
 

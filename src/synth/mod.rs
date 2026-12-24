@@ -1036,7 +1036,10 @@ impl Synth {
                     self.paces.remove(&id);
                 }
             }
-            let cue = node.timeline().map(|timeline| self.cue(id, timeline));
+            let cue = match node.timeline() {
+                Some(timeline) => Some(self.cue(id, timeline)),
+                None => self.cue_of_row(id),
+            };
             let mut ctx = TickContext::new(
                 graph,
                 &mut self.uniforms,

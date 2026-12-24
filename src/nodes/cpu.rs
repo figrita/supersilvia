@@ -1022,11 +1022,13 @@ pub struct TickContext<'a> {
     carried: std::cell::RefCell<Vec<f64>>,
 }
 
-/// A timeline's tick.
+/// A timeline's tick, or an automation row's, which has its timeline's place and nothing else.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Cue {
     /// Its own place, which is the show's playhead only while it is in front or being rendered.
     pub head: crate::timeline::Head,
+    /// The same counted in its frames, with its part of one.
+    pub frame: f64,
     /// How loud it is on the speakers, 0 to 1.
     pub volume: f32,
     /// It has the show's playhead, so a hand that puts it somewhere hears what is there. One that

@@ -3617,13 +3617,14 @@ fn value_rows(
                 crate::ui::formula::row(ui, cx, fx, open, band, value_def.key, rows);
             }
             // Drawn in a region, which has no row to find here — see `widgets::curve`,
-            // `widgets::steps`, `widgets::paint` and `widgets::bars` — or, a timeline, in a tab
-            // of its own.
+            // `widgets::steps`, `widgets::paint` and `widgets::bars` — or, a timeline and its
+            // rows, in a tab of its own.
             nodes::ValueKind::Points { .. }
             | nodes::ValueKind::Cells { .. }
             | nodes::ValueKind::Painting
             | nodes::ValueKind::Numbers
-            | nodes::ValueKind::Timeline => {}
+            | nodes::ValueKind::Timeline
+            | nodes::ValueKind::Automation => {}
         }
     }
 }
@@ -4388,10 +4389,13 @@ fn card(
 pub struct Tag<'a> {
     /// The far node's `NodeDef::icon`, at `theme::ICON_TINY`.
     pub icon: &'a str,
+    /// What is drawn in its place, for a node that no canvas shows.
+    pub mark: Option<crate::ui::icon::Icon>,
     /// The workspace's name.
     pub label: &'a str,
-    /// What the accessibility tree carries: `tag from {slug}{id}.{key} on {workspace name}`
-    /// beside an input, `tag to {slug}{id} on {workspace name}` beside an output.
+    /// What the accessibility tree carries: `tag from {slug}{id}.{key} on {workspace name} into
+    /// {port}` beside an input, `tag to {slug}{id} on {workspace name} from {port}` beside an
+    /// output. The port is the one it stands at, since two may be cabled to one node.
     pub name: &'a str,
     /// What hovering it says, in words a person reads: which node, on which workspace, and
     /// that a click goes there.
@@ -4403,6 +4407,8 @@ pub struct Tag<'a> {
     /// Which way it stands from the port: leftwards beside an input, where the cable would
     /// have come in, and rightwards beside an output, where it would have left.
     pub leftwards: bool,
+    /// The room it has, for one line with its end cut off. With none it is broken into lines.
+    pub within: Option<f32>,
 }
 
 /// Draw one tag with its near edge at `at`, on the side [`Tag::leftwards`] says, and return
@@ -4431,7 +4437,8 @@ pub fn tag(
     };
     let icon = icon_world * zoom;
     let gap = gap_world * zoom;
-    let room = (theme::TAG_MAX_WIDTH - theme::TAG_PAD * 2.0 - icon_world - gap_world).max(1.0);
+    let most = tag.within.unwrap_or(theme::TAG_MAX_WIDTH);
+    let room = (most - theme::TAG_PAD * 2.0 - icon_world - gap_world).max(1.0);
     let galley = crate::ui::text::wrapped(
         ui.ctx(),
         tag.label,
@@ -4439,7 +4446,12 @@ pub fn tag(
         room,
         zoom,
         |text, _, font, wrap| {
-            eframe::egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, wrap)
+            let (text, ink) = (text.to_owned(), Color32::PLACEHOLDER);
+            let mut job = eframe::egui::text::LayoutJob::simple(text, font, ink, wrap);
+            if tag.within.is_some() {
+                (job.wrap.max_rows, job.wrap.break_anywhere) = (1, true);
+            }
+            job
         },
     );
     // The pill takes its height from its name, floored at the row-sized minimum, which the
@@ -4485,14 +4497,12 @@ pub fn tag(
     );
     // Icon then name, the pair centerd in the pill.
     let left = rect.center().x - (icon + gap + galley.size().x) * 0.5;
-    if !tag.icon.is_empty() {
-        crate::ui::emoji::paint(
-            ui.painter(),
-            Pos2::new(left + icon * 0.5, rect.center().y),
-            icon,
-            tag.icon,
-            ink,
-        );
+    let center = Pos2::new(left + icon * 0.5, rect.center().y);
+    if let Some(mark) = tag.mark {
+        let square = Rect::from_center_size(center, Vec2::splat(icon));
+        crate::ui::icon::paint(ui.painter(), square, mark, ink);
+    } else if !tag.icon.is_empty() {
+        crate::ui::emoji::paint(ui.painter(), center, icon, tag.icon, ink);
     }
     ui.painter().galley(
         Pos2::new(left + icon + gap, rect.center().y - galley.size().y * 0.5),

@@ -1277,8 +1277,9 @@ never looked at. **Where the view goes is settled by the pass that draws the can
 since a canvas has no size while a timeline or the project tab is in front.
 
 Each tag is a `Response` with the `Link` role, named
-`tag from {slug}{id}.{key} on {workspace name}` beside an input and
-`tag to {slug}{id} on {workspace name}` beside an output. **The widget carries the name; the
+`tag from {slug}{id}.{key} on {workspace name} into {port}` beside an input and
+`tag to {slug}{id} on {workspace name} from {port}` beside an output, the port being the one it
+stands at, since two of them may be cabled to one node. **The widget carries the name; the
 geometry carries the click**, the same split cables are drawn under.
 
 ## Two layout modes
@@ -2746,6 +2747,12 @@ and on a bound one the trigger that drives it beside an **Unbind** — and no ru
 control MIDI does not bind. `Alt` + click is the
 quick gesture and this is the findable one — a modifier nobody has been told about is not a
 feature. See [the MIDI window](#the-midi-window).
+
+**And where it is given to a timeline**, for a number with a port in a project that has one:
+**Automate on Timeline 1** makes [a row](#automation-rows) there and closes the editor. Where there is
+a choice the button is **Automate on**, a menu of *New row on Timeline 1* for each timeline, and after
+it the rows that one has, by the number and the patch they were made for: *Cell Freq, Mosaic*. One of
+those only gets a cable more (`rows_for`).
 
 The control itself answers the range question without opening the popup at all: hovering it
 adds the range to the tooltip — `Frequency 8 /⬓ (0.1 to 64, step 0.1)`, by the row's label — which is what silvia's
@@ -4445,6 +4452,7 @@ Under the picture (`ui/timeline/rows.rs` and `rows/`) are, from the top, a bar, 
 rows with their names at the left. **A picture row in front is above one behind, and the sounds go
 down from the middle**, so the line between the two is what stays put: a row a drag makes or takes
 away moves no other. A row of captions is lower than one of pictures, and a sound row between them.
+[Automation rows](#automation-rows) are between the pictures and the sounds.
 
 **Clips copied are pasted on any timeline**, at the seconds they were where the rates differ, and
 a file renamed meanwhile is renamed in them. **In another project they bring their files**, as
@@ -4714,6 +4722,34 @@ one of the panel's away. The Edit menu and the View menu's zoom are the timeline
 show's own pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline
 too ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the
 canvas's.
+
+## Automation rows
+
+**A row that moves a number of a patch by keys** (`ui/timeline/rows/automation.rs`) is a node on the
+timeline's workspace, an Automation Row, with an ordinary cable from it into the number. The number
+shows in its patch as driven, and [the tag](#the-tag-a-cable-whose-far-end-is-elsewhere) that cable has
+at both ends is the way from one to the other.
+
+**It is begun on the number**, in [its range editor](#a-range-belongs-to-the-instance). The row gets
+the number's name, its range as it is now and its scale, and a key at the playhead there with the
+number as it stands (`Command::Automate`), all of it one step. It keeps those itself, so it is the same row with no cable.
+
+**The line is the number over all of the timeline**, in a number's color, from the least of its range
+to the most. The hand is the one a sound's Volume line has. Two clicks put a key there. A key is
+dragged both ways, along with catching; a click on it takes the playhead there, and its menu has
+*Delete key*, which is off for the only one, and the ways to the next. The line itself goes up and
+down, and that is a key at the playhead. A drag is one step, and `Escape` puts it back. Between two
+keys a number whose scale is by ratio goes by ratio.
+
+**Its head** has the number's name, what it is at the playhead, and the tag of the first node it goes
+into, on one line cut off at the head's edge. Where it goes into more, *+2* after it says which under
+the pointer. *Remove row* takes the node and its cables. A cable taken off in the patch leaves the row,
+which then moves nothing.
+
+Rows are as high as they are and in the order they were made. **A copy of a timeline has rows that go
+nowhere**: a number takes one cable, and it has the first one's. A timeline that leaves the project
+takes its rows, with their cables into the patches it plays
+([architecture.md](architecture.md#export-and-import)).
 
 ## Patches and effects
 

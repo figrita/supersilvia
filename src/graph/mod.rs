@@ -39,6 +39,8 @@ pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 
 use crate::formula::Formula;
 use crate::nodes::NodeDef;
+use crate::timeline::Timeline;
+use crate::timeline::automation::Automation;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -636,14 +638,24 @@ impl Graph {
     }
 
     /// The timeline a workspace is, and the node that holds it: none on a canvas.
-    pub fn timeline_on(
-        &self,
-        id: WorkspaceId,
-    ) -> Option<(NodeId, &Arc<crate::timeline::Timeline>)> {
+    pub fn timeline_on(&self, id: WorkspaceId) -> Option<(NodeId, &Arc<Timeline>)> {
         self.workspace(id)
             .filter(|w| w.kind == WorkspaceKind::Timeline)?;
         self.on_workspace(id)
             .find_map(|(id, n)| Some((id, n.timeline()?)))
+    }
+
+    /// The automation rows of a timeline, by the nodes they are, first made first.
+    pub fn automation_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Automation)> {
+        let on = self.get(timeline).and_then(|n| n.workspaces.first());
+        let nodes = on.into_iter().flat_map(|on| self.on_workspace(*on));
+        nodes.filter_map(|(id, n)| Some((id, n.automation()?)))
+    }
+
+    /// The timeline an automation row is on.
+    pub fn timeline_of(&self, row: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
+        let on = self.get(row).filter(|n| n.automation().is_some())?;
+        on.workspaces.iter().find_map(|on| self.timeline_on(*on))
     }
 
     /// Where a link that shows this node goes: `active` where the node is on it, else the

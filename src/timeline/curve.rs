@@ -165,6 +165,12 @@ impl Curve {
     /// The number `into` frames after the clip's first, between two keys or level with the first
     /// or the last.
     pub fn at(&self, into: f64) -> f32 {
+        self.by(into, |from, to, gone| (to - from).mul_add(gone, from))
+    }
+
+    /// The same, where `way` says what is between two values with this much of the way from the
+    /// one to the other gone.
+    pub fn by(&self, into: f64, way: impl Fn(f64, f64, f64) -> f64) -> f32 {
         let next = self.0.partition_point(|key| key.at as f64 <= into);
         let Some(before) = next.checked_sub(1).map(|i| self.0[i]) else {
             return self.0[0].value;
@@ -174,7 +180,7 @@ impl Curve {
         };
         let time = (into - before.at as f64) / (after.at - before.at) as f64;
         let (from, to) = (f64::from(before.value), f64::from(after.value));
-        (to - from).mul_add(before.ease.gone(time), from) as f32
+        way(from, to, before.ease.gone(time)) as f32
     }
 
     /// What the number comes to over the first `into` frames of the clip, and below zero before

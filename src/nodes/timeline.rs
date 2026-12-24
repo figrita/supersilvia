@@ -4,9 +4,10 @@
 //! from a cable.
 //!
 //! It is an Output in every other way, down to the options, so a deck, a window, a render, a
-//! recording and a send ask nothing new of it. It stands alone on a workspace of its own kind
-//! ([`WorkspaceKind::Timeline`](crate::graph::WorkspaceKind)), which has no canvas, so the
-//! library does not offer it and nothing draws it as a node.
+//! recording and a send ask nothing new of it. It stands on a workspace of its own kind
+//! ([`WorkspaceKind::Timeline`](crate::graph::WorkspaceKind)) with its
+//! [automation rows](super::automationrow) and nothing else. That has no canvas, so the library
+//! does not offer it and nothing draws it as a node.
 //!
 //! What it plays is its one value, a [`Timeline`](crate::timeline::Timeline). Each tick its CPU half finds the frame under
 //! the playhead and what is on it ([`near`]), brings every clip's picture to it and publishes

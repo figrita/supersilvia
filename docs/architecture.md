@@ -1166,7 +1166,7 @@ would write it, in the order of their tabs, and none twice (`WorkspaceFile::leav
 several workspaces goes with the one most of what it reads is on (`Graph::patch_of`). All of them
 keep the project's ids, so they are one numbering: a clip names its Output by it, a node on two of
 the patches is in both under one id and comes back as one node on both, and a cable from one patch to
-another is in the timeline's own `connections`. What leads out of all of them stays behind and is
+another is in the timeline's own `connections`, as is one from an automation row into a patch. What leads out of all of them stays behind and is
 reported like any export's, and their media goes with the timeline's.
 
 Only a timeline has `patches`, and each is a canvas with none of its own. A file that says anything

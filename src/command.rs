@@ -12,8 +12,8 @@ use crate::graph::{
     ConnectError, ControlRange, ControlValue, Graph, LayoutMode, Node, NodeId, PortRef,
     WorkspaceId, WorkspaceKind,
 };
-use crate::timeline::ClipId;
 use crate::timeline::layer::Beneath;
+use crate::timeline::{ClipId, Frames};
 use emath::Pos2;
 
 /// A cable inside a [`Clip`], by index into its nodes.
@@ -329,6 +329,14 @@ pub enum Command {
         node: NodeId,
         edit: crate::timeline::edit::Edit,
     },
+    /// Have one of a node's numbers move along a timeline: an automation row there, named and
+    /// ranged as the number is, with a key on this frame where the number stands, and the cable
+    /// from it.
+    Automate {
+        to: PortRef,
+        timeline: NodeId,
+        at: Frames,
+    },
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -608,6 +616,7 @@ impl Command {
                 format!("Edit {}", row(*node, key))
             }
             Self::EditTimeline { edit, .. } => edit.name.to_owned(),
+            Self::Automate { to, .. } => format!("Automate {}", row(to.node, to.key)),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -708,6 +717,7 @@ impl Command {
             | Self::SetAxes { node, .. }
             | Self::EditTimeline { node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
+            Self::Automate { to, .. } => (vec![to.node], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
             | Self::MoveTo { nodes, workspace } => (nodes.clone(), Some(*workspace)),

@@ -1543,6 +1543,9 @@ impl App {
         if let Some(action) = out.clip {
             self.clipboard_action(action);
         }
+        if let Some((number, timeline)) = out.automate {
+            self.automate(number, timeline);
+        }
         if let Some(target) = out.unbind_midi {
             self.project.midi_mut().unbind_target(target);
             self.publish_midi();

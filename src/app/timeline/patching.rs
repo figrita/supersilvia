@@ -6,7 +6,7 @@
 
 use crate::app::App;
 use crate::command::{Command, Seed};
-use crate::graph::{NodeId, WorkspaceKind};
+use crate::graph::{NodeId, PortRef, WorkspaceKind};
 use crate::timeline::layer::Beneath;
 use crate::timeline::{ClipId, Source, Timeline};
 use std::collections::HashSet;
@@ -42,6 +42,19 @@ impl App {
         }
         if let Some(added) = self.doc.graph().workspaces().last().map(|w| w.id) {
             self.open_workspace(added);
+        }
+    }
+
+    /// Have this number of a patch move along a timeline, from where it stands at the playhead
+    /// there.
+    pub fn automate(&mut self, to: PortRef, timeline: NodeId) {
+        let Some(held) = self.timeline_of(timeline) else {
+            return;
+        };
+        let head = self.link.snapshot().heads.get(&timeline);
+        let at = held.fps.frame(head.map_or(0.0, |head| head.at));
+        if let Err(e) = self.apply(Command::Automate { to, timeline, at }) {
+            self.fail(format!("no row was made: {e}"));
         }
     }
 
