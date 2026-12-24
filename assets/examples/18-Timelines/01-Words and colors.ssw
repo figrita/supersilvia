@@ -1,0 +1,495 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Words and colors",
+  "kind": "timeline",
+  "blurb": "Words that come and go over plain colors, and what to try on them",
+  "layout": "canvas",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "timeline",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "clips": {
+          "Timeline": {
+            "frame": [
+              1920,
+              1080
+            ],
+            "fps": "30",
+            "rows": [
+              {
+                "id": 5,
+                "kind": "picture",
+                "name": "Captions",
+                "clips": [
+                  {
+                    "id": 8,
+                    "source": {
+                      "text": {
+                        "text": "Press Space to play and to stop",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 12,
+                    "length": 78,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  },
+                  {
+                    "id": 12,
+                    "source": {
+                      "text": {
+                        "text": "Drag one, or drag its end",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 108,
+                    "length": 78,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  },
+                  {
+                    "id": 17,
+                    "source": {
+                      "text": {
+                        "text": "Choose how under In and Out",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 198,
+                    "length": 84,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  },
+                  {
+                    "id": 20,
+                    "source": {
+                      "text": {
+                        "text": "The diamond beside a number moves it",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 297,
+                    "length": 87,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  },
+                  {
+                    "id": 23,
+                    "source": {
+                      "text": {
+                        "text": "Drop one here from Media",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 396,
+                    "length": 78,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  }
+                ],
+                "captions": {
+                  "font": "Sans",
+                  "weight": "bold",
+                  "size": 52,
+                  "align": "center",
+                  "ink": "#ffffffff",
+                  "outline": [
+                    5,
+                    "#000000ff"
+                  ],
+                  "lit": "#ffd60aff"
+                }
+              },
+              {
+                "id": 4,
+                "kind": "picture",
+                "name": "Words",
+                "clips": [
+                  {
+                    "id": 7,
+                    "source": {
+                      "text": {
+                        "text": "A timeline",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 230,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 9,
+                    "length": 84,
+                    "fade": [
+                      15,
+                      9
+                    ],
+                    "comes": "pop",
+                    "goes": "zoom",
+                    "knobs": {
+                      "y": 0.12
+                    }
+                  },
+                  {
+                    "id": 11,
+                    "source": {
+                      "text": {
+                        "text": "Everything is a clip",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 150,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 111,
+                    "length": 78,
+                    "fade": [
+                      12,
+                      9
+                    ],
+                    "comes": "slide_left",
+                    "goes": "fade"
+                  },
+                  {
+                    "id": 16,
+                    "source": {
+                      "text": {
+                        "text": "and out",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 190,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 219,
+                    "length": 66,
+                    "fade": [
+                      14,
+                      12
+                    ],
+                    "comes": "rise",
+                    "goes": "slide_down",
+                    "knobs": {
+                      "x": 0.87
+                    }
+                  },
+                  {
+                    "id": 19,
+                    "source": {
+                      "text": {
+                        "text": "Keys",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 260,
+                          "align": "center",
+                          "ink": "#ffb52eff"
+                        }
+                      }
+                    },
+                    "start": 297,
+                    "length": 90,
+                    "fade": [
+                      9,
+                      9
+                    ],
+                    "curves": {
+                      "scale": [
+                        {
+                          "at": 0,
+                          "value": 0.4
+                        },
+                        {
+                          "at": 30,
+                          "value": 1.0
+                        },
+                        {
+                          "at": 66,
+                          "value": 1.0
+                        },
+                        {
+                          "at": 90,
+                          "value": 1.5
+                        }
+                      ],
+                      "turn": [
+                        {
+                          "at": 0,
+                          "value": -0.08
+                        },
+                        {
+                          "at": 30,
+                          "value": 0.0
+                        },
+                        {
+                          "at": 66,
+                          "value": 0.0
+                        },
+                        {
+                          "at": 90,
+                          "value": 0.06
+                        }
+                      ],
+                      "x": [
+                        {
+                          "at": 0,
+                          "value": -0.9
+                        },
+                        {
+                          "at": 30,
+                          "value": 0.0
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": 22,
+                    "source": {
+                      "text": {
+                        "text": "Now bring a video",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 170,
+                          "align": "center",
+                          "ink": "#221a2eff"
+                        }
+                      }
+                    },
+                    "start": 396,
+                    "length": 84,
+                    "fade": [
+                      12,
+                      12
+                    ],
+                    "comes": "rise",
+                    "knobs": {
+                      "y": 0.05
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 3,
+                "kind": "picture",
+                "clips": [
+                  {
+                    "id": 15,
+                    "source": {
+                      "text": {
+                        "text": "over",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 190,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 208,
+                    "length": 77,
+                    "fade": [
+                      14,
+                      12
+                    ],
+                    "comes": "rise",
+                    "goes": "slide_down",
+                    "knobs": {
+                      "x": -0.45
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 2,
+                "kind": "picture",
+                "clips": [
+                  {
+                    "id": 10,
+                    "source": {
+                      "color": {
+                        "color": "#1c0f1fff"
+                      }
+                    },
+                    "start": 102,
+                    "length": 87,
+                    "fade": [
+                      15,
+                      9
+                    ],
+                    "comes": "slide_right",
+                    "goes": "slide_left",
+                    "knobs": {
+                      "opacity": 0.55,
+                      "top": 0.36,
+                      "bottom": 0.36
+                    }
+                  },
+                  {
+                    "id": 14,
+                    "source": {
+                      "text": {
+                        "text": "In,",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 190,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 198,
+                    "length": 87,
+                    "fade": [
+                      14,
+                      12
+                    ],
+                    "comes": "rise",
+                    "goes": "slide_down",
+                    "knobs": {
+                      "x": -1.32
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 1,
+                "kind": "picture",
+                "name": "Colors",
+                "clips": [
+                  {
+                    "id": 6,
+                    "source": {
+                      "color": {
+                        "color": "#141b4dff",
+                        "to": "#7b2ff7ff",
+                        "turn": 120
+                      }
+                    },
+                    "start": 0,
+                    "length": 102
+                  },
+                  {
+                    "id": 9,
+                    "source": {
+                      "color": {
+                        "color": "#ff7a45ff",
+                        "to": "#d9246cff",
+                        "turn": 100
+                      }
+                    },
+                    "start": 87,
+                    "length": 111,
+                    "enter": "push_left"
+                  },
+                  {
+                    "id": 13,
+                    "source": {
+                      "color": {
+                        "color": "#0fb5a6ff",
+                        "to": "#0a3d62ff",
+                        "turn": 300
+                      }
+                    },
+                    "start": 183,
+                    "length": 114,
+                    "enter": "radial_wipe"
+                  },
+                  {
+                    "id": 18,
+                    "source": {
+                      "color": {
+                        "color": "#17131fff",
+                        "to": "#4a2545ff",
+                        "turn": 200
+                      }
+                    },
+                    "start": 282,
+                    "length": 114,
+                    "enter": "through"
+                  },
+                  {
+                    "id": 21,
+                    "source": {
+                      "color": {
+                        "color": "#fff4e0ff"
+                      }
+                    },
+                    "start": 381,
+                    "length": 99,
+                    "enter": "vertical_wipe"
+                  }
+                ]
+              }
+            ],
+            "marks": [
+              {
+                "at": 0,
+                "name": "Start"
+              },
+              {
+                "at": 290,
+                "name": "Keys"
+              }
+            ],
+            "looping": true,
+            "used": 23
+          }
+        }
+      }
+    }
+  ],
+  "connections": []
+}

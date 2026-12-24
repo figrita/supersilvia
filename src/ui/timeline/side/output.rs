@@ -14,6 +14,7 @@ use crate::timeline::edit::{Change, Edit};
 use crate::ui::canvas::{self, NodeLayout, OPTION_ROW_PITCH, Row, RowBox, SELECT_HEIGHT};
 use crate::ui::context::NodeCtx;
 use crate::ui::icon::{self, Icon};
+use crate::ui::press::Face;
 use crate::ui::project::size_of;
 use crate::ui::resolution::{self, Entry, Shown};
 use crate::ui::{Effects, OpenControl, Over, cursor, node_widget, popups, theme};
@@ -270,7 +271,7 @@ pub(super) fn export(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Dr
         let tall = button.top + button.height;
         let fx = &mut out.effects;
         node_rows(ui, side, view, (&own, tall), fx, |ui, cx, fx, open| {
-            node_widget::render_section(ui, cx, fx, open, "Export");
+            node_widget::render_section(ui, cx, fx, open, ("Export", Face::Main));
         });
         let (from, to) = view.timeline.span();
         let frames = u64::try_from(to - from).unwrap_or(0);

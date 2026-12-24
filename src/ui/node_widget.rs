@@ -8,6 +8,7 @@ use crate::nodes;
 use crate::ui::canvas::{self, Transform};
 use crate::ui::context::{Effects, NodeCtx};
 use crate::ui::icon::{self, Icon};
+use crate::ui::press;
 use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke,
     StrokeKind, Ui, Vec2, WidgetType,
@@ -2348,7 +2349,7 @@ pub fn controls(
         );
     }
     if canvas::render_shown(cx.node) {
-        render_section(ui, cx, fx, open, "Render");
+        render_section(ui, cx, fx, open, ("Render", press::Face::Plain));
     }
     if canvas::record_shown(cx.node) {
         record_section(ui, cx, fx, open);
@@ -2568,7 +2569,6 @@ fn loop_meter(ui: &mut Ui, cx: &NodeCtx<'_>, index: usize, key: &'static str) {
 /// button, drawn spanning the row rather than a control hugging one end of it, and reporting
 /// a level rather than an edit.
 fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key: &'static str) {
-    use crate::ui::press;
     let input_def = cx.node.def.input(key);
     if !matches!(
         input_def.map(|i| &i.control),
@@ -2695,14 +2695,15 @@ fn heading_options(
 }
 
 /// An Output's Render section, under its heading: each setting on a row of its own, and the
-/// button that starts a render, `word` on it, or cancels the one running, with its progress
-/// behind it. Every number here goes inert while any render runs, since the document is closed.
+/// button that starts a render, with this word and this face, or cancels the one running, with its
+/// progress behind it. Every number here goes inert while any render runs, since the document is
+/// closed.
 pub(in crate::ui) fn render_section(
     ui: &mut Ui,
     cx: &NodeCtx<'_>,
     fx: &mut Effects,
     open: &mut Option<crate::ui::OpenControl>,
-    word: &str,
+    word: (&str, press::Face),
 ) {
     let enabled = cx.frame.render.is_none();
     for (i, key) in nodes::output::RENDER_SETTINGS.into_iter().enumerate() {
@@ -2909,7 +2910,6 @@ impl StatusRow<'_> {
 /// and never wrapped, so the row is one height whatever it says.
 fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     use crate::nodes::output::{self, Press as Asks};
-    use crate::ui::press;
     let (theme, zoom) = (cx.theme(), cx.zoom());
     let readout = cx.frame.readouts.get(&cx.id);
     let recording = readout.and_then(|r| r.recording);
@@ -2961,7 +2961,6 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         cx.control("record"),
         theme,
         zoom,
-        None,
     ) && (asks == Asks::Stop || !rendering)
     {
         fx.record_requests.push(cx.id);
@@ -2977,9 +2976,9 @@ fn render_button(
     cx: &NodeCtx<'_>,
     fx: &mut Effects,
     band: Rect,
-    word: &str,
+    (word, face): (&str, press::Face),
 ) -> Option<Pos2> {
-    use crate::ui::press;
+    use crate::ui::press::Face;
     let (id, theme, zoom, render) = (cx.id, cx.theme(), cx.zoom(), cx.frame.render);
     let live = cx.frame.live.get(&id).is_some_and(|l| !l.is_empty());
     let mut live_at = None;
@@ -3038,26 +3037,19 @@ fn render_button(
         .get(&id)
         .and_then(|r| r.no_encoder.as_deref())
         .filter(|_| nodes::output::writes_video(cx.node));
-    let (caption, progress) = match mine {
+    let (caption, face) = match mine {
         Some(r) => (
             format!("Cancel  {} / {}", r.written, r.frames),
-            Some(r.written as f32 / r.frames.max(1) as f32),
+            Face::Done(r.written as f32 / r.frames.max(1) as f32),
         ),
-        None if recording => ("Stop recording to render".to_string(), None),
-        None if no_encoder.is_some() => (NO_ENCODER_CAPTION.to_string(), None),
-        None => (word.to_string(), None),
+        None if recording => ("Stop recording to render".to_string(), Face::Plain),
+        None if no_encoder.is_some() => (NO_ENCODER_CAPTION.to_string(), Face::Plain),
+        None => (word.to_string(), face),
     };
     // Another Output's render closes this one's button with the rest of the document.
     let enabled = mine.is_some() || (render.is_none() && !recording);
-    let mut button = press::click_response(
-        ui,
-        slot,
-        &caption,
-        cx.control("render"),
-        theme,
-        zoom,
-        progress,
-    );
+    let mut button =
+        press::click_response(ui, slot, &caption, cx.control("render"), theme, zoom, face);
     if let Some(why) = no_encoder.filter(|_| enabled && mine.is_none()) {
         button = button.on_hover_text(format!(
             "{why}. The PNG sequence and GIF writers need no video encoder."
@@ -3168,7 +3160,6 @@ fn name_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
 /// neutral ladder under it, and an error in the danger color with a `⚠` where the dot was.
 fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nodes::output::Way) {
     use crate::nodes::output::{self, Press as Asks, Way};
-    use crate::ui::press;
     let (node, theme, zoom) = (cx.node, cx.theme(), cx.zoom());
     let advance = advance(ui.ctx(), &tiny(zoom));
     let on = canvas::tick(node, way.key()).unwrap_or(false);
@@ -3220,7 +3211,6 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
         cx.control(way.key()),
         theme,
         zoom,
-        None,
     ) {
         match asks {
             // The page the missing-runtime message names, as a link anywhere in egui opens.
@@ -3241,7 +3231,6 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
 /// row's left edge, as every Send row's is, and a choice between its two values by their own
 /// names.
 fn choice_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, key: &'static str) {
-    use crate::ui::press;
     let (node, theme, zoom) = (cx.node, cx.theme(), cx.zoom());
     let Some(option) = node.def.option(key) else {
         return;

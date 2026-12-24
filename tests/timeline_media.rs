@@ -667,6 +667,25 @@ fn a_file_of_the_project_is_added_at_the_playhead() {
     // Five seconds of 25 frames, from the sixth.
     assert_eq!((still.start, still.length), (150, 125));
 
+    // Where a clip is, the next is after it, and is what the playhead is on.
+    w.double_click("asset card logo.png");
+    w.until("added", |w| {
+        w.clips().iter().filter(|c| c.source == logo).count() == 2
+    });
+    assert_eq!(w.clips().iter().map(|c| c.start).max(), Some(275));
+    w.until("gone to", |w| {
+        let head = w.h.state().snapshot().heads[&w.timeline.0];
+        w.timeline().fps.frame(head.at) == 275
+    });
+    assert_eq!(
+        w.timeline()
+            .rows
+            .iter()
+            .filter(|r| !r.clips.is_empty())
+            .count(),
+        2
+    );
+
     let before = w.clips().len();
     w.menu("asset card cube.obj");
     assert!(!w.there("Add to Timeline 1"), "no row holds a model");

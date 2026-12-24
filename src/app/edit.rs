@@ -42,9 +42,11 @@ impl App {
         if !applied.planted.is_empty() {
             self.canvas.select_only(&applied.planted);
         }
-        if let Some((id, report)) = applied.imported {
-            self.media.set_status(report);
-            self.imported = Some(id);
+        if let Some(arrived) = applied.imported {
+            self.media.set_status(arrived.said);
+            // The caller opens the workspace itself, and is shown it.
+            self.project.session_mut().open.extend(arrived.patches);
+            self.imported = Some(arrived.workspace);
         }
         // A paste from another project copied its media into `assets/`; a file it could not
         // find is a failure, said as every failure is.

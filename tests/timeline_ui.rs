@@ -1758,11 +1758,18 @@ fn only_what_is_on_screen_is_drawn() {
 #[test]
 #[ignore = "prints a measurement"]
 fn what_a_pass_costs() {
-    for count in [0, 10, 100_u32] {
+    // Ten rows, with so many of pictures and so many clips on each: the last is two hundred sounds.
+    for (pictures, count, moving) in [
+        (5, 0, false),
+        (5, 10, false),
+        (5, 100, false),
+        (0, 20, false),
+        (0, 20, true),
+    ] {
         let mut h = tab(|stage| {
             let mut changes = Vec::new();
             for r in 0..10 {
-                let sound = r >= 5;
+                let sound = r >= pictures;
                 let kind = [RowKind::Picture, RowKind::Sound][usize::from(sound)];
                 let source = if sound {
                     Source::Sound(SONG.into())
@@ -1771,7 +1778,15 @@ fn what_a_pass_costs() {
                 };
                 let mut row = Row::new(RowId(100 + r), kind);
                 row.clips = (0..count)
-                    .map(|i| clip(1000 + r * 100 + i, source.clone(), i64::from(i) * 50, 46))
+                    .map(|i| {
+                        let start = i64::from(i) * 50;
+                        let mut clip = clip(1000 + r * 100 + i, source.clone(), start, 46);
+                        if moving {
+                            clip.key(Knob::Volume, start);
+                            clip.turn(Knob::Volume, start + 40, 0.5);
+                        }
+                        clip
+                    })
                     .collect();
                 let at = r as usize + usize::from(sound);
                 changes.push(Change::AddRow { row, at });
@@ -1798,7 +1813,12 @@ fn what_a_pass_costs() {
         };
         let (shown, turned) = (middle(&mut shown), middle(&mut turned));
         let drawn = h.state().desk.drawn();
-        println!("{drawn} clips in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
+        let what = match (pictures, moving) {
+            (0, false) => "sounds",
+            (0, true) => "sounds with a Volume that moves",
+            _ => "clips",
+        };
+        println!("{drawn} {what} in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
     }
 }
 

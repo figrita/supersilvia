@@ -1177,9 +1177,14 @@ wanted and shows the last one it was given. Where a clip on screen has no pictur
 whole frame stays as it was, for a second at most. A file that is missing, or a patch that is gone,
 shows nothing, and the node says which.
 
-**Words are drawn as they come** (`video/lettering.rs`), on a worker, at most three at once: the
-picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
-picture until the new one is in, and one drawn ahead is not shown before its word's turn.
+**Words are drawn before they are seen** (`video/lettering.rs`), on workers: the picture of a text
+clip at this word, then the next two words' and the next clips', and with nothing else to draw every
+text clip within ten seconds of the playhead, one at a time and nearest first. So captions that play
+are never late, a hand that goes over them finds them drawn, and one gone to from far off is there in
+the frame or two it takes to draw. At most three are drawn at once, and six with those on the frame,
+which wait for none that was passed over. Drawn words are kept up to 64 MB past those in use. A clip
+keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
+turn.
 
 **Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
 largest Scale their clip has while it is on, up to four times, with the line round them and the
@@ -1421,7 +1426,8 @@ and its rate from what the file is and never from a guess. A video with no pictu
 as the sound it has. A file that cannot be read is not, and says why.
 
 A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
-the tab, or with no place given, goes to the playhead. A folder, and a file no row holds, is refused
+the tab, or with no place given, goes to the playhead or after the clips there, as one
+[added from Media](ui.md#the-main-input-panel) does. A folder, and a file no row holds, is refused
 and what was dropped with it goes on. Where a project is replaced meanwhile, nothing is put down.
 
 ## The file button

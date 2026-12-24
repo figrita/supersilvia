@@ -464,7 +464,7 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
         let at = pos2(from, band.center().y - tall * 0.5);
         from += wide + 6.0;
         let place = Rect::from_min_size(at, vec2(wide, tall));
-        press::click(ui, place, word, name, theme, ZOOM, None)
+        press::click(ui, place, word, name, theme, ZOOM)
     };
     if button("Add line", "add caption") {
         if let Some((change, id)) = more {

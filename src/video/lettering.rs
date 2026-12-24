@@ -149,17 +149,7 @@ impl Lettering {
         };
         let (sheet, tall) = text::sheet(&spec, size)?;
         let bytes = sheet.bytes().ok_or("text: no picture")?;
-        let covered = |x: u32, y: u32| bytes[(y * sheet.width + x) as usize * 4 + 3];
-
-        let columns = (0..sheet.width).filter(|&x| (0..sheet.height).any(|y| covered(x, y) > 0));
-        let rows = (0..sheet.height).filter(|&y| (0..sheet.width).any(|x| covered(x, y) > 0));
-        let ends = |mut lit: Box<dyn Iterator<Item = u32> + '_>| {
-            let first = lit.next()?;
-            Some((first, lit.last().unwrap_or(first) + 1))
-        };
-        let (Some((left, right)), Some((top, bottom))) =
-            (ends(Box::new(columns)), ends(Box::new(rows)))
-        else {
+        let Some([left, right, top, bottom]) = covered(bytes, sheet.width) else {
             return Ok(Frame::solid(1, 1, [0; 4]));
         };
         // As tall as the lines are set, and over that where a letter is.
@@ -217,6 +207,19 @@ impl Lettering {
             pixels: Pixels::Bytes(out),
         })
     }
+}
+
+/// The columns and the rows of a picture this wide that anything is in: the first of each and the
+/// one past the last. `None` where it is all clear.
+fn covered(bytes: &[u8], wide: u32) -> Option<[u32; 4]> {
+    let rows = bytes.chunks_exact(wide as usize * 4).zip(0u32..);
+    let lit = rows.filter_map(|(row, y)| {
+        let texels = row.as_chunks::<4>().0;
+        let first = texels.iter().position(|t| t[3] > 0)?;
+        let last = texels.iter().rposition(|t| t[3] > 0)?;
+        Some([first as u32, last as u32 + 1, y, y + 1])
+    });
+    lit.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2], b[3]])
 }
 
 /// `words` in the middle of a picture this large, on nothing. An odd side in an even one, and an

@@ -85,7 +85,7 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         vec2(r.rect.width() - 2.0 * INSET * z, BUTTON * z),
     );
     let name = r.name("swap");
-    if press::click(r.ui, rect, "Swap Output Min/Max", &name, r.theme, z, None) {
+    if press::click(r.ui, rect, "Swap Output Min/Max", &name, r.theme, z) {
         out.push(RegionEvent::Controls(vec![
             r.node.fitted(OUT_MIN, r.node.number(OUT_MAX)),
             r.node.fitted(OUT_MAX, r.node.number(OUT_MIN)),
@@ -123,7 +123,7 @@ fn row(
             vec2(pitch - BUTTON_GAP * z, BUTTON * z),
         );
         let name = r.name(&format!("{min_key}.{key}"));
-        if press::click(r.ui, rect, caption, &name, r.theme, z, None) {
+        if press::click(r.ui, rect, caption, &name, r.theme, z) {
             picked = Some(RegionEvent::Controls(vec![
                 r.node.fitted(min_key, *min),
                 r.node.fitted(max_key, *max),

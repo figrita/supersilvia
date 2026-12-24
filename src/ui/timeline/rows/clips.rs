@@ -21,8 +21,8 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::theme::{self, Hsl, Theme};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Color32, CornerRadius, Galley, Mesh, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui,
-    WidgetInfo, WidgetType, epaint::Vertex, pos2, vec2,
+    Color32, CornerRadius, Galley, Mesh, Painter, Pos2, Rangef, Rect, Shape, Stroke, StrokeKind,
+    Ui, WidgetInfo, WidgetType, epaint::Vertex, pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -133,6 +133,39 @@ fn volume_at(up: f32) -> f32 {
     } else {
         most.powf((up - FULL) / (1.0 - FULL))
     }
+}
+
+/// The points of a line whose height is `at` across `seen`, with keys at these places on it: as
+/// few as look as round as it is, and one at every key, so its corners are sharp.
+fn along(seen: Rangef, keys: impl Iterator<Item = f32>, at: impl Fn(f32) -> f32) -> Vec<Pos2> {
+    let mut last = pos2(seen.min, at(seen.min));
+    let mut points = vec![last];
+    // How high the last key was, on a point of the line or too near one for its own.
+    let mut key = last.y;
+    let keys = keys.skip_while(|x| *x <= seen.min);
+    for x in keys.take_while(|x| *x < seen.max).chain([seen.max]) {
+        let wide = x - last.x;
+        if wide < 2.0 && x < seen.max {
+            key = at(x);
+            continue;
+        }
+        // Just before it, since one that is held is only there on it.
+        let before = pos2(x, at(x - 0.01));
+        // A way eased over this height is within a quarter of a point of so many straight ones.
+        let pieces = (3.0 * (before.y - key).abs()).sqrt().ceil();
+        let pieces = pieces.min(wide / 2.0).max(1.0) as usize;
+        points.extend((1..pieces).map(|i| {
+            let x = last.x + wide * i as f32 / pieces as f32;
+            pos2(x, at(x))
+        }));
+        points.push(before);
+        last = pos2(x, at(x));
+        if (last.y - before.y).abs() > 0.5 {
+            points.push(last);
+        }
+        key = last.y;
+    }
+    points
 }
 
 /// What a clip's Volume on `frame` is with its line `up` points higher there, in the steps the
@@ -566,26 +599,21 @@ impl Drawing<'_, '_> {
         let seen = room.with_max_x(room.max.x - 1.0);
         let seen = seen.intersect(self.lay.lanes).x_range();
         let start = clip.start as f64;
-        let point = |x: f32| {
-            let volume = clip.knob_at(Knob::Volume, self.lay.frame(x) - start);
-            pos2(x, room.max.y - line_up(volume) * room.height())
-        };
-        let mut points = vec![point(seen.min)];
-        if clip.curves.contains_key(&Knob::Volume) {
-            let mut x = seen.min + 3.0;
-            while x < seen.max {
-                points.push(point(x));
-                x += 3.0;
-            }
-        }
-        points.push(point(seen.max));
+        let down = |volume: f32| room.max.y - line_up(volume) * room.height();
         let ink = self.view.theme.text_primary();
         let stroke = if self.hot == Some(Spot::Volume(clip.id)) {
             Stroke::new(2.0, ink)
         } else {
             Stroke::new(1.0, ink.gamma_multiply(0.75))
         };
-        painter.add(Shape::line(points, stroke));
+        if let Some(curve) = clip.curves.get(&Knob::Volume) {
+            let keys = curve.keys().iter();
+            let keys = keys.map(|key| self.lay.x((clip.start + key.at) as f64));
+            let at = |x: f32| down(curve.at(self.lay.frame(x) - start));
+            painter.add(Shape::line(along(seen, keys, at), stroke));
+        } else {
+            painter.hline(seen, down(clip.knob_at(Knob::Volume, 0.0)), stroke);
+        }
     }
 
     /// A fade as the slope it is: what it takes away is dark.
@@ -813,4 +841,71 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
         }
     }
     Shape::mesh(mesh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeline::curve::{Ease, Key};
+
+    /// The line of a curve over a thousand points, a hundred high.
+    fn line(keys: &[(Frames, f32, Ease)]) -> (Vec<Pos2>, impl Fn(f32) -> f32) {
+        let mut keys = keys
+            .iter()
+            .map(|&(at, value, ease)| Key { at, value, ease });
+        let mut curve = Curve::new(keys.next().unwrap());
+        for key in keys {
+            curve.put(key.at, key.value);
+            curve.ease(key.at, key.ease);
+        }
+        let places: Vec<f32> = curve.keys().iter().map(|key| key.at as f32).collect();
+        let at = move |x: f32| 100.0 * curve.at(x.into());
+        (along(Rangef::new(0.0, 1000.0), places.into_iter(), &at), at)
+    }
+
+    #[test]
+    fn a_line_has_few_points_and_is_where_its_curve_is() {
+        let keys = [
+            (100, 1.0, Ease::Smooth),
+            (200, 0.2, Ease::Straight),
+            (500, 0.9, Ease::In),
+            (540, 0.1, Ease::Hold),
+            (700, 0.8, Ease::Out),
+            (1400, 0.0, Ease::Smooth),
+        ];
+        let (points, at) = line(&keys);
+        assert!(points.len() < 90, "{}", points.len());
+        for pair in points.windows(2) {
+            let (from, to) = (pair[0], pair[1]);
+            assert!(from.x <= to.x);
+            for part in [0.25, 0.5, 0.75] {
+                let on = from + (to - from) * part;
+                // Up a held key's step it is on its way between the two.
+                let off = if from.x < to.x { on.y - at(on.x) } else { 0.0 };
+                assert!(off.abs() < 0.3, "{off} at {}", on.x);
+            }
+        }
+        // The step is straight up, on its key.
+        let step = points.windows(2).find(|p| p[0].x == p[1].x);
+        assert_eq!(
+            step.map(|p| (p[0].x, p[0].y, p[1].y)),
+            Some((700.0, 10.0, 80.0))
+        );
+    }
+
+    /// However many keys there are, there are no more points than the window has room for.
+    #[test]
+    fn a_line_with_a_key_on_every_frame_is_as_long_as_the_window() {
+        let ends = [0.0, 1.0];
+        let every = (0..1000).map(|at| (at, ends[at as usize % 2], Ease::Smooth));
+        let (points, _) = line(&every.collect::<Vec<_>>());
+        assert!(points.len() <= 1002, "{}", points.len());
+        // A key too near the last point to have its own is still what the line leaves from.
+        let (points, _) = line(&[
+            (0, 1.0, Ease::Smooth),
+            (1, 0.0, Ease::Smooth),
+            (900, 1.0, Ease::Smooth),
+        ]);
+        assert!(points[1].y < 20.0, "{:?}", points[1]);
+    }
 }

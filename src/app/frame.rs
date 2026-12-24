@@ -624,7 +624,10 @@ impl eframe::App for App {
             workspace: self
                 .active_workspace()
                 .and_then(|id| self.doc.graph().workspace(id))
-                .map(|w| (w.name.as_str(), w.layout)),
+                .map(|w| {
+                    let timeline = w.kind == crate::graph::WorkspaceKind::Timeline;
+                    (w.name.as_str(), (!timeline).then_some(w.layout))
+                }),
             recent: &self.prefs.get().recent,
         };
         // The operating system's bar where there is one, answered at the top of the next
