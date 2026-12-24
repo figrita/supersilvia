@@ -4222,7 +4222,7 @@ letting go puts it back and leaves none.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
-- **Clips.** Place, Crop, Look, Sound, Time and, where one overlaps the clip before it, Transition,
+- **Clips.** Transition, where one overlaps the clip before it, then Place, Crop, Look, Sound and Time,
   each a heading that folds. Several clips are set at once, and a row where they differ shows a
   dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
