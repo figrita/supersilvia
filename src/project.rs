@@ -1197,7 +1197,7 @@ impl Project {
         let is_here = |source: &Path| source.parent().is_some_and(|p| same_folder(p, &own));
         let size = |source: &PathBuf| source.metadata().map_or(0, |m| m.len());
         let much: u64 = (sources.values().filter(|s| !is_here(s))).map(size).sum();
-        let mut coming = coming.filter(|_| much >= copying::BIG && folder::own(&own).is_ok());
+        let mut coming = coming.filter(|_| self.brings_behind(much));
         (report.assets, report.missing) = carry_media(&mut read, |file| {
             let source = sources.get(file)?;
             let Some(coming) = coming.as_mut().filter(|_| !is_here(source)) else {

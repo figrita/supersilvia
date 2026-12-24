@@ -207,7 +207,11 @@ pub struct Coming {
 }
 
 impl Coming {
-    pub(super) fn new(root: &Path, source: &Path) -> io::Result<Self> {
+    /// `source`, for the project in the folder `root`, under a name of its own there.
+    ///
+    /// # Errors
+    /// It is not there, or is not an ordinary file.
+    pub fn new(root: &Path, source: &Path) -> io::Result<Self> {
         folder::check(source)?;
         let kept = Landing::take(&root.join(ASSETS), &file_name(source));
         Ok(Self {
@@ -265,6 +269,12 @@ impl Coming {
 }
 
 impl Project {
+    /// Whether this many bytes of media come in on a thread ([`BIG`]), each file a [`Coming`]:
+    /// not into an `assets/` that nothing is written to.
+    pub fn brings_behind(&self, much: u64) -> bool {
+        much >= BIG && folder::own(&self.root.join(ASSETS)).is_ok()
+    }
+
     /// Copy a file into `assets/`, under the name `kept` for it or one of its own, unless its
     /// content is there already. See [`Project::import_asset`].
     pub(super) fn copy_in(

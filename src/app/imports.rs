@@ -6,10 +6,11 @@
 //! **One thing at a time, in the order it was asked for**, with a line on the status bar saying
 //! which. What a small one does at once is done when it lands.
 //!
-//! **An imported workspace is there before its media.** It names each file as it will be called, and
-//! the project says which of them are on their way ([`Project::set_coming`]), so nothing opens one
-//! before it is whole and a clip of it is being prepared rather than missing. Where another project
-//! is opened meanwhile, the files the last one's own save names go on into it and the rest do not.
+//! **An imported workspace is there before its media**, and so are nodes pasted from another
+//! project. Each names its files as they will be called, and the project says which of them are on
+//! their way ([`Project::set_coming`]), so nothing opens one before it is whole and a clip of it is
+//! being prepared rather than missing. Where another project is opened meanwhile, the files the last
+//! one's own save names go on into it and the rest do not.
 
 use super::App;
 use super::files::{FileAsk, name_of};
@@ -35,8 +36,8 @@ enum Work {
         path: PathBuf,
         root: PathBuf,
     },
-    /// A file of a workspace that has been imported, and what is said once it is here, on the last
-    /// one.
+    /// A file of a workspace that has been imported or of nodes pasted, and what is said once it
+    /// is here, on the last one.
     Media {
         coming: Arc<Coming>,
         said: Option<String>,
@@ -106,7 +107,7 @@ impl Imports {
         now.chain(&self.waiting)
     }
 
-    /// The files of imported workspaces still to come.
+    /// The files of imported workspaces and pasted nodes still to come.
     fn media(&self) -> impl Iterator<Item = &Arc<Coming>> {
         self.all().filter_map(|work| match work {
             Work::Media { coming, .. } => Some(coming),
@@ -170,7 +171,7 @@ impl App {
         self.copy_next();
     }
 
-    /// Copy the media of a workspace that is on screen already, and then say `said`. With none to
+    /// Copy the media of what is in the project already, and then say `said`. With none to
     /// copy that is said now.
     pub(super) fn fetch(&mut self, coming: Vec<Coming>, said: &str) {
         let last = coming.len();
@@ -278,7 +279,7 @@ impl App {
         }
     }
 
-    /// One of the files of an imported workspace is here, or is not to be had.
+    /// One of the files of what was imported or pasted is here, or is not to be had.
     fn land_media(&mut self, coming: &Coming, said: Option<String>, done: Result<Done, String>) {
         let here = coming.root() == self.project.root();
         match done {
