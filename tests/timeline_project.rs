@@ -9,12 +9,11 @@ use common::picture_on;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
-use supersilvia::project::{self, Project};
+use supersilvia::project;
 use supersilvia::timeline::edit::{
     Edit, cutting, fading, moving, placing, removing, setting, trimming,
 };
 use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
-use supersilvia::workspace::LoadWarning;
 use supersilvia::{App, Command};
 
 /// A folder of this test's own, empty.
