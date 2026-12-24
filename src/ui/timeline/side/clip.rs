@@ -218,6 +218,13 @@ fn place(
         for k in [Knob::X, Knob::Y, Knob::Scale, Knob::Turn] {
             knob(ui, rows, &mut desk.side, view, pictures, k, out);
         }
+        // Words have no edge to shape.
+        let edged = Set::of(&pictures.clips, |c| !matches!(c.source, Source::Text(_)));
+        if !edged.is_empty() {
+            for k in [Knob::Feather, Knob::Round] {
+                knob(ui, rows, &mut desk.side, view, &edged, k, out);
+            }
+        }
         // Words are drawn for the frame, and are the size they are. A color fills it.
         let framed = Set::of(&pictures.clips, theirs);
         if !framed.is_empty() {
@@ -240,13 +247,6 @@ fn place(
     if rows.section(ui, CROP, &mut desk.side) {
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {
             knob(ui, rows, &mut desk.side, view, pictures, k, out);
-        }
-        // Words have no edge to shape.
-        let edged = Set::of(&pictures.clips, |c| !matches!(c.source, Source::Text(_)));
-        if !edged.is_empty() {
-            for k in [Knob::Round, Knob::Soft] {
-                knob(ui, rows, &mut desk.side, view, &edged, k, out);
-            }
         }
     }
     if rows.section(ui, LOOK, &mut desk.side) {
@@ -284,7 +284,7 @@ fn turning(knob: Knob) -> &'static str {
         Knob::Opacity => "Change opacity",
         Knob::Left | Knob::Right | Knob::Top | Knob::Bottom => "Crop picture",
         Knob::Round => "Round corners",
-        Knob::Soft => "Soften edge",
+        Knob::Feather => "Feather edge",
         Knob::Volume => "Change volume",
         Knob::Speed => "Change speed",
     }

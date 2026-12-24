@@ -1236,7 +1236,7 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
     let shorter = (to[0] - from[0]).min(to[1] - from[1]).max(0.0);
     // An edge that fades is at least as round as it is wide: along a sharp corner two fades would
     // meet in a crease.
-    let soft = f64::from(shot.soft).clamp(0.0, 0.5) * shorter;
+    let soft = f64::from(shot.feather).clamp(0.0, 0.5) * shorter;
     let round = (f64::from(shot.round).clamp(0.0, 1.0) * 0.5 * shorter).max(soft);
 
     let seen =
@@ -1312,7 +1312,7 @@ mod tests {
             turn: 0.0,
             crop: [0.0; 4],
             round: 0.0,
-            soft: 0.0,
+            feather: 0.0,
             mirror: false,
             opacity: 1.0,
             moved: Moved::default(),

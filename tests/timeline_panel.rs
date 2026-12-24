@@ -24,6 +24,7 @@ use supersilvia::timeline::words::{Align, Ink, Look, Style, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::theme::Theme;
+use supersilvia::ui::timeline::On;
 use supersilvia::{App, Command};
 
 /// The one device every snapshot here is drawn by: see `tests/ui.rs`.
@@ -659,6 +660,204 @@ fn the_handles_follow_the_clip_after_a_layout() {
     assert!(!crops(&tab));
 }
 
+/// A tab with a picture on it and an Invert of what is beneath, chosen, at half the frame's size.
+fn effect<'a>() -> (Tab<'a>, u32) {
+    let mut tab = chosen();
+    let node = tab.node;
+    let on = On::Beneath {
+        clicked: None,
+        at: 0,
+    };
+    tab.h.state_mut().add_effect(node, "invert", on);
+    tab.h.state_mut().end_gesture();
+    let picked = tab.h.state_mut().desk_mut(node).selected.first().copied();
+    let id = picked.expect("a new one is chosen").0;
+    lay(&mut tab, id, &[(Knob::Scale, 0.5)]);
+    (tab, id)
+}
+
+/// Set these of a clip's numbers, on the row it is on.
+fn lay(tab: &mut Tab<'_>, id: u32, set: &[(Knob, f32)]) {
+    let mut clip = tab.clip(id).clone();
+    for (knob, value) in set {
+        clip.set(*knob, *value);
+    }
+    let mut rows = tab.timeline().rows.iter();
+    let holds = |row: &&supersilvia::timeline::Row| row.clips.iter().any(|c| c.id == clip.id);
+    let row = rows.find(holds).expect("it is on a row").id;
+    tab.edit(vec![Change::Put { row, clip }]);
+}
+
+fn there(tab: &Tab<'_>, name: &str) -> bool {
+    tab.h.query_by_label(name).is_some()
+}
+
+/// A clip that changes what is beneath it has its edge in the hand always, any other picture only
+/// while it is cut, and words never.
+#[test]
+fn an_effects_box_has_its_edge_in_the_hand() {
+    let (mut tab, id) = effect();
+    let words = Source::Text(Words::new("Hello"));
+    tab.put(Clip::new(ClipId(12), words, 100, 60));
+    for (handles, clip, at, shown) in [
+        ("handles Move", id, 0.0, true),
+        ("handles Move", 10, 0.0, false),
+        ("handles Crop", id, 0.0, true),
+        ("handles Crop", 10, 0.0, true),
+        ("handles Crop", 12, 4.0, false),
+    ] {
+        tab.seek(at);
+        tab.select(&[clip]);
+        tab.h.get_by_label(handles).click();
+        tab.h.run_steps(2);
+        for name in ["feather", "round"] {
+            assert_eq!(there(&tab, name), shown, "{name} of {clip}, {handles}");
+        }
+    }
+}
+
+/// The fade is as wide as the hand pulls its handle in and a corner as round, whichever way the
+/// box lies. Each is one step, and nothing at all is easily found again.
+#[test]
+fn an_edge_is_pulled_in_by_hand() {
+    let (mut tab, id) = effect();
+    let frame = tab.frame();
+    let middle = frame.center();
+    let half = frame.size() * 0.25;
+    let steps = tab.h.state().undo_len();
+    let feather = middle + vec2(half.x - 18.0, 0.0);
+    at(tab.rect("feather").center(), feather);
+    // A tenth of the shorter side, and up, which is nothing to it.
+    let by = vec2(-half.y * 0.2, 30.0);
+    tab.drag(feather, &[feather + by * 0.5, feather + by]);
+    near(tab.knob(id, Knob::Feather), 0.1);
+    at(tab.rect("feather").center(), feather + vec2(by.x, 0.0));
+    let round = middle - half + Vec2::splat(18.0);
+    at(tab.rect("round").center(), round);
+    let by = Vec2::splat(half.y * 0.5);
+    tab.drag(round, &[round + by * 0.5, round + by]);
+    near(tab.knob(id, Knob::Round), 0.5);
+    at(tab.rect("round").center(), round + by);
+    assert_eq!(tab.h.state().undo_len(), steps + 2);
+    let name = tab.h.state().undo_name();
+    assert_eq!(name.as_deref(), Some("Round corners"));
+
+    // A quarter round, its right side is its top. Its handles go with it.
+    lay(&mut tab, id, &[(Knob::Turn, 0.25)]);
+    let top = middle + vec2(0.0, -half.x + 18.0 + half.y * 0.2);
+    at(tab.rect("feather").center(), top);
+    let by = vec2(0.0, half.y * 0.4);
+    tab.drag(top, &[top + by * 0.5, top + by]);
+    near(tab.knob(id, Knob::Feather), 0.3);
+    lay(&mut tab, id, &[(Knob::Turn, 0.0)]);
+
+    // Four points short of nothing is nothing, unless Shift says otherwise.
+    let from = tab.rect("feather").center();
+    let to = feather - vec2(4.0, 0.0);
+    tab.drag(from, &[from + vec2(20.0, 0.0), to]);
+    assert_eq!(tab.knob(id, Knob::Feather).to_bits(), 0.0_f32.to_bits());
+    tab.shift(true);
+    tab.drag(feather, &[feather - vec2(20.0, 0.0), to]);
+    tab.shift(false);
+    near(tab.knob(id, Knob::Feather), 2.0 / half.y);
+}
+
+/// `Escape` puts the edge back, and where it has keys a drag gives it one.
+#[test]
+fn an_edge_is_let_go_of_and_given_keys() {
+    let (mut tab, id) = effect();
+    let quarter = vec2(-tab.frame().height() * 0.125, 0.0);
+    let from = tab.rect("feather").center();
+    let steps = tab.h.state().undo_len();
+    tab.hold(from, &[from + quarter * 0.5, from + quarter]);
+    near(tab.knob(id, Knob::Feather), 0.25);
+    tab.key(egui::Key::Escape);
+    near(tab.knob(id, Knob::Feather), 0.0);
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.button(from, false);
+    tab.h.step();
+
+    let mut clip = tab.clip(id).clone();
+    clip.key(Knob::Feather, 0);
+    let mut rows = tab.timeline().rows.iter();
+    let row = rows.find(|r| r.clips.contains(tab.clip(id))).unwrap().id;
+    tab.edit(vec![Change::Put { row, clip }]);
+    tab.seek(1.0);
+    tab.drag(from, &[from + quarter * 0.5, from + quarter]);
+    let curve = &tab.clip(id).curves[&Knob::Feather];
+    let keys: Vec<(i64, f32)> = curve.keys().iter().map(|k| (k.at, k.value)).collect();
+    assert_eq!(keys.iter().map(|k| k.0).collect::<Vec<_>>(), [0, 30]);
+    near(keys[0].1, 0.0);
+    near(keys[1].1, 0.25);
+}
+
+/// The edge's handles are on no other, on a box of any size and shape and anywhere in the frame,
+/// and in the tab to be taken hold of. A box too small to have them inside has them beside it.
+#[test]
+fn the_edges_handles_are_never_on_another() {
+    let (mut tab, id) = effect();
+    let area = tab.rect("timeline picture");
+    let others = [
+        "turn",
+        "scale top left",
+        "scale top right",
+        "scale bottom left",
+        "scale bottom right",
+    ];
+    let half = tab.frame().height() * 0.5;
+    for scale in [1.0, 0.4, 0.2, 0.1, 0.05] {
+        for (x, y) in [
+            (0.0, 0.0),
+            (-1.6, 0.9),
+            (1.6, 0.9),
+            (1.6, -0.9),
+            (-1.0, -0.8),
+        ] {
+            for (turn, narrow) in [(0.0, 0.0), (0.0, 0.4), (0.08, 0.0), (-0.3, 0.3)] {
+                let set = [
+                    (Knob::Scale, scale),
+                    (Knob::X, x),
+                    (Knob::Y, y),
+                    (Knob::Turn, turn),
+                    (Knob::Left, narrow),
+                    (Knob::Right, narrow),
+                ];
+                lay(&mut tab, id, &set);
+                let what = format!("{set:?}");
+                for name in ["feather", "round"] {
+                    let hit = tab.rect(name);
+                    assert!(area.contains_rect(hit), "{name} at {what}");
+                    for other in others {
+                        let other = tab.rect(other);
+                        let apart = (hit.center() - other.center()).abs().max_elem();
+                        assert!(apart > 9.0, "{name} {hit:?} on {other:?} at {what}");
+                    }
+                }
+                assert!(!tab.rect("feather").intersects(tab.rect("round")), "{what}");
+            }
+        }
+    }
+    // Pulled as far as from inside a box twice as high, it is all of the way.
+    lay(
+        &mut tab,
+        id,
+        &[
+            (Knob::Scale, 0.1),
+            (Knob::X, 0.0),
+            (Knob::Y, 0.0),
+            (Knob::Turn, 0.0),
+            (Knob::Left, 0.0),
+            (Knob::Right, 0.0),
+        ],
+    );
+    let side = tab.frame().center().x + half * 0.1 * 16.0 / 9.0;
+    let feather = tab.rect("feather").center();
+    assert!((feather.x - (side + 63.0)).abs() < 1.0, "{feather:?}");
+    let to = feather - vec2(22.5, 0.0);
+    tab.drag(feather, &[feather - vec2(10.0, 0.0), to]);
+    near(tab.knob(id, Knob::Feather), 0.25);
+}
+
 /// `Escape` before letting go: the clip is where it was, and nothing is left to undo.
 #[test]
 fn escape_puts_a_drag_back() {
@@ -822,7 +1021,7 @@ fn a_scrolled_panel_turns_no_number() {
     let steps = tab.h.state().undo_len();
     let place = |tab: &Tab<'_>, name| tab.h.get_by_label_contains(name).rect();
     // On the row after the last number, which is Fit.
-    let over = place(&tab, "clip turn ").center_bottom() + vec2(0.0, 12.0);
+    let over = place(&tab, "clip round ").center_bottom() + vec2(0.0, 12.0);
     let below = place(&tab, "clip opacity ").center().y - over.y;
     tab.h
         .input_mut()
@@ -1009,8 +1208,7 @@ fn a_fast_clip_keeps_its_transition_and_its_row() {
     };
     tab.edit(vec![film(10, 0), film(11, 30)]);
     tab.select(&[11]);
-    tab.h.get_by_label("speed 4x").click();
-    tab.h.run_steps(2);
+    tab.pick("speed 4x");
     let fast = tab.clip(11);
     let (speed, start, length) = (fast.speed, fast.start, fast.length);
     assert_eq!((speed, start, length), (60.0 / 31.0, 30, 31));
@@ -1018,29 +1216,26 @@ fn a_fast_clip_keeps_its_transition_and_its_row() {
     assert_eq!(tab.timeline().rows.len(), 2);
 }
 
-/// Round and Soft are with the crop, for every picture but words, which have no edge to shape. Of
+/// Feather and Round are with where a picture is, for every one but words, which have no edge to shape. Of
 /// several they are the pictures' alone.
 #[test]
-fn the_edge_of_a_picture_is_shaped_under_crop() {
+fn the_edge_of_a_picture_is_shaped_with_its_place() {
     let mut tab = chosen();
     let words = Source::Text(Words::new("Hello"));
     tab.put(Clip::new(ClipId(12), words, 100, 60));
-    tab.h.get_by_label("section Crop").click();
-    tab.h.run_steps(2);
     let there = |tab: &Tab<'_>, name: &str| tab.h.query_by_label_contains(name).is_some();
     for (ids, shown) in [(vec![10], true), (vec![12], false), (vec![10, 12], true)] {
         tab.select(&ids);
-        for name in ["clip round ", "clip soft "] {
+        for name in ["clip feather ", "clip round "] {
             assert_eq!(there(&tab, name), shown, "{name} of {ids:?}");
         }
-        assert!(there(&tab, "clip crop left "));
     }
     type_into(&mut tab, "clip round ", "0.5");
-    type_into(&mut tab, "clip soft ", "0.2");
+    type_into(&mut tab, "clip feather ", "0.2");
     near(tab.knob(10, Knob::Round), 0.5);
-    near(tab.knob(10, Knob::Soft), 0.2);
+    near(tab.knob(10, Knob::Feather), 0.2);
     assert_eq!(
-        (tab.knob(12, Knob::Round), tab.knob(12, Knob::Soft)),
+        (tab.knob(12, Knob::Round), tab.knob(12, Knob::Feather)),
         (0.0, 0.0)
     );
 }
@@ -1865,6 +2060,7 @@ fn a_video_and_its_sound_are_set_together() {
 #[test]
 fn a_number_is_given_keys() {
     let mut tab = chosen();
+    tab.tall();
     let size = |tab: &Tab<'_>| tab.h.get_by_label_contains("clip opacity ").rect();
     let was = size(&tab);
     assert!(tab.h.query_by_label("opacity key before").is_none());
@@ -2061,6 +2257,7 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
 #[test]
 fn a_voice_is_cleaned_by_a_tick() {
     let mut tab = Tab::new();
+    tab.tall();
     let picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 100);
     let sound = |id, at| Clip::new(ClipId(id), Source::Sound("assets/a.mp4".into()), at, 100);
     let puts = [
@@ -2181,8 +2378,7 @@ fn what_is_after_goes_along_with_the_speed_while_it_ripples() {
         places.map(|(start, end)| end - start)
     };
     tab.select(&[10, 11]);
-    tab.h.get_by_label("speed 0.5x").click();
-    tab.h.run_steps(2);
+    tab.pick("speed 0.5x");
     assert_eq!(places(&tab), [60, 60, 30]);
 
     let steps = tab.h.state().undo_len();
@@ -2510,6 +2706,8 @@ fn export_warns_of_what_a_render_cannot_step() {
 
 /// Open a list and choose from it.
 fn pick(tab: &mut Tab<'_>, list: &str, choice: &str) {
+    tab.h.get_by_label_contains(list).scroll_to_me();
+    tab.h.run_steps(8);
     tab.h.get_by_label_contains(list).click();
     tab.h.run_steps(3);
     tab.h.get_by_label(choice).click();

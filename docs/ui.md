@@ -4344,6 +4344,20 @@ nothing to slide, and is moved. The numbers of either are set as a row sets them
 they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
 the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
+**A picture's edge has two handles of its own** (`viewer/edge.rs`), hollow where the others are full.
+The one inside the right side is pulled in for a wider fade, *Feather*, with a dashed line where the
+fade is over. The one inside the top left corner is pulled along the diagonal for rounder corners,
+*Round*. They are always on a clip that changes what is beneath it, since its box is the shape of what
+it does, and on any other picture only with **Handles** at *Crop*. Words have no edge and neither
+handle. Both catch at nothing.
+
+- They stand 18 points in from the edge and go with the picture as it is scaled, turned and cut. A
+  picture that is higher than it is wide has the fade's on its lower side, where there is the most
+  room.
+- A picture less than 90 points across has them outside it, each on a line, by as much as they can be
+  pulled, so there is room for the hand on its corners and its middle.
+- Where the side or the corner one stands on is off the tab, it stands on another.
+
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
 Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to

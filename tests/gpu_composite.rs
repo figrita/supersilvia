@@ -291,7 +291,7 @@ fn shot(picture: Picture) -> Shot {
         turn: 0.0,
         crop: [0.0; 4],
         round: 0.0,
-        soft: 0.0,
+        feather: 0.0,
         mirror: false,
         opacity: 1.0,
         moved: Moved::default(),
@@ -966,7 +966,7 @@ fn a_soft_edge_fades_inward() {
     // Half the frame's size, 16 to 48 across and 9 to 27 up, and faded over 4.5.
     let soft = Shot {
         scale: 0.5,
-        soft: 0.25,
+        feather: 0.25,
         ..sheet(&mut bench)
     };
     let seen = covers(&mut bench, SIZE, &soft);
@@ -990,7 +990,7 @@ fn a_soft_edge_fades_inward() {
     assert!(seen(17, 10) < seen(17, 18) / 3.0);
 
     // The most of it is a fade all the way to the middle.
-    let most = Shot { soft: 0.5, ..soft };
+    let most = Shot { feather: 0.5, ..soft };
     let seen = covers(&mut bench, SIZE, &most);
     assert!(seen(31, 17) > 0.95 && seen(31, 13) < 0.7 && seen(31, 9) < 0.05);
 }
@@ -1023,7 +1023,7 @@ fn a_round_clip_turns_with_its_corners() {
     for soft in [0.0, 0.2] {
         let circle = |turn| Shot {
             round: 1.0,
-            soft,
+            feather: soft,
             turn,
             ..square.clone()
         };
@@ -1090,7 +1090,7 @@ fn what_is_behind_a_round_picture_shows_at_its_corners() {
     for (x, y) in [(10, 24), (25, 24), (10, 39), (25, 39)] {
         near(seen.at(x, y), quarter(x >= 18, y < 32), "the picture");
     }
-    let soft = Shot { soft: 0.3, ..round };
+    let soft = Shot { feather: 0.3, ..round };
     let soft = bench.draw((36, 64), vec![normal(soft)]);
     for seen in [seen, soft] {
         seen.each("all of the frame", |[.., a]| (a - 1.0).abs() < 1e-3);
@@ -2305,7 +2305,7 @@ fn ten_layers_at_1080p() {
     };
     let round = Shot {
         round: 0.5,
-        soft: 0.1,
+        feather: 0.1,
         ..hd.clone()
     };
     let half = |shot: &Shot| Shot {

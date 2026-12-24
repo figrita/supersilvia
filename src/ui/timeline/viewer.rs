@@ -7,6 +7,7 @@
 //! its turn. **A drag answers from where it began**: each frame of one is worked out from the
 //! timeline as it was under the press and from where the pointer is, never from the frame before.
 
+mod edge;
 mod landing;
 mod safe;
 mod scopes;
@@ -104,6 +105,8 @@ enum Grip {
     Turn,
     /// These sides of it: the left or the right, and the top or the bottom.
     Sides(Option<Side>, Option<Side>),
+    /// How wide its edge fades, or how round its corners are.
+    Edge(edge::Pull),
 }
 
 /// The one a side of the picture is as it is seen, lower on its axis or higher.
@@ -145,6 +148,8 @@ struct Lying {
     turn: f32,
     /// Cut from the left, the right, the top and the bottom as they are seen.
     cut: [f32; 4],
+    /// How round the corners of what is left are and how wide its edge fades, as the clip has them.
+    edge: [f32; 2],
     mirror: bool,
 }
 
@@ -167,6 +172,7 @@ impl Lying {
             } else {
                 [left, right, top, bottom]
             },
+            edge: [shot.round, shot.feather],
             mirror: shot.mirror,
         })
     }
@@ -340,7 +346,13 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     {
         let crop = desk.viewer.crops(clip, now);
         outline(ui.painter(), lying, crop, view.theme);
-        let taken = (!fixed(*clip_id)).then(|| grips(ui, id, lying, crop, area, view.theme));
+        let shaped = edge::has_edge(clip) && (crop || edge::is_effect(view, clip));
+        let shape = shaped.then(|| edge::Edge::of(lying));
+        if let Some(shape) = &shape {
+            shape.draw(ui.painter(), lying, view.theme);
+        }
+        let taken =
+            (!fixed(*clip_id)).then(|| grips(ui, id, lying, (crop, shape), area, view.theme));
         if let Some((grip, from)) = taken.flatten() {
             desk.viewer.hold = Some(Hold::new(grip, *clip_id, view.timeline, from));
         }
@@ -481,7 +493,7 @@ fn grips(
     ui: &Ui,
     id: Id,
     lying: &Lying,
-    crop: bool,
+    (crop, shape): (bool, Option<edge::Edge>),
     area: Rect,
     theme: &Theme,
 ) -> Option<(Grip, Pos2)> {
@@ -552,6 +564,11 @@ fn grips(
             theme.text_primary()
         };
         painter.circle(knob, HANDLE * 0.6, ink, Stroke::new(1.0, theme.edge()));
+    }
+    if let Some(shape) = shape {
+        shape.grips(painter, lying, area, theme, |pull, name, at, way| {
+            take(Grip::Edge(pull), name, at, way)
+        });
     }
     taken
 }
@@ -898,6 +915,15 @@ impl Hold {
                     guides.extend(line.map(Guide::Level));
                 }
                 ("Crop picture", numbers, guides)
+            }
+            Grip::Edge(pull) => {
+                let shape = edge::Edge::of(lying);
+                let name = match pull {
+                    edge::Pull::Feather(_) => "Feather edge",
+                    edge::Pull::Round(_) => "Round corners",
+                };
+                let number = shape.pulled(pull, lying.along(by), catching);
+                (name, vec![number], Vec::new())
             }
         }
     }

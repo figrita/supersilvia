@@ -346,9 +346,9 @@ slopes from banding. The clip's X, Y, Scale and Turn are the picture's in front.
 in or a transition adds is both's: `Shot::moved` keeps it apart, and `Shot::behind` places the frame
 by it.
 
-**A clip's edge is shaped by how far a pixel is inside it** (`Shot::round`, `Shot::soft`). Round is
+**A clip's edge is shaped by how far a pixel is inside it** (`Shot::round`, `Shot::feather`). Round is
 the radius of the corners of what the crop leaves, 1 being half its shorter side: a square one is
-then a circle and a wide one a pill. Soft is how wide the edge fades, inward, as a share of the
+then a circle and a wide one a pill. Feather is how wide the edge fades, inward, as a share of the
 shorter side, up to half of it. A hard edge covers the part of a pixel it is on, as a square one's
 does. A soft one has corners at least as round as it is wide, since two fades that met along a sharp
 corner would leave a crease. The shape is turned, scaled and mirrored with the picture, and applies
