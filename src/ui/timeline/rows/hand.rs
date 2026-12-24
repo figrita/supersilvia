@@ -426,7 +426,7 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
     if now.escape || hand.given || !acts.open() {
         hand.put_back(acts);
         hand.grab = Grab::Spent;
-        hand.then = None;
+        (hand.then, hand.said, hand.caught) = (None, None, None);
     }
     if let Some(at) = now.at {
         hand.at = at;
