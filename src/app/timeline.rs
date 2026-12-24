@@ -232,8 +232,9 @@ impl App {
         self.link.send(command);
     }
 
-    /// How large the words on this timeline's frame are drawn, by their clip.
-    fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, (u32, u32)> {
+    /// How large the words on this timeline's frame are drawn, by their clip, and how much larger
+    /// that is than at a Scale of 1.
+    fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, ((u32, u32), f32)> {
         let snapshot = self.link.snapshot();
         let layers = snapshot.layers.get(&node).into_iter();
         let shots = layers.flat_map(|l| &l.layers).flat_map(|layer| {
@@ -251,7 +252,7 @@ impl App {
                     return None;
                 };
                 let frame = snapshot.frames.get(&port)?;
-                Some((clip, (frame.width, frame.height)))
+                Some((clip, ((frame.width, frame.height), shot.fine)))
             })
             .collect()
     }

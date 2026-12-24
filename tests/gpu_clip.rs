@@ -519,6 +519,73 @@ fn a_clip_looks_the_same_through_a_patch() {
     );
 }
 
+/// **Words are as sharp at a Scale as words set that large**: at one that stands still they are
+/// the same pixels, line and panel too, and at one that moves they are where it is largest.
+#[test]
+fn words_are_drawn_as_large_as_they_are_shown() {
+    let mut scene = Scene::new("clip-sharp");
+    scene.edit(vec![Change::Frame(320, 180)]);
+    // A frame of 180 takes a sixth of what a style says.
+    let words = |id: u32, times: u32| {
+        let mut words = Words::new("Gorse");
+        words.style.size = 96 * times;
+        words.style.outline = Some((12 * times, Ink([200, 40, 0, 255])));
+        words.style.ground = (id < 3).then_some(Ink([0, 0, 90, 180]));
+        clip(id, &Source::Text(words), 0, 30)
+    };
+    let timeline = scene.timeline;
+    let drawn = |scene: &mut Scene, clip: Clip, frames: &[i64]| -> Vec<Vec<Texel>> {
+        let id = clip.id;
+        scene.over(vec![clip]);
+        let mut seen = Vec::new();
+        for frame in frames {
+            scene.seek(*frame);
+            scene.until("drawn", |scene| {
+                let seen = scene.seen(timeline);
+                let lit = |seen: Seen| seen.texels.iter().any(|t| t[3] > 0);
+                scene.layer().is_some() && seen.is_some_and(lit)
+            });
+            for _ in 0..3 {
+                scene.tick(0.0);
+            }
+            seen.push(scene.seen(timeline).unwrap().texels);
+        }
+        scene.edit(vec![Change::Take(id)]);
+        scene.tick(0.0);
+        seen
+    };
+    let placed = |mut clip: Clip| {
+        clip.knobs.insert(Knob::X, 0.125);
+        clip.knobs.insert(Knob::Turn, 0.05);
+        clip
+    };
+    let mut scaled = placed(words(1, 1));
+    scaled.knobs.insert(Knob::Scale, 3.0);
+    let scaled = drawn(&mut scene, scaled, &[3]);
+    let large = drawn(&mut scene, placed(words(2, 3)), &[3]);
+    let same = scaled == large;
+    assert!(same, "at a Scale that stands still");
+
+    let mut moving = placed(words(3, 1));
+    moving.key(Knob::Scale, 0);
+    moving.turn(Knob::Scale, 10, 1.0);
+    moving.turn(Knob::Scale, 20, 3.0);
+    let moving = drawn(&mut scene, moving, &[3, 25]);
+    let large = drawn(&mut scene, placed(words(4, 3)), &[3]);
+    let same = moving[1] == large[0];
+    assert!(same, "at the largest of one that moves");
+    // Small, they are as much of each channel as words set small.
+    let small = drawn(&mut scene, placed(words(5, 1)), &[3]);
+    let all = |texels: &[Texel]| -> [u64; 4] {
+        std::array::from_fn(|i| texels.iter().map(|t| u64::from(t[i])).sum())
+    };
+    let (a, b) = (all(&moving[0]), all(&small[0]));
+    assert!(
+        a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < b / 10),
+        "{a:?}, and {b:?}"
+    );
+}
+
 impl Scene {
     /// What the picture at the back is of.
     fn layer(&self) -> Option<Picture> {

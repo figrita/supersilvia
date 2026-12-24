@@ -231,8 +231,15 @@ impl CpuNode for Player {
                 State::Coming | State::Nowhere => None,
             },
         };
+        let mut layers = timeline.layers(frame, picture);
+        for layer in &mut layers {
+            layer.shot.fine = self.pictures.fine(layer.clip);
+            if let Some(over) = &mut layer.over {
+                over.shot.fine = self.pictures.fine(over.clip);
+            }
+        }
         let layers = Layers {
-            layers: timeline.layers(frame, picture),
+            layers,
             feeds: self.feeds(id, &near, cue.rendering),
             warming: near.warming,
         };

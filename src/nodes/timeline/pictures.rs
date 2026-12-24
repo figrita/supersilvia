@@ -22,7 +22,7 @@ use super::near::{Near, Want};
 use super::paint::painted;
 use crate::nodes::Frame;
 use crate::timeline::paint::Paint;
-use crate::timeline::{ClipId, Frames, RowKind, Source, Timeline};
+use crate::timeline::{ClipId, Frames, Knob, RowKind, Source, Timeline};
 use crate::video::clip::{Codec, Settings};
 use crate::video::lettering::Lettering;
 use crate::video::reel::{Film, Openings, Reel};
@@ -85,6 +85,8 @@ struct Slot {
     second: f64,
     reel: Option<Reel>,
     frame: Option<Arc<Frame>>,
+    /// How much larger that is drawn than its clip has it at a Scale of 1, a shot's `fine`.
+    fine: f32,
     /// The frame is the one its clip wants.
     exact: bool,
     wanted: Instant,
@@ -94,6 +96,8 @@ struct Slot {
 struct Drawing {
     clip: ClipId,
     words: Lettering,
+    /// How much larger it is drawn than its clip has it at a Scale of 1.
+    fine: f32,
     on: Words,
     /// It is for a word that has yet to be lit.
     ahead: bool,
@@ -310,6 +314,7 @@ impl Pictures {
                     second,
                     reel: None,
                     frame: None,
+                    fine: 1.0,
                     exact: false,
                     wanted: Instant::now(),
                 });
@@ -384,11 +389,13 @@ impl Pictures {
                 }
             }
             Source::Text(_) => {
-                let words = lettering(want, timeline.frame).and_then(|w| self.drawn.get_mut(&w));
-                if let Some(drawn) = words {
+                if let Some((words, fine)) = lettering(want, timeline.frame)
+                    && let Some(drawn) = self.drawn.get_mut(&words)
+                {
                     drawn.wanted = tick;
                     slot.exact = true;
                     slot.frame = drawn.picture.as_ref().ok().cloned();
+                    slot.fine = fine;
                 }
             }
             Source::Color(paint) => {
@@ -412,7 +419,11 @@ impl Pictures {
                 continue;
             };
             let Drawing {
-                clip, words, ahead, ..
+                clip,
+                words,
+                fine,
+                ahead,
+                ..
             } = one;
             // Shown until the one wanted by now is in, so a style that is dragged is seen to
             // change. A word is not lit before its turn.
@@ -421,7 +432,7 @@ impl Pictures {
                 |s: &&mut Slot| s.clip == clip && s.file.is_none() && s.whole == words.whole;
             for slot in slots.filter(|_| !ahead).filter(is_its) {
                 if let Ok(frame) = &picture {
-                    slot.frame = Some(Arc::clone(frame));
+                    (slot.frame, slot.fine) = (Some(Arc::clone(frame)), fine);
                 }
             }
             let wanted = self.tick;
@@ -439,12 +450,12 @@ impl Pictures {
         let soon = near.showing.iter().flat_map(|want| {
             let lit = lettering(want, timeline.frame);
             [1, 2].into_iter().filter_map(move |more| {
-                let mut words = lit.clone()?;
+                let (mut words, fine) = lit.clone()?;
                 let turn = words.lit.as_mut()?;
                 *turn += more;
                 (*turn < words.text.split_whitespace().count()).then_some((
                     want.clip.id,
-                    words,
+                    (words, fine),
                     true,
                 ))
             })
@@ -452,7 +463,7 @@ impl Pictures {
         let mut wanted: Vec<_> = now.collect();
         let next = wanted.split_off(wanted.len().min(near.now()));
         wanted.extend(soon.chain(next));
-        for (clip, words, ahead) in wanted {
+        for (clip, (words, fine), ahead) in wanted {
             if let Some(drawn) = self.drawn.get_mut(&words) {
                 drawn.wanted = self.tick;
             } else if self.drawing.len() < DRAWINGS
@@ -462,6 +473,7 @@ impl Pictures {
                 self.drawing.push(Drawing {
                     clip,
                     words,
+                    fine,
                     on,
                     ahead,
                 });
@@ -570,6 +582,15 @@ impl Pictures {
         self.there.get(&clip).copied().unwrap_or(State::Nowhere)
     }
 
+    /// How much larger that picture is drawn than the clip has it at a Scale of 1.
+    pub fn fine(&self, clip: ClipId) -> f32 {
+        let State::In(port) = self.of(clip) else {
+            return 1.0;
+        };
+        let slot = SLOTS.iter().zip(&self.slots).find(|(p, _)| **p == port);
+        slot.and_then(|(_, s)| s.as_ref()).map_or(1.0, |s| s.fine)
+    }
+
     /// Every port, and the frame that is under it.
     pub fn frames(&self) -> impl Iterator<Item = (&'static str, Option<&Arc<Frame>>)> {
         let slots = SLOTS.into_iter().zip(&self.slots);
@@ -641,9 +662,13 @@ impl Pictures {
     }
 }
 
-/// The words of a text clip as they are on the frame it is wanted for. `None` for any other clip,
-/// and for one that says nothing.
-fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<Lettering> {
+/// The words of a text clip as they are on the frame it is wanted for, and how much larger they
+/// are drawn than at a Scale of 1. `None` for any other clip, and for one that says nothing.
+///
+/// They are as large as the clip shows them where it is largest, so words are redrawn when a
+/// clip is changed and not while its Scale moves. A patch has them in a picture as large as the
+/// frame, and what it makes of that is what is scaled.
+fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<(Lettering, f32)> {
     let Source::Text(words) = &want.clip.source else {
         return None;
     };
@@ -652,12 +677,15 @@ fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<Lettering> {
     }
     let style = Timeline::style_of(want.row, words);
     let through = through(want.clip.start, want.clip.length, want.frame);
-    Some(Lettering {
-        text: words.text.clone(),
-        style: style.clone(),
-        frame,
+    let words = Lettering {
         whole: want.through.is_some(),
         lit: style.lit.and_then(|_| words.turn(through)),
+        ..Lettering::new(words.text.clone(), style.clone(), frame)
+    };
+    Some(if words.whole {
+        (words, 1.0)
+    } else {
+        words.larger(want.clip.most(Knob::Scale).into())
     })
 }
 
