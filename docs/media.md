@@ -1139,6 +1139,11 @@ player clamps and so does this. A still is one frame with no delay, and Time and
 nothing to it. `frame` and
 `frames` are uniform numbers: where the playhead is, and how many there are.
 
+**A picture stands the way it was taken.** A camera held on its side writes the picture as it lay on
+the sensor, and in the file's EXIF how it is to be turned, one of eight ways. The reader turns it as
+it decodes it and says the turned size, which is what a timeline places it by; the card, the pictures
+along it and the project tab's preview come from the same reader.
+
 **A picture is measured before it is read.** Its size is in the file's first bytes and is only a
 claim: a GIF of 43 bytes can say 65535 pixels a side. So the size is read alone, and a side over
 16384, the largest texture of every GPU the app runs on, is refused on the node — *huge.gif is

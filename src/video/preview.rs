@@ -5,14 +5,14 @@
 //! It is not [`super::clip::Player`], which jumps to any frame of a clip prepared for that. This
 //! plays the file somebody brought in, prepared or not, at its own speed with its own sound, and
 //! nothing in the graph hears or sees it. The sound goes out of the monitor, as every node's
-//! does.
+//! does. A picture is decoded where every other reader of one has it from (`stills`), and stays.
 //!
 //! A thread owns the pipeline: opening a file, seeking in it and closing it all wait on the
 //! disk, and the frame thread waits on none of them. What it shows is read off a lock held for
 //! as long as a copy of a few numbers takes.
 
 use super::png::Image;
-use super::{bt709, drain, file};
+use super::{bt709, drain, file, look, stills};
 use crate::audio::monitor::{Monitor, Send as Out, Source};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// The most pixels a side of the picture shown has: twice the preview's own width.
-const SIDE: i32 = 640;
+const SIDE: u32 = 640;
 
 /// The rate the sound is handed to the monitor at.
 const RATE: u32 = crate::audio::track::RATE;
@@ -146,8 +146,39 @@ impl Preview {
     }
 }
 
+/// How large a picture is shown: no larger than [`SIDE`] on either side.
+fn within((width, height): (u32, u32)) -> (u32, u32) {
+    let scale = (f64::from(SIDE) / f64::from(width.max(height).max(1))).min(1.0);
+    let side = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
+    (side(width), side(height))
+}
+
+/// A picture file, which has nothing to play.
+fn still(path: &Path, screen: &Screen, asked: &Receiver<Ask>) -> Result<(), String> {
+    let picture = stills::first(path)?;
+    let size = (picture.width(), picture.height());
+    let (width, height) = within(size);
+    let small = picture.thumbnail_exact(width, height).into_rgba8();
+    drop(picture);
+    screen.set(|s| {
+        s.size = Some(size);
+        s.picture = Some(Arc::new(Image {
+            width,
+            height,
+            rgba: small.into_raw(),
+        }));
+        s.pictures += 1;
+    });
+    // Until nobody is asking any more.
+    asked.iter().for_each(drop);
+    Ok(())
+}
+
 /// The worker: the pipeline, until nobody is asking any more or it fails.
 fn run(path: &Path, screen: &Screen, asked: &Receiver<Ask>) -> Result<(), String> {
+    if look::Kind::of(&path.to_string_lossy()) == look::Kind::Picture {
+        return still(path, screen, asked);
+    }
     let pipeline = file::launch(path, "decodebin", "")?;
     let speaker = Monitor::shared().open(Source::Aside);
     speaker.set_volume(0.0);
@@ -174,7 +205,8 @@ fn play(
     }
     let seconds = |t: Option<gst::ClockTime>| t.map(|t| t.nseconds() as f64 / 1e9);
     let length = seconds(pipeline.query_duration()).unwrap_or(0.0);
-    screen.set(|s| s.length = length);
+    let size = file::size(pipeline);
+    screen.set(|s| (s.length, s.size) = (length, size.or(s.size)));
 
     let bus = pipeline.bus().ok_or("no bus")?;
     let mut trouble = file::Trouble::new(path);
@@ -316,15 +348,12 @@ fn chain(description: &str) -> Option<(gst::Bin, gst_app::AppSink)> {
 
 /// The picture's branch: upright, no larger than it is drawn, one at a time by the clock.
 fn seeing(screen: &Screen, caps: &gst::CapsRef, (width, height): (u32, u32)) -> Option<gst::Bin> {
-    let scale = (f64::from(SIDE) / f64::from(width.max(height).max(1))).min(1.0);
-    let side = |n: u32| ((f64::from(n) * scale).round() as i32).max(1);
-    let color = bt709::chain(caps, side(width).min(side(height)).unsigned_abs());
+    let (width, height) = within((width, height));
+    let color = bt709::chain(caps, width.min(height));
     let (bin, sink) = chain(&format!(
         "queue ! {color}videoconvert ! videoscale \
-         ! video/x-raw,format=RGBA,width={},height={},pixel-aspect-ratio=1/1 \
-         ! videoflip video-direction=auto ! appsink name=sink max-buffers=1 drop=true",
-        side(width),
-        side(height)
+         ! video/x-raw,format=RGBA,width={width},height={height},pixel-aspect-ratio=1/1 \
+         ! videoflip video-direction=auto ! appsink name=sink max-buffers=1 drop=true"
     ))?;
     let show = {
         let screen = screen.clone();

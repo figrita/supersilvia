@@ -330,6 +330,17 @@ fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
     })
 }
 
+/// The size of a settled pipeline's picture as it stands, where it has one.
+pub(super) fn size(pipeline: &gst::Pipeline) -> Option<(u32, u32)> {
+    let mut pads = pipeline.by_name("dec")?.src_pads().into_iter();
+    let first = pads.find_map(|pad| {
+        let caps = pad.current_caps()?;
+        let is_picture = caps.structure(0)?.name().starts_with("video/");
+        is_picture.then(|| probed(&pad, Duration::ZERO).ok())?
+    })?;
+    Some((first.width, first.height))
+}
+
 /// Take a probe's pipeline to its first frame, or say why it has none. What it lacks is handed
 /// back where it settled without everything the file holds.
 pub(crate) fn settle(pipeline: &gst::Pipeline, path: &Path) -> Result<Option<String>, String> {
