@@ -65,6 +65,18 @@ fn begins(lay: &Lay, timeline: &Timeline, at: Pos2) -> Frames {
     lay.nearest(at.x)
 }
 
+/// How far these edges of what is held go to catch on what is there, and where that is. `Shift`
+/// keeps them where the hand is.
+fn caught(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, edges: &[Frames]) -> (Frames, Option<Frames>) {
+    if !acts.desk.catching || ui.input(|i| i.modifiers.shift) {
+        return (0, None);
+    }
+    let (timeline, none) = (acts.view.timeline, BTreeSet::new());
+    let on = edit::catches(timeline, &none, acts.head());
+    let beats = super::beats::catching(lay, timeline, &none, acts.view.media);
+    super::beats::caught(edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
+}
+
 /// What is carried from inside the project: drawn while it is, and put down on the release.
 pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
     if let Some(over) = look_inside(ui, lay, acts) {
@@ -95,18 +107,11 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
     let long = then.clip(*ids.first()?)?.length;
-    let catching = acts.desk.catching && !ui.input(|i| i.modifiers.shift);
-    let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
     // From where the hand is, which may not be where it goes from there. Its end pushes what it
     // meets, so that is nothing to catch on.
     let edges = [frame, frame + long];
     let edges = if rippling { &edges[..1] } else { &edges };
-    let (by, caught) = if catching {
-        let beats = super::beats::catching(lay, timeline, &BTreeSet::new(), acts.view.media);
-        super::beats::caught(edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
-    } else {
-        (0, None)
-    };
+    let (by, caught) = caught(ui, lay, acts, edges);
     let frame = (frame + by).max(0);
     let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
@@ -297,19 +302,8 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Ont
     if let ([_], Some(clip)) = (&looks[..], looked(lay, acts.view, at)) {
         acts.out.dropped.push((looks, LetGo::On(clip)));
     }
-    let frame = {
-        let timeline = acts.view.timeline;
-        let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
-        let frame = begins(lay, timeline, at);
-        let reach = lay.reach(LEAST * 0.5);
-        let by = if acts.desk.catching {
-            let beats = super::beats::catching(lay, timeline, &BTreeSet::new(), acts.view.media);
-            super::beats::caught(&[frame], 0, &on, &beats, reach).0
-        } else {
-            0
-        };
-        (frame + by).max(0)
-    };
+    let frame = begins(lay, acts.view.timeline, at);
+    let frame = (frame + caught(ui, lay, acts, &[frame]).0).max(0);
     let files = let_go.into_iter().filter(|p| source(p).is_some());
     let files: Vec<_> = files.collect();
     // One clip plays one file.
