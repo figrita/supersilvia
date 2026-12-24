@@ -1729,16 +1729,30 @@ It is a node beside `contrast`, `levels`, `saturate`, `vibrance` and `colorshift
 their code. Those map every channel by itself, or stop at a full saturation, and clip, which is right
 for a patch that wants exactly one of them and is what goes wrong with five in a row.
 
-`chromakey` is silvia's keyer and sits with the color maps by that same test: its answer is
-a function of the two texels under the fragment, its own picture's and its Background's. The
-distance is silvia's — the chroma difference in YCbCr plus a fifth of the luminance
-difference — one `smoothstep` about Threshold is the key, and Spill Suppression pulls the
-dominant channel of the key color off whatever survived, on a green or a blue key only,
-because that is what the pull means. Both read the picture's own color, unpremultiplied, and
-what is kept — the picture with its alpha times the key — is laid over the Background by
-Porter–Duff over, so the Background shows through a transparent picture as it does through a
-keyed color. It publishes that key as `mask`, 1 where the picture stays, so Mix and Layer
-Blend can do the stacking.
+`chromakey` sits with the color maps by that same test: its answer is a function of the two
+texels under the fragment, its own picture's and its Background's. The distance is the chroma
+difference in YCbCr divided by the Key Color's own chroma, plus a fifth of the luminance
+difference, so 0 is the Key Color and 1 is about as far from it as gray is. One `smoothstep`
+about Threshold is the key. Three things follow from measuring by the key's own strength:
+
+- **One Threshold and Softness fit every green.** A pure green, a camera's and a dull one are
+  each as far from a person. The defaults, 0.7 and 0.1, keep skin, hair and gray, white and black
+  cloth whole under all of them, and picking the screen's own green needs nothing else touched.
+- **A color past the key in its own hue is the key**, since more light on a screen makes the same
+  green stronger. The default Key Color, `#38b048`, is a camera's green, and cuts a pure one too.
+- **A gray key is measured by a chroma of 0.1**, and has no hue for anything to be past in.
+
+Spill Suppression works on all that is kept, since the light a screen throws lies on skin and
+cloth the key keeps in full. It takes the screen's channel down toward a limit halfway between
+the mean of the other two and the larger of them: the mean alone turns yellow orange, the larger
+alone leaves a green rim on skin. It pulls for a green or a blue key only, because that is what
+the pull means. Its default is 0.75, and 0 leaves a green shirt as it is.
+
+The key and the pull both read the picture's own color, unpremultiplied, and what is kept — the
+picture with its alpha times the key — is laid over the Background by Porter–Duff over. The
+Background is clear until one is chosen, so the node cuts a hole; with one, it shows through a
+transparent picture as it does through a keyed color. It publishes the key as `mask`, 1 where the
+picture stays, so Mix and Layer Blend can do the stacking.
 
 **Mask (`mask`) shows a picture through a shape**: a Line, which keeps one side of it, a Band, a
 Circle, a Rectangle, a Heart or a Star. The shape has a place, a Width and a Height, a Rotation and a

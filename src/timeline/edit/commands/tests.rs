@@ -190,6 +190,34 @@ fn a_nudge_of_a_clip_in_a_transition_makes_it_longer_or_shorter() {
     assert_eq!(nudge(-200), (21, 61));
 }
 
+/// Off goes for a clip and its sound, in its file too, and a film of it is without them. Some of
+/// several off are all off, and then all of them on.
+#[test]
+fn a_clip_that_is_off_keeps_its_place_and_is_in_no_film() {
+    let (timeline, ids) = with(&[(0, 60), (60, 60)]);
+    let timeline = sounds(&timeline, &[(50, 0, 60)]);
+    let timeline = linked(timeline, &[[ids[0].0, 50]]);
+    let turned = |timeline: &Timeline, some: &[ClipId]| {
+        let some = some.iter().copied().collect();
+        timeline.apply(&turning_off(timeline, &some)).unwrap()
+    };
+    let one = turned(&timeline, &ids[..1]);
+    assert_eq!(places(&one), places(&timeline));
+    let left: Vec<ClipId> = one.filmed().iter().map(|c| c.id).collect();
+    assert_eq!(left, ids[1..], "without the first and its sound");
+    let kept = serde_json::to_string(&one).unwrap();
+    assert_eq!(serde_json::from_str::<Timeline>(&kept).unwrap(), one);
+    assert_eq!(turned(&one, &ids[..1]), timeline);
+    let all = turned(&one, &ids);
+    assert!(all.filmed().is_empty());
+    assert_eq!(turned(&all, &ids), timeline);
+    // A song ends with the last picture that is on.
+    let (timeline, ids) = with(&[(0, 60), (60, 60)]);
+    let long = turned(&sounds(&timeline, &[(50, 20, 90)]), &ids[1..]);
+    let then = long.apply(&ending(&long, &set(&[50]))).unwrap();
+    assert_eq!(heard(&then), [(20, 60)]);
+}
+
 #[test]
 fn a_cut_rolls_as_far_as_both_files_go() {
     // Ten seconds a file, each from its second second: A plays 1 to 3, B from 1.
@@ -223,6 +251,11 @@ fn a_transition_rolls_whole_and_so_does_the_sound_under_it() {
     assert_eq!(heard(&on), [(0, 80), (80, 120)]);
     // The one going ends before the one coming does.
     assert_eq!(places(&roll(100)), [[(0, 119), (99, 120)]]);
+
+    let changes = rolling_alone(&timeline, (ids[0], ids[1]), 10, ten);
+    let on = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&on), [[(0, 90), (70, 120)]]);
+    assert_eq!(heard(&on), heard(&timeline), "and the sounds stay");
 }
 
 #[test]

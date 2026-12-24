@@ -10,7 +10,7 @@ use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
     Change, Lifted, closing, cutting, extracting, fading, freezing, keying, lasting, linking,
     moving, nudging, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
-    stretching, trimming, trimming_to, unlinking,
+    stretching, trimming, trimming_to, turning_off, unlinking,
 };
 use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::ways::{Enter, Way};
@@ -253,6 +253,7 @@ fn commands(
             let (then, _) = lasting(timeline, some, |_| long, rippling, ten);
             ("length", ripple::between(timeline, &then))
         }
+        6 => ("turn off", turning_off(timeline, some)),
         _ => {
             let source = match dice.roll(4) {
                 0 => Source::Picture("assets/other.png".into()),

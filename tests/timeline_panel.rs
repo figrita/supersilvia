@@ -1846,16 +1846,13 @@ fn a_video_and_its_sound_are_set_together() {
     tab.h.run_steps(2);
     assert!(!tab.clip(11).tape);
     tab.select(&[10, 11]);
-    tab.h.get_by_label("plays Reverse").click();
-    tab.h.run_steps(2);
+    tab.pick("plays Reverse");
     assert_eq!(tab.clip(10).speed, -2.0);
-    tab.h.get_by_label("plays Hold").click();
-    tab.h.run_steps(2);
+    tab.pick("plays Hold");
     assert_eq!(tab.clip(10).speed, 0.0);
     // How the picture comes in and goes is nothing to its sound.
     for section in ["section Place", "section Look"] {
-        tab.h.get_by_label(section).click();
-        tab.h.run_steps(2);
+        tab.pick(section);
     }
     pick(&mut tab, "choose how it comes", "Slide left");
     assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 0), (0, 0)));
@@ -2059,6 +2056,55 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
 }
 
+/// **A tick cleans the voice of every sound chosen**, by half at first, and a number beside it says
+/// by how much.
+#[test]
+fn a_voice_is_cleaned_by_a_tick() {
+    let mut tab = Tab::new();
+    let picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 100);
+    let sound = |id, at| Clip::new(ClipId(id), Source::Sound("assets/a.mp4".into()), at, 100);
+    let puts = [
+        (ROW, picture),
+        (SOUNDS, sound(11, 0)),
+        (SOUNDS, sound(12, 100)),
+    ];
+    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
+    tab.edit(puts.to_vec());
+    tab.select(&[10]);
+    assert!(tab.h.query_by_label("clean voice").is_none());
+
+    tab.select(&[10, 11]);
+    let steps = tab.h.state().undo_len();
+    assert!(tab.h.query_by_label("clean voice amount 0.50").is_none());
+    let before = tab.h.get_by_label("section Time").rect();
+    tab.h.get_by_label("clean voice").click();
+    tab.h.run_steps(2);
+    let clean = |tab: &Tab<'_>| [10, 11, 12].map(|id| tab.clip(id).clean);
+    assert_eq!(clean(&tab), [None, Some(0.5), None]);
+    let name = tab.h.state().undo_name();
+    assert_eq!(
+        (name.as_deref(), tab.h.state().undo_len()),
+        (Some("Clean voice"), steps + 1)
+    );
+    assert_eq!(
+        tab.h.get_by_label("section Time").rect(),
+        before,
+        "nothing moves"
+    );
+    type_into(&mut tab, "clean voice amount ", "0.75");
+    assert_eq!(clean(&tab), [None, Some(0.75), None]);
+    tab.snapshot("timeline_panel_clean");
+
+    // With one that is not, all of them are, each by what it was.
+    tab.select(&[11, 12]);
+    tab.h.get_by_label("clean voice").click();
+    tab.h.run_steps(2);
+    assert_eq!(clean(&tab), [None, Some(0.75), Some(0.5)]);
+    tab.h.get_by_label("clean voice").click();
+    tab.h.run_steps(2);
+    assert_eq!(clean(&tab), [None; 3]);
+}
+
 /// **A ramp is chosen by its picture**, for the clip and the sound that is linked to it, in one
 /// step.
 #[test]
@@ -2238,6 +2284,43 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
 
     tab.key(egui::Key::S);
     assert_eq!(tab.timeline().clips().count(), 2, "with none up, it cuts");
+}
+
+/// With the pointer on a number the keys that play still do. Those that edit wait, and its own are
+/// its own.
+#[test]
+fn a_timeline_plays_with_the_pointer_on_a_number() {
+    use egui::Key;
+    let mut tab = chosen();
+    tab.seek(1.0);
+    let before = Arc::clone(tab.timeline());
+    let number = tab.h.get_by_label_contains("clip scale ").rect().center();
+    tab.move_to(number);
+    tab.h.run_steps(2);
+    let goes = |tab: &Tab<'_>| tab.h.query_by_label("Pause").is_some();
+    for (key, playing) in [
+        (Key::Space, true),
+        (Key::Space, false),
+        (Key::L, true),
+        (Key::K, false),
+        (Key::J, true),
+        (Key::K, false),
+    ] {
+        tab.key(key);
+        assert_eq!(goes(&tab), playing, "{key:?}");
+    }
+    for key in [Key::S, Key::Delete, Key::T, Key::M] {
+        tab.key(key);
+        assert_eq!(tab.timeline(), &before, "{key:?}");
+    }
+    tab.key(Key::ArrowUp);
+    assert!(
+        tab.knob(10, Knob::Scale) > before.clip(ClipId(10)).unwrap().knob(Knob::Scale, 0),
+        "an arrow is the number's"
+    );
+    tab.move_to(pos2(2.0, 2.0));
+    tab.key(Key::S);
+    assert_eq!(tab.timeline().clips().count(), 2);
 }
 
 /// A picture as it is, a dot of it to a dot of the frame: 640×360 in 1920×1080 is a third of it.

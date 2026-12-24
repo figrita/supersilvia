@@ -170,12 +170,12 @@ pub fn trimming_to(
     changes
 }
 
-/// The sounds among `ids` that go on past the last picture on a row that is on, each ending with
+/// The sounds among `ids` that go on past the last picture that is on, each ending with
 /// it, fading out over its last second. None of one that begins after it.
 pub fn ending(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
     let pictures = timeline.outward(RowKind::Picture);
-    let on = pictures.iter().filter(|row| !row.off);
-    let Some(at) = on.map(|row| row.end()).max() else {
+    let on = pictures.iter().flat_map(|row| row.clips_on());
+    let Some(at) = on.map(Clip::end).max() else {
         return Vec::new();
     };
     let on_after = |id: &ClipId| {
@@ -213,12 +213,33 @@ pub fn rolling(
     by: Frames,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
-    let (mut lefts, mut rights) = (timeline.linked(left), timeline.linked(right));
-    if lefts.contains(&right) {
-        (lefts, rights) = (BTreeSet::from([left]), BTreeSet::from([right]));
+    let sides = (timeline.linked(left), timeline.linked(right));
+    if sides.0.contains(&right) {
+        return rolling_alone(timeline, (left, right), by, shape);
     }
+    rolling_all(timeline, &sides, by, shape)
+}
+
+/// The same with what is linked to either left as it is: the sound of a picture is on before it or
+/// after it, up to a cut of its own.
+pub fn rolling_alone(
+    timeline: &Timeline,
+    (left, right): (ClipId, ClipId),
+    by: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
+    let sides = (BTreeSet::from([left]), BTreeSet::from([right]));
+    rolling_all(timeline, &sides, by, shape)
+}
+
+fn rolling_all(
+    timeline: &Timeline,
+    (lefts, rights): &(BTreeSet<ClipId>, BTreeSet<ClipId>),
+    by: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
     let end = |clip: &Clip| {
-        let of = [(&lefts, End::Finish), (&rights, End::Start)];
+        let of = [(lefts, End::Finish), (rights, End::Start)];
         let of = of.into_iter().find(|(ids, _)| ids.contains(&clip.id));
         of.map(|(_, end)| end)
     };
@@ -376,6 +397,19 @@ pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape)
         Ok(then) if then.rows != timeline.rows => changes,
         _ => Vec::new(),
     }
+}
+
+/// `ids` and what is linked to them off, neither seen nor heard, or on where all of those are off.
+pub fn turning_off(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
+    let ids = timeline.with_links(ids);
+    let off = !are_off(timeline, &ids);
+    setting(timeline, &ids, |clip| clip.off = off)
+}
+
+/// Whether all of `ids` are off.
+pub fn are_off(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> bool {
+    let mut clips = timeline.clips().filter(|c| ids.contains(&c.id));
+    clips.all(|clip| clip.off)
 }
 
 /// Every clip that starts at `at` or after it, on every row, and what is linked to one.

@@ -83,7 +83,7 @@ impl<'a> Near<'a> {
             ..Self::default()
         };
         for row in shown(timeline) {
-            let on = row.clips.iter().filter(|c| c.holds(frame));
+            let on = row.clips_on().filter(|c| c.holds(frame));
             near.showing.extend(on.map(|clip| want(row, clip, frame)));
             let next = if place.backward {
                 before(row, frame, timeline.fps)
@@ -98,7 +98,7 @@ impl<'a> Near<'a> {
         near.about.sort_by_key(|want| away(want.clip, frame));
         if place.playing {
             let first = place.before.map(|from| {
-                let rows = shown(timeline).flat_map(|row| row.clips.iter().map(move |c| (row, c)));
+                let rows = shown(timeline).flat_map(|row| row.clips_on().map(move |c| (row, c)));
                 let on = rows.filter(move |(_, clip)| clip.holds(from));
                 on.map(move |(row, clip)| want(row, clip, clip.start))
             });
@@ -169,14 +169,15 @@ fn shown(timeline: &Timeline) -> impl Iterator<Item = &Row> {
 }
 
 /// The clip nearest to `frame` that is shown through `output`, and its frame that is: its first
-/// after it, its last before it. One on a row that is off only where there is no other.
+/// after it, its last before it. One that is off, or on a row that is, only where there is no
+/// other.
 fn nearest(timeline: &Timeline, output: NodeId, frame: Frames) -> Option<(&Row, &Clip, Frames)> {
     let rows = timeline.rows.iter().filter(|r| r.kind == RowKind::Picture);
     let clips = rows.flat_map(|row| row.clips.iter().map(move |clip| (row, clip)));
     clips
         .filter(|(_, clip)| clip.through == Some(output))
         .map(|(row, clip)| (row, clip, frame.clamp(clip.start, clip.end() - 1)))
-        .min_by_key(|(row, _, at)| (row.off, (at - frame).abs()))
+        .min_by_key(|(row, clip, at)| (row.off || clip.off, (at - frame).abs()))
 }
 
 /// The text clips of `row` near `frame` that are not on it.
@@ -185,7 +186,7 @@ fn about(row: &Row, frame: Frames, fps: Fps) -> impl Iterator<Item = &Clip> {
     let first = row.clips.partition_point(|c| c.end() < frame - reach);
     let near = row.clips[first..].iter();
     near.take_while(move |c| c.start <= frame + reach)
-        .filter(move |c| matches!(c.source, Source::Text(_)) && !c.holds(frame))
+        .filter(move |c| matches!(c.source, Source::Text(_)) && !c.off && !c.holds(frame))
 }
 
 /// How far a clip is from `frame`, and nothing where it is on it.
@@ -209,14 +210,16 @@ fn after<'a>(timeline: &'a Timeline, row: &'a Row, place: Place) -> Vec<(&'a Cli
     let first = row.clips.partition_point(|c| c.start <= frame);
     let mut next: Vec<(&Clip, Frames)> = (first..row.clips.len())
         .take_while(|i| row.clips[*i].start < until)
+        .filter(|i| !row.clips[*i].off)
         // One that goes on from the clip before it is already open, there.
         .filter(|i| *i == 0 || !goes_on(&row.clips[i - 1], &row.clips[*i], fps))
         .map(|i| (&row.clips[i], row.clips[i].start))
         .collect();
     let left = frame + reach + 1 - to;
     if loops && left > 0 {
-        let again = row.clips.iter();
-        let again = again.filter(|c| c.end() > from && c.start < (from + left).min(to));
+        let again = row
+            .clips_on()
+            .filter(|c| c.end() > from && c.start < (from + left).min(to));
         next.extend(again.map(|clip| (clip, clip.start.max(from))));
     }
     next.truncate(NEXT);
@@ -235,18 +238,20 @@ fn before(row: &Row, frame: Frames, fps: Fps) -> Vec<(&Clip, Frames)> {
     (0..last)
         .rev()
         .take_while(|i| frame - row.clips[*i].end() < reach)
+        .filter(|i| !row.clips[*i].off)
         .filter(|i| !goes_on(*i))
         .map(|i| (&row.clips[i], row.clips[i].end() - 1))
         .take(NEXT)
         .collect()
 }
 
-/// Whether `after` starts where `clip` ends, in its source too and through the same Output: a cut
-/// that shows no cut.
+/// Whether `after` starts where `clip` ends, in its source too and through the same Output, and both
+/// are on: a cut that shows no cut.
 fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
     let apart = (after.from - clip.second_at(after.start, fps)).abs();
     let same = clip.source == after.source && clip.through == after.through;
-    same && clip.end() == after.start && apart < fps.seconds(1) / 2.0
+    let on = !clip.off && !after.off;
+    same && on && clip.end() == after.start && apart < fps.seconds(1) / 2.0
 }
 
 #[cfg(test)]
@@ -405,9 +410,31 @@ mod tests {
         let mut timeline = row(clips);
         let next = ids(&of(&timeline, at(1)).next);
         assert_eq!(next, [(4, 240), (5, 210), (6, 180), (7, 150)]);
+        for off in [0, 1] {
+            timeline.rows[0].clips[off].off = true;
+        }
+        let near = of(&timeline, at(1));
+        assert!(near.showing.is_empty(), "nor a clip that is");
+        assert_eq!(ids(&near.next), [(5, 210), (6, 180), (7, 150), (8, 120)]);
+        let back = Place {
+            backward: true,
+            ..at(9)
+        };
+        assert!(of(&timeline, back).next.is_empty());
         timeline.rows[0].off = true;
         let near = of(&timeline, at(1));
         assert!(near.showing.is_empty() && near.next.is_empty());
+    }
+
+    /// The one after a clip that is off has to be opened, though it goes on from it.
+    #[test]
+    fn a_clip_is_made_ready_where_the_one_it_goes_on_from_is_off() {
+        let mut second = video(4, 50, 50);
+        second.from = 50.0 / 30.0;
+        let mut timeline = row(vec![video(3, 0, 50), second]);
+        assert_eq!(ids(&of(&timeline, at(40)).next), []);
+        timeline.rows[0].clips[0].off = true;
+        assert_eq!(ids(&of(&timeline, at(40)).next), [(4, 50)]);
     }
 
     #[test]
@@ -497,6 +524,10 @@ mod tests {
         let near = looked_at(&timeline, at(10), &[70, 71]);
         assert!(near.showing.is_empty());
         assert_eq!(through_of(&near.beside), [(5, 70, 400), (4, 71, 50)]);
+        timeline.rows[0].off = false;
+        timeline.rows[0].clips[0].off = true;
+        let near = looked_at(&timeline, at(10), &[70]);
+        assert_eq!(through_of(&near.beside), [(5, 70, 400)], "nor a clip");
     }
 
     #[test]

@@ -17,11 +17,11 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Chroma Key cuts one Key Color out of a picture and shows its Background through the hole. The green-screen shot here is a turning Star on pure green, and the Background is a gradient sky. Turn Threshold and Softness; to key a camera, cable a Main Input's Frame into Input and pick its Key Color."
+          "Text": "Chroma Key cuts one Key Color out of a picture and shows its Background through the hole. The green-screen shot here is a turning Star on pure green, and the Background is a gradient sky. The controls are as the node comes, which fits most green screens. To key a camera, cable a Main Input's Frame into Input and make Key Color the screen's own color."
         }
       },
       "width": 380.0,
-      "height": 76.0
+      "height": 88.0
     },
     {
       "id": 2,
@@ -115,22 +115,7 @@
         "x": 816.0,
         "y": 40.0
       },
-      "controls": {
-        "keyColor": {
-          "Color": [
-            0.0,
-            1.0,
-            0.0,
-            1.0
-          ]
-        },
-        "threshold": {
-          "Float": 0.4
-        },
-        "softness": {
-          "Float": 0.1
-        }
-      },
+      "controls": {},
       "options": {}
     },
     {

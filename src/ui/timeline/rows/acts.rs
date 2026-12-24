@@ -77,12 +77,11 @@ impl Acts<'_, '_> {
         self.seek(self.head() + by);
     }
 
-    /// To the nearest edge of a clip on a row that is on, or mark, before the playhead or after
-    /// it.
+    /// To the nearest edge of a clip that is on, on a row that is, or mark, before the playhead or
+    /// after it.
     pub fn seek_cut(&mut self, forward: bool) {
         let head = self.head();
-        let rows = self.timeline().rows.iter().filter(|row| !row.off);
-        let clips = rows.flat_map(|row| &row.clips);
+        let clips = self.timeline().rows.iter().flat_map(Row::clips_on);
         let marks = self.timeline().marks.iter().map(|m| m.at);
         let cuts = clips.flat_map(|c| [c.start, c.end()]);
         let cuts = cuts.chain(marks).chain([0]);
@@ -104,6 +103,18 @@ impl Acts<'_, '_> {
     pub fn cut(&mut self) {
         let changes = edit::cutting(self.timeline(), &self.desk.selected, self.head());
         self.edit(Edit::new("Cut at playhead", changes));
+    }
+
+    /// The selection off, or on again where it is.
+    pub fn turn_off(&mut self) {
+        let (timeline, ids) = (self.timeline(), &self.desk.selected);
+        let name = if edit::are_off(timeline, ids) {
+            "Turn clips on"
+        } else {
+            "Turn clips off"
+        };
+        let changes = edit::turning_off(timeline, ids);
+        self.edit(Edit::new(name, changes));
     }
 
     /// What comes after an edit moves with it, or not.
