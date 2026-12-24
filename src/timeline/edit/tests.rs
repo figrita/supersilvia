@@ -703,6 +703,9 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
     let mut turned = setting(&timeline, &BTreeSet::from([ids[0]]), |clip| {
         clip.set(Knob::Turn, 0.25);
         clip.set(Knob::Opacity, 7.0);
+        clip.set(Knob::Round, 0.5);
+        clip.set(Knob::Soft, 2.0);
+        clip.key(Knob::Round, 10);
         clip.blend = Blend::Screen;
         clip.mirror = true;
     });
@@ -717,6 +720,10 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
     assert!(!text.contains("opacity"), "one is the default: {text}");
     let back: Timeline = serde_json::from_str(&text).unwrap();
     assert_eq!(back, timeline);
+    let clip = back.clip(ids[0]).unwrap();
+    let edge = [Knob::Round, Knob::Soft].map(|knob| clip.knob(knob, 50));
+    assert_eq!(edge, [0.5, 0.5], "the most a fade is wide");
+    assert_eq!(back.clip(ids[1]).unwrap().knob(Knob::Round, 90), 0.0);
     let bad = text.replace(r#""start":80"#, r#""start":0"#);
     assert_ne!(bad, text);
     assert!(serde_json::from_str::<Timeline>(&bad).is_err());

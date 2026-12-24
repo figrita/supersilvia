@@ -100,7 +100,7 @@ pub struct Clip {
     pub fit: Fit,
     pub blend: Blend,
     pub mirror: bool,
-    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, volume
+    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, round, soft, volume
 }
 ```
 

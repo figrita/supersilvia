@@ -186,6 +186,13 @@ fn place(
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {
             knob(ui, rows, &mut desk.side, view, pictures, k, out);
         }
+        // Words have no edge to shape.
+        let edged = Set::of(&pictures.clips, |c| !matches!(c.source, Source::Text(_)));
+        if !edged.is_empty() {
+            for k in [Knob::Round, Knob::Soft] {
+                knob(ui, rows, &mut desk.side, view, &edged, k, out);
+            }
+        }
     }
     if rows.section(ui, LOOK, &mut desk.side) {
         let side = &mut desk.side;
@@ -221,6 +228,8 @@ fn turning(knob: Knob) -> &'static str {
         Knob::Turn => "Turn picture",
         Knob::Opacity => "Change opacity",
         Knob::Left | Knob::Right | Knob::Top | Knob::Bottom => "Crop picture",
+        Knob::Round => "Round corners",
+        Knob::Soft => "Soften edge",
         Knob::Volume => "Change volume",
     }
 }
