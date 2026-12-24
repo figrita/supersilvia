@@ -219,6 +219,22 @@ impl Default for Desk {
     }
 }
 
+/// Take the keyboard from a field in the panel at `side` once something beside the panel is pressed.
+/// A click would by itself, and a drag, which chooses the clip it moves, would not: the field would
+/// go on with the words of the last one and put them on the next.
+fn settle(ui: &Ui, side: Rect) {
+    let ctx = ui.ctx();
+    let pressed = ctx.input(|i| i.pointer.any_pressed().then(|| i.pointer.interact_pos()));
+    if pressed.flatten().is_none_or(|at| side.contains(at)) {
+        return;
+    }
+    let focused = ctx.memory(eframe::egui::Memory::focused);
+    let typed = focused.and_then(|id| ctx.read_response(id));
+    if let Some(field) = typed.filter(|field| side.contains(field.rect.center())) {
+        field.surrender_focus();
+    }
+}
+
 impl Desk {
     /// Choose a text clip and take up its words, so what is typed replaces them.
     fn retype(&mut self, clip: ClipId) {
@@ -429,7 +445,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     let (top, bottom) = whole.split_top_bottom_at_y(whole.min.y + desk.above(whole.height()));
     if desk.picture {
         let (left, right) = top.split_left_right_at_x((top.max.x - SIDE).max(top.center().x));
-        part(ui, left, |ui| viewer::show(ui, desk, view, &mut out));
+        // First, so what was typed there is of the clips it was typed for: a press beside it may
+        // choose others.
+        settle(ui, right);
         part(ui, right, |ui| {
             // What is recorded is on the rows and not on the timeline yet, so nothing is set on it.
             if view.voice.now.is_some() {
@@ -437,6 +455,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
             }
             side::show(ui, desk, view, &mut out);
         });
+        part(ui, left, |ui| viewer::show(ui, desk, view, &mut out));
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);

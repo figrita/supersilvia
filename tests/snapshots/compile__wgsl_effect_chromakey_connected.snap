@@ -30,6 +30,25 @@ struct Uniforms {
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
+fn screen_ycc(c: vec3f) -> vec3f {
+    let y = dot(c, vec3f(0.299, 0.587, 0.114));
+    return vec3f(y, 0.564 * (c.b - y), 0.713 * (c.r - y));
+}
+
+fn screen_apart(c: vec3f, screen: vec3f) -> f32 {
+    let own = screen_ycc(screen);
+    let apart = screen_ycc(c) - own;
+    let strength = max(length(own.yz), 0.1);
+    let hue = own.yz / strength;
+    let past = max(dot(apart.yz, hue), 0.0);
+    return length(apart.yz - hue * past) / strength + abs(apart.x) * 0.2;
+}
+
+fn screen_lead(c: vec3f, blue: bool) -> f32 {
+    let s = select(c.grb, c.brg, blue);
+    return s.x - max(s.y, s.z) * 0.5 - (s.y + s.z) * 0.25;
+}
+
 fn checkerboard3_output(uv: vec2f) -> vec4f {
     let frequency = u.u_control_checkerboard3_frequency;
     let scaled_uv = uv * (frequency / 2.0);
@@ -82,53 +101,58 @@ fn checkerboard8_output(uv: vec2f) -> vec4f {
 }
 
 fn chromakey1_color(uv: vec2f) -> vec4f {
-    let picture = checkerboard3_output(uv);
-    let foreground = unpremultiply(picture);
-    let key = unpremultiply(checkerboard4_output(uv));
-    let thresh = vignette5_mask(uv);
-    let soft = max(vignette6_mask(uv), 1e-4);
-    let keyY = dot(key.rgb, vec3f(0.299, 0.587, 0.114));
-    let keyChroma = vec2f(0.564 * (key.b - keyY), 0.713 * (key.r - keyY));
-    let strength = max(length(keyChroma), 0.1);
-    let hue = keyChroma / strength;
-    let fgY = dot(foreground.rgb, vec3f(0.299, 0.587, 0.114));
-    let fgChroma = vec2f(0.564 * (foreground.b - fgY), 0.713 * (foreground.r - fgY));
-    let apart = fgChroma - keyChroma;
-    let past = max(dot(apart, hue), 0.0);
-    let keyDistance = length(apart - hue * past) / strength + abs(fgY - keyY) * 0.2;
-    let mask = smoothstep(thresh - soft, thresh + soft, keyDistance);
-    let bg = checkerboard8_output(uv);
-    var despilled = foreground.rgb;
-    let greenLead = key.g - max(key.r, key.b);
-    let blueLead = key.b - max(key.r, key.g);
-    let pull = clamp(vignette7_mask(uv), 0.0, 1.0) * clamp(10.0 * max(greenLead, blueLead), 0.0, 1.0);
-    if (greenLead > blueLead) {
-        let limit = max(foreground.r, foreground.b) * 0.5 + (foreground.r + foreground.b) * 0.25;
-        despilled.g -= pull * max(foreground.g - limit, 0.0);
-    } else {
-        let limit = max(foreground.r, foreground.g) * 0.5 + (foreground.r + foreground.g) * 0.25;
-        despilled.b -= pull * max(foreground.b - limit, 0.0);
+    let key = unpremultiply(checkerboard4_output(uv)).rgb;
+    let reach = max(vignette5_mask(uv), 1e-4);
+    var picture = vec4f(0.0);
+    var around = vec4f(key, 1.0) * 3e-4;
+    for (var i = 0; i < 9; i++) {
+        let turn = (f32(i) + 0.5) * 0.7853982;
+        let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
+        picture = checkerboard3_output(uv + offset);
+        let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
+        around += picture * near * near * near * near;
     }
-    let kept = premultiply(vec4f(despilled, picture.a * mask));
+    let foreground = unpremultiply(picture).rgb;
+    let screen = around.rgb / around.a;
+    let blue = key.b > key.g;
+    let other = max(key.r, min(key.g, key.b));
+    let pure = clamp(10.0 * (max(key.g, key.b) - other), 0.0, 1.0);
+    let screenLead = max(screen_lead(screen, blue), 0.05);
+    let byLead = pure * (1.0 - screen_lead(foreground, blue) / screenLead);
+    let away = max(byLead, 0.8 * screen_apart(foreground, screen));
+    let fade = max(reach * clamp(vignette6_mask(uv), 0.0, 1.0), 1e-4);
+    let mask = clamp((away - reach) / fade + 1.0, 0.0, 1.0);
+    let bg = checkerboard8_output(uv);
+    let person = max(foreground - screen * (1.0 - mask), vec3f(0.0));
+    let spilled = pure * max(screen_lead(person, blue), 0.0) / screenLead;
+    let cleaned = max(person - screen * (spilled * clamp(vignette7_mask(uv), 0.0, 1.0)), vec3f(0.0));
+    let whole = mask * max(foreground, vec3f(1.0));
+    let kept = vec4f(min(cleaned, whole), mask) * picture.a;
     return kept + bg * (1.0 - kept.a);
 }
 
 fn chromakey1_mask(uv: vec2f) -> f32 {
-    let picture = checkerboard3_output(uv);
-    let foreground = unpremultiply(picture);
-    let key = unpremultiply(checkerboard4_output(uv));
-    let thresh = vignette5_mask(uv);
-    let soft = max(vignette6_mask(uv), 1e-4);
-    let keyY = dot(key.rgb, vec3f(0.299, 0.587, 0.114));
-    let keyChroma = vec2f(0.564 * (key.b - keyY), 0.713 * (key.r - keyY));
-    let strength = max(length(keyChroma), 0.1);
-    let hue = keyChroma / strength;
-    let fgY = dot(foreground.rgb, vec3f(0.299, 0.587, 0.114));
-    let fgChroma = vec2f(0.564 * (foreground.b - fgY), 0.713 * (foreground.r - fgY));
-    let apart = fgChroma - keyChroma;
-    let past = max(dot(apart, hue), 0.0);
-    let keyDistance = length(apart - hue * past) / strength + abs(fgY - keyY) * 0.2;
-    let mask = smoothstep(thresh - soft, thresh + soft, keyDistance);
+    let key = unpremultiply(checkerboard4_output(uv)).rgb;
+    let reach = max(vignette5_mask(uv), 1e-4);
+    var picture = vec4f(0.0);
+    var around = vec4f(key, 1.0) * 3e-4;
+    for (var i = 0; i < 9; i++) {
+        let turn = (f32(i) + 0.5) * 0.7853982;
+        let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
+        picture = checkerboard3_output(uv + offset);
+        let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
+        around += picture * near * near * near * near;
+    }
+    let foreground = unpremultiply(picture).rgb;
+    let screen = around.rgb / around.a;
+    let blue = key.b > key.g;
+    let other = max(key.r, min(key.g, key.b));
+    let pure = clamp(10.0 * (max(key.g, key.b) - other), 0.0, 1.0);
+    let screenLead = max(screen_lead(screen, blue), 0.05);
+    let byLead = pure * (1.0 - screen_lead(foreground, blue) / screenLead);
+    let away = max(byLead, 0.8 * screen_apart(foreground, screen));
+    let fade = max(reach * clamp(vignette6_mask(uv), 0.0, 1.0), 1e-4);
+    let mask = clamp((away - reach) / fade + 1.0, 0.0, 1.0);
     return mask;
 }
 

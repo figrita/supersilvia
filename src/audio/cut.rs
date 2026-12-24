@@ -772,7 +772,7 @@ mod tests {
         let out = all(&cut(vec![clip]), &track, 0, 10_000);
         // Frame 2 is sample 3200, and 3 frames are 4800. 0.25 s in is sample 12000. It is all there
         // from 96 samples in to 96 before its end.
-        assert_eq!(out[..3200], [[0.0; 2]; 3200]);
+        assert!(out[..3200].iter().all(|s| *s == [0.0; 2]));
         assert_eq!(count(out[3296]), 12_096);
         assert_eq!(count(out[7904]), 16_704);
         assert!(out[3201][0] > 0.0 && out[7999][0] > 0.0);
@@ -798,7 +798,7 @@ mod tests {
         assert_eq!(at_cut(&|_, next| goes_on(next)), [0.5; 7]);
         // From the same place backwards, or of another file.
         let cuts: [&dyn Fn(&mut Clip); 2] = [&|next| next.speed = -1.0, &|next| {
-            next.source = Source::Sound("b".into())
+            next.source = Source::Sound("b".into());
         }];
         for change in cuts {
             let both = |_: &mut Clip, next: &mut Clip| {
