@@ -2315,3 +2315,105 @@ fn a_motion_is_chosen_from_tiles() {
     assert!(tab.clip(11).curves.is_empty() && tab.clip(11).knobs.is_empty());
     assert_eq!(says(&tab), "None");
 }
+
+/// **Clips that are on together share the frame out between them** from a row of pictures, in one
+/// step, and the row says how. One alone has a part of the frame to itself.
+#[test]
+fn a_layout_is_chosen_from_tiles() {
+    let mut tab = Tab::new();
+    let mut row = tab.timeline().rows[0].clone();
+    (row.id, row.clips) = (RowId(50), Vec::new());
+    let front = tab.patch_clip(11, 30, 90);
+    let behind = tab.patch_clip(10, 0, 90);
+    tab.edit(vec![
+        Change::Frame(1080, 1920),
+        Change::AddRow { row, at: 0 },
+        Change::Put {
+            row: ROW,
+            clip: behind,
+        },
+        Change::Put {
+            row: RowId(50),
+            clip: front,
+        },
+    ]);
+    let says = |tab: &Tab<'_>, what: &str| {
+        let button = tab.h.query_by_label_contains(what)?;
+        let name = button.accesskit_node().label().unwrap_or_default();
+        Some(name.trim_start_matches(what).trim().to_owned())
+    };
+    let layout = |tab: &Tab<'_>| says(tab, "choose layout").expect("the row");
+    tab.select(&[10, 11]);
+    assert_eq!(layout(&tab), "Full");
+    assert_eq!(
+        says(&tab, "layout gap"),
+        None,
+        "there is nothing to put one between"
+    );
+    let steps = tab.h.state().undo_len();
+    pick(&mut tab, "choose layout", "layout Top and bottom");
+    assert!(
+        tab.h.query_by_label("layout Side by side").is_none(),
+        "put away"
+    );
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert_eq!(layout(&tab), "Top and bottom");
+    // The front row's is on top. A wide patch across a tall frame is 0.6328 of it, and the half
+    // twice 0.5 of the frame's height: 1.58 times as large.
+    let places =
+        |tab: &Tab<'_>| [10, 11].map(|id| (tab.knob(id, Knob::Y), tab.knob(id, Knob::Scale)));
+    let [behind, front] = places(&tab);
+    near(front.0, 0.5);
+    near(behind.0, -0.5);
+    near(front.1, 1.5802);
+    near(behind.1, 1.5802);
+
+    // Forty pixels between the two is twenty off each: 1/48 of half the frame's 960, and half of
+    // that for its middle.
+    type_into(&mut tab, "layout gap ", "40");
+    assert_eq!(says(&tab, "layout gap").as_deref(), Some("40 px"));
+    assert_eq!(layout(&tab), "Top and bottom");
+    let [behind, front] = places(&tab);
+    near(front.0, 0.5 + 1.0 / 96.0);
+    near(behind.0, -0.5 - 1.0 / 96.0);
+    assert_eq!(tab.h.state().undo_len(), steps + 2);
+
+    // One alone has its own part, and all the places there are.
+    tab.select(&[11]);
+    assert_eq!(layout(&tab), "Top half");
+    pick(&mut tab, "choose layout", "layout Small bottom right");
+    assert_eq!(layout(&tab), "Small bottom right");
+    assert_eq!(says(&tab, "layout gap"), None);
+    tab.select(&[10, 11]);
+    assert_eq!(layout(&tab), "Custom");
+    pick(&mut tab, "choose layout", "layout Full");
+    assert!([10, 11].iter().all(|id| tab.clip(*id).knobs.is_empty()));
+}
+
+/// Words fill no part of a frame. They have no layout, and one given to a picture under them
+/// leaves them where they are.
+#[test]
+fn words_are_in_no_layout() {
+    let mut tab = Tab::new();
+    let mut row = tab.timeline().rows[0].clone();
+    (row.id, row.clips) = (RowId(50), Vec::new());
+    let picture = tab.patch_clip(10, 0, 90);
+    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 0, 90);
+    tab.edit(vec![
+        Change::AddRow { row, at: 0 },
+        Change::Put {
+            row: ROW,
+            clip: picture,
+        },
+        Change::Put {
+            row: RowId(50),
+            clip: words,
+        },
+    ]);
+    tab.select(&[11]);
+    assert!(tab.h.query_by_label_contains("choose layout").is_none());
+    tab.select(&[10, 11]);
+    pick(&mut tab, "choose layout", "layout Left third");
+    near(tab.knob(10, Knob::X), -1.1852);
+    assert!(tab.clip(11).knobs.is_empty());
+}
