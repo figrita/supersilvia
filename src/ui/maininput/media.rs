@@ -8,7 +8,7 @@
 //! which knows the canvas under the pointer.
 //!
 //! **With a timeline in front it is what goes on the timeline**: the files, and the project's
-//! patches beside them, one kind at a time. A double click puts one at the playhead, and the
+//! patches beside them, one kind at a time. A double click adds one from the playhead on, and the
 //! rest is on a right click. A timeline is not offered: a picture cannot be made of itself.
 
 use super::{MainInputAction, MainInputOutput, MainInputView, Patch};
@@ -180,7 +180,7 @@ fn file_tile(
                 ui.close();
             }
         });
-        "Drag it onto the timeline. Double-click to add it at the playhead."
+        "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
     } else {
         if w.double_clicked() {
             out.actions.push(open());
@@ -228,6 +228,6 @@ fn patch_tile(
         named = format!("{named}\n{}", of.effects.join(", "));
     }
     w.on_hover_text(format!(
-        "{named}\nDrag it onto the timeline. Double-click to add it at the playhead."
+        "{named}\nDrag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
     ));
 }

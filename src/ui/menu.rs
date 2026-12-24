@@ -13,8 +13,9 @@
 //! AppKit on macOS. Why Linux's is not native is in `docs/decisions.md`.
 
 use crate::Command;
-use crate::graph::{LayoutMode, NodeId};
+use crate::graph::{LayoutMode, NodeId, WorkspaceKind};
 use crate::ui::ClipAction;
+use crate::ui::tabs;
 use crate::ui::timeline::{Clips, Verb};
 use eframe::egui::{self, KeyboardShortcut, Ui};
 use std::path::{Path, PathBuf};
@@ -78,9 +79,9 @@ pub enum MenuAction {
     /// The MIDI window: devices, the map, and a monitor. Its own window rather than a page
     /// of Preferences — a binding is project data and a preference is about the person.
     OpenMidi,
-    /// A new video workspace, open and showing: Workspace ▸ New, `Ctrl+T` and the tab bar's
-    /// `+`.
-    NewWorkspace,
+    /// A new workspace of a kind, open and showing: Workspace ▸ New, and for a video one
+    /// `Ctrl+T`. The tab bar's `+` offers the same.
+    NewWorkspace(WorkspaceKind),
     /// The tab at this position in `TabBar::order`, the project tab first. `Ctrl+1` to
     /// `Ctrl+9`, which no entry carries: the tabs are their entries.
     GoToTab(usize),
@@ -158,7 +159,7 @@ pub struct MenuState<'a> {
     /// The active workspace's name and layout mode, or `None` while the project tab is
     /// showing. The Workspace menu exists only when this does: on the project tab there is
     /// nothing for it to act on.
-    pub workspace: Option<(&'a str, LayoutMode)>,
+    pub workspace: Option<(&'a str, Option<LayoutMode>)>,
     /// Project folders opened or saved, most recent first. A borrow rather than a clone:
     /// it is read to draw a submenu and nothing here owns it.
     pub recent: &'a [PathBuf],
@@ -321,7 +322,7 @@ pub fn shortcuts(input: &mut egui::InputState) -> Vec<MenuAction> {
         actions.push(MenuAction::SaveAs);
     }
     if input.consume_shortcut(&keys::NEW_TAB) {
-        actions.push(MenuAction::NewWorkspace);
+        actions.push(MenuAction::NewWorkspace(WorkspaceKind::Video));
     }
     if let Some(index) = keys::TAB.iter().position(|s| input.consume_shortcut(s)) {
         actions.push(MenuAction::GoToTab(index));
@@ -492,6 +493,22 @@ impl Entry {
 impl From<Entry> for Item {
     fn from(entry: Entry) -> Self {
         Self::Entry(entry)
+    }
+}
+
+/// The tab bar's `+`, with the key of the one that has one. `Ctrl+1` to `Ctrl+9` have no entry:
+/// the tabs are their entries, and the shortcuts window lists them.
+fn new_menu() -> Item {
+    let kinds = WorkspaceKind::ALL.iter().map(|kind| {
+        let entry = Entry::new(tabs::label_of(*kind), MenuAction::NewWorkspace(*kind));
+        match kind {
+            WorkspaceKind::Video => entry.shortcut(keys::NEW_TAB),
+            _ => entry,
+        }
+    });
+    Item::Submenu {
+        title: "New",
+        items: kinds.map(Item::from).collect(),
     }
 }
 
@@ -756,27 +773,28 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
     });
 
     if let Some((name, layout)) = state.workspace {
-        menus.push(Menu {
-            title: "Workspace",
-            hint: Some(name.to_owned()),
-            items: vec![
-                // The tab bar's `+`, with the key beside it. `Ctrl+1` to `Ctrl+9` have no
-                // entry: the tabs are their entries, and the shortcuts window lists them.
-                Entry::new("New", MenuAction::NewWorkspace)
-                    .shortcut(keys::NEW_TAB)
-                    .hint("A new video workspace, holding a Main Input and an Output")
-                    .into(),
-                Item::Separator,
-                Entry::new("Rename…", MenuAction::RenameWorkspace).into(),
-                Entry::new("Close", MenuAction::CloseWorkspace).into(),
-                // Export leaves from the thing, and the thing is the active workspace.
-                Entry::new("Export…", MenuAction::ExportWorkspace)
-                    .unless(free, why::FILE_DIALOG)
-                    .into(),
+        let mut items = vec![
+            new_menu(),
+            Item::Separator,
+            Entry::new("Rename…", MenuAction::RenameWorkspace).into(),
+            Entry::new("Close", MenuAction::CloseWorkspace).into(),
+            // Export leaves from the thing, and the thing is the active workspace.
+            Entry::new("Export…", MenuAction::ExportWorkspace)
+                .unless(free, why::FILE_DIALOG)
+                .into(),
+        ];
+        // How nodes lie, which a timeline has none of.
+        if let Some(layout) = layout {
+            items.extend([
                 Item::Separator,
                 layout_menu(layout),
                 Entry::new("Auto-arrange", MenuAction::AutoArrange).into(),
-            ],
+            ]);
+        }
+        menus.push(Menu {
+            title: "Workspace",
+            hint: Some(name.to_owned()),
+            items,
         });
     }
 
@@ -867,7 +885,7 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             Entry::new("Minimap", MenuAction::SetMinimap(!state.show_minimap))
                 .mark(Mark::Check(state.show_minimap))
                 .unless(
-                    matches!(state.workspace, Some((_, LayoutMode::Linear))),
+                    matches!(state.workspace, Some((_, Some(LayoutMode::Linear)))),
                     why::NO_MINIMAP,
                 )
                 .hint("A map of the whole workspace along the bottom. Click it to go there.")
@@ -1224,7 +1242,10 @@ pub(crate) mod tests {
             ((ctrl, Key::Z), MenuAction::Undo),
             ((shift, Key::Z), MenuAction::Redo),
             ((ctrl, Key::Y), MenuAction::Redo),
-            ((ctrl, Key::T), MenuAction::NewWorkspace),
+            (
+                (ctrl, Key::T),
+                MenuAction::NewWorkspace(WorkspaceKind::Video),
+            ),
             ((ctrl, Key::Num1), MenuAction::GoToTab(0)),
             ((ctrl, Key::Num9), MenuAction::GoToTab(8)),
         ] {
@@ -1333,7 +1354,7 @@ pub(crate) mod tests {
             file_busy: true,
             rendering: true,
             zoom: crate::ui::canvas::MAX_ZOOM,
-            workspace: Some(("Main", LayoutMode::Canvas)),
+            workspace: Some(("Main", Some(LayoutMode::Canvas))),
             ..quiet()
         };
         let menus = model(&state);
@@ -1466,17 +1487,34 @@ pub(crate) mod tests {
         );
     }
 
-    /// The Workspace menu's New is the tab bar's `+`, with `Ctrl+T` beside it.
+    /// Workspace ▸ New is the tab bar's `+`, with `Ctrl+T` beside the kind it makes, and there is
+    /// no layout of nodes to choose on a timeline.
     #[test]
-    fn workspace_new_carries_ctrl_t() {
-        let state = MenuState {
-            workspace: Some(("Main", LayoutMode::Canvas)),
-            ..quiet()
+    fn workspace_new_is_of_any_kind() {
+        let on = |layout| {
+            let workspace = Some(("Main", layout));
+            entries(
+                &model(&MenuState {
+                    workspace,
+                    ..quiet()
+                }),
+                "Workspace",
+            )
         };
-        let new = entries(&model(&state), "Workspace")
-            .into_iter()
-            .find(|e| e.action == Some(MenuAction::NewWorkspace))
-            .expect("Workspace ▸ New");
-        assert_eq!(new.shortcut, Some(keys::NEW_TAB));
+        let entries = on(Some(LayoutMode::Canvas));
+        for kind in WorkspaceKind::ALL {
+            let new = (entries.iter())
+                .find(|e| e.action == Some(MenuAction::NewWorkspace(*kind)))
+                .expect("Workspace ▸ New");
+            assert_eq!(new.label, tabs::label_of(*kind));
+            let key = (*kind == WorkspaceKind::Video).then_some(keys::NEW_TAB);
+            assert_eq!(new.shortcut, key);
+        }
+        let arranges = |entries: &[Entry]| {
+            let arrange = |e: &Entry| e.action == Some(MenuAction::AutoArrange);
+            entries.iter().any(arrange)
+        };
+        assert!(arranges(&entries));
+        assert!(!arranges(&on(None)));
     }
 }

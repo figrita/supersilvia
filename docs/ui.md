@@ -390,7 +390,7 @@ of the frame, before any widget reads input, by `menu::shortcuts`, which answers
 window; `?` is not theirs, because it opens the node browser.
 
 **Every key that has an entry is printed beside it**, in the bar's own shortcut
-column: Project's Open, Save and Save as; Workspace ▸ New, `Ctrl`+T; Edit's Undo, Redo, the
+column: Project's Open, Save and Save as; Workspace ▸ New ▸ Video, `Ctrl`+T; Edit's Undo, Redo, the
 clipboard three, Duplicate, `Ctrl`+D, and Delete node, `Delete`, which send the command the
 canvas's own key sends ([The canvas's keys](#the-canvass-keys)); View's Pause or Play, `F8`, Hide editor, `H`, Fullscreen, `F`, and Zoom
 in, Zoom out and Actual size, `Ctrl` with `+`, `−` and `0`; Help's Keyboard shortcuts…, `F1`.
@@ -450,8 +450,10 @@ none, because there is nothing for it to act on — `MenuState::workspace` is `N
 menu is not drawn. It holds New (`Ctrl`+T, a video workspace; the tab bar's `+` offers either kind) · Rename… · Close · Export… ·
 Layout ▸ Canvas / Linear · Auto-arrange. Rename… starts the tab bar's inline editor rather than
 putting up a dialog, so there is one rename gesture and it is on the tab. Export… writes the
-active workspace out on its own — see [architecture.md](architecture.md#export-and-import) for
-what goes and what the report says stayed behind.
+active workspace out on its own, a timeline with the patches it plays — see
+[architecture.md](architecture.md#export-and-import) for what goes and what the report says stayed
+behind. Brought in again, a timeline has a tab for each of its patches before its own, which is the
+one that is shown.
 
 **Layout and Auto-arrange live here** because both are about one workspace — the mode is
 its data and an arrange is an edit of its canvas
@@ -589,7 +591,8 @@ so whatever that import loses is said the same way, on the status line and in th
 [architecture.md](architecture.md#the-example-library). The menu's titles are the files' names:
 `assets/examples/01-Getting started/01-Your first patch.ssw` is Getting started ▸ Your first
 patch, in the order of the `NN-` prefixes. Each example is one small patch with a note saying
-what to look at and what to turn, and names no file and opens no device. A Solids example
+what to look at and what to turn, or a timeline with the patches it plays, and names no file and
+opens no device. A Solids example
 is built only of nodes that are cheap and never clip, and its Output is 640×360 or, where it
 marches a floor or a dozen shapes, 480×270, since a march costs by the pixel and by the
 shape.
@@ -597,7 +600,8 @@ shape.
 **An example arrives as a strip, auto-arranged.** Its file says `"layout": "linear"`, and the
 command sets the strip regardless, then runs [Auto-arrange](#auto-arrange) over the new tab
 inside the same step — so every example reads left to right the same way, by the app's own
-rule rather than by positions a script wrote, and arranging one again moves nothing.
+rule rather than by positions a script wrote, and arranging one again moves nothing. A timeline is
+added as it is, and each of its patches is a strip.
 The height is the strip this window has, `CanvasState::strip_height` — the canvas's height on a
 strip, less the rail on a plane, measured on the project tab too — and it rides in
 `Command::AddExample` as `AutoArrange`'s does, so a redo lands every node where the first run
@@ -4161,8 +4165,10 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
 workspace counted; a clip's is found by its effects too, and says them under the pointer; a
 timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at
-the playhead. The menu also goes to a file's details, or to a patch's workspace. A model is no
+and put it down themselves. A double click, or **Add to Timeline 1** on a right click, adds it at the
+playhead, or for a picture after the clips there, at the first moment with room for all of it
+(`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
+the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
 clip, so a double click on one goes to its details as it does over a patch.
 ([media.md](media.md#media-on-its-way-onto-a-timeline))
 
@@ -4387,8 +4393,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   together they are on screen. The entry is grey, and says why, where there is none.
 - **A meter in the bar says how loud the mix is**, left over right, falling from each peak
   (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
-  past it the sound is cut off, and the line is thick and red for two seconds. It has its place with
-  nothing to hear, and is the first to go from a bar too narrow for it.
+  past it the sound is turned down to fit, on its way to the speakers and into a file
+  ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
+  with nothing to hear, and is the first to go from a bar too narrow for it.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down

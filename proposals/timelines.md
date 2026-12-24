@@ -63,8 +63,8 @@ the timeline. It has four parts, and the first is the one already there:
 
 In the document a timeline is one node, an Output whose one value is its clips, alone on a workspace
 with no canvas. Nobody sees it as a node; it is what makes it an output, saved, undone and duplicated
-with no code of its own. It holds references into the one graph and the project's media, so it travels
-with the project and is not exported alone.
+with no code of its own. It holds references into the one graph and the project's media, so it is
+exported with the patches it plays and the files on it.
 
 ## Rows and clips
 
@@ -285,7 +285,7 @@ A text port's words can fill a text clip, so a patch can write on the video.
 
 A video brings its sound with it as a second clip on a Sound row, linked so the two move and trim
 together, and unlinked with one click. A sound clip has a volume, two fades and a waveform, and a
-row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
+row has a switch that silences it. Rows add up and the sum is held under full by a limiter.
 
 **Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
 with the speed as tape does, which is what a scrub sounds like either way. At any speed it stays in

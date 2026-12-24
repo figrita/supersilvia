@@ -247,11 +247,13 @@ pub enum On {
     Beneath { clicked: Option<RowId>, at: Frames },
 }
 
-/// Where on the rows files were let go of.
+/// Where files were let go of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LetGo {
     /// On a frame, and a row counted from the middle ([`crate::timeline::edit::placing`]).
     At(Frames, usize),
+    /// Nowhere on them: from the playhead's frame on ([`crate::timeline::edit::clear_from`]).
+    Next(Frames),
     /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
     On(ClipId),
 }

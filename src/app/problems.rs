@@ -82,6 +82,7 @@ fn warned_node(warning: &LoadWarning) -> Option<NodeId> {
         LoadWarning::UnknownControl { id, .. }
         | LoadWarning::UnknownOption { id, .. }
         | LoadWarning::WrongValue { id, .. }
+        | LoadWarning::MissingPatch { id, .. }
         | LoadWarning::UnreadPainting { id, .. } => Some(*id),
         LoadWarning::UnknownNodeKind { .. }
         | LoadWarning::DroppedConnection { .. }

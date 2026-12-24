@@ -22,14 +22,16 @@
 //! opens it, so a graph with the monitor off costs nothing.
 //!
 //! **The device and a file are one mix.** A channel hands the same samples to both, and both hold
-//! the sum under full the same way ([`ceiling`]).
+//! the sum under full with a [`Limiter`]. It looks a few milliseconds ahead, and the device is
+//! that much later for it; a file is not ([`Tape::take`]).
 //!
 //! **A channel lives exactly as long as its handles.** [`Monitor::open`] adds one to the mix
 //! and the last [`Send`] onto it to be dropped — the node's, the capture's, or the clone its
 //! audio thread holds, whichever goes last — takes it out again, so a node deleted or a Main
 //! Input switched to another source leaves nothing behind for the output callback to walk.
 
-use super::tape::{Stereo, Takes, Tape, ceiling};
+use super::limit::Limiter;
+use super::tape::{Stereo, Takes, Tape};
 use super::track::RATE;
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use std::collections::VecDeque;
@@ -359,14 +361,14 @@ impl Monitor {
         }
     }
 
-    /// Mix every live channel into an interleaved buffer of `channels` channels: what the
-    /// output callback does. Returns how many channels it walked.
-    fn mix(&self, out: &mut [f32], channels: usize) -> usize {
+    /// Mix every live channel into `speakers`' next buffer: what the output callback does. Returns
+    /// how many channels it walked.
+    fn mix(&self, out: &mut [f32], speakers: &mut Speakers) -> usize {
         let Ok(sources) = self.channels.lock() else {
             out.fill(0.0);
             return 0;
         };
-        mix_into(out, channels, &sources);
+        speakers.fill(out, &sources);
         sources.len()
     }
 
@@ -411,8 +413,9 @@ impl Monitor {
         let format = supported.sample_format();
         let config: cpal::StreamConfig = supported.into();
 
-        let mix = move |out: &mut [f32]| {
-            self.mix(out, channels);
+        let mut speakers = Speakers::new(rate, channels);
+        let mut mix = move |out: &mut [f32]| {
+            self.mix(out, &mut speakers);
         };
 
         let err = move |e| log::error!("audio output: {e}");
@@ -443,39 +446,59 @@ impl Monitor {
     }
 }
 
-/// Sum every channel into an interleaved output buffer.
+/// The device's end of the mix: what its callback keeps from one buffer to the next.
 ///
 /// Separated from the callback so it can be tested: the callback needs a device, and what is
 /// worth checking is the arithmetic.
-fn mix_into(out: &mut [f32], channels: usize, sources: &[Arc<Channel>]) {
-    out.fill(0.0);
-    let channels = channels.max(1);
-    for source in sources {
-        let volume = f32::from_bits(source.volume.load(Ordering::Relaxed));
-        if volume <= 0.0 {
-            continue;
+struct Speakers {
+    /// How many the device has.
+    channels: usize,
+    /// The sum of the sources for one buffer. As long as a channel holds from the start, which is
+    /// longer than any device asks for, so the callback does not allocate.
+    sum: Vec<Stereo>,
+    limit: Limiter,
+}
+
+impl Speakers {
+    fn new(rate: u32, channels: usize) -> Self {
+        Self {
+            channels: channels.max(1),
+            sum: Vec::with_capacity(CAPACITY),
+            limit: Limiter::new(rate),
         }
-        // Never waits: a contended channel is silent for one callback, which is a click,
-        // where waiting would be a gap in everybody's audio.
-        let Ok(mut queue) = source.samples.try_lock() else {
-            continue;
-        };
-        for frame in out.chunks_mut(channels) {
-            let Some(sample) = queue.pop_front() else {
-                break;
+    }
+
+    /// Sum every source, hold it under full, and lay it over the device's channels.
+    fn fill(&mut self, out: &mut [f32], sources: &[Arc<Channel>]) {
+        self.sum.clear();
+        self.sum.resize(out.len().div_ceil(self.channels), [0.0; 2]);
+        for source in sources {
+            let volume = f32::from_bits(source.volume.load(Ordering::Relaxed));
+            if volume <= 0.0 {
+                continue;
+            }
+            // Never waits: a contended channel is silent for one callback, which is a click,
+            // where waiting would be a gap in everybody's audio.
+            let Ok(mut queue) = source.samples.try_lock() else {
+                continue;
             };
+            let there = queue.len().min(self.sum.len());
+            for (sum, sample) in self.sum.iter_mut().zip(queue.drain(..there)) {
+                sum[0] += sample[0] * volume;
+                sum[1] += sample[1] * volume;
+            }
+        }
+        for (frame, sum) in out.chunks_mut(self.channels).zip(&self.sum) {
+            let sample = self.limit.next(*sum);
             // Left and right by turns over however many the device has, and both on one.
             if let [only] = frame {
-                *only += f32::midpoint(sample[0], sample[1]) * volume;
+                *only = f32::midpoint(sample[0], sample[1]);
                 continue;
             }
             for (slot, side) in frame.iter_mut().zip(sample.into_iter().cycle()) {
-                *slot += side * volume;
+                *slot = side;
             }
         }
-    }
-    for slot in out.iter_mut() {
-        *slot = ceiling(*slot);
     }
 }
 
@@ -504,6 +527,15 @@ mod tests {
         *channel.samples.lock().unwrap() = samples.iter().map(|s| [*s; 2]).collect();
         channel.volume.store(volume.to_bits(), Ordering::Relaxed);
         Arc::new(channel)
+    }
+
+    /// What `sources` sound like on a device of `channels`, `len` samples of it from the first.
+    fn spoken(sources: &[Arc<Channel>], channels: usize, len: usize) -> Vec<f32> {
+        let mut speakers = Speakers::new(RATE, channels);
+        let late = speakers.limit.ahead() * channels;
+        let mut out = vec![9.0; late + len];
+        speakers.fill(&mut out, sources);
+        out.split_off(late)
     }
 
     fn live(monitor: &Monitor) -> usize {
@@ -556,30 +588,31 @@ mod tests {
             .volume
             .store(1.0f32.to_bits(), Ordering::Relaxed);
         keeper.push(&[[0.25; 2]; 4], monitor.rate());
-        let mut out = [0.0f32; 8];
+        let mut speakers = Speakers::new(RATE, 1);
+        let late = speakers.limit.ahead();
+        let mut out = vec![0.0f32; late + 8];
         assert_eq!(
-            monitor.mix(&mut out, 1),
+            monitor.mix(&mut out, &mut speakers),
             1,
             "the callback walks the keeper alone"
         );
         assert_eq!(
-            out[..4],
+            out[late..late + 4],
             [0.25; 4],
             "the deleted nodes' queued audio is gone with them"
         );
-        assert_eq!(out[4..], [0.0; 4]);
+        assert_eq!(out[late + 4..], [0.0; 4]);
 
         drop(keeper);
         assert_eq!(live(monitor), 0);
-        assert_eq!(monitor.mix(&mut out, 1), 0);
-        assert_eq!(out, [0.0; 8]);
+        assert_eq!(monitor.mix(&mut out, &mut speakers), 0);
+        assert!(out.iter().all(|s| *s == 0.0));
     }
 
     #[test]
     fn a_mix_scales_by_volume_and_writes_every_channel() {
         let source = loaded(0.5, &[1.0, 1.0, 1.0, 1.0]);
-        let mut out = [9.0f32; 8];
-        mix_into(&mut out, 2, &[source]);
+        let out = spoken(&[source], 2, 8);
         assert_eq!(out, [0.5; 8], "both sides, halved");
     }
 
@@ -587,10 +620,9 @@ mod tests {
     fn two_sources_sum_and_the_sum_is_bounded() {
         let a = loaded(1.0, &[0.8; 4]);
         let b = loaded(1.0, &[0.8; 4]);
-        let mut out = [0.0f32; 4];
-        mix_into(&mut out, 1, &[a, b]);
+        let out = spoken(&[a, b], 1, 4);
         assert!(
-            out.iter().all(|s| *s > 0.95 && *s <= 1.0),
+            out.iter().all(|s| (*s - 0.99).abs() < 1e-5),
             "1.6 is held under full: {out:?}"
         );
     }
@@ -598,8 +630,7 @@ mod tests {
     #[test]
     fn a_channel_at_zero_contributes_nothing_and_keeps_its_audio() {
         let quiet = loaded(0.0, &[1.0; 4]);
-        let mut out = [0.0f32; 4];
-        mix_into(&mut out, 1, &[Arc::clone(&quiet)]);
+        let out = spoken(&[Arc::clone(&quiet)], 1, 4);
         assert_eq!(out, [0.0; 4]);
         assert_eq!(
             quiet.samples.lock().unwrap().len(),
@@ -611,8 +642,7 @@ mod tests {
     #[test]
     fn a_channel_that_runs_dry_leaves_the_rest_of_the_buffer_silent() {
         let short = loaded(1.0, &[1.0, 1.0]);
-        let mut out = [0.0f32; 6];
-        mix_into(&mut out, 1, &[short]);
+        let out = spoken(&[short], 1, 6);
         assert!(out[0] > 0.9 && out[1] > 0.9);
         assert_eq!(out[2..], [0.0; 4]);
     }
@@ -698,15 +728,9 @@ mod tests {
             channel.volume.store(1.0f32.to_bits(), Ordering::Relaxed);
             [Arc::new(channel)]
         };
-        let mut two = [0.0f32; 2];
-        mix_into(&mut two, 2, &source());
-        assert_eq!(two, [0.2, 0.6]);
-        let mut six = [0.0f32; 6];
-        mix_into(&mut six, 6, &source());
-        assert_eq!(six, [0.2, 0.6, 0.2, 0.6, 0.2, 0.6]);
-        let mut one = [0.0f32; 1];
-        mix_into(&mut one, 1, &source());
-        assert!((one[0] - 0.4).abs() < 1e-6);
+        assert_eq!(spoken(&source(), 2, 2), [0.2, 0.6]);
+        assert_eq!(spoken(&source(), 6, 6), [0.2, 0.6, 0.2, 0.6, 0.2, 0.6]);
+        assert!((spoken(&source(), 1, 1)[0] - 0.4).abs() < 1e-6);
     }
 
     /// The speakers and a file get one mix, sample for sample; a file of the Main Input has it
@@ -729,30 +753,40 @@ mod tests {
             turned(Source::Aside, 1.0),
         ];
         assert!(sources.iter().all(Send::wanted));
-        let sound: Vec<Stereo> = (0..480).map(|i| [i as f32 / 480.0, 0.3]).collect();
+        // Over full in the middle, on one side.
+        let sound: Vec<Stereo> = (0..480)
+            .map(|i| [if i == 300 { 1.98 } else { i as f32 / 480.0 }, 0.3])
+            .collect();
         for source in &sources[..2] {
             source.play(0, &sound);
         }
         sources[2].play(0, &[]);
-        let mut out = [0.0f32; 960];
-        monitor.mix(&mut out, 2);
-        let file = heard.take(0.01);
-        assert_eq!(file.as_flattened(), out);
-        let full: Vec<Stereo> = sound.iter().map(|s| s.map(ceiling)).collect();
-        assert_eq!(main.take(0.01), full, "the Main Input as it is");
-        sources[2].play(480, &sound);
-        assert!(heard.take(0.02).iter().all(|s| *s == [0.0; 2]));
+        let mut speakers = Speakers::new(RATE, 2);
+        let late = 2 * speakers.limit.ahead();
+        let mut out = vec![0.0f32; 960 + late];
+        monitor.mix(&mut out, &mut speakers);
+        let file = heard.rest(0.01);
+        assert_eq!(file.as_flattened(), &out[late..], "and at its own place");
+        let full = main.rest(0.01);
+        assert!((full[300][0] - 0.99).abs() < 1e-5, "{:?}", full[300]);
+        assert_eq!(full[..60], sound[..60], "the Main Input as it is");
+        // The editor's own, which no file has and the speakers do.
+        let heard = monitor.listen(Tape::new(Takes::Heard, 0.0, 0.0));
+        sources[2].play(0, &sound);
+        assert!(heard.rest(0.01).iter().all(|s| *s == [0.0; 2]));
+        monitor.mix(&mut out, &mut speakers);
+        assert!(out.iter().any(|s| *s > 0.5));
 
         // A render takes the sound and leaves the speakers alone.
-        monitor.mix(&mut out, 2);
+        let heard = monitor.listen(Tape::new(Takes::Heard, 0.0, 0.0));
         monitor.set_rendering(true);
         sources[0].push(&sound, RATE);
-        monitor.mix(&mut out, 2);
-        sources[0].play(960, &sound);
-        monitor.mix(&mut out, 2);
-        assert_eq!(out, [0.0; 960]);
-        let rendered = heard.take(0.03);
-        assert_eq!(rendered[400], sound[400].map(|s| s * 0.5), "and no device");
+        monitor.mix(&mut out, &mut speakers);
+        sources[0].play(0, &sound);
+        monitor.mix(&mut out, &mut Speakers::new(RATE, 2));
+        assert!(out.iter().all(|s| *s == 0.0));
+        let rendered = heard.rest(0.01);
+        assert_eq!(rendered[20], sound[20].map(|s| s * 0.5), "and no device");
 
         sources[1].channel.volume.store(0, Ordering::Relaxed);
         assert!(sources[1].wanted(), "a file wants it at no volume");

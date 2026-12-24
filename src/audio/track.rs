@@ -1076,7 +1076,7 @@ mod tests {
             };
             reader.play(now, &send);
         }
-        tape.take((at.len() - 1) as f64 * tick)
+        tape.rest((at.len() - 1) as f64 * tick)
     }
 
     /// A track whose every sample says which it is.
