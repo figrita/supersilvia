@@ -7,11 +7,12 @@
 //! before anything is drawn ([`Grid::height`]). The picture is the caller's to paint, so one that
 //! has not been made yet leaves its tile empty and moves nothing.
 
+use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{Keep, fit_text, tiny};
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Align2, CornerRadius, CursorIcon, Painter, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
-    WidgetType, pos2, vec2,
+    Align2, CornerRadius, CursorIcon, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
+    WidgetInfo, WidgetType, pos2, vec2,
 };
 
 /// Between two tiles, across and down.
@@ -36,7 +37,16 @@ pub struct Grid<'a> {
 impl Grid<'_> {
     /// How tall the grid is, however wide.
     pub fn height(&self, zoom: f32) -> f32 {
-        let rows = self.tiles.len().div_ceil(self.across.max(1)) as f32;
+        self.height_of(self.tiles.len(), zoom)
+    }
+
+    /// The same with [`Self::one_more`] at its end.
+    pub fn height_and_one(&self, zoom: f32) -> f32 {
+        self.height_of(self.tiles.len() + 1, zoom)
+    }
+
+    fn height_of(&self, tiles: usize, zoom: f32) -> f32 {
+        let rows = tiles.div_ceil(self.across.max(1)) as f32;
         (rows * (self.tall + NAME) + (rows - 1.0).max(0.0) * GAP) * zoom
     }
 
@@ -59,7 +69,20 @@ impl Grid<'_> {
         rect: Rect,
         theme: &Theme,
         zoom: f32,
+        picture: impl FnMut(&Painter, Rect, usize),
+    ) -> Option<usize> {
+        self.show_with(ui, rect, theme, zoom, picture, |_, _| {})
+    }
+
+    /// The same, `more` being handed each tile, for what else there is to do with one.
+    pub fn show_with(
+        &self,
+        ui: &mut Ui,
+        rect: Rect,
+        theme: &Theme,
+        zoom: f32,
         mut picture: impl FnMut(&Painter, Rect, usize),
+        mut more: impl FnMut(&Response, usize),
     ) -> Option<usize> {
         let mut clicked = None;
         let radius = CornerRadius::same(theme::RADIUS_SM);
@@ -98,10 +121,44 @@ impl Grid<'_> {
             let cut = fits.len() != name.len();
             let at = pos2(place.center().x, place.max.y - NAME * 0.5 * zoom);
             painter.text(at, Align2::CENTER_CENTER, fits, font.clone(), ink);
+            more(&tile, i);
             if cut {
                 tile.on_hover_text(*name);
             }
         }
         clicked
+    }
+
+    /// One tile more, that is none of the choices and adds one: a plus with `under` written below
+    /// it, `called` this. It answers nothing where there is nothing to add, `can` being false.
+    pub fn one_more(
+        &self,
+        ui: &Ui,
+        rect: Rect,
+        (under, called): (&str, &str),
+        can: bool,
+        theme: &Theme,
+        zoom: f32,
+    ) -> Response {
+        let place = self.place(rect, self.tiles.len(), zoom);
+        let tile = ui.interact(place, ui.id().with(("tile", called)), Sense::click());
+        tile.widget_info(|| WidgetInfo::labeled(WidgetType::Button, can, called));
+        if can {
+            crate::ui::cursor(&tile, CursorIcon::PointingHand);
+        }
+        let shown = place.with_max_y(place.min.y + self.tall * zoom);
+        let radius = CornerRadius::same(theme::RADIUS_SM);
+        let (edge, ink) = match (can, tile.hovered()) {
+            (true, true) => (theme.text_muted(), theme.text_primary()),
+            (true, false) => (theme.edge(), theme.text_secondary()),
+            _ => (theme.edge(), theme.text_disabled()),
+        };
+        let (painter, edge) = (ui.painter(), Stroke::new(1.0, edge));
+        painter.rect_stroke(shown, radius, edge, StrokeKind::Inside);
+        let plus = Rect::from_center_size(shown.center(), Vec2::splat(12.0 * zoom));
+        icon::paint(painter, plus, Icon::Plus, ink);
+        let at = pos2(place.center().x, place.max.y - NAME * 0.5 * zoom);
+        painter.text(at, Align2::CENTER_CENTER, under, tiny(zoom), ink);
+        tile
     }
 }

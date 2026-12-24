@@ -206,7 +206,7 @@ impl Style {
 }
 
 /// A style with a name, to be put on words in one go.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
     pub name: String,
     pub style: Style,
@@ -227,6 +227,24 @@ impl Look {
             size: style.size,
             ..self.style.clone()
         }
+    }
+
+    /// `name`, with a number after it where a look that comes with it or one of these has it.
+    pub fn free_name(name: &str, kept: &[Self]) -> String {
+        let taken = |name: &str| (Self::ready().iter().chain(kept)).any(|look| look.name == name);
+        let counted = (2..).map(|n| format!("{name} {n}"));
+        let mut names = std::iter::once(name.to_owned()).chain(counted);
+        names.find(|name| !taken(name)).unwrap_or_default()
+    }
+
+    /// These looks as they can be shown: each in lengths there are, by a name of its own.
+    pub fn sorted_out(looks: Vec<Self>) -> Vec<Self> {
+        looks.into_iter().fold(Vec::new(), |mut kept, mut look| {
+            look.style.settle();
+            look.name = Self::free_name(&look.name, &kept);
+            kept.push(look);
+            kept
+        })
     }
 }
 
@@ -537,12 +555,13 @@ impl Timeline {
     }
 
     /// What a row of captions says over what is exported, in seconds from where that starts, so a
-    /// file of them goes beside a film of a part.
+    /// file of them goes beside a film of a part. Lines that are off are not said.
     pub fn captions(&self, row: RowId) -> Vec<Caption> {
         let clips = self.row(row).map_or(&[][..], |row| &row.clips[..]);
         let (first, last) = self.plays();
         clips
             .iter()
+            .filter(|clip| !clip.off)
             .filter_map(|clip| {
                 let Source::Text(words) = &clip.source else {
                     return None;

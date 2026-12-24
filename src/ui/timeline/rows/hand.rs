@@ -71,10 +71,12 @@ pub(super) enum Grab {
         id: ClipId,
         click: Click,
     },
-    /// The cut between two clips, by this end of the one of them that was under the hand.
+    /// The cut between two clips, by this end of the one of them that was under the hand, with
+    /// what is linked to them or without.
     Roll {
         cut: (ClipId, ClipId),
         end: End,
+        alone: bool,
     },
     /// One end of a clip.
     End {
@@ -178,7 +180,7 @@ fn cut_at(timeline: &Timeline, id: ClipId, end: End) -> Option<(ClipId, ClipId)>
 
 /// The cut that a hand on this end has hold of with this held, both sides of it.
 fn rolls(timeline: &Timeline, id: ClipId, end: End, held: Modifiers) -> Option<(ClipId, ClipId)> {
-    cut_at(timeline, id, end).filter(|_| held.command && !held.alt)
+    cut_at(timeline, id, end).filter(|_| held.command)
 }
 
 /// Whether another part of its source could be played where this clip is.
@@ -213,6 +215,9 @@ impl Hand {
                 ..
             } => BTreeSet::from([*id]),
             Grab::End { id, .. } | Grab::Slip { id, .. } => began.linked(*id),
+            Grab::Roll {
+                cut, alone: true, ..
+            } => BTreeSet::from([cut.0, cut.1]),
             Grab::Roll { cut, .. } => &began.linked(cut.0) | &began.linked(cut.1),
             // What is linked to it goes as fast.
             Grab::Key { id, .. } if began.clip(*id).is_some_and(|c| c.ramp().is_some()) => {
@@ -230,7 +235,7 @@ impl Hand {
             Grab::End {
                 pull: Pull::Alone,
                 ..
-            }
+            } | Grab::Roll { alone: true, .. }
         );
         Self {
             grab,
@@ -254,7 +259,7 @@ impl Hand {
     pub fn spot(&self) -> Option<Spot> {
         match self.grab {
             Grab::Clips { grabbed: id, .. } | Grab::Slip { id, .. } => Some(Spot::Body(id)),
-            Grab::Roll { cut, end } => Some(Spot::End(
+            Grab::Roll { cut, end, .. } => Some(Spot::End(
                 match end {
                     End::Start => cut.1,
                     End::Finish => cut.0,
@@ -355,8 +360,13 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
                 },
                 Spot::End(id, end) => {
                     let pull = Pull::with(held);
+                    let alone = pull == Pull::Alone;
                     let cut = rolls(timeline, id, end, held);
-                    cut.map_or(Grab::End { id, end, pull }, |cut| Grab::Roll { cut, end })
+                    cut.map_or(Grab::End { id, end, pull }, |cut| Grab::Roll {
+                        cut,
+                        end,
+                        alone,
+                    })
                 }
                 Spot::Fade(id, end) => Grab::Fade { id, end },
                 Spot::Volume(id) => {
@@ -497,7 +507,9 @@ impl Hand {
                 self.move_end(lay, acts, (id, end, pull), by, catching);
             }
             Grab::Slip { id, .. } => self.slip(acts, id, by),
-            Grab::Roll { cut, .. } => self.roll(lay, acts, cut, by, catching),
+            Grab::Roll { cut, alone, .. } => {
+                self.roll(lay, acts, (cut, alone), by, catching);
+            }
             Grab::Fade { id, end } => self.move_fade(lay, acts, (id, end), by, catching),
             Grab::Volume { id, at, .. } => self.turn_volume(lay, acts, (id, at), !held.shift),
             Grab::Key { id, at, .. } => self.move_key(lay, acts, (id, at), by, catching),
@@ -739,7 +751,7 @@ impl Hand {
         &mut self,
         lay: &Lay,
         acts: &mut Acts<'_, '_>,
-        cut: (ClipId, ClipId),
+        (cut, alone): ((ClipId, ClipId), bool),
         by: Frames,
         catching: bool,
     ) {
@@ -752,7 +764,12 @@ impl Hand {
         };
         let (by, caught) = self.catch(lay, acts, &was, by, catching);
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
-        let then = self.after(&edit::rolling(&self.began, cut, by, shape));
+        let changes = if alone {
+            edit::rolling_alone(&self.began, cut, by, shape)
+        } else {
+            edit::rolling(&self.began, cut, by, shape)
+        };
+        let then = self.after(&changes);
         let is = place(&then).unwrap_or(was);
         self.caught = caught.filter(|at| is.contains(at));
         self.said = Some(format!("Roll {}", time::change(is[0] - was[0], then.fps)));

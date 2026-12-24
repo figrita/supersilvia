@@ -6,16 +6,16 @@
 //! voice is, of the part of its file that it plays. So a noisy room is as good as a silent one, as
 //! long as the voice stands out of it, and nobody says how quiet a pause is.
 //!
-//! **What belongs together is cut together.** A pause is one where every sound that is chosen is
-//! quiet, and it goes out of all of them and of what is linked to them at once, so a picture stays
-//! with its voice and two microphones with each other. Nothing is cut where one clip crosses
+//! **What belongs together is cut together.** A pause is one where every sound that is chosen and on
+//! is quiet, and it goes out of all of them and of what is linked to them at once, so a picture
+//! stays with its voice and two microphones with each other. Nothing is cut where one clip crosses
 //! another, or where it fades.
 
 use super::ripple::{self, bare, film, on_film};
 use super::{Change, crosses, extracting, from_there, up_to};
 use crate::timeline::wave::{SILENT, Wave};
 use crate::timeline::ways::Enter;
-use crate::timeline::{Clip, ClipId, Fps, Frames, RowKind, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Source, Timeline};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
@@ -65,8 +65,12 @@ pub fn unpausing(
     wave: impl Fn(&Source) -> Option<Arc<Wave>>,
 ) -> Tight {
     let is_sound = |clip: &&Clip| ids.contains(&clip.id) && clip.source.kind() == RowKind::Sound;
-    let sounds: Vec<&Clip> = timeline.clips().filter(is_sound).collect();
-    let hand = timeline.with_links(&sounds.iter().map(|c| c.id).collect());
+    let chosen: Vec<&Clip> = timeline.clips().filter(is_sound).collect();
+    let hand = timeline.with_links(&chosen.iter().map(|c| c.id).collect());
+    // One that is off is not heard, so it says nothing of where it is quiet: it is cut with the rest.
+    let on = timeline.rows.iter().flat_map(Row::clips_on);
+    let on: Vec<&Clip> = on.filter(is_sound).collect();
+    let sounds = if on.is_empty() { chosen } else { on };
     let pauses = stretches(timeline, &sounds, &hand, wave);
     if pauses.is_empty() {
         return Tight::default();
@@ -393,7 +397,7 @@ mod tests {
     use super::super::tests::set;
     use super::*;
     use crate::timeline::words::Words;
-    use crate::timeline::{Mark, Row, RowId};
+    use crate::timeline::{Mark, RowId};
 
     const TALK: &str = "assets/talk.mp4";
     const MIC: &str = "assets/mic.wav";
@@ -530,6 +534,15 @@ mod tests {
             assert_eq!(places(&then.rows[2]), [(0, 518)]);
             assert_eq!(then.rows[2].clips[0].from, 0.9);
         }
+        // Off, it is not asked, and is still cut where the first is quiet.
+        timeline.rows[2].clips[0].off = true;
+        let tight = unpausing(&timeline, &set(&[102, 110]), false, both);
+        assert_eq!((tight.pauses, tight.frames), (3, 27 + 52 + 55));
+        let then = timeline.apply(&tight.changes).unwrap();
+        assert_eq!(places(&then.rows[2]), [(0, 188), (188, 466)]);
+        // With nothing on that is chosen, what is there is judged.
+        let alone = unpausing(&timeline, &set(&[110]), false, both);
+        assert_eq!(alone.pauses, 2);
     }
 
     /// The next shot comes in over the last second of the talk, which fades in over its first half

@@ -13,20 +13,29 @@ def ink(color, alpha=1.0):
     return f"{color.lower()}{round(alpha * 255):02x}"
 
 
-def style(size=96, weight="bold", align="center", color="#ffffff", outline=None, ground=None, lit=None):
-    """How words are set, `outline` being its width in hundredths of the size, and its color."""
-    made = {"font": "Sans", "weight": weight, "size": size, "align": align, "ink": ink(color)}
-    if outline:
-        made["outline"] = [outline[0], ink(outline[1])]
-    if ground:
-        made["ground"] = ink(*ground) if isinstance(ground, tuple) else ink(ground)
-    if lit:
-        made["lit"] = ink(lit)
-    return made
+DISPLAY = {"font": "Red Hat Display"}
+SHADOW = [26, ink("#000000", 176 / 255)]
+
+# The looks words are in here, as the app's own tiles put them on (`timeline::words::Look`), which
+# `tests/examples.rs` holds them to.
+LOOKS = {
+    "Clean": DISPLAY | {"weight": "heavy", "shadow": SHADOW},
+    "Yellow": DISPLAY | {"weight": "heavy", "capitals": True, "ink": "#ffd60aff", "outline": [10, "#000000ff"]},
+    "Word color": DISPLAY | {"weight": "heavy", "capitals": True, "outline": [10, "#000000ff"], "lit": "#ffd60aff"},
+    "Word box": DISPLAY | {"weight": "heavy", "capitals": True, "shadow": SHADOW, "lit": "#6d3bf5ff", "boxed": True},
+    "Dark label": DISPLAY | {"weight": "bold", "ground": "#101014ff", "hugs": True},
+    "Poster": {"font": "Noto Sans Condensed Black", "weight": "heavy", "capitals": True, "shadow": SHADOW},
+    "Subtitle": DISPLAY | {"weight": "bold", "outline": [8, "#000000ff"], "shadow": [20, "#00000080"]},
+}
 
 
-def words(text, **look):
-    return {"text": {"text": text, "style": style(**look)}}
+def style(look="Clean", size=104, align="center"):
+    """How words are set: in one of the looks, this large and even on this side."""
+    return {"size": size, "align": align, "ink": "#ffffffff"} | LOOKS[look]
+
+
+def words(text, look="Clean", size=104):
+    return {"text": {"text": text, "style": style(look, size)}}
 
 
 def color(first, to=None, turn=None):

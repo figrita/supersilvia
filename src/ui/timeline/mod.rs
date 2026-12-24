@@ -13,13 +13,14 @@ mod adding;
 mod crossings;
 mod naming;
 mod pauses;
+mod renaming;
 mod rows;
 mod side;
 mod speeds;
 mod viewer;
 mod voice;
 
-pub use side::LOOK_ROOM;
+pub use side::{LOOK_ROOM, LookAsk};
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
@@ -27,7 +28,7 @@ use crate::nodes::effects::Chains;
 use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::wave::{Loud, Wave};
-use crate::timeline::words::Style;
+use crate::timeline::words::{Look, Style};
 use crate::timeline::{Clip, ClipId, Frames, Head, Part, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
@@ -55,6 +56,8 @@ pub struct View<'a> {
     pub lettered: &'a HashMap<ClipId, ((u32, u32), f32)>,
     /// A few letters in each look words can have, once they are drawn.
     pub looks: &'a HashMap<Style, TextureHandle>,
+    /// The looks somebody keeps.
+    pub kept: &'a [Look],
     pub theme: &'a Theme,
     pub lock_cursor: bool,
     /// What the Output says about itself: its decks, its render, its recording.
@@ -279,6 +282,7 @@ pub struct Drawn {
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
     pub voice: Option<VoiceAsk>,
+    pub look: Option<LookAsk>,
     /// Where the levels of the picture go, while they are shown.
     pub levels: Option<Levels>,
 }

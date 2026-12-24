@@ -438,7 +438,7 @@ impl Synth {
         let timeline = timeline.and_then(|id| self.graph.get(id)?.timeline());
         timeline.is_some_and(|timeline| {
             let mut rows = timeline.rows.iter();
-            rows.any(|r| r.kind == RowKind::Sound && !r.off && !r.clips.is_empty())
+            rows.any(|r| r.kind == RowKind::Sound && r.clips_on().next().is_some())
         })
     }
 }

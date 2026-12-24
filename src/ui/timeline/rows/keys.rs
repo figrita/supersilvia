@@ -7,7 +7,7 @@
 use super::acts::Acts;
 use crate::timeline::{End, Frames};
 use crate::ui::menu::{self, keys as shared};
-use crate::ui::popup;
+use crate::ui::{number, popup};
 use eframe::egui::{Event, Key, KeyboardShortcut, Modifiers, Ui};
 
 const fn bare(key: Key) -> KeyboardShortcut {
@@ -25,8 +25,14 @@ pub const CUT: KeyboardShortcut = bare(Key::S);
 /// The start of what is under the playhead to it, and the end.
 pub const TRIM_START: KeyboardShortcut = bare(Key::OpenBracket);
 pub const TRIM_END: KeyboardShortcut = bare(Key::CloseBracket);
+/// The selection neither seen nor heard, or on again.
+pub const OFF: KeyboardShortcut = bare(Key::E);
+/// What is dragged catches on the edges near by, or passes them.
+pub const CATCH: KeyboardShortcut = bare(Key::N);
 /// What comes after an edit moves with it, or not.
 pub const RIPPLE: KeyboardShortcut = bare(Key::B);
+/// A cut into a cross-fade, and back.
+pub const CROSS: KeyboardShortcut = bare(Key::X);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
 pub const LINE: KeyboardShortcut = bare(Key::C);
 pub const MARK: KeyboardShortcut = bare(Key::M);
@@ -68,7 +74,10 @@ enum Ask {
     Stop,
     Cut,
     Trim(End),
+    Off,
+    Catch,
     Ripple,
+    Cross,
     Text,
     Line,
     Mark,
@@ -88,7 +97,7 @@ enum Ask {
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 34] = [
+const ASKS: [(KeyboardShortcut, Ask); 37] = [
     (PLAY, Ask::Play),
     (REVERSE, Ask::Faster(false)),
     (STOP, Ask::Stop),
@@ -96,7 +105,10 @@ const ASKS: [(KeyboardShortcut, Ask); 34] = [
     (CUT, Ask::Cut),
     (TRIM_START, Ask::Trim(End::Start)),
     (TRIM_END, Ask::Trim(End::Finish)),
+    (OFF, Ask::Off),
+    (CATCH, Ask::Catch),
     (RIPPLE, Ask::Ripple),
+    (CROSS, Ask::Cross),
     (TEXT, Ask::Text),
     (LINE, Ask::Line),
     (MARK, Ask::Mark),
@@ -136,8 +148,8 @@ enum Clipboard {
 }
 
 /// Whether the rows may answer a key: on the canvas's own terms, not while a field, a popup, a
-/// question, a number under the pointer or another window has the keyboard, or had it when the
-/// last pass ended, and not with something in the hand.
+/// question or another window has the keyboard, or had it when the last pass ended, and not with
+/// something in the hand.
 fn free(ui: &Ui, acts: &Acts<'_, '_>) -> bool {
     let ctx = ui.ctx();
     ui.input(|i| i.viewport().focused.unwrap_or(true))
@@ -148,7 +160,12 @@ fn free(ui: &Ui, acts: &Acts<'_, '_>) -> bool {
         && ctx.memory(|m| m.is_above_modal_layer(ui.layer_id()))
         && acts.desk.rows.hand.is_none()
         && acts.desk.rows.rename.is_none()
-        && !crate::ui::number::hovered_this_pass(ctx)
+}
+
+/// Whether a key is the rows' with a number under the pointer. A number has keys of its own then,
+/// and a key that edits may be meant for it, but none of those that play is.
+fn plays(ask: Ask) -> bool {
+    matches!(ask, Ask::Play | Ask::Faster(_) | Ask::Stop)
 }
 
 /// Take the rows' keys and do what each asks. Taken, so nothing drawn after answers one again.
@@ -157,6 +174,7 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
         return;
     }
     let window_open = open_window(ui);
+    let on_number = number::hovered_this_pass(ui.ctx());
     let (asked, clipboard) = ui.input_mut(|i| {
         let mut asked = Vec::new();
         // Held down, a key is one press of these: the next is twice as fast.
@@ -165,6 +183,9 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             _ => true,
         });
         for (key, ask) in ASKS {
+            if on_number && !plays(ask) {
+                continue;
+            }
             // `Escape` is a window's before it is the selection's.
             if matches!(ask, Ask::Clear) && window_open {
                 continue;
@@ -182,6 +203,9 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             }
             let many = i.count_and_consume_key(key.modifiers, key.logical_key);
             asked.extend(std::iter::repeat_n(ask, many));
+        }
+        if on_number {
+            return (asked, None);
         }
         let (shift, command) = (i.modifiers.shift, i.modifiers.command);
         let mut clipboard = None;
@@ -225,7 +249,10 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Stop => acts.stop(),
         Ask::Cut => acts.cut(),
         Ask::Trim(end) => acts.trim(end),
+        Ask::Off => acts.turn_off(),
+        Ask::Catch => acts.catch(),
         Ask::Ripple => acts.ripple(),
+        Ask::Cross => acts.cross(),
         Ask::Text => acts.add_text(),
         Ask::Line => acts.add_line(),
         Ask::Mark => acts.mark(acts.head()),

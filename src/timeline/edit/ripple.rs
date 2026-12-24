@@ -33,7 +33,7 @@ use shift::closed_up;
 pub use shift::moving;
 
 /// The row everything else is held to: the first one out with a picture on it that is not words.
-pub(super) fn film(timeline: &Timeline) -> Option<&Row> {
+pub fn film(timeline: &Timeline) -> Option<&Row> {
     let words = |clip: &Clip| matches!(clip.source, Source::Text(_));
     let mut rows = timeline.outward(RowKind::Picture).into_iter();
     rows.find(|row| !row.clips.iter().all(words))

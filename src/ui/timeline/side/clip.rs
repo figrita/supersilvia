@@ -150,12 +150,18 @@ fn place(
         let subject = desk.subject(view.timeline).filter(|_| one);
         if let Some(clip) = subject {
             let now = view.timeline.fps.frame(view.head.at);
-            let chosen = usize::from(desk.viewer.crops(clip, now));
-            let captions = ["Move", "Crop"];
-            if let Some(i) = rows.segments(ui, "Handles", "handles", &captions, Some(chosen)) {
-                desk.viewer.handles = [Handles::Move, Handles::Crop][i];
-                if i == 1 {
-                    desk.side.folded.remove(CROP);
+            let masks = desk.viewer.masks(view, clip);
+            let chosen = match masks {
+                Some(true) => 2,
+                _ => usize::from(desk.viewer.crops(clip, now)),
+            };
+            let captions = &["Move", "Crop", "Mask"][..2 + usize::from(masks.is_some())];
+            if let Some(i) = rows.segments(ui, "Handles", "handles", captions, Some(chosen)) {
+                desk.viewer.handles = [Handles::Move, Handles::Crop, Handles::Mask][i];
+                match i {
+                    1 => desk.side.unfold(CROP),
+                    2 => desk.side.unfold(super::effects::EFFECTS),
+                    _ => {}
                 }
             }
         }

@@ -311,6 +311,7 @@ impl Stage {
             chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
             looks: &HashMap::new(),
+            kept: &[],
             theme: &self.theme,
             lock_cursor: false,
             readout: &OutputReadout::default(),
@@ -424,6 +425,12 @@ fn tab<'a>(set: impl FnOnce(&mut Stage)) -> Tab<'a> {
         .build_ui_state(|ui, stage: &mut Stage| stage.show(ui), stage);
     h.run_steps(3);
     h
+}
+
+/// Room for a menu down to its last entry.
+fn taller(h: &mut Tab<'_>) {
+    h.set_size(vec2(1016.0, 600.0));
+    h.run_steps(2);
 }
 
 fn clip(id: u32, source: Source, start: Frames, length: Frames) -> Clip {
@@ -793,32 +800,54 @@ fn an_end_with_alt_plays_the_same_part_over_another_length() {
     undo(&mut h, "Stretch clip");
 }
 
+/// Two shots with their sounds, a second into their files, one right after the other.
+fn shots(stage: &mut Stage) {
+    let shot = |id, source, start, link| Clip {
+        link: Some(link),
+        from: 1.0,
+        ..clip(id, source, start, 60)
+    };
+    let sound = || Source::Sound(A.into());
+    let first = [shot(10, video(A), 10, 12), shot(11, sound(), 10, 12)];
+    let second = [shot(20, video(A), 70, 22), shot(21, sound(), 70, 22)];
+    put(stage, [first, second].concat());
+}
+
+/// Ctrl moves the cut, and Alt with it leaves what is linked: the picture's cut goes and the
+/// sounds stay, or the other way round. With nothing right beside the clip it is its end alone.
 #[test]
-fn an_end_with_ctrl_and_alt_is_trimmed_alone() {
-    let mut h = tab(|stage| {
-        pair(stage);
-        put(stage, vec![clip(20, video(A), 70, 40)]);
-    });
+fn a_cut_with_ctrl_and_alt_leaves_what_is_linked() {
+    let mut h = tab(shots);
+    let at_ends = |h: &Tab<'_>| {
+        let ends = |row: &str| {
+            let all = places(h).into_iter().filter(|p| p.0 == row);
+            all.map(|(_, from, to)| (from, to)).collect::<Vec<_>>()
+        };
+        (ends("Picture 1"), ends("Sound 1"))
+    };
+    let was = vec![(10, 70), (70, 130)];
     let alone = Modifiers::COMMAND | Modifiers::ALT;
-    let end = at(&h, 70.0, "Sound 1") - vec2(2.0, 0.0);
-    let (picture, next) = (place("Picture 1", 10, 70), place("Picture 1", 70, 110));
     for ripple in [false, true] {
         if h.state().desk.rippling() != ripple {
             bare(&mut h, Key::B);
         }
-        // Later than its picture, which has another right after it.
-        drag_with(&mut h, end, end + vec2(80.0, 0.0), alone);
-        let sound = place("Sound 1", 10, 90);
-        assert_eq!(places(&h), [picture.clone(), next.clone(), sound]);
-        undo(&mut h, "Trim clip");
-        // And the picture's end without the sound's, though there is a cut there.
-        let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
-        drag_with(&mut h, end, end - vec2(80.0, 0.0), alone);
-        let picture = place("Picture 1", 10, 50);
-        assert_eq!(
-            places(&h),
-            [picture, next.clone(), place("Sound 1", 10, 70)]
-        );
+        let cut = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
+        drag_with(&mut h, cut, cut + vec2(60.0, 0.0), alone);
+        let rolled = vec![(10, 85), (85, 130)];
+        assert_eq!(at_ends(&h), (rolled.clone(), was.clone()));
+        undo(&mut h, "Roll cut");
+        // From the other side of it, on the sounds.
+        let cut = at(&h, 70.0, "Sound 1") + vec2(2.0, 0.0);
+        drag_with(&mut h, cut, cut - vec2(60.0, 0.0), alone);
+        assert_eq!(at_ends(&h), (was.clone(), vec![(10, 55), (55, 130)]));
+        undo(&mut h, "Roll cut");
+        drag_with(&mut h, cut, cut + vec2(60.0, 0.0), Modifiers::COMMAND);
+        assert_eq!(at_ends(&h), (rolled.clone(), rolled), "both without Alt");
+        undo(&mut h, "Roll cut");
+
+        let end = at(&h, 130.0, "Sound 1") - vec2(2.0, 0.0);
+        drag_with(&mut h, end, end + vec2(40.0, 0.0), alone);
+        assert_eq!(at_ends(&h), (was.clone(), vec![(10, 70), (70, 140)]));
         undo(&mut h, "Trim clip");
     }
 }
@@ -1410,6 +1439,8 @@ fn a_button_pressed_in_the_bar_leaves_the_keys_to_the_rows() {
         h.state().desk.catching,
         "and the button is not pressed again"
     );
+    bare(&mut h, Key::N);
+    assert!(!h.state().desk.catching, "but by its own key");
 }
 
 #[test]
@@ -1522,6 +1553,46 @@ fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
     bare(&mut h, Key::ArrowRight);
     bare(&mut h, Key::S);
     assert_eq!(places(&h).len(), clips + 1);
+}
+
+/// The time in the bar takes one that is typed. The rest of the bar stays where it is meanwhile,
+/// and the keys are the field's.
+#[test]
+fn a_time_that_is_typed_is_where_the_playhead_goes() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    h.run_steps(2);
+    let play = |h: &Tab<'_>| h.get_by_label("Play").rect();
+    let cut = |h: &Tab<'_>| h.get_by_label("Cut at the playhead").rect();
+    let was = (play(&h), cut(&h));
+    let types = |h: &mut Tab<'_>, text: &str, key: Key| {
+        let time = h.get_by_label_contains("Time 00:0").rect().center();
+        click(h, time);
+        h.run_steps(2);
+        assert!(h.query_by_label("Go to").is_some());
+        h.input_mut().events.push(Event::Text(text.into()));
+        h.step();
+        assert_eq!((play(h), cut(h)), was);
+        bare(h, key);
+        h.run_steps(2);
+        assert!(h.query_by_label("Go to").is_none());
+        head(h)
+    };
+    assert_eq!(types(&mut h, "2.5", Key::Enter), 75);
+    assert_eq!(types(&mut h, "00:03:10", Key::Enter), 100);
+    assert_eq!(types(&mut h, "4", Key::Escape), 100);
+    assert_eq!(types(&mut h, "no", Key::Enter), 100);
+    // Left for something else it is not where the playhead goes.
+    let time = h.get_by_label_contains("Time 00:0").rect().center();
+    click(&mut h, time);
+    h.input_mut().events.push(Event::Text("1".into()));
+    h.step();
+    let clip = at(&h, 40.0, "Picture 1");
+    click(&mut h, clip);
+    h.run_steps(2);
+    assert_eq!((head(&h), steps(&h)), (100, 0));
+    bare(&mut h, Key::ArrowRight);
+    assert_eq!(head(&h), 101, "the keys are the rows' again");
 }
 
 #[test]
@@ -1850,6 +1921,7 @@ fn a_clip_says_the_patch_it_is_shown_through() {
 #[test]
 fn a_patch_is_taken_off_a_clip() {
     let mut h = patched();
+    taller(&mut h);
     let patch = Some(h.state().patch);
     let was = places(&h);
     let clip = at(&h, 40.0, "Picture 1");
@@ -1873,9 +1945,7 @@ fn a_patch_is_made_of_a_clip_with_a_picture_of_its_own() {
         let tunnel = clip(20, Source::Output(stage.patch), 100, 60);
         put(stage, vec![tunnel]);
     });
-    // Room for all of the menu.
-    h.set_size(vec2(1016.0, 600.0));
-    h.run_steps(2);
+    taller(&mut h);
     let clip = at(&h, 40.0, "Picture 1");
     right_click(&mut h, clip);
     choose(&mut h, "Make a patch of it");
@@ -2378,6 +2448,37 @@ fn a_row_is_named_turned_off_and_moved() {
     assert_eq!(h.state().timeline().rows.len(), 4);
     assert_eq!(h.state().timeline().rows[3].kind, RowKind::Sound);
     undo(&mut h, "Add row");
+}
+
+#[test]
+fn a_clip_is_turned_off_and_on_by_its_key_and_its_menu() {
+    let mut h = tab(shots);
+    let off = |h: &Tab<'_>| -> Vec<u32> {
+        let clips = h.state().timeline().clips().filter(|c| c.off);
+        clips.map(|c| c.id.0).collect()
+    };
+    bare(&mut h, Key::E);
+    assert_eq!(steps(&h), 0, "nothing is selected");
+    let first = at(&h, 40.0, "Picture 1");
+    click(&mut h, first);
+    bare(&mut h, Key::E);
+    assert_eq!(off(&h), [10, 11], "with its sound");
+    assert!(
+        h.query_by_label("a.mp4, Picture 1, 00:00:10, off")
+            .is_some()
+    );
+    undo(&mut h, "Turn clips off");
+    bare(&mut h, Key::E);
+    // Both of them with one off already, and then both on.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    bare(&mut h, Key::E);
+    assert_eq!(off(&h), [10, 20, 11, 21]);
+    right_click(&mut h, first);
+    choose(&mut h, "Turn on E");
+    assert!(off(&h).is_empty());
+    right_click(&mut h, first);
+    choose(&mut h, "Turn off E");
+    assert_eq!(off(&h).len(), 4);
 }
 
 #[test]
@@ -2900,6 +3001,53 @@ fn a_cut_becomes_a_transition_from_the_menu() {
     choose(&mut h, "Cut");
     let ends: Vec<Frames> = places(&h).iter().map(|(.., to)| *to).collect();
     assert_eq!(ends, [70, 130, 190, 260]);
+}
+
+#[test]
+fn a_key_crosses_a_cut_and_cuts_it_again() {
+    let mut h = tab(|stage| {
+        let clips = [(20, 10, 60), (21, 70, 60), (22, 130, 60), (23, 200, 60)];
+        let clips = clips.map(|(id, at, long)| clip(id, video(A), at, long));
+        put(
+            stage,
+            clips.into_iter().map(|c| Clip { from: 2.0, ..c }).collect(),
+        );
+    });
+    let starts = |h: &Tab<'_>| -> Vec<Frames> {
+        let places = places(h);
+        places.iter().map(|(_, from, _)| *from).collect()
+    };
+    let cut = [10, 70, 130, 200];
+    // The cut nearest the playhead, whether it is before it or after.
+    for (at, crossed) in [(0, [10, 63, 130, 200]), (110, [10, 70, 123, 200])] {
+        h.state_mut().head.at = f64::from(at) / 30.0;
+        h.run_steps(2);
+        bare(&mut h, Key::X);
+        assert_eq!(starts(&h), crossed, "{at}");
+        bare(&mut h, Key::X);
+        assert_eq!(starts(&h), cut, "{at}");
+    }
+    // The selected one, wherever the playhead is. One that meets nothing is as none.
+    let [second, last] = [100.0, 205.0].map(|at_| at(&h, at_, "Picture 1"));
+    click(&mut h, second);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), [10, 63, 130, 200]);
+    bare(&mut h, Key::X);
+    click(&mut h, last);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), [10, 70, 123, 200]);
+    // Those that are cuts still, before any is a cut again.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), [10, 63, 123, 200]);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), cut);
+    // Another way there is a cross-fade first.
+    right_click(&mut h, second);
+    choose_in(&mut h, "Transition", "Push left");
+    bare(&mut h, Key::X);
+    let second = h.state().timeline().clip(ClipId(21)).unwrap().clone();
+    assert_eq!((second.start, second.enter), (63, Enter::default()));
 }
 
 #[test]

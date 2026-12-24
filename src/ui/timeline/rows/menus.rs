@@ -7,7 +7,7 @@ use super::acts::Acts;
 use super::{Named, Rename};
 use super::{beats, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{closing, dips, ending, freezing, from_on};
+use crate::timeline::edit::{are_off, closing, dips, ending, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
@@ -107,6 +107,14 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         }
     } else if entry(ui, "Link", None, open && selected.len() > 1) {
         acts.link();
+    }
+    let off = if are_off(timeline, &selected) {
+        "Turn on"
+    } else {
+        "Turn off"
+    };
+    if entry(ui, off, Some(&keys::OFF), open) {
+        acts.turn_off();
     }
     ui.separator();
     let timed = chosen().any(|c| c.source.is_timed());
