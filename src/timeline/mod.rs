@@ -441,9 +441,8 @@ pub const SPEEDS: (f64, f64) = (1.0 / 16.0, 16.0);
 pub struct Clip {
     pub id: ClipId,
     pub source: Source,
-    /// The Output its picture is shown through: a patch that has the clip in it, given by the
-    /// Clip node, and does something to it. What the clip plays, its trims and its speed stay
-    /// its own.
+    /// The Output its picture is shown through: a patch that does something to it, which it has
+    /// by a tag. What the clip plays, its trims and its speed stay its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub through: Option<NodeId>,
     /// The first frame it is on.

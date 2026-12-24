@@ -20,6 +20,7 @@ use crate::timeline::edit::{Change, setting};
 use crate::timeline::tag::Of;
 use crate::timeline::{ClipId, Frames, RowKind};
 use emath::Pos2;
+use std::collections::HashMap;
 
 /// What an edit reads that is not the document's.
 pub(in crate::app) struct Env<'a> {
@@ -904,20 +905,13 @@ impl Document {
                 || node.workspaces.clone(),
                 |id| std::iter::once(id).collect(),
             );
-            // The kind comes with `def`, so a copy has everything its definition declares
-            // without being stamped; what it holds of its own is the original's, below.
-            let new = self.graph_mut().add_node(
-                node.def,
-                node.pos + offset,
-                node.inputs.clone(),
-                node.outputs.clone(),
+            let new = self.graph.free_node_id();
+            let copy = crate::graph::Node {
+                pos: node.pos + offset,
                 workspaces,
-            );
-            let placed = self.graph_mut().get_mut(new).expect("just added");
-            placed.controls.clone_from(&node.controls);
-            placed.values.clone_from(&node.values);
-            placed.options.clone_from(&node.options);
-            placed.collapsed = node.collapsed;
+                ..node.clone()
+            };
+            self.graph_mut().insert_node(new, copy);
             made.push(new);
         }
         for edge in &clip.edges {
@@ -942,9 +936,10 @@ impl Document {
         out.planted = made;
     }
 
-    /// Copy workspace `id` whole under `name`, beside it in project order.
+    /// Copy workspace `id` whole under `name`, beside it in project order, and with a timeline the
+    /// patches its clips show that read it ([`Graph::patches_reading`]), each beside its own.
     ///
-    /// Every node on it is copied as a plain node on the copy and nowhere else, shared or
+    /// Every node on them is copied as a plain node on the copies and nowhere else, shared or
     /// not, as an export writes it: a duplicate is a variation to change without changing the
     /// original, and a node still shared with it would be the original. The cables between
     /// them come with them, as a paste's do. **A cable arriving from a node on no copy comes
@@ -957,46 +952,59 @@ impl Document {
         id: WorkspaceId,
         name: String,
     ) -> Result<(), CommandError> {
-        let Some(from) = self.graph.workspace(id).cloned() else {
+        if self.graph.workspace(id).is_none() {
             return Err(CommandError::NoSuchWorkspace(id));
-        };
-        let at = self
-            .graph
-            .workspaces()
-            .iter()
-            .position(|w| w.id == id)
-            .expect("checked above");
-        let ids: Vec<NodeId> = self.graph.on_workspace(id).map(|(n, _)| n).collect();
-        let clip = self.lift(&ids)?;
-        // Read before anything is planted: the cables into the copied set from outside it,
-        // by which node of the set each lands on.
-        let inbound: Vec<(PortRef, usize, &'static str)> = self
-            .graph
-            .connections()
-            .iter()
-            .filter(|c| !ids.contains(&c.from.node))
-            .filter_map(|c| {
-                let to = ids.iter().position(|n| *n == c.to.node)?;
-                Some((c.from, to, c.to.key))
-            })
-            .collect();
-        let copy = self.graph_mut().add_workspace(name, from.kind);
-        self.graph_mut().set_layout(copy, from.layout);
-        self.graph_mut().set_blurb(copy, from.blurb);
-        self.graph_mut().move_workspace(copy, at + 1);
+        }
+        let mut from = self.graph.patches_reading(id);
+        let mut copies = HashMap::from([(id, self.add_copy(id, name))]);
+        for patch in &from {
+            let workspaces = self.graph.workspaces().iter();
+            let taken = workspaces.map(|w| w.name.as_str()).collect();
+            let name = self.graph.workspace(*patch).map(|w| w.name.as_str());
+            let name = crate::app::tabs::copy_name(name.unwrap_or_default(), &taken);
+            copies.insert(*patch, self.add_copy(*patch, name));
+        }
+        from.insert(id);
+        let nodes = self.graph.iter();
+        let nodes = nodes.filter(|(_, n)| !n.workspaces.is_disjoint(&from));
+        let ids: Vec<NodeId> = nodes.map(|(id, _)| id).collect();
+        let mut clip = self.lift(&ids)?;
+        for node in &mut clip.nodes {
+            let on = node.workspaces.iter();
+            node.workspaces = on.filter_map(|w| copies.get(w).copied()).collect();
+        }
         // Where the original's nodes are, on a canvas of its own.
-        self.plant(out, &clip, emath::Vec2::ZERO, Some(copy));
-        for (source, to, key) in inbound {
-            let Some(node) = out.planted.get(to).copied() else {
-                continue;
-            };
+        self.plant(out, &clip, emath::Vec2::ZERO, None);
+        let now: HashMap<NodeId, NodeId> = ids.into_iter().zip(out.planted.clone()).collect();
+        if let Some((timeline, _)) = self.graph.timeline_on(copies[&id]) {
+            self.graph_mut().repatch(timeline, &now);
+        }
+        let cables = self.graph.connections().iter();
+        let inbound: Vec<(PortRef, PortRef)> = cables
+            .filter(|c| !now.contains_key(&c.from.node))
+            .filter_map(|c| Some((c.from, PortRef::new(*now.get(&c.to.node)?, c.to.key))))
+            .collect();
+        for (from, to) in inbound {
             // The original took this cable, and the copy has the original's shape, so a
             // refusal would mean the graph moved under it; the copy is usable without it.
-            if let Err(e) = self.graph_mut().connect(source, PortRef::new(node, key)) {
+            if let Err(e) = self.graph_mut().connect(from, to) {
                 log::debug!("a duplicate could not take a cable from outside: {e}");
             }
         }
         Ok(())
+    }
+
+    /// An empty workspace of this one's kind, layout and blurb, straight after it.
+    fn add_copy(&mut self, of: WorkspaceId, name: String) -> WorkspaceId {
+        let graph = self.graph_mut();
+        let at = graph.workspaces().iter().position(|w| w.id == of);
+        let at = at.expect("the caller has it from the graph");
+        let from = graph.workspaces()[at].clone();
+        let copy = graph.add_workspace(name, from.kind);
+        graph.set_layout(copy, from.layout);
+        graph.set_blurb(copy, from.blurb);
+        graph.move_workspace(copy, at + 1);
+        copy
     }
 
     /// Every node exists and the workspace exists, checked before a membership command

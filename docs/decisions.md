@@ -2831,6 +2831,14 @@ come: that input already has the original's cable, and taking it would change th
 patch from a gesture that promised not to. MIDI bindings and deck claims name the original's
 nodes and stay with them.
 
+**Chosen: a timeline is copied with the patches on it that read it.** A patch reads the rows and
+clips of one timeline by its cables, so the copy's clips on the original's patch would show the
+original's clips. Each workspace that a clip shows and that a tag or an automation row reaches is
+copied too, with any workspace the cable goes over on its way, and the copy's clips are on those
+(`Graph::patches_reading`). A patch that reads nothing of the timeline is the same picture in both
+and stays shared. A tag or a row that reaches no clip is the canvas rule again: its input is
+elsewhere and has the original's cable, so the copy has no such tag, and a row that goes nowhere.
+
 **Rejected: the paste's rule, only the cables inside.** It is the right rule for a paste, which
 lands a piece of graph wherever it is put; a duplicated workspace is a whole patch, and one cut
 off from the clock it ran on is a copy that does not play. **Rejected: showing the shared nodes

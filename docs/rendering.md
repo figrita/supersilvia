@@ -1501,9 +1501,9 @@ alone, which [the draw rule](#which-outputs-draw) reads to know what frames and 
 measurement samples. `link::plan::measured_on` says which pass measures what: each awake
 measured node once, in the pass of the first of its workspaces in project order that has a
 tab, or, where it is awake only because a deck or a send reads it, of its first workspace. So
-there is a pass for every open workspace, with thumbnails, and one for every closed workspace
-holding such a node, with measurements alone. An Output's module and its probe measure
-nothing.
+there is a pass for every open canvas, with thumbnails, and one for every closed workspace
+holding such a node, with measurements alone. A timeline's own nodes are seen on no canvas and
+have no thumbnails. An Output's module and its probe measure nothing.
 
 **A pass is context-free.** A thumbnail is the port's own function over the frame's own
 coordinates, `x` from `-16/9` to `16/9` and `y` from `-1` to `1`, and a measurement is the

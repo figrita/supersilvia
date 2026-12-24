@@ -72,19 +72,23 @@ impl App {
     /// looking where the original was left.
     pub fn duplicate_workspace(&mut self, id: WorkspaceId) {
         let graph = self.doc.graph();
-        let Some(at) = graph.workspaces().iter().position(|w| w.id == id) else {
-            return;
-        };
         let name = {
             let taken = graph.workspaces().iter().map(|w| w.name.as_str()).collect();
-            copy_name(&graph.workspaces()[at].name, &taken)
+            let of = graph.workspace(id).map(|w| w.name.as_str());
+            copy_name(of.unwrap_or_default(), &taken)
         };
         if let Err(err) = self.apply(Command::DuplicateWorkspace { id, name }) {
             log::debug!("duplicate refused: {err}");
             return;
         }
         // The command puts the copy straight after the original.
-        let Some(copy) = self.doc.graph().workspaces().get(at + 1).map(|w| w.id) else {
+        let mut after = self
+            .doc
+            .graph()
+            .workspaces()
+            .iter()
+            .skip_while(|w| w.id != id);
+        let Some(copy) = after.nth(1).map(|w| w.id) else {
             return;
         };
         self.stash_view();

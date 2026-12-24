@@ -632,6 +632,35 @@ impl Graph {
         outputs.filter_map(|output| self.patch_of(output)).collect()
     }
 
+    /// The canvases a copy of the timeline on this workspace has copies of: each its clips show
+    /// that reads its tags or its automation rows, and any such a cable goes over on the way.
+    pub fn patches_reading(&self, timeline: WorkspaceId) -> BTreeSet<WorkspaceId> {
+        let outputs = self.timeline_on(timeline).map(|(_, t)| t.outputs());
+        let outputs = outputs.unwrap_or_default();
+        let on = self.on_workspace(timeline).map(|(id, _)| id);
+        let fed = self.walk_over(on, true, |_| true);
+        let shown = outputs.iter().filter(|o| fed.contains(o));
+        let mut found: BTreeSet<_> = shown.filter_map(|o| self.patch_of(*o)).collect();
+        let behind = self.walk_over(outputs.iter().copied(), false, |_| true);
+        let between: BTreeSet<_> = fed.intersection(&behind).collect();
+        for node in between.into_iter().filter_map(|id| self.get(*id)) {
+            if node.workspaces.is_disjoint(&found) {
+                found.extend(node.workspaces.first());
+            }
+        }
+        found
+    }
+
+    /// Point the clips of the timeline a node holds at the Outputs `now` says theirs are.
+    pub fn repatch(&mut self, timeline: NodeId, now: &HashMap<NodeId, NodeId>) {
+        let node = self.get_mut(timeline).into_iter();
+        for value in node.flat_map(|n| n.values.values_mut()) {
+            if let Value::Timeline(timeline) = value {
+                Arc::make_mut(timeline).repatch(|id| now.get(&id).copied());
+            }
+        }
+    }
+
     /// The timeline a workspace is, and the node that holds it: none on a canvas.
     pub fn timeline_on(&self, id: WorkspaceId) -> Option<(NodeId, &Arc<Timeline>)> {
         self.workspace(id)
@@ -669,20 +698,9 @@ impl Graph {
 
     /// The tags an Output is drawn from, over any cable and through other Outputs.
     pub fn tags_into(&self, output: NodeId) -> BTreeSet<NodeId> {
-        let mut found = BTreeSet::new();
-        let mut seen = HashSet::from([output]);
-        let mut stack = vec![output];
-        while let Some(id) = stack.pop() {
-            for cable in self.cables_into(id).iter().filter(|c| c.flow.is_data()) {
-                let from = cable.from.node;
-                if self.get(from).is_some_and(|n| n.tag().is_some()) {
-                    found.insert(from);
-                } else if seen.insert(from) {
-                    stack.push(from);
-                }
-            }
-        }
-        found
+        let behind = self.walk_over([output], false, Flow::is_data).into_iter();
+        let is_tag = |id: &NodeId| self.get(*id).is_some_and(|n| n.tag().is_some());
+        behind.filter(is_tag).collect()
     }
 
     /// Where a link that shows this node goes: `active` where the node is on it, else the
@@ -1492,6 +1510,16 @@ impl Graph {
     /// Immediate, so the answer is also where the compiler would descend: the walk it makes
     /// from an Output's input stops at a delayed port.
     fn walk(&self, seeds: impl IntoIterator<Item = NodeId>, downstream: bool) -> HashSet<NodeId> {
+        self.walk_over(seeds, downstream, Flow::is_immediate)
+    }
+
+    /// [`Graph::walk`] over the edges `over` says yes to.
+    fn walk_over(
+        &self,
+        seeds: impl IntoIterator<Item = NodeId>,
+        downstream: bool,
+        over: fn(Flow) -> bool,
+    ) -> HashSet<NodeId> {
         let mut seen = HashSet::new();
         let mut queue: VecDeque<NodeId> = seeds.into_iter().collect();
         while let Some(n) = queue.pop_front() {
@@ -1500,7 +1528,7 @@ impl Graph {
             } else {
                 (self.cables.entering(n), |c| c.from.node)
             };
-            for c in cables.iter().filter(|c| c.flow.is_immediate()) {
+            for c in cables.iter().filter(|c| over(c.flow)) {
                 if seen.insert(far(c)) {
                     queue.push_back(far(c));
                 }

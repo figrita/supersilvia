@@ -726,12 +726,7 @@ fn follow_patches(
         graph.set_next_node_id(lands.0);
         now.insert(output, lands);
     }
-    let node = graph.get_mut(timeline).expect("it has a timeline");
-    for value in node.values.values_mut() {
-        if let crate::graph::Value::Timeline(timeline) = value {
-            std::sync::Arc::make_mut(timeline).repatch(|id| now.get(&id).copied());
-        }
-    }
+    graph.repatch(timeline, &now);
     let gone = |clip: &&crate::timeline::Clip| clip.patch().is_some_and(|p| gone.contains(&p));
     let clips = named.clips().filter(gone).count();
     (clips > 0).then_some(LoadWarning::MissingPatch {
