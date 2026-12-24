@@ -10,7 +10,8 @@ use crate::app::render::{Format, RenderSettings};
 use crate::command::Command;
 use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use crate::timeline::edit::{Edit, placing};
-use crate::timeline::{Clip, RowKind, Shape, Source, Timeline};
+use crate::timeline::words::Words;
+use crate::timeline::{Clip, ClipId, RowKind, Shape, Source, Timeline};
 use crate::ui::timeline::{Media as _, State};
 use crate::video::clip::{self, Codec, Settings, Transcode};
 use eframe::egui;
@@ -534,4 +535,62 @@ fn a_file_of_captions_is_a_row_and_a_row_is_a_file() {
     std::fs::write(&file, "not captions").unwrap();
     b.app.read_captions(b.node, &file);
     assert_eq!(b.app.undo_len(), undo + 1);
+}
+
+/// **A patch of a clip is one step**: a workspace called what the clip is, holding the clip and
+/// an Output as large as its picture, open, with the clip shown through it. Undone, the clip is
+/// bare and the workspace is gone.
+#[test]
+fn a_patch_is_made_of_a_clip_in_one_step() {
+    let mut b = Bench::new("patch");
+    picture(&b.outside("logo.png"));
+    let file = b.import("logo.png");
+    b.place(&[Source::Picture(file), Source::Text(Words::new("Hello"))]);
+    b.until("measured", |b| {
+        b.app.media.shapes().contains_key("assets/logo.png")
+    });
+    let clips: Vec<ClipId> = b.clips(RowKind::Picture).iter().map(|c| c.id).collect();
+    let before = b.timeline().clone();
+    let (undo, spaces) = (b.app.undo_len(), b.app.graph().workspaces().len());
+
+    b.app.make_patch_of(b.node, clips[0]);
+    assert_eq!(b.app.undo_len(), undo + 1);
+    let made = b.app.graph().workspaces().last().unwrap().clone();
+    assert_eq!(made.name, "logo");
+    assert_eq!(b.app.active_workspace(), Some(made.id));
+    let on: Vec<_> = b.app.graph().on_workspace(made.id).collect();
+    let slugs: Vec<_> = on.iter().map(|(_, n)| n.def.slug).collect();
+    assert_eq!(slugs, ["clip", "output"]);
+    let (output, node) = on[1];
+    assert_eq!(crate::nodes::output::resolution_of(node), (80, 40));
+    let cabled = b
+        .app
+        .graph()
+        .source_of(PortRef::new(output, "input"))
+        .is_some();
+    assert!(cabled, "the clip into the Output");
+    let clip = b.timeline().clip(clips[0]).unwrap();
+    assert_eq!((clip.through, clip.patch()), (Some(output), Some(output)));
+    assert_eq!(b.timeline().clip(clips[1]).unwrap().through, None);
+
+    // Words have the whole frame, and a second patch of one name is counted.
+    b.app.make_patch_of(b.node, clips[1]);
+    let words = b.timeline().clip(clips[1]).unwrap().through.unwrap();
+    let node = b.app.graph().get(words).unwrap();
+    assert_eq!(crate::nodes::output::resolution_of(node), (1920, 1080));
+    b.app.make_patch_of(b.node, clips[0]);
+    let names: Vec<_> = b
+        .app
+        .graph()
+        .workspaces()
+        .iter()
+        .map(|w| w.name.clone())
+        .collect();
+    assert_eq!(names[spaces..], ["logo", "Hello", "logo 2"]);
+
+    for _ in 0..3 {
+        assert!(b.app.undo());
+    }
+    assert_eq!(*b.timeline(), before);
+    assert_eq!(b.app.graph().workspaces().len(), spaces);
 }
