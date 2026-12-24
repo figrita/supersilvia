@@ -8,8 +8,8 @@
 //! corners and its middle are free. **Neither is on a corner or on the handle that turns it**, and
 //! where the side one stands on is off the tab it stands on another.
 
-use super::{HANDLE, HIT, Lying, REACH, line, lit, reachable, tidy};
-use crate::timeline::{Clip, Knob, Source};
+use super::{HANDLE, HIT, Lying, REACH, ink, line, reachable, tidy};
+use crate::timeline::Knob;
 use crate::ui::theme::Theme;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Response, Shape, Stroke, Vec2, vec2};
 use std::f32::consts::TAU;
@@ -29,11 +29,6 @@ const STEPS: u8 = 12;
 pub(super) enum Pull {
     Feather(Vec2),
     Round(Vec2),
-}
-
-/// Words have no edge to shape.
-pub(super) fn has_edge(clip: &Clip) -> bool {
-    !matches!(clip.source, Source::Text(_))
 }
 
 /// The edge of what is left of a picture, in points along its own sides, about its middle.
@@ -121,8 +116,8 @@ impl Edge {
         if self.feather > 0.0 {
             let line: Vec<Pos2> = seen(&self.line(self.feather * self.shorter));
             painter.add(Shape::line(line.clone(), under));
-            let ink = Stroke::new(1.0, theme.text_primary());
-            painter.extend(Shape::dashed_line(&line, ink, 5.0, 4.0));
+            let dashed = Stroke::new(1.0, theme.text_primary());
+            painter.extend(Shape::dashed_line(&line, dashed, 5.0, 4.0));
         }
     }
 
@@ -163,13 +158,8 @@ impl Edge {
             }
             let way = lying.seen(way.to_pos2()) - lying.middle;
             let handle = take(pull, name, place, way);
-            let ink = if lit(&handle) {
-                theme.primary()
-            } else {
-                theme.text_primary()
-            };
             // Hollow, where the ones that move the picture are full.
-            let ring = Stroke::new(2.0, ink);
+            let ring = Stroke::new(2.0, ink(&handle, theme));
             painter.circle(place, HANDLE * 0.6, theme.edge(), ring);
         }
     }

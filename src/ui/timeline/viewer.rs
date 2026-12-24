@@ -292,6 +292,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     let of = |id: ClipId| view.timeline.clip(id);
     // One on a locked row can be chosen, and has no handles.
     let fixed = |id: ClipId| view.timeline.is_locked(id);
+    let says = |clip: &Clip| matches!(clip.source, Source::Text(_));
     if let Some((clip, lying)) = &subject
         && !fixed(*clip)
         && ground.hover_pos().is_some_and(|at| lying.holds(at))
@@ -310,7 +311,8 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         let crop = desk.viewer.crops();
         outline(ui.painter(), lying, crop, view.theme);
         // An effect is seen by its box alone, so its edge is in the hand with nothing being cut.
-        let shaped = edge::has_edge(clip) && (crop || view.is_effect(clip));
+        // Words have none to shape.
+        let shaped = !says(clip) && (crop || view.is_effect(clip));
         let shape = shaped.then(|| edge::Edge::of(lying));
         if let Some(shape) = &shape {
             shape.draw(ui.painter(), lying, view.theme);
@@ -328,7 +330,6 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         let more = ui.input(|i| i.modifiers.shift || i.modifiers.command);
         let clip = under(view, now, on, at);
         choose(desk, view.timeline, clip, more);
-        let says = |clip: &Clip| matches!(clip.source, Source::Text(_));
         let words = clip.filter(|id| !fixed(*id) && of(*id).is_some_and(says));
         if let Some(words) = words.filter(|_| crate::ui::clicked_twice(&ground)) {
             desk.retype(words);
@@ -477,14 +478,20 @@ fn grips(
                 _ => lying.seen(pos2(0.0, 1.0)) - lying.middle,
             };
             let handle = take(Grip::Sides(x, y), &format!("crop {name}"), place, way);
-            bracket(painter, lying, place, (x, y), lit(&handle), theme);
+            bracket(painter, lying, place, (x, y), ink(&handle, theme));
         }
     } else {
         for (name, at, ..) in corners {
             let place = to_screen(at);
             let way = place - lying.middle;
             let handle = take(Grip::Corner, &format!("scale {name}"), place, way);
-            square(painter, place, lit(&handle), theme);
+            painter.rect(
+                Rect::from_center_size(place, Vec2::splat(HANDLE)),
+                1.0,
+                ink(&handle, theme),
+                Stroke::new(1.0, theme.edge()),
+                StrokeKind::Outside,
+            );
         }
         // Out from the top edge, or in where there is no room outside.
         let top = lying.seen(left.center_top());
@@ -494,12 +501,8 @@ fn grips(
         let knob = if inside.contains(up) { up } else { inward };
         line(painter, [top, knob], theme);
         let handle = take(Grip::Turn, "turn", knob, Vec2::ZERO);
-        let ink = if lit(&handle) {
-            theme.primary()
-        } else {
-            theme.text_primary()
-        };
-        painter.circle(knob, HANDLE * 0.6, ink, Stroke::new(1.0, theme.edge()));
+        let edge = Stroke::new(1.0, theme.edge());
+        painter.circle(knob, HANDLE * 0.6, ink(&handle, theme), edge);
     }
     if let Some(shape) = shape {
         shape.grips(painter, lying, area, theme, |pull, name, at, way| {
@@ -509,8 +512,13 @@ fn grips(
     taken
 }
 
-fn lit(handle: &Response) -> bool {
-    handle.hovered() || handle.dragged()
+/// What a handle is drawn with, which says whether it is under the hand or in it.
+fn ink(handle: &Response, theme: &Theme) -> Color32 {
+    if handle.hovered() || handle.dragged() {
+        theme.primary()
+    } else {
+        theme.text_primary()
+    }
 }
 
 /// The arrows for a drag along `way`.
@@ -550,36 +558,15 @@ fn outline(painter: &Painter, lying: &Lying, crop: bool, theme: &Theme) {
     round(lying.corners(), Stroke::new(1.0, theme.text_primary()));
 }
 
-fn square(painter: &Painter, at: Pos2, lit: bool, theme: &Theme) {
-    let ink = if lit {
-        theme.primary()
-    } else {
-        theme.text_primary()
-    };
-    painter.rect(
-        Rect::from_center_size(at, Vec2::splat(HANDLE)),
-        1.0,
-        ink,
-        Stroke::new(1.0, theme.edge()),
-        StrokeKind::Outside,
-    );
-}
-
 /// A cutting handle: a bar along a side, or two that meet at a corner.
 fn bracket(
     painter: &Painter,
     lying: &Lying,
     at: Pos2,
     (x, y): (Option<Side>, Option<Side>),
-    lit: bool,
-    theme: &Theme,
+    ink: Color32,
 ) {
     const ARM: f32 = 11.0;
-    let ink = if lit {
-        theme.primary()
-    } else {
-        theme.text_primary()
-    };
     let across = lying.seen(pos2(1.0, 0.0)) - lying.middle;
     let down = lying.seen(pos2(0.0, 1.0)) - lying.middle;
     let sign = |side: Side| if side == Side::Low { 1.0 } else { -1.0 };
