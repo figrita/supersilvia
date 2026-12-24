@@ -3038,10 +3038,10 @@ fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
-/// **With somebody talking on another row all across the middle shot, time does not go from under
-/// them**: the gap is left, everything after it stays, and that is said once, when it is done.
+/// **With somebody talking on another row all across the middle shot, no time goes from under them
+/// or comes in there**: everything after it stays, and that is said once, when it is done.
 #[test]
-fn a_shot_under_somebody_talking_leaves_a_gap_while_it_ripples() {
+fn nothing_ripples_under_somebody_talking() {
     let mut h = rippling();
     let stage = h.state_mut();
     let mut talk = [
@@ -3067,8 +3067,8 @@ fn a_shot_under_somebody_talking_leaves_a_gap_while_it_ripples() {
         now.retain(|place| !began.contains(place));
         now
     };
-    let line = "The gap stays. talk.mp4 plays across it, and what comes after has to stay in step \
-        with it.";
+    let line = "Ripple moves nothing here. talk.mp4 plays across it, and what comes after has to \
+        stay in step with it.";
     let said = |h: &mut Tab<'_>| h.state_mut().said.take();
 
     let middle = at(&h, 80.0, "Picture 1");
@@ -3088,23 +3088,38 @@ fn a_shot_under_somebody_talking_leaves_a_gap_while_it_ripples() {
 
     // An end that is dragged says it as it is let go of, and not where it is put back.
     let end = at(&h, 119.0, "Picture 1");
-    for escapes in [false, true] {
+    for (by, to, escapes) in [(-60.0, 105, false), (-60.0, 105, true), (60.0, 135, false)] {
         press(&mut h, end, Modifiers::NONE);
-        for by in [-20.0, -40.0, -60.0] {
-            go(&mut h, end + vec2(by, 0.0));
+        for part in [0.3, 0.6, 1.0] {
+            go(&mut h, end + vec2(by * part, 0.0));
         }
-        let shorter = ["Picture 1", "Sound 1"].map(|row| place(row, 60, 105));
-        assert_eq!((moved(&h), said(&mut h)), (shorter.to_vec(), None));
+        let is = ["Picture 1", "Sound 1"].map(|row| place(row, 60, to));
+        assert_eq!((moved(&h), said(&mut h)), (is.to_vec(), None));
         if escapes {
             bare(&mut h, Key::Escape);
         }
-        let_go(&mut h, end + vec2(-60.0, 0.0));
+        let_go(&mut h, end + vec2(by, 0.0));
         assert_eq!(said(&mut h).as_deref(), (!escapes).then_some(line));
         if !escapes {
             undo(&mut h, "Trim clip");
         }
         assert_eq!(places(&h), began);
     }
+
+    // A file let go of on the cut has no room there, and is where it is without Ripple.
+    let cut = at(&h, 61.0, "Picture 1");
+    let mut put = Vec::new();
+    for ripples in [true, false] {
+        h.state_mut().desk.ripple(ripples);
+        carry(&mut h, Source::Picture("assets/still.png".into()), cut);
+        let_go(&mut h, cut);
+        put.push(moved(&h));
+        assert_eq!(said(&mut h).as_deref(), ripples.then_some(line));
+        undo(&mut h, "Add clip");
+    }
+    assert_eq!(put[0], put[1]);
+    assert!(put[0].contains(&place("Picture 3", 61, 211)));
+    h.state_mut().desk.ripple(true);
 
     // Its start goes to the playhead, which stays on the picture that was there.
     h.state_mut().head.at = 80.0 / 30.0;

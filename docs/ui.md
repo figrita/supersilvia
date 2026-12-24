@@ -4517,11 +4517,13 @@ goes up and down only: a press on it that goes along moves the clip.
   [automation rows](#automation-rows). Make one longer, slow it down, freeze it or put a new one in,
   and everything later goes later. What began before that place stays, so a song under the whole film
   is not touched.
-- **A gap stays under somebody who is talking** (`ripple::Along::leaves`). Where a video that is linked
-  to its own sound is on another row, all the way across what would be taken out, the shot goes or gets
-  shorter as it does without Ripple and nothing else moves: that video could not, and its captions
-  would come out of step with it. A line says so, with the video's name. A sound alone across it is no
-  reason to leave a gap, and neither is a picture without a sound, an effect or words.
+- **Nothing ripples under somebody who is talking** (`ripple::Along::stays`). Where a video that is
+  linked to its own sound is on another row, all the way across what would be taken out or across the
+  frame where time would go in, the edit is as it is without Ripple: that video would stay, and its
+  captions would come out of step with it. So a shot that goes leaves a gap, one drawn out goes up to
+  the next or crosses with it, and a new one that has no room is on a row further out. A line says so,
+  with the video's name. A sound alone across it does not stop Ripple, and neither does a picture
+  without a sound, an effect or words.
 - A shot whose start is trimmed stays where it is, and the rest of it comes up; with `[` the playhead
   goes to where its picture has gone. `Shift`+`Delete` leaves the gap that `Delete` and a cut close,
   and a shot that is dragged leaves one too.

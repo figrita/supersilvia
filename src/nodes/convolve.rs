@@ -76,11 +76,11 @@ node! {
     frame: "input",
     inputs: [
         VaryingColor "input" "Input" at "uv + offset" = Control::None,
-        VaryingNumber "blurX" "Blur X" = Control::num(1.0, 0.0, 50.0, 0.1, "px"),
-        VaryingNumber "blurY" "Blur Y" = Control::num(1.0, 0.0, 50.0, 0.1, "px"),
+        VaryingNumber "blurX" "Blur X" = Control::num(1.5, 0.0, 50.0, 0.1, "px"),
+        VaryingNumber "blurY" "Blur Y" = Control::num(1.5, 0.0, 50.0, 0.1, "px"),
     ],
     options: [
-        "size" "Kernel" = "3x3" [
+        "size" "Kernel" = "7x7" [
             "3x3" => "3x3 (9)",
             "5x5" => "5x5 (25)",
             "7x7" => "7x7 (49)",
