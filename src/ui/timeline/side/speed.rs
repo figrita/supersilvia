@@ -149,9 +149,11 @@ fn turned_to(was: &Clip, head: Frames, changes: &[Change]) -> Option<Frames> {
 /// Beside the speed, whether the sound keeps its pitch at it: the clips' own, and what is linked
 /// to a video's.
 fn pitch(ui: &mut Ui, view: &View<'_>, timed: &Set<'_>, slot: Rect, out: &mut Drawn) {
-    let sounds: Vec<&Clip> = (view.timeline.with_links(&timed.ids).iter())
-        .filter_map(|id| view.timeline.clip(*id))
-        .filter(|c| c.source.kind() == RowKind::Sound)
+    let ids = view.timeline.with_links(&timed.ids);
+    let rows = view.timeline.rows.iter();
+    let sounds = rows.filter(|row| row.kind == RowKind::Sound);
+    let sounds: Vec<&Clip> = (sounds.flat_map(|row| &row.clips))
+        .filter(|c| ids.contains(&c.id))
         .collect();
     if sounds.is_empty() {
         return;

@@ -55,8 +55,10 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   projector.
 - **Workspaces.** A project holds several graphs as tabs, and cables can cross between them.
 - **A timeline** for finished videos. Lay videos, pictures, sounds, words, captions and your own
-  patches on rows; cut, trim, cross-fade and move them with keyframes; put any clip through a
-  patch; record a voice over them; and export a video, an upright one, a GIF or a PNG sequence with transparency.
+  patches on rows. Cut, trim and cross-fade them, slow them down and speed them up, split the
+  screen between them, and move them with keyframes. Color them by hand, with a ready-made look or
+  with a `.cube` file, or put any clip through a patch. Record a voice over it, and export a video,
+  an upright one, a GIF or a PNG sequence with transparency.
 - **Rendering.** An Output can render to a video file through the GPU's hardware encoder, a
   PNG sequence or an animated GIF, a frame at a time so nothing is dropped. Snap saves one
   full-size picture.

@@ -6,6 +6,7 @@
 //! A number is read at the playhead, or at the end of the clip nearest it, and set there: one with
 //! keys gets another, and one without is what it is all through the clip.
 
+use super::super::viewer::Handles;
 use super::super::{Desk, Drawn, View, crossings, naming, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
@@ -70,11 +71,9 @@ impl<'a> Set<'a> {
 }
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
-    let clips: Vec<&Clip> = desk
-        .selected
-        .iter()
-        .filter_map(|id| view.timeline.clip(*id))
-        .collect();
+    let clips = view.timeline.clips();
+    let mut clips: Vec<&Clip> = clips.filter(|c| desk.selected.contains(&c.id)).collect();
+    clips.sort_by_key(|clip| clip.id);
     let subject = desk.subject(view.timeline);
     let (name, kind) = called(subject, &clips, view);
     title(ui, &name, &kind, view.theme);
@@ -141,12 +140,14 @@ fn place(
     let theirs = |c: &Clip| !matches!(c.source, Source::Text(_) | Source::Color(_));
     if rows.section(ui, PLACE, &mut desk.side) {
         // The handles are on one picture.
-        if one {
-            let chosen = usize::from(desk.viewer.crop);
+        let subject = desk.subject(view.timeline).filter(|_| one);
+        if let Some(clip) = subject {
+            let now = view.timeline.fps.frame(view.head.at);
+            let chosen = usize::from(desk.viewer.crops(clip, now));
             let captions = ["Move", "Crop"];
             if let Some(i) = rows.segments(ui, "Handles", "handles", &captions, Some(chosen)) {
-                desk.viewer.crop = i == 1;
-                if desk.viewer.crop {
+                desk.viewer.handles = [Handles::Move, Handles::Crop][i];
+                if i == 1 {
                     desk.side.folded.remove(CROP);
                 }
             }
@@ -170,6 +171,7 @@ fn place(
         if let Some(i) = rows.segments(ui, "Mirror", "mirror", &["Off", "On"], mirrored) {
             set(view, out, "Mirror", &pictures.ids, |c| c.mirror = i == 1);
         }
+        super::layout::show(ui, rows, desk, view, pictures, out);
         super::motion::show(ui, rows, &mut desk.side, view, pictures, out);
     }
     if rows.section(ui, CROP, &mut desk.side) {
@@ -620,13 +622,13 @@ fn transition(
     out: &mut Drawn,
 ) {
     const LASTS: &str = "Lasts";
-    let over = |c: &Clip| crossings::over(view.timeline, c);
+    let on = crossings::Meeting::on(view.timeline);
+    let over = |c: &Clip| on.over(c);
     let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
     let pictures = Set::of(clips, |c| picture(c) && over(c).is_some());
     // A video's own sound goes with it.
-    let sounds = Set::of(clips, |c| {
-        over(c).is_some() && !clips.iter().any(|c| picture(c))
-    });
+    let seen = clips.iter().any(|c| picture(c));
+    let sounds = Set::of(clips, |c| !seen && over(c).is_some());
     let meeting = if pictures.is_empty() {
         &sounds
     } else {
@@ -640,7 +642,7 @@ fn transition(
     let half = crossings::half(fps);
     if !pictures.is_empty() {
         let (labels, ways): (Vec<_>, Vec<_>) = crossings::ways().unzip();
-        let chosen = pictures.same(|c| crossings::way(view.timeline, c));
+        let chosen = pictures.same(|c| on.way(c));
         let chosen = chosen.and_then(|now| ways.iter().position(|way| *way == now));
         if let Some(i) = rows.select(ui, "Method", side, &labels, chosen) {
             let changes = crossings::entering(view, &meeting.ids, ways[i]);

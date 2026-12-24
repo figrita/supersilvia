@@ -29,7 +29,7 @@ use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, Painter, Rect, Sense, Ui, Vec2, WidgetType, pos2,
     vec2,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 pub(in crate::ui::timeline) const TEXT: &str = "Text";
 const LINES: &str = "Captions";
@@ -61,10 +61,21 @@ fn words(clip: &Clip) -> Option<&Words> {
     }
 }
 
-/// The style `clip` is drawn in.
-fn style_of<'t>(timeline: &'t Timeline, clip: &'t Clip) -> Option<&'t Style> {
-    let (row, _) = timeline.find(clip.id)?;
-    Some(Timeline::style_of(row, words(clip)?))
+/// The row each of `texts` is on.
+fn rows_of<'t>(timeline: &'t Timeline, texts: &Set<'_>) -> HashMap<ClipId, &'t Row> {
+    let clips = |row: &'t Row| row.clips.iter().map(move |clip| (clip.id, row));
+    let all = timeline.rows.iter().flat_map(clips);
+    all.filter(|(id, _)| texts.ids.contains(id)).collect()
+}
+
+/// The styles `texts` are drawn in, in their order, one that several after each other have once:
+/// a thousand lines of captions have their row's.
+fn styles_of<'t>(timeline: &'t Timeline, texts: &Set<'t>) -> Vec<&'t Style> {
+    let rows = rows_of(timeline, texts);
+    let style = |clip: &&'t Clip| Some(Timeline::style_of(rows.get(&clip.id)?, words(clip)?));
+    let mut styles: Vec<&Style> = texts.clips.iter().filter_map(style).collect();
+    styles.dedup_by(|a, b| std::ptr::eq(*a, *b) || a == b);
+    styles
 }
 
 pub(super) fn show(
@@ -93,10 +104,10 @@ pub(super) fn show(
     if rows.section(ui, LETTERS, &mut desk.side) {
         letters(ui, rows, &mut desk.side, view, texts, out);
     }
-    let captions = texts.clips.iter().find_map(|c| {
-        let (row, _) = view.timeline.find(c.id)?;
-        row.captions.is_some().then_some(row)
-    });
+    let on = rows_of(view.timeline, texts);
+    let captions = (texts.clips.iter())
+        .filter_map(|c| on.get(&c.id).copied())
+        .find(|row| row.captions.is_some());
     if let Some(row) = captions
         && rows.section(ui, LINES, &mut desk.side)
     {
@@ -151,8 +162,9 @@ fn typed(
 fn restyle(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style)) -> Vec<Change> {
     let (mut own, mut changes) = (BTreeSet::new(), Vec::new());
     let mut rows: BTreeSet<RowId> = BTreeSet::new();
+    let on = rows_of(view.timeline, texts);
     for clip in &texts.clips {
-        let Some((row, _)) = view.timeline.find(clip.id) else {
+        let Some(row) = on.get(&clip.id) else {
             continue;
         };
         if let Some(style) = &row.captions {
@@ -182,9 +194,7 @@ fn letters(
     texts: &Set<'_>,
     out: &mut Drawn,
 ) {
-    let styles: Vec<&Style> = (texts.clips.iter())
-        .filter_map(|c| style_of(view.timeline, c))
-        .collect();
+    let styles = styles_of(view.timeline, texts);
     let Some(first) = styles.first().copied() else {
         return;
     };
@@ -355,11 +365,9 @@ fn letters(
 /// The looks there are, the one these words have marked.
 fn looks(ui: &mut Ui, view: &View<'_>, texts: &Set<'_>, out: &mut Drawn) {
     let ready = Ready::ready();
-    let worn = |clip: &&Clip| {
-        let style = style_of(view.timeline, clip)?;
-        ready.iter().position(|r| r.on(style) == *style)
-    };
-    let mut all = texts.clips.iter().map(worn);
+    let worn = |style: &Style| ready.iter().position(|r| r.on(style) == *style);
+    let styles = styles_of(view.timeline, texts);
+    let mut all = styles.into_iter().map(worn);
     let first = all.next().flatten();
     let names: Vec<&str> = ready.iter().map(|look| look.name.as_str()).collect();
     let grid = tiles::Grid {

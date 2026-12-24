@@ -4199,7 +4199,8 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
 workspace counted; a clip's is found by its effects too, and says them under the pointer; a
 timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves. A double click, or **Add to Timeline 1** on a right click, adds it at the
+and put it down themselves. A double click, a drop on the picture, which has a line round it while
+something is carried there, or **Add to Timeline 1** on a right click, adds it at the
 playhead, or for a picture after the clips there, at the first moment with room for all of it
 (`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
 the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
@@ -4289,16 +4290,19 @@ to the top puts the picture away, from there back down brings it out, and a doub
 where it began. How a timeline is being looked at is `ui::timeline::Desk`, session state and
 neither saved nor undone.
 
-**The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with
-its size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click
-chooses the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
+**The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with its
+size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click chooses
+the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
 away. One clip chosen and under the playhead has handles on it, where `timeline::Shot` puts it: a
-corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and
-the middle catch on the frame's, with a line where they do, a corner on the picture's whole size
-and the stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at
-*Crop* the corners and the sides cut instead. A handle that would be off the tab waits at its
-edge. Each drag is worked out from the timeline it began on and is one step; `Escape` before
-letting go puts it back and leaves none.
+corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and the
+middle catch on the frame's, with a line where they do, a corner on the picture's whole size and the
+stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at *Crop* the
+corners and the sides cut instead. A drag inside then slides the picture under its cut, which stays
+where it is (`viewer::slid`): it stops where the picture runs out, so no empty edge comes in, and it
+catches where as much is cut from one side as from the other. One with nothing cut from it has
+nothing to slide, and is moved. The numbers of either are set as a row sets them, with a key where
+they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
+the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
@@ -4370,6 +4374,30 @@ kept while the app runs; until then the tiles are there and empty.
   goes on past its picture it is at the speed there was. The row says *Keys* where the keys are no
   ramp's, and where a trim has left only a part of a ramp: choosing the ramp again spreads it over
   the clip as it is.
+- **Layout** (`side/layout.rs`), in Place, is for more than one picture in a frame. Under a row that
+  says which part of the frame a clip is in are [tiles](#tiles), each a small frame of the
+  timeline's own shape with the part filled: *Full*, a third along the longer side, a half, a
+  quarter, or a small one in a corner, a third of the frame each way. **Clips that are on together
+  are dealt out** (`edit::sharing`): with clips of two, three or four rows chosen, and a moment when
+  all of those rows have one on, the tiles are *Side by side* and *Top and bottom*, the one that
+  suits the frame first, or *Three across* (*Three down* in a tall frame) and *One large* beside or
+  over two small, or a *Grid*. The front row has the first cell, and is the brightest in the tile.
+  All the clips chosen on one row have the same cell, since one follows the other there, and none
+  moves in time. Chosen without such a moment, or on more rows than that, each is given the one
+  part. **What puts a picture in its cell is its own numbers** (`edit::laying`), X, Y, Scale and the
+  four crops: it covers the cell, and what is over is cut from it, as much from each side, or so
+  that what was in the middle of what is seen of it stays there. The row says *Custom* once a hand
+  has moved it from there. *Full* puts the seven back where a new clip has them. A layout stands
+  still, so keys on those numbers go, a motion's with them; a motion chosen after it is about where
+  the picture then is. The Turn goes to the nearest quarter, since a picture that leans covers no
+  upright cell, and *Blurred behind*, which is of the whole frame and would be over the others,
+  becomes *Fit inside*. **Gap** is there while a clip is in a third, a half or a quarter: how many
+  pixels of the frame are between the cells, half on either side of each line and none at the
+  frame's own edge. It is read from where the pictures are, like the layout is. Words have no layout
+  and an adjustment has none, and either is left where it is. **After a layout is chosen the handles
+  follow the clip** (`viewer::Handles`): they are at *Crop* for one that has anything cut from it,
+  so what a cell shows of it is dragged into place there, and at *Move* for any other, so words put
+  over it are still moved and scaled. A click on *Handles* is for every clip again.
 - **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
   *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
   it has. One of them puts a key
@@ -4507,6 +4535,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   next, and otherwise begins under the hand on the next row out with the room. Several go one after
   another from there. Near an edge the hand catches on that instead. A video goes where its picture
   has room, and its sound to the first row out that has room beside it.
+- **The first drop on an empty timeline begins it**, wherever along the rows it is let go, so what
+  is shown is that clip and not the black before it.
 - **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
   there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
   edge to edge.
@@ -4541,7 +4571,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     freeze move what is after by as much (`ripple::length`), so the next clip does not hold a slower
     one short.
   - A sound let go of among the film's own sounds goes to another row, as it does without: making
-    room there would take the pictures apart.
+    room there would take the pictures apart. So does whatever is dragged to where the row does not
+    open for it. Only words may be dragged over words, which crosses them.
   - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
     sounds of the film's own shots would come to lie on each other, a trim stops there.
   - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,
@@ -4596,8 +4627,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
-  sound, and the style for words. What each plays, and when, stays. It is for clips of the same
-  project, whose patches they are.
+  sound, and the style for words. What each plays, and when, stays, and so does the fade of an end
+  that crosses another clip. It is for clips of the same project, whose patches they are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
@@ -4663,7 +4694,8 @@ be edited meanwhile, and one that is gone says so in words.
 strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do. A
 Volume that stays is one line, and one that moves has a point at each key and between two only as
 many as look round (`rows::clips::along`): `what_a_pass_costs` in `tests/timeline_ui.rs` measures
-two hundred of each.
+two hundred of each. A clip is never looked up among all the others for each one that is selected or
+held, by an edit, the panel or the menus: `what_a_selection_costs` measures a thousand of them.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,

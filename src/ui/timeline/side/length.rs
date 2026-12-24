@@ -16,6 +16,7 @@ use crate::timeline::edit::{Edit, STILL, lasting, longest, restating, ripple};
 use crate::timeline::{Clip, RowKind, Shape, Source};
 use crate::ui::number::{NumberAction, NumberSpec};
 use eframe::egui::Ui;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 const LABEL: &str = "Length";
@@ -35,10 +36,10 @@ pub(super) fn show(
     let shape = |s: &Source| -> Shape { view.media.shape(s).unwrap_or_default() };
     // A video's own sound goes with it, however long that is.
     let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
-    let with = |c: &Clip| {
-        let mut others = clips.iter().filter(|p| picture(p));
-        c.link.is_some() && others.any(|p| p.link == c.link)
-    };
+    let links: HashSet<u32> = (clips.iter().filter(|c| picture(c)))
+        .filter_map(|c| c.link)
+        .collect();
+    let with = |c: &Clip| c.link.is_some_and(|link| links.contains(&link));
     let all = Set::of(clips, |c| picture(c) || !with(c));
     let Some(first) = all.clips.iter().min_by_key(|c| c.start) else {
         return;
