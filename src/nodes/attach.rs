@@ -179,7 +179,7 @@ pub fn splice_ports(
 /// Color category's swatches are the exception: a Layer Blend's layers, a Mux's inputs and a
 /// Palette's color are what the node is for. So is one a simulation's inlet reads, a Fluid's
 /// Dye and Motion's picture.
-fn is_tint(def: &NodeDef, key: &str) -> bool {
+pub(super) fn is_tint(def: &NodeDef, key: &str) -> bool {
     let read_whole = def
         .inlets
         .iter()

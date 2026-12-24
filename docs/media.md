@@ -1041,7 +1041,8 @@ since containers round them, and times that start over in the middle go on from 
 
 **Only the sound is decoded.** `decodebin` is told to leave the picture as it is in the file, so a
 track costs reading the file: two minutes of 1080p take 0.13 seconds, where decoding the pictures to
-throw them away took 6.7, and a hundred clips let go of at once take 96 MB and not 1.5 GB.
+throw them away took 6.7, and a hundred clips let go of at once take 96 MB and not 1.5 GB. What
+is decoded waits for the disk, so a film on a slow drive is not held in memory instead.
 
 The decode writes into a temporary named for itself and renames it over the track once whole,
 so a `video` node and the Main Input decoding one clip at once both get the whole track. A
@@ -1152,6 +1153,11 @@ loop is about to go round to it. Each is on its first frame when the cut comes. 
 file and not of a clip, so a cut between two clips that go on in the same file keeps the one that is
 playing, and two clips of one file on screen together have two. One that nothing is near is closed
 a second later. Decoders are opened and closed on threads of their own (`video/reel.rs`).
+
+**On Linux every pipeline has the one VA-API display** (`platform::video::one_display`), which is
+never closed. Intel's driver keeps some things of all displays in one place and frees them when any
+is closed, so a decoder closed while another opened took the app down about once in a thousand. It
+is also quicker: a decoder no longer loads the driver to open.
 
 **A video plays from the conversion a Video node makes**, at the same cap, so a file on both is
 converted once. The clips near the playhead are converted first and at once, and the others one at a

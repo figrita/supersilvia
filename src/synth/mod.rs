@@ -1619,7 +1619,7 @@ impl Synth {
             .filter(|(_, scale)| *scale > 1);
         let drawing = self.drawing();
         let filmed = self.filmed();
-        let clips: Vec<Option<PortRef>> = (self.plan.outputs.iter())
+        let clips: Vec<Option<crate::timeline::Feed>> = (self.plan.outputs.iter())
             .map(|o| self.clip_through(o, &drawing, filmed.as_deref()))
             .collect();
         // What a render draws, whose programs it waits for before it steps a frame
@@ -2411,6 +2411,12 @@ impl Synth {
             height,
             crate::render::readback::half_to_rgba8(&halves),
         ))
+    }
+
+    /// **Test accessor.** How many targets an Output has for clips that are not in front.
+    #[doc(hidden)]
+    pub fn takes(&self, node: NodeId) -> usize {
+        self.renderer.as_ref().map_or(0, |r| r.takes(node))
     }
 
     /// The transport as it stands.

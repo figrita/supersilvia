@@ -15,10 +15,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::nodes::effects::Chains;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
 use supersilvia::timeline::wave::Wave;
+use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
     Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -288,6 +290,7 @@ impl Stage {
             timeline: &timeline,
             head: self.head,
             media: &self.media,
+            chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
             theme: &self.theme,
             lock_cursor: false,
@@ -1939,6 +1942,155 @@ fn a_frame_is_frozen_from_a_videos_menu() {
     let sound = at(&h, 40.0, "Sound 1");
     right_click(&mut h, sound);
     assert!(is_off(&h, "Freeze frame"));
+}
+
+/// Point at a submenu's entry, and choose one in it.
+fn choose_in(h: &mut Tab<'_>, menu: &str, entry: &str) {
+    h.get_by_label(menu).hover();
+    h.run_steps(4);
+    choose(h, entry);
+}
+
+/// Twelve clips of uneven lengths from the tenth frame on, over a song that begins on the seventh.
+fn twelve<'a>() -> Tab<'a> {
+    let mut h = tab(|stage| {
+        let lengths = [41, 13, 60, 9, 75, 22, 18, 90, 33, 50, 11, 64];
+        let mut at = 10;
+        let mut clips = vec![clip(50, Source::Sound(SONG.into()), 7, 1500)];
+        for (i, long) in (20..).zip(lengths) {
+            clips.push(clip(i, video(if i % 2 == 0 { A } else { B }), at, long));
+            at += long;
+        }
+        put(stage, clips);
+    });
+    // Two a second, which is every fifteen frames.
+    h.state_mut().media.wave = Arc::new(Wave {
+        beats: (0..120).map(|i| i as f32 * 0.5).collect(),
+        ..beats()
+    });
+    h.step();
+    h
+}
+
+#[test]
+fn pictures_are_cut_to_the_beat_from_their_menu() {
+    let mut h = twelve();
+    let cuts = |h: &Tab<'_>| -> Vec<(Frames, Frames)> {
+        let places = places(h).into_iter();
+        let pictures = places.filter(|(row, ..)| row == "Picture 1");
+        pictures.map(|(_, from, to)| (from, to)).collect()
+    };
+    let began = cuts(&h);
+    // From so far off that no beat can be told from the next, which is for a hand to mind.
+    h.state_mut().desk.scale = Some(0.5);
+    h.step();
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    let one = at(&h, 200.0, "Picture 1");
+    for (entry, each) in [("Every beat", 15), ("Every 4 beats", 60)] {
+        right_click(&mut h, one);
+        choose_in(&mut h, "Cut to the beat", entry);
+        let cut = cuts(&h);
+        assert_eq!((cut.len(), cut[0].0), (12, 10), "the first stays");
+        for (i, (_, to)) in cut.iter().enumerate() {
+            assert_eq!(*to, 7 + each * (i as Frames + 1), "{entry}, {i}");
+        }
+        assert!(cut.windows(2).all(|two| two[0].1 == two[1].0), "no gap");
+        assert_eq!(places(&h)[12], place("Sound 1", 7, 1507), "the song stays");
+        undo(&mut h, "Cut to the beat");
+        assert_eq!(cuts(&h), began);
+    }
+    // One by itself: 51 to 64, and the beats after it are at 52 and 67.
+    let second = at(&h, 57.0, "Picture 1");
+    click(&mut h, second);
+    assert_eq!(selected(&h), [21]);
+    right_click(&mut h, second);
+    choose_in(&mut h, "Cut to the beat", "Every 2 beats");
+    let cut = cuts(&h);
+    assert_eq!(cut[..2], [(10, 51), (51, 82)]);
+    assert_eq!(cut[2], (82, 142), "what is after it makes room");
+    undo(&mut h, "Cut to the beat");
+}
+
+#[test]
+fn there_has_to_be_a_beat_to_cut_to() {
+    let mut h = twelve();
+    let song = at(&h, 100.0, "Sound 1");
+    right_click(&mut h, song);
+    assert!(is_off(&h, "Cut to the beat"), "it is for pictures");
+    h.get_by_label("Cut to the beat").hover();
+    h.run_steps(20);
+    h.get_by_label("Select the pictures to cut.");
+    bare(&mut h, Key::Escape);
+    // A video's own sound is no music, whatever is in it.
+    let mut h = tab(pair);
+    h.state_mut().media.wave = Arc::new(Wave {
+        beats: vec![0.5, 1.0, 1.5],
+        ..beats()
+    });
+    let clip = at(&h, 30.0, "Picture 1");
+    right_click(&mut h, clip);
+    assert!(is_off(&h, "Cut to the beat"));
+    h.get_by_label("Cut to the beat").hover();
+    h.run_steps(20);
+    h.get_by_label("There is no music with a beat on this timeline.");
+}
+
+#[test]
+fn a_cut_becomes_a_transition_from_the_menu() {
+    let mut h = tab(|stage| {
+        let clips = [(20, 10, 60), (21, 70, 60), (22, 130, 60), (23, 200, 60)];
+        let clips = clips.map(|(id, at, long)| clip(id, video(A), at, long));
+        put(
+            stage,
+            clips.into_iter().map(|c| Clip { from: 2.0, ..c }).collect(),
+        );
+    });
+    let enter = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().enter;
+    let ticked = |h: &mut Tab<'_>, entry| {
+        h.get_by_label("Transition").hover();
+        h.run_steps(4);
+        let toggled = h.get_by_label(entry).accesskit_node().toggled();
+        toggled == Some(egui::accesskit::Toggled::True)
+    };
+    let [first, second, last] = [40.0, 100.0, 205.0].map(|at_| at(&h, at_, "Picture 1"));
+    // Half a second about the cut, and nothing else moves.
+    right_click(&mut h, second);
+    assert!(ticked(&mut h, "Cut"));
+    choose(&mut h, "Push left");
+    let crossed = [
+        place("Picture 1", 10, 78),
+        place("Picture 1", 63, 130),
+        place("Picture 1", 130, 190),
+        place("Picture 1", 200, 260),
+    ];
+    assert_eq!(places(&h), crossed);
+    assert_eq!(enter(&h, 21), Enter::Moved(Crossing::PushLeft));
+    // Another way takes as long.
+    right_click(&mut h, second);
+    assert!(ticked(&mut h, "Push left"));
+    choose(&mut h, "Cross-fade");
+    assert_eq!(places(&h), crossed);
+    assert_eq!(enter(&h, 21), Enter::default());
+    h.state_mut().app.undo();
+    undo(&mut h, "Change transition");
+
+    // The first meets nothing before it, and neither does the last.
+    for alone in [first, last] {
+        right_click(&mut h, alone);
+        assert!(is_off(&h, "Transition"));
+        bare(&mut h, Key::Escape);
+    }
+    // With all of them it is every cut there is.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    right_click(&mut h, first);
+    choose_in(&mut h, "Transition", "Dark fade first");
+    let starts: Vec<Frames> = places(&h).iter().map(|(_, from, _)| *from).collect();
+    assert_eq!(starts, [10, 63, 123, 200]);
+    right_click(&mut h, first);
+    assert!(ticked(&mut h, "Dark fade first"));
+    choose(&mut h, "Cut");
+    let ends: Vec<Frames> = places(&h).iter().map(|(.., to)| *to).collect();
+    assert_eq!(ends, [70, 130, 190, 260]);
 }
 
 #[test]

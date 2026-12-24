@@ -160,6 +160,12 @@ pub const PATCHED: Starter = Starter {
     cables: &[("frame", "input")],
 };
 
+/// What a patch of everything beneath a timeline's clip begins as: that, straight into an Output.
+pub const OVER: Starter = Starter {
+    nodes: &["lens", "output"],
+    cables: &[("frame", "input")],
+};
+
 /// The patch a new workspace of `kind` is born holding.
 pub fn starter(kind: WorkspaceKind) -> Starter {
     match kind {

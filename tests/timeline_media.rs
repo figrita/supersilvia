@@ -713,6 +713,21 @@ fn a_patch_is_put_on_a_timeline_from_the_panel() {
     );
 }
 
+/// A project with patches and no files begins on the patches, and stays on what is chosen.
+#[test]
+fn a_project_of_patches_alone_shows_them() {
+    let mut w = Window::new("patches-alone");
+    let app = w.h.state_mut();
+    app.new_project(w.root.join("bare"));
+    let first = app.graph().default_workspace();
+    picture_on(app, first);
+    app.add_workspace(WorkspaceKind::Timeline);
+    w.h.run_steps(5);
+    assert!(w.there("patch card Workspace 1"));
+    w.click("show Files 0");
+    assert!(!w.there("patch card Workspace 1"));
+}
+
 /// **What is let go of over the rows is a clip there, once**: a patch and a file out of the panel,
 /// and a file from outside, each at the frame under the pointer and one step.
 #[test]

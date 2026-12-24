@@ -188,10 +188,12 @@ fn rows(frame: &gst_video::VideoFrameRef<&gst::BufferRef>, info: &gst_video::Vid
 
 /// Build a pipeline from a description, naming what was missing rather than "parse error".
 pub(super) fn launch(description: &str) -> Result<gst::Pipeline, String> {
-    gst::parse::launch(description)
+    let pipeline = gst::parse::launch(description)
         .map_err(|e| format!("{e}"))?
         .downcast::<gst::Pipeline>()
-        .map_err(|_| "not a pipeline".to_string())
+        .map_err(|_| "not a pipeline".to_string())?;
+    crate::platform::video::one_display(&pipeline);
+    Ok(pipeline)
 }
 
 /// Wait for end of stream or an error on the bus. Nothing here is on the frame thread: a

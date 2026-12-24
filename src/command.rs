@@ -12,6 +12,7 @@ use crate::graph::{
     ConnectError, ControlRange, ControlValue, Graph, LayoutMode, Node, NodeId, PortRef,
     WorkspaceId, WorkspaceKind,
 };
+use crate::timeline::{ClipId, Frames, RowId};
 use emath::Pos2;
 
 /// A cable inside a [`Clip`], by index into its nodes.
@@ -76,15 +77,36 @@ pub enum Seed {
     /// reason `AutoArrange` carries its height: redo has to put the node back where the first
     /// run put it, whatever the window is doing by then.
     Starter { width: f32 },
-    /// A patch of a clip on a timeline: that clip on the left, an Output of `size` on the right
-    /// and a cable between them (`nodes::library::PATCHED`), and the clip shown through that
-    /// Output from then on, which with nothing between the two looks as it did.
+    /// A patch of a clip on a timeline: that clip on the left, an Output of `size` on the right,
+    /// with room for a node between them, and a cable from one to the other
+    /// (`nodes::library::PATCHED`), and the clip shown through that Output from then on, which
+    /// with nothing between the two looks as it did.
     Clip {
-        width: f32,
         timeline: NodeId,
-        clip: crate::timeline::ClipId,
+        clip: ClipId,
         size: (u32, u32),
     },
+}
+
+/// A patch made on a timeline for an effect to be in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Patching {
+    /// What its workspace is called.
+    pub name: String,
+    pub layout: LayoutMode,
+    /// How large its Output is: as large as what it is made of.
+    pub size: (u32, u32),
+    pub of: Patched,
+}
+
+/// What a patch made on a timeline is of.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Patched {
+    /// These clips, which are shown through it from then on.
+    Clips(Vec<ClipId>),
+    /// What is beneath a clip of it, which is put on the timeline from this frame, over the row
+    /// clicked (`timeline::layer::covering`).
+    Beneath { clicked: Option<RowId>, at: Frames },
 }
 
 /// A user-visible mutation.
@@ -319,6 +341,20 @@ pub enum Command {
         node: NodeId,
         edit: crate::timeline::edit::Edit,
     },
+    /// Put a node of this kind just before the Output of each of these patches of a timeline's
+    /// clips, and of each patch made for it here: an effect on every clip they are of. One
+    /// command and so one step, however many clips had no patch.
+    AddEffect {
+        slug: &'static str,
+        timeline: NodeId,
+        /// The Outputs of the patches there are.
+        into: Vec<NodeId>,
+        made: Vec<Patching>,
+    },
+    /// Take a node out of the way of the picture that goes through it: what came into it goes to
+    /// everything its picture went to. Where nothing came in, or a cable cannot be joined up, it
+    /// is gone as [`Self::RemoveNodes`] would have it.
+    RemoveEffect(NodeId),
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -597,6 +633,8 @@ impl Command {
                 format!("Edit {}", row(*node, key))
             }
             Self::EditTimeline { edit, .. } => edit.name.to_owned(),
+            Self::AddEffect { slug, .. } => format!("Add {}", crate::nodes::label_of(slug)),
+            Self::RemoveEffect(id) => format!("Remove {}", nodes(&[*id])),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -692,6 +730,8 @@ impl Command {
             | Self::SetFormula { node, .. }
             | Self::SetAxes { node, .. }
             | Self::EditTimeline { node, .. }
+            | Self::AddEffect { timeline: node, .. }
+            | Self::RemoveEffect(node)
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }

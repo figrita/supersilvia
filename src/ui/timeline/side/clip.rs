@@ -6,13 +6,13 @@
 //! A number is read at the playhead, or at the end of the clip nearest it, and set there: one with
 //! keys gets another, and one without is what it is all through the clip.
 
-use super::super::{Desk, Drawn, View, nearest};
+use super::super::{Desk, Drawn, View, crossings, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{Change, Edit, before, crossing, restating, setting, speeding};
-use crate::timeline::ways::{Enter, Way};
+use crate::timeline::edit::{Change, Edit, restating, setting, speeding};
+use crate::timeline::ways::Way;
 use crate::timeline::{
     Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, SPEEDS, Shape, Source, Timeline,
 };
@@ -106,6 +106,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
+        super::effects::show(ui, rows, desk, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
         }
@@ -123,6 +124,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
+        Source::Output(_) if view.chains.home(clip).is_some() => "Adjustment",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
     };
@@ -704,15 +706,7 @@ fn transition(
     out: &mut Drawn,
 ) {
     const LASTS: &str = "Lasts";
-    // One line of captions is there and then the next is, unless the two were laid over each other.
-    let said = |c: &Clip| {
-        let row = view.timeline.find(c.id).map(|(row, _)| row);
-        row.is_some_and(|row| row.captions.is_some())
-    };
-    let over = |c: &Clip| {
-        let over = before(view.timeline, c.id).map(|(_, frames)| frames);
-        over.filter(|frames| *frames > 0 || !said(c))
-    };
+    let over = |c: &Clip| crossings::over(view.timeline, c);
     let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
     let pictures = Set::of(clips, |c| picture(c) && over(c).is_some());
     // A video's own sound goes with it.
@@ -729,25 +723,14 @@ fn transition(
         return;
     }
     let fps = view.timeline.fps;
-    let half = fps.nearest(MOVE);
+    let half = crossings::half(fps);
     if !pictures.is_empty() {
-        let ways: Vec<Option<Enter>> = std::iter::once(None)
-            .chain(Enter::all().map(Some))
-            .collect();
-        let labels: Vec<&str> = (ways.iter())
-            .map(|way| way.map_or("Cut", Enter::label))
-            .collect();
-        let chosen = pictures.same(|c| over(c).is_some_and(|f| f > 0).then_some(c.enter));
+        let (labels, ways): (Vec<_>, Vec<_>) = crossings::ways().unzip();
+        let chosen = pictures.same(|c| crossings::way(view.timeline, c));
         let chosen = chosen.and_then(|now| ways.iter().position(|way| *way == now));
         if let Some(i) = rows.select(ui, "Method", side, &labels, chosen) {
-            let long = |now: Frames| match (ways[i], now) {
-                (None, _) => 0,
-                (Some(_), 0) => half,
-                (Some(_), now) => now,
-            };
-            let how = |c: &mut Clip| c.enter = ways[i].unwrap_or(c.enter);
-            let changes = crossed(view, view.timeline, meeting, how, long);
-            out.edit(view.node, Edit::new("Change transition", changes));
+            let changes = crossings::entering(view, &meeting.ids, ways[i]);
+            out.edit(view.node, Edit::new(crossings::STEP, changes));
         }
     }
 
@@ -779,21 +762,6 @@ fn transition(
         Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => return,
     };
     let began = side.began.get_or_insert_with(|| Arc::clone(view.timeline));
-    let changes = crossed(view, began, meeting, |_| {}, |_| to);
+    let changes = crossings::crossed(view, began, &meeting.ids, |_| {}, |_| to);
     out.edit(view.node, Edit::live("Change transition length", changes));
-}
-
-/// The changes that leave each clip as `how` has it and crossing with the one it meets for `long`
-/// frames, given how many it did in `began`.
-fn crossed(
-    view: &View<'_>,
-    began: &Timeline,
-    meeting: &Set<'_>,
-    how: impl FnMut(&mut Clip),
-    long: impl Fn(Frames) -> Frames,
-) -> Vec<Change> {
-    let shape = |s: &Source| -> Shape { view.media.shape(s).unwrap_or_default() };
-    let set = began.apply(&setting(began, &meeting.ids, how));
-    let set = set.as_ref().unwrap_or(began);
-    crossing(view.timeline, set, &meeting.ids, long, shape)
 }

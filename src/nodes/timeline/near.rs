@@ -137,19 +137,15 @@ impl<'a> Near<'a> {
         self.showing.iter().chain(&self.beside).chain(&self.next)
     }
 
-    /// The clip each Output shows, of those on the frame that are shown through one: the one in
-    /// front, of two. One whose picture is not `there` is passed over.
-    pub fn in_front(&self, there: impl Fn(ClipId) -> bool) -> Vec<Want<'a>> {
+    /// The clips on the frame that are shown through an Output, front first, and without those
+    /// whose picture is not `there`.
+    pub fn front_first(&self, there: impl Fn(ClipId) -> bool) -> Vec<Want<'a>> {
         let mut front: Vec<Want<'a>> = Vec::new();
         // The rows are front first, and in one row the clip that comes in is over the other.
         for want in &self.showing {
-            if want.through.is_none() || !there(want.clip.id) {
-                continue;
-            }
-            match front.iter_mut().find(|f| f.through == want.through) {
-                Some(held) if held.row.id == want.row.id => *held = *want,
-                Some(_) => {}
-                None => front.push(*want),
+            if want.through.is_some() && there(want.clip.id) {
+                let row = front.iter().position(|held| held.row.id == want.row.id);
+                front.insert(row.unwrap_or(front.len()), *want);
             }
         }
         front
@@ -455,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn the_clip_in_front_is_what_an_output_shows() {
+    fn the_clips_through_an_output_are_front_first() {
         let timeline = rows(vec![
             vec![video(3, 0, 50)],
             vec![through(70, video(4, 0, 50)), through(70, video(5, 40, 50))],
@@ -463,10 +459,15 @@ mod tests {
         ]);
         let front = |frame, gone: u32| {
             let near = of(&timeline, at(frame));
-            through_of(&near.in_front(|clip| clip.0 != gone))
+            through_of(&near.front_first(|clip| clip.0 != gone))
         };
-        assert_eq!(front(10, 0), [(4, 70, 10)]);
-        assert_eq!(front(45, 0), [(5, 70, 45)], "the one that comes in");
+        assert_eq!(front(10, 0), [(4, 70, 10), (6, 70, 10)]);
+        let three = [(5, 70, 45), (4, 70, 45), (6, 70, 45)];
+        assert_eq!(
+            front(45, 0),
+            three,
+            "the one that comes in is over the other"
+        );
         assert_eq!(front(10, 4), [(6, 70, 10)], "one with no picture");
         assert_eq!(front(90, 0), [(7, 71, 90)]);
     }
@@ -512,7 +513,7 @@ mod tests {
     fn a_clip_whose_patch_is_gone_is_shown_through_nothing() {
         let timeline = row(vec![through(99, video(3, 0, 50))]);
         let near = looked_at(&timeline, at(10), &[99]);
-        assert!(near.showing[0].through.is_none() && near.in_front(|_| true).is_empty());
+        assert!(near.showing[0].through.is_none() && near.front_first(|_| true).is_empty());
     }
 
     #[test]

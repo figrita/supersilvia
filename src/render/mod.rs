@@ -55,6 +55,7 @@ pub mod shared;
 pub mod sims;
 pub mod sources;
 pub mod syphon;
+pub mod takes;
 pub mod timing;
 pub mod uniforms;
 pub mod viewer;
@@ -75,14 +76,14 @@ pub use viewer::Fit;
 use crate::compile::Shader;
 use crate::compile::wgsl::Sampler;
 use crate::graph::{NodeId, PortRef, WorkspaceId};
-use crate::timeline::{Asks, Layers, Picture as Layered};
+use crate::timeline::{Asks, ClipId, Feed, Layers, Picture as Layered};
 use output::Sampled;
 use queue::{Recording, Throttle};
 use shared::Shared;
-use std::borrow::Cow;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
+use takes::Take;
 use timing::Mark;
 use uniforms::Placed;
 
@@ -139,6 +140,41 @@ struct Flow {
     clips: HashMap<NodeId, wgpu::TextureView>,
     /// Every Output's newest frame, this tick's once it is drawn.
     latest: HashMap<NodeId, wgpu::TextureView>,
+    /// Every take's, on the same terms.
+    takes: HashMap<Take, wgpu::TextureView>,
+    /// The last frame each Output with a take had when the tick began.
+    before: HashMap<NodeId, wgpu::TextureView>,
+    /// The last frame of the clip an Output's own frame is of, where that was a take's.
+    own: HashMap<NodeId, wgpu::TextureView>,
+}
+
+/// Which clips are drawn apart on this tick: [`takes`].
+#[derive(Default)]
+struct Dealt {
+    /// Every take, and its clip's own picture where that is shown through the Output.
+    takes: BTreeMap<Take, Option<PortRef>>,
+    /// The clip each Output's own frame is of, where a clip of it is on the frame.
+    fronts: HashMap<NodeId, Take>,
+}
+
+/// The timelines drawn this tick, each with its layers and its own Output.
+fn timelines<'a>(
+    outputs: &'a HashMap<NodeId, OutputRenderer>,
+    job: &'a FrameJob,
+) -> impl Iterator<Item = (&'a OutputJob, &'a Layers, &'a OutputRenderer)> {
+    job.outputs.iter().filter_map(|out| {
+        let layers = out.layers.as_deref().filter(|_| out.mode.draws())?;
+        let renderer = outputs.get(&out.node).filter(|o| o.has_program())?;
+        Some((out, layers, renderer))
+    })
+}
+
+/// The pictures of a layer, each with its clip: one, or the two of a transition.
+fn pictures(layers: &Layers) -> impl Iterator<Item = (ClipId, Layered)> + '_ {
+    layers.layers.iter().flat_map(|layer| {
+        let over = layer.over.as_ref().map(|o| (o.clip, o.shot.picture));
+        std::iter::once((layer.clip, layer.shot.picture)).chain(over)
+    })
 }
 
 /// Put every Output's clip, resting or not, on the ports it reads one by.
@@ -235,9 +271,10 @@ pub struct OutputJob {
     /// clip and a timeline drawing this tick shows it, it is drawn in its place among that
     /// timeline's layers.
     pub asks: Asks,
-    /// The clip that is shown through it, by the port its picture is published under: what its
-    /// clip ports are this tick. `None` where there is none, and they are transparent.
-    pub clip: Option<PortRef>,
+    /// The clip in front of those shown through it, whose picture its clip ports are this tick.
+    /// `None` where there is none, and they are transparent. The others are in their timelines'
+    /// layers, and it is drawn again for each ([`takes`]).
+    pub clip: Option<Feed>,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
     /// A timeline's picture this tick, laid together after every other Output has drawn rather
@@ -531,7 +568,7 @@ impl Renderer {
             textures.insert(*port, self.shared.clear().clone());
         }
         let clips = job.outputs.iter().filter_map(|out| {
-            let picture = textures.get(&out.clip?)?;
+            let picture = textures.get(&out.clip?.picture)?;
             Some((out.node, picture.clone()))
         });
         let clips: HashMap<NodeId, wgpu::TextureView> = clips.collect();
@@ -542,7 +579,18 @@ impl Renderer {
             .map(|(id, o)| (*id, o.latest().view.clone()))
             .collect();
 
-        self.plan_timelines(job, &textures, &offsets);
+        let dealt = self.deal(job, &offsets);
+        self.plan_timelines(job, &textures, &offsets, &dealt);
+        let takes = dealt.takes.keys().filter_map(|take| {
+            let picture = self.outputs.get(&take.output)?.takes().last(*take)?;
+            Some((*take, picture.clone()))
+        });
+        let before = dealt.takes.keys().map(|take| take.output);
+        let before = before.filter_map(|id| Some((id, latest.get(&id)?.clone())));
+        let own = dealt.fronts.iter().filter_map(|(id, take)| {
+            let picture = self.outputs.get(id)?.takes().last(*take)?;
+            Some((*id, picture.clone()))
+        });
 
         // The Outputs in plan order, then the timelines, which are of the frames those have just
         // drawn: one costing more than `SUBMISSION_MS`, or never timed, in a submission of its
@@ -554,6 +602,9 @@ impl Renderer {
             offsets,
             textures,
             clips,
+            takes: takes.collect(),
+            before: before.collect(),
+            own: own.collect(),
             latest,
         };
         let completed = self.gpu.completed();
@@ -571,25 +622,22 @@ impl Renderer {
                 }
                 OutputMode::Draw if out.layers.is_some() => timelines.push(out.node),
                 OutputMode::Draw if self.composer.claims(out.node) => {}
-                OutputMode::Draw => self.draw_output(out.node, &mut flow),
+                OutputMode::Draw => {
+                    self.draw_output(out.node, &mut flow);
+                    self.draw_takes(out.node, &dealt, &mut flow);
+                }
             }
         }
         // An Output on a timeline that rests this tick keeps what was beneath it, for what reads
         // that after it.
-        for out in &job.outputs {
-            if let (Some(output), Some(held)) =
-                (self.outputs.get(&out.node), self.composer.held(out.node))
-            {
-                let ports = output.asks().into_iter().flat_map(|asks| &asks.beneath);
-                flow.textures
-                    .extend(ports.map(|port| (*port, held.clone())));
-            }
-        }
+        self.give_beneath(job, &mut flow.textures);
         for node in timelines {
-            self.draw_timeline(node, &mut flow);
+            self.draw_timeline(node, &dealt, &mut flow);
         }
-        // What reads a clip beside the Outputs reads it whichever of those drew last.
+        // What reads a clip or what is beneath one beside the Outputs reads what the Output's own
+        // frame is of, whatever was drawn last.
         give_clips(job, &flow.clips, &mut flow.textures);
+        self.give_beneath(job, &mut flow.textures);
         let Flow {
             mut next,
             mut last,
@@ -753,84 +801,146 @@ impl Renderer {
         }
     }
 
+    /// Put what is beneath each Output's own clip, as it was last drawn, on the ports it reads that
+    /// by.
+    fn give_beneath(&self, job: &FrameJob, textures: &mut HashMap<PortRef, wgpu::TextureView>) {
+        for out in &job.outputs {
+            let held = self.composer.held(composite::Shown::Output(out.node));
+            if let (Some(output), Some(held)) = (self.outputs.get(&out.node), held) {
+                let ports = output.asks().into_iter().flat_map(|asks| &asks.beneath);
+                textures.extend(ports.map(|port| (*port, held.clone())));
+            }
+        }
+    }
+
+    /// Say which clips on this tick's timelines are drawn apart from their Output's own frame,
+    /// which is of the clip in front: the one its job names, or the first timeline's frontmost
+    /// where it reads no clip and only what is beneath one. `placed` is every Output that draws, and one that rests goes on showing the
+    /// takes it has.
+    fn deal(&mut self, job: &FrameJob, placed: &HashMap<NodeId, uniforms::Placed>) -> Dealt {
+        for output in self.outputs.values_mut() {
+            output.takes_mut().begin();
+        }
+        // Each Output's clips, back first in each timeline.
+        let mut apart: BTreeMap<NodeId, Vec<(Take, Option<PortRef>)>> = BTreeMap::new();
+        for (out, layers, _) in timelines(&self.outputs, job) {
+            for (clip, picture) in pictures(layers) {
+                let Layered::Output(output) = picture else {
+                    continue;
+                };
+                let Some(drawn) = self.outputs.get(&output).filter(|o| o.splits()) else {
+                    continue;
+                };
+                let mut feeds = layers.feeds.iter();
+                let feed = feeds.find(|feed| (feed.output, feed.clip) == (output, clip));
+                let take = Take {
+                    output,
+                    timeline: out.node,
+                    clip,
+                };
+                let clips = apart.entry(output).or_default();
+                let known = clips.iter().any(|(of, _)| *of == take);
+                if (feed.is_some() || drawn.is_over()) && !known {
+                    clips.push((take, feed.map(|feed| feed.picture)));
+                }
+            }
+        }
+        let mut dealt = Dealt::default();
+        for (output, mut clips) in apart {
+            let of = job.outputs.iter().find(|out| out.node == output);
+            let named = of.and_then(|out| out.clip);
+            let first = clips[0].0.timeline;
+            let front = clips.iter().rposition(|(take, picture)| match named {
+                Some(feed) => (feed.clip, Some(feed.picture)) == (take.clip, *picture),
+                None => take.timeline == first,
+            });
+            if let Some(front) = front {
+                dealt.fronts.insert(output, clips.remove(front).0);
+            }
+            clips.truncate(takes::MOST - 1);
+            if !placed.contains_key(&output)
+                && let Some(output) = self.outputs.get_mut(&output)
+            {
+                clips.retain(|(take, _)| output.takes_mut().show(*take).is_some());
+            }
+            dealt.takes.extend(clips);
+        }
+        dealt
+    }
+
     /// Work out every drawing timeline's frame, its layers' textures among this tick's
-    /// `textures` and the frames of the Outputs with a program, and put its numbers up. One whose
-    /// layer names another timeline has nothing there. `placed` is every Output that draws.
+    /// `textures`, the frames of the Outputs with a program and what is `dealt`, and put its
+    /// numbers up. One whose layer names another timeline has nothing there. `placed` is every
+    /// Output that draws.
+    ///
+    /// A clip is shown as it is while the Output it goes through has no program yet, so one on
+    /// screen does not blink when a patch is made of it.
     fn plan_timelines(
         &mut self,
         job: &FrameJob,
         textures: &HashMap<PortRef, wgpu::TextureView>,
         placed: &HashMap<NodeId, uniforms::Placed>,
+        dealt: &Dealt,
     ) {
-        self.composer.begin();
-        for out in &job.outputs {
-            let (true, Some(layers), Some(renderer)) = (
-                out.mode.draws(),
-                &out.layers,
-                self.outputs.get(&out.node).filter(|o| o.has_program()),
-            ) else {
-                continue;
-            };
+        let Self {
+            gpu,
+            composer,
+            outputs,
+            ..
+        } = self;
+        composer.begin();
+        for (out, layers, renderer) in timelines(outputs, job) {
             let frame = composite::Frame {
                 size: renderer.size(),
                 scale: out.scale,
             };
-            let layers = self.bare_until_patched(layers);
-            self.composer
-                .plan(out.node, frame, &layers, |picture| match picture {
-                    Layered::Source(port) => {
-                        let texture = textures.get(&port)?.texture();
-                        Some(composite::Seen {
-                            size: (texture.width(), texture.height()),
-                            flip: true,
-                            made: composite::Made::Alone,
-                        })
-                    }
-                    Layered::Output(node) => {
-                        let shown = self.outputs.get(&node)?;
-                        (shown.has_program() && !shown.is_laid()).then(|| composite::Seen {
-                            size: shown.size(),
-                            flip: false,
-                            made: if !shown.is_over() {
-                                composite::Made::Alone
-                            } else if placed.contains_key(&node) {
-                                composite::Made::Beneath
-                            } else {
-                                composite::Made::Resting
-                            },
-                        })
-                    }
-                });
-        }
-        self.composer.upload(&self.gpu);
-    }
-
-    /// `layers` with a clip shown as it is while the Output it goes through has no program yet, so
-    /// a clip on screen does not blink when a patch is made of it.
-    fn bare_until_patched<'a>(&self, layers: &'a Layers) -> Cow<'a, Layers> {
-        let feed = |picture: Layered| {
-            let Layered::Output(node) = picture else {
-                return None;
+            let source = |port: PortRef| {
+                let texture = textures.get(&port)?.texture();
+                Some(composite::Seen {
+                    shown: composite::Shown::Source(port),
+                    size: (texture.width(), texture.height()),
+                    flip: true,
+                    made: composite::Made::Alone,
+                })
             };
-            let feed = layers.feeds.iter().find(|feed| feed.output == node)?;
-            let output = self.outputs.get(&node);
-            output
-                .is_none_or(|o| !o.has_program() && o.is_linking())
-                .then_some(Layered::Source(feed.picture))
-        };
-        let mut bare = Cow::Borrowed(layers);
-        for (i, layer) in layers.layers.iter().enumerate() {
-            if let Some(picture) = feed(layer.shot.picture) {
-                bare.to_mut().layers[i].shot.picture = picture;
-            }
-            let over = layer.over.as_ref().and_then(|o| feed(o.shot.picture));
-            if let Some(picture) = over
-                && let Some(over) = &mut bare.to_mut().layers[i].over
-            {
-                over.shot.picture = picture;
-            }
+            let through = |clip: ClipId, output: NodeId| {
+                let shown = outputs.get(&output);
+                if shown.is_none_or(|o| !o.has_program() && o.is_linking()) {
+                    let mut feeds = layers.feeds.iter();
+                    let feed = feeds.find(|f| (f.output, f.clip) == (output, clip));
+                    if let Some(feed) = feed {
+                        return source(feed.picture);
+                    }
+                }
+                let shown = shown.filter(|o| o.has_program() && !o.is_laid())?;
+                let take = Take {
+                    output,
+                    timeline: out.node,
+                    clip,
+                };
+                Some(composite::Seen {
+                    shown: if dealt.takes.contains_key(&take) {
+                        composite::Shown::Take(take)
+                    } else {
+                        composite::Shown::Output(output)
+                    },
+                    size: shown.size(),
+                    flip: false,
+                    made: if !shown.is_over() {
+                        composite::Made::Alone
+                    } else if placed.contains_key(&output) {
+                        composite::Made::Beneath
+                    } else {
+                        composite::Made::Resting
+                    },
+                })
+            };
+            composer.plan(out.node, frame, layers, |clip, picture| match picture {
+                Layered::Source(port) => source(port),
+                Layered::Output(output) => through(clip, output),
+            });
         }
-        bare
+        composer.upload(gpu);
     }
 
     /// What `node`'s last frame cost the GPU, and without end where none has been timed.
@@ -865,6 +975,8 @@ impl Renderer {
             return;
         };
         let timestamps = self.stamps.span(node, renderer.timer().id());
+        let own = flow.own.get(&node);
+        let latest = own.and_then(|own| flow.latest.insert(node, own.clone()));
         let drew = renderer.encode(
             &self.gpu,
             &self.shared,
@@ -876,6 +988,7 @@ impl Renderer {
             },
             timestamps,
         );
+        flow.latest.extend(latest.map(|latest| (node, latest)));
         if !drew {
             self.stamps.withdraw(node);
             return;
@@ -885,24 +998,92 @@ impl Renderer {
         flow.next.cost += cost;
     }
 
-    /// Record an Output's frame over `beneath`, which every port it reads as that is.
-    fn draw_over(&mut self, node: NodeId, beneath: &wgpu::TextureView, flow: &mut Flow) {
+    /// Record every take of `node` that is not made of what is beneath it, once the Output's own
+    /// frame is.
+    fn draw_takes(&mut self, node: NodeId, dealt: &Dealt, flow: &mut Flow) {
+        for (take, picture) in dealt.takes.iter().filter(|(take, _)| take.output == node) {
+            self.draw_take(*take, *picture, flow);
+        }
+    }
+
+    /// Record an Output's frame again for a clip that is not in front, of that clip's `picture`
+    /// where it is shown through it, and of the frame the clip had where the program reads its
+    /// own last one.
+    fn draw_take(&mut self, take: Take, picture: Option<PortRef>, flow: &mut Flow) {
+        let node = take.output;
+        let cost = self.cost(node);
+        self.make_room(cost, flow);
+        let (Some(renderer), Some(block)) = (
+            self.outputs.get_mut(&node),
+            flow.offsets
+                .get(&node)
+                .and_then(|placed| self.uniforms.block(*placed)),
+        ) else {
+            return;
+        };
+        let picture = picture.and_then(|port| flow.textures.get(&port));
+        let picture = picture.unwrap_or(self.shared.clear()).clone();
+        for port in renderer.asks().into_iter().flat_map(|asks| &asks.clip) {
+            flow.textures.insert(*port, picture.clone());
+        }
+        let last = renderer.takes().last(take).or(flow.before.get(&node));
+        let own = last.and_then(|last| flow.latest.insert(node, last.clone()));
+        let drew = renderer.encode_take(
+            (&self.gpu, &self.shared),
+            flow.next.recording.encoder(),
+            take,
+            &block,
+            &Sampled {
+                textures: &flow.textures,
+                latest: &flow.latest,
+            },
+        );
+        flow.takes.extend(drew.map(|picture| (take, picture)));
+        flow.latest.extend(own.map(|own| (node, own)));
+        flow.next.cost += cost;
+    }
+
+    /// Record an Output's frame or a take of it over `beneath`, which every port it reads as that
+    /// is.
+    fn draw_over(
+        &mut self,
+        shown: composite::Shown,
+        beneath: &wgpu::TextureView,
+        dealt: &Dealt,
+        flow: &mut Flow,
+    ) {
+        let (node, take) = match shown {
+            composite::Shown::Source(_) => return,
+            composite::Shown::Output(node) => (node, None),
+            composite::Shown::Take(take) => (take.output, Some(take)),
+        };
         let asks = self.outputs.get(&node).and_then(OutputRenderer::asks);
         for port in asks.into_iter().flat_map(|asks| &asks.beneath) {
             flow.textures.insert(*port, beneath.clone());
         }
-        self.draw_output(node, flow);
+        match take {
+            None => self.draw_output(node, flow),
+            Some(take) => {
+                let picture = dealt.takes.get(&take).copied().flatten();
+                self.draw_take(take, picture, flow);
+            }
+        }
     }
 
     /// Record a timeline's frame, a run of its layers at a time, and between them the Outputs
     /// made of what those leave. One of those may put the rest in a later submission, and the
     /// frame is that one's.
-    fn draw_timeline(&mut self, node: NodeId, flow: &mut Flow) {
+    fn draw_timeline(&mut self, node: NodeId, dealt: &Dealt, flow: &mut Flow) {
         let Some(walk) = self.composer.take(node) else {
             return;
         };
         // Its span is over the whole walk, so what is drawn inside it is in its last cost.
-        let inside: f32 = walk.drawn_in_it().map(|id| self.cost(id)).sum();
+        let inside = walk.drawn_in_it().map(|shown| match shown {
+            composite::Shown::Source(_) => 0.0,
+            composite::Shown::Output(id) => self.cost(id),
+            composite::Shown::Take(take) => self.cost(take.output),
+        });
+        let inside: f32 = inside.sum();
         let mut cost = self.cost(node);
         if inside.is_finite() {
             cost = (cost - inside).max(0.0);
@@ -913,13 +1094,13 @@ impl Renderer {
         };
         let Some(slot) = renderer.open(&self.gpu) else {
             // Its Outputs draw all the same, since one may remember its frames.
-            for id in walk.drawn_in_it() {
+            for shown in walk.drawn_in_it() {
                 let held = self
                     .composer
-                    .held(id)
+                    .held(shown)
                     .unwrap_or(self.shared.clear())
                     .clone();
-                self.draw_over(id, &held, flow);
+                self.draw_over(shown, &held, dealt, flow);
             }
             return;
         };
@@ -941,7 +1122,7 @@ impl Renderer {
                 let beneath =
                     self.composer
                         .beneath(&self.gpu, &self.shared, encoder, *clip, &target);
-                self.draw_over(clip.node, &beneath, flow);
+                self.draw_over(clip.shown, &beneath, dealt, flow);
             }
             self.composer.run(
                 &self.gpu,
@@ -949,10 +1130,13 @@ impl Renderer {
                 flow.next.recording.encoder(),
                 &target,
                 (&walk, run),
-                &Sampled {
-                    textures: &flow.textures,
-                    latest: &flow.latest,
-                },
+                (
+                    &Sampled {
+                        textures: &flow.textures,
+                        latest: &flow.latest,
+                    },
+                    &flow.takes,
+                ),
             );
         }
         let Some(renderer) = self.outputs.get_mut(&node) else {
@@ -1369,6 +1553,12 @@ impl Renderer {
             .get(&node)
             .map(OutputRenderer::targets)
             .unwrap_or_default()
+    }
+
+    /// **Test accessor.** How many targets an Output has for clips that are not in front.
+    #[doc(hidden)]
+    pub fn takes(&self, node: NodeId) -> usize {
+        self.outputs.get(&node).map_or(0, |o| o.takes().count())
     }
 
     /// **Test accessor.** An Output's latest frame as it lies, `Rgba16Float`, rows bottom

@@ -1884,8 +1884,10 @@ NDI® is a registered trademark of Vizrt NDI AB, [ndi.video](https://ndi.video).
 `clip` is the clip that is shown through its patch on a timeline (`Clip::through`), so Clip → Invert →
 Output inverts that clip and nothing beneath it. It is the source's own picture at its own size: the
 clip's place, crop, opacity and fades are done to what the Output draws. Words are the timeline's
-whole frame with the words in the middle of it, since every line of them is another size. An Output
-has one clip at a time: of two shown through it at once it is the one in front, for both. Between
+whole frame with the words in the middle of it, since every line of them is another size. Where
+several clips are shown through one Output at once it is each in turn, as the Output is drawn for
+each ([rendering.md](rendering.md#a-timelines-picture)), and the one in front for whatever else
+looks at the patch. Between
 its clips it is the nearest frame of the nearest one, the first before it and the last after it, so a
 patch has something to work on wherever the playhead is. It is transparent in a patch no clip is
 shown through. Its output says it is the clip (`OutputDef::given`), as Lens's says what that is.
@@ -1896,7 +1898,7 @@ its clip is over, and the clip's opacity and blend mode mix that with the pictur
 has no CPU half and publishes nothing: its output says it is what is beneath (`OutputDef::given`),
 and the renderer draws it just before the Output that reads it
 ([rendering.md](rendering.md#a-timelines-picture)). It is transparent in a patch no timeline is
-showing. An Output shown by two clips at once has the picture beneath the lower.
+showing. An Output shown by two clips at once has what is beneath each in turn.
 
 `text` is the one node that puts a letter on the screen. The words are its **Words** input,
 a [text input](#text) whose box is four lines tall, and

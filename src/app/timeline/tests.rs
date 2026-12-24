@@ -12,7 +12,7 @@ use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use crate::timeline::edit::{Change, Edit, placing};
 use crate::timeline::words::Words;
 use crate::timeline::{Clip, ClipId, RowKind, Shape, Source, Timeline};
-use crate::ui::timeline::{LetGo, Media as _, State};
+use crate::ui::timeline::{LetGo, Media as _, On, State};
 use crate::video::clip::{self, Codec, Settings, Transcode};
 use eframe::egui;
 use gstreamer as gst;
@@ -698,5 +698,45 @@ fn a_patch_is_made_of_a_clip_in_one_step() {
         assert!(b.app.undo());
     }
     assert_eq!(*b.timeline(), before);
+    assert_eq!(b.app.graph().workspaces().len(), spaces);
+}
+
+/// **Clips given one effect together share a patch where their pictures are of one size**, since an
+/// Output has one, and those of another size have one of their own, all in one step.
+#[test]
+fn clips_of_two_sizes_have_a_patch_for_each() {
+    let mut b = Bench::new("sizes");
+    let names = ["wide.png", "same.png", "tall.png"];
+    picture(&b.outside(names[0]));
+    for (name, wide, high) in [(names[1], 80, 40), (names[2], 40, 80)] {
+        let picture = image::RgbaImage::new(wide, high);
+        picture.save(b.outside(name)).unwrap();
+    }
+    let files = names.map(|name| Source::Picture(b.import(name)));
+    b.place(&files);
+    b.until("measured", |b| b.app.media.shapes().len() == 3);
+    let ids: Vec<ClipId> = b.clips(RowKind::Picture).iter().map(|c| c.id).collect();
+    let (undo, spaces) = (b.app.undo_len(), b.app.graph().workspaces().len());
+
+    b.app
+        .add_effect(b.node, "blur", On::Clips(ids.iter().copied().collect()));
+    assert_eq!(b.app.undo_len(), undo + 1);
+    let through = |b: &Bench| {
+        let of = |id: &ClipId| b.timeline().clip(*id).unwrap().through;
+        ids.iter().map(of).collect::<Vec<_>>()
+    };
+    let on = through(&b);
+    assert_eq!(on[0], on[1]);
+    let size = |id: Option<NodeId>| {
+        let node = b.app.graph().get(id.unwrap()).unwrap();
+        crate::nodes::output::resolution_of(node)
+    };
+    assert_eq!((size(on[0]), size(on[2])), ((80, 40), (40, 80)));
+    let made = &b.app.graph().workspaces()[spaces..];
+    let made: Vec<_> = made.iter().map(|w| w.name.as_str()).collect();
+    assert_eq!(made, ["wide", "tall"]);
+
+    assert!(b.app.undo());
+    assert_eq!(through(&b), [None; 3]);
     assert_eq!(b.app.graph().workspaces().len(), spaces);
 }

@@ -8,12 +8,14 @@ mod common;
 use common::picture_on;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{ControlValue, NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::nodes::effects::Chain;
 use supersilvia::project;
 use supersilvia::timeline::edit::{
     Edit, cutting, fading, moving, placing, removing, setting, trimming,
 };
 use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
+use supersilvia::ui::timeline::On;
 use supersilvia::{App, Command};
 
 /// A folder of this test's own, empty.
@@ -353,4 +355,74 @@ fn a_patch_taken_away_leaves_its_clips_waiting_for_it() {
         }
         assert_eq!(timeline(&app, node), &was);
     }
+}
+
+/// The kinds of the effects on a clip, in picture order.
+fn effects(app: &App, clip: &Clip) -> Vec<(NodeId, &'static str)> {
+    let graph = app.graph();
+    let effects = Chain::of(graph, clip.through.expect("a patch")).effects;
+    let kind = |id| (id, graph.get(id).unwrap().def.slug);
+    effects.into_iter().map(kind).collect()
+}
+
+/// A project with a blur turned to 7 and a vignette on its picture, saved, and its folder.
+fn with_effects(name: &str) -> PathBuf {
+    let base = dir(name);
+    let (mut app, _, _, node) = cut_in(&base);
+    let logo = timeline(&app, node).clips().next().unwrap().id;
+    for slug in ["blur", "vignette"] {
+        app.add_effect(node, slug, On::Clips([logo].into()));
+    }
+    let clip = timeline(&app, node).clip(logo).unwrap().clone();
+    let (blur, _) = effects(&app, &clip)[0];
+    let turned = Command::SetControl {
+        node: blur,
+        key: "blurX",
+        value: ControlValue::Float(7.0),
+    };
+    app.apply(turned).unwrap();
+    app.save_project().unwrap();
+    base.join("friday")
+}
+
+/// The first clip of the one timeline in a project.
+fn first_clip(app: &App) -> Clip {
+    only_timeline(app).clips().next().unwrap().clone()
+}
+
+#[test]
+fn a_clip_comes_back_with_its_effects() {
+    let folder = with_effects("effects");
+    let mut app = App::headless();
+    app.open_project(folder);
+    let on = effects(&app, &first_clip(&app));
+    assert_eq!(
+        on.iter().map(|e| e.1).collect::<Vec<_>>(),
+        ["blur", "vignette"]
+    );
+    let blur = app.graph().get(on[0].0).unwrap();
+    assert_eq!(blur.controls.get("blurX"), Some(&ControlValue::Float(7.0)));
+}
+
+/// **A kind of node this build has not leaves the clip and the rest of its effects**, and the
+/// next one put on joins its picture up again.
+#[test]
+fn an_effect_nobody_knows_does_not_take_its_clip() {
+    let folder = with_effects("unknown");
+    for file in std::fs::read_dir(folder.join(project::WORKSPACES)).unwrap() {
+        let path = file.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replace("\"vignette\"", "\"vignettes\"")).unwrap();
+    }
+    let mut app = App::headless();
+    app.open_project(folder);
+    let clip = first_clip(&app);
+    assert_eq!(clip.source, Source::Picture("assets/logo.png".into()));
+    assert!(effects(&app, &clip).is_empty(), "its cable went with it");
+    let (node, _) = (app.graph().iter())
+        .find(|(_, n)| n.timeline().is_some())
+        .unwrap();
+    app.add_effect(node, "invert", On::Clips([clip.id].into()));
+    let on = effects(&app, &clip);
+    assert_eq!(on.iter().map(|e| e.1).collect::<Vec<_>>(), ["invert"]);
 }

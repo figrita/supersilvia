@@ -4148,7 +4148,8 @@ top of the canvas says what letting go would do, as they do for [a file held ove
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
 
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
-**Files** and **Patches**, each with how many there are. A patch is an Output, under its
+**Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
+A patch is an Output, under its
 workspace's name with its picture as it is now, a second one on a workspace counted; a timeline is
 not among them. Either is dragged onto the rows, which show it as the clip it would be and put it
 down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at the playhead.
@@ -4224,16 +4225,17 @@ letting go puts it back and leaves none.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
-- **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look, Sound and Time,
-  each a heading that folds. **A transition is chosen where two clips touch**: *Method* is *Cut*
-  there, and anything else makes the two overlap for half a second about the cut, or for what
-  *Lasts* says (`edit::crossing`). Nothing after them moves. Each clip plays on under the other
-  from what its file has, one making up for what the other has not, and where neither has enough
-  the picture stands still. Several clips chosen get it at every cut they meet at. Several clips
-  are set at once, and a row where they differ shows a dash. So does a tick for what only some of
-  them have: a click gives it to the rest, and its color is changed for those that have it. With a
-  line of captions chosen, every line of its row is listed, and taking that one out chooses the
-  one after it. A video and its own sound are one: the picture's rows and the sound's Volume together. A
+- **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
+  [Effects](#the-effects-on-a-clip), Sound and Time, each a heading that folds. **A transition is
+  chosen where two clips touch**: *Method* is *Cut* there, and anything else makes the two overlap
+  for half a second about the cut, or for what *Lasts* says (`edit::crossing`). Nothing after them
+  moves. Each clip plays on under the other from what its file has, one making up for what the
+  other has not, and where neither has enough the picture stands still. Several clips chosen get it
+  at every cut they meet at. Several clips are set at once, and a row where they differ shows a
+  dash. So does a tick for what only some of them have: a click gives it to the rest, and its color
+  is changed for those that have it. With a line of captions chosen, every line of its row is
+  listed, and taking that one out chooses the one after it. A video and its own sound are one: the
+  picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
@@ -4300,8 +4302,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | middle-drag | pan |
 
 - **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
-  within eight points, with a line down the rows on what it caught on. `Shift` in the drag passes
-  them by, and the magnet in the bar turns it off.
+  within eight points, with a line down the rows on what it caught on. Where none of those is in
+  reach it catches on a beat of the music, while the beats are twelve points apart or more. `Shift`
+  in the drag passes them by, and the magnet in the bar turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
@@ -4330,7 +4333,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
-  about its edge, or chosen in the panel where two touch. A clip moved to where it has room for its
+  about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the
+  one coming in, which has the same ones with the one it is ticked (`ui/timeline/crossings.rs`).
+  With several selected it is every cut they come in at. A clip moved to where it has room for its
   middle goes on the row, and one that has none on the next row out.
 - **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
   outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the
@@ -4360,6 +4365,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes later by as much, with what is linked to it and with what that would run into on another row
   (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
   nothing.
+- **Cut to the beat**, in a clip's menu, puts the selected pictures one after another, each for one,
+  two, four or eight beats of the music (`edit::beating`). The first stays where it begins, every
+  cut after that is on a beat, each plays from where it did, and what is after them makes room.
+  Music is a sound that is not a video's own, and every beat of it counts here, however close
+  together they are on screen. The entry is grey, and says why, where there is none.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
@@ -4375,12 +4385,14 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   A line goes on the row of captions in front, which is made with the first one. Where a line is
   said already, `C` selects it. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`).
+- **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
+  on a picture row puts one over what is below.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures
+**What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
 as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
 a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
@@ -4398,6 +4410,45 @@ Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
 ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
+
+## The effects on a clip
+
+**An effect on a clip is a node between the Clip and the Output of its patch.** There is no list of
+effects beside it: what adds one, shows one or takes one off works on the patch, and the canvas and
+the timeline show the same nodes.
+
+**Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
+open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever takes a
+picture and gives one, which `nodes::effects::kinds` asks of every node's ports. The one chosen goes
+last, just before the Output (`Command::AddEffect`). A clip with no patch gets one, named as *Make a
+patch of it* names it. Of several clips, those with a patch have it in their own and the rest share a
+new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A
+patch's own clip has no such entry, unless it is one of what is below.
+
+**Add an effect to what is below…**, in the menu of an empty place on a picture row, makes a patch of
+a Lens, the effect and an Output, and a clip of it there (`timeline::layer`): on that row if something
+is under it, on a new one in front if not, as long as the range or five seconds. More are stacked on
+it as on any clip.
+
+**The panel's Effects section** (`ui/timeline/side/effects.rs`) is each of them in the order the
+picture goes through them, under a bar that folds, with the rows it has on a canvas: a number turned
+in one place is turned in the other, and a cabled input shows what comes in. The pictures in and out
+have no rows. `×` takes one off and joins the cables up (`Command::RemoveEffect`); of a node with two
+pictures, the first is what goes on. A patch wired by hand is shown as it is wired: every node with a
+picture on its way to the Output, what is furthest up first, and none that only turns a number. *Open
+patch* goes there. Clips that share a patch show its effects, and those of different patches only the
+button that adds.
+
+**A clip is named after its effects**: `sea.mp4 · Blur, Vignette`, and a count of the rest past two. A
+patch that is no plain line of them is named by its workspace, and one with nothing in it yet by the
+patch icon alone.
+
+**A clip that is cut, copied or duplicated keeps its effects, and the copies share the one patch**, so
+a number turned for one is turned for all of them. A new patch for one of them is *Take the patch
+off* and an effect of its own.
+
+**Nothing in these patches covers anything else.** An effect goes beside what comes into it, and only
+what it would cover moves over, in the same step.
 
 ## Project to background, `H` and `F`
 

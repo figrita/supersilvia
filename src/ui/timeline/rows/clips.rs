@@ -6,6 +6,7 @@
 //! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
 //! and a wave another.
 
+use super::super::naming::called;
 use super::super::{Film, State, View};
 use super::lay::{Lane, Lay};
 use super::time;
@@ -408,7 +409,7 @@ impl Drawing<'_, '_> {
         };
         let name = match state {
             State::Missing => format!("{} is missing", self.view.media.name(&clip.source)),
-            _ => self.called(clip),
+            _ => called(self.view, clip),
         };
         let speed = speed_said(clip.speed);
         let speed = speed.map(|speed| painter.layout_no_wrap(speed, small, ink));
@@ -460,16 +461,6 @@ impl Drawing<'_, '_> {
         painter.galley(at, name, ink);
     }
 
-    /// What a clip is called, with the patch it is shown through after it.
-    fn called(&self, clip: &Clip) -> String {
-        let media = self.view.media;
-        let name = media.name(&clip.source);
-        match clip.through.filter(|id| self.view.graph.get(*id).is_some()) {
-            Some(patch) => format!("{name} · {}", media.name(&Source::Output(patch))),
-            None => name,
-        }
-    }
-
     /// The patch's own picture as it is now, at the start of what is seen of its clip.
     fn patch(&self, painter: &Painter, below: Rect, node: NodeId) -> Option<Thumbnail> {
         let (w, h) = self.timeline.frame;
@@ -497,7 +488,7 @@ impl Drawing<'_, '_> {
     /// The beats of music, as short lines down from the top of its wave.
     fn beats(&self, painter: &Painter, clip: &Clip, wave: &Wave, rect: Rect) {
         let ink = self.view.theme.text_primary().gamma_multiply(0.6);
-        for beat in super::beats::on(self.lay, clip, wave, self.timeline.fps) {
+        for beat in super::beats::apart(self.lay, clip, wave, self.timeline.fps) {
             let x = self.lay.x(beat as f64);
             if self.lay.lanes.x_range().contains(x) {
                 let down = rect.min.y..=rect.min.y + 4.0;
@@ -636,7 +627,7 @@ impl Drawing<'_, '_> {
         let id = ui.id().with(("clip", clip.id));
         let named = ui.interact(seen, id, eframe::egui::Sense::hover());
         named.widget_info(|| {
-            let name = self.called(clip);
+            let name = called(self.view, clip);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             WidgetInfo::selected(

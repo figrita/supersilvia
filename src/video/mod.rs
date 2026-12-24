@@ -607,6 +607,7 @@ impl Camera {
             .downcast::<gst::Pipeline>()
             .map_err(|_| "not a pipeline".to_string())?;
         element.set_on(&pipeline)?;
+        platform::video::one_display(&pipeline);
         if delivery == Delivery::DmaBuf {
             platform::video::dmabuf_context(&pipeline);
         }

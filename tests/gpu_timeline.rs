@@ -300,7 +300,6 @@ fn a_film_is_the_same_with_patches_made_of_its_clips() {
     let bare = project.pictures("bare");
     for (clip, size) in [(100, (320, 240)), (101, (320, 240)), (103, (160, 90))] {
         let seed = Seed::Clip {
-            width: 800.0,
             timeline: node,
             clip: ClipId(clip),
             size,

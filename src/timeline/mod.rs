@@ -15,6 +15,7 @@
 
 pub mod curve;
 pub mod edit;
+pub mod layer;
 pub mod wave;
 pub mod ways;
 pub mod words;
@@ -239,17 +240,21 @@ pub enum Fit {
     Inside,
     /// All of the frame covered.
     Fill,
+    /// All of it inside the frame, and the frame filled behind it with the same picture, blurred
+    /// and darker. The clip's place, Scale and Turn are the picture's in front.
+    Blurred,
     /// A pixel of it to a pixel of the frame. What words are, being drawn for the frame.
     Own,
 }
 
 impl Fit {
-    pub const ALL: [Self; 3] = [Self::Inside, Self::Fill, Self::Own];
+    pub const ALL: [Self; 4] = [Self::Inside, Self::Fill, Self::Blurred, Self::Own];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Inside => "Fit inside",
             Self::Fill => "Fill the frame",
+            Self::Blurred => "Blurred behind",
             Self::Own => "Its own size",
         }
     }
@@ -259,7 +264,7 @@ impl Fit {
         let across = f64::from(frame.0) / f64::from(picture.0.max(1));
         let down = f64::from(frame.1) / f64::from(picture.1.max(1));
         match self {
-            Self::Inside => across.min(down),
+            Self::Inside | Self::Blurred => across.min(down),
             Self::Fill => across.max(down),
             Self::Own => 1.0,
         }
@@ -1117,10 +1122,12 @@ impl Asks {
     }
 }
 
-/// The picture of a clip that is shown through an Output: what that patch is made of this frame.
+/// The picture of a clip that is shown through an Output: what that patch is made of for it this
+/// frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Feed {
     pub output: NodeId,
+    pub clip: ClipId,
     /// A frame the timeline's node published this tick.
     pub picture: PortRef,
     /// The Output is on the frame, or about to be. False for the clip nearest to it, which is
@@ -1136,7 +1143,8 @@ pub struct Layers {
     /// Outputs that are not on the frame and are soon: drawn so that one that remembers its
     /// earlier frames has some.
     pub warming: Vec<NodeId>,
-    /// One for each Output a clip is shown through, where the timeline has that clip's picture.
+    /// One for each clip that is shown through an Output, where the timeline has its picture. Of
+    /// those of one Output the first is in front: what the Output is to everything else.
     pub feeds: Vec<Feed>,
 }
 
@@ -1196,9 +1204,54 @@ pub struct Shot {
     /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
     pub opacity: f32,
+    /// How much of that is not the clip's own placing.
+    pub moved: Moved,
+}
+
+/// What the way a clip comes in, goes or gives way to the next has added to its placing, for what
+/// is moved with the clip's picture and is not placed as that is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Moved {
+    /// In [`Shot::at`]'s units.
+    pub by: [f32; 2],
+    /// Larger and round about the picture's own middle.
+    pub times: f32,
+    pub turn: f32,
+}
+
+impl Default for Moved {
+    fn default() -> Self {
+        Self {
+            by: [0.0; 2],
+            times: 1.0,
+            turn: 0.0,
+        }
+    }
 }
 
 impl Shot {
+    /// What fills the frame behind it, where its Fit has that: a picture of the frame's own shape
+    /// and size, wherever the clip's own is put, that comes in and goes with the clip as one.
+    pub fn behind(&self) -> Option<Self> {
+        let Moved { by, times, turn } = self.moved;
+        // The frame's middle, about the picture's own.
+        let own = [self.at[0] - by[0], self.at[1] - by[1]];
+        let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+        let off = [
+            times * (cos * own[0] - sin * own[1]),
+            times * (sin * own[0] + cos * own[1]),
+        ];
+        (self.fit == Fit::Blurred).then(|| Self {
+            fit: Fit::Fill,
+            at: [self.at[0] - off[0], self.at[1] - off[1]],
+            scale: times,
+            turn,
+            crop: [0.0; 4],
+            mirror: false,
+            ..self.clone()
+        })
+    }
+
     /// Half its width and half its height in the frame, the frame being 2 tall: all of the
     /// picture, before its crop and its turn. What draws it and the handles round it both ask
     /// here, so they agree.
@@ -1251,6 +1304,7 @@ impl Timeline {
             ],
             mirror: clip.mirror,
             opacity: knob(Knob::Opacity),
+            moved: Moved::default(),
         }
     }
 
