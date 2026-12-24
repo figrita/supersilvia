@@ -1386,6 +1386,25 @@ fn a_mosaics_border_is_as_clear_as_its_cell() {
     assert!(drawn(CLEAR).iter().all(|p| *p == [0; 4]), "none of it is");
 }
 
+/// With no Border Width there is no border, whichever the cells are.
+#[test]
+fn a_mosaic_of_no_border_width_has_no_border() {
+    for shape in ["square", "hexagon", "triangle", "voronoi"] {
+        let mut g = Graph::new();
+        let color = swatch(&mut g, [1.0, 0.0, 0.0, 1.0]);
+        let mosaic = add(&mut g, "mosaic");
+        set_color(&mut g, mosaic, "borderColor", BLUE);
+        set(&mut g, mosaic, "borderWidth", 0.0);
+        let options = &mut g.get_mut(mosaic).unwrap().options;
+        options.insert("shape", shape.to_owned());
+        g.connect(PortRef::new(color, "output"), PortRef::new(mosaic, "input"))
+            .unwrap();
+        let out = shown(&mut g, mosaic, "color");
+        let drawn = rendered(&g, out, 64);
+        assert!(drawn.iter().all(|p| *p == [255, 0, 0, 255]), "{shape}");
+    }
+}
+
 /// What a Color Range makes of one color, and its mask, with these of its numbers and options.
 fn ranged(input: [f32; 4], numbers: &[(&'static str, f32)], keep: &str) -> ([u8; 4], u8) {
     let drawn = |port| {

@@ -121,20 +121,33 @@ impl Scene {
         })
     }
 
-    /// Hold what is drawn to what `of` makes of each color, straight, at `amount`.
+    /// Hold what is drawn to what `of` makes of each color, straight, at `amount`. A look is read
+    /// on a thread of its own, and until it is there the picture is as it was before.
     fn is(&mut self, amount: f32, of: impl Fn([f32; 3]) -> [f32; 3]) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while let Some(wrong) = self.off(amount, &of) {
+            assert!(Instant::now() < deadline, "{wrong}");
+        }
+    }
+
+    /// The first color that is not what it should be.
+    fn off(&mut self, amount: f32, of: impl Fn([f32; 3]) -> [f32; 3]) -> Option<String> {
         let [before, after] = self.drawn();
         assert_eq!(before.len(), after.len());
-        for (from, to) in before.iter().zip(&after).step_by(97) {
-            let [r, g, b, a] = *from;
-            let look = of([r / a, g / a, b / a]);
-            let want: [f32; 4] = std::array::from_fn(|c| {
-                let whole = look.get(c).map_or(a, |v| v * a);
-                from[c] + (whole - from[c]) * amount
-            });
-            let off = (0..4).map(|c| (to[c] - want[c]).abs()).fold(0.0, f32::max);
-            assert!(off < 0.006, "{from:?} is {to:?} and not {want:?}");
-        }
+        before
+            .iter()
+            .zip(&after)
+            .step_by(97)
+            .find_map(|(from, to)| {
+                let [r, g, b, a] = *from;
+                let look = of([r / a, g / a, b / a]);
+                let want: [f32; 4] = std::array::from_fn(|c| {
+                    let whole = look.get(c).map_or(a, |v| v * a);
+                    from[c] + (whole - from[c]) * amount
+                });
+                let off = (0..4).map(|c| (to[c] - want[c]).abs()).fold(0.0, f32::max);
+                (off >= 0.006).then(|| format!("{from:?} is {to:?} and not {want:?}"))
+            })
     }
 }
 

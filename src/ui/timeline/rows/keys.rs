@@ -5,10 +5,11 @@
 //! [`crate::ui::menu::keys`].
 
 use super::acts::Acts;
+use super::verbs::{self, Verb};
 use crate::timeline::{End, Frames};
 use crate::ui::menu::{self, keys as shared};
 use crate::ui::{number, popup};
-use eframe::egui::{Event, Key, KeyboardShortcut, Modifiers, Ui};
+use eframe::egui::{Context, Event, Key, KeyboardShortcut, Modifiers, Ui};
 
 const fn bare(key: Key) -> KeyboardShortcut {
     KeyboardShortcut::new(Modifiers::NONE, key)
@@ -89,11 +90,8 @@ enum Ask {
     Last,
     Nudge(Frames),
     Zoom(menu::Zoom),
-    Delete,
-    DeleteOther,
-    Duplicate,
-    All,
     Clear,
+    Do(Verb),
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
@@ -128,24 +126,14 @@ const ASKS: [(KeyboardShortcut, Ask); 37] = [
     (CLOSER_ALT, Ask::Zoom(menu::Zoom::In)),
     (WIDER, Ask::Zoom(menu::Zoom::Out)),
     (FIT, Ask::Zoom(menu::Zoom::Actual)),
-    (DELETE_OTHER, Ask::DeleteOther),
-    (DELETE_OTHER_BACK, Ask::DeleteOther),
-    (shared::DELETE, Ask::Delete),
-    (shared::DELETE_BACK, Ask::Delete),
-    (shared::DUPLICATE, Ask::Duplicate),
-    (shared::SELECT_ALL, Ask::All),
+    (DELETE_OTHER, Ask::Do(Verb::DeleteOther)),
+    (DELETE_OTHER_BACK, Ask::Do(Verb::DeleteOther)),
+    (shared::DELETE, Ask::Do(Verb::Delete)),
+    (shared::DELETE_BACK, Ask::Do(Verb::Delete)),
+    (shared::DUPLICATE, Ask::Do(Verb::Duplicate)),
+    (shared::SELECT_ALL, Ask::Do(Verb::SelectAll)),
     (shared::CANCEL, Ask::Clear),
 ];
-
-/// The clipboard's own, which arrive as events and not as keys, the first of them first where two
-/// come in one pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Clipboard {
-    Cut,
-    Copy,
-    Dress,
-    Paste,
-}
 
 /// Whether the rows may answer a key: on the canvas's own terms, not while a field, a popup, a
 /// question or another window has the keyboard, or had it when the last pass ended, and not with
@@ -175,7 +163,7 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
     }
     let window_open = open_window(ui);
     let on_number = number::hovered_this_pass(ui.ctx());
-    let (asked, clipboard) = ui.input_mut(|i| {
+    let asked = ui.input_mut(|i| {
         let mut asked = Vec::new();
         // Held down, a key is one press of these: the next is twice as fast.
         i.events.retain(|event| match event {
@@ -205,44 +193,36 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             asked.extend(std::iter::repeat_n(ask, many));
         }
         if on_number {
-            return (asked, None);
+            return asked;
         }
         let (shift, command) = (i.modifiers.shift, i.modifiers.command);
+        // The clipboard's own arrive as events and not as keys.
         let mut clipboard = None;
         i.events.retain(|event| {
             let is = match event {
-                Event::Copy => Clipboard::Copy,
-                Event::Cut => Clipboard::Cut,
-                Event::Paste(_) if shift && command => Clipboard::Dress,
-                Event::Paste(_) => Clipboard::Paste,
+                Event::Copy => Verb::Copy,
+                Event::Cut => Verb::Cut,
+                Event::Paste(_) if shift && command => Verb::Dress,
+                Event::Paste(_) => Verb::Paste,
                 _ => return true,
             };
-            clipboard = Some(clipboard.map_or(is, |was: Clipboard| was.min(is)));
+            clipboard = Some(clipboard.map_or(is, |was: Verb| was.min(is)));
             false
         });
-        // Windows has that for a cut too, and it comes as one.
-        if clipboard == Some(Clipboard::Cut) && shift && !command {
-            clipboard = None;
-            asked.push(Ask::DeleteOther);
+        match clipboard {
+            // Windows has the key of the other delete for a cut too, and it comes as one.
+            Some(Verb::Cut) if shift && !command => asked.push(Ask::Do(Verb::DeleteOther)),
+            Some(verb) => asked.insert(0, Ask::Do(verb)),
+            None => {}
         }
-        (asked, clipboard)
+        asked
     });
-    let ctx = ui.ctx();
-    match clipboard {
-        Some(Clipboard::Cut) => acts.cut_out(ctx),
-        Some(Clipboard::Copy) => {
-            acts.copy(ctx);
-        }
-        Some(Clipboard::Dress) => acts.dress(),
-        Some(Clipboard::Paste) => acts.paste(acts.head()),
-        None => {}
-    }
     for ask in asked {
-        one(acts, ask);
+        one(ui.ctx(), acts, ask);
     }
 }
 
-fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
+fn one(ctx: &Context, acts: &mut Acts<'_, '_>, ask: Ask) {
     match ask {
         Ask::Play => acts.play_pause(),
         Ask::Faster(on) => acts.faster(on),
@@ -264,11 +244,8 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Last => acts.seek(acts.view.timeline.end()),
         Ask::Nudge(by) => acts.nudge(by),
         Ask::Zoom(step) => acts.desk.zoom(step),
-        Ask::Delete => acts.delete(),
-        Ask::DeleteOther => acts.delete_other(),
-        Ask::Duplicate => acts.duplicate(),
-        Ask::All => acts.select_all(),
         Ask::Clear => acts.desk.selected.clear(),
+        Ask::Do(verb) => verbs::one(ctx, acts, verb),
     }
 }
 

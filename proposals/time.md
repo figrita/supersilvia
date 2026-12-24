@@ -489,23 +489,16 @@ s (÷4 on ratiogear…)", and a render that long closes.
 
 ## Timelines
 
-[timelines.md](timelines.md) is designed against an earlier transport. What it takes from this
-model when it is built:
+[A timeline](../docs/architecture.md#a-timelines-playhead) has a place of its own on the one clock,
+and the one in front has the transport. A seek re-births every gear where the playhead puts it,
+stateful nodes carry across, and a jump fires no crossings.
 
-- **The transport is global**: a playhead and a play bit over the one clock, and a timeline
-  tab is where it is edited. A timeline workspace carries its own playhead and could drive a
-  Master Gear.
-- **Live jumps.** A seek re-births every gear where the playhead puts it, stateful nodes carry
-  across, and a jump fires no crossings.
-- **Render mode.** A node is a function of its Time, so a render is exact at any frame rate
-  for constant rates. A clip waits for its frame.
-- **Loops** are a gear chain's, read by the Master Gear's caption. A loop is the ordinary
-  render; there is no loop export window.
-- **Per-pixel time** is answered: a field is added as Offset, never used as a rate.
-- **Whatever must be aligned to a point on the timeline reads the playhead; whatever runs
-  free reads a gear.** A clip that must start at its first frame when its region starts is a
-  **media track**, which asks for the frame the playhead implies. A `video` node is for a clip
-  whose position is its gear's or a cable's.
+**Whatever must be aligned to a point on a timeline is a clip on it; whatever runs free reads a
+gear.** A clip asks for the frame the playhead implies, and a `video` node is for one whose position
+is its gear's or a cable's. A Master Gear that takes its length from a timeline is
+[not built](timelines.md#a-master-gear-as-long-as-the-timeline).
+
+**Per-pixel time** is answered: a field is added as Offset, never used as a rate.
 
 ## Sources
 

@@ -24,6 +24,5 @@ Rules, such as they are:
 | --- | --- |
 | *(none open)* | |
 
-A meditation may be overtaken by events. What the last one left open — per-pixel time — is
-recorded in
-[proposals/timelines.md](../proposals/timelines.md)'s open questions.
+A meditation may be overtaken by events. What the last one left open, per-pixel time, is answered
+in [proposals/time.md](../proposals/time.md#timelines).

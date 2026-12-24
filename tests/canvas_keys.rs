@@ -7,8 +7,10 @@
 //! splices it in; a cable's own menu; what a port says to a cable in flight; and the selection count. See docs/ui.md,
 //! "The canvas's keys" and "Cables".
 //!
-//! A file of its own rather than more of `tests/ui.rs`, with the few helpers it needs written
-//! out again here. No test takes a snapshot, so no harness reaches a GPU.
+//! No test takes a snapshot, so no harness reaches a GPU.
+
+#[path = "common/window.rs"]
+mod window;
 
 use eframe::egui;
 use egui_kittest::Harness;
@@ -16,15 +18,7 @@ use egui_kittest::kittest::Queryable as _;
 use emath::Pos2;
 use supersilvia::graph::{LayoutMode, NodeId, PortRef};
 use supersilvia::{App, Command};
-
-/// The app with preferences that live for the test only, NDI and Syphon pinned absent as
-/// `tests/ui.rs` pins them.
-fn app(cc: &mut eframe::CreationContext<'_>) -> App {
-    supersilvia::video::ndi::pretend_missing(true);
-    supersilvia::platform::syphon::pretend_unavailable(true);
-    supersilvia::video::hardware::pretend(Some(supersilvia::video::hardware::StandIn::Works));
-    App::new(cc, supersilvia::preferences::Store::in_memory())
-}
+use window::app;
 
 fn harness<'a>() -> Harness<'a, App> {
     let mut h = Harness::builder()

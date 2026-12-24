@@ -67,6 +67,11 @@ impl View<'_> {
         own.is_some_and(|output| self.graph.is_given(output, Given::Beneath))
     }
 
+    /// What is known of a source: nothing where it has not been looked at.
+    fn shape(&self, source: &Source) -> Shape {
+        self.media.shape(source).unwrap_or_default()
+    }
+
     /// Whether the timeline may change: not while a render is reading it.
     fn open(&self) -> bool {
         self.render.is_none()
@@ -268,8 +273,7 @@ pub struct Drawn {
     pub transport: Vec<crate::transport::Command>,
     /// Files let go of over the rows from outside, and where.
     pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    /// What was let go of over the picture, or over the rows before it was measured: with the part
-    /// of it that is marked, and where.
+    /// What was let go of over the picture, or over the rows before it was measured, and where.
     pub landed: Option<(Vec<Source>, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
@@ -402,7 +406,8 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
     adding::show(ui, desk, view, whole, &mut out);
-    desk.rows.leave_keys(ui.ctx());
+    let ctx = ui.ctx();
+    desk.rows.keyboard_elsewhere = ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx);
     out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
     out

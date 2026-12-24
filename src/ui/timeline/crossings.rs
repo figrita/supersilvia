@@ -6,7 +6,7 @@
 use super::View;
 use crate::timeline::edit::ripple::film;
 use crate::timeline::edit::{Change, crossing, meeting};
-use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Timeline};
 use std::collections::{BTreeSet, HashMap};
 
 /// How long a crossing is where there was a cut.
@@ -81,6 +81,5 @@ pub(super) fn crossed(
     ids: &BTreeSet<ClipId>,
     long: impl Fn(Frames) -> Frames,
 ) -> Vec<Change> {
-    let shape = |s: &Source| -> Shape { view.media.shape(s).unwrap_or_default() };
-    crossing(view.timeline, began, ids, long, shape)
+    crossing(view.timeline, began, ids, long, |s| view.shape(s))
 }

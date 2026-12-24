@@ -8,12 +8,12 @@
 //! Where the timeline ripples nothing is in the way on the film, and what comes after each goes with
 //! its end.
 
-use super::super::{Desk, Drawn, View};
-use super::clip::{Set, default_menu, plain};
+use super::super::{Desk, Drawn};
+use super::clip::{Set, plain};
 use super::{Rows, as_it_is};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Edit, STILL, lasting, longest, restating, ripple};
-use crate::timeline::{Clip, RowKind, Shape, Source};
+use crate::timeline::{Clip, RowKind};
 use crate::ui::number::{NumberAction, NumberSpec};
 use eframe::egui::Ui;
 use std::collections::HashSet;
@@ -23,16 +23,9 @@ const LABEL: &str = "Length";
 /// How far the number goes, in seconds, where nothing chosen is longer or has more to play.
 const MOST: f64 = 600.0;
 
-pub(super) fn show(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    desk: &mut Desk,
-    view: &View<'_>,
-    clips: &[&Clip],
-    out: &mut Drawn,
-) {
+pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clips: &[&Clip], out: &mut Drawn) {
+    let view = rows.view;
     let fps = view.timeline.fps;
-    let shape = |s: &Source| -> Shape { view.media.shape(s).unwrap_or_default() };
     // A video's own sound goes with it, however long that is.
     let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
     let links: HashSet<u32> = (clips.iter().filter(|c| picture(c)))
@@ -45,7 +38,7 @@ pub(super) fn show(
     };
     // All that is left to play of a file, and of anything else what a new one has.
     let whole = |c: &Clip| {
-        let left = longest(c, fps, shape(&c.source).seconds);
+        let left = longest(c, fps, view.shape(&c.source).seconds);
         left.map_or(STILL, |left| fps.seconds(left))
     };
     let most = all
@@ -63,27 +56,18 @@ pub(super) fn show(
         unit: "s",
         ..plain(LABEL, value, whole(first) as f32, range)
     };
-    let (action, _, slot) = rows.number(ui, "clip length", &spec);
-    let action = action.or_else(|| default_menu(ui, &mut desk.side, LABEL, slot, view.theme));
+    let (action, ..) = rows.number(ui, &mut desk.side, "clip length", &spec, out);
     let to: &dyn Fn(&Clip) -> f64 = match &action {
         Some(NumberAction::Set(seconds)) => &|_| f64::from(*seconds),
         Some(NumberAction::ResetAll) => &whole,
-        Some(NumberAction::Cancel(_)) => {
-            out.effects.cancel_timeline = Some(view.node);
-            return;
-        }
-        Some(NumberAction::OpenRange) => {
-            desk.side.menu = Some(LABEL);
-            return;
-        }
-        Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => return,
+        _ => return,
     };
 
     let rippling = desk.rippling();
     let (began, keys) = desk.side.began.get_or_insert_with(|| as_it_is(view));
     let mut keys = rippling.then(|| keys.clone());
     let to = |clip: &Clip| fps.nearest(to(clip)).max(1);
-    let (then, ids) = lasting(began, &all.ids, to, keys.as_mut(), shape);
+    let (then, ids) = lasting(began, &all.ids, to, keys.as_mut(), |s| view.shape(s));
     let changes = if rippling {
         ripple::between(view.timeline, &then)
     } else {

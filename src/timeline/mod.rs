@@ -4,7 +4,7 @@
 //!
 //! Pure data and pure questions about it. What a hand does to one is [`edit`]; what plays it is
 //! the node that holds it, `nodes::timeline`; what draws it is `render/composite.rs`. See
-//! `proposals/timelines.md`.
+//! `docs/decisions.md`, "A timeline and a viewport, over one parameter address space".
 //!
 //! **Time is counted in frames** of the timeline's own rate, so a cut lies on a frame and two
 //! clips that meet leave no gap of a rounding error. A place *inside a source* is in seconds,

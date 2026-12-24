@@ -130,8 +130,8 @@ impl App {
             lost,
         };
         let (paths, names): (Vec<_>, Vec<_>) = files.into_iter().unzip();
-        let numbers = self.backstage.arrivals.expect_for(node, paste, names);
-        for (number, path) in numbers.zip(paths) {
+        let first = self.backstage.arrivals.expect_for(node, paste, names);
+        for (number, path) in (first..).zip(paths) {
             self.take_answer(FileAsk::Timeline(number), path);
         }
     }
