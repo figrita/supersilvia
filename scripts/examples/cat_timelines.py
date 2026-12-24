@@ -102,5 +102,47 @@ def film_of_patches(new):
     return e
 
 
+def upright(new):
+    e = new("An upright post", "An upright video for a phone, with its words clear of what apps put over it")
+    flight, seeds, melt, noise = (e.bring(made(video(new))) for made in (tunnel, sunflower, julia, fractal_noise))
+    film = Film(frame=(1080, 1920))
+    back, over, front = film.row(name="Patches"), film.row(name="Over them"), film.row(name="Words")
+    said = dict(size=88, outline=(8, "#000000"))
+    lines = film.row(name="Captions", captions=style(lit="#ffd60a", **said))
+    say = lambda text, start, end: film.clip(lines, words(text, **said), start, end, y=-0.16)  # noqa: E731
+
+    film.clip(back, patch(flight), 0.0, 3.3, fit="fill", keys={"scale": [(0.0, 1.0), (3.3, 1.25)]})
+    film.clip(front, words("Upright", size=210, outline=(16, "#0b0f2a")), 0.0, 2.9, fade=(0, 0.3), goes="zoom", y=0.42)
+    say("Made for a phone", 0.2, 1.5)
+    say("and it loops", 1.6, 2.8)
+
+    film.clip(back, patch(seeds), 2.8, 6.3, enter="push_up", fit="blurred")
+    say("A wide picture is blurred behind itself", 3.4, 5.8)
+
+    film.clip(back, patch(melt), 5.8, 9.3, enter="through", fit="fill", opacity=0.45)
+    film.clip(
+        over,
+        patch(flight),
+        6.2,
+        9.0,
+        fade=(0.4, 0.3),
+        comes="pop",
+        goes="zoom",
+        y=0.42,
+        scale=1.45,
+        left=0.21875,
+        right=0.21875,
+        round=1.0,
+    )
+    say("Crop one and make it Round", 6.4, 8.8)
+
+    film.clip(back, patch(noise), 8.8, 12.3, enter="radial_wipe", fit="fill")
+    film.clip(front, words("Yours next", size=170, outline=(14, "#120b24")), 9.4, 12.0, fade=(0.4, 0.4), comes="rise", goes="fade", y=0.42)
+    say("Press Export and choose Upright video", 9.6, 11.9)
+
+    e.add("timeline", 50, 8, values=film.value())
+    return e
+
+
 def examples(new):
-    return [moving_words(new), film_of_patches(new)]
+    return [moving_words(new), film_of_patches(new), upright(new)]

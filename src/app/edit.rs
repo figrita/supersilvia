@@ -43,7 +43,7 @@ impl App {
             self.canvas.select_only(&applied.planted);
         }
         if let Some(arrived) = applied.imported {
-            self.media.set_status(arrived.said);
+            self.fetch(arrived.coming, &arrived.said);
             self.imported = Some(arrived.workspace);
         }
         // A paste from another project copied its media into `assets/`; a file it could not

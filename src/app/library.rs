@@ -227,21 +227,27 @@ impl App {
         };
         match renamed {
             Ok(to) => {
-                if asset {
-                    self.doc.rename_asset(from, &to, self.project.root());
-                    if let Some(copied) = &mut self.copied {
-                        copied.rename(from, &to, self.project.root());
-                    }
-                    self.publish_graph();
-                }
-                self.media.rename_asset(from, &to, &self.project);
-                self.backstage.shelf.rename(from, &to);
-                self.backstage.arrivals.rename(from, &to);
+                self.call_file(from, &to);
                 self.media.set_status(format!("renamed {from} to {to}"));
                 self.project_tab.select(to);
             }
             Err(e) => self.fail(e),
         }
+    }
+
+    /// The file `from` is called `to` now: say so everywhere it is named but in the project's own
+    /// files.
+    pub(super) fn call_file(&mut self, from: &str, to: &str) {
+        if from.starts_with(project::ASSETS) {
+            self.doc.rename_asset(from, to, self.project.root());
+            if let Some(copied) = &mut self.copied {
+                copied.rename(from, to, self.project.root());
+            }
+            self.publish_graph();
+        }
+        self.media.rename_asset(from, to, &self.project);
+        self.backstage.shelf.rename(from, to);
+        self.backstage.arrivals.rename(from, to);
     }
 
     /// Play the asset `to` wherever `from` is played. The nodes are one undo step; the Main

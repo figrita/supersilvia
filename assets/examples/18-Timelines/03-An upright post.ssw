@@ -1,0 +1,1138 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "An upright post",
+  "kind": "timeline",
+  "blurb": "An upright video for a phone, with its words clear of what apps put over it",
+  "layout": "canvas",
+  "nodes": [
+    {
+      "id": 26,
+      "slug": "timeline",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "clips": {
+          "Timeline": {
+            "frame": [
+              1080,
+              1920
+            ],
+            "fps": "30",
+            "rows": [
+              {
+                "id": 4,
+                "kind": "picture",
+                "name": "Captions",
+                "clips": [
+                  {
+                    "id": 7,
+                    "source": {
+                      "text": {
+                        "text": "Made for a phone",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 88,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            8,
+                            "#000000ff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 6,
+                    "length": 39,
+                    "knobs": {
+                      "y": -0.16
+                    }
+                  },
+                  {
+                    "id": 8,
+                    "source": {
+                      "text": {
+                        "text": "and it loops",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 88,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            8,
+                            "#000000ff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 48,
+                    "length": 36,
+                    "knobs": {
+                      "y": -0.16
+                    }
+                  },
+                  {
+                    "id": 10,
+                    "source": {
+                      "text": {
+                        "text": "A wide picture is blurred behind itself",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 88,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            8,
+                            "#000000ff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 102,
+                    "length": 72,
+                    "knobs": {
+                      "y": -0.16
+                    }
+                  },
+                  {
+                    "id": 13,
+                    "source": {
+                      "text": {
+                        "text": "Crop one and make it Round",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 88,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            8,
+                            "#000000ff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 192,
+                    "length": 72,
+                    "knobs": {
+                      "y": -0.16
+                    }
+                  },
+                  {
+                    "id": 16,
+                    "source": {
+                      "text": {
+                        "text": "Press Export and choose Upright video",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 88,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            8,
+                            "#000000ff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 288,
+                    "length": 69,
+                    "knobs": {
+                      "y": -0.16
+                    }
+                  }
+                ],
+                "captions": {
+                  "font": "Sans",
+                  "weight": "bold",
+                  "size": 88,
+                  "align": "center",
+                  "ink": "#ffffffff",
+                  "outline": [
+                    8,
+                    "#000000ff"
+                  ],
+                  "lit": "#ffd60aff"
+                }
+              },
+              {
+                "id": 3,
+                "kind": "picture",
+                "name": "Words",
+                "clips": [
+                  {
+                    "id": 6,
+                    "source": {
+                      "text": {
+                        "text": "Upright",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 210,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            16,
+                            "#0b0f2aff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 0,
+                    "length": 87,
+                    "fade": [
+                      0,
+                      9
+                    ],
+                    "goes": "zoom",
+                    "knobs": {
+                      "y": 0.42
+                    }
+                  },
+                  {
+                    "id": 15,
+                    "source": {
+                      "text": {
+                        "text": "Yours next",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 170,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            14,
+                            "#120b24ff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 282,
+                    "length": 78,
+                    "fade": [
+                      12,
+                      12
+                    ],
+                    "comes": "rise",
+                    "goes": "fade",
+                    "knobs": {
+                      "y": 0.42
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 2,
+                "kind": "picture",
+                "name": "Over them",
+                "clips": [
+                  {
+                    "id": 12,
+                    "source": {
+                      "output": 5
+                    },
+                    "start": 186,
+                    "length": 84,
+                    "fade": [
+                      12,
+                      9
+                    ],
+                    "comes": "pop",
+                    "goes": "zoom",
+                    "knobs": {
+                      "y": 0.42,
+                      "scale": 1.45,
+                      "left": 0.21875,
+                      "right": 0.21875,
+                      "round": 1.0
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 1,
+                "kind": "picture",
+                "name": "Patches",
+                "clips": [
+                  {
+                    "id": 5,
+                    "source": {
+                      "output": 5
+                    },
+                    "start": 0,
+                    "length": 99,
+                    "fit": "fill",
+                    "curves": {
+                      "scale": [
+                        {
+                          "at": 0,
+                          "value": 1.0
+                        },
+                        {
+                          "at": 99,
+                          "value": 1.25
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "id": 9,
+                    "source": {
+                      "output": 12
+                    },
+                    "start": 84,
+                    "length": 105,
+                    "enter": "push_up",
+                    "fit": "blurred"
+                  },
+                  {
+                    "id": 11,
+                    "source": {
+                      "output": 20
+                    },
+                    "start": 174,
+                    "length": 105,
+                    "enter": "through",
+                    "fit": "fill",
+                    "knobs": {
+                      "opacity": 0.45
+                    }
+                  },
+                  {
+                    "id": 14,
+                    "source": {
+                      "output": 25
+                    },
+                    "start": 264,
+                    "length": 105,
+                    "enter": "radial_wipe",
+                    "fit": "fill"
+                  }
+                ]
+              }
+            ],
+            "looping": true,
+            "used": 16
+          }
+        }
+      }
+    }
+  ],
+  "connections": [],
+  "patches": [
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Tunnel",
+      "kind": "video",
+      "blurb": "A flight down a winding tunnel lined with a checkerboard",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 1,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "Tunnel wraps any picture round the inside of a tube and flies down it; here the lining is a Checkerboard. The Master Gear in its Time sets the pace, and Shading darkens the far end. Turn Twist and Radius, pick another Path, or cable a different picture into Texture."
+            }
+          },
+          "width": 380.0,
+          "height": 76.0
+        },
+        {
+          "id": 2,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 196.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 3,
+          "slug": "checkerboard",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "frequency": {
+              "Float": 6.0
+            },
+            "color1": {
+              "Color": [
+                1.0,
+                0.8196078,
+                0.4,
+                1.0
+              ]
+            },
+            "color2": {
+              "Color": [
+                0.227451,
+                0.0470588,
+                0.6392157,
+                1.0
+              ]
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 4,
+          "slug": "tunnel3d",
+          "pos": {
+            "x": 780.0,
+            "y": 40.0
+          },
+          "controls": {
+            "twist": {
+              "Float": 0.8
+            },
+            "radius": {
+              "Float": 1.0
+            },
+            "zoom": {
+              "Float": 1.5
+            }
+          },
+          "options": {
+            "shading": "heavy",
+            "path": "sine",
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 5,
+          "slug": "output",
+          "pos": {
+            "x": 1040.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 3,
+            "key": "output"
+          },
+          "to": {
+            "node": 4,
+            "key": "input"
+          }
+        },
+        {
+          "from": {
+            "node": 2,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 4,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 4,
+            "key": "output"
+          },
+          "to": {
+            "node": 5,
+            "key": "input"
+          }
+        }
+      ]
+    },
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Spiral and sunflower",
+      "kind": "video",
+      "blurb": "Seeds set at the golden angle, over a turning spiral",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 6,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "Phyllotaxis sets seed after seed a fixed Angle round from the last, as a sunflower does; at the golden angle, 0.382 of a turn, they pack without gaps. An Oscillator rocks the Angle a hair either side, and the seeds swirl into spiral arms. Its Background is a Spiral, turned by the Master Gear. Try Count and Dot Size."
+            }
+          },
+          "width": 380.0,
+          "height": 88.0
+        },
+        {
+          "id": 7,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 348.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 8,
+          "slug": "spiral",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "turns": {
+              "Float": 6.0
+            },
+            "thickness": {
+              "Float": 0.22
+            },
+            "outerRadius": {
+              "Float": 1.9
+            },
+            "foreground": {
+              "Color": [
+                0.227451,
+                0.1647059,
+                0.4470588,
+                1.0
+              ]
+            },
+            "background": {
+              "Color": [
+                0.0705882,
+                0.0509804,
+                0.1490196,
+                1.0
+              ]
+            }
+          },
+          "options": {
+            "type": "logarithmic"
+          }
+        },
+        {
+          "id": 9,
+          "slug": "oscillator",
+          "pos": {
+            "x": 520.0,
+            "y": 698.0
+          },
+          "controls": {
+            "amplitude": {
+              "Float": 0.0025
+            },
+            "offset": {
+              "Float": 0.382
+            }
+          },
+          "options": {
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 10,
+          "slug": "phyllotaxis",
+          "pos": {
+            "x": 900.0,
+            "y": 40.0
+          },
+          "controls": {
+            "count": {
+              "Float": 420.0
+            },
+            "radius": {
+              "Float": 0.95
+            },
+            "dotSize": {
+              "Float": 0.034
+            },
+            "fg": {
+              "Color": [
+                1.0,
+                0.8,
+                0.3019608,
+                1.0
+              ]
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 11,
+          "slug": "multiply",
+          "pos": {
+            "x": 520.0,
+            "y": 1044.0
+          },
+          "controls": {
+            "b": {
+              "Float": 1.0
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 12,
+          "slug": "output",
+          "pos": {
+            "x": 1196.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 7,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 9,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 7,
+            "key": "wrapped"
+          },
+          "to": {
+            "node": 11,
+            "key": "a"
+          }
+        },
+        {
+          "from": {
+            "node": 11,
+            "key": "output"
+          },
+          "to": {
+            "node": 8,
+            "key": "rotation"
+          }
+        },
+        {
+          "from": {
+            "node": 8,
+            "key": "color"
+          },
+          "to": {
+            "node": 10,
+            "key": "bg"
+          }
+        },
+        {
+          "from": {
+            "node": 9,
+            "key": "output"
+          },
+          "to": {
+            "node": 10,
+            "key": "angle"
+          }
+        },
+        {
+          "from": {
+            "node": 10,
+            "key": "output"
+          },
+          "to": {
+            "node": 12,
+            "key": "input"
+          }
+        }
+      ]
+    },
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Julia set",
+      "kind": "video",
+      "blurb": "A Julia set whose constant goes round a circle, so it melts and reforms",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 13,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "A Julia set is drawn from one complex number, C. Two Oscillators a quarter turn apart walk C round a circle once a loop, so the set melts and reforms; its Smooth escape count colors a Cosine Gradient. Pull the cables out and drag C Real and C Imaginary by hand, or turn Zoom and Iterations."
+            }
+          },
+          "width": 380.0,
+          "height": 76.0
+        },
+        {
+          "id": 14,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 454.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 15,
+          "slug": "oscillator",
+          "pos": {
+            "x": 520.0,
+            "y": 804.0
+          },
+          "controls": {
+            "amplitude": {
+              "Float": 0.7885
+            },
+            "offset": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 16,
+          "slug": "oscillator",
+          "pos": {
+            "x": 520.0,
+            "y": 1150.0
+          },
+          "controls": {
+            "amplitude": {
+              "Float": 0.7885
+            },
+            "offset": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "clockMode": "loop",
+            "waveform": "cosine"
+          }
+        },
+        {
+          "id": 17,
+          "slug": "juliaset",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "zoom": {
+              "Float": 0.62
+            },
+            "iterations": {
+              "Float": 160.0
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 18,
+          "slug": "cosinegradient",
+          "pos": {
+            "x": 1160.0,
+            "y": 40.0
+          },
+          "controls": {
+            "biasR": {
+              "Float": 0.5
+            },
+            "biasG": {
+              "Float": 0.5
+            },
+            "biasB": {
+              "Float": 0.5
+            },
+            "ampR": {
+              "Float": 0.5
+            },
+            "ampG": {
+              "Float": 0.5
+            },
+            "ampB": {
+              "Float": 0.5
+            },
+            "freqR": {
+              "Float": 1.0
+            },
+            "freqG": {
+              "Float": 1.0
+            },
+            "freqB": {
+              "Float": 1.0
+            },
+            "phaseR": {
+              "Float": 0.5
+            },
+            "phaseG": {
+              "Float": 0.6
+            },
+            "phaseB": {
+              "Float": 0.7
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 19,
+          "slug": "power",
+          "pos": {
+            "x": 900.0,
+            "y": 40.0
+          },
+          "controls": {
+            "exponent": {
+              "Float": 0.4
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 20,
+          "slug": "output",
+          "pos": {
+            "x": 1540.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 14,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 15,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 14,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 16,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 15,
+            "key": "output"
+          },
+          "to": {
+            "node": 17,
+            "key": "cReal"
+          }
+        },
+        {
+          "from": {
+            "node": 16,
+            "key": "output"
+          },
+          "to": {
+            "node": 17,
+            "key": "cImag"
+          }
+        },
+        {
+          "from": {
+            "node": 17,
+            "key": "smooth"
+          },
+          "to": {
+            "node": 19,
+            "key": "base"
+          }
+        },
+        {
+          "from": {
+            "node": 19,
+            "key": "output"
+          },
+          "to": {
+            "node": 18,
+            "key": "t"
+          }
+        },
+        {
+          "from": {
+            "node": 18,
+            "key": "output"
+          },
+          "to": {
+            "node": 20,
+            "key": "input"
+          }
+        }
+      ]
+    },
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Fractal noise",
+      "kind": "video",
+      "blurb": "Layers of noise, colored by a palette, looping seamlessly",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 21,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "Fractal Noise stacks Octaves of noise, each finer and fainter than the last; its Value colors a Cosine Gradient. Repeat is on, so the Master Gear walks the noise round a circle and the loop closes. Set Octaves to 1 for plain noise, try each Type, and turn Scale and Gain."
+            }
+          },
+          "width": 380.0,
+          "height": 76.0
+        },
+        {
+          "id": 22,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 428.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 23,
+          "slug": "fractal",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "scale": {
+              "Float": 2.2
+            },
+            "octaves": {
+              "Float": 5.0
+            },
+            "gain": {
+              "Float": 0.5
+            },
+            "contrast": {
+              "Float": 1.2
+            }
+          },
+          "options": {
+            "type": "ridged",
+            "repeat": "1",
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 24,
+          "slug": "cosinegradient",
+          "pos": {
+            "x": 780.0,
+            "y": 40.0
+          },
+          "controls": {
+            "biasR": {
+              "Float": 0.5
+            },
+            "biasG": {
+              "Float": 0.35
+            },
+            "biasB": {
+              "Float": 0.35
+            },
+            "ampR": {
+              "Float": 0.5
+            },
+            "ampG": {
+              "Float": 0.45
+            },
+            "ampB": {
+              "Float": 0.45
+            },
+            "freqR": {
+              "Float": 1.0
+            },
+            "freqG": {
+              "Float": 1.0
+            },
+            "freqB": {
+              "Float": 1.0
+            },
+            "phaseR": {
+              "Float": 0.0
+            },
+            "phaseG": {
+              "Float": 0.1
+            },
+            "phaseB": {
+              "Float": 0.2
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 25,
+          "slug": "output",
+          "pos": {
+            "x": 1160.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 22,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 23,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 23,
+            "key": "value"
+          },
+          "to": {
+            "node": 24,
+            "key": "t"
+          }
+        },
+        {
+          "from": {
+            "node": 24,
+            "key": "output"
+          },
+          "to": {
+            "node": 25,
+            "key": "input"
+          }
+        }
+      ]
+    }
+  ]
+}

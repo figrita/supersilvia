@@ -29,6 +29,7 @@ use crate::video::reel::{Film, Openings, Reel};
 use crate::video::roll::Roll;
 use crate::video::stills::Stills;
 use crate::video::text::Words;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -141,8 +142,24 @@ struct Still {
 
 /// Where a project's files are.
 pub struct Folder<'a> {
-    pub resolve: &'a dyn Fn(&str) -> PathBuf,
+    /// `None` for one that is on its way into the project.
+    pub resolve: &'a dyn Fn(&str) -> Option<PathBuf>,
     pub cache: &'a Path,
+}
+
+/// What is held of `file`, made now where there is nothing yet and it can be.
+fn held<T>(
+    all: &mut BTreeMap<String, T>,
+    file: String,
+    make: impl FnOnce(&str) -> Option<T>,
+) -> Option<&mut T> {
+    Some(match all.entry(file) {
+        Entry::Occupied(there) => there.into_mut(),
+        Entry::Vacant(empty) => {
+            let made = make(empty.key())?;
+            empty.insert(made)
+        }
+    })
 }
 
 #[derive(Default)]
@@ -222,14 +239,17 @@ impl Pictures {
             short_side: SHORT_SIDE,
             codec,
         };
-        let find =
-            |file: &str| Film::find((folder.resolve)(file), folder.cache.to_path_buf(), settings);
+        let find = |file: &str| {
+            let path = (folder.resolve)(file)?;
+            Some(Film::find(path, folder.cache.to_path_buf(), settings))
+        };
         for film in self.films.values_mut() {
             film.poll();
         }
         for want in near.wants() {
-            if let Some(file) = video(&want.clip.source) {
-                let film = self.films.entry(file).or_insert_with_key(|file| find(file));
+            if let Some(film) = video(&want.clip.source)
+                .and_then(|file| held(&mut self.films, file, |file| find(file)))
+            {
                 film.convert();
             }
         }
@@ -243,9 +263,9 @@ impl Pictures {
         let next = clips()
             .filter_map(|clip| Some((away(clip), video(&clip.source)?)))
             .filter(|(_, file)| self.films.get(file).is_none_or(Film::is_raw))
+            .filter(|(_, file)| (folder.resolve)(file).is_some())
             .min_by_key(|(away, _)| *away);
-        if let Some((_, file)) = next {
-            let film = self.films.entry(file).or_insert_with_key(|file| find(file));
+        if let Some(film) = next.and_then(|(_, file)| held(&mut self.films, file, find)) {
             film.convert();
         }
     }
@@ -256,7 +276,10 @@ impl Pictures {
             let Source::Picture(file) = &want.clip.source else {
                 continue;
             };
-            let open = || Stills::open((folder.resolve)(file));
+            let Some(path) = (folder.resolve)(file) else {
+                continue;
+            };
+            let open = || Stills::open(path.clone());
             let still = self.stills.entry(file.clone()).or_insert_with(|| Still {
                 stills: open(),
                 opened: Instant::now(),
