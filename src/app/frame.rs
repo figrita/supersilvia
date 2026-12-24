@@ -519,7 +519,7 @@ impl eframe::App for App {
         // clipboard away from every field there is. The editor's own focus is the second
         // condition, for the reason `H` and `F` have it: a popped-out picture holding the
         // keyboard is not the editor. Clips are the rows' to copy, which take the same events.
-        if let Edits::Nodes { selection, .. } = self.edits(ui.ctx())
+        if let Edits::Nodes { selection, .. } = self.edits()
             && editor_focused
             && !ui.ctx().egui_wants_keyboard_input()
         {
@@ -620,7 +620,7 @@ impl eframe::App for App {
                 }
             }),
             problems: self.problem_count(),
-            edits: self.edits(ui.ctx()),
+            edits: self.edits(),
             workspace: self
                 .active_workspace()
                 .and_then(|id| self.doc.graph().workspace(id))
@@ -1081,11 +1081,11 @@ pub(super) struct CanvasReading {
 impl App {
     /// What the Edit menu and the clipboard's keys act on: the clips of the timeline in front, or
     /// else the nodes of the canvas there. The one place that says which.
-    fn edits(&self, ctx: &egui::Context) -> Edits {
+    fn edits(&self) -> Edits {
         let on = self.active_workspace();
         if let Some((node, timeline)) = on.and_then(|on| self.doc.graph().timeline_on(on)) {
             let desk = self.desks.get(&node);
-            let clips = desk.map(|desk| desk.clips(ctx, timeline));
+            let clips = desk.map(|desk| desk.clips(timeline, self.copied.is_some()));
             return Edits::Clips(clips.unwrap_or_default());
         }
         // The selection, narrowed to the workspace being looked at. The canvas holds one
@@ -1497,8 +1497,15 @@ impl App {
         for command in out.commands {
             if let crate::command::Command::SetOption { node, key, value } = command {
                 self.choose_option(node, key, value);
-            } else if let Err(err) = self.apply(command) {
+                continue;
+            }
+            let of_timeline = matches!(command, crate::command::Command::EditTimeline { .. });
+            if let Err(err) = self.apply(command) {
                 log::debug!("command refused: {err}");
+                // A clip that does not go where it was put looks like a hand that missed.
+                if of_timeline {
+                    self.media.set_status(format!("not done: {err}"));
+                }
             }
         }
         // After the drag's own moves, so a drop on a tab is the step after them.

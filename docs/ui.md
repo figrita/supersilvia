@@ -4155,7 +4155,8 @@ top of the canvas says what letting go would do, as they do for [a file held ove
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
 
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
-**Files** and **Patches**, each with how many there are. A patch is an Output, under its
+**Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
+A patch is an Output, under its
 workspace's name with its picture as it is now, a second one on a workspace counted; a timeline is
 not among them. Either is dragged onto the rows, which show it as the clip it would be and put it
 down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at the playhead.
@@ -4238,7 +4239,10 @@ letting go puts it back and leaves none.
   moves. Each clip plays on under the other from what its file has, one making up for what the
   other has not, and where neither has enough the picture stands still. Several clips chosen get it
   at every cut they meet at. Several clips are set at once, and a row where they differ shows a
-  dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
+  dash. So does a tick for what only some of them have: a click gives it to the rest, and its color
+  is changed for those that have it. With a line of captions chosen, every line of its row is
+  listed, and taking that one out chooses the one after it. A video and its own sound are one: the
+  picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
@@ -4270,14 +4274,18 @@ rows with their names at the left. **A picture row in front is above one behind,
 down from the middle**, so the line between the two is what stays put: a row a drag makes or takes
 away moves no other. A row of captions is lower than one of pictures, and a sound row between them.
 
-**Clips copied are pasted on any timeline of the project they are of**, and forgotten with it: in
-another, the same names are other files and other patches.
+**Clips copied are pasted on any timeline**, at the seconds they were where the rates differ, and
+a file renamed meanwhile is renamed in them. **In another project they bring their files**, as
+[nodes do](#the-clipboard): each is imported, one that is there already is used as it
+is, and the clips go down as one step when the last of them is there. A patch is a workspace of its
+own project and does not come. Its clips are left out, and a clip shown through one is shown as it
+is. The status line says what came, how many did not and why.
 
 **Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
 again at each moment from the timeline it began on, so what it does depends on where the hand is
 and not on how it got there, and the whole of it is one step to undo. `edit::restating` says it as
 the document has it by then. Back where it began, or put back with `Escape`, it leaves no step
-(`Effects::cancel_timeline`).
+(`Effects::cancel_timeline`). An edit the timeline refuses is not done, and the status line says why.
 
 | A hand | What it does |
 |---|---|
@@ -4332,7 +4340,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
-  about its edge, or chosen in the panel where two touch. A clip moved to where it has room for its
+  about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the
+  one coming in, which has the same ones with the one it is ticked (`ui/timeline/crossings.rs`).
+  With several selected it is every cut they come in at. A clip moved to where it has room for its
   middle goes on the row, and one that has none on the next row out.
 - **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
   outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the

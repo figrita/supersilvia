@@ -278,15 +278,7 @@ pub(super) fn bring_media(
     }
     copied.sort();
     copied.dedup();
-    let came = match copied.as_slice() {
-        [] => None,
-        [one] => Some(format!("pasted with {one}")),
-        many => Some(format!(
-            "pasted with {} files into {}/",
-            many.len(),
-            project::ASSETS
-        )),
-    };
+    let came = pasted_with(&copied);
     let lost = (!missing.is_empty()).then(|| format!("could not find {}", missing.join(", ")));
     let failed = lost.is_some();
     let left = (!linked.is_empty()).then(|| {
@@ -296,6 +288,15 @@ pub(super) fn bring_media(
     });
     let said: Vec<String> = came.into_iter().chain(left).chain(lost).collect();
     (Some(brought), Some((said.join("; "), failed)))
+}
+
+/// What a paste says of the files that came with it, each named once. `None` for none.
+pub(super) fn pasted_with(files: &[impl AsRef<str>]) -> Option<String> {
+    Some(match files {
+        [] => return None,
+        [one] => format!("pasted with {}", one.as_ref()),
+        many => format!("pasted with {} files into {}/", many.len(), project::ASSETS),
+    })
 }
 
 /// What the status line says when there is nowhere to keep a project.
@@ -1200,7 +1201,10 @@ impl App {
             let linked = self.project.linked_out(self.doc.graph());
             match self.project.fork_to(root) {
                 Ok(project) => {
-                    self.project = project;
+                    let was = std::mem::replace(&mut self.project, project);
+                    if let Some(copied) = &mut self.copied {
+                        copied.moved(was.root(), self.project.root());
+                    }
                     self.home = super::Home::Folder;
                     self.hold_project();
                     self.media.refresh_assets(&self.project);

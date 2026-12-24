@@ -150,6 +150,7 @@ front.
 | `Delete` | takes it out and leaves the gap |
 | `Shift`+`Delete` | takes it out and closes the gap |
 | *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
+| *Transition* | how a clip comes in from the one it meets: a cut, a cross-fade, a wipe, a push |
 | *Cut to the beat* | the selected pictures one after another, each for one, two, four or eight beats of the music |
 | *Select from here on* | every clip from there on, on every row, to move together |
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |

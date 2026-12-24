@@ -18,8 +18,9 @@ use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::effects::Chains;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
-use supersilvia::timeline::edit::{self, Change, Edit};
+use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
 use supersilvia::timeline::wave::Wave;
+use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
     Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -27,7 +28,9 @@ use supersilvia::timeline::{
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
-use supersilvia::ui::timeline::{CaptionFile, CarriedPatch, Desk, Film, LetGo, Media, State, View};
+use supersilvia::ui::timeline::{
+    CaptionFile, CarriedPatch, Clipboard, Desk, Film, LetGo, Media, State, View,
+};
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
 
@@ -187,6 +190,7 @@ struct Stage {
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     make_patch: Option<ClipId>,
+    copied: Option<Lifted>,
     captions: Option<CaptionFile>,
     /// How long the last pass of it was.
     took: Duration,
@@ -227,6 +231,7 @@ impl Stage {
             navigate: None,
             dropped: Vec::new(),
             make_patch: None,
+            copied: None,
             captions: None,
             took: Duration::ZERO,
             carry: None,
@@ -294,6 +299,7 @@ impl Stage {
             popped: &[],
             frame: &unread(self.app.graph(), &self.theme),
             ended: None,
+            clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -317,6 +323,7 @@ impl Stage {
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
         self.make_patch = out.patch.or(self.make_patch);
+        self.copied = out.copied.or(self.copied.take());
         self.captions = out.captions.or(self.captions);
         if ui.ctx().input(|i| i.pointer.any_released()) {
             self.app.end_gesture();
@@ -2026,6 +2033,64 @@ fn there_has_to_be_a_beat_to_cut_to() {
     h.get_by_label("Cut to the beat").hover();
     h.run_steps(20);
     h.get_by_label("There is no music with a beat on this timeline.");
+}
+
+#[test]
+fn a_cut_becomes_a_transition_from_the_menu() {
+    let mut h = tab(|stage| {
+        let clips = [(20, 10, 60), (21, 70, 60), (22, 130, 60), (23, 200, 60)];
+        let clips = clips.map(|(id, at, long)| clip(id, video(A), at, long));
+        put(
+            stage,
+            clips.into_iter().map(|c| Clip { from: 2.0, ..c }).collect(),
+        );
+    });
+    let enter = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().enter;
+    let ticked = |h: &mut Tab<'_>, entry| {
+        h.get_by_label("Transition").hover();
+        h.run_steps(4);
+        let toggled = h.get_by_label(entry).accesskit_node().toggled();
+        toggled == Some(egui::accesskit::Toggled::True)
+    };
+    let [first, second, last] = [40.0, 100.0, 205.0].map(|at_| at(&h, at_, "Picture 1"));
+    // Half a second about the cut, and nothing else moves.
+    right_click(&mut h, second);
+    assert!(ticked(&mut h, "Cut"));
+    choose(&mut h, "Push left");
+    let crossed = [
+        place("Picture 1", 10, 78),
+        place("Picture 1", 63, 130),
+        place("Picture 1", 130, 190),
+        place("Picture 1", 200, 260),
+    ];
+    assert_eq!(places(&h), crossed);
+    assert_eq!(enter(&h, 21), Enter::Moved(Crossing::PushLeft));
+    // Another way takes as long.
+    right_click(&mut h, second);
+    assert!(ticked(&mut h, "Push left"));
+    choose(&mut h, "Cross-fade");
+    assert_eq!(places(&h), crossed);
+    assert_eq!(enter(&h, 21), Enter::default());
+    h.state_mut().app.undo();
+    undo(&mut h, "Change transition");
+
+    // The first meets nothing before it, and neither does the last.
+    for alone in [first, last] {
+        right_click(&mut h, alone);
+        assert!(is_off(&h, "Transition"));
+        bare(&mut h, Key::Escape);
+    }
+    // With all of them it is every cut there is.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    right_click(&mut h, first);
+    choose_in(&mut h, "Transition", "Dark fade first");
+    let starts: Vec<Frames> = places(&h).iter().map(|(_, from, _)| *from).collect();
+    assert_eq!(starts, [10, 63, 123, 200]);
+    right_click(&mut h, first);
+    assert!(ticked(&mut h, "Dark fade first"));
+    choose(&mut h, "Cut");
+    let ends: Vec<Frames> = places(&h).iter().map(|(.., to)| *to).collect();
+    assert_eq!(ends, [70, 130, 190, 260]);
 }
 
 #[test]
