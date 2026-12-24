@@ -1140,6 +1140,20 @@ fn a_field_left_for_another_clip_writes_nothing_on_it() {
     }
 }
 
+/// Nor does a drag of a handle on the picture take back a number that was being typed.
+#[test]
+fn a_field_left_for_a_handle_keeps_its_number() {
+    let mut tab = chosen();
+    let number = tab.h.get_by_label_contains("clip opacity ").rect();
+    tab.click(number.center());
+    tab.h.event(egui::Event::Text("0.25".into()));
+    tab.h.step();
+    let (corner, arm) = (tab.frame().right_bottom(), tab.frame().size() / 2.0);
+    tab.drag(corner, &[corner - arm * 0.2, corner - arm * 0.5]);
+    near(tab.knob(10, Knob::Scale), 0.5);
+    near(tab.knob(10, Knob::Opacity), 0.25);
+}
+
 /// *Add line* puts one where nothing is said, and where something is, after it, with the playhead
 /// on it and its words chosen: so lines are typed one after another.
 #[test]
