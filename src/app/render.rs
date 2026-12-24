@@ -113,6 +113,10 @@ impl App {
         if self.recording() {
             return Err("a recording is running: stop it first".to_string());
         }
+        // It would go without them.
+        if let Some(name) = self.imports.coming() {
+            return Err(format!("{name} is still being copied in"));
+        }
         self.synth_runs()?;
         self.playing_output(output)?;
         if settings.frames == 0 {

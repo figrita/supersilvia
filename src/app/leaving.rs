@@ -4,7 +4,7 @@
 //! them.
 //!
 //! **One question stands in front of all four**, while there are unsaved edits or something is
-//! going out ([`super::onair`]). It is asked again where the save it was answered with fails,
+//! going out or being copied ([`super::onair`]). It is asked again where the save it was answered with fails,
 //! and where the copy it was answered with is given up on, so the way out is never lost to
 //! either.
 
@@ -54,6 +54,11 @@ impl Pending {
     pub(super) fn doing(&self) -> &'static str {
         self.words()[1]
     }
+
+    /// Whether the app ends with it.
+    pub(super) fn stops(&self) -> bool {
+        matches!(self, Self::Quit | Self::Restart)
+    }
 }
 
 /// The question, while it is up.
@@ -79,7 +84,7 @@ enum Leave {
 impl App {
     /// Do it, or ask first where there are unsaved edits or the show is going out.
     pub(super) fn guarded(&mut self, ui: &egui::Ui, pending: Pending) {
-        if self.must_ask() {
+        if self.must_ask(&pending) {
             self.ask_to_leave(pending, None);
         } else {
             self.do_pending(ui, pending);
@@ -89,6 +94,7 @@ impl App {
     /// Put the question up, over nothing else that is asking.
     pub(super) fn ask_to_leave(&mut self, pending: Pending, failed: Option<String>) {
         self.project_name_ask = None;
+        self.waiting = None;
         self.leaving = Some(Leaving {
             pending,
             saved: self.project.saved_at(),
@@ -115,7 +121,7 @@ impl App {
             Ok(()) => {
                 self.discarded = None;
                 self.leaving = None;
-                self.do_pending(ui, pending);
+                self.once_copied(ui, pending);
             }
             Err(why) => self.ask_to_leave(pending, Some(why)),
         }
@@ -169,12 +175,29 @@ impl App {
         }
     }
 
-    /// A Quit, an Open or a New held for a render to finish canceling, done once it has.
-    pub(super) fn after_render(&mut self, ui: &eframe::egui::Ui) {
-        if self.waiting.is_some()
-            && !self.rendering()
-            && let Some(pending) = self.waiting.take()
-        {
+    /// Do it once the project is saved: at once, but for a Quit while something is being copied,
+    /// since what was saved is not whole until its media is there.
+    fn once_copied(&mut self, ui: &egui::Ui, pending: Pending) {
+        if pending.stops() && self.imports.busy() {
+            self.waiting = Some(pending);
+        } else {
+            self.do_pending(ui, pending);
+        }
+    }
+
+    /// A Quit, an Open or a New held for a render to finish canceling, or a Quit for what is being
+    /// copied, done once it has. It is asked about again where there have been edits meanwhile.
+    pub(super) fn go_on(&mut self, ui: &eframe::egui::Ui) {
+        let ends = self.waiting.as_ref().is_some_and(Pending::stops);
+        if self.rendering() || ends && self.imports.busy() {
+            return;
+        }
+        let Some(pending) = self.waiting.take() else {
+            return;
+        };
+        if self.dirty() && self.discarded != Some(self.doc.edit()) {
+            self.guarded(ui, pending);
+        } else {
             self.do_pending(ui, pending);
         }
     }
@@ -192,10 +215,10 @@ impl App {
         if leaving.copied {
             self.discarded = None;
             self.leaving = None;
-            self.do_pending(ui, pending);
+            self.once_copied(ui, pending);
             return;
         }
-        let air = self.on_air();
+        let air = self.stopped_by(&pending);
         let dirty = self.dirty();
         let scratch = self.home == Home::Scratch;
         let name = self.project.name();
@@ -242,6 +265,9 @@ impl App {
                 }
                 for line in air.lines() {
                     ui.label(line);
+                }
+                if dirty && air.copying.is_some() {
+                    ui.label("Save waits for that. Without a save it stops.");
                 }
                 if dirty && let Some(going_on) = air.going_on(&pending) {
                     ui.label(going_on);

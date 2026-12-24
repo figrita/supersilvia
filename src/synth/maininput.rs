@@ -738,7 +738,8 @@ impl Live {
             track.ear.rewind();
             track.player.rewind();
         }
-        track.changed |= track.tracks.follow(timeline, resolve, cache);
+        let resolve = |file: &str| Some(resolve(file));
+        track.changed |= track.tracks.follow(timeline, &resolve, cache);
         if track.tracks.waiting() && now.rendering {
             return;
         }

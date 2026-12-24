@@ -357,6 +357,8 @@ impl eframe::App for App {
         self.link.host_mut().stop();
         self.viewer = None;
         self.paint_timer = None;
+        // The threads that copy end wherever they are, and leave nothing half there.
+        self.imports.copies.stop();
     }
 
     /// What winit does not hear, put into the frame's input before egui reads it.
@@ -427,15 +429,18 @@ impl eframe::App for App {
         let timing_paint = self.mark_paint(ui.ctx(), PaintMark::Start);
         // The window's close button, held until the question is answered. `CancelClose` is
         // the only way to keep a window that eframe has already been told to close.
-        if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing && self.must_ask() {
+        if ui.ctx().input(|i| i.viewport().close_requested())
+            && !self.closing
+            && self.must_ask(&Pending::Quit)
+        {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if self.waiting.is_none() {
+            // Asked for again while it waits for a copy, it may stop that.
+            if self.waiting.is_none() || self.imports.busy() {
                 self.ask_to_leave(Pending::Quit, None);
             }
         }
-        // A Quit, an Open or a New the question let go on, once the render it canceled has
-        // ended.
-        self.after_render(ui);
+        // A Quit, an Open or a New the question let go on, once what it waits for has ended.
+        self.go_on(ui);
         // What the tick already did with MIDI, and the editor's half of it: the monitor, a
         // control being learned, and the writes a bound knob made going through the bus so
         // the document and the undo history catch up. The acting happened inside the tick.

@@ -154,6 +154,8 @@ the table below is that the second list is short, and that you know exactly what
 | The report lists exactly the glue that stayed behind: cross-workspace cables, a shared node's other workspaces, missing assets, MIDI | `ExportReport` | `tests/project.rs` |
 | A timeline leaves with the patches its clips play and arrives playing those, each once and all of it one undo step; a clip whose patch did not come shows none that is there | `WorkspaceFile::leaving`, `WorkspaceFile::add_to`, `workspace::follow_patches` | `tests/timeline_export.rs` |
 | A cable of an imported file joins only nodes that came with it | `WorkspaceFile::place` | `tests/workspace.rs` |
+| An import with much media is on screen before it, and nothing opens or misses a file that is not whole | `Project::import_workspace_ahead`, `Assets::is_coming` | `tests/big_media.rs`, `tests/timeline_play.rs` |
+| An export is there whole or not at all, and a project left or quit while it is copied into has every file its save names or was told that it has not | `Copies::place`, `Copies::stop`, `Coming::settle` | `tests/big_media.rs`, `tests/ui.rs` |
 | An import remaps every id and re-points every cable inside the file, and copies its assets in | `Ids::Fresh` and `Project::import_workspace` | `tests/project.rs` |
 | An asset an import cannot find is reported and the rest still arrives | `ImportReport::missing` | `tests/project.rs` |
 | Importing is one undo step, and the command log says where the nodes came from | `Command::ImportWorkspace` | `tests/project.rs` |

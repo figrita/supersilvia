@@ -1452,7 +1452,8 @@ node that shows it. Unless it is a `.ssw`, which is a workspace and is
 with *importing clip.mov…* on the status line: the node is there meanwhile with no file, and the
 reference is set when the copy is whole. A copy is written as `.<name>.part` and renamed, so one
 cut short is never listed as an asset. Where another project is opened first, the import is
-dropped and says so. Picking one out of the picker copies nothing at all: it is
+dropped and says so. A workspace whose media is as much is
+[there before its media](architecture.md#export-and-import). Picking one out of the picker copies nothing at all: it is
 already a reference, and choosing it is one `SetOption`. A copy that fails says so on the status line and leaves the
 option unset, because a node playing nothing is visible and a reference to a file the project
 does not hold would not be. What that buys is in
