@@ -4452,63 +4452,11 @@ kept while the app runs; until then the tiles are there and empty.
   ([media.md](media.md#a-timelines-sound)). It is for every sound that is chosen, stays in the
   pieces of a clip that is cut, and goes to other clips with *Paste attributes*. The wave on the
   row is of the recording.
-- **Ramp** (`side/ramp.rs`, `edit::Ramp`), under the speeds, is a speed that moves in one choice:
-  *Slow in the middle*, *Fast in the middle*, *Slow down* and *Speed up*, [tiles](#tiles) of the line
-  each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, from fast to a
-  quarter of that, over the whole of the clip. **The clip stays on its frames and plays the part it
-  played**: the keys come to the speed it had all in all, so nothing after it moves and no gap opens,
-  and *Even* is that speed again however many were chosen before. A clip near the fastest or the
-  slowest there is gets a flatter one. A sound that is linked is in step on every frame, and where it
-  goes on past its picture it is at the speed there was. The row says *Keys* where the keys are no
-  ramp's, and where a trim has left only a part of a ramp: choosing the ramp again spreads it over
-  the clip as it is.
-- **Layout** (`side/layout.rs`), in Place, is for more than one picture in a frame. Under a row that
-  says which part of the frame a clip is in are [tiles](#tiles), each a small frame of the
-  timeline's own shape with the part filled: *Full*, a third along the longer side, a half, a
-  quarter, or a small one in a corner, a third of the frame each way. **Clips that are on together
-  are dealt out** (`edit::sharing`): with clips of two, three or four rows chosen, and a moment when
-  all of those rows have one on, the tiles are *Side by side* and *Top and bottom*, the one that
-  suits the frame first, or *Three across* (*Three down* in a tall frame) and *One large* beside or
-  over two small, or a *Grid*. The front row has the first cell, and is the brightest in the tile.
-  All the clips chosen on one row have the same cell, since one follows the other there, and none
-  moves in time. Chosen without such a moment, or on more rows than that, each is given the one
-  part. **What puts a picture in its cell is its own numbers** (`edit::laying`), X, Y, Scale and the
-  four crops: it covers the cell, and what is over is cut from it, as much from each side, or so
-  that what was in the middle of what is seen of it stays there. The row says *Custom* once a hand
-  has moved it from there. *Full* puts the seven back where a new clip has them. A layout stands
-  still, so keys on those numbers go, a motion's with them; a motion chosen after it is about where
-  the picture then is. The Turn goes to the nearest quarter, since a picture that leans covers no
-  upright cell, and *Blurred behind*, which is of the whole frame and would be over the others,
-  becomes *Fit inside*. **Gap** is there while a clip is in a third, a half or a quarter: how many
-  pixels of the frame are between the cells, half on either side of each line and none at the
-  frame's own edge. It is read from where the pictures are, like the layout is. Words have no layout
-  and an adjustment has none, and either is left where it is. **After a layout is chosen the handles
-  follow the clip** (`viewer::Handles`): they are at *Crop* for one that has anything cut from it,
-  so what a cell shows of it is dragged into place there, and at *Move* for any other, so words put
-  over it are still moved and scaled. A click on *Handles* is for every clip again.
-- **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
-  *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
-  it has. One of them puts a key
-  on the clip's first frame and one on its last (`edit::animating`), slow at both ends, on those of
-  X, Y and Scale that move. That is all there is of it, so they are changed and taken off like any
-  keys. A pan is the way the view goes, and the picture itself goes the other way. A zoom is a
-  fifth larger at its near end; a pan is 18% of the frame. **No side that was out of the frame
-  comes into it**, whatever its Fit, crop and turn: a pan stays the size it is where the picture
-  has enough over, and comes a fifth nearer where it has not. A side that was seen is seen.
-  *Zoom & pan* is in to the top right, out from the top left, in to the bottom left and out from
-  the bottom right, by the clip's place on its row, so it is the same each time. Another choice
-  takes the place of the last, and *None* takes the keys off and leaves the picture where it was
-  before them, or, of keys made by hand, where they had it at the clip's middle. The row says
-  *Keys* where they are nobody's motion. **A clip trimmed moves over the whole of its new length**: the
-  first key goes with its start and the last with its end, whichever way it was trimmed, and where it
-  plays at another speed, a shorter file takes its place, the look is given to another clip, or the timeline has another rate.
-  Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
-  of a cut, so the movement runs on through it.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
   or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
-  clip begins where it did, what is linked to it ends as much earlier or later, and a motion is over
-  the new length. It stops where the file has no more to play and where the next clip begins: an end
-  drawn over that by hand makes a transition, and a length makes none and makes none longer. **With
+  clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
+  the file has no more to play and where the next clip begins: an end drawn over that by hand makes
+  a transition, and a length makes none and makes none longer. **With
   [Ripple](#a-timelines-rows) on nothing is in the way**, since what comes after each goes with its
   end. Of a video chosen with its own sound it is the picture's. The default is five seconds, or all
   there is left of a file, and it goes to ten minutes, or further for a clip that is longer or has

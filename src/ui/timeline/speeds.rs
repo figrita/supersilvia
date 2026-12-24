@@ -3,8 +3,8 @@
 //! How fast clips go through what they play, as the rows' menus and the panel both change it.
 
 use super::View;
-use crate::timeline::edit::{self, Edit, Paces, Ramp, pacing_all, restating, ripple};
-use crate::timeline::{Clip, Frames, Shape, Source, Timeline};
+use crate::timeline::edit::{Edit, Paces, pacing_all, restating, ripple};
+use crate::timeline::{Clip, Frames, Timeline};
 
 /// The speeds there are to choose, and whether the panel has a button for one as well.
 pub(super) const OFFERED: [(f64, bool); 10] = [
@@ -41,27 +41,13 @@ pub(super) fn pacing(
     of: Paces<'_>,
     set: impl Fn(&mut Clip, Frames),
 ) -> Edit {
-    let then = pacing_all(from, of, |s| shape(view, s), set);
-    changed(view, name, of, &then)
-}
-
-/// `of` at this ramp.
-pub(super) fn ramping(view: &View<'_>, of: Paces<'_>, ramp: Ramp) -> Edit {
-    let then = edit::ramping(view.timeline, of, ramp, |s| shape(view, s));
-    changed(view, "Change ramp", of, &then)
-}
-
-fn shape(view: &View<'_>, source: &Source) -> Shape {
-    view.media.shape(source).unwrap_or_default()
-}
-
-/// The edit that leaves the timeline as `then`, where only the speed of `of` was changed.
-fn changed(view: &View<'_>, name: &'static str, of: Paces<'_>, then: &Timeline) -> Edit {
+    let shape = |source: &_| view.media.shape(source).unwrap_or_default();
+    let then = pacing_all(from, of, shape, set);
     let ids = then.with_links(of.ids);
     let changes = if of.rippling {
-        ripple::between(view.timeline, then)
+        ripple::between(view.timeline, &then)
     } else {
-        restating(view.timeline, then, &ids)
+        restating(view.timeline, &then, &ids)
     };
     Edit::new(name, changes).by(&ids)
 }

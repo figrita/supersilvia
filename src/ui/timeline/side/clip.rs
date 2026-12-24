@@ -206,11 +206,10 @@ fn place(
         // The handles are on one picture.
         let subject = desk.subject(view.timeline).filter(|_| one);
         if let Some(clip) = subject {
-            let now = view.timeline.fps.frame(view.head.at);
             let masks = desk.viewer.masks(view, clip);
             let chosen = match masks {
                 Some(true) => 2,
-                _ => usize::from(desk.viewer.crops(clip, now)),
+                _ => usize::from(desk.viewer.crops()),
             };
             let captions = &["Move", "Crop", "Mask"][..2 + usize::from(masks.is_some())];
             if let Some(i) = rows.segments(ui, "Handles", "handles", captions, Some(chosen)) {
@@ -241,8 +240,6 @@ fn place(
         if let Some(i) = rows.segments(ui, "Mirror", "mirror", &["Off", "On"], mirrored) {
             set(view, out, "Mirror", &pictures.ids, |c| c.mirror = i == 1);
         }
-        super::layout::show(ui, rows, desk, view, pictures, out);
-        super::motion::show(ui, rows, &mut desk.side, view, pictures, out);
     }
     if rows.section(ui, CROP, &mut desk.side) {
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {
