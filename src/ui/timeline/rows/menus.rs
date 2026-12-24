@@ -195,15 +195,16 @@ fn beat(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
 /// How the pictures of a selection come in from the ones they meet.
 fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
     let timeline = acts.view.timeline;
+    let on = crossings::Meeting::on(timeline);
     let meeting = |c: &&Clip| {
         let picture = c.source.kind() == RowKind::Picture;
-        picture && selected.contains(&c.id) && crossings::over(timeline, c).is_some()
+        picture && selected.contains(&c.id) && on.over(c).is_some()
     };
     let meeting: Vec<&Clip> = timeline.clips().filter(meeting).collect();
     ui.add_enabled_ui(acts.open() && !meeting.is_empty(), |ui| {
         let offered = icon::submenu_button(ui, "Transition", |ui| {
             for (label, way) in crossings::ways() {
-                let now = |c: &&Clip| crossings::way(timeline, c) == way;
+                let now = |c: &&Clip| on.way(c) == way;
                 if radio(ui, label, meeting.iter().all(now), true) {
                     acts.enter(&meeting.iter().map(|c| c.id).collect(), way);
                     ui.close();

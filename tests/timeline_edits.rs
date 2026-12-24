@@ -16,7 +16,7 @@ use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::ways::{Enter, Way};
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
-    Clip, ClipId, End, Fps, Frames, Knob, Mark, Row, RowId, Shape, Source, Timeline,
+    Clip, ClipId, End, Fps, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 
 /// Numbers that look random and are the same every run.
@@ -414,4 +414,62 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
             timeline = after;
         }
     }
+}
+
+/// Pictures on one row with a gap between each two, and the sound of each linked to it.
+fn long(count: u32) -> Timeline {
+    let mut rows = [
+        Row::new(RowId(1), RowKind::Picture),
+        Row::new(RowId(2), RowKind::Sound),
+    ];
+    for i in 0..count {
+        let start = Frames::from(i) * 50;
+        for (row, source) in rows.iter_mut().zip([
+            Source::Video("assets/a.mp4".into()),
+            Source::Sound("assets/a.mp4".into()),
+        ]) {
+            let id = 1000 + i * 2 + row.id.0;
+            let mut clip = Clip::new(ClipId(id), source, start, 46);
+            clip.link = Some(1_000_000 + i);
+            row.clips.push(clip);
+        }
+    }
+    let new = Timeline::default();
+    let gone = new.rows.iter().map(|row| Change::RemoveRow(row.id));
+    let rows = rows.into_iter().map(|row| Change::AddRow {
+        row,
+        at: usize::MAX,
+    });
+    new.apply(&gone.chain(rows).collect::<Vec<_>>()).unwrap()
+}
+
+/// **A long selection costs about as much more as there is more of it**: each clip is not looked
+/// for among all the others. The times are far over what these take and far under what they take
+/// where each is.
+#[test]
+fn a_drag_of_a_long_selection_keeps_up() {
+    let quickest = |mut what: Box<dyn FnMut()>| {
+        let took = (0..5).map(|_| {
+            let from = std::time::Instant::now();
+            what();
+            from.elapsed().as_millis()
+        });
+        took.min().unwrap()
+    };
+    let film = long(10_000);
+    let all: BTreeSet<ClipId> = film.clips().map(|c| c.id).collect();
+    let changes = moving(&film, &all, ClipId(1001), 7, 0);
+    assert_eq!(changes.len(), 20_000);
+    let applied = {
+        let film = film.clone();
+        quickest(Box::new(move || drop(film.apply(&changes).unwrap())))
+    };
+    assert!(applied < 300, "{applied} ms to apply");
+
+    let film = long(400);
+    let all: BTreeSet<ClipId> = film.clips().map(|c| c.id).collect();
+    let rippled = quickest(Box::new(move || {
+        drop(ripple::moving(&film, &all, ClipId(1001), 70, 0));
+    }));
+    assert!(rippled < 700, "{rippled} ms to ripple");
 }

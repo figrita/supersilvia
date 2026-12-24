@@ -287,6 +287,9 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Ont
         let let_go = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf());
         (held.collect::<Vec<_>>(), let_go.collect::<Vec<_>>())
     });
+    if held.is_empty() && let_go.is_empty() {
+        return None;
+    }
     let source = |path: &std::path::Path| source_of(&path.to_string_lossy());
     let look = |path: &std::path::Path| is_look(&path.to_string_lossy());
     // A clip has one of them. More, and one on no clip, are left for the app to say so.

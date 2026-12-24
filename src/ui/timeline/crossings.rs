@@ -4,10 +4,10 @@
 //! set.
 
 use super::View;
-use crate::timeline::edit::{Change, before, crossing, setting};
+use crate::timeline::edit::{Change, crossing, meeting, setting};
 use crate::timeline::ways::Enter;
 use crate::timeline::{Clip, ClipId, Fps, Frames, Shape, Source, Timeline};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// The step that is one way and then another.
 pub(super) const STEP: &str = "Change transition";
@@ -17,20 +17,35 @@ pub(super) fn half(fps: Fps) -> Frames {
     fps.nearest(0.5)
 }
 
-/// How many frames `clip` crosses with the one before it: none where the two only meet, and
-/// `None` where they do not.
-pub(super) fn over(timeline: &Timeline, clip: &Clip) -> Option<Frames> {
-    let (_, over) = before(timeline, clip.id)?;
-    // One line of captions is there and then the next is, unless the two were laid over each other.
-    let row = timeline.find(clip.id).map(|(row, _)| row);
-    let said = row.is_some_and(|row| row.captions.is_some());
-    (over > 0 || !said).then_some(over)
-}
+/// The clips that meet the one before them, and for how many frames.
+pub(super) struct Meeting(HashMap<ClipId, Frames>);
 
-/// What a clip that meets another comes in by: `None` is a cut.
-pub(super) fn way(timeline: &Timeline, clip: &Clip) -> Option<Enter> {
-    let crosses = over(timeline, clip).is_some_and(|over| over > 0);
-    crosses.then_some(clip.enter)
+impl Meeting {
+    pub(super) fn on(timeline: &Timeline) -> Self {
+        let mut all = meeting(timeline);
+        // One line of captions is there and then the next is, unless the two were laid over each
+        // other.
+        for row in timeline.rows.iter().filter(|row| row.captions.is_some()) {
+            for clip in &row.clips {
+                if all.get(&clip.id).is_some_and(|(_, over)| *over == 0) {
+                    all.remove(&clip.id);
+                }
+            }
+        }
+        Self(all.into_iter().map(|(id, (_, over))| (id, over)).collect())
+    }
+
+    /// How many frames `clip` crosses with the one before it: none where the two only meet, and
+    /// `None` where they do not.
+    pub(super) fn over(&self, clip: &Clip) -> Option<Frames> {
+        self.0.get(&clip.id).copied()
+    }
+
+    /// What a clip that meets another comes in by: `None` is a cut.
+    pub(super) fn way(&self, clip: &Clip) -> Option<Enter> {
+        let crosses = self.over(clip).is_some_and(|over| over > 0);
+        crosses.then_some(clip.enter)
+    }
 }
 
 /// Every one there is, by what a menu calls it.
