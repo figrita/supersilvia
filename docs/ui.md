@@ -4232,7 +4232,10 @@ letting go puts it back and leaves none.
   moves. Each clip plays on under the other from what its file has, one making up for what the
   other has not, and where neither has enough the picture stands still. Several clips chosen get it
   at every cut they meet at. Several clips are set at once, and a row where they differ shows a
-  dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
+  dash. So does a tick for what only some of them have: a click gives it to the rest, and its color
+  is changed for those that have it. With a line of captions chosen, every line of its row is
+  listed, and taking that one out chooses the one after it. A video and its own sound are one: the
+  picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is

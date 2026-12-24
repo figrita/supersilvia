@@ -658,12 +658,15 @@ fn pitch(ui: &mut Ui, view: &View<'_>, timed: &Set<'_>, slot: Rect, out: &mut Dr
     if sounds.is_empty() {
         return;
     }
-    let keeps = sounds.iter().all(|c| !c.tape);
+    let keeps = !sounds[0].tape;
+    let keeps = sounds.iter().all(|c| c.tape != keeps).then_some(keeps);
     let name = "keep pitch";
     let tick = check::tick(ui, slot, "Keep pitch", keeps, name, view.theme, ZOOM);
     if tick.clicked() {
         let ids = sounds.iter().map(|c| c.id).collect();
-        set(view, out, "Keep pitch", &ids, |c| c.tape = keeps);
+        set(view, out, "Keep pitch", &ids, |c| {
+            c.tape = keeps == Some(true)
+        });
     }
 }
 

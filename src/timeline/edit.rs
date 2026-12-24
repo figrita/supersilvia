@@ -901,8 +901,9 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
 pub const STILL: f64 = 5.0;
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
-/// clips it makes, none of which crosses one that is there. A video brings its sound, linked. The first video on a timeline nobody has set
-/// gives it its frame and its rate, and is at the moment `at` was before it did.
+/// clips it makes, none of which crosses one that is there. A video brings its sound, linked. The
+/// first video on a timeline nobody has set gives it its frame, where it can be one, and its rate,
+/// and is at the moment `at` was before it did.
 pub fn placing(
     timeline: &Timeline,
     media: &[(Source, Shape)],
@@ -917,15 +918,14 @@ pub fn placing(
         let video = media.iter().find(|(s, _)| matches!(s, Source::Video(_)));
         let size = video.and_then(|(_, shape)| shape.size);
         // Even sides, which is what a video file can have.
-        changes.extend(size.map(|(w, h)| Change::Frame(w & !1, h & !1)));
+        let frame = size.map(|(w, h)| Change::Frame(w & !1, h & !1));
         let fps = video.and_then(|(_, shape)| Fps::near(shape.fps?));
-        changes.extend(fps.map(Change::Fps));
-        match timeline.apply(&changes) {
-            Ok(set) => {
+        for change in frame.into_iter().chain(fps.map(Change::Fps)) {
+            if let Ok(set) = timeline.apply(std::slice::from_ref(&change)) {
                 at = set.fps.nearest(timeline.fps.seconds(at));
                 timeline = set;
+                changes.push(change);
             }
-            Err(_) => changes.clear(),
         }
     }
     let mut placed = Vec::new();

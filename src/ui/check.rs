@@ -52,17 +52,20 @@ pub fn width(ui: &Ui, caption: &str, zoom: f32) -> f32 {
 /// Draw one tick with its caption, centerd in `slot`, and hand back its response: `clicked` is
 /// the edit, and the caller hangs any hover text on it.
 ///
+/// `on` is `None` where it is of several things and only some of them are: a dash.
+///
 /// `name` is the accessible name — `{slug}{id}.{key}` — the same shape every other control on
 /// a node reports, so a test or an agent script finds `video1.scope` by it.
 pub fn tick(
     ui: &mut Ui,
     slot: Rect,
     caption: &str,
-    on: bool,
+    on: impl Into<Option<bool>>,
     name: impl crate::ui::Name,
     theme: &Theme,
     zoom: f32,
 ) -> Response {
+    let on = on.into();
     let font = FontId::proportional(theme::font_size(theme::FONT_TINY, zoom));
     let size = BOX * zoom;
     // The caption takes what is left of the slot after the box and the gap, elided from the
@@ -98,22 +101,31 @@ pub fn tick(
             theme.border_normal()
         },
     );
-    if on {
-        mark(painter, square, theme.primary());
+    match on {
+        Some(true) => mark(painter, square, theme.primary()),
+        Some(false) => {}
+        None => {
+            let wide = Stroke::new((size * 0.16).max(1.0), theme.primary());
+            let across = square.x_range().shrink(size * 0.24);
+            painter.hline(across, square.center().y, wide);
+        }
     }
     painter.text(
         Pos2::new(square.max.x + GAP * zoom, slot.center().y),
         Align2::LEFT_CENTER,
         &text,
         font,
-        if on {
+        if on != Some(false) {
             theme.text_secondary()
         } else {
             theme.text_muted()
         },
     );
 
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, true, on, name.to_string()));
+    response.widget_info(|| WidgetInfo {
+        selected: on,
+        ..WidgetInfo::labeled(WidgetType::Checkbox, true, name.to_string())
+    });
     response
 }
 
