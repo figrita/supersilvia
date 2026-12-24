@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
@@ -298,6 +299,7 @@ impl Stage {
             frame: &unread(self.app.graph(), &self.theme),
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
+            held: None,
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -2066,7 +2068,7 @@ fn files_from_outside_are_told_where_they_fell() {
 }
 
 /// What was drawn in the last pass: every line of text that begins so and where it is, and every
-/// circle's place among the clips.
+/// circle's place among the clips, clear of the rows' dots.
 fn seen(h: &Tab<'_>, texts: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
     let (mut said, mut round) = (Vec::new(), Vec::new());
     for shape in &h.output().shapes {
@@ -2077,7 +2079,7 @@ fn seen(h: &Tab<'_>, texts: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
                     said.push(text.visual_bounding_rect());
                 }
             }
-            egui::Shape::Circle(circle) if lanes(h).contains(circle.center) => {
+            egui::Shape::Circle(circle) if lanes(h).shrink(1.0).contains(circle.center) => {
                 round.push(circle.visual_bounding_rect());
             }
             _ => {}
@@ -3761,6 +3763,25 @@ fn automated(stage: &mut Stage, slug: &'static str, key: &'static str) -> (NodeI
     (last(app), to)
 }
 
+/// The port `key` of a new node of this kind beside the patch, with this row or these clips of the
+/// timeline cabled into it.
+fn into_a_patch(stage: &mut Stage, of: Of, slug: &'static str, key: &'static str) -> PortRef {
+    let app = &mut stage.app;
+    let workspace = app.graph().default_workspace();
+    let at = Pos2::ZERO;
+    let add = Command::AddNode {
+        slug,
+        at,
+        workspace,
+    };
+    app.apply(add).unwrap();
+    let made = app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let (to, timeline) = (PortRef::new(made, key), stage.node);
+    app.apply(Command::Tag { timeline, of, to }).unwrap();
+    app.end_gesture();
+    to
+}
+
 /// A row for a mosaic's Cell Freq, which goes from 2 to 50 and stands at 10, and the row's node.
 fn moved_by_keys<'a>() -> (Tab<'a>, NodeId) {
     let mut row = NodeId(0);
@@ -4034,6 +4055,26 @@ fn a_timeline_with_automation_rows() {
         stage.head.at = 1.0;
     });
     h.snapshot("timeline_automation");
+}
+
+/// Rows that go into patches, on heads as narrow as they get: into one node, into three, and into
+/// none, tall rows and captions.
+#[test]
+fn a_timeline_whose_rows_go_into_patches() {
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), |stage| {
+        rich(stage);
+        automated(stage, "perlin", "scale");
+        for (row, slug, key) in [
+            (10, "chromakey", "input"),
+            (11, "layerblend", "background"),
+            (11, "chromakey", "input"),
+            (11, "output", "input"),
+            (12, "mosaic", "cellSize"),
+        ] {
+            into_a_patch(stage, Of::Row(RowId(row)), slug, key);
+        }
+    });
+    h.snapshot("timeline_dots");
 }
 
 #[test]

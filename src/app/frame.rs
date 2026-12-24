@@ -94,7 +94,7 @@ impl App {
             workspaces: self.doc.graph().workspaces(),
             open: &self.project.session().open,
             active: self.project.session().active,
-            dragging: self.canvas.dragging_nodes() || self.canvas.holds_cable(),
+            dragging: self.canvas.dragging_nodes() || self.holds_cable(),
             unsaved: self.dirty(),
             // The frame's to say: only where the readouts stand at the bar's end.
             reserve: 0.0,

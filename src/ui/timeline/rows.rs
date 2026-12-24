@@ -11,6 +11,7 @@ mod acts;
 mod automation;
 mod bar;
 mod clips;
+pub(super) mod dots;
 mod drops;
 mod hand;
 mod heads;

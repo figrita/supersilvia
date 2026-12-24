@@ -182,8 +182,9 @@ hand on its way to another tab is over it, with the cable still in the hand. The
 for it and take it as they do any cable, and until it is let go it hangs from the tab it came in by,
 its own port being on another canvas. The same two reports are joined: `App::follow_cable` counts
 the time the bar's `DropTarget` has been one tab, and activates it. There is one cable in the hand
-for the whole editor (`ui::held`). In front of a tab with no ports, a timeline's or the project
-tab, `Escape` or letting go puts it down, as either does over open canvas. Going there is switching
+for the whole editor (`ui::held`). On a timeline the ports are [the dots of its
+rows](#rows-in-patches). In front of the project tab, which has none, `Escape` or letting go puts it
+down, as either does over open canvas. Going there is switching
 tabs, so it is no edit; the cable it ends in is one.
 
 **Opening, closing and switching are not commands** — neither is reopening. They are the
@@ -4451,6 +4452,7 @@ timeline refuses is not done, and the status line says why.
 | click the time in the bar | type where the playhead goes, and Enter |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| drag the dot at the end of a row's head | take the row [into a patch](#rows-in-patches); a right-click takes its cables off |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
 | click the lock beside it | keep what is on the row as it is, or let it be changed again |
 | drag the line under a row's name | make the row taller or shorter; double-click puts it back |
@@ -4637,13 +4639,30 @@ step, and `Escape` puts it back. Between two keys a number whose scale is by
 ratio goes by ratio.
 
 **Its head** has the number's name, what it is at the playhead, and the tag of the first node it goes
-into, with *+2* after it where it goes into more. *Remove row* takes the node and its cables. A cable
+into, with *+2* after it where it goes into more. Its [dot](#rows-in-patches) is the node's port. *Remove row* takes the node and its cables. A cable
 taken off in the patch leaves the row, which then moves nothing.
 
 A key stays at its moment when the timeline's rate changes, as a clip does. **A copy of a timeline has
 rows that go nowhere**: a number takes one cable, and it has the first one's. A timeline that leaves the
 project takes its rows, with their cables into the patches it plays
 ([architecture.md](architecture.md#export-and-import)).
+
+## Rows in patches
+
+**Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
+any on a canvas: hollow, or full where it has a cable, in the color of what it carries. A row of
+pictures gives its picture, a row of sounds how loud it is, an [automation row](#automation-rows) its
+number. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
+port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
+locked row is read as any other: reading it changes nothing on it.
+
+**What a row goes into is under its name**, the [tag](#the-tag-a-cable-whose-far-end-is-elsewhere) of
+the first node, with its icon and its name, and *+2* after it where there are more. The two switches
+stay on the name's line. A row too low for a second line, as captions are, has the full dot alone,
+which says under the pointer where it goes.
+
+**The tag is a node, and is there while it has a cable** (`nodes::tag`). A cable begins at the row
+itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
 
 ## Patches and effects
 

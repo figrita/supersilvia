@@ -310,6 +310,10 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
     let Some(at) = at.filter(|_| lanes.contains_pointer() && acts.desk.rows.hand.is_none()) else {
         return;
     };
+    if lay.on_dot(at) || acts.view.held.is_some() {
+        acts.desk.rows.hot = None;
+        return;
+    }
     if automation::press(ui, lay, acts, at, pressed) {
         acts.desk.rows.hot = None;
         return;

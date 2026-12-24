@@ -4592,6 +4592,17 @@ pub enum Offer {
     Refuses,
 }
 
+impl Offer {
+    /// The end of the port's name in the accessibility tree.
+    pub fn said(self) -> &'static str {
+        match self {
+            Self::Takes => " (takes the cable)",
+            Self::Converts => " (convertible)",
+            Self::None | Self::Refuses => "",
+        }
+    }
+}
+
 /// How much bigger a port that takes the cable in flight is drawn: silvia's own.
 const TAKES_SCALE: f32 = 1.35;
 /// How far toward white its color goes.
@@ -4636,6 +4647,118 @@ fn port_label(node: &Node, key: &'static str, is_input: bool) -> &'static str {
     .unwrap_or(key)
 }
 
+/// How a port's dot is drawn, wherever it stands.
+#[derive(Debug, Clone, Copy)]
+pub struct DotLook {
+    pub ty: PortType,
+    pub offer: Offer,
+    /// Solid, as an output is and an input with a cable; a ring where not.
+    pub full: bool,
+    /// The pointer is on it or on a cable of its own.
+    pub lit: bool,
+    pub outline: Option<Color32>,
+    /// [`PortLook::fire`].
+    pub fire: f32,
+}
+
+/// Draw a port's dot.
+pub fn dot(
+    painter: &eframe::egui::Painter,
+    center: Pos2,
+    zoom: f32,
+    look: &DotLook,
+    theme: &crate::ui::theme::Theme,
+) {
+    let DotLook {
+        ty,
+        offer,
+        full,
+        lit,
+        outline,
+        fire,
+    } = *look;
+    let r = canvas::PORT_RADIUS * zoom;
+    // Bigger and brighter where the cable in flight can land, so every place it could go is
+    // seen at once. The square that takes it is the same.
+    let (grown, color) = match offer {
+        Offer::Takes => (
+            canvas::PORT_RADIUS * (TAKES_SCALE - 1.0),
+            theme.port(ty).lerp_to_gamma(Color32::WHITE, TAKES_LIFT),
+        ),
+        Offer::Refuses => (0.0, theme.port(ty).gamma_multiply(0.25)),
+        Offer::None | Offer::Converts => (0.0, theme.port(ty)),
+    };
+    let color = if lit && offer != Offer::Refuses {
+        // The same brightening the cable between them takes, so a port and its wire light
+        // as one thing rather than two that happen to agree.
+        color.gamma_multiply(1.4)
+    } else {
+        color
+    };
+    // **The throb**: an action fired here, and the dot says so for a sixth of a second. It is
+    // over the hover brightening rather than instead of it, because the two answer different
+    // questions — *this is the port you are pointing at* and *this just happened* — and a
+    // firing on a port under the pointer must not be the one that cannot be seen.
+    let color = if fire > 0.0 {
+        color.lerp_to_gamma(Color32::WHITE, fire * crate::ui::FIRE_LIFT)
+    } else {
+        color
+    };
+    // The third state a port has while a cable is in flight: the cable cannot land here, but
+    // a node between the two can carry it. A ring of dashes outside the dot, in the port's
+    // own hue — egui has no dashed circle, so it is a dozen short segments on one radius.
+    if offer == Offer::Converts {
+        let ring = r + CONVERTIBLE_GAP * zoom;
+        let step = std::f32::consts::TAU / CONVERTIBLE_DASHES as f32;
+        let half = step * 0.25;
+        let on = |angle: f32| center + vec2(angle.cos(), angle.sin()) * ring;
+        for i in 0..CONVERTIBLE_DASHES {
+            let angle = step * i as f32;
+            painter.line_segment(
+                [on(angle - half), on(angle + half)],
+                Stroke::new(1.0 * zoom, color),
+            );
+        }
+    }
+
+    // Action ports are rounded squares, uniforms diamonds and text a plus, not circles: shape carries the
+    // type as well as color, so the distinction survives a colorblind viewer and a grayscale
+    // theme. A data input with nothing in it is a hole, not a gap: the whole interior is the
+    // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
+    // smaller dot floating inside it. An action port is solid either way.
+    let dot = |fill, stroke| port_shape((center, ty), zoom, grown, fill, stroke);
+    // Grown with the dot, and never filled: a filled input is one with a cable in it.
+    let ring = Stroke::new(1.5 * zoom * (1.0 + grown / canvas::PORT_RADIUS), color);
+    let inside = theme.port_hole(ty);
+    if full {
+        painter.add(dot(color, Stroke::NONE));
+    } else if ty.is_uniform() || ty.is_list() || ty.is_text() {
+        painter.add(dot(inside, ring));
+    } else {
+        painter.add(dot(inside, Stroke::NONE));
+        painter.add(dot(Color32::TRANSPARENT, ring));
+    }
+
+    // **The cable's own color, ringed just outside the dot.** Outside rather than on it, so
+    // the port keeps saying what it *is* — the hue and the shape are this editor's type
+    // system drawn — while the ring says what it is wired to. silvia puts a 3px border on
+    // the element, which is the same ring: CSS grows a border outward too.
+    //
+    // It follows the shape rather than always being a circle, for the reason the shapes
+    // exist: an action port is a square and a uniform is a diamond so the type survives a
+    // colorblind viewer, and a round ring around a square would undo half of that.
+    if let Some(ink) = outline {
+        let stroke = Stroke::new(OUTLINE_WIDTH * zoom, ink);
+        painter.add(port_shape(
+            (center, ty),
+            zoom,
+            grown + OUTLINE_GAP,
+            Color32::TRANSPARENT,
+            stroke,
+        ));
+    }
+}
+
 /// Draw one port dot and return its response.
 pub fn port(
     ui: &mut Ui,
@@ -4656,7 +4779,6 @@ pub fn port(
         fire,
         quiet,
     } = *look;
-    let r = canvas::PORT_RADIUS * t.zoom;
     let hit = port_hit(slot.center, t);
     // Built on demand. Every port of every drawn node came through here building four
     // Strings a frame, for a label egui reads only when the pointer is on the port or an
@@ -4691,11 +4813,7 @@ pub fn port(
             text.push(' ');
             text.push_str(&one_line(words));
         }
-        text.push_str(match offer {
-            Offer::Takes => " (takes the cable)",
-            Offer::Converts => " (convertible)",
-            Offer::None | Offer::Refuses => "",
-        });
+        text.push_str(offer.said());
         text
     };
     let hover = || {
@@ -4723,89 +4841,16 @@ pub fn port(
         text
     };
 
-    // Bigger and brighter where the cable in flight can land, so every place it could go is
-    // seen at once. The square that takes it is the same.
-    let (grown, color) = match offer {
-        Offer::Takes => (
-            canvas::PORT_RADIUS * (TAKES_SCALE - 1.0),
-            theme
-                .port(slot.ty)
-                .lerp_to_gamma(Color32::WHITE, TAKES_LIFT),
-        ),
-        Offer::Refuses => (0.0, theme.port(slot.ty).gamma_multiply(0.25)),
-        Offer::None | Offer::Converts => (0.0, theme.port(slot.ty)),
+    let full = connected || !slot.is_input || slot.ty == PortType::Action;
+    let look = DotLook {
+        ty: slot.ty,
+        offer,
+        full,
+        lit,
+        outline,
+        fire,
     };
-    let color = if lit && offer != Offer::Refuses {
-        // The same brightening the cable between them takes, so a port and its wire light
-        // as one thing rather than two that happen to agree.
-        color.gamma_multiply(1.4)
-    } else {
-        color
-    };
-    // **The throb**: an action fired here, and the dot says so for a sixth of a second. It is
-    // over the hover brightening rather than instead of it, because the two answer different
-    // questions — *this is the port you are pointing at* and *this just happened* — and a
-    // firing on a port under the pointer must not be the one that cannot be seen.
-    let color = if fire > 0.0 {
-        color.lerp_to_gamma(Color32::WHITE, fire * crate::ui::FIRE_LIFT)
-    } else {
-        color
-    };
-    let painter = ui.painter();
-
-    // The third state a port has while a cable is in flight: the cable cannot land here, but
-    // a node between the two can carry it. A ring of dashes outside the dot, in the port's
-    // own hue — egui has no dashed circle, so it is a dozen short segments on one radius.
-    if offer == Offer::Converts {
-        let ring = r + CONVERTIBLE_GAP * t.zoom;
-        let step = std::f32::consts::TAU / CONVERTIBLE_DASHES as f32;
-        let half = step * 0.25;
-        let on = |angle: f32| slot.center + vec2(angle.cos(), angle.sin()) * ring;
-        for i in 0..CONVERTIBLE_DASHES {
-            let angle = step * i as f32;
-            painter.line_segment(
-                [on(angle - half), on(angle + half)],
-                Stroke::new(1.0 * t.zoom, color),
-            );
-        }
-    }
-
-    // Action ports are rounded squares, uniforms diamonds and text a plus, not circles: shape carries the
-    // type as well as color, so the distinction survives a colorblind viewer and a grayscale
-    // theme. A data input with nothing in it is a hole, not a gap: the whole interior is the
-    // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
-    // smaller dot floating inside it. An action port is solid either way.
-    let dot = |fill, stroke| port_shape(slot, t.zoom, grown, fill, stroke);
-    // Grown with the dot, and never filled: a filled input is one with a cable in it.
-    let ring = Stroke::new(1.5 * t.zoom * (1.0 + grown / canvas::PORT_RADIUS), color);
-    let inside = theme.port_hole(slot.ty);
-    if connected || !slot.is_input || slot.ty == PortType::Action {
-        painter.add(dot(color, Stroke::NONE));
-    } else if slot.ty.is_uniform() || slot.ty.is_list() || slot.ty.is_text() {
-        painter.add(dot(inside, ring));
-    } else {
-        painter.add(dot(inside, Stroke::NONE));
-        painter.add(dot(Color32::TRANSPARENT, ring));
-    }
-
-    // **The cable's own color, ringed just outside the dot.** Outside rather than on it, so
-    // the port keeps saying what it *is* — the hue and the shape are this editor's type
-    // system drawn — while the ring says what it is wired to. silvia puts a 3px border on
-    // the element, which is the same ring: CSS grows a border outward too.
-    //
-    // It follows the shape rather than always being a circle, for the reason the shapes
-    // exist: an action port is a square and a uniform is a diamond so the type survives a
-    // colorblind viewer, and a round ring around a square would undo half of that.
-    if let Some(ink) = outline {
-        let stroke = Stroke::new(OUTLINE_WIDTH * t.zoom, ink);
-        painter.add(port_shape(
-            slot,
-            t.zoom,
-            grown + OUTLINE_GAP,
-            Color32::TRANSPARENT,
-            stroke,
-        ));
-    }
+    dot(ui.painter(), slot.center, t.zoom, &look, theme);
 
     let response = ui.interact(
         hit,
@@ -4838,9 +4883,14 @@ const LIST_EDGE: f32 = 1.0;
 /// the right, so a list reads as several of the uniform's diamond — a plus for text, and a circle
 /// for everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two cannot
 /// disagree about the shape.
-fn port_shape(slot: &PortSlot, zoom: f32, gap: f32, fill: Color32, stroke: Stroke) -> Shape {
-    let c = slot.center;
-    if slot.ty == PortType::Action {
+fn port_shape(
+    (c, ty): (Pos2, PortType),
+    zoom: f32,
+    gap: f32,
+    fill: Color32,
+    stroke: Stroke,
+) -> Shape {
+    if ty == PortType::Action {
         let side = (canvas::ACTION_PORT_RADIUS + gap) * 2.0 * zoom;
         let square = Rect::from_center_size(c, vec2(side, side));
         let corner = CornerRadius::same((side * 0.25) as u8);
@@ -4866,7 +4916,7 @@ fn port_shape(slot: &PortSlot, zoom: f32, gap: f32, fill: Color32, stroke: Strok
             stroke: stroke.into(),
         })
     };
-    if slot.ty.is_list() {
+    if ty.is_list() {
         // Each diamond a little smaller than a uniform's, so the pair spans about what one
         // port does. A filled pair would merge into one blob, so the front one is edged in a
         // darker shade of its fill where no stroke is asked for.
@@ -4882,10 +4932,10 @@ fn port_shape(slot: &PortSlot, zoom: f32, gap: f32, fill: Color32, stroke: Strok
             diamond(c + vec2(half, 0.0), r, fill, edge),
         ]);
     }
-    if slot.ty.is_uniform() {
+    if ty.is_uniform() {
         return diamond(c, r, fill, stroke);
     }
-    if slot.ty.is_text() {
+    if ty.is_text() {
         return plus(c, r, fill, stroke);
     }
     Shape::Circle(CircleShape {

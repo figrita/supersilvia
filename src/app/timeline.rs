@@ -191,6 +191,7 @@ impl App {
             frame: &frame,
             ended: self.render_ended(node),
             clipboard: self.clipboard(node),
+            held: self.canvas.held(),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -204,6 +205,9 @@ impl App {
         }
         for command in out.transport {
             self.timeline_transport(node, command);
+        }
+        if let Some(cable) = out.cable {
+            self.canvas.hold(cable);
         }
         if let Some(line) = out.said {
             self.say(line);

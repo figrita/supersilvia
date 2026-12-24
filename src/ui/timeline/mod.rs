@@ -22,10 +22,11 @@ use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::{Clip, ClipId, Frames, Given, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
+use crate::ui::held::HeldCable;
 use crate::ui::maininput::Carried;
 use crate::ui::theme::Theme;
 use crate::ui::{CanvasFrame, Effects, OutputReadout, RenderView};
-use eframe::egui::{self, Rect, TextureId, Ui, Vec2, vec2};
+use eframe::egui::{self, Pos2, Rect, TextureId, Ui, Vec2, vec2};
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
@@ -57,6 +58,8 @@ pub struct View<'a> {
     pub ended: Option<Ended<'a>>,
     /// The clips last copied.
     pub clipboard: Clipboard<'a>,
+    /// The cable in the hand.
+    pub held: Option<&'a HeldCable>,
 }
 
 impl View<'_> {
@@ -309,6 +312,10 @@ pub struct Drawn {
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
+    /// A cable that has just been taken up at a row's dot.
+    pub cable: Option<HeldCable>,
+    /// Where the one in the hand comes out of a dot here.
+    wire: Option<Pos2>,
 }
 
 /// Where files were let go of.
@@ -428,6 +435,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
     say_stays(ui, desk, view, &mut out);
+    if let Some(held) = view.held {
+        rows::dots::wire(ui, held, out.wire, view.frame.prefs.cable_droop);
+    }
     let ctx = ui.ctx();
     desk.rows.keyboard_elsewhere = ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx);
     out.rows = Some(bottom);

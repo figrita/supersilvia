@@ -10,6 +10,7 @@ use super::time;
 use super::verbs::Reach;
 use crate::graph::NodeId;
 use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
+use crate::ui::canvas::{PORT_HIT_SCALE, PORT_RADIUS};
 use eframe::egui::{Pos2, Rect};
 use std::collections::HashMap;
 
@@ -204,6 +205,22 @@ impl Lay {
             let y = y..=y + AUTOMATION;
             (*id, Rect::from_x_y_ranges(self.lanes.x_range(), y))
         })
+    }
+
+    /// Where the dot of the row at `rect` is taken hold of, half of it over the lanes.
+    pub fn dot(&self, rect: Rect) -> Rect {
+        let side = PORT_RADIUS * PORT_HIT_SCALE;
+        let at = Pos2::new(self.lanes.min.x, rect.center().y);
+        // Clear of the line under a row, which is taken hold of as well.
+        let tall = side.min(rect.height() - 6.0);
+        Rect::from_center_size(at, eframe::egui::vec2(side, tall))
+    }
+
+    /// Whether this is on the dot of a row.
+    pub fn on_dot(&self, at: Pos2) -> bool {
+        let rows = self.rows.iter().map(|lane| lane.rect);
+        let rows = rows.chain(self.automation().map(|(_, rect)| rect));
+        rows.into_iter().any(|rect| self.dot(rect).contains(at))
     }
 
     /// Where a frame is, or a part of one.

@@ -20,7 +20,7 @@ pub mod emoji;
 pub mod eyedropper;
 pub mod far;
 pub mod formula;
-mod held;
+pub mod held;
 pub mod history;
 pub mod icon;
 pub mod keycap;
@@ -64,7 +64,7 @@ use crate::nodes::automationrow;
 use crate::render::Fit;
 use canvas::Transform;
 use eframe::egui::{Key, KeyboardShortcut, Modifiers, Pos2, Rect, Sense, Stroke, Ui, vec2};
-use held::{HeldCable, orient};
+use held::{End, HeldCable, orient};
 use node_widget::{Offer, PortSlot};
 
 pub use context::{CanvasFrame, Effects, NodeCtx};
@@ -709,7 +709,7 @@ impl CanvasState {
     }
 
     /// Whether nodes are in hand, as the last canvas pass left them. The tab bar is drawn
-    /// before the canvas, so this and [`Self::holds_cable`] are what tell it to light a tab up.
+    /// before the canvas, so this and [`Self::held`] are what tell it to light a tab up.
     pub fn dragging_nodes(&self) -> bool {
         !self.drag_offsets.is_empty()
     }
@@ -2021,8 +2021,8 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
     // --- the cable being dragged --------------------------------------------------------
     if let (Some(held), Some(p)) = (&state.held, pass.pointer) {
         // With its port on another tab it hangs from where it came in.
-        let port = pass.find(held.end).map(|slot| slot.center);
-        let from = port.or(held.through);
+        let port = held.end.port().and_then(|end| pass.find(end));
+        let from = port.map(|slot| slot.center).or(held.through);
         let from = from.unwrap_or(pass.view.rect.center_top());
         held.paint(&pass.view.painter, (from, p), prefs.cable_droop);
     }
@@ -2204,7 +2204,7 @@ fn ports(
         // illegal connection is not rejected, it is unofferable. The port the cable came out
         // of is none of the three.
         let held = state.held.as_mut();
-        let offer = held.map_or(Offer::None, |held| held.offers(graph)(slot.port));
+        let offer = held.map_or(Offer::None, |held| held.on(graph).offer(slot.port));
         // An input publishes nothing, so only an output has a value to carry.
         let (published, published_color) = if slot.is_input {
             (None, None)
@@ -2236,7 +2236,7 @@ fn ports(
             // anyway and the walk simply moves on, which is what silvia does too — the step is
             // a position on a circle, not a scarce thing.
             let hue = pass.frame.prefs.phi_cables.then(|| state.take_cable_hue());
-            state.held = Some(HeldCable::new(slot.port, slot.ty, hue));
+            state.held = Some(HeldCable::new(End::Port(slot.port), slot.ty, hue, None));
         }
         if response.clicked() && look.connected {
             fx.commands.push(Command::Disconnect { to: slot.port });
@@ -2370,7 +2370,8 @@ fn far_name(frame: &CanvasFrame<'_>, id: NodeId) -> Option<String> {
 
 /// The pill for one end of a cable that is elsewhere, with its near edge at `at`, and where it
 /// is. `end` is that port and `near` the one here, `from_there` whether the cable comes from it;
-/// `within` is [`node_widget::Tag::within`].
+/// `within` is [`node_widget::Tag::within`]. Beside a node it has the name of the other
+/// workspace, and on a row of a timeline, where each may go into the same patch, the node's.
 fn far_end(
     ui: &mut Ui,
     at: Pos2,
@@ -2389,6 +2390,7 @@ fn far_end(
     } else {
         format!("tag to {there} on {} from {here}", home.name)
     };
+    let on_row = frame.graph.timeline_of(near.node).is_some();
     let hover = far_name(frame, end.node)?;
     let hover = if is_open {
         format!("{hover} — click to show it")
@@ -2399,7 +2401,7 @@ fn far_end(
         icon: far.def.icon,
         // A row of a timeline is no node to look at, and has its tab's mark.
         mark: tabs::icon_of(home.kind).filter(|_| !home.kind.is_canvas()),
-        label: &home.name,
+        label: if on_row { far.def.label } else { &home.name },
         name: &name,
         hover: &hover,
         ty,
@@ -3396,12 +3398,11 @@ struct Refused {
 /// What a cable in flight is told at `p`: why the port there will not take it, or how a picture
 /// gets into the Main Mixer. `None` where it can land, and over open canvas.
 fn refused_at(held: &mut HeldCable, pass: &Pass<'_>, p: Pos2) -> Option<String> {
-    let src = held.end;
     let graph = pass.frame.graph;
     if pass.frame.mixer.is_some_and(|r| r.contains(p)) {
-        let output = graph.get(src.node).is_some_and(|n| n.def.is_output);
+        let from = held.end.port().and_then(|end| graph.get(end.node));
         return Some(
-            if output {
+            if from.is_some_and(|n| n.def.is_output) {
                 "Press Show on A on this Output"
             } else {
                 "Cable this into an Output, then press Show on A there"
@@ -3410,23 +3411,22 @@ fn refused_at(held: &mut HeldCable, pass: &Pass<'_>, p: Pos2) -> Option<String> 
         );
     }
     let port = pass.hover.port?;
-    if held.offers(graph)(port) != Offer::Refuses {
+    if held.on(graph).offer(port) != Offer::Refuses {
         return None;
     }
-    refusal_words(graph, held.reach(graph), src, port)
+    refusal_words(graph, held.on(graph).lands(port), port)
 }
 
-/// Why a cable from `a` cannot land on `b`, in the words a hand reads: `ConnectError`, said
+/// Why the cable cannot land on this port, in the words a hand reads: `ConnectError`, said
 /// as what the two ports carry rather than what the graph calls them.
 fn refusal_words(
     graph: &Graph,
-    reach: &crate::graph::Reach,
-    a: PortRef,
-    b: PortRef,
+    lands: Option<Result<(), crate::graph::ConnectError>>,
+    port: PortRef,
 ) -> Option<String> {
     use crate::graph::ConnectError;
-    let Some((from, to)) = orient(graph, a, b) else {
-        let output = graph.get(a.node)?.output(a.key).is_some();
+    let Some(lands) = lands else {
+        let output = graph.get(port.node)?.output(port.key).is_some();
         return Some(
             if output {
                 "An output can't take a cable"
@@ -3436,7 +3436,7 @@ fn refusal_words(
             .to_owned(),
         );
     };
-    match graph.can_connect_within(reach, from, to) {
+    match lands {
         Err(ConnectError::SelfConnection(_)) => Some("A node can't feed itself".to_owned()),
         Err(ConnectError::WouldCycle { .. }) => Some("This would make a loop".to_owned()),
         Err(ConnectError::Inactive(_)) => Some("The time mode puts this row away".to_owned()),
@@ -3516,7 +3516,6 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
     let Some(mut held) = state.held.take() else {
         return;
     };
-    let src = held.end;
     // The port under the pointer by the same test the hover makes, so a cable lands on the
     // port that lit under it and on no other: the nearest whose square holds the pointer, of
     // those it can land on, and only then those a node between the two could carry it to.
@@ -3526,25 +3525,27 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
     let near = |pick: &dyn Fn(&PortSlot) -> bool, p: Pos2| {
         node_widget::port_at(&pass.slots, &pass.bodies, p, &t, pick)
     };
-    let hue = held.hue;
-    let offers = held.offers(graph);
+    let (src, hue) = (held.end.clone(), held.hue);
+    let asking = held.on(graph);
     let mut landed = false;
     let mut missed = false;
     if let Some(p) = pass.on_canvas {
         let over = pass.body_at(p);
-        if let Some(target) = near(&|s| offers(s.port) == Offer::Takes, p)
-            && let Some((from, to)) = orient(graph, src, target.port)
-        {
+        if let Some(target) = near(&|s| asking.offer(s.port) == Offer::Takes, p) {
+            let ends = src.port().and_then(|src| orient(graph, src, target.port));
             // The wire in flight keeps the color it has been wearing: the command lands next
             // frame, and the cable it makes finds its step already here rather than taking a
             // fresh one and changing color as it connects.
-            if let Some(step) = hue {
-                state.cable_hues.insert((from, to), step);
+            if let Some((ends, step)) = ends.zip(hue) {
+                state.cable_hues.insert(ends, step);
             }
-            fx.commands.push(Command::Connect { from, to });
+            fx.commands.push(match ends {
+                Some((from, to)) => Command::Connect { from, to },
+                None => src.cable_to(target.port),
+            });
             landed = true;
-        } else if let Some(target) = near(&|s| offers(s.port) == Offer::Converts, p)
-            && let Some((from, to)) = orient(graph, src, target.port)
+        } else if let Some(target) = near(&|s| asking.offer(s.port) == Offer::Converts, p)
+            && let Some((from, to)) = src.port().and_then(|src| orient(graph, src, target.port))
         {
             // A cable released on a convertible port is not dropped: the menu opens at the
             // port and the cable is waiting on an answer.
@@ -3557,13 +3558,16 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
         } else if near(&|_| true, p).is_none() {
             match over {
                 // Only with Ctrl held: letting go in the open is how a cable is given up on.
-                None if ui.input(|i| i.modifiers.command) => loose_cable(state, pass, src, p),
+                None if ui.input(|i| i.modifiers.command) => {
+                    if let Some(src) = src.port() {
+                        loose_cable(state, pass, src, p);
+                    }
+                }
                 None => {}
-                Some(node) => missed = node != src.node,
+                Some(node) => missed = src.port().is_none_or(|src| src.node != node),
             }
         }
     }
-    drop(offers);
     let mut words = |at| {
         if missed {
             return Some("Let go on one of its ports".to_owned());
@@ -3595,7 +3599,7 @@ fn gesture_cursor(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>) {
     let graph = pass.frame.graph;
     let icon = if let Some(held) = &mut state.held {
         let on = pass.hover.port;
-        if on.is_some_and(|port| held.offers(graph)(port) == Offer::Refuses) {
+        if on.is_some_and(|port| held.on(graph).offer(port) == Offer::Refuses) {
             CursorIcon::NotAllowed
         } else {
             CursorIcon::Grabbing

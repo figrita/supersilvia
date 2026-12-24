@@ -777,36 +777,15 @@ impl Graph {
             .nodes
             .get(&from.node)
             .ok_or(ConnectError::NoSuchNode(from.node))?;
-        let to_node = self
-            .nodes
-            .get(&to.node)
-            .ok_or(ConnectError::NoSuchNode(to.node))?;
 
         let from_port = from_node
             .output(from.key)
             .ok_or(ConnectError::NoSuchPort(from))?;
-        let to_port = to_node.input(to.key).ok_or(ConnectError::NoSuchPort(to))?;
 
         if from.node == to.node {
             return Err(ConnectError::SelfConnection(from.node));
         }
-
-        if crate::nodes::timing::is_inactive(to_node, to.key) {
-            return Err(ConnectError::Inactive(to));
-        }
-
-        if from_port.ty.is_data() != to_port.ty.is_data() {
-            return Err(ConnectError::ActionMismatch {
-                from: from_port.ty,
-                to: to_port.ty,
-            });
-        }
-        if !lands(from_port, to_port) {
-            return Err(ConnectError::TypeMismatch {
-                from: from_port.ty,
-                to: to_port.ty,
-            });
-        }
+        self.can_take(from_port.ty, to)?;
 
         // Only an immediate data loop can deadlock the compiler. Action edges are CPU
         // events, and a loop through a delayed port is feedback: the consumer reads a
@@ -818,6 +797,24 @@ impl Graph {
             });
         }
 
+        Ok(())
+    }
+
+    /// Whether an input takes a cable that carries this, wherever it comes from: all there is to ask
+    /// of one from a node that is made with it (`nodes::tag`), which nothing goes into.
+    pub fn can_take(&self, from: PortType, to: PortRef) -> Result<(), ConnectError> {
+        let node = self.get(to.node).ok_or(ConnectError::NoSuchNode(to.node))?;
+        let port = node.input(to.key).ok_or(ConnectError::NoSuchPort(to))?;
+        if crate::nodes::timing::is_inactive(node, to.key) {
+            return Err(ConnectError::Inactive(to));
+        }
+        let to = port.ty;
+        if from.is_data() != to.is_data() {
+            return Err(ConnectError::ActionMismatch { from, to });
+        }
+        if !lands(from, port) {
+            return Err(ConnectError::TypeMismatch { from, to });
+        }
         Ok(())
     }
 
@@ -1385,7 +1382,7 @@ impl Graph {
                         .get(&c.from.node)
                         .and_then(|n| n.output(c.from.key));
                     let target = self.nodes.get(&c.to.node).and_then(|n| n.input(c.to.key));
-                    matches!((source, target), (Some(from), Some(to)) if !lands(from, to))
+                    matches!((source, target), (Some(from), Some(to)) if !lands(from.ty, to))
                 })
                 .copied()
                 .collect();
@@ -1626,10 +1623,10 @@ impl Graph {
     }
 }
 
-/// May a cable out of `from` land on `to`? Where the types feed, and where a list meets a
+/// May a cable that carries `from` land on `to`? Where the types feed, and where a list meets a
 /// dual input that takes one ([`PortDef::takes_list`]).
-fn lands(from: &PortDef, to: &PortDef) -> bool {
-    from.ty.feeds(to.ty) || (from.ty == PortType::ListNumber && to.dual && to.takes_list)
+fn lands(from: PortType, to: &PortDef) -> bool {
+    from.feeds(to.ty) || (from == PortType::ListNumber && to.dual && to.takes_list)
 }
 
 /// The type a node's definition gives one of its inputs, which a dual input's effective type

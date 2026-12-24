@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The way of a row into the patches: the dot at the right edge of its head, and under its name
+//! the tag of what it goes into.
+//!
+//! **A dot is an output like a node's**, and the cable that begins or ends at it is the one in the
+//! hand everywhere ([`crate::ui::held`]). An automation row is a node and has its port. A row of
+//! clips has a tag, which is there while it has a cable, so a first one begins at the row itself
+//! ([`End::Tag`]).
+
+use super::acts::Acts;
+use super::lay::Lay;
+use super::{automation, heads};
+use crate::graph::PortType::{self, UniformNumber};
+use crate::graph::{Graph, NodeId, PortRef};
+use crate::nodes::automationrow::VALUE;
+use crate::nodes::tag;
+use crate::timeline::tag::Of;
+use crate::timeline::{Row, RowKind, Timeline};
+use crate::ui::held::{End, HeldCable};
+use crate::ui::node_widget::{self, DotLook, Offer};
+use crate::ui::theme;
+use eframe::egui::{
+    Align2, CursorIcon, Id, Pos2, Rangef, Rect, Sense, Ui, UiBuilder, WidgetType, pos2, vec2,
+};
+
+/// The room for how many more patches a row goes into, beside the first one's tag.
+const MORE_ROOM: f32 = 26.0;
+
+/// What a tag of rows or clips of this kind carries, and the key of its port.
+pub(in crate::ui::timeline) fn carried(kind: RowKind) -> (PortType, &'static str) {
+    let (def, key) = tag::of(kind);
+    (def.output(key).map_or(UniformNumber, |port| port.ty), key)
+}
+
+/// A row's way out.
+pub(super) struct Out {
+    end: End,
+    ty: PortType,
+    /// The port its cables come from, where there are any.
+    from: Option<PortRef>,
+}
+
+impl Out {
+    pub fn of(graph: &Graph, timeline: NodeId, row: &Row) -> Self {
+        let (ty, key) = carried(row.kind);
+        let of = Of::Row(row.id);
+        let tag = graph.tags_of(timeline).find(|(_, held)| **held == of);
+        Self {
+            end: End::Tag { timeline, of },
+            ty,
+            from: tag.map(|(id, _)| PortRef::new(id, key)),
+        }
+    }
+
+    pub fn of_automation(graph: &Graph, row: NodeId) -> Self {
+        let port = PortRef::new(row, VALUE);
+        Self {
+            end: End::Port(port),
+            ty: UniformNumber,
+            from: graph.targets_of(port).next().map(|_| port),
+        }
+    }
+
+    /// Whether it goes anywhere.
+    pub fn is_tagged(&self) -> bool {
+        self.from.is_some()
+    }
+
+    /// Where it goes: one port of each node.
+    fn into(&self, graph: &Graph) -> Vec<PortRef> {
+        let mut into: Vec<PortRef> = Vec::new();
+        for to in self.from.iter().flat_map(|from| graph.targets_of(*from)) {
+            if into.iter().all(|seen| seen.node != to.node) {
+                into.push(to);
+            }
+        }
+        into
+    }
+
+    /// The tag of the first node it goes into, and how many more there are, which says them all.
+    pub fn tag(&self, ui: &mut Ui, room: Rangef, y: f32, acts: &mut Acts<'_, '_>) {
+        let frame = acts.view.frame;
+        let into = self.into(acts.view.graph);
+        let Some((from, (first, rest))) = self.from.zip(into.split_first()) else {
+            return;
+        };
+        let left = room.span() - if rest.is_empty() { 0.0 } else { MORE_ROOM };
+        let (at, end) = (pos2(room.min, y), ([from, *first], self.ty, false));
+        let fx = &mut acts.out.effects;
+        let drawn = crate::ui::far_end(ui, at, frame, end, (1.0, Some(left)), fx);
+        if let Some(first) = drawn.filter(|_| !rest.is_empty()) {
+            let more = Rect::from_x_y_ranges(first.max.x..=room.max, first.y_range());
+            let ink = acts.view.theme.tag_text(self.ty);
+            let font = theme::ui_font(theme::FONT_TINY);
+            let (at, said) = (
+                more.left_center() + vec2(5.0, 0.0),
+                format!("+{}", rest.len()),
+            );
+            ui.painter().text(at, Align2::LEFT_CENTER, &said, font, ink);
+            let rest = named(acts, rest);
+            let response = ui.interact(more, ui.id().with(("more", from.node)), Sense::hover());
+            crate::ui::accessible(&response, WidgetType::Label, format!("{said}: {rest}"));
+            response.on_hover_text(rest);
+        }
+    }
+}
+
+/// These nodes, and where they are, a line each.
+fn named(acts: &Acts<'_, '_>, into: &[PortRef]) -> String {
+    let names = into.iter();
+    let names = names.filter_map(|to| crate::ui::far_name(acts.view.frame, to.node));
+    names.collect::<Vec<_>>().join("\n")
+}
+
+/// Every row's dot, over the line the rows begin at.
+pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &Timeline) {
+    let both = lay.heads.union(lay.lanes);
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(both));
+    ui.set_clip_rect(both.intersect(ui.clip_rect()));
+    let (graph, node) = (acts.view.graph, acts.view.node);
+    for lane in &lay.rows {
+        if let Some(row) = timeline.row(lane.id) {
+            let (id, name) = (ui.id().with(("dot", row.id)), timeline.row_name(row.id));
+            let out = Out::of(graph, node, row);
+            dot(&ui, (id, lay.dot(lane.rect)), acts, (&name, &out));
+        }
+    }
+    for row in automation::rows(lay, graph) {
+        let name = heads::called(&row.row.name, row.id);
+        let out = Out::of_automation(graph, row.id);
+        let id = ui.id().with(("dot", row.id));
+        dot(&ui, (id, lay.dot(row.rect)), acts, (&name, &out));
+    }
+}
+
+fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&str, &Out)) {
+    if !hit.intersects(ui.clip_rect()) {
+        return;
+    }
+    let (view, at) = (acts.view, hit.center());
+    let response = ui.interact(hit, id, Sense::click_and_drag());
+    let offer = view.held.map_or(Offer::None, |held| {
+        held.offered(view.graph, &out.end, out.ty)
+    });
+    let called = format!("Drag {name} into a patch{}", offer.said());
+    crate::ui::accessible(&response, WidgetType::Other, &called);
+    crate::ui::cursor(&response, CursorIcon::Grab);
+    let look = DotLook {
+        ty: out.ty,
+        offer,
+        full: out.from.is_some(),
+        lit: response.hovered(),
+        outline: None,
+        fire: 0.0,
+    };
+    node_widget::dot(ui.painter(), at, 1.0, &look, view.theme);
+    if view.held.is_some_and(|held| held.end == out.end) {
+        acts.out.wire = Some(at);
+    }
+    if response.drag_started() {
+        acts.out.cable = Some(HeldCable::new(out.end.clone(), out.ty, None, None));
+    }
+    let let_go = ui.input(|i| i.pointer.any_released()) && ui.rect_contains_pointer(hit);
+    if offer == Offer::Takes
+        && let_go
+        && let Some(to) = view.held.and_then(|held| held.end.port())
+    {
+        acts.out.effects.commands.push(out.end.cable_to(to));
+    }
+    // As on any output.
+    if response.secondary_clicked()
+        && let Some(from) = out.from
+    {
+        let cut = crate::command::Command::DisconnectPort(from);
+        acts.out.effects.commands.push(cut);
+    }
+    let into = out.into(view.graph);
+    let into = (!into.is_empty()).then(|| format!("\nInto {}", named(acts, &into)));
+    response.on_hover_text(format!("Drag into a patch{}", into.unwrap_or_default()));
+}
+
+/// Where the wire in the hand is drawn over a timeline: from the dot it came out of, or from the
+/// clip it was taken off, to the pointer.
+pub(in crate::ui::timeline) fn wire(ui: &Ui, held: &HeldCable, from: Option<Pos2>, droop: bool) {
+    if let Some((from, to)) = from.or(held.through).zip(ui.ctx().pointer_latest_pos()) {
+        held.paint(ui.painter(), (from, to), droop);
+        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+    }
+}

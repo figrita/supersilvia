@@ -860,7 +860,7 @@ impl App {
 
     /// Whether a cable is in the hand, on whatever tab is in front.
     pub fn holds_cable(&self) -> bool {
-        self.canvas.holds_cable()
+        self.canvas.held().is_some()
     }
 
     /// The selected nodes, in id order. Session state, so it is not in the file.
@@ -1043,7 +1043,7 @@ impl App {
     fn follow_cable(&mut self, ctx: &eframe::egui::Context) {
         /// Longer than a hand on its way to another tab is over this one.
         const MOMENT: f64 = 0.5;
-        let held = self.canvas.holds_cable();
+        let held = self.holds_cable();
         let over = self
             .drop_target
             .filter(|tab| held && Some(*tab) != self.active_workspace());

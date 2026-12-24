@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 2: rows and clips of a timeline going into patches by hand, in the whole app: the dots
+//! on the heads, a clip taken to a tab, and the tags at both ends of the cable.
+
+mod common;
+#[path = "common/window.rs"]
+mod window;
+
+use common::add_on;
+use eframe::egui::{Key, PointerButton, Pos2, vec2};
+use egui_kittest::kittest::Queryable as _;
+use supersilvia::Command;
+use supersilvia::graph::{NodeId, PortRef, WorkspaceId};
+use supersilvia::timeline::edit::Change;
+use supersilvia::timeline::tag::Of;
+use supersilvia::timeline::words::Words;
+use supersilvia::timeline::{Clip, ClipId, RowId, Source};
+use window::Window;
+
+const PICTURES: RowId = RowId(1);
+const DOT: &str = "Drag Picture 1 into a patch";
+const TAB: &str = "tab Workspace 1";
+
+/// A timeline in front with some words on it, and a patch on the first workspace.
+struct Tab<'a> {
+    w: Window<'a>,
+    /// The workspace of the patch, and its Output.
+    patch: WorkspaceId,
+    output: NodeId,
+}
+
+impl<'a> std::ops::Deref for Tab<'a> {
+    type Target = Window<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.w
+    }
+}
+
+impl std::ops::DerefMut for Tab<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.w
+    }
+}
+
+impl Tab<'_> {
+    fn new() -> Self {
+        let mut h = window::open(vec2(1400.0, 1000.0));
+        h.state_mut().fold_main_input(true);
+        let patch = h.state().graph().default_workspace();
+        let output = add_on(h.state_mut(), "output", patch);
+        let mut w = Window::new(h);
+        w.edit(vec![words(10, "Evening", 0), words(11, "Sea", 90)]);
+        Self { w, patch, output }
+    }
+
+    /// Where the Output's Input is, on the tab in front.
+    fn input(&self) -> Pos2 {
+        let port = format!("output{}.input (", self.output);
+        self.h.get_by_label_contains(&port).rect().center()
+    }
+
+    /// Hold what is in the hand over this tab until it is in front.
+    fn over(&mut self, tab: &str) {
+        let at = self.at(tab);
+        self.point(at);
+        let moment = (0.6 / self.h.input().predicted_dt).ceil() as usize;
+        self.h.run_steps(moment);
+    }
+
+    /// Take hold here, and take that over the patch's tab.
+    fn take(&mut self, from: Pos2) {
+        self.hold(from, &[from + vec2(8.0, 0.0), from + vec2(30.0, 0.0)]);
+        self.over(TAB);
+        assert_eq!(self.h.state().active_workspace(), Some(self.patch));
+    }
+
+    fn land(&mut self, at: Pos2) {
+        self.point(at - vec2(30.0, 20.0));
+        self.point(at);
+        self.let_go(at);
+    }
+
+    /// What the Output is cabled to, where that is a tag.
+    fn tagged(&self) -> Option<Of> {
+        let graph = self.h.state().graph();
+        let from = graph.source_of(PortRef::new(self.output, "input"))?;
+        graph.get(from.node)?.tag().cloned()
+    }
+
+    fn steps(&self) -> usize {
+        self.h.state().undo_len()
+    }
+
+    fn undo(&mut self) {
+        assert!(self.h.state_mut().undo());
+        self.h.run_steps(3);
+    }
+}
+
+fn words(id: u32, says: &str, start: i64) -> Change {
+    let source = Source::Text(Words::new(says));
+    let clip = Clip::new(ClipId(id), source, start, 90);
+    Change::Put {
+        row: PICTURES,
+        clip,
+    }
+}
+
+/// **A row goes into a patch by the dot on its head**, over the patch's tab and onto a port there.
+/// That is one step, and a locked row goes as any does.
+#[test]
+fn a_row_goes_into_a_patch_by_its_dot() {
+    let mut tab = Tab::new();
+    tab.edit(vec![Change::Lock(PICTURES, true)]);
+    let (steps, dot) = (tab.steps(), tab.at(DOT));
+    tab.take(dot);
+    let input = tab.input();
+    tab.land(input);
+    assert_eq!(tab.tagged(), Some(Of::Row(PICTURES)));
+    assert_eq!(tab.steps(), steps + 1);
+    assert!(!tab.h.state().holds_cable());
+    tab.undo();
+    assert_eq!(tab.tagged(), None);
+    let app = tab.h.state();
+    assert_eq!(app.graph().tags_of(tab.node).count(), 0);
+}
+
+/// Let go of anywhere on the timeline, or put down with its key, the cable goes nowhere, and the
+/// rows are as they were.
+#[test]
+fn a_cable_from_a_dot_is_put_down_on_the_rows() {
+    let mut tab = Tab::new();
+    let (steps, dot) = (tab.steps(), tab.at(DOT));
+    let row = tab.place("Picture 1", 200);
+    let was = tab.timeline().clone();
+    tab.hold(dot, &[dot + vec2(8.0, 0.0), row]);
+    assert!(tab.h.state().holds_cable());
+    tab.let_go(row);
+    assert!(!tab.h.state().holds_cable());
+    tab.hold(dot, &[dot + vec2(8.0, 0.0), row]);
+    tab.press(Key::Escape);
+    assert!(!tab.h.state().holds_cable());
+    tab.let_go(row);
+    assert_eq!(tab.steps(), steps);
+    assert_eq!(*tab.timeline(), was);
+}
+
+/// A cable from a patch's input ends at a dot as one from a dot ends at the input.
+#[test]
+fn a_cable_from_a_patch_ends_at_a_dot() {
+    let mut tab = Tab::new();
+    let on = tab.patch;
+    tab.h.state_mut().open_workspace(on);
+    tab.h.run_steps(30);
+    let (steps, from) = (tab.steps(), tab.input());
+    tab.hold(from, &[from - vec2(8.0, 0.0), from - vec2(30.0, 0.0)]);
+    tab.over("tab Timeline 1");
+    assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
+    // A sound is a number, which an Input for a picture does not take as it is.
+    let sound = tab.at("Drag Sound 1 into a patch");
+    tab.point(sound);
+    let dot = tab.at(&format!("{DOT} (takes the cable)"));
+    tab.land(dot);
+    assert_eq!(tab.tagged(), Some(Of::Row(PICTURES)));
+    assert_eq!(tab.steps(), steps + 1);
+}
+
+/// A right-click on a dot takes its cables off, as on any output, and the tag under the row's name
+/// goes with them.
+#[test]
+fn a_right_click_on_a_dot_takes_its_cables_off() {
+    let mut tab = Tab::new();
+    let to = PortRef::new(tab.output, "input");
+    let (timeline, of) = (tab.node, Of::Row(PICTURES));
+    let app = tab.h.state_mut();
+    app.apply(Command::Tag { timeline, of, to }).unwrap();
+    app.end_gesture();
+    tab.h.run_steps(3);
+    let tag = format!("tag to output{} on Workspace 1", tab.output);
+    let tags = |tab: &Tab<'_>| tab.h.query_all_by_label_contains(&tag).count();
+    assert_eq!(tags(&tab), 1);
+    let (steps, dot) = (tab.steps(), tab.at(DOT));
+    tab.click_with(PointerButton::Secondary, dot);
+    assert_eq!((tab.tagged(), tags(&tab)), (None, 0));
+    assert_eq!(tab.steps(), steps + 1);
+}
