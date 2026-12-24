@@ -1176,15 +1176,16 @@ else is refused whole when it is read (`LoadError::NotAPatch`), before anything 
 
 **What is big is copied behind the frame**, one thing at a time and in the order it was asked for,
 with a line on the status bar saying which (`app/imports.rs`, `project/copying.rs`). Big is 16 MB,
-of a file or of all the media of a workspace together; less is copied at once. A file is read whole
-before it is copied, to tell whether its content is there already, so it takes a second or two a
-gigabyte even where the disk copies in no time.
+of a file or of all the media of a workspace or a paste together; less is copied at once. A file is
+read whole before it is copied, to tell whether its content is there already, so it takes a second or
+two a gigabyte even where the disk copies in no time.
 
 - *An import is there before its media.* Its nodes and clips name each file as it will be called, a
   name kept for it meanwhile, and the project says which are on their way (`Assets::is_coming`). A
   node has no file until its own is whole, a clip is drawn as one being prepared, and nothing is
   reported missing. Until all of it is here the project is not saved under another name, exported or
-  rendered, since each would go without it. Where the content turns out to be in the project under
+  rendered, since each would go without it. Nodes pasted from another project are there before their
+  media in the same way. Where the content turns out to be in the project under
   another name, everything that names the copy is given that one, as a rename does it.
 - *An export is there once it is whole.* It is read off the graph when it is asked for, so what is
   edited after is not in it. Every file is written beside its place as `.<name>.part`, and all are

@@ -1962,7 +1962,9 @@ records the folder it was taken in on the clip itself, `Clip::from`, and travels
 `Command::Paste`; a paste into another folder resolves each of the nodes' `Asset` options there
 and copies the file in through `Project::import_asset`, as an import does, and the node takes
 the reference that returns — `gumbasia-2.webm` where a different `gumbasia.webm` was already
-here, and the asset already here where the same bytes are. The status line says what came. A
+here, and the asset already here where the same bytes are. The status line says what came. Where
+the files are 16 MB or more together the nodes are there at once and the files
+[come after](architecture.md#export-and-import). A
 file gone from where it was is said too, and the node is left pointing at the path it was
 looked for at rather than at this project's file of the same name. A paste in the project the
 copy was taken in touches no file, and a painting needs nothing, since its pixels travel in

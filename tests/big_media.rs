@@ -13,6 +13,7 @@ use supersilvia::nodes::Assets as _;
 use supersilvia::preferences::{Preferences, Store};
 use supersilvia::project::Project;
 use supersilvia::project::copying::BIG;
+use supersilvia::ui::ClipAction;
 use supersilvia::{App, Command};
 
 /// A folder of this test's own, empty.
@@ -179,6 +180,60 @@ fn a_file_the_project_has_already_is_not_copied_again() {
     let videos = saved.iter().filter(|(_, n)| n.def.slug == "video");
     let saved: Vec<_> = videos.map(|(_, n)| n.options["file"].clone()).collect();
     assert_eq!(saved, ["assets/mine.mkv"], "and in what was saved");
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// **Nodes pasted from another project are there before their media** in the same way: what they
+/// play is on its way under the name it will have, one file for two that play it, and what is said
+/// of the paste is said again once all of it is here.
+#[test]
+fn pasted_nodes_are_there_before_their_media() {
+    let base = dir("paste");
+    let mut app = reel(&base.join("first"), &["one.mkv", "two.mkv"]);
+    play(&mut app, "assets/one.mkv");
+    let videos = app.graph().iter().map(|(id, _)| id).collect();
+    app.clipboard_action(ClipAction::Copy(videos));
+    app.new_project(base.join("second"));
+    big(&base.join("second/assets/two.mkv"), "own");
+    app.clipboard_action(ClipAction::Paste { at: None });
+
+    let named = ["assets/one.mkv", "assets/two-2.mkv", "assets/one.mkv"];
+    assert_eq!(app.file_status(), "importing one.mkv…");
+    assert_eq!(played(&app), named);
+    let coming = |app: &App| named.map(|f| app.project().asset_paths().is_coming(f));
+    assert_eq!(coming(&app), [true; 3]);
+    until(&mut app, "importing two.mkv…");
+    until(&mut app, "pasted with 2 files into assets/");
+    assert_eq!(coming(&app), [false; 3]);
+    let marks = named.map(|file| mark(&app.project().resolve(file)));
+    assert_eq!(marks, ["one", "two", "one"]);
+    assert_eq!(
+        within(&base.join("second/assets")),
+        ["one.mkv", "two-2.mkv", "two.mkv"]
+    );
+    std::fs::remove_dir_all(&base).ok();
+}
+
+/// A file that is not there to be pasted is said at once, and the others still come.
+#[test]
+fn a_paste_says_what_it_lacks_and_brings_the_rest() {
+    let base = dir("lacks");
+    let mut app = reel(&base.join("first"), &["one.mkv", "two.mkv"]);
+    let gone = base.join("first/assets/two.mkv");
+    std::fs::remove_file(&gone).unwrap();
+    let videos = app.graph().iter().map(|(id, _)| id).collect();
+    app.clipboard_action(ClipAction::Copy(videos));
+    app.new_project(base.join("second"));
+    app.clipboard_action(ClipAction::Paste { at: None });
+    let said = "pasted with assets/one.mkv; could not find assets/two.mkv";
+    assert_eq!(app.file_status(), said);
+    let named = ["assets/one.mkv".to_owned(), gone.display().to_string()];
+    assert_eq!(played(&app), named);
+    while app.poll_files() {
+        std::thread::yield_now();
+    }
+    assert_eq!(app.file_status(), said);
+    assert_eq!(within(&base.join("second/assets")), ["one.mkv"]);
     std::fs::remove_dir_all(&base).ok();
 }
 
