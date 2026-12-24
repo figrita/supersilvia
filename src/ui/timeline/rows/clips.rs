@@ -395,7 +395,7 @@ impl Drawing<'_, '_> {
         if !seen.is_positive() {
             return None;
         }
-        let missing = state == State::Missing;
+        let missing = state.is_lost();
         let radius = CornerRadius::same(if rect.width() > 6.0 {
             theme::RADIUS_SM
         } else {
@@ -500,6 +500,9 @@ impl Drawing<'_, '_> {
         };
         let name = match state {
             State::Missing => format!("{} is missing", self.view.media.name(&clip.source)),
+            State::Unreadable => {
+                format!("{} cannot be read", self.view.media.name(&clip.source))
+            }
             _ => called(self.view, clip),
         };
         let speed = speed_said(clip.speed);
@@ -529,7 +532,7 @@ impl Drawing<'_, '_> {
                 room.min.x += side + 3.0;
             }
         };
-        if state == State::Missing {
+        if state.is_lost() {
             lead(Icon::Warning, 12.0, theme.danger());
         } else {
             if clip.patch().is_some() {

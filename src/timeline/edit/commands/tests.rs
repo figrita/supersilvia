@@ -3,8 +3,8 @@
 use super::super::tests::{places, set, ten, with};
 use super::super::{cutting, linking};
 use super::*;
+use crate::timeline::Knob;
 use crate::timeline::curve::Curve;
-use crate::timeline::{Knob, RowKind};
 
 const B: &str = "assets/b.mp4";
 
@@ -410,4 +410,40 @@ fn one_row_alone_and_the_others_back() {
     // The only one of its kind is alone already.
     let sound = timeline.outward(RowKind::Sound)[0].id;
     assert!(soloing(&timeline, sound, &BTreeMap::new()).is_empty());
+}
+
+/// Two pictures that end at 100, and music: what is left of it, and how long it fades, by where it
+/// was and what fades it had.
+#[test]
+fn a_sound_ends_with_the_pictures() {
+    let (timeline, ids) = with(&[(0, 60), (60, 40)]);
+    for (was, fades, now) in [
+        // Trimmed, with a second of thirty frames to fade in.
+        ((0, 400), (0, 0), Some(((0, 100), (0, 30)))),
+        ((0, 400), (12, 90), Some(((0, 100), (12, 30)))),
+        ((0, 101), (0, 0), Some(((0, 100), (0, 30)))),
+        // What is left is shorter than that, and all of it fades.
+        ((80, 200), (15, 0), Some(((80, 100), (0, 20)))),
+        // It ends with them or before, or begins after them.
+        ((0, 100), (0, 0), None),
+        ((20, 30), (0, 0), None),
+        ((100, 50), (0, 0), None),
+        ((300, 50), (0, 0), None),
+    ] {
+        let mut timeline = sounds(&timeline, &[(50, was.0, was.1)]);
+        let changes = super::super::setting(&timeline, &set(&[50]), |clip| clip.fade = fades);
+        timeline = timeline.apply(&changes).unwrap();
+        let changes = ending(&timeline, &set(&[50, ids[0].0]));
+        assert_eq!(changes.is_empty(), now.is_none(), "{was:?}");
+        let Some((place, fades)) = now else { continue };
+        let timeline = timeline.apply(&changes).unwrap();
+        assert_eq!(heard(&timeline), [place], "{was:?}");
+        assert_eq!(timeline.clip(ClipId(50)).unwrap().fade, fades, "{was:?}");
+        assert_eq!(places(&timeline), [[(0, 60), (60, 100)]]);
+    }
+    // Only what is asked for, and only by pictures that are shown.
+    let mut timeline = sounds(&timeline, &[(50, 0, 400)]);
+    assert!(ending(&timeline, &set(&[ids[1].0])).is_empty());
+    timeline.rows[0].off = true;
+    assert!(ending(&timeline, &set(&[50])).is_empty());
 }

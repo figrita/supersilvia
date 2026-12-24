@@ -35,7 +35,7 @@ use crate::nodes::output::{
 };
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
 use crate::timeline::wave::Loud;
-use crate::timeline::{Clip, Feed, Layers, Picture, Source};
+use crate::timeline::{Clip, Feed, Layers, Picture, Source, Timeline};
 use near::{Near, Patches, Place, Want};
 use pictures::{Folder, Pictures, State};
 use std::collections::BTreeSet;
@@ -104,6 +104,9 @@ struct Player {
     kept: Option<Instant>,
     /// Clips on screen show patches that are gone.
     gone: bool,
+    /// What the film being rendered goes without: its files and patches that were not there when it
+    /// came to them, in the order they are on it.
+    without: Vec<String>,
 }
 
 impl Player {
@@ -161,16 +164,40 @@ impl Player {
             .collect()
     }
 
+    /// Keep what a film of `timeline` turns out to go without.
+    fn note_missing(&mut self, timeline: &Timeline) {
+        const PATCH: &str = "a patch";
+        let faults = self.pictures.faults().chain(self.sounds.faults());
+        let lost: BTreeSet<&str> = (faults.map(|(file, _)| file))
+            .filter(|file| !file.is_empty())
+            .collect();
+        if lost.is_empty() && !self.gone {
+            return;
+        }
+        let mut without: Vec<String> = Vec::new();
+        for clip in timeline.filmed() {
+            let (name, lost) = match clip.source.asset() {
+                Some(file) => (named(file), lost.contains(file)),
+                None => (PATCH, self.gone && clip.source.output().is_some()),
+            };
+            let was = || self.without.iter().any(|n| n == name);
+            if !without.iter().any(|n| n == name) && (lost || was()) {
+                without.push(name.to_owned());
+            }
+        }
+        self.without = without;
+    }
+
     /// What is wrong, by the file it is wrong with.
     fn faults(&self) -> Vec<String> {
         let gone = self.gone.then(|| ("", "a patch on it is gone".to_owned()));
         let all = self.pictures.faults().chain(self.sounds.faults());
-        let mut named = BTreeSet::new();
+        let mut seen = BTreeSet::new();
         // A video and its own sound are one file.
-        let all = all.filter(|(file, _)| file.is_empty() || named.insert((*file).to_owned()));
+        let all = all.filter(|(file, _)| file.is_empty() || seen.insert((*file).to_owned()));
         all.chain(gone)
             .map(|(file, why)| {
-                let name = file.rsplit('/').next().unwrap_or(file);
+                let name = named(file);
                 if name.is_empty() || why.contains(name) {
                     why
                 } else {
@@ -179,6 +206,11 @@ impl Player {
             })
             .collect()
     }
+}
+
+/// What a file is called.
+fn named(file: &str) -> &str {
+    file.rsplit('/').next().unwrap_or(file)
 }
 
 impl CpuNode for Player {
@@ -220,6 +252,9 @@ impl CpuNode for Player {
 
         let is_gone = |clip: &Clip| clip.patch().is_some_and(|output| !exists(output));
         self.gone = near.showing.iter().any(|want| is_gone(want.clip));
+        if cue.rendering {
+            self.note_missing(&timeline);
+        }
         let picture = |clip: &Clip| match &clip.source {
             Source::Output(node) => (!is_gone(clip)).then_some(Picture::Output(*node)),
             _ => match self.pictures.of(clip.id) {
@@ -264,6 +299,7 @@ impl CpuNode for Player {
         self.layers = Arc::default();
         self.sounds.rewind();
         (self.was, self.backward, self.kept) = (None, false, None);
+        self.without.clear();
     }
 
     fn reset_in_place(&self) -> bool {
@@ -284,6 +320,10 @@ impl CpuNode for Player {
 
     fn loud(&self) -> Option<Loud> {
         Some(self.sounds.loud())
+    }
+
+    fn without(&self) -> &[String] {
+        &self.without
     }
 
     fn error(&self) -> Option<String> {

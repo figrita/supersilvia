@@ -97,10 +97,8 @@ pub(in crate::app) struct Applied {
 /// What an import brought in.
 #[derive(Debug)]
 pub struct Arrived {
-    /// The workspace to show.
+    /// The workspace to show. The patches a timeline brought are in the project beside it.
     pub workspace: WorkspaceId,
-    /// Those of the patches it plays, where it is a timeline.
-    pub patches: Vec<WorkspaceId>,
     pub said: String,
 }
 
@@ -1137,7 +1135,6 @@ impl Document {
         out.imported = Some(Arrived {
             workspace: id,
             said: report.to_string(),
-            patches: report.patches,
         });
     }
 
@@ -1390,9 +1387,9 @@ mod tests {
         });
         doc.add_example(&mut out, &example, 700.0, &env).unwrap();
         let arrived = out.imported.expect("it arrived");
-        let [strip] = arrived.patches[..] else {
-            panic!("{:?}", arrived.patches)
-        };
+        let patches = doc.graph().played_by(arrived.workspace);
+        assert_eq!(patches.len(), 1);
+        let strip = *patches.first().unwrap();
         assert_eq!(doc.graph().layout_of(strip), LayoutMode::Linear);
         let layout = |id| doc.graph().layout_of(id);
         assert_eq!(layout(arrived.workspace), app.graph().layout_of(on));

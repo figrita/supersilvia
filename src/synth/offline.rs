@@ -624,9 +624,11 @@ impl Synth {
                 }
             }
             let Some(r) = &self.offline else { return };
+            let film = self.cpu.get(&output);
             let done = Outcome::Done {
                 frames: r.stepper.frames(),
                 destination: r.destination.clone(),
+                without: film.map_or_else(Vec::new, |(_, node)| node.without().to_vec()),
             };
             self.finish_render(done);
         }
