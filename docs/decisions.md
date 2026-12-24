@@ -3846,6 +3846,10 @@ Drawing the probe less often while the view is off was weighed and left: a probe
 every tick its Output draws, and an [idle](rendering.md#which-outputs-draw) Output's counts
 stand as its last draw left them.
 
+**Two kinds of call are not counted as taps**, since the mark's advice is an Output in between. A
+render's calls of a solid are the first: no Output can hold a solid. A [tag](nodes.md#tags)'s are the
+second: it is a picture already, as an Output's is.
+
 **Rejected: leaving the probe behind the preference and declaring the header mark instead.**
 That is the table the probe exists to avoid — a blur's trip count is an option, a phyllotaxis's
 is a control, and a declared threshold would drift from the shader exactly as a declared taps

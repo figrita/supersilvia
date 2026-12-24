@@ -8,10 +8,15 @@
 //! a preference, the reading underneath it is not, because a node's own header warns off it
 //! too.
 
+mod common;
+
+use common::connect;
 use emath::Pos2;
 use supersilvia::compile::{EVAL_WORD, TAP_WORDS};
-use supersilvia::graph::{NodeId, PortRef};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceKind};
 use supersilvia::render::PROBE;
+use supersilvia::timeline::RowKind;
+use supersilvia::timeline::tag::Of;
 use supersilvia::{App, Command};
 
 fn add(app: &mut App, slug: &'static str) -> NodeId {
@@ -88,6 +93,33 @@ fn a_probe_count_becomes_evaluations_per_pixel_and_per_frame() {
             "view {on}: the reading it already made survives"
         );
     }
+}
+
+/// A row of a timeline comes as a picture already, so a blur of it is not told to put an Output
+/// before itself.
+#[test]
+fn a_tag_that_is_read_often_is_no_warning() {
+    let mut app = App::headless();
+    let blur = add(&mut app, "blur");
+    let out = add(&mut app, "output");
+    connect(&mut app, (blur, "output"), (out, "input"));
+    app.add_workspace(WorkspaceKind::Timeline);
+    let on = app.active_workspace().unwrap();
+    let (timeline, held) = app.graph().timeline_on(on).unwrap();
+    let row = held.rows.iter().find(|row| row.kind == RowKind::Picture);
+    let of = Of::Row(row.unwrap().id);
+    let to = PortRef::new(blur, "input");
+    app.apply(Command::Tag { timeline, of, to }).unwrap();
+
+    let job = app.build_frame_job();
+    let probe = (job.probes.iter().find(|p| p.taps == 4)).expect("the tag, the blur, their calls");
+    let mut words = vec![0u32; probe.taps * TAP_WORDS];
+    for (slot, per_pixel) in [9, 9, 1, 1].into_iter().enumerate() {
+        words[slot * TAP_WORDS + EVAL_WORD] = per_pixel * PROBE.0 * PROBE.1;
+    }
+    app.ingest_probe(out, &words);
+    assert!(app.evaluations(blur).is_some(), "it was counted");
+    assert_eq!(app.taps(blur), None);
 }
 
 /// A deleted Output stops feeding the header warning it was the only measurement behind.

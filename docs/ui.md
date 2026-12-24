@@ -4652,7 +4652,7 @@ project takes its rows, with their cables into the patches it plays
 ## Rows in patches
 
 **Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
-any on a canvas: hollow, or full where it has a cable, in the color of what it carries. A row of
+any on a canvas: full, with a cable or without, in the color of what it carries. A row of
 pictures gives its picture, a row of sounds how loud it is, an [automation row](#automation-rows) its
 number. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
 port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
@@ -4664,7 +4664,7 @@ same way. Its tag is of that clip and of every clip made from it: its parts, and
 
 **What a row goes into is under its name**, the [tag](#the-tag-a-cable-whose-far-end-is-elsewhere) of
 the first node, with its icon and its name, and *+2* after it where there are more. The two switches
-stay on the name's line. A row too low for a second line, as captions are, has the full dot alone,
+stay on the name's line. A row too low for a second line, as captions are, has the dot alone,
 which says under the pointer where it goes.
 
 **In the patch it is called what it is of**: `Picture 2`, `Cell Freq`, `Music · Volume`, and one of

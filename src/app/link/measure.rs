@@ -7,7 +7,7 @@
 
 use super::SynthLink;
 use crate::compile;
-use crate::graph::{Graph, NodeId};
+use crate::graph::{Graph, NodeId, PortRef};
 use std::collections::HashMap;
 
 /// A running count from the renderer as a rate a second: an Output's dropped frames, or the
@@ -300,6 +300,13 @@ fn ingest(
                     .get(*node)
                     .and_then(|n| n.def.input(key))
                     .is_some_and(|i| i.ty.is_solid()) => {}
+            // A tag of a timeline is a picture already, as an Output's is: one more Output in
+            // between would only copy it.
+            compile::TapKind::Taps(key)
+                if graph
+                    .source_of(PortRef::new(*node, key))
+                    .and_then(|from| graph.get(from.node))
+                    .is_some_and(|from| from.tag().is_some()) => {}
             compile::TapKind::Taps(key) => {
                 *per_site.entry((*node, *key)).or_insert(0.0) += evals;
             }

@@ -164,7 +164,7 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
     let look = DotLook {
         ty: out.ty,
         offer,
-        full: out.from.is_some(),
+        full: true,
         lit: response.hovered(),
         outline: None,
         fire: 0.0,
