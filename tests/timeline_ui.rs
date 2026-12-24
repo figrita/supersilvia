@@ -2685,6 +2685,87 @@ fn delete_and_the_playhead_s_trims_close_up_while_it_ripples() {
     assert_eq!(film(&h).0[0], [(60, 90), (90, 150)]);
 }
 
+/// What is let go of between two clips is drawn there with the rest on its way, and is one step
+/// with it. So are a paste and a duplicate.
+#[test]
+fn what_is_put_between_clips_makes_its_room_while_it_ripples() {
+    let mut h = rippling();
+    let began = film(&h);
+    let after = |long: Frames, words: Vec<(Frames, Frames)>| {
+        let film = vec![
+            (0, 60),
+            (60, 60 + long),
+            (60 + long, 120 + long),
+            (120 + long, 180 + long),
+        ];
+        (film, words, vec![120 + long])
+    };
+    let seen = |h: &Tab<'_>| {
+        let ([pictures, _, said], marks) = film(h);
+        (pictures, said, marks)
+    };
+    h.state_mut().desk.scale = Some(2.0);
+    h.run_steps(2);
+    // Nearer to the start of the second shot than to its end.
+    let to = at(&h, 80.0, "Picture 1");
+    carry(&mut h, Source::Picture("assets/still.png".into()), to);
+    assert!(h.query_by_label("still.png, Picture 1, 00:02:00").is_some());
+    assert!(h.query_by_label("b.mp4, Picture 1, 00:07:00").is_some());
+    assert_eq!((film(&h), steps(&h)), (began.clone(), 0));
+    let_go(&mut h, to);
+    assert_eq!(
+        seen(&h),
+        after(150, vec![(220, 230), (240, 280), (300, 320)])
+    );
+    assert_eq!(selected(&h).len(), 1);
+    undo(&mut h, "Add clip");
+
+    let first = at(&h, 30.0, "Picture 1");
+    click(&mut h, first);
+    h.input_mut().events.push(Event::Copy);
+    h.run_steps(2);
+    h.state_mut().head.at = 2.0;
+    h.run_steps(2);
+    h.input_mut().events.push(Event::Paste("a.mp4".into()));
+    h.run_steps(2);
+    let words = vec![(130, 140), (150, 190), (210, 230)];
+    assert_eq!(seen(&h), after(60, words.clone()));
+    assert_eq!(film(&h).0[1], film(&h).0[0]);
+    assert_eq!(head(&h), 120, "after it, for the next");
+    undo(&mut h, "Paste clips");
+    click(&mut h, first);
+    key(&mut h, Modifiers::COMMAND, Key::D);
+    assert_eq!(seen(&h), after(60, words));
+    undo(&mut h, "Duplicate clips");
+    assert_eq!(film(&h), began);
+}
+
+/// A file from outside is told where it fell, and shown at the cut it will be put in at.
+#[test]
+fn a_file_from_outside_is_shown_at_its_cut_while_it_ripples() {
+    let mut h = rippling();
+    let to = at(&h, 75.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    let file: std::path::PathBuf = "/elsewhere/still.png".into();
+    let hovered = egui::HoveredFile {
+        path: Some(file.clone()),
+        ..Default::default()
+    };
+    h.input_mut().hovered_files = vec![hovered];
+    h.run_steps(2);
+    let shapes = h.output().shapes.clone();
+    let (cut, row) = (x(&h, 60.0), h.get_by_label("Row Picture 1").rect());
+    let line = shapes.iter().any(|clipped| match &clipped.shape {
+        egui::Shape::LineSegment { points, stroke } => {
+            let down = points[0].x == points[1].x && (points[0].x - cut).abs() < 1.0;
+            down && stroke.width == 2.0 && row.y_range().contains(points[0].y)
+        }
+        _ => false,
+    });
+    assert!(line, "at the cut before it");
+}
+
 #[test]
 fn delete_with_shift_closes_the_gap() {
     let mut h = gapped();

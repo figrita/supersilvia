@@ -2,24 +2,29 @@
 
 //! Edits that take what comes after them along, so none leaves a gap or an overlap.
 //!
-//! Each is one of [`super`]'s with the rest of its row in the same list of changes. **What goes
-//! along is what does when a gap is closed** ([`super::closing`]): what is after it on the row, and
-//! what is linked to that. A clip on another row that is linked to none of it stays, and where one
-//! is in the way an edit goes as far as there is room.
+//! Each is one of [`super`]'s with the rest in the same list of changes. **What it is done to first
+//! is the film** ([`film`]), which is the first row out with a picture on it that is not words, and
+//! what is linked to its clips. What is after the edit there moves by the rule for closing a gap by
+//! hand ([`super::closing`]).
 //!
-//! **Words and marks are held to the film**, which is the first row out with a picture on it that is
-//! not words. Each goes with the picture it was over ([`follow`]), so none loses its place. So an
-//! edit of words on another row than that moves nothing else.
+//! **Everything else is held to the film** and goes with the picture it begins over ([`held`]), so
+//! nothing loses its place.
+//!
+//! An edit of a clip that is not the film's moves what is after it on its own row and nothing else,
+//! and one of words over the film moves nothing.
 
 use super::commands::{apart, as_far, extracted, pushed, shifted};
 use super::{Change, asked, crosses, named, restating, source_left, trimmed};
 use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 
 mod held;
 use held::{Did, follow};
+mod put;
+pub use put::{adding, duplicating, pasting, placing};
 
-/// The row the words are held to: the first one out with a picture on it that is not words.
+/// The row everything else is held to: the first one out with a picture on it that is not words.
 fn film(timeline: &Timeline) -> Option<&Row> {
     let words = |clip: &Clip| matches!(clip.source, Source::Text(_));
     let mut rows = timeline.outward(RowKind::Picture).into_iter();
@@ -36,6 +41,33 @@ fn is_held(film: Option<&Row>, row: &Row, clip: &Clip) -> bool {
 fn is_held_id(timeline: &Timeline, id: ClipId) -> bool {
     let found = timeline.find(id);
     found.is_some_and(|(row, clip)| is_held(film(timeline), row, clip))
+}
+
+/// Every clip that is held to the film: those on other rows, but for what is linked to one of its
+/// own.
+fn held(timeline: &Timeline) -> BTreeSet<ClipId> {
+    let Some(film) = film(timeline) else {
+        return BTreeSet::new();
+    };
+    let links: BTreeSet<u32> = film.clips.iter().filter_map(|c| c.link).collect();
+    let rows = timeline.rows.iter().filter(|row| row.id != film.id);
+    let clips = rows.flat_map(|row| &row.clips);
+    let clips = clips.filter(|c| c.link.is_none_or(|link| !links.contains(&link)));
+    clips.map(|c| c.id).collect()
+}
+
+/// The timeline an edit of `hand` is worked out on: one of the film without what is held to it,
+/// which is in the way of nothing there. [`follow`] puts that back.
+fn ground<'a>(timeline: &'a Timeline, hand: &BTreeSet<ClipId>) -> Cow<'a, Timeline> {
+    if !on_film(timeline, hand) {
+        return Cow::Borrowed(timeline);
+    }
+    let held = held(timeline);
+    let mut bare = timeline.clone();
+    for row in &mut bare.rows {
+        row.clips.retain(|c| !held.contains(&c.id));
+    }
+    Cow::Owned(bare)
 }
 
 /// Everything that is different in `then`, which came of `now`: what a moment of a drag has left to
@@ -68,8 +100,7 @@ fn group(timeline: &Timeline, id: ClipId) -> BTreeSet<ClipId> {
 }
 
 /// What goes along with a change to the length of `hand`: all that is after it on the rows it is
-/// on, and what is linked to that. One linked to a clip that stays goes only where it begins after
-/// `from`.
+/// on, and what is linked to that ([`along`]).
 fn behind(timeline: &Timeline, hand: &BTreeSet<ClipId>, from: Frames) -> BTreeSet<ClipId> {
     let (mut stays, mut after) = (hand.clone(), BTreeSet::new());
     for row in &timeline.rows {
@@ -78,11 +109,22 @@ fn behind(timeline: &Timeline, hand: &BTreeSet<ClipId>, from: Frames) -> BTreeSe
             after.extend(row.clips[at + 1..].iter().map(|c| c.id));
         }
     }
+    along(timeline, &stays, after, from)
+}
+
+/// `after`, which goes, and what is linked to it. One linked to a clip that `stays` goes only where
+/// it begins at `from` or later.
+fn along(
+    timeline: &Timeline,
+    stays: &BTreeSet<ClipId>,
+    mut after: BTreeSet<ClipId>,
+    from: Frames,
+) -> BTreeSet<ClipId> {
     let links = |ids: &BTreeSet<ClipId>| -> BTreeSet<u32> {
         let of = timeline.clips().filter(|c| ids.contains(&c.id));
         of.filter_map(|c| c.link).collect()
     };
-    let (goes, tied) = (links(&after), links(&stays));
+    let (goes, tied) = (links(&after), links(stays));
     let along = timeline.clips().filter(|c| {
         let with = c.link.filter(|link| goes.contains(link));
         let free = with.is_some_and(|link| !tied.contains(&link) || c.start >= from);
@@ -92,21 +134,20 @@ fn behind(timeline: &Timeline, hand: &BTreeSet<ClipId>, from: Frames) -> BTreeSe
     after
 }
 
-/// Whether an edit of `hand` off the film would take a part of the film along: a sound may not
-/// tear the pictures apart.
-fn tears(timeline: &Timeline, hand: &BTreeSet<ClipId>, after: &BTreeSet<ClipId>) -> bool {
-    let film = film(timeline).map_or(&[][..], |row| &row.clips);
-    let on = |ids: &BTreeSet<ClipId>| film.iter().any(|c| ids.contains(&c.id));
-    !on(hand) && on(after)
+/// Whether one of `ids` is on the film.
+fn on_film(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> bool {
+    film(timeline).is_some_and(|film| film.clips.iter().any(|c| ids.contains(&c.id)))
 }
 
 /// The timeline with `edit` made, which leaves each clip where it begins, and all that is `after`
-/// those `by` frames along with whatever that would run into. `None` where one of them has no room.
+/// those `by` frames along with whatever that would run into. `None` where one of them has no room,
+/// or where an edit that is not `on_film` would move the film.
 fn refitted(
     timeline: &Timeline,
     mut edit: Vec<Change>,
     after: &BTreeSet<ClipId>,
     by: Frames,
+    on_film: bool,
 ) -> Option<Timeline> {
     let after = if by > 0 {
         &pushed(timeline, after, by) - &named(&edit)
@@ -115,7 +156,9 @@ fn refitted(
     };
     edit.extend(shifted(timeline, &after, by));
     let then = timeline.apply(&edit).ok()?;
-    apart(timeline, &then, false).then_some(then)
+    let film = film(timeline).filter(|_| !on_film);
+    let stands = film.is_none_or(|film| then.row(film.id).is_some_and(|row| row == film));
+    (stands && apart(timeline, &then, false)).then_some(then)
 }
 
 /// One end of a clip and of what is linked to it, `by` frames along, and what is after it as much
@@ -132,8 +175,11 @@ fn trimmed_by(
 ) -> Option<Timeline> {
     let clip = timeline.clip(id)?;
     let hand = group(timeline, id);
-    let after = behind(timeline, &hand, clip.end());
-    if is_held_id(timeline, id) || tears(timeline, &hand, &after) {
+    let on = on_film(timeline, &hand);
+    let ground = ground(timeline, &hand);
+    let after = behind(&ground, &hand, clip.end());
+    // A sound may not tear the pictures apart.
+    if is_held_id(timeline, id) || (!on && on_film(timeline, &after)) {
         return None;
     }
     let (mut low, mut high) = (Frames::MIN, Frames::MAX);
@@ -148,7 +194,7 @@ fn trimmed_by(
         }
     }
     let edited = |by: Frames| {
-        let edit = super::setting(timeline, &hand, |clip| {
+        let edit = super::setting(&ground, &hand, |clip| {
             let start = clip.start;
             *clip = trimmed(clip.clone(), end, by, timeline.fps);
             clip.start = start;
@@ -157,7 +203,7 @@ fn trimmed_by(
             End::Start => -by,
             End::Finish => by,
         };
-        refitted(timeline, edit, &after, later)
+        refitted(&ground, edit, &after, later, on)
     };
     let by = as_far(by.clamp(low, high), |by| edited(by).is_some());
     let cut = match end {
@@ -165,7 +211,11 @@ fn trimmed_by(
         End::Finish => 0,
     };
     let then = edited(by)?;
-    Some(follow(timeline, then, &Did { hand, cut }))
+    Some(if on {
+        follow(timeline, then, &Did { hand, cut })
+    } else {
+        then
+    })
 }
 
 /// One end of a clip and of what is linked to it, at `to`, and what is after it as much later or
@@ -248,26 +298,39 @@ pub fn trims(
 }
 
 /// Take `ids` and what is linked to them out, and close the gap each leaves on its row as
-/// [`super::extracting`] does. Words that are held to the film leave theirs.
+/// [`super::extracting`] does. Words that are held to the film leave theirs, and where a clip of
+/// the film goes everything that is held does.
 pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
-    let ids = timeline.with_links(ids);
+    let hand = timeline.with_links(ids);
+    if on_film(timeline, &hand) {
+        let ground = ground(timeline, &hand);
+        let ids = &hand - &held(timeline);
+        let Some((then, _)) = extracted(&ground, &ids) else {
+            return Vec::new();
+        };
+        let did = Did {
+            hand,
+            ..Did::default()
+        };
+        return between(timeline, &follow(timeline, then, &did));
+    }
     let (words, clips): (BTreeSet<_>, BTreeSet<_>) =
-        ids.iter().partition(|id| is_held_id(timeline, **id));
+        hand.iter().partition(|id| is_held_id(timeline, **id));
     let Some((then, _)) = extracted(timeline, &clips) else {
         return Vec::new();
     };
-    let did = Did {
-        hand: clips,
-        ..Did::default()
-    };
     let then = then.apply(&super::removing(&then, &words)).unwrap_or(then);
-    between(timeline, &follow(timeline, then, &did))
+    between(timeline, &then)
 }
 
 /// Close the empty stretch of a row that `at` is in, as [`super::closing`] does.
 pub fn closing(timeline: &Timeline, row: RowId, at: Frames) -> Vec<Change> {
-    let changes = super::closing(timeline, row, at);
-    let Ok(then) = timeline.apply(&changes) else {
+    let film: BTreeSet<ClipId> = match film(timeline) {
+        Some(film) if film.id == row => film.clips.iter().map(|c| c.id).collect(),
+        _ => return super::closing(timeline, row, at),
+    };
+    let ground = ground(timeline, &film);
+    let Ok(then) = ground.apply(&super::closing(&ground, row, at)) else {
         return Vec::new();
     };
     between(timeline, &follow(timeline, then, &Did::default()))
@@ -275,29 +338,42 @@ pub fn closing(timeline: &Timeline, row: RowId, at: Frames) -> Vec<Change> {
 
 /// What an end of a clip being trimmed catches on: what [`super::catches`] says of all that stays
 /// where it is.
-pub fn catches(timeline: &Timeline, id: ClipId, playhead: Frames) -> Vec<Frames> {
+pub fn catches(timeline: &Timeline, id: ClipId, end: End, playhead: Frames) -> Vec<Frames> {
     let hand = group(timeline, id);
     let Some(clip) = timeline.clip(id).filter(|_| !is_held_id(timeline, id)) else {
         return super::catches(timeline, &timeline.linked(id), playhead);
     };
-    let goes = going(timeline, id);
+    let goes = going(timeline, id, end);
     let mut stays = timeline.clone();
-    stays.marks.retain(|mark| mark.at < clip.start);
+    if on_film(timeline, &hand) {
+        let from = goes_from(clip, end);
+        stays.marks.retain(|mark| mark.at < from);
+    }
     super::catches(&stays, &(&hand | &goes), playhead)
 }
 
-/// The clips that go along with a trim of `id`, and the words on what it plays.
-pub fn going(timeline: &Timeline, id: ClipId) -> BTreeSet<ClipId> {
+/// The first frame of the film that goes along with a trim of `clip`. With its start cut away the
+/// rest of it comes up.
+fn goes_from(clip: &Clip, end: End) -> Frames {
+    match end {
+        End::Start => clip.start,
+        End::Finish => clip.end(),
+    }
+}
+
+/// The clips that go along with a trim of `id`.
+pub fn going(timeline: &Timeline, id: ClipId, end: End) -> BTreeSet<ClipId> {
     let Some(clip) = timeline.clip(id) else {
         return BTreeSet::new();
     };
-    let film = film(timeline);
-    let mut goes = behind(timeline, &group(timeline, id), clip.end());
-    if film.is_some_and(|film| film.clips.iter().any(|c| c.id == id)) {
-        for row in &timeline.rows {
-            let words = row.clips.iter().filter(|c| is_held(film, row, c));
-            goes.extend(words.filter(|c| c.start >= clip.start).map(|c| c.id));
-        }
+    let hand = group(timeline, id);
+    let mut goes = behind(&ground(timeline, &hand), &hand, clip.end());
+    if on_film(timeline, &hand) {
+        let (held, from) = (held(timeline), goes_from(clip, end));
+        let along = timeline
+            .clips()
+            .filter(|c| c.start >= from && held.contains(&c.id));
+        goes.extend(along.map(|c| c.id));
     }
     goes
 }

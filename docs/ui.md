@@ -4403,15 +4403,28 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   - `[` and `]` with nothing chosen are for the film alone, and not for a song that lies along it.
     `[` takes the playhead to where its picture has gone.
   - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
-  - What is linked to a clip that moves goes along, as when a gap is closed by hand, and rows that
-    are off go along too. A clip on another row that is linked to nothing stays. Where one is in
-    the way, a trim stops there.
-  - **Words and marks go with the picture they are over** (`ripple::held`). The film they are held to
-    is the first row out from the middle with a picture on it. A line that begins over what is
-    trimmed away begins at the cut with what is left of it, and one that was only over that goes
-    with it. One that would run onto the next ends there. So an edit of the words themselves, on any
-    row but the film's, moves nothing else.
-    Where words go with what is deleted or trimmed to the playhead, the status line says how many.
+  - A file let go of between two clips, a double click in Media, a paste and a duplicate **go in at
+    a cut and push what is after to make the room** (`ripple::put`), and look for no other row. Over
+    a clip that is the nearer of its ends, and past the end of the film right after it. Added or
+    pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
+    file is held. An empty stretch is filled before anything moves, and film clips that are pasted
+    come one after another.
+  - A sound let go of among the film's own sounds goes to another row, as it does without: making
+    room there would take the pictures apart.
+  - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
+    sounds of the film's own shots would come to lie on each other, a trim stops there.
+  - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,
+    voices, songs, words and marks. The film they are held to is the first row out from the middle
+    with a picture on it that is not words. So a song that begins with the first shot stays while
+    later ones are cut. What begins over something that is trimmed away or taken out begins at the
+    cut there is then.
+  - A cutaway or a sound is never cut short or taken out by that. Where the one before it on its row
+    is still on, it begins right after, and with no room at its place it is on another row there.
+  - Words are about the picture: a line over a cut has what is left of it, one that was only over
+    what is gone goes with it, and one that would run onto the next ends there. Where words go with
+    what is deleted or trimmed to the playhead, the status line says how many.
+  - An edit of a clip on another row than the film's moves what is after it on that row and nothing
+    else. One of words over the film moves nothing.
   - What goes along with a dragged end is no place for the end to catch on.
 - **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
   empty stretch, brings back what is after it on that row to meet what is before it
