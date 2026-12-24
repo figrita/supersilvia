@@ -10,7 +10,6 @@
 mod edge;
 mod landing;
 mod safe;
-mod scopes;
 
 use super::{Desk, Drawn, View, letterbox, node_ctx};
 use crate::render::Fit;
@@ -40,7 +39,6 @@ pub(super) struct Viewer {
     pub(super) handles: Handles,
     /// What to keep clear of the frame's edges is drawn over it.
     safe: bool,
-    scopes: scopes::Scopes,
     hold: Option<Hold>,
 }
 
@@ -258,12 +256,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let right = on.max.x.max(size.max.x + 24.0);
     let safe = &mut desk.viewer.safe;
     safe::switch(ui, safe, upright, (right, foot), theme);
-    let scopes = &mut desk.viewer.scopes;
-    scopes::switch(ui, &mut scopes.on, (right - 24.0, foot), theme);
-    // Over the handles, which are out of reach under them.
-    if scopes.on {
-        out.levels = Some(scopes::show(ui, scopes, on, room));
-    }
 
     // Last, so a mark in the corner is under the hand before a handle there.
     let layout = canvas::NodeLayout {

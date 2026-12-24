@@ -52,7 +52,6 @@ pub mod publish;
 pub mod queue;
 pub mod readback;
 pub mod ring;
-pub mod scopes;
 pub mod shared;
 pub mod sims;
 pub mod sources;

@@ -1791,8 +1791,7 @@ queued around it are outside the span.
 Everything a window *shows* is blitted from inside an egui paint callback, in egui_wgpu's own
 render pass; the drawing itself happens in the synth's submissions before any panel lays out.
 **Every callback the editor paints through is built by `render::viewer`** — a node's
-picture by `Viewer::node_callback`, the mix by `Viewer::mixer_callback`, a timeline's
-[scopes](#the-scopes) by `Viewer::scopes_callback`, each an
+picture by `Viewer::node_callback`, the mix by `Viewer::mixer_callback`, each an
 `egui_wgpu::Callback::new_paint_callback(rect, ViewerCallback)` — and the timer's by
 `PaintTimer::mark_on_paint`, so `app/` says what is shown where and names no backend
 (`tests/rules.rs`). `Viewer::open_frame` and `Viewer::close_frame`, which `app/frame.rs` calls
@@ -1816,26 +1815,6 @@ wgpu has no other global state for a caller to leave behind: every Output's pass
 target, viewport and bind group. `tests/gpu_mixer.rs` pins it: a blit fits its rect and the
 clip cuts it rather than shrinking it, and a rect off the window is cut off rather than
 squeezed.
-
-### The scopes
-
-What the levels of a timeline's picture are (`render/scopes.rs`,
-[ui.md](ui.md#a-timelines-picture-and-its-panel)) is counted and drawn in the editor's own
-submission: `prepare` records the compute passes into egui's encoder and `paint` draws from the
-buffer they write. **Nothing is read back**, so no frame waits for a count. `tests/gpu_scopes.rs`
-reads the buffer, on color bars and on a ramp, and nothing else does.
-
-**A scope that is not shown costs nothing.** The callback is there only while the plate is. The
-pipelines and the buffer of 2 MB are made on a thread of their own the first time it is, and the
-plate has only its lines until they are there. After that only what the scopes on it need is
-counted, once for each picture drawn, however often the editor paints it.
-
-**One group of the compute shader has one column of the waveform**, of which there are 512 or as
-many as the picture is wide. It counts its texels in its own memory and writes the column once. One
-atomic add for each texel into a shared buffer is over ten times as slow, since most texels of a
-picture are of a few levels and wait for each other. The histogram is the columns added up. The
-vectorscope's 256 by 256 places are too many for a group's memory, so a run of neighbors of one
-color is added to its place together.
 
 ### A color off a picture
 

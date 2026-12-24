@@ -19,7 +19,6 @@ mod voice;
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
-use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::layer::Beneath;
 use crate::timeline::wave::{Loud, Wave};
@@ -286,16 +285,6 @@ pub struct Drawn {
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
     pub voice: Option<VoiceAsk>,
-    /// Where the levels of the picture go, while they are shown.
-    pub levels: Option<Levels>,
-}
-
-/// The slot for the levels of the picture, and where each scope is in it.
-#[derive(Debug, Clone)]
-pub struct Levels {
-    pub rect: Rect,
-    pub slot: egui::layers::ShapeIdx,
-    pub places: Vec<(Scope, Rect)>,
 }
 
 /// Where files were let go of.
