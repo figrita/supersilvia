@@ -149,6 +149,7 @@ impl Media for Made {
             size: Some((1920, 1080)),
             fps: Some(30.0),
             sound: true,
+            ..Shape::default()
         })
     }
 
@@ -287,7 +288,7 @@ impl Stage {
             }
             Some(source) => {
                 let file = source.asset().unwrap().to_owned();
-                egui::DragAndDrop::set_payload(ui.ctx(), Carried(file));
+                egui::DragAndDrop::set_payload(ui.ctx(), Carried(file, None));
             }
             None => {}
         }

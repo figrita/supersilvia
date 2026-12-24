@@ -14,6 +14,7 @@ fn video(seconds: f64, sound: bool) -> (Source, Shape) {
         size: Some((1920, 1080)),
         fps: Some(30.0),
         sound,
+        ..Shape::default()
     };
     (Source::Video(A.into()), shape)
 }
@@ -89,6 +90,30 @@ fn a_video_brings_its_sound_and_the_first_gives_the_timeline_its_shape() {
     let (changes, _) = placing(&Timeline::default(), &[media], 60, 0);
     let after = Timeline::default().apply(&changes).unwrap();
     assert_eq!(places(&after), [vec![(48, 48 + 239)]]);
+}
+
+/// **A part of a file is a clip of that part**, its sound with it, and all of the file is there to
+/// trim out to.
+#[test]
+fn a_part_of_a_file_is_a_clip_of_that_part() {
+    let (source, shape) = video(10.0, true);
+    let part = [(source, shape.cut_to(Some((2.0, 3.5))))];
+    let (changes, placed) = placing(&Timeline::default(), &part, 60, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    for id in &placed {
+        let clip = timeline.clip(*id).unwrap();
+        assert_eq!((clip.start, clip.length, clip.from), (60, 45, 2.0));
+    }
+    // Two seconds before it are sixty frames, and the timeline begins there too.
+    let out = trimming(&timeline, placed[0], End::Start, -100, ten);
+    let clip = timeline.apply(&out).unwrap();
+    let clip = clip.clip(placed[0]).unwrap();
+    assert_eq!((clip.start, clip.length, clip.from), (0, 105, 0.0));
+    let out = trimming(&timeline, placed[0], End::Finish, 1000, ten);
+    let clip = timeline.apply(&out).unwrap();
+    // To the end of the file, eight seconds after the part begins.
+    assert_eq!(clip.clip(placed[0]).unwrap().end(), 60 + 240);
+    assert_eq!(shape.cut_to(None), shape);
 }
 
 /// **A new clip crosses none that is there.** Let go of over one it begins where that ends, if it

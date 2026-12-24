@@ -929,7 +929,8 @@ pub const STILL: f64 = 5.0;
 /// How long a new clip of this is.
 fn given(fps: Fps, source: &Source, shape: Shape) -> Frames {
     let seconds = shape.seconds.filter(|_| source.is_timed());
-    whole(fps.frames(seconds.unwrap_or(STILL)))
+    let seconds = seconds.map_or(STILL, |seconds| seconds - shape.from);
+    whole(fps.frames(seconds))
 }
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
@@ -969,6 +970,7 @@ pub fn placing(
         let next = timeline.next();
         let length = given(timeline.fps, source, *shape);
         let mut clip = Clip::new(ClipId(next), source.clone(), at, length);
+        clip.from = shape.from;
         let mut clips = Vec::new();
         let id = clip.id;
         placed.push(id);
@@ -977,6 +979,7 @@ pub fn placing(
         {
             let sound = Source::Sound(file.clone());
             let mut sound = Clip::new(ClipId(next + 1), sound, clip.start, clip.length);
+            sound.from = shape.from;
             sound.link = Some(next + 2);
             clip.link = sound.link;
             placed.push(sound.id);

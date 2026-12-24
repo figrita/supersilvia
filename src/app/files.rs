@@ -757,6 +757,7 @@ impl App {
         // A project carries its own pictures and its own media, so nothing from the last one
         // may survive.
         self.media.forget_project(&self.project);
+        self.skims = crate::ui::skim::Skims::default();
         self.show_view();
     }
 

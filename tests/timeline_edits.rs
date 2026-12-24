@@ -43,6 +43,7 @@ fn ten(source: &Source) -> Shape {
         size: Some((1280, 720)),
         fps: Some(30.0),
         sound: matches!(source, Source::Video(_)),
+        ..Shape::default()
     }
 }
 
@@ -85,7 +86,15 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         }
         1 | 2 => {
             let source = Source::Video("assets/a.mp4".into());
-            let media = vec![(source.clone(), ten(&source)); 1 + dice.roll(2) as usize];
+            let part = match dice.roll(3) {
+                0 => {
+                    let from = dice.roll(90) as f64 / 10.0;
+                    Some((from, from + 1.0))
+                }
+                _ => None,
+            };
+            let shape = ten(&source).cut_to(part);
+            let media = vec![(source, shape); 1 + dice.roll(2) as usize];
             (
                 "video",
                 placing(timeline, &media, at, dice.roll(3) as usize).0,

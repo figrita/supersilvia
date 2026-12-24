@@ -42,6 +42,7 @@ pub mod report;
 pub mod resolution;
 pub mod scope;
 pub mod shortcuts;
+pub mod skim;
 pub mod sources;
 pub mod start;
 pub mod status;

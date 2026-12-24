@@ -16,7 +16,7 @@ use crate::command::Command;
 use crate::graph::NodeId;
 use crate::nodes::effects;
 use crate::timeline::edit::{Edit, clear_from, placing, replacing};
-use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
+use crate::timeline::{ClipId, Frames, Part, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
 use crate::ui::timeline::{LetGo, source_of};
 use crate::video::look::Shapes;
@@ -33,6 +33,8 @@ struct Arrival {
     was: Option<String>,
     /// `None` while it is copied into the project.
     source: Option<Source>,
+    /// The part of it to use, where that is not all.
+    part: Option<Part>,
 }
 
 /// What was let go of together, and where.
@@ -53,14 +55,15 @@ pub(in crate::app) struct Arrivals {
 }
 
 impl Arrivals {
-    fn expect(&mut self, node: NodeId, to: LetGo, media: Vec<Option<Source>>) {
-        let media = media.into_iter().map(|source| {
+    fn expect(&mut self, node: NodeId, to: LetGo, media: Vec<(Option<Source>, Option<Part>)>) {
+        let media = media.into_iter().map(|(source, part)| {
             self.given += 1;
             let number = self.given;
             Arrival {
                 number,
                 was: None,
                 source,
+                part,
             }
         });
         let media = media.collect();
@@ -86,6 +89,7 @@ impl Arrivals {
             number,
             was: Some(was),
             source: None,
+            part: None,
         });
         self.batches.push(Batch {
             node,
@@ -268,7 +272,7 @@ impl App {
         let refused: Vec<String> = refused.into_iter().filter_map(|(why, _)| why).collect();
         self.backstage
             .arrivals
-            .expect(node, to, vec![None; files.len()]);
+            .expect(node, to, vec![(None, None); files.len()]);
         let first = self.backstage.arrivals.given - files.len() as u64;
         for (number, (_, file)) in (first + 1..).zip(files) {
             self.take_answer(FileAsk::Timeline(number), file);
@@ -278,9 +282,9 @@ impl App {
         }
     }
 
-    /// Put a file or a patch of the project on the timeline in front, at its playhead or after what
-    /// is there.
-    pub(in crate::app) fn add_to_timeline(&mut self, source: Source) {
+    /// Put a file of the project, or this part of it, or a patch on the timeline in front, at its
+    /// playhead or after what is there.
+    pub(in crate::app) fn add_to_timeline(&mut self, source: Source, part: Option<Part>) {
         let Some((node, _)) = self.timeline_here() else {
             return;
         };
@@ -290,7 +294,7 @@ impl App {
         let place = LetGo::Next(self.playhead(node));
         self.backstage
             .arrivals
-            .expect(node, place, vec![Some(source)]);
+            .expect(node, place, vec![(Some(source), part)]);
     }
 
     /// Put down everything that has arrived and been measured: one step for what was let go of
@@ -309,9 +313,10 @@ impl App {
                 continue;
             }
             let (mut media, mut unread) = (Vec::new(), Vec::new());
-            for source in batch.media.into_iter().filter_map(|m| m.source) {
+            for of in batch.media {
+                let Some(source) = of.source else { continue };
                 match self.measured(source) {
-                    Ok(measured) => media.push(measured),
+                    Ok((source, shape)) => media.push((source, shape.cut_to(of.part))),
                     Err(why) => unread.push(why),
                 }
             }

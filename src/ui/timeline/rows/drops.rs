@@ -12,7 +12,7 @@ use super::acts::Acts;
 use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
-use crate::timeline::{ClipId, Frames, RowKind, Source, Timeline};
+use crate::timeline::{ClipId, Frames, RowKind, Shape, Source, Timeline};
 use crate::ui::maininput::Carried;
 use crate::ui::theme;
 use crate::ui::timeline::{CarriedPatch, LetGo, View, carried, source_of};
@@ -36,16 +36,15 @@ fn pointer(ui: &Ui, lay: &Lay) -> Option<Pos2> {
 
 /// What is carried from inside the project: drawn while it is, and put down on the release.
 pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
-    let source = carried(ui.ctx(), acts.view.media)?;
+    let (source, shape) = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
     if let Some(over) = onto_clip(ui, lay, acts, &source, at) {
         return Some(over);
     }
     if let Some(clip) = replaced(ui, lay, acts.view.timeline, &source, at) {
-        return Some(replace(ui, acts, &source, clip));
+        return Some(replace(ui, acts, (&source, shape), clip));
     }
     let timeline = acts.view.timeline;
-    let shape = acts.view.media.shape(&source).unwrap_or_default();
     let level = lay.level(source.kind(), at.y);
     let place = |at: Frames| {
         let media = [(source.clone(), shape)];
@@ -101,9 +100,13 @@ fn replaced(ui: &Ui, lay: &Lay, timeline: &Timeline, source: &Source, at: Pos2) 
 
 /// A file held on a clip that is to play it. One that is no change there, or is too short for the
 /// transition the clip is in, is not taken.
-fn replace(ui: &Ui, acts: &mut Acts<'_, '_>, source: &Source, clip: ClipId) -> Over {
+fn replace(
+    ui: &Ui,
+    acts: &mut Acts<'_, '_>,
+    (source, shape): (&Source, Shape),
+    clip: ClipId,
+) -> Over {
     let timeline = acts.view.timeline;
-    let shape = acts.view.media.shape(source).unwrap_or_default();
     let changes = edit::replacing(timeline, clip, source, shape);
     let then = timeline.apply(&changes);
     let fits = !changes.is_empty();

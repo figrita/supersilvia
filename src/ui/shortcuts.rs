@@ -15,6 +15,7 @@
 
 use crate::ui::keycap;
 use crate::ui::menu::{keys, said};
+use crate::ui::skim::keys as skim;
 use crate::ui::theme::Theme;
 use crate::ui::timeline::keys as edit;
 use eframe::egui::{
@@ -305,6 +306,16 @@ pub const TABLE: &[Group] = &[
         ],
     },
     Group {
+        title: "Media, with the pointer on a file",
+        rows: &[
+            any(
+                &[skim::FROM, skim::TO],
+                "Where the part of it to put on a timeline begins, and ends",
+            ),
+            one(skim::ALL, "Use all of it"),
+        ],
+    },
+    Group {
         title: "Number control",
         rows: &[
             gesture(Modifiers::NONE, "drag", "Scrub"),
@@ -562,6 +573,11 @@ mod tests {
         has_rows(body, "keys");
         // A timeline's own, which this file calls `edit`.
         has_rows(include_str!("timeline/rows/keys.rs"), "edit");
+        // A file's in Media, which are few.
+        let listed = listed();
+        for key in [skim::FROM, skim::TO, skim::ALL] {
+            assert!(listed.contains(&key), "{key:?} has no row");
+        }
     }
 
     /// Every `pub const` of `source` is named in [`TABLE`] as one of `module`'s.
@@ -639,6 +655,7 @@ mod tests {
                 "Global",
                 "Canvas",
                 "Timeline",
+                "Media, with the pointer on a file",
                 "Number control",
                 "Nodes menu and browser",
                 "Picture windows"
