@@ -187,7 +187,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         }
     }
     // Not the one that a field in a popup was left with.
-    if ui.input(|i| i.key_pressed(Key::Escape)) && !desk.rows.keyboard_elsewhere() {
+    if ui.input(|i| i.key_pressed(Key::Escape)) && !desk.rows.keyboard_elsewhere {
         desk.side.shut();
     }
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);

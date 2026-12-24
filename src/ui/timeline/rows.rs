@@ -74,7 +74,7 @@ pub(super) struct Rows {
     drawn: usize,
     /// A box or a popup had the keyboard when the last pass ended, so the `Escape` that took it
     /// away is not the rows' as well.
-    keyboard_elsewhere: bool,
+    pub(super) keyboard_elsewhere: bool,
 }
 
 /// The playhead as the last pass left it.
@@ -82,19 +82,6 @@ pub(super) struct Rows {
 struct Playhead {
     playing: bool,
     in_sight: bool,
-}
-
-impl Rows {
-    /// Note who has the keyboard, once everything on the tab has been drawn.
-    pub(super) fn leave_keys(&mut self, ctx: &eframe::egui::Context) {
-        self.keyboard_elsewhere =
-            ctx.egui_wants_keyboard_input() || eframe::egui::Popup::is_any_open(ctx);
-    }
-
-    /// Whether somebody else had it when the last pass ended.
-    pub(super) fn keyboard_elsewhere(&self) -> bool {
-        self.keyboard_elsewhere
-    }
 }
 
 /// Where the playhead was sent, until it is known to have gone: the next key or the next moment
@@ -233,7 +220,9 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     stand(&mut lay, desk, view.timeline);
 
     let mut acts = Acts { desk, view, out };
-    verbs::answer(ui.ctx(), &mut acts);
+    for verb in std::mem::take(&mut acts.desk.rows.verbs) {
+        verbs::one(ui.ctx(), &mut acts, verb);
+    }
     keys::answer(ui, &mut acts);
     hand::press(ui, &lanes, &lay, &mut acts);
     clicks(&lanes, &lay, &mut acts);

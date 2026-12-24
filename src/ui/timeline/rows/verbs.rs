@@ -8,14 +8,15 @@ use crate::timeline::{Clip, ClipId, Timeline};
 use eframe::egui::Context;
 use std::collections::HashSet;
 
-/// An entry of the Edit menu while a timeline is in front.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// An entry of the Edit menu while a timeline is in front. Where the keys of two that take the
+/// clipboard come in one pass, the first of them here is done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Verb {
-    Copy,
     Cut,
-    Paste,
+    Copy,
     /// The look and the sound of what was copied, on the selection.
     Dress,
+    Paste,
     Duplicate,
     SelectAll,
     Delete,
@@ -72,20 +73,17 @@ impl Desk {
     }
 }
 
-/// Do what has been asked for.
-pub(super) fn answer(ctx: &Context, acts: &mut Acts<'_, '_>) {
-    for verb in std::mem::take(&mut acts.desk.rows.verbs) {
-        match verb {
-            Verb::Copy => {
-                acts.copy(ctx);
-            }
-            Verb::Cut => acts.cut_out(ctx),
-            Verb::Paste => acts.paste(acts.head()),
-            Verb::Dress => acts.dress(),
-            Verb::Duplicate => acts.duplicate(),
-            Verb::SelectAll => acts.select_all(),
-            Verb::Delete => acts.delete(),
-            Verb::DeleteOther => acts.delete_other(),
+pub(super) fn one(ctx: &Context, acts: &mut Acts<'_, '_>, verb: Verb) {
+    match verb {
+        Verb::Cut => acts.cut_out(ctx),
+        Verb::Copy => {
+            acts.copy(ctx);
         }
+        Verb::Dress => acts.dress(),
+        Verb::Paste => acts.paste(acts.head()),
+        Verb::Duplicate => acts.duplicate(),
+        Verb::SelectAll => acts.select_all(),
+        Verb::Delete => acts.delete(),
+        Verb::DeleteOther => acts.delete_other(),
     }
 }
