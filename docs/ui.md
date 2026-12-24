@@ -4729,21 +4729,6 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   under *Volume* (`ui/timeline/heard.rs`). **End with the pictures** is there
   for a sound that goes on past the last picture: it ends with it, fading out over its last second
   (`edit::ending`).
-- **Cut out the pauses**, in the menu of a sound or of a video with its own, takes out what is quiet
-  between the words of somebody talking and closes up, in one step, and the status line says how many
-  went and how much shorter it is (`edit::unpausing`). A pause is half a second or more. 150 ms of it
-  stay after a word and 100 before the next. **Nobody says how quiet that is**: it is judged by the
-  room and the voice of the clip itself, from the part of its file that it plays, with what is lower
-  than a voice left out. A pause stays under 8 dB over the room, or under 30 less than the voice
-  where that is more, and never comes within 10 of the voice. So a voice has to stand out of its
-  room: 14 dB over it is enough, and 6 is not. A knock is part of the pause it is in.
-  - A pause goes out of everything that is linked, and where several sounds are chosen it is one
-    where all of them are quiet, so pictures and microphones stay in step. Nothing is cut where clips
-    cross or fade, or where a sound sticks out past its picture.
-  - What is after each pause closes up as with *Close this gap*: the rest of the row, or with Ripple
-    on what the film takes along. Where something is in the way it does so as far as there is room.
-  - What is left is what is selected then, and the panel has the same under *Clean voice*. While the
-    file is still being listened to it says that and cuts nothing.
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
   cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the

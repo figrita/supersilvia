@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What is done to sounds by how loud they are, as the rows' menus and the panel both do it, and
-//! what is said of it: brought up to full, down under other sounds, or without their pauses.
+//! what is said of it: brought up to full, or down under other sounds.
 
-use super::rows::gone;
-use super::{Desk, Drawn, Media, View};
-use crate::timeline::edit::{Edit, Tight, dipping, leveling, unpausing};
-use crate::timeline::{Clip, ClipId, Fps, RowKind};
+use super::{Drawn, Media, View};
+use crate::timeline::edit::{Edit, dipping, leveling};
+use crate::timeline::{Clip, ClipId, RowKind};
 use std::collections::BTreeSet;
 
 /// The sounds among `ids` as loud as they go.
@@ -33,23 +32,6 @@ pub(super) fn dip(view: &View<'_>, ids: &BTreeSet<ClipId>, out: &mut Drawn) {
     out.edit(view.node, Edit::new("Dip under other sounds", changes));
 }
 
-/// The pauses cut out of the sounds among `ids`, and what is left of them chosen.
-pub(super) fn cut_out(desk: &mut Desk, view: &View<'_>, ids: &BTreeSet<ClipId>, out: &mut Drawn) {
-    if !is_known(view, |clip| ids.contains(&clip.id), out) {
-        return;
-    }
-    let timeline = view.timeline;
-    let wave = |source: &_| view.media.wave(source);
-    let tight = unpausing(timeline, ids, desk.rippling(), wave);
-    let words = gone(timeline, ids, &tight.changes);
-    let said = [Some(said(&tight, timeline.fps)), words];
-    out.said = Some(said.into_iter().flatten().collect::<Vec<_>>().join(" "));
-    if tight.pauses > 0 {
-        out.edit(view.node, Edit::new("Cut out the pauses", tight.changes));
-        desk.selected = tight.pieces;
-    }
-}
-
 /// Whether the timeline can be edited, and it is known how loud each of these clips is. Where that
 /// is still to come it is said.
 fn is_known(view: &View<'_>, which: impl Fn(&Clip) -> bool, out: &mut Drawn) -> bool {
@@ -67,17 +49,4 @@ fn is_coming(clip: &Clip, media: &dyn Media) -> bool {
     let sounds = media.shape(source).is_none_or(|shape| shape.sound);
     let sounds = sounds && source.kind() == RowKind::Sound && !media.state(source).is_lost();
     sounds && media.wave(source).is_none_or(|w| w.peaks.is_empty())
-}
-
-fn said(tight: &Tight, fps: Fps) -> String {
-    let many = match tight.pauses {
-        0 => return "There is no pause to cut out.".to_owned(),
-        1 => "1 pause cut out".to_owned(),
-        many => format!("{many} pauses cut out"),
-    };
-    if tight.closed {
-        format!("{many}, {:.1} s shorter.", fps.seconds(tight.frames))
-    } else {
-        format!("{many}. Another clip is in the way of closing every gap.")
-    }
 }

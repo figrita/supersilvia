@@ -20,8 +20,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod beat;
 pub use beat::beating;
-mod pauses;
-pub use pauses::{Tight, unpausing};
 mod pace;
 pub use pace::{Keys, Paces, keying, pacing_all};
 mod ramp;

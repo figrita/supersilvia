@@ -2823,66 +2823,6 @@ fn a_gap_is_closed_from_its_menu() {
     }
 }
 
-/// **The pauses of a talk go from its menu and from the panel**, in one step that says what it did.
-/// Until the sound has been listened to that is said, and nothing is cut.
-#[test]
-fn pauses_are_cut_out_from_the_menu_and_the_panel() {
-    let mut h = tab(|stage| {
-        pair(stage);
-        let ids = BTreeSet::from([ClipId(10), ClipId(11)]);
-        stage.edit(edit::setting(stage.timeline(), &ids, |c| c.length = 240));
-    });
-    h.state_mut().media.wave = Arc::default();
-    let talk = at(&h, 40.0, "Picture 1");
-    right_click(&mut h, talk);
-    choose(&mut h, "Cut out the pauses");
-    let told = h.state_mut().said.take();
-    let coming = "The sound is still being listened to.";
-    assert_eq!(told.as_deref(), Some(coming));
-    assert_eq!(places(&h).len(), 2);
-
-    // Two seconds, a second and a half of the room, two and a half more, and two of the room.
-    let level = |i: usize| match i {
-        0..200 | 350..600 => -20,
-        _ => -50,
-    };
-    h.state_mut().media.wave = Arc::new(Wave {
-        rate: 100.0,
-        peaks: vec![(-60, 60); 1000],
-        levels: (0..1000).map(level).collect(),
-        ..Wave::default()
-    });
-    // To 2.15, in frame 64, and from 3.4, frame 102, to 6.15, in frame 184.
-    let cut = ["Picture 1", "Sound 1"].map(|row| [place(row, 10, 75), place(row, 75, 158)]);
-    for panel in [false, true] {
-        h.state_mut().desk.picture = panel;
-        h.set_size(vec2(1016.0, if panel { 1600.0 } else { 416.0 }));
-        h.run_steps(3);
-        if panel {
-            choose(&mut h, "cut out the pauses");
-        } else {
-            right_click(&mut h, talk);
-            choose(&mut h, "Cut out the pauses");
-        }
-        assert_eq!(places(&h), cut.concat(), "{panel}");
-        let told = h.state_mut().said.take();
-        assert_eq!(
-            told.as_deref(),
-            Some("2 pauses cut out, 3.1 s shorter."),
-            "{panel}"
-        );
-        assert_eq!(h.state().desk.selected.len(), 4, "what is left is chosen");
-        if !panel {
-            undo(&mut h, "Cut out the pauses");
-        }
-    }
-    // What is left has none.
-    choose(&mut h, "cut out the pauses");
-    let told = h.state_mut().said.take();
-    assert_eq!(told.as_deref(), Some("There is no pause to cut out."));
-    assert_eq!(places(&h), cut.concat());
-}
-
 #[test]
 fn a_frame_is_frozen_from_a_videos_menu() {
     let mut h = gapped();

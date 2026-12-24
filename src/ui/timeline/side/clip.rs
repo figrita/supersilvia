@@ -119,7 +119,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         }
         super::effects::show(ui, rows, desk, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
-            sound(ui, rows, desk, view, &sounds, out);
+            sound(ui, rows, &mut desk.side, view, &sounds, out);
         }
         time(ui, rows, desk, view, &clips, out);
     });
@@ -129,12 +129,12 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
 fn sound(
     ui: &mut Ui,
     rows: Rows<'_>,
-    desk: &mut Desk,
+    side: &mut Side,
     view: &View<'_>,
     sounds: &Set<'_>,
     out: &mut Drawn,
 ) {
-    knob(ui, rows, &mut desk.side, view, sounds, Knob::Volume, out);
+    knob(ui, rows, side, view, sounds, Knob::Volume, out);
     let band = Rows::band(ui, CONTROL_ROW_PITCH);
     rows.label(ui, band, "Level");
     let two = [
@@ -154,12 +154,7 @@ fn sound(
         Some(_) => heard::dip(view, &sounds.ids, out),
         None => {}
     }
-    super::clean::show(ui, rows, &mut desk.side, view, sounds, out);
-    let band = Rows::band(ui, CONTROL_ROW_PITCH);
-    rows.label(ui, band, "Pauses");
-    if rows.button(ui, band, "Cut out", "cut out the pauses") {
-        heard::cut_out(desk, view, &sounds.ids, out);
-    }
+    super::clean::show(ui, rows, side, view, sounds, out);
 }
 
 /// What the panel is headed: the clip's own name, what it is and whether it is off, or how many

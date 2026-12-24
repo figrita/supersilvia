@@ -166,9 +166,6 @@ fn sound(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
             }
         });
     });
-    if entry(ui, "Cut out the pauses", None, acts.open()) {
-        acts.cut_pauses();
-    }
     let long = !ending(acts.view.timeline, &sounds).is_empty();
     if long && entry(ui, "End with the pictures", None, acts.open()) {
         acts.end_with_pictures();

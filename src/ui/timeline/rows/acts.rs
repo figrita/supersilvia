@@ -310,12 +310,6 @@ impl Acts<'_, '_> {
         heard::level(self.view, &self.sounds(), self.out);
     }
 
-    /// The selected sounds without their pauses.
-    pub fn cut_pauses(&mut self) {
-        let sounds = self.sounds();
-        heard::cut_out(self.desk, self.view, &sounds, self.out);
-    }
-
     /// The selected sounds end with the pictures.
     pub fn end_with_pictures(&mut self) {
         let changes = edit::ending(self.timeline(), &self.sounds());
