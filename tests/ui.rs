@@ -10323,10 +10323,18 @@ fn a_file_carried_onto_the_sources_is_what_the_main_input_plays() {
     h.run_steps(2);
     assert_eq!(h.state().project().main_input().video, VideoSource::None);
 
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     for file in ["loop.wav", "clip.webm"] {
         carry(&mut h, file, sources);
         release_at(&mut h, sources);
         h.run_steps(2);
+        // Neither is what it is called. What says so takes a row, and the files are lower by it.
+        while h.query_by_label("warning").is_none() {
+            assert!(std::time::Instant::now() < deadline, "{file}: never said");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.step();
+        }
+        h.step();
     }
     let input = h.state().project().main_input();
     let asset = |name: &str| format!("assets/{name}");
@@ -10342,14 +10350,6 @@ fn a_file_carried_onto_the_sources_is_what_the_main_input_plays() {
             asset: asset("clip.webm")
         }
     );
-    // It is no clip, and what says so takes a row of the panel, so the files are lower after it.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while h.query_by_label("warning").is_none() {
-        assert!(std::time::Instant::now() < deadline, "never said");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        h.step();
-    }
-    h.step();
     carry(&mut h, "logo.png", sources);
     release_at(&mut h, sources);
     h.run_steps(2);

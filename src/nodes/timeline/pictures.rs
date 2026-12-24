@@ -182,10 +182,18 @@ pub struct Pictures {
     /// What a render holds its frame for: a decoder's next frame, and anything longer.
     waiting: bool,
     preparing: bool,
-    /// More clips are on screen than there are slots.
-    crowded: bool,
-    /// One on screen has none for as long as those of the last frame are drawn from.
-    changing: bool,
+    room: Room,
+}
+
+/// Whether every clip on screen has a slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+enum Room {
+    #[default]
+    Enough,
+    /// One has none for as long as those of the last frame are drawn from, which is a tick.
+    Soon,
+    /// More are on screen than there are slots.
+    Never,
 }
 
 impl Pictures {
@@ -308,7 +316,7 @@ impl Pictures {
         near: &Near<'_>,
         held: &BTreeSet<&'static str>,
     ) -> Vec<Option<usize>> {
-        (self.crowded, self.changing) = (false, false);
+        self.room = Room::Enough;
         let mut taken: Vec<Option<usize>> = Vec::new();
         for (i, want) in near.wants().enumerate() {
             let file = match &want.clip.source {
@@ -349,10 +357,9 @@ impl Pictures {
                 };
                 let slot = empty.or_else(idle);
                 if now && slot.is_none() {
-                    // One that is free but for the frame before is this one's in a tick.
                     let soon = (0..SLOTS.len()).any(|i| free(&i));
-                    self.changing |= soon;
-                    self.crowded |= !soon;
+                    let room = if soon { Room::Soon } else { Room::Never };
+                    self.room = self.room.max(room);
                 }
                 let slot = slot?;
                 self.slots[slot] = Some(Slot {
@@ -571,7 +578,7 @@ impl Pictures {
     /// theirs is on its way.
     fn settle(&mut self, near: &Near<'_>, taken: &[Option<usize>]) {
         self.there.clear();
-        (self.waiting, self.preparing) = (self.changing, false);
+        (self.waiting, self.preparing) = (self.room == Room::Soon, false);
         for (want, slot) in near.wants().zip(taken).take(near.now()) {
             let index = *slot;
             let slot = index.and_then(|i| self.slots[i].as_ref());
@@ -714,7 +721,7 @@ impl Pictures {
             let why = format!("no hardware video encoder: {hint} is needed to play a video");
             ("", why)
         });
-        let crowded = self.crowded.then(|| {
+        let crowded = (self.room == Room::Never).then(|| {
             let most = SLOTS.len();
             (
                 "",
@@ -843,7 +850,7 @@ mod tests {
         let held = follow(&mut pictures, &timeline, 30, &held);
         assert_eq!(held.len(), 12, "the rest of the slots were on screen");
         assert!(pictures.waiting());
-        assert!(!pictures.crowded);
+        assert_eq!(pictures.room, Room::Soon);
         assert_eq!(follow(&mut pictures, &timeline, 30, &held).len(), 20);
         assert!(!pictures.waiting());
     }
