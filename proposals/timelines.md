@@ -129,6 +129,12 @@ it one of the mixer's wipes, a push, a cover, a dip or a zoom through. There is 
 to add, lose or line up. A clip on its own comes in and goes over its fades the same way: it fades,
 slides, rises, pops, zooms or spins.
 
+**A picture of another shape than the frame** fits inside it, fills it, or is its own size, by the
+clip's **Fit**. **Blurred behind** fits it inside and fills the frame behind it with the same
+picture, blurred and a little darker, as a wide video is shown on an upright phone. The two are
+one picture: they fade, cross and come in together. The handles, Scale and Turn are for the one in
+front.
+
 ### The gestures
 
 | | |

@@ -234,8 +234,12 @@ pub(super) fn cross(
             Crossed::Both
         }
         Crossing::Through => {
-            first.scale *= 1.0 + 1.5 * gone;
-            second.scale *= 0.6 + 0.4 * gone;
+            let larger = |times: f32| Added {
+                times,
+                ..Added::default()
+            };
+            larger(1.0 + 1.5 * gone).to(first, aspect);
+            larger(0.6 + 0.4 * gone).to(second, aspect);
             Crossed::Mix(Method::Blend)
         }
     }
@@ -277,10 +281,15 @@ impl Default for Added {
 impl Added {
     fn to(self, shot: &mut Shot, aspect: f32) {
         // The frame is 2 tall.
-        shot.at[0] += self.by[0] * 2.0 * aspect;
-        shot.at[1] += self.by[1] * 2.0;
+        let by = [self.by[0] * 2.0 * aspect, self.by[1] * 2.0];
+        for (i, by) in by.into_iter().enumerate() {
+            shot.at[i] += by;
+            shot.moved.by[i] += by;
+        }
         shot.scale *= self.times;
+        shot.moved.times *= self.times;
         shot.turn += self.turn;
+        shot.moved.turn += self.turn;
         shot.opacity *= self.faint;
     }
 }

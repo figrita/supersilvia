@@ -387,6 +387,11 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("a picture", picture(Fit::Inside), (100, 75)),
         ("one that fills", picture(Fit::Fill), (100, 75)),
         ("one at its size", picture(Fit::Own), (100, 75)),
+        (
+            "one with the frame filled",
+            picture(Fit::Blurred),
+            (100, 75),
+        ),
         ("one moved and cut", cut, (100, 75)),
         ("words", words("Gorse Hill"), (320, 180)),
         ("a word", words("ill"), (320, 180)),

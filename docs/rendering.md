@@ -324,6 +324,17 @@ is shown whole. A frame with no layers is transparent.
 starts where a layer has to read what is beneath it. A run leaves everything in the target, so
 the walk can stop between two.
 
+**Blurred behind is one picture of two** (`Fit::Blurred`, `composite/backdrop.rs`): the clip's
+fitted inside the frame, over the same picture filling it, blurred and at 0.65 of its light. The
+two are laid together in the layer's own shader, before its opacity, its blend mode and a
+transition. What is behind is drawn from what the clip's crop leaves, averaged down to 128 texels
+along its longer side, blurred there by a fortieth of that, and drawn back through a cubic B-spline.
+That is three passes of a few thousand pixels, just before the run its layer is in, and the same
+picture whatever size the frame is drawn at. Less than an eight-bit step of fixed grain keeps its slow
+slopes from banding. The clip's X, Y, Scale and Turn are the picture's in front. What the way it comes
+in or a transition adds is both's: `Shot::moved` keeps it apart, and `Shot::behind` places the frame
+by it.
+
 **An Output with a Lens upstream is drawn inside the walk**, just before the first layer that shows
 it. The frame so far is drawn into a picture of that Output's own, then its passes run, then the
 walk goes on. So it is made of this tick's frame, and one over another sees what the lower did. A
