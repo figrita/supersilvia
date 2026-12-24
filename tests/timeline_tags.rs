@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Layer 1: a tag. It is a row or some clips of a timeline cabled into a patch in one step, is of
-//! every clip made from those, and is there no longer than its cable and what it is of.
+//! every clip made from those, and is there no longer than its cable.
 
 mod common;
 
@@ -184,10 +184,9 @@ fn a_sound_is_a_number_and_a_picture_is_a_picture() {
     assert_eq!(show.app.graph().iter().count(), nodes);
 }
 
-/// Whatever takes the last cable or the last of what it is of takes the tag, and an undo brings
-/// both back.
+/// Whatever takes the last cable or the row takes the tag, and an undo brings both back.
 #[test]
-fn a_tag_is_there_while_it_has_a_cable_and_something_to_be_of() {
+fn a_tag_is_there_while_it_has_a_cable_and_its_row() {
     let mut show = Show::new();
     let to = show.picture();
     let row = show.row(RowKind::Picture);
@@ -204,8 +203,6 @@ fn a_tag_is_there_while_it_has_a_cable_and_something_to_be_of() {
         (Of::Row(row), Command::Connect { from, to }),
         (Of::Row(row), Command::RemoveNodes(vec![show.invert])),
         (Of::Row(row), edit(vec![Change::RemoveRow(row)])),
-        (Of::clip(PICTURE), edit(vec![Change::RemoveRow(row)])),
-        (Of::clip(PICTURE), edit(vec![Change::Take(PICTURE)])),
     ];
     for (of, end) in ends {
         let tag = show.tag(of.clone(), to).unwrap();
@@ -245,15 +242,38 @@ fn a_clip_is_tagged_with_what_is_made_from_it() {
     assert!(show.clips().contains(&pasted[0].0));
     assert!(show.held().clips().all(|clip| clip.made_from.is_none()));
 
-    show.edit(removing(show.held(), &[PICTURE, tail].into()));
-    assert_eq!(
-        show.clips(),
-        [end.0, new[0].0, pasted[0].0],
-        "less what is gone"
-    );
     // The sound was never one of them.
     show.cut(SOUND, 30);
-    assert_eq!(show.clips().len(), 3);
+    assert_eq!(show.clips().len(), 5);
+}
+
+/// The cable is there for the clip to come back to, whether as it was or as another the patch is
+/// put on.
+#[test]
+fn a_clip_that_is_cut_out_and_pasted_is_in_its_tag_again() {
+    let mut show = Show::new();
+    let to = show.picture();
+    let tag = show.tag(Of::clip(PICTURE), to).unwrap();
+    show.put_on(PICTURE, Some(show.output));
+    let lifted = Lifted::of(show.held(), &[PICTURE].into());
+    show.edit(removing(show.held(), &[PICTURE].into()));
+    assert!(show.held().clip(PICTURE).is_none());
+    assert_eq!(show.app.graph().source_of(to).map(|p| p.node), Some(tag));
+
+    let (changes, _) = lifted.clone().elsewhere().pasted(show.held(), 0);
+    let mut stranger = changes.clone();
+    if let [Change::Put { clip, .. }] = &mut stranger[..] {
+        clip.through = None;
+    }
+    show.edit(stranger);
+    assert_eq!(show.clips(), [PICTURE.0], "one of another timeline");
+    show.app.undo();
+    show.edit(changes);
+    assert_eq!(show.clips().len(), 2, "one on the Output that has no other");
+    show.app.undo();
+    let (changes, pasted) = lifted.pasted(show.held(), 300);
+    show.edit(changes);
+    assert_eq!(show.clips(), [PICTURE.0, pasted[0].0]);
 }
 
 /// The first part of what was cut goes on having the tag the whole had, and the other gets its

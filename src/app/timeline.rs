@@ -190,7 +190,7 @@ impl App {
             popped: self.wall.open(),
             frame: &frame,
             ended: self.render_ended(node),
-            clipboard: self.clipboard(),
+            clipboard: self.clipboard(node),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -209,7 +209,7 @@ impl App {
             self.say(line);
         }
         if let Some(clips) = out.copied {
-            self.keep_copied(clips);
+            self.keep_copied(node, clips);
         }
         if let Some(at) = out.paste {
             self.bring_clips(node, at);
