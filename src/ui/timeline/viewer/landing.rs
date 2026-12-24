@@ -19,11 +19,11 @@ pub(super) fn show(ui: &Ui, view: &View<'_>, area: Rect, on: Rect, out: &mut Dra
         let ring = ui.painter();
         ring.rect_stroke(on, 0.0, line, StrokeKind::Outside);
     }
-    if let Some((source, part)) = carried
+    if let Some(media) = carried
         && ui.input(|i| i.pointer.any_released())
     {
         put_down(ui.ctx());
         let from = view.timeline.fps.frame(view.head.at);
-        out.landed = Some((source, part, LetGo::Next(from)));
+        out.landed = Some((media, LetGo::Next(from)));
     }
 }

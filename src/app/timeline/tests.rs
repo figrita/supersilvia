@@ -231,7 +231,7 @@ fn what_arrives_during_a_render_waits_for_its_end() {
     picture(&b.outside("logo.png"));
     let logo = Source::Picture(b.import("logo.png"));
     b.place(std::slice::from_ref(&logo));
-    b.app.add_to_timeline(logo, None);
+    b.app.add_to_timeline(vec![(logo, None)]);
     let settings = RenderSettings {
         format: Format::PngSequence,
         ..b.app.render_settings_of(b.node).unwrap()
@@ -594,7 +594,7 @@ fn the_patches_are_every_output_that_is_no_timeline() {
     // At the playhead of the one in front, as a clip of a patch.
     let (node, _) = b.app.timeline_here().unwrap();
     assert_ne!(node, b.node);
-    b.app.add_to_timeline(Source::Output(patch), None);
+    b.app.add_to_timeline(vec![(Source::Output(patch), None)]);
     b.frame();
     let timeline = b.app.graph().get(node).unwrap().timeline().unwrap();
     let clips: Vec<_> = timeline.clips().map(|c| (&c.source, c.start)).collect();
@@ -628,7 +628,7 @@ fn a_patch_in_front_is_of_its_timeline() {
     b.app.add_workspace(WorkspaceKind::Timeline);
     let other_on = b.app.active_workspace().unwrap();
     let (other, _) = b.app.graph().timeline_on(other_on).unwrap();
-    b.app.add_to_timeline(Source::Output(through), None);
+    b.app.add_to_timeline(vec![(Source::Output(through), None)]);
     b.frame();
     assert_eq!(front(&mut b, other_on), Some(other));
     assert_eq!(front(&mut b, patch), Some(b.node));

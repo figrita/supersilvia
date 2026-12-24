@@ -115,6 +115,29 @@ pub(super) fn paint(painter: &Painter, grid: &Grid, s: f32, icon: Icon, stroke: 
                 block(painter, bar, color);
             }
         }
+        Icon::Eyedropper => {
+            // `along` its length from the tip, which is at the lower left, and `side` across it.
+            let p = |along: f32, side: f32| {
+                let (x, y) = (-0.38 + along + side, 0.38 - along + side);
+                at(x, y)
+            };
+            let tube = [
+                (0.0, 0.0),
+                (0.08, -0.08),
+                (0.42, -0.08),
+                (0.42, 0.08),
+                (0.08, 0.08),
+            ];
+            let tube = tube.map(|(along, side)| p(along, side)).to_vec();
+            painter.add(Shape::closed_line(tube, stroke));
+            painter.line_segment([p(0.43, -0.2), p(0.43, 0.2)], stroke);
+            fill(vec![
+                p(0.46, -0.12),
+                p(0.72, -0.12),
+                p(0.72, 0.12),
+                p(0.46, 0.12),
+            ]);
+        }
         Icon::Link => {
             for way in [-1.0, 1.0] {
                 let link = Rect::from_center_size(at(0.17 * way, 0.0), vec2(0.5 * s, 0.32 * s));

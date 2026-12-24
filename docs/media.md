@@ -893,6 +893,23 @@ cap is on the shorter side of the picture as it stands, so an upright 1080x1920 
 at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the
 H.264 encoders take, so a strip wider than that is prepared smaller.
 
+**And its colors are BT.709's, whatever the file's are** (`video/bt709.rs`). A phone films HDR, in
+HLG or PQ and BT.2020's primaries, and shown as it lies that is gray and dark. So a file whose
+transfer is one of those, or whose primaries are BT.2020's or Display P3's, goes through an element
+of supersilvia's own, `tobt709`, at the head of every chain that reads the file: the transcode, the
+poster, the strip and the preview. The method is the published one. BT.2100 makes light of the
+signal, BT.2407's matrix changes the primaries, and BT.2390's tone curve brings the brightest the
+picture was graded for down to reference white, which BT.2408 puts at 203 nits. What is under 88
+nits, skin and gray cards among it, comes out where an SDR camera puts it. A white page is at 90 %
+of the signal and not at 100, since a lamp or the sun is brighter and is to be told from it. BT.601
+differs in its matrix alone, which `videoconvert` changes.
+
+A stream may name some of its colors and not the rest, which is filled in to go with what it does
+name; a PQ peak that no display has is read as 1000 nits, and a PQ or HLG tag on eight bits is
+believed. The element works on the processor, on a quarter of its cores and four at most, since
+somebody is editing meanwhile. A 1080p frame is 9 ms of one core and a 4K one, which it halves as it
+goes, 10. `tests/colors.rs` holds the five ways a file is read to the same patches.
+
 **A frame that is not there is answered once.** The original is played as it is for a poster, and
 it can still be uneven. A seek that lands on another frame is tried again, and when two agree the
 nearest frame stands for the one asked for, under its number, so a render does not wait for it
@@ -1133,6 +1150,11 @@ and the node keeps no playhead of its own. A frame may claim a delay of zero, wh
 player clamps and so does this. A still is one frame with no delay, and Time and Offset do
 nothing to it. `frame` and
 `frames` are uniform numbers: where the playhead is, and how many there are.
+
+**A picture stands the way it was taken.** A camera held on its side writes the picture as it lay on
+the sensor, and in the file's EXIF how it is to be turned, one of eight ways. The reader turns it as
+it decodes it and says the turned size, which is what a timeline places it by; the card, the pictures
+along it and the project tab's preview come from the same reader.
 
 **A picture is measured before it is read.** Its size is in the file's first bytes and is only a
 claim: a GIF of 43 bytes can say 65535 pixels a side. So the size is read alone, and a side over
@@ -1515,9 +1537,10 @@ falls between is dropped. The decoder is held to two threads.
 hands one on that fails to map, and a scaler that is given it shows the last picture again.
 
 **A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
-highest sample of each stretch, out of the soundtrack the player reads, a byte each, with where its
-beats are before them. Two hours is 1.4 MB, and drawing all of it across a screen is under a
-millisecond.
+highest sample of each stretch, out of the soundtrack the player reads, and its level in decibels
+with what is lower than a voice left out, a byte each, with where its beats are before them. Two
+hours is 2.1 MB, and drawing all of it across a screen is under a millisecond. The level is what
+[pauses](ui.md#a-timelines-rows) are found by.
 
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
@@ -1574,8 +1597,8 @@ node that shows it. Unless it is a `.ssw`, which is a workspace and is
 with *importing clip.mov…* on the status line: the node is there meanwhile with no file, and the
 reference is set when the copy is whole. A copy is written as `.<name>.part` and renamed, so one
 cut short is never listed as an asset. Where another project is opened first, the import is
-dropped and says so. A workspace whose media is as much is
-[there before its media](architecture.md#export-and-import). Picking one out of the picker copies nothing at all: it is
+dropped and says so. A workspace whose media is as much, or a paste
+from another project, is [there before its media](architecture.md#export-and-import). Picking one out of the picker copies nothing at all: it is
 already a reference, and choosing it is one `SetOption`. A copy that fails says so on the status line and leaves the
 option unset, because a node playing nothing is visible and a reference to a file the project
 does not hold would not be. What that buys is in
@@ -1607,7 +1630,7 @@ measured again when it is opened, one at a time.
 folder including the ones no node has played yet, and those have no cache entry — waiting for
 one would mean the picture arriving only after somebody had already found the clip by hand.
 `clip::Player` is a `filesrc ! decodebin`, so it opens whatever the machine can decode, and it is
-turned upright as the transcode is.
+turned upright and made BT.709 as the transcode is.
 
 A second in, not frame zero: a cut usually opens on black, and a black card says nothing about
 which clip it is. Box-filtered rather than sampled, because a poster is a whole frame shrunk by
@@ -1626,8 +1649,8 @@ without `remove_asset` knowing posters exist.
 sound, out of the original rather than a transcode, since nothing has to loop it or read it
 backwards. It is a pipeline of its own on a thread of its own: opening, seeking and closing one
 can each block, and the frame thread only sends it a word and reads the last picture. Its sound
-goes out of the monitor, as every node's does, at four fifths of full, and into no analyzer and no recording. It
-opens paused on its first picture. One that cannot be opened says why in the scrubber's place.
+goes out of the monitor, as every node's does, at four fifths of full, and into no analyzer and no
+recording. HDR is made BT.709 as in the transcode. It opens paused on its first picture. One that cannot be opened says why in the scrubber's place.
 
 ## What the tests can and cannot do
 

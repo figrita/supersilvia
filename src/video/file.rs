@@ -18,6 +18,7 @@
 //! [`cadence`] finds the finest step the frames are really laid on, so that a clip prepared at
 //! that rate has a place for every one of them.
 
+use super::bt709;
 use crate::timeline::Shape;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -87,6 +88,7 @@ pub(crate) fn launch(path: &Path, bin: &str, rest: &str) -> Result<gst::Pipeline
     crate::platform::video::one_display(&pipeline);
     crate::video::locate(&pipeline, "in", path)?;
     let dec = pipeline.by_name("dec").ok_or("no decodebin")?;
+    dec.connect_pad_added(|_, pad| bt709::name_whole(pad));
     let refusal = format!(
         "{} is a playlist, not a media file. supersilvia does not open what it points to.",
         name(path)
@@ -154,7 +156,7 @@ impl<'a> Trouble<'a> {
 }
 
 /// What a file holds, before a frame of it is kept.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Probed {
     /// Its picture's size as it stands: turned where the file says to turn it, and in square pixels
     /// where the file's are not.
@@ -162,9 +164,28 @@ pub(crate) struct Probed {
     pub height: u32,
     /// Whether the file says its picture is to be turned or mirrored.
     pub turned: bool,
+    /// What its decoder hands on.
+    caps: gst::Caps,
     /// Frames per second as the container gives them, if it does.
     pub rate: Option<gst::Fraction>,
     pub duration: Duration,
+}
+
+impl Probed {
+    /// What makes the picture one to show, at the head of a chain that reads the file: BT.709
+    /// where it is HDR or in other primaries, and the way it was filmed, by the turn a phone
+    /// writes beside a picture held on its side. Nothing where it is both already. `videoflip`
+    /// takes the note off with the turn, so nothing after it turns the picture again. A picture
+    /// wanted at `short_side`, where that is not 0, may come out smaller, but not than that.
+    pub fn standing(&self, short_side: u32) -> String {
+        let color = bt709::chain(&self.caps, short_side);
+        let turn = if self.turned {
+            "videoconvert ! videoflip video-direction=auto ! "
+        } else {
+            ""
+        };
+        format!("{color}{turn}")
+    }
 }
 
 /// The streams a file has turned out to hold so far.
@@ -241,7 +262,7 @@ pub(crate) fn shape(path: &Path) -> Result<Shape, String> {
     if probed.is_none() && !sound {
         return Err(lacks.unwrap_or_else(|| format!("{}: nothing in it plays", name(path))));
     }
-    let rate = probed.and_then(|p| p.rate);
+    let rate = probed.as_ref().and_then(|p| p.rate);
     Ok(Shape {
         from: 0.0,
         seconds: (!duration.is_zero()).then_some(duration.as_secs_f64()),
@@ -300,12 +321,24 @@ fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
         width,
         height,
         turned: !orientation.is_empty() && orientation != "rotate-0",
+        caps: caps.clone(),
         rate: shape
             .get::<gst::Fraction>("framerate")
             .ok()
             .filter(|r| r.numer() > 0 && r.denom() > 0),
         duration,
     })
+}
+
+/// The size of a settled pipeline's picture as it stands, where it has one.
+pub(super) fn size(pipeline: &gst::Pipeline) -> Option<(u32, u32)> {
+    let mut pads = pipeline.by_name("dec")?.src_pads().into_iter();
+    let first = pads.find_map(|pad| {
+        let caps = pad.current_caps()?;
+        let is_picture = caps.structure(0)?.name().starts_with("video/");
+        is_picture.then(|| probed(&pad, Duration::ZERO).ok())?
+    })?;
+    Some((first.width, first.height))
 }
 
 /// Take a probe's pipeline to its first frame, or say why it has none. What it lacks is handed

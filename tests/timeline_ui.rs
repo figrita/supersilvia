@@ -24,13 +24,14 @@ use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
-    Clip, ClipId, Frames, Head, Knob, Mark, Part, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View, Voice,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, Picked, State, View,
+    Voice,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -197,7 +198,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Source, Option<Part>, LetGo)>,
+    landed: Vec<(Vec<Picked>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -296,7 +297,7 @@ impl Stage {
             }
             Some(source) => {
                 let file = source.asset().unwrap().to_owned();
-                egui::DragAndDrop::set_payload(ui.ctx(), Carried(file, None));
+                egui::DragAndDrop::set_payload(ui.ctx(), Carried(vec![(file, None)]));
             }
             None => {}
         }
@@ -311,6 +312,7 @@ impl Stage {
             chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
             looks: &HashMap::new(),
+            kept: &[],
             theme: &self.theme,
             lock_cursor: false,
             readout: &OutputReadout::default(),
@@ -1709,7 +1711,8 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     let_go(&mut h, to);
     assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
     let landed = std::mem::take(&mut h.state_mut().landed);
-    assert_eq!(landed, [(video("assets/new.mp4"), None, LetGo::At(171, 0))]);
+    let new = vec![(video("assets/new.mp4"), None)];
+    assert_eq!(landed, [(new.clone(), LetGo::At(171, 0))]);
 
     // On a clip, to be what it plays.
     let to = at(&h, 40.0, "Picture 1");
@@ -1721,10 +1724,7 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
     h.run_steps(2);
     let landed = std::mem::take(&mut h.state_mut().landed);
-    assert_eq!(
-        landed,
-        [(video("assets/new.mp4"), None, LetGo::On(ClipId(10)))]
-    );
+    assert_eq!(landed, [(new, LetGo::On(ClipId(10)))]);
     assert_eq!(steps(&h), 0);
 }
 
@@ -2820,6 +2820,65 @@ fn a_gap_is_closed_from_its_menu() {
         assert!(is_off(&h, "Close this gap"));
         bare(&mut h, Key::Escape);
     }
+}
+
+/// **The pauses of a talk go from its menu and from the panel**, in one step that says what it did.
+/// Until the sound has been listened to that is said, and nothing is cut.
+#[test]
+fn pauses_are_cut_out_from_the_menu_and_the_panel() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        let ids = BTreeSet::from([ClipId(10), ClipId(11)]);
+        stage.edit(edit::setting(stage.timeline(), &ids, |c| c.length = 240));
+        stage.media.wave = Arc::default();
+    });
+    let talk = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, talk);
+    choose(&mut h, "Cut out the pauses");
+    let told = h.state_mut().said.take();
+    let coming = "Its sound is still being listened to.";
+    assert_eq!(told.as_deref(), Some(coming));
+    assert_eq!(places(&h).len(), 2);
+
+    // Two seconds, a second and a half of the room, two and a half more, and two of the room.
+    let level = |i: usize| match i {
+        0..200 | 350..600 => -20,
+        _ => -50,
+    };
+    h.state_mut().media.wave = Arc::new(Wave {
+        rate: 100.0,
+        levels: (0..1000).map(level).collect(),
+        ..Wave::default()
+    });
+    // To 2.15, in frame 64, and from 3.4, frame 102, to 6.15, in frame 184.
+    let cut = ["Picture 1", "Sound 1"].map(|row| [place(row, 10, 75), place(row, 75, 158)]);
+    for panel in [false, true] {
+        h.state_mut().desk.picture = panel;
+        h.set_size(vec2(1016.0, if panel { 1600.0 } else { 416.0 }));
+        h.run_steps(3);
+        if panel {
+            choose(&mut h, "cut out the pauses");
+        } else {
+            right_click(&mut h, talk);
+            choose(&mut h, "Cut out the pauses");
+        }
+        assert_eq!(places(&h), cut.concat(), "{panel}");
+        let told = h.state_mut().said.take();
+        assert_eq!(
+            told.as_deref(),
+            Some("2 pauses cut out, 3.1 s shorter."),
+            "{panel}"
+        );
+        assert_eq!(h.state().desk.selected.len(), 4, "what is left is chosen");
+        if !panel {
+            undo(&mut h, "Cut out the pauses");
+        }
+    }
+    // What is left has none.
+    choose(&mut h, "cut out the pauses");
+    let told = h.state_mut().said.take();
+    assert_eq!(told.as_deref(), Some("There is no pause to cut out."));
+    assert_eq!(places(&h), cut.concat());
 }
 
 #[test]
@@ -4484,7 +4543,6 @@ fn export_says_what_a_film_goes_without() {
 fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
     let mut h = scored();
     // A on 10 to 70, and the song on 0 to 300.
-    let song = at(&h, 200.0, "Sound 2");
     let panel = |h: &mut Tab<'_>, on| {
         let desk = &mut h.state_mut().desk;
         (desk.picture, desk.exporting) = (on, on);
@@ -4500,6 +4558,8 @@ fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
     assert!((h.state().head.at - 70.0 / 30.0).abs() < 1e-6);
 
     panel(&mut h, false);
+    taller(&mut h);
+    let song = at(&h, 200.0, "Sound 2");
     right_click(&mut h, song);
     choose(&mut h, "End with the pictures");
     let song_now = h.state().timeline().clip(ClipId(50)).unwrap().clone();

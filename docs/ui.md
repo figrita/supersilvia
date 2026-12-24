@@ -882,6 +882,7 @@ the same thing.
 | `windows` | where each of the editor's own windows was left, by title — the Status box, Preferences, MIDI, About, Licences, Keyboard shortcuts and Undo History: the outer top-left corner, and the outer size of the two that resize |
 | `projects_dir` | the projects folder, where New project makes a project, Untitled is made and Open project… starts — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `supersilvia` in the documents folder |
 | `voice_input` | the input [a voice](#recording-a-voice) was last recorded from, by the machine's name for it. Absent until one has been |
+| `looks` | [the looks of words](#a-timelines-picture-and-its-panel) that somebody keeps, each its name and what it sets, in the order they were kept. None. A name that is taken has a number after it, and a length there is not is the nearest there is |
 | `recordings_dir` | the folder every project's [live recordings](rendering.md#live-recording) go into, each file's name led by its project's — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `recordings/` in the project |
 | `recent` | project folders opened or saved, most recent first, deduplicated, capped at ten |
 
@@ -1704,7 +1705,7 @@ than as an absent measurement.
   | a node's header, the body around its rows, a port | open hand |
   | a node carried, the view panned, a cable in flight, a minimap or a workspace card dragged | closed hand |
   | a port a cable in flight can neither land on nor be carried to | not allowed |
-  | the drawing canvas, the XY Pad's square, the viewfinder, the color picker's square | crosshair; a closed hand while the puck is held or the viewfinder is dragged |
+  | the drawing canvas, the XY Pad's square, the viewfinder, the color picker's square, the whole window while the eyedropper is armed | crosshair; a closed hand while the puck is held or the viewfinder is dragged |
   | the audio scope's band handle, which moves both ways | move |
   | a threshold on a meter | east-west resize |
   | the color picker's two bars | north-south resize |
@@ -1961,7 +1962,9 @@ records the folder it was taken in on the clip itself, `Clip::from`, and travels
 `Command::Paste`; a paste into another folder resolves each of the nodes' `Asset` options there
 and copies the file in through `Project::import_asset`, as an import does, and the node takes
 the reference that returns — `gumbasia-2.webm` where a different `gumbasia.webm` was already
-here, and the asset already here where the same bytes are. The status line says what came. A
+here, and the asset already here where the same bytes are. The status line says what came. Where
+the files are 16 MB or more together the nodes are there at once and the files
+[come after](architecture.md#export-and-import). A
 file gone from where it was is said too, and the node is left pointing at the path it was
 looked for at rather than at this project's file of the same name. A paste in the project the
 copy was taken in touches no file, and a painting needs nothing, since its pixels travel in
@@ -2937,8 +2940,8 @@ there is none ([the value on the row](#the-value-on-the-row)). Clicking
 it opens a popup — `ui::popup`, as the range editor and the select are, above every node
 however late that node was painted — holding a picker of its own: a saturation/value square,
 an upright hue bar and alpha bar beside it as tall as it is, and a column of the four channel
-numbers under an `INT`/`FLOAT` toggle for the space they are in. A hex field and a `COPY`
-button run underneath.
+numbers under an `INT`/`FLOAT` toggle for the space they are in. A hex field, the
+[eyedropper](#the-eyedropper) and a `COPY` button run underneath.
 
 **The hex field is what silvia's four HSLA sliders bought and a picker alone does not**: a
 color written down, pasted, matched to a brand, carried out of a design tool. It takes `#rgb`,
@@ -2954,6 +2957,31 @@ The picker's state is named by the control it belongs to (`ui::color::picker`'s 
 node and key on the canvas, an anchor in Preferences), not by one shared id: two different
 swatches opened one after another must not inherit each other's typed text or hue. Both are
 dropped the moment the popup is dismissed, so the next open starts on its own color.
+
+### The eyedropper
+
+**A click on a picture is a color** (`ui/eyedropper.rs`, `app/eyedropper.rs`). The pipette in the
+color popup arms it, so a node's color, a clip's and Preferences' all have it. The popup is put
+away, the pointer is a crosshair, and a tag beside it shows the color under it and says what to do.
+The next click on a picture takes the color there: an Output's or a source's on its node, the
+timeline's viewer, a deck's, the mix, in its panel or behind the canvas. A picture window is a
+window of its own, on a thread of its own, and is not one of them.
+
+- The color is the average of 5 by 5 texels of the picture itself, not of the screen, so the size
+  it is shown at has no part in it. A clear texel weighs nothing. It is read as
+  [rendering.md](rendering.md#a-color-off-a-picture) says, and lands some frames later.
+- It goes back through the popup as a color picked in its square does: the same command, one undo
+  step. The alpha stays what it was, and a clear color becomes solid.
+- `Escape` and a right click give it up, and the popup is back. A click off every picture, on a
+  clear one, or on a window over one does nothing, and it is still armed. While it is armed nothing
+  under the pointer hears a click.
+- It is given up when its popup is no longer drawn: another tab, or its node deleted.
+
+**For a clip's effect it reads the clip as it was before its effects.** What a Chroma Key leaves in
+the viewer has no screen in it, and the screen's color is what is wanted. So where the color is an
+effect's and the pointer is on a clip that has that effect, the point is taken back through the
+clip's place, turn and mirror to the picture its patch is given. An effect before the key that
+moves the picture is not taken back.
 
 ## The axes chip
 
@@ -3040,7 +3068,9 @@ picture in the place it is handed; how tall the grid is comes from those alone
 (`Grid::height`), so a node's body can leave the room for it and a picture that is not made yet
 moves nothing. The one in use has an edge in the main color, and none has where what is set is
 nobody's but the person's own. A tile is called by the grid's name and its own, `look Outline`, and
-says whether it is the one in use. A click on that one asks for nothing.
+says whether it is the one in use. A click on that one asks for nothing. One tile more may stand at the
+end, a plus that adds a choice (`Grid::one_more`), and a grid's caller is handed each tile where there is
+more to do with one than to choose it (`Grid::show_with`).
 
 ### The looks of a Color Look
 
@@ -4190,6 +4220,12 @@ import, removal or look at the project tab found, and never reads the folder its
 | a node that plays its kind | that node plays it instead. A node that does not is only in the way of the canvas |
 | the sources above the tiles | the Main Input plays it: a clip, a picture or a GIF is its video, a sound its audio. Not an edit, as nothing on the panel is |
 
+**Several go together** (`Chosen`). A click chooses a file, one with `Ctrl` (`⌘` on a Mac) adds it
+or takes it out, and one with `Shift` chooses all from the last to this one. A drag of one of them
+has them all, in the order they were chosen in, and their number is on the picture in the hand. On
+the canvas they are a node each, a step apart; on a node or the sources it is the first of them. A
+drag or a right click on one that is not chosen is for that one.
+
 While it is held its picture is at the pointer, what would take it is outlined, and a line at the
 top of the canvas says what letting go would do, as they do for [a file held over the
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
@@ -4199,9 +4235,9 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
 workspace counted; a clip's is found by its effects too, and says them under the pointer; a
 timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves. A double click, a drop on the picture, which has a line round it while
-something is carried there, or **Add to Timeline 1** on a right click, adds it at the
-playhead, or for a picture after the clips there, at the first moment with room for all of it
+and put it down themselves, several files one after another and as one step. A double click, a drop on the picture, which has a line round it while
+something is carried there, or **Add to Timeline 1** on a right click, which is **Add 3 to
+Timeline 1** where that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first moment with room for all of it
 (`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
 the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
 clip, so a double click on one goes to its details as it does over a patch.
@@ -4304,6 +4340,23 @@ nothing to slide, and is moved. The numbers of either are set as a row sets them
 they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
 the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
+**A mask is laid on the picture too** (`viewer/mask.rs`). A clip with one in its patch has a third
+choice, *Mask*, in **Handles**, and a mask just put on chooses it. The shape's outline is then on the
+picture, in a box as wide and as high as it is. A drag anywhere on the picture moves it, a corner
+takes its width and its height by the same share, a side takes one of them, the stalk turns it, and
+the ring under it is its feather. It catches on the picture's middle, on being as wide as it is high
+and on the eighths of a turn. A Line has no sides, and a Band only its two. These are the node's own
+numbers, so its rows move with a drag and a drag is one step on them, which `Escape` takes back.
+
+- What the handles turn is told by the node's definition (`NodeDef::outline`): which inputs lay the
+  shape, and its lines. The viewer knows no node by name.
+- **A number with a cable in it has no handle.** The shape is drawn where the cable has it. One that is
+  moved by a field is another shape at each pixel, and has no handles.
+- With several masks the last is the one laid. An effect after it that moves the picture is not
+  followed: the handles are on the picture as the mask was given it.
+- A clip with no mask has its own handles while *Mask* is chosen, so going from one to the next needs
+  no click there.
+
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
 Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to
@@ -4336,11 +4389,19 @@ read over any picture. The tile of the look in use is marked. None is where text
 ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
 is opened, so the lines of a row of captions are in sight under the tiles.
 
+**A look of one's own is kept with the last tile, *Keep this*** (`side/words/looks.rs`):
+what the words chosen look like is a tile then, marked and with its name to be typed over. It is a
+preference, `looks`, so it is there in every project and is in none. It cannot be kept where it is in the
+grid already, or where texts look different from each other, and the pointer on the tile says which. A
+right-click on one that was kept has *Rename* and *Remove*. **Words have a copy of the look they were
+given**, so another name or none changes nothing that is on a timeline, a project opened on another
+machine is as it was, and undo is not about the looks somebody keeps.
+
 **A panel is whole or goes round each line** (*Panel shape*, there with a panel), and **a lit word is in
 another color or in a box** (*Lit with*, there where each word is lit). *Capitals* shows the words in
 capitals and leaves them as they were typed.
 
-**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
+**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), a kept one too, so it shows
 what the click does, on a ground from dark to light, since words are seen over both. The letters are
 drawn on a thread, pixel for pixel at the screen's own scale, the first time a text is selected, and
 kept while the app runs; until then the tiles are there and empty.
@@ -4663,6 +4724,21 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`edit::leveling`). A video's menu has both for its own sound. **End with the pictures** is there
   for a sound that goes on past the last picture: it ends with it, fading out over its last second
   (`edit::ending`).
+- **Cut out the pauses**, in the menu of a sound or of a video with its own, takes out what is quiet
+  between the words of somebody talking and closes up, in one step, and the status line says how many
+  went and how much shorter it is (`edit::unpausing`). A pause is half a second or more. 150 ms of it
+  stay after a word and 100 before the next. **Nobody says how quiet that is**: it is judged by the
+  room and the voice of the clip itself, from the part of its file that it plays, with what is lower
+  than a voice left out. A pause stays under 8 dB over the room, or under 30 less than the voice
+  where that is more, and never comes within 10 of the voice. So a voice has to stand out of its
+  room: 14 dB over it is enough, and 6 is not. A knock is part of the pause it is in.
+  - A pause goes out of everything that is linked, and where several sounds are chosen it is one
+    where all of them are quiet, so pictures and microphones stay in step. Nothing is cut where clips
+    cross or fade, or where a sound sticks out past its picture.
+  - What is after each pause closes up as with *Close this gap*: the rest of the row, or with Ripple
+    on what the film takes along. Where something is in the way it does so as far as there is room.
+  - What is left is what is selected then, and the panel has the same under *Clean voice*. While the
+    file is still being listened to it says that and cuts nothing.
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
   cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the
@@ -4675,8 +4751,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   there, `[` is for the one coming in and `]` for the one going.
 - **`E` turns the selection off**, and on again where all of it is, as *Turn off* in a clip's menu
   does (`edit::turning_off`). A clip that is off is neither seen nor heard, nor in a film or a file of
-  captions, as if its row were off. It keeps its place and is edited as any other, drawn faint, and
-  one that crosses it is shown whole.
+  captions, as if its row were off. It keeps its place and is edited as any other, drawn faint, its
+  panel's title says so, and one that crosses it is shown whole.
 - **`Alt` and a click on a row's eye or speaker is only that row**: the others of its kind are off,
   the captions among the pictures (`edit::soloing`). The same again puts them back as they were, and
   from one row to another and back is to what there was before the first. Which were off is session
@@ -4685,9 +4761,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **The lock beside a row's eye or speaker keeps what is on it as it is** (`Row::locked`,
   `Change::Lock`). Nothing there is moved, cut, trimmed, set, deleted or taken along by an edit
   beside it, rippling or not, and nothing new lands there: it goes on the next row out. What is
-  linked to a clip there is edited without it. Its clips are chosen like any others, for the panel
-  to show, and copied, but the panel sets nothing on them. Faint slanted lines are over the row. It
-  can still be named, turned off, moved and made taller. An edit is worked out on the timeline with
+  linked to a clip there is edited without it. Its clips are chosen like any others and
+  copied. The panel shows what is set on them, says at its top that they are locked, and sets
+  nothing, and there are no handles on their pictures. Faint slanted lines are over the row. It can
+  still be named, turned off, moved and made taller. An edit is worked out on the timeline with
   nothing on such rows (`Timeline::unlocked`), and `Timeline::apply` refuses one that would change
   them. While the film is locked no other row is the film in its place. Only the timeline's rate
   goes for a locked row too, whose clips stay on their seconds. The lock is in the project's file

@@ -718,6 +718,10 @@ mod tests {
             ("shift register", "lastframe"),
             ("unit delay", "lastframe"),
             ("z-1", "lastframe"),
+            ("keying", "chromakey"),
+            ("transparent", "chromakey"),
+            ("cut out", "chromakey"),
+            ("remove background", "chromakey"),
         ] {
             let hits: Vec<_> = find(query, None, Some(WorkspaceKind::Video))
                 .nodes

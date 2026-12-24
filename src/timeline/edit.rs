@@ -20,6 +20,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod beat;
 pub use beat::beating;
+mod pauses;
+pub use pauses::{Tight, unpausing};
 mod pace;
 pub use pace::{Keys, Paces, keying, pacing_all};
 mod ramp;
@@ -1146,6 +1148,11 @@ fn given(fps: Fps, source: &Source, shape: Shape) -> Frames {
     let seconds = shape.seconds.filter(|_| source.is_timed());
     let seconds = seconds.map_or(STILL, |seconds| seconds - shape.from);
     whole(fps.frames(seconds))
+}
+
+/// What an edit that puts this many files down is called.
+pub fn adding(files: usize) -> &'static str {
+    if files == 1 { "Add clip" } else { "Add clips" }
 }
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the

@@ -22,12 +22,13 @@
 //! the oval of that size, and turn about its middle, and a heart is as wide as the Width.
 
 use crate::compile::CompileContext;
-use crate::graph::NodeId;
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
+use crate::graph::{Node, NodeId};
 use crate::nodes::{
-    Category, Control, FrameOf, InputDef, NodeDef, OptionDef, OptionKind, OutputDef, OutputKind,
-    REFERENCE_HEIGHT,
+    Category, Control, FrameOf, InputDef, Lines, NodeDef, OptionDef, OptionKind, Outline,
+    OutputDef, OutputKind, REFERENCE_HEIGHT,
 };
+use std::f32::consts::TAU;
 
 /// One function for each shape, named by its choice: how far a point is outside the outline of the
 /// shape that is `semi` to each side of its middle, less than 0 inside it.
@@ -164,6 +165,75 @@ fn coverage(node: NodeId, ctx: &mut CompileContext<'_>) -> String {
     )
 }
 
+/// How far a Line and a Band go on to each side: past the corners of any picture, whatever their
+/// turn.
+const FAR: f32 = 12.0;
+
+/// The lines the coverage is a half along.
+fn lines(node: &Node, read: &dyn Fn(&'static str) -> f32) -> Lines {
+    let half = ["width", "height"].map(|key| (read(key) * 0.5).max(0.0));
+    let across = |y: f32| vec![[-FAR, y], [FAR, y]];
+    // Part of an oval, from one angle to another in turns.
+    let arc = |middle: [f32; 2], radius: [f32; 2], from: f32, to: f32| {
+        let steps = (64.0 * (to - from).abs()).ceil() as usize;
+        (0..=steps).map(move |i| {
+            let (sin, cos) = ((from + (to - from) * i as f32 / steps as f32) * TAU).sin_cos();
+            [middle[0] + radius[0] * cos, middle[1] + radius[1] * sin]
+        })
+    };
+    let mut line: Vec<[f32; 2]> = match node.option(SHAPE.key) {
+        "line" => return vec![across(0.0)],
+        "band" => return vec![across(half[1]), across(-half[1])],
+        "rectangle" => {
+            let bend = read("round").clamp(0.0, 1.0) * half[0].min(half[1]);
+            let [x, y] = half.map(|side| side - bend);
+            let corners = [[x, y], [-x, y], [-x, -y], [x, -y]].into_iter().enumerate();
+            let corner = |(i, at)| arc(at, [bend; 2], i as f32 * 0.25, (i + 1) as f32 * 0.25);
+            corners.flat_map(corner).collect()
+        }
+        "heart" => {
+            let bend = 0.125_f32.sqrt();
+            let size = half.map(|side| side / (0.25 + bend));
+            let foot = -f32::midpoint(0.75, bend);
+            let lobe = |x: f32, from: f32| {
+                let middle = [x * size[0], (0.75 + foot) * size[1]];
+                arc(middle, size.map(|side| bend * side), from, from + 0.5)
+            };
+            let tip = std::iter::once([0.0, foot * size[1]]);
+            tip.chain(lobe(0.25, -0.125))
+                .chain(lobe(-0.25, 0.125))
+                .collect()
+        }
+        "star" => {
+            let corner = |i: u8| {
+                let (sin, cos) = ((f32::from(i) * 0.1 + 0.25) * TAU).sin_cos();
+                let out = if i.is_multiple_of(2) { 1.0 } else { NOTCH };
+                [out * cos * half[0], out * sin * half[1]]
+            };
+            (0..10).map(corner).collect()
+        }
+        _ => arc([0.0; 2], half, 0.0, 1.0).collect(),
+    };
+    line.extend(line.first().copied());
+    vec![line]
+}
+
+/// How far out a star's notches are, for points 1 out: where the lines from point to point cross.
+const NOTCH: f32 = 0.381_966;
+
+const OUTLINE: Outline = Outline {
+    place: ["centerX", "centerY"],
+    size: ["width", "height"],
+    turn: "rotation",
+    feather: "feather",
+    sized: |node| match node.option(SHAPE.key) {
+        "line" => [false; 2],
+        "band" => [false, true],
+        _ => [true; 2],
+    },
+    lines,
+};
+
 pub static DEF: NodeDef = NodeDef {
     slug: "mask",
     category: Category::Color,
@@ -231,5 +301,6 @@ pub static DEF: NodeDef = NodeDef {
     ],
     wgsl_utils: &[SHAPES],
     options: &[SHAPE, INVERT],
+    outline: Some(&OUTLINE),
     ..NodeDef::EMPTY
 };

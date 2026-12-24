@@ -18,9 +18,10 @@ mod ramp;
 mod speed;
 mod words;
 
-pub use words::LOOK_ROOM;
 pub(super) use words::TEXT;
+pub use words::{LOOK_ROOM, LookAsk};
 
+use super::renaming::Rename;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::graph::NodeId;
@@ -75,6 +76,8 @@ pub(super) struct Side {
     reframed: Option<Reframed>,
     /// What was selected the frame before.
     seen: BTreeSet<ClipId>,
+    /// The look of somebody's own whose name is being typed, by the name it has.
+    naming: Option<Rename<String>>,
 }
 
 impl Default for Side {
@@ -92,6 +95,7 @@ impl Default for Side {
             sent: Vec::new(),
             reframed: None,
             seen: BTreeSet::new(),
+            naming: None,
         }
     }
 }
@@ -206,6 +210,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     } else {
         clip::show(ui, desk, view, out);
     }
+    words::looks::called(Rename::unseen(&mut desk.side.naming), out);
     // A number that was typed is done with, so what turns it next is a step of its own.
     if number::typed_this_pass(ui.ctx()) {
         for command in &mut out.effects.commands[before..] {
@@ -316,7 +321,7 @@ impl Rows<'_> {
             return None;
         }
         let at = slot.left_bottom();
-        let (changed, away) = color::picker(ui, at, ("clip color", row), value, self.theme);
+        let (changed, away) = color::picker(ui, at, ("clip color", row), None, value, self.theme);
         if away && !swatch.clicked() {
             side.list = None;
         }
@@ -502,7 +507,8 @@ impl Rows<'_> {
     fn button(self, ui: &mut Ui, band: Rect, word: &str, name: &str) -> bool {
         let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
         let tall = SELECT_HEIGHT * ZOOM;
-        let at = pos2(band.max.x - RIGHT - wide, band.center().y - tall * 0.5);
+        let right = band.max.x - RIGHT - self.end;
+        let at = pos2(right - wide, band.center().y - tall * 0.5);
         let rect = Rect::from_min_size(at, vec2(wide, tall));
         press::click(ui, rect, word, name, self.theme, ZOOM)
     }

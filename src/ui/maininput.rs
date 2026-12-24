@@ -76,8 +76,8 @@ pub enum MainInputAction {
     ImportMedia,
     /// Show this file on the project tab.
     OpenMedia(String),
-    /// Put this on the timeline in front, at its playhead.
-    AddToTimeline(crate::timeline::Source, Option<crate::timeline::Part>),
+    /// Put these on the timeline in front, at its playhead, one after another.
+    AddToTimeline(Vec<crate::ui::timeline::Picked>),
     /// Show the workspace this patch is on.
     GoToPatch(crate::graph::NodeId),
 }

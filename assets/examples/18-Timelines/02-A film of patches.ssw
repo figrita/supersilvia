@@ -35,11 +35,15 @@
                       "text": {
                         "text": "No video was used in this film",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 96,
+                          "size": 104,
                           "align": "center",
-                          "ink": "#ffffffff"
+                          "ink": "#ffffffff",
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
+                          ]
                         }
                       }
                     },
@@ -55,11 +59,15 @@
                       "text": {
                         "text": "Every purple clip is a patch, drawn as it plays",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 96,
+                          "size": 104,
                           "align": "center",
-                          "ink": "#ffffffff"
+                          "ink": "#ffffffff",
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
+                          ]
                         }
                       }
                     },
@@ -75,11 +83,15 @@
                       "text": {
                         "text": "Double-click one, turn a knob and come back",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 96,
+                          "size": 104,
                           "align": "center",
-                          "ink": "#ffffffff"
+                          "ink": "#ffffffff",
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
+                          ]
                         }
                       }
                     },
@@ -95,11 +107,15 @@
                       "text": {
                         "text": "They go over each other like any picture",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 96,
+                          "size": 104,
                           "align": "center",
-                          "ink": "#ffffffff"
+                          "ink": "#ffffffff",
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
+                          "shadow": [
+                            26,
+                            "#000000b0"
+                          ]
                         }
                       }
                     },
@@ -111,16 +127,19 @@
                   }
                 ],
                 "captions": {
-                  "font": "Sans",
-                  "weight": "bold",
-                  "size": 52,
+                  "size": 64,
                   "align": "center",
                   "ink": "#ffffffff",
+                  "font": "Red Hat Display",
+                  "weight": "bold",
                   "outline": [
-                    10,
+                    8,
                     "#000000ff"
                   ],
-                  "lit": "#ffd60aff"
+                  "shadow": [
+                    20,
+                    "#00000080"
+                  ]
                 }
               },
               {
@@ -134,14 +153,15 @@
                       "text": {
                         "text": "A film of patches",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 170,
+                          "size": 230,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            8,
-                            "#0b0f2aff"
+                          "font": "Noto Sans Condensed Black",
+                          "weight": "heavy",
+                          "capitals": true,
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }
@@ -161,14 +181,15 @@
                       "text": {
                         "text": "Yours next",
                         "style": {
-                          "font": "Sans",
-                          "weight": "bold",
-                          "size": 200,
+                          "size": 260,
                           "align": "center",
                           "ink": "#ffffffff",
-                          "outline": [
-                            7,
-                            "#120b24ff"
+                          "font": "Noto Sans Condensed Black",
+                          "weight": "heavy",
+                          "capitals": true,
+                          "shadow": [
+                            26,
+                            "#000000b0"
                           ]
                         }
                       }

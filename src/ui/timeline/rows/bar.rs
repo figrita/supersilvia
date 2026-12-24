@@ -198,7 +198,7 @@ fn readout(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
         if acts.open() {
             crate::ui::cursor(&response, CursorIcon::Text);
             if response.clicked() {
-                acts.desk.rows.rename = Some(Rename::new(Named::Time, now));
+                acts.desk.rows.rename = Some(Rename::over(Named::Time, now));
             }
         }
     }

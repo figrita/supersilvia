@@ -66,7 +66,7 @@ const WORDS: &[(&str, &str)] = &[
     ("chroma", "colorfulness vivid saturation"),
     (
         "chromakey",
-        "greenscreen green screen key keyer bluescreen background remove",
+        "greenscreen green screen key keyer keying bluescreen background remove transparent cut out",
     ),
     (
         "chromaticaberration",

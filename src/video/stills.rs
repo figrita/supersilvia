@@ -23,6 +23,11 @@
 //! So the size is read alone, held to what a texture can be and what is worth holding, and
 //! only then is anything allocated for it.
 //!
+//! **A picture stands the way it was taken.** A camera held on its side writes the picture as it lay
+//! on the sensor and beside it, in EXIF, how it is to be turned: any of eight ways, four of them
+//! mirrored. [`upright`] turns it as it is decoded and [`head`] says the turned size, so nobody else
+//! knows of it.
+//!
 //! **The GIF is why there is an image crate here at all.** PNG in and out is GStreamer's, in
 //! `video/png.rs`, and `decodebin` decodes a PNG, a JPEG and a WebP too — but no machine this
 //! has run on has a gif loader for it, so `decodebin` refuses `image/gif` outright. See
@@ -30,6 +35,8 @@
 
 use crate::nodes::phasor;
 use crate::nodes::{Frame, Pixels, alpha};
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -244,8 +251,8 @@ fn decode(path: &Path, whole: usize, done: &AtomicU32) -> Result<Read, String> {
     Ok(out)
 }
 
-/// A picture file's size, and how long it plays where it is one that moves. Blocks for as long as decoding a GIF takes, and holds one frame
-/// of it at a time.
+/// A picture file's size, and how long it plays where it is one that moves. Blocks for as long as
+/// decoding a GIF takes, and holds one frame of it at a time.
 pub(super) fn measure(path: &Path) -> Result<((u32, u32), Option<f64>), String> {
     let (size, animated) = head(path)?;
     if !animated {
@@ -289,16 +296,60 @@ pub(super) fn small(
     Ok(out)
 }
 
-/// What a picture file says of itself in its first bytes: its size, held to what is worth
-/// loading, and whether it is a kind that can move.
+/// What a picture file says of itself in its first bytes: its size as it stands, and whether it is
+/// a kind that can move.
 fn head(path: &Path) -> Result<((u32, u32), bool), String> {
+    let (mut decoder, animated) = begin(path)?;
+    let (width, height) = decoder.dimensions();
+    let on_its_side = matches!(
+        turn(&mut decoder),
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    let size = if on_its_side {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    Ok((size, animated))
+}
+
+/// A picture file read as far as its size, which is held to what is worth loading, and whether it
+/// is a kind that can move.
+fn begin(path: &Path) -> Result<(impl ImageDecoder, bool), String> {
     let reader = open(path)?;
     let animated = reader.format() == Some(image::ImageFormat::Gif);
-    let size = reader
-        .into_dimensions()
+    let decoder = reader
+        .into_decoder()
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    fits(path, size, if animated { WHOLE } else { STILL_BYTES })?;
-    Ok((size, animated))
+    let most = if animated { WHOLE } else { STILL_BYTES };
+    fits(path, decoder.dimensions(), most)?;
+    Ok((decoder, animated))
+}
+
+/// How a picture is to be turned to stand as it was taken. One whose EXIF cannot be read stands
+/// as it lies.
+fn turn(decoder: &mut impl ImageDecoder) -> Orientation {
+    decoder.orientation().unwrap_or(Orientation::NoTransforms)
+}
+
+/// The picture of `decoder`, standing as it was taken.
+fn upright(mut decoder: impl ImageDecoder) -> image::ImageResult<DynamicImage> {
+    let turn = turn(&mut decoder);
+    let mut limits = image::Limits::default();
+    limits.reserve(decoder.total_bytes())?;
+    decoder.set_limits(limits)?;
+    let mut picture = DynamicImage::from_decoder(decoder)?;
+    picture.apply_orientation(turn);
+    Ok(picture)
+}
+
+/// A picture file's picture, or the first of a GIF's, standing as it was taken and straight.
+/// Blocks for as long as decoding it takes.
+pub(super) fn first(path: &Path) -> Result<DynamicImage, String> {
+    upright(begin(path)?.0).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn open(path: &Path) -> Result<image::ImageReader<std::io::BufReader<std::fs::File>>, String> {
@@ -316,20 +367,19 @@ pub(super) fn each(
     path: &Path,
     mut keep: impl FnMut(image::RgbaImage, f32) -> ControlFlow<()>,
 ) -> Result<(), String> {
-    use image::{AnimationDecoder as _, ImageDecoder as _};
+    use image::AnimationDecoder as _;
 
     let named = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-    let (_, animated) = head(path)?;
-    let reader = open(path)?;
+    let (decoder, animated) = begin(path)?;
 
     // A still is one frame held for as long as anybody looks at it.
     if !animated {
-        let _ = keep(reader.decode().map_err(|e| named(&e))?.to_rgba8(), 0.0);
+        let _ = keep(upright(decoder).map_err(|e| named(&e))?.into_rgba8(), 0.0);
         return Ok(());
     }
 
     let mut decoder =
-        image::codecs::gif::GifDecoder::new(reader.into_inner()).map_err(|e| named(&e))?;
+        image::codecs::gif::GifDecoder::new(open(path)?.into_inner()).map_err(|e| named(&e))?;
     // A frame has a size of its own, which the picture's does not bound. Decoding holds the
     // picture so far, the frame, and the two laid together.
     let mut limits = image::Limits::no_limits();

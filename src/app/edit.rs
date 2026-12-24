@@ -46,14 +46,13 @@ impl App {
             self.fetch(arrived.coming, &arrived.said);
             self.imported = Some(arrived.workspace);
         }
-        // A paste from another project copied its media into `assets/`; a file it could not
-        // find is a failure, said as every failure is.
-        if let Some((said, failed)) = applied.brought {
+        // A paste from another project copied its media into `assets/`, or has it to copy; a
+        // file it could not find is a failure, said as every failure is.
+        if let Some(brought) = applied.brought {
             self.media.refresh_assets(&self.project);
-            if failed {
-                self.fail(said);
-            } else {
-                self.media.set_status(said);
+            self.fetch(brought.coming, &brought.said);
+            if brought.lost {
+                self.fail(brought.said);
             }
         }
         // A workspace that is gone has no tab. Session state, so it is set here rather than

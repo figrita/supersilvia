@@ -416,6 +416,23 @@ fn a_mask_is_found_and_shaped_in_the_panel() {
     assert_eq!(tab.steps(), steps + 3);
 }
 
+/// A new mask has the handles on the picture, and a clip with none has its own: Handles offers what
+/// the clip chosen has.
+#[test]
+fn a_new_mask_has_the_handles() {
+    let mut tab = Tab::new();
+    assert!(!tab.there("handles Mask") && !tab.there("mask feather"));
+    tab.add("mask");
+    tab.h.run_steps(3);
+    assert!(tab.there("mask feather") && !tab.there("scale top left"));
+    tab.click("handles Move");
+    assert!(!tab.there("mask feather") && tab.there("handles Mask"));
+    tab.click("handles Mask");
+    assert!(tab.there("mask feather"));
+    tab.click(&format!("remove mask{}", tab.effects(10)[0].1));
+    assert!(!tab.there("handles Mask") && !tab.there("mask feather"));
+}
+
 /// The panel's effects are the patch's own nodes: in picture order, each turned there and taken
 /// off there, one step each.
 #[test]

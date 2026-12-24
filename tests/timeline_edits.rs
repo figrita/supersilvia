@@ -5,14 +5,16 @@
 //! what it is of and nothing else.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
     Change, Lifted, closing, cutting, extracting, fading, freezing, keying, lasting, linking,
     moving, nudging, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
-    stretching, trimming, trimming_to, turning_off, unlinking,
+    stretching, trimming, trimming_to, turning_off, unlinking, unpausing,
 };
 use supersilvia::timeline::paint::Paint;
+use supersilvia::timeline::wave::Wave;
 use supersilvia::timeline::ways::{Enter, Way};
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
@@ -68,7 +70,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 38 };
+    let kinds = if ids.is_empty() { 4 } else { 37 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(5) {
@@ -222,7 +224,6 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let rolled = next.map(|next| rolling(timeline, (id, next.id), by, ten));
             ("roll", rolled.unwrap_or_default())
         }
-        36 => ("lock", vec![Change::Lock(row, dice.roll(3) == 0)]),
         _ => {
             let Row { kind, locked, .. } = *timeline.row(row).unwrap();
             let more = timeline.rows.iter().filter(|r| r.kind == kind).count() > 1;
@@ -337,9 +338,16 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
     for seed in 0..60 {
         // Half of them an hour in.
         let far = if seed % 2 == 0 { 0 } else { 107_892 };
-        let mut dice = Dice(seed * 7919 + 1);
+        let (mut dice, mut locks) = (Dice(seed * 7919 + 1), Dice(seed * 4243 + 9));
         let mut timeline = Timeline::default();
         for step in 0..100 {
+            // Now and then a row is locked, or let go of.
+            if locks.roll(20) == 0 {
+                let rows: Vec<RowId> = timeline.rows.iter().map(|r| r.id).collect();
+                let row = locks.one(&rows).unwrap();
+                let lock = Change::Lock(row, locks.roll(3) == 0);
+                timeline = timeline.apply(&[lock]).unwrap();
+            }
             let (name, changes) = edit(&mut dice, &timeline, far);
             let at = || format!("seed {seed} step {step}, {name}");
             let after = match timeline.apply(&changes) {
@@ -369,7 +377,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
 
             // What is on a locked row stays, and only the length of a frame moves it.
             let fixed = timeline.rows.iter().filter(|row| row.locked);
-            for row in fixed.filter(|_| !matches!(name, "lock" | "rate")) {
+            for row in fixed.filter(|_| name != "rate") {
                 assert_eq!(after.row(row.id), Some(row), "{}: locked", at());
             }
 
@@ -423,6 +431,91 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
             timeline = after;
         }
     }
+}
+
+/// Somebody who says a word of `said` hundredths of a second and is quiet for as long as makes it
+/// `every`, over and over.
+fn talking(said: usize, every: usize, long: usize) -> Arc<Wave> {
+    let level = |i: usize| if i % every < said { -20 } else { -50 };
+    Arc::new(Wave {
+        rate: 100.0,
+        levels: (0..long).map(level).collect(),
+        ..Wave::default()
+    })
+}
+
+/// What is shown of a file with what is heard of it: the hundredth of a second of both, on every
+/// frame where a video's own sound is linked to it.
+fn together(timeline: &Timeline) -> BTreeMap<(String, i64, i64), usize> {
+    let mut all = BTreeMap::new();
+    for video in timeline.clips() {
+        let Source::Video(file) = &video.source else {
+            continue;
+        };
+        for sound in timeline.clips() {
+            let own = sound.link.is_some() && sound.link == video.link;
+            if !own || sound.source != Source::Sound(file.clone()) {
+                continue;
+            }
+            for at in video.start.max(sound.start)..video.end().min(sound.end()) {
+                // No frame is on the edge between two of them.
+                let second =
+                    |c: &Clip| (c.second_at(at, timeline.fps) * 100.0 + 0.3137).floor() as i64;
+                *all.entry((file.clone(), second(video), second(sound)))
+                    .or_default() += 1;
+            }
+        }
+    }
+    all
+}
+
+/// **The pauses go out of whatever a hand has made**, and no picture is with another moment of its
+/// sound than it was. No clip comes to cross another.
+#[test]
+fn pauses_go_and_every_picture_stays_with_its_sound() {
+    let (mut closed, mut open) = (0, 0);
+    for seed in 0..60 {
+        let mut dice = Dice(seed * 6151 + 3);
+        let mut timeline = Timeline::default();
+        for step in 0..60 {
+            let (_, changes) = edit(&mut dice, &timeline, 0);
+            timeline = timeline.apply(&changes).unwrap();
+            let ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
+            let some = (0..2).filter_map(|_| dice.one(&ids)).collect();
+            let some = timeline.with_links(&some);
+            let rippling = dice.roll(2) == 0;
+            let tight = unpausing(&timeline, &some, rippling, |_| Some(talking(70, 160, 1000)));
+            let at = format!("seed {seed} step {step}, {rippling}");
+            assert_eq!(tight.changes.is_empty(), tight.pauses == 0, "{at}");
+            if tight.pauses == 0 {
+                continue;
+            }
+            *if tight.closed { &mut closed } else { &mut open } += 1;
+            let after = match timeline.apply(&tight.changes) {
+                Ok(after) => after,
+                Err(fault) => panic!("{at}: {fault:?}\n{:#?}", timeline.rows),
+            };
+            assert!(
+                crossing(&after).len() <= crossing(&timeline).len(),
+                "{at}: {:?}",
+                crossing(&after)
+            );
+            let (was, is) = (together(&timeline), together(&after));
+            let new = is
+                .iter()
+                .find(|(key, n)| was.get(key).is_none_or(|w| w < *n));
+            assert!(new.is_none(), "{at}: {new:?}");
+            let heard = |timeline: &Timeline| -> Frames {
+                let ids = &some | &tight.pieces;
+                let clips = timeline.clips().filter(|c| ids.contains(&c.id));
+                let sounds = clips.filter(|c| c.source.kind() == RowKind::Sound);
+                sounds.map(|c| c.length).sum()
+            };
+            let less = heard(&timeline) - heard(&after);
+            assert!(less >= tight.frames, "{at}: {less} for {}", tight.frames);
+        }
+    }
+    assert!(closed > 100 && open > 0, "{closed} closed and {open} not");
 }
 
 /// Pictures on one row with a gap between each two, and the sound of each linked to it.
@@ -481,4 +574,20 @@ fn a_drag_of_a_long_selection_keeps_up() {
         drop(ripple::moving(&film, &all, ClipId(1001), 70, 0));
     }));
     assert!(rippled < 700, "{rippled} ms to ripple");
+
+    // A talk of an hour and a half with a pause every five seconds.
+    let talk = long(2);
+    let mut talk = talk
+        .apply(&removing(&talk, &BTreeSet::from([ClipId(1003)])))
+        .unwrap();
+    for row in &mut talk.rows {
+        row.clips[0].length = 5400 * 30;
+    }
+    let wave = talking(400, 500, 540_000);
+    let took = quickest(Box::new(move || {
+        let ids = BTreeSet::from([ClipId(1002)]);
+        let tight = unpausing(&talk, &ids, true, |_| Some(Arc::clone(&wave)));
+        assert_eq!(tight.pauses, 1080);
+    }));
+    assert!(took < 1500, "{took} ms to cut out a thousand pauses");
 }

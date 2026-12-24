@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::timeline::layer::covering;
+use crate::timeline::wave::Wave;
 use crate::timeline::words::{Caption, Style, captioning, framing, saying};
+use std::sync::Arc;
 
 /// Four shots with their own sounds, titles and a cutaway over them, captions, and a voice and a
 /// song under them.
@@ -47,6 +49,16 @@ fn film() -> Timeline {
     timeline.apply(&captioning(&timeline, &lines).0).unwrap()
 }
 
+/// Somebody who says half a second and is quiet for a whole one, again and again.
+fn talk() -> Arc<Wave> {
+    let level = |at: usize| if at % 150 < 50 { -20 } else { -45 };
+    Arc::new(Wave {
+        rate: 100.0,
+        levels: (0..1500).map(level).collect(),
+        ..Wave::default()
+    })
+}
+
 fn locking(timeline: &Timeline, id: RowId) -> Timeline {
     timeline.apply(&[Change::Lock(id, true)]).unwrap()
 }
@@ -84,6 +96,7 @@ fn everything(
         row.is_some_and(|row| row.captions.is_some())
     });
     let voice = Source::Sound("assets/me.wav".into());
+    let tight = |rippling| unpausing(timeline, ids, rippling, |_| Some(talk())).changes;
     vec![
         ("place", placing(timeline, &new, at, level).0),
         ("move", moving(timeline, ids, id, by, out)),
@@ -116,6 +129,8 @@ fn everything(
         ("cover", covering(timeline, Some(row), at, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
+        ("pauses", tight(false)),
+        ("ripple pauses", tight(true)),
         ("speed", all(&paced(false))),
         ("ramp", all(&ramped(false))),
         ("last", all(&long(false))),

@@ -7,7 +7,7 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::viewer::Handles;
-use super::super::{Desk, Drawn, View, crossings, naming, nearest};
+use super::super::{Desk, Drawn, View, crossings, naming, nearest, pauses};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
@@ -15,6 +15,7 @@ use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
 use crate::timeline::ways::Way;
 use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source, Timeline};
+use crate::ui::canvas::CONTROL_ROW_PITCH;
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
@@ -88,6 +89,11 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         _ => desk.subject(view.timeline),
     };
     let (name, kind) = called(subject, &clips, view);
+    let kind = match (locked, kind.as_str()) {
+        (false, _) => kind,
+        (true, "") => "Locked".to_owned(),
+        (true, _) => format!("{kind}, locked"),
+    };
     title(ui, &name, &kind, view.theme);
     let rows = Rows {
         theme: view.theme,
@@ -99,7 +105,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let one = subject.is_some_and(|c| c.source.kind() == RowKind::Picture);
     scrolled(ui, "clip panel", |ui| {
         if locked {
-            rows.words(ui, "Row", "Locked");
             ui.disable();
         }
         // First, since a click on a crossing is for this. Then what one kind of source alone has,
@@ -116,15 +121,26 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
             super::clean::show(ui, rows, &mut desk.side, view, &sounds, out);
+            let band = Rows::band(ui, CONTROL_ROW_PITCH);
+            rows.label(ui, band, "Pauses");
+            if rows.button(ui, band, "Cut out", "cut out the pauses") {
+                pauses::cut_out(desk, view, &sounds.ids, out);
+            }
         }
         time(ui, rows, desk, view, &clips, out);
     });
 }
 
-/// What the panel is headed: the clip's own name and what it is, or how many there are.
+/// What the panel is headed: the clip's own name, what it is and whether it is off, or how many
+/// there are.
 fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, String) {
     let Some(clip) = subject else {
         return (format!("{} clips", clips.len()), String::new());
+    };
+    let off = |kind: &str| match (clip.off, kind) {
+        (false, _) => kind.to_owned(),
+        (true, "") => "Off".to_owned(),
+        (true, _) => format!("{kind}, off"),
     };
     let kind = match &clip.source {
         Source::Video(_) if clips.len() > 1 => "Video and sound",
@@ -133,7 +149,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Sound(_) => "Sound",
         Source::Output(_) if view.chains.home(clip).is_some() => {
             // Its effects, as on its row: the clip is nothing else.
-            return (naming::called(view, clip), "Adjustment".to_owned());
+            return (naming::called(view, clip), off("Adjustment"));
         }
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
@@ -141,7 +157,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Color(paint) if paint.to.is_none() => "",
         Source::Color(_) => "Color",
     };
-    (view.media.name(&clip.source), kind.to_owned())
+    (view.media.name(&clip.source), off(kind))
 }
 
 /// Where a picture is and how it goes onto what is behind it.
@@ -160,12 +176,18 @@ fn place(
         let subject = desk.subject(view.timeline).filter(|_| one);
         if let Some(clip) = subject {
             let now = view.timeline.fps.frame(view.head.at);
-            let chosen = usize::from(desk.viewer.crops(clip, now));
-            let captions = ["Move", "Crop"];
-            if let Some(i) = rows.segments(ui, "Handles", "handles", &captions, Some(chosen)) {
-                desk.viewer.handles = [Handles::Move, Handles::Crop][i];
-                if i == 1 {
-                    desk.side.folded.remove(CROP);
+            let masks = desk.viewer.masks(view, clip);
+            let chosen = match masks {
+                Some(true) => 2,
+                _ => usize::from(desk.viewer.crops(clip, now)),
+            };
+            let captions = &["Move", "Crop", "Mask"][..2 + usize::from(masks.is_some())];
+            if let Some(i) = rows.segments(ui, "Handles", "handles", captions, Some(chosen)) {
+                desk.viewer.handles = [Handles::Move, Handles::Crop, Handles::Mask][i];
+                match i {
+                    1 => desk.side.unfold(CROP),
+                    2 => desk.side.unfold(super::effects::EFFECTS),
+                    _ => {}
                 }
             }
         }

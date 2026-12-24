@@ -1821,6 +1821,14 @@ picture are of a few levels and wait for each other. The histogram is the column
 vectorscope's 256 by 256 places are too many for a group's memory, so a run of neighbors of one
 color is added to its place together.
 
+### A color off a picture
+
+The [eyedropper](ui.md#the-eyedropper) reads a published picture's texture (`render/eyedropper.rs`):
+a copy of 5 by 5 texels into a staging buffer, submitted on its own at the end of the editor's
+frame, and a map that later frames look for. No frame waits for one. While a picture is being chosen
+the next read is asked for once the last has landed, and at any other time there are none. It reads
+the formats a picture on screen has, `Rgba16Float`, `Rgba8Unorm` and `Bgra8Unorm`.
+
 ## One device
 
 **The whole app draws on one wgpu device and its one queue.** `main.rs` makes it before the

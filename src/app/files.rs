@@ -10,6 +10,7 @@ use super::{App, DROP_STAGGER, FIRST_DROP};
 use crate::command::{Clip, Command};
 use crate::graph::{Graph, NodeId, WorkspaceKind};
 use crate::platform::files::Pick;
+use crate::project::copying::Coming;
 use crate::project::library::SNAPS;
 use crate::project::{self, Project};
 use crate::ui::project::ProjectState;
@@ -17,6 +18,7 @@ use crate::ui::tabs::TabState;
 use crate::video::look::Kind;
 use crate::workspace::LoadWarning;
 use eframe::egui;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a file dialog was opened for. The dialog runs on its own thread and reports back
 /// here, because a modal that blocks the frame also freezes the projector.
@@ -238,75 +240,96 @@ fn drop_line(files: &[(Lands, String)], workspace: Option<&str>) -> String {
     parts.join(" · ")
 }
 
+/// What came with a paste from another project.
+#[derive(Debug)]
+pub(super) struct Brought {
+    /// The line saying what came and what did not.
+    pub said: String,
+    /// A file was not found.
+    pub lost: bool,
+    /// What is still to be copied.
+    pub coming: Vec<Coming>,
+}
+
+/// The files of the project a clip was copied in, as the options of its nodes name them.
+fn files_in(clip: &mut Clip) -> impl Iterator<Item = &mut String> {
+    clip.nodes.iter_mut().flat_map(|node| {
+        let options = node.def.options;
+        let asset = |key: &str| options.iter().any(|o| o.key == key && o.is_asset());
+        node.options
+            .iter_mut()
+            .filter(move |(key, _)| asset(key))
+            .map(|(_, file)| file)
+            .filter(|file| file.starts_with(&format!("{}/", project::ASSETS)))
+    })
+}
+
 /// A clip's media, made this project's.
 ///
 /// A clip copied in another project names its files by that project's `assets/…`, which
 /// here would name a file this project does not have, or a different file under the same
 /// name. So each one is resolved in the folder the clip came from and copied in through
 /// [`Project::import_asset`], as an import copies a workspace's — the same file already here
-/// is the asset it already is — and the option takes the reference that returns. A file that
-/// is gone is left pointing at where it was looked for, and said. So is one that is a link out
-/// of that project, which plays from where it is: nobody picked what it leads to.
+/// is the asset it already is — and the option takes the reference that returns. **Where there
+/// is much to copy it is still to come**, as an import's is, under the name the option takes. A
+/// file that is gone is left pointing at where it was looked for, and said. So is one that is a
+/// link out of that project, which plays from where it is: nobody picked what it leads to.
 ///
-/// `(None, None)` where there is nothing to do: a clip of this project's, or one naming no
-/// file. Otherwise the clip to plant, and the line saying what came and what did not, with
-/// whether a file did not.
-pub(super) fn bring_media(
-    clip: &Clip,
-    project: &Project,
-) -> (Option<Clip>, Option<(String, bool)>) {
-    let Some(from) = clip.from.as_deref().filter(|root| !project.is_at(root)) else {
-        return (None, None);
-    };
+/// `None` where there is nothing to do: a clip of this project's, or one naming no file.
+/// Otherwise the clip to plant, and what came with it.
+pub(super) fn bring_media(clip: &Clip, project: &Project) -> Option<(Clip, Brought)> {
+    let from = clip.from.as_deref().filter(|root| !project.is_at(root))?;
     let source = Project::new(from.to_path_buf());
     let mut brought = clip.clone();
-    let (mut copied, mut missing, mut linked) = (Vec::new(), Vec::new(), Vec::new());
-    for node in &mut brought.nodes {
-        for option in node.def.options {
-            if !option.is_asset() {
-                continue;
+    let named: BTreeSet<String> = files_in(&mut brought).map(|file| file.clone()).collect();
+    if named.is_empty() {
+        return None;
+    }
+    let (linked, named): (Vec<_>, Vec<_>) =
+        (named.into_iter()).partition(|file| source.is_linked_out(file));
+    let size = |file: &String| source.resolve(file).metadata().map_or(0, |m| m.len());
+    let behind = project.brings_behind(named.iter().map(size).sum());
+    let (mut copied, mut missing, mut coming) = (BTreeMap::new(), Vec::new(), Vec::new());
+    for file in named {
+        let path = source.resolve(&file);
+        let came = if behind {
+            Coming::new(project.root(), &path).map(|one| {
+                let reference = one.reference();
+                coming.push(one);
+                reference
+            })
+        } else {
+            project.import_asset(&path)
+        };
+        match came {
+            Ok(reference) => {
+                copied.insert(file, reference);
             }
-            let Some(value) = node
-                .options
-                .get_mut(option.key)
-                .filter(|v| v.starts_with(&format!("{}/", project::ASSETS)))
-            else {
-                continue;
-            };
-            let path = source.resolve(value);
-            if source.is_linked_out(value) {
-                linked.push(value.clone());
-                *value = path.to_string_lossy().into_owned();
-                continue;
-            }
-            match project.import_asset(&path) {
-                Ok(reference) => {
-                    copied.push(reference.clone());
-                    *value = reference;
-                }
-                Err(e) => {
-                    log::warn!("a paste could not bring {}: {e}", path.display());
-                    missing.push(value.clone());
-                    *value = path.to_string_lossy().into_owned();
-                }
+            Err(e) => {
+                log::warn!("a paste could not bring {}: {e}", path.display());
+                missing.push(file);
             }
         }
     }
-    if copied.is_empty() && missing.is_empty() && linked.is_empty() {
-        return (None, None);
+    for file in files_in(&mut brought) {
+        *file = match copied.get(file) {
+            Some(reference) => reference.clone(),
+            None => source.resolve(file).to_string_lossy().into_owned(),
+        };
     }
-    copied.sort();
-    copied.dedup();
-    let came = pasted_with(&copied);
-    let lost = (!missing.is_empty()).then(|| format!("could not find {}", missing.join(", ")));
-    let failed = lost.is_some();
-    let left = (!linked.is_empty()).then(|| {
-        linked.sort();
-        linked.dedup();
-        format!("not copied, a link: {}", linked.join(", "))
-    });
-    let said: Vec<String> = came.into_iter().chain(left).chain(lost).collect();
-    (Some(brought), Some((said.join("; "), failed)))
+    let copied: Vec<String> = BTreeSet::from_iter(copied.into_values())
+        .into_iter()
+        .collect();
+    let lost = !missing.is_empty();
+    let left = (!linked.is_empty()).then(|| format!("not copied, a link: {}", linked.join(", ")));
+    let gone = lost.then(|| format!("could not find {}", missing.join(", ")));
+    let said: Vec<String> = pasted_with(&copied)
+        .into_iter()
+        .chain(left)
+        .chain(gone)
+        .collect();
+    let said = said.join("; ");
+    Some((brought, Brought { said, lost, coming }))
 }
 
 /// What a paste says of the files that came with it, each named once. `None` for none.

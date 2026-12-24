@@ -187,6 +187,8 @@ flash, feedback, the throttle, a saturated GPU, churn read off wgpu's own counte
 another thread reading the frame it holds),
 `gpu_readback.rs`, `gpu_upload.rs`, `gpu_mixer.rs` (the mix and the viewer's blit),
 `gpu_scopes.rs` (what the levels of a picture are),
+`eyedropper.rs` (a color read off a texture, and the whole app picking one: off an Output, the mix, and
+a clip before its effects),
 `gpu_composite.rs` (a timeline's layers: where each goes, its edges, what fills the frame behind one, the nine modes against Layer
 Blend, the eight ways across, a push with no seam, a zoom with no edge, this tick's frames, a clip against a Video node to the bit, what a
 Lens has beneath its clip and that it lines up; its ignored test prints what ten layers cost),

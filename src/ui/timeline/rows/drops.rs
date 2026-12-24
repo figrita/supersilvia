@@ -2,10 +2,11 @@
 
 //! What is carried over the rows: a file or a patch from the project, and files from outside.
 //!
-//! A thing of the project's is drawn as the clips it would be, where they would go, from the same
-//! [`edit::placing`] that puts them there. One that is not measured yet is drawn as long as a still,
-//! and is put down by the app once it has been ([`Drawn::landed`](crate::ui::timeline::Drawn::landed)). Files from outside are not known yet, so theirs is the
-//! place alone: a line on the frame, on the row. Rippling, what is after them is drawn where it is
+//! Things of the project's are drawn as the clips they would be, one after another where they would
+//! go, from the same [`edit::placing`] that puts them there. One that is not measured yet is drawn
+//! as long as a still, and all of them are put down by the app once it has been
+//! ([`Drawn::landed`](crate::ui::timeline::Drawn::landed)). Files from outside are not known yet, so
+//! theirs is the place alone: a line on the frame, on the row. Rippling, what is after them is drawn where it is
 //! pushed to, with a line at the cut they go in at.
 //!
 //! With `Alt` held a file is for the clip it is over, which plays it instead and says so. A color
@@ -15,10 +16,10 @@ use super::acts::Acts;
 use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
-use crate::timeline::{ClipId, Frames, RowKind, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, RowKind, Shape, Source, Timeline};
 use crate::ui::maininput::Carried;
 use crate::ui::theme;
-use crate::ui::timeline::{LetGo, View, carried, put_down, source_of};
+use crate::ui::timeline::{LetGo, View, carried, in_hand, put_down, source_of};
 use crate::video::look::Kind;
 use eframe::egui::{CursorIcon, DragAndDrop, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::collections::BTreeSet;
@@ -82,20 +83,25 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     if let Some(over) = look_inside(ui, lay, acts) {
         return Some(over);
     }
-    let (source, known) = carried(ui.ctx(), acts.view.media)?;
+    let media = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
-    if let Some(over) = onto_clip(ui, lay, acts, &source, at) {
-        return Some(over);
-    }
-    if let Some(clip) = replaced(ui, lay, acts.view.timeline, &source, at) {
-        return Some(replace(ui, acts, (&source, known), clip));
+    // One of them can be for a clip that is there.
+    if let [(source, known)] = &media[..] {
+        if let Some(over) = onto_clip(ui, lay, acts, source, at) {
+            return Some(over);
+        }
+        if let Some(clip) = replaced(ui, lay, acts.view.timeline, source, at) {
+            return Some(replace(ui, acts, (source, *known), clip));
+        }
     }
     let timeline = acts.view.timeline;
-    let shape = known.unwrap_or_default();
-    let level = lay.level(source.kind(), at.y);
+    let level = lay.level(media.first()?.0.kind(), at.y);
+    let known = media.iter().all(|(_, shape)| shape.is_some());
+    let media = media.into_iter();
+    let media = media.map(|(source, shape)| (source, shape.unwrap_or_default()));
+    let media: Vec<_> = media.collect();
     let rippling = acts.desk.rippling();
     let place = |at: Frames| {
-        let media = [(source.clone(), shape)];
         if rippling {
             edit::ripple::placing(timeline, &media, at, level)
         } else {
@@ -103,10 +109,12 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         }
     };
     let frame = begins(lay, timeline, at);
-    // How long it comes to is known once it is placed, so it is, and then caught.
+    // How long they come to is known once they are placed, so they are, and then caught.
     let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
-    let long = then.clip(*ids.first()?)?.length;
+    let clips = || ids.iter().filter_map(|id| then.clip(*id));
+    let end = clips().map(Clip::end).max()?;
+    let long = end - clips().map(|c| c.start).min()?;
     // From where the hand is, which may not be where it goes from there. Its end pushes what it
     // meets, so that is nothing to catch on.
     let edges = [frame, frame + long];
@@ -126,13 +134,14 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         caught.filter(|at| real.contains(at))
     };
     if ui.input(|i| i.pointer.any_released()) {
+        let held = in_hand(ui.ctx(), acts.view.media);
         put_down(ui.ctx());
-        if known.is_none() {
-            acts.out.landed = Some((source, None, LetGo::At(frame, level)));
-        } else {
-            acts.out
-                .edit(acts.view.node, Edit::new("Add clip", changes));
+        if known {
+            let edit = Edit::new(edit::adding(media.len()), changes);
+            acts.out.edit(acts.view.node, edit);
             acts.desk.selected.clone_from(&ghosts);
+        } else {
+            acts.out.landed = held.map(|held| (held, LetGo::At(frame, level)));
         }
     }
     Some(Over {
@@ -156,15 +165,18 @@ fn looked(lay: &Lay, view: &View<'_>, at: Pos2) -> Option<ClipId> {
 
 /// A look of the project's, over the rows.
 fn look_inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
-    let file = DragAndDrop::payload::<Carried>(ui.ctx())?;
-    let at = pointer(ui, lay).filter(|_| is_look(&file.0) && acts.open())?;
+    let held = DragAndDrop::payload::<Carried>(ui.ctx())?;
+    let [(file, _)] = &held.0[..] else {
+        return None;
+    };
+    let at = pointer(ui, lay).filter(|_| is_look(file) && acts.open())?;
     let clip = looked(lay, acts.view, at);
     if clip.is_none() {
         ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
     }
     if ui.input(|i| i.pointer.any_released()) {
         put_down(ui.ctx());
-        acts.out.given = clip.map(|clip| (clip, file.0.clone()));
+        acts.out.given = clip.map(|clip| (clip, file.clone()));
     }
     Some(Over {
         then: Timeline::clone(acts.view.timeline),
@@ -208,7 +220,7 @@ fn replace(
     if ui.input(|i| i.pointer.any_released()) {
         put_down(ui.ctx());
         if known.is_none() {
-            acts.out.landed = Some((source.clone(), None, LetGo::On(clip)));
+            acts.out.landed = Some((vec![(source.clone(), None)], LetGo::On(clip)));
         } else {
             if fits {
                 acts.desk.selected.clone_from(&ghosts);

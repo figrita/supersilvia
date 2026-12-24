@@ -211,17 +211,28 @@ pub fn viewport_of(rect: egui::Rect, pixels_per_point: f32) -> Viewport {
     }
 }
 
-/// A picture's size over a rect's, about its center, for `fit`.
-fn scale(picture: (u32, u32), viewport: Viewport, fit: Fit) -> [f32; 2] {
-    let (vw, vh) = (viewport.width.max(1) as f32, viewport.height.max(1) as f32);
+/// A picture's size over a rect's, `target` times as wide as high, about its center, for `fit`.
+fn scale(picture: (u32, u32), target: f32, fit: Fit) -> [f32; 2] {
     let source = picture.0 as f32 / picture.1.max(1) as f32;
-    let target = vw / vh;
     match fit {
         Fit::Letterbox if source > target => [1.0, target / source],
         Fit::Letterbox => [source / target, 1.0],
         Fit::Cover if source > target => [source / target, 1.0],
         Fit::Cover => [1.0, target / source],
     }
+}
+
+/// Where a point of `rect` is in a picture of this size fitted to it, as shares of the picture
+/// from its top left: what the blit reads there. `None` off the picture.
+pub fn under(rect: egui::Rect, at: egui::Pos2, size: (u32, u32), fit: Fit) -> Option<[f32; 2]> {
+    if !rect.contains(at) {
+        return None;
+    }
+    let scale = scale(size, rect.width() / rect.height(), fit);
+    let along = |share: f32, scale: f32| (share - 0.5) / scale + 0.5;
+    let from = (at - rect.min) / rect.size();
+    let on = [along(from.x, scale[0]), along(from.y, scale[1])];
+    on.iter().all(|v| (0.0..=1.0).contains(v)).then_some(on)
 }
 
 /// One blit made ready: the bind group naming the picture, its sampler and its block.
@@ -339,7 +350,8 @@ impl Viewer {
         if viewport.width <= 0 || viewport.height <= 0 || target.0 == 0 || target.1 == 0 {
             return None;
         }
-        let [sx, sy] = scale((picture.width, picture.height), viewport, fit);
+        let shape = viewport.width as f32 / viewport.height as f32;
+        let [sx, sy] = scale((picture.width, picture.height), shape, fit);
         let values: [f32; 12] = [
             viewport.left as f32,
             viewport.top as f32,
@@ -731,7 +743,7 @@ mod tests {
 
     #[test]
     fn a_letterbox_shrinks_and_a_cover_grows_the_longer_side() {
-        let square = Viewport::whole((64, 64));
+        let square = 1.0;
         assert_eq!(scale((64, 32), square, Fit::Letterbox), [1.0, 0.5]);
         assert_eq!(scale((64, 32), square, Fit::Cover), [2.0, 1.0]);
         assert_eq!(scale((32, 64), square, Fit::Letterbox), [0.5, 1.0]);
