@@ -125,8 +125,6 @@ fn everything(
         ("ripple last", all(&long(true))),
         ("ripple place", ripple::placing(timeline, &new, at, level).0),
         ("ripple add", ripple::adding(timeline, &new, at).0),
-        ("ripple move", ripple::moving(timeline, ids, id, by, out)),
-        ("ripple copy", ripple::copying(timeline, ids, id, by, out).0),
         ("ripple trim", ripple::trimming(timeline, id, end, at, ten)),
         (
             "ripple stretch",
@@ -140,14 +138,6 @@ fn everything(
         (
             "ripple replace",
             ripple::replacing(timeline, id, &still, shape),
-        ),
-        (
-            "ripple trim to",
-            ripple::trimming_to(timeline, ids, end, at, ten),
-        ),
-        (
-            "ripple trim all to",
-            ripple::trimming_to(timeline, &BTreeSet::new(), end, at, ten),
         ),
     ]
 }
@@ -235,23 +225,15 @@ fn a_clip_goes_without_what_is_linked_to_it_on_a_locked_row() {
     }
 }
 
-/// With the film locked another row is not the film in its place: an edit there takes along what
-/// follows on from it, and nothing past a gap.
+/// With the film locked another row is not the film in its place: an edit there takes nothing along.
 #[test]
 fn with_the_film_locked_nothing_else_is_the_film() {
     let timeline = film();
     let row = timeline.outward(RowKind::Picture)[0].id;
     let locked = locking(&timeline, row);
-    let cutaway = locked.outward(RowKind::Picture)[1].clips[0].id;
-    let before = places(&locked)[1].clone();
-    let changes = ripple::removing(&locked, &BTreeSet::from([cutaway]));
-    let then = locked.apply(&changes).unwrap();
-    // It ended where the second began, which comes up, and the third is past a gap.
-    let (first, second) = (before[0], before[1]);
-    let came = first.1 - first.0;
-    let came = if first.1 == second.0 { came } else { 0 };
-    let want = [(second.0 - came, second.1 - came), before[2]];
-    assert_eq!(places(&then)[1], want);
+    let cutaway = BTreeSet::from([locked.outward(RowKind::Picture)[1].clips[0].id]);
+    let changes = ripple::removing(&locked, &cutaway);
+    assert_eq!(changes, removing(&locked, &cutaway));
 }
 
 /// A cut of a chosen clip that is locked is not a cut of all the others.
@@ -265,7 +247,7 @@ fn a_locked_clip_that_is_chosen_is_what_a_key_is_for() {
     let locked = locked.iter().fold(timeline, |t, row| locking(&t, *row));
     assert!(cutting(&locked, &chosen, 30).is_empty());
     assert!(trimming_to(&locked, &chosen, End::Start, 30).is_empty());
-    assert!(ripple::trimming_to(&locked, &chosen, End::Start, 30, ten).is_empty());
+    assert!(ripple::under(&locked, &chosen, End::Start, 30).is_none());
     assert!(!cutting(&locked, &BTreeSet::new(), 30).is_empty());
 }
 

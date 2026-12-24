@@ -114,8 +114,10 @@ inputs; for cutting video that is backwards.
 **A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other. What
 moves the rest of a row is a command a hand gives each time: closing a gap, freezing a frame.
 
-**Unless Ripple is on**, a switch beside the magnet: then every edit pushes or pulls what comes after
-it, and leaves no gap and no overlap. It is off to begin with. Two things keep it small:
+**Unless Ripple is on**, a switch beside the magnet: then an edit of the film, which is the lowest row
+of pictures that are not words, takes time out or puts some in, and everything later on every row
+goes along. A clip that is moved still leaves a gap. It is off to begin with. Two things keep it
+small:
 
 - **An edit names every clip it changes.** `Command::EditTimeline` carries each clip as it will be,
   and applies them as one step or not at all. A plain move carries one clip, a rippled one carries
@@ -123,8 +125,7 @@ it, and leaves no gap and no overlap. It is off to begin with. Two things keep i
 - What a gesture changes is worked out by one function from the timeline and the gesture, with the
   switch on or off. The picture under the pointer while dragging is drawn from the same answer.
 
-Everything on the other rows goes with the picture it begins over, and what is linked to a clip goes
-with it.
+What is linked to a clip goes with it.
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
 cross-fade**. Drag one clip's edge over the next and they cross-fade. Giving one to a clip that
@@ -146,7 +147,7 @@ clip's **Fit**.
 | `[` and `]` | bring the start or the end of the same clips to the playhead |
 | `Delete` | takes it out and leaves the gap |
 | `Shift`+`Delete` | takes it out and closes the gap |
-| `B` | Ripple on or off: with it on, what comes after an edit moves with it |
+| `B` | Ripple on or off: with it on, what comes after an edit of the film moves with it |
 | *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
 | *Cross-fade*, `X` | half a second of the two clips that meet there, or a cut again |
 | *Cut to the beat* | the selected pictures one after another, each for one, two, four or eight beats of the music |

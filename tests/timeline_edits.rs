@@ -66,7 +66,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 37 };
+    let kinds = if ids.is_empty() { 4 } else { 40 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(4) {
@@ -205,6 +205,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             ("restyle", style.into_iter().collect())
         }
         28 | 29 => commands(dice, timeline, id, &some, at),
+        36..=38 => ("ripple", rippled(dice, timeline, (id, end), &some, at)),
         30 => ("trim to", trimming_to(timeline, &some, end, at)),
         31 => ("trim to", trimming_to(timeline, &BTreeSet::new(), end, at)),
         32 => ("nudge", nudging(timeline, &some, near - 250)),
@@ -262,6 +263,31 @@ fn commands(
                 ..ten(&source)
             };
             ("replace", replacing(timeline, id, &source, shape))
+        }
+    }
+}
+
+/// The ones that take what comes after them along.
+fn rippled(
+    dice: &mut Dice,
+    timeline: &Timeline,
+    (id, end): (ClipId, End),
+    some: &BTreeSet<ClipId>,
+    at: Frames,
+) -> Vec<Change> {
+    let (row, clip) = timeline.find(id).unwrap();
+    let video = [(Source::Video("assets/b.mp4".into()), ten(&clip.source))];
+    match dice.roll(9) {
+        0 | 1 => ripple::trimming(timeline, id, end, at, ten),
+        2 => ripple::stretching(timeline, id, end, at, ten),
+        3 => ripple::removing(timeline, some),
+        4 => ripple::closing(timeline, row.id, clip.end() + at % 9),
+        5 => ripple::placing(timeline, &video, at, 0).0,
+        6 => ripple::duplicating(timeline, some).0,
+        7 => ripple::replacing(timeline, id, &video[0].0, video[0].1),
+        _ => {
+            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length);
+            frozen.map_or(Vec::new(), |(changes, _)| changes)
         }
     }
 }
@@ -477,10 +503,15 @@ fn a_drag_of_a_long_selection_keeps_up() {
     };
     assert!(applied < 300, "{applied} ms to apply");
 
-    let film = long(400);
-    let all: BTreeSet<ClipId> = film.clips().map(|c| c.id).collect();
     let rippled = quickest(Box::new(move || {
-        drop(ripple::moving(&film, &all, ClipId(1001), 70, 0));
+        let shape = |_: &Source| Shape::default();
+        drop(ripple::trimming(
+            &film,
+            ClipId(1001),
+            End::Finish,
+            30,
+            shape,
+        ));
     }));
     assert!(rippled < 700, "{rippled} ms to ripple");
 }

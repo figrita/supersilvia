@@ -604,18 +604,6 @@ pub fn moving(
     by: Frames,
     out: i32,
 ) -> Vec<Change> {
-    moving_where(timeline, ids, grabbed, (by, out), |_, _| true)
-}
-
-/// The same, on rows of which no clip that stays is in the way of one of them: `beside` says so of
-/// the two.
-fn moving_where(
-    timeline: &Timeline,
-    ids: &BTreeSet<ClipId>,
-    grabbed: ClipId,
-    (by, out): (Frames, i32),
-    beside: impl Fn(&Clip, &Clip) -> bool,
-) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
     let (mut clips, out) = raised(timeline, &timeline.with_links(ids), grabbed, out);
     let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
@@ -626,7 +614,7 @@ fn moving_where(
     for (_, _, clip) in &mut clips {
         clip.start += by;
     }
-    seated(timeline, clips, beside)
+    seat(timeline, clips)
 }
 
 /// `ids` with the rows that [`moving`] has them go to, and how far out that is by now.
@@ -653,25 +641,6 @@ fn raised(
     (clips, out)
 }
 
-/// A copy of each of `ids` and of what is linked to them: which it is of, the copy where that is,
-/// and how many rows further out it goes where [`moving`] has them go `out`.
-fn copies(
-    timeline: &Timeline,
-    ids: &BTreeSet<ClipId>,
-    grabbed: ClipId,
-    out: i32,
-) -> Vec<(ClipId, Seated, i64)> {
-    let ids = timeline.with_links(ids);
-    let (raised, _) = raised(timeline, &ids, grabbed, out);
-    let fresh = Lifted::of(timeline, &ids).fresh(timeline);
-    let each = raised.into_iter().zip(fresh);
-    let each = each.map(|((_, to, of), seat)| {
-        let further = to as i64 - seat.1 as i64;
-        (of.id, seat, further)
-    });
-    each.collect()
-}
-
 /// Copies of `ids` and what is linked to them, as far away as [`moving`] would have those go and
 /// put down there as new clips are ([`landing`]), and which copy is of which.
 pub fn copying(
@@ -681,19 +650,19 @@ pub fn copying(
     by: Frames,
     out: i32,
 ) -> (Vec<Change>, BTreeMap<ClipId, ClipId>) {
-    let copies = copies(timeline, ids, grabbed, out);
-    let first = copies.iter().map(|(_, seat, _)| seat.2.start).min();
-    let first = first.unwrap_or(0);
+    let ids = timeline.with_links(ids);
+    let (raised, _) = raised(timeline, &ids, grabbed, out);
+    let first = raised.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
     let by = by.max(-first);
     if by == 0 && out == 0 {
         return (Vec::new(), BTreeMap::new());
     }
     let mut which = BTreeMap::new();
-    let mut clips = Vec::new();
-    for (of, (kind, level, mut clip), further) in copies {
-        which.insert(of, clip.id);
+    let mut clips = Lifted::of(timeline, &ids).fresh(timeline);
+    for ((_, to, of), (_, level, clip)) in raised.into_iter().zip(&mut clips) {
+        which.insert(of.id, clip.id);
         clip.start += by;
-        clips.push((kind, (level as i64 + further).max(0) as usize, clip));
+        *level = to;
     }
     (landing(timeline, clips, first + by), which)
 }
@@ -723,10 +692,7 @@ fn room(timeline: &Timeline, id: ClipId, end: End) -> (Frames, Frames) {
                 .min(after(2).map_or(Frames::MAX, |c| c.start)),
         ),
     };
-    let here = match end {
-        End::Start => clip.start,
-        End::Finish => clip.end(),
-    };
+    let here = clip.edge(end);
     ((low - here).min(0), high.saturating_sub(here).max(0))
 }
 
@@ -818,10 +784,7 @@ fn trimming_all(
     let Some(clip) = timeline.clip(id) else {
         return Vec::new();
     };
-    let here = match end {
-        End::Start => clip.start,
-        End::Finish => clip.end(),
-    };
+    let here = clip.edge(end);
     let clips = lifted(timeline, ids);
     let (mut low, mut high) = (Frames::MIN, Frames::MAX);
     for (_, _, clip) in &clips {
@@ -883,10 +846,7 @@ pub fn stretching(
     let Some(clip) = timeline.clip(id) else {
         return Vec::new();
     };
-    let here = match end {
-        End::Start => clip.start,
-        End::Finish => clip.end(),
-    };
+    let here = clip.edge(end);
     let clips = lifted(timeline, &timeline.linked(id));
     let (mut low, mut high) = (Frames::MIN, Frames::MAX);
     for (_, _, clip) in &clips {

@@ -37,7 +37,6 @@ pub fn lasting(
             };
             after.apply(&changes).ok()
         };
-        // Words may have gone with the picture they were over.
         let end = after.clip(clip).map(|now| now.start + to(now).max(1));
         let then = end.and_then(ending).and_then(|then| {
             let more = hand.iter().map(|id| over(&then, *id) - over(&after, *id));

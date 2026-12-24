@@ -142,19 +142,11 @@ impl Acts<'_, '_> {
     }
 
     /// One end of what is under the playhead to it: of the clips a cut there would be of. Rippling
-    /// it is of the film where none is chosen, and the playhead goes with its picture.
+    /// it is of the film's clip there, and the playhead goes with its picture.
     pub fn trim(&mut self, end: End) {
+        let start = self.trims(end).filter(|_| end == End::Start);
+        let start = start.and_then(|id| Some(self.timeline().clip(id)?.start));
         let changes = self.trimmed(end);
-        let (timeline, at) = (self.timeline(), self.head());
-        let start = if self.desk.rippling() && end == End::Start && !changes.is_empty() {
-            let trims = edit::ripple::trims(timeline, &self.desk.selected, end, at);
-            let clips = trims.iter().filter_map(|id| timeline.clip(*id));
-            let clips = clips.min_by_key(|c| c.source.kind() == RowKind::Sound);
-            clips.map(|clip| clip.start)
-        } else {
-            None
-        };
-        self.say_gone(&changes);
         self.change(Edit::new("Trim to playhead", changes));
         if let Some(start) = start {
             self.seek(start);
@@ -162,12 +154,18 @@ impl Acts<'_, '_> {
     }
 
     pub fn trimmed(&self, end: End) -> Vec<Change> {
-        let (timeline, selected, at) = (self.timeline(), &self.desk.selected, self.head());
-        if self.desk.rippling() {
-            edit::ripple::trimming_to(timeline, selected, end, at, |s| self.shape(s))
-        } else {
-            edit::trimming_to(timeline, selected, end, at)
+        let (timeline, at) = (self.timeline(), self.head());
+        match self.trims(end) {
+            Some(id) => edit::ripple::trimming(timeline, id, end, at, |s| self.shape(s)),
+            None => edit::trimming_to(timeline, &self.desk.selected, end, at),
         }
+    }
+
+    /// The film's clip that is trimmed to the playhead where that ripples.
+    fn trims(&self, end: End) -> Option<ClipId> {
+        let (timeline, selected) = (self.timeline(), &self.desk.selected);
+        let clip = || edit::ripple::under(timeline, selected, end, self.head());
+        self.desk.rippling().then(clip).flatten()
     }
 
     pub fn delete(&mut self) {
@@ -187,15 +185,7 @@ impl Acts<'_, '_> {
         } else {
             edit::removing(timeline, selected)
         };
-        self.say_gone(&changes);
         self.change(Edit::new(name, changes));
-    }
-
-    fn say_gone(&mut self, changes: &[Change]) {
-        let said = gone(self.timeline(), &self.desk.selected, changes);
-        if said.is_some() && self.open() {
-            self.out.said = said;
-        }
     }
 
     /// Take the selection out the other way round: close the gap it leaves, as far as there is room
@@ -212,13 +202,17 @@ impl Acts<'_, '_> {
         self.change(edit);
     }
 
-    /// Close the gap that `at` is in on this row.
-    pub fn close_gap(&mut self, row: RowId, at: Frames) {
-        let changes = if self.desk.rippling() {
+    /// What closes the gap that `at` is in on this row. Nothing where there is none, or where what
+    /// is after it has no room to come any nearer.
+    pub fn closing(&self, row: RowId, at: Frames) -> Vec<Change> {
+        if self.desk.rippling() {
             edit::ripple::closing(self.timeline(), row, at)
         } else {
             edit::closing(self.timeline(), row, at)
-        };
+        }
+    }
+
+    pub fn close_gap(&mut self, changes: Vec<Change>) {
         self.edit(Edit::new("Close gap", changes));
     }
 
@@ -658,21 +652,5 @@ impl Acts<'_, '_> {
         {
             self.out.effects.navigate = Some((*on, id));
         }
-    }
-}
-
-/// What to say of the words an edit takes with the pictures they were over, which nobody chose.
-/// `None` where it takes none.
-pub(in crate::ui::timeline) fn gone(
-    timeline: &Timeline,
-    selected: &BTreeSet<ClipId>,
-    changes: &[Change],
-) -> Option<String> {
-    let chosen = timeline.with_links(selected);
-    let gone = |c: &&Change| matches!(c, Change::Take(id) if !chosen.contains(id));
-    match changes.iter().filter(gone).count() {
-        0 => None,
-        1 => Some("1 clip of words went with its picture.".to_owned()),
-        many => Some(format!("{many} clips of words went with their pictures.")),
     }
 }

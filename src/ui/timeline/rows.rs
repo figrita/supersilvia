@@ -27,7 +27,6 @@ use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
 use acts::Acts;
-pub(super) use acts::gone;
 use clips::{Drawing, Spot};
 use eframe::egui::{
     Align2, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,

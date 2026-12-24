@@ -218,7 +218,7 @@ pub const TABLE: &[Group] = &[
             ),
             one(
                 edit::RIPPLE,
-                "Ripple: what comes after an edit moves with it, or not",
+                "Ripple: what comes after an edit of the film moves with it, or not",
             ),
             any(
                 &[

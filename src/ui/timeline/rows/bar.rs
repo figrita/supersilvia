@@ -256,7 +256,7 @@ fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     }
     let rippling = acts.desk.rippling();
     let tip = format!(
-        "Ripple: what comes after an edit moves with it ({})",
+        "Ripple: what comes after an edit of the film moves with it ({})",
         said(&ctx, &keys::RIPPLE)
     );
     if switch(ui, Icon::Ripple, ("Ripple", &tip), rippling).clicked() {

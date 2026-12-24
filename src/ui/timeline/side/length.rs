@@ -5,9 +5,9 @@
 //!
 //! It is their ends that are drawn ([`lasting`]), so a clip begins where it did, stops where the
 //! next one begins and where its source has no more to play, and what is linked to it goes along.
-//! Where the timeline ripples nothing is in the way, and what comes after each goes with its end.
+//! Where the timeline ripples nothing is in the way on the film, and what comes after each goes with
+//! its end.
 
-use super::super::rows::gone;
 use super::super::{Desk, Drawn, View};
 use super::Rows;
 use super::clip::{Set, default_menu, plain};
@@ -92,8 +92,5 @@ pub(super) fn show(
     } else {
         restating(view.timeline, &then, &ids)
     };
-    if !ui.input(|i| i.pointer.any_down()) {
-        out.said = gone(view.timeline, &desk.selected, &changes).or(out.said.take());
-    }
     out.edit(view.node, Edit::live("Change length", changes).by(&ids));
 }

@@ -562,18 +562,12 @@ impl Hand {
         if !catching {
             return (by, None);
         }
-        let trims = match self.grab {
-            Grab::End { id, end, .. } if self.rippling => Some((id, end)),
-            _ => None,
-        };
-        // What goes along with it is no place to stop at.
-        let along = trims.map(|(id, end)| edit::ripple::going(&self.began, id, end));
-        let held = along
-            .as_ref()
-            .map_or_else(|| self.ids.clone(), |along| &self.ids | along);
-        let mut on = match trims {
-            Some((id, end)) => edit::ripple::catches(&self.began, id, end, acts.head()),
-            None => edit::catches(&self.began, &held, acts.head()),
+        let mut on = match self.grab {
+            // What goes along with it is no place to stop at.
+            Grab::End { id, end, .. } if self.rippling => {
+                edit::ripple::catches(&self.began, id, end, acts.head())
+            }
+            _ => edit::catches(&self.began, &self.ids, acts.head()),
         };
         if let Grab::Mark { at } = self.grab {
             // It would catch on where it was.
@@ -646,17 +640,11 @@ impl Hand {
         let (by, caught) = self.catch(lay, acts, &edges, by, catching);
         let was = clip.start;
         let (began, on) = (&self.began, &self.on);
-        let (changes, copies) = match (copy, self.rippling) {
-            (true, true) => edit::ripple::copying(began, on, grabbed, by, out),
-            (true, false) => edit::copying(began, on, grabbed, by, out),
-            (false, true) => {
-                let changes = edit::ripple::moving(began, on, grabbed, by, out);
-                (changes, BTreeMap::new())
-            }
-            (false, false) => {
-                let changes = edit::moving(began, on, grabbed, by, out);
-                (changes, BTreeMap::new())
-            }
+        let (changes, copies) = if copy {
+            edit::copying(began, on, grabbed, by, out)
+        } else {
+            let changes = edit::moving(began, on, grabbed, by, out);
+            (changes, BTreeMap::new())
         };
         if !copies.is_empty() {
             self.ids = copies.values().copied().collect();
@@ -668,12 +656,10 @@ impl Hand {
         let then = self.after(&changes);
         let held = copies.get(&grabbed).unwrap_or(&grabbed);
         let is = then.clip(*held).map_or(was, |c| c.start);
-        // It goes in at a cut, which is where the hand is or near it, and a line is there.
-        let cut = (self.rippling && is != was + by).then_some(is);
-        self.caught = cut.or(caught.filter(|at| {
-            let clips = then.clips().filter(|c| self.ids.contains(&c.id));
-            clips.into_iter().any(|c| c.start == *at || c.end() == *at)
-        }));
+        self.caught = caught.filter(|at| {
+            let mut clips = then.clips().filter(|c| self.ids.contains(&c.id));
+            clips.any(|c| c.start == *at || c.end() == *at)
+        });
         let went = is - was;
         self.said = Some(time::change(went, then.fps));
         let name = if copy { "Copy clip" } else { "Move clip" };
@@ -688,12 +674,7 @@ impl Hand {
         by: Frames,
         catching: bool,
     ) {
-        let place = |timeline: &Timeline| {
-            timeline.clip(id).map(|c| match end {
-                End::Start => c.start,
-                End::Finish => c.end(),
-            })
-        };
+        let place = |timeline: &Timeline| timeline.clip(id).map(|c| c.edge(end));
         let Some(was) = place(&self.began) else {
             return;
         };

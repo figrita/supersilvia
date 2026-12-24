@@ -4501,8 +4501,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
   the clip, so none of it is under one.
 - **A copy goes down as a new clip does** (`edit::copying`): never over another, but after it, or on
-  the next row out where there is room. With Ripple on it goes in at a cut. The copy is what is
-  selected then, and with it put back the clip it is of is again.
+  the next row out where there is room. The copy is what is selected then, and with it put back the
+  clip it is of is again.
 - **`Ctrl` moves the cut, and `Alt` with it leaves what is linked** (`edit::rolling_alone`,
   `edit::trimming_alone`). Nothing else moves for it with Ripple on either. What is linked still is,
   and the cut catches where the other one's is.
@@ -4558,49 +4558,34 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   of them is only what a hand puts on a row there. Lines of captions stay on their row while
   pictures chosen with them go up or down, and one put where another is said is on another row of
   the same look. Taken off the captions, a line keeps the look it had.
-- **Ripple, the switch beside the magnet, has what comes after an edit move with it**
-  (`timeline::edit::ripple`), so no edit leaves a gap or an overlap. It is off to begin with, `B`
-  turns it, and it is kept in the desk as the magnet is. With it on:
-  - A trim, by hand or by `[` and `]`, moves what is after the clip on its row by as much. A clip
-    keeps its place when its start is trimmed, and the rest of it comes up.
-  - `[` and `]` with nothing chosen are for the film alone, and not for a song that lies along it.
-    `[` takes the playhead to where its picture has gone.
+- **Ripple, the switch beside the magnet, has what comes after an edit of the film move with it**
+  (`timeline::edit::ripple`). It is off to begin with, `B` turns it, and it is kept in the desk as
+  the magnet is.
+  - **The film is one row**: of the rows of pictures the lowest with something on it that is not
+    words. A shot's own sound is linked to it, and an edit of either is an edit of the film. Titles,
+    cutaways, voices and songs are not the film: with Ripple on or off, an edit of one of those
+    moves nothing else. Where the film is locked nothing ripples.
+  - **Time is taken out or put in, and on every row.** Shorten a shot, delete it or close a gap in
+    the film, and everything later comes earlier by as much: shots, titles, songs and marks. Make a
+    shot longer, slow it down, freeze it or put a new one in, and everything later goes later by as
+    much. What began before that place stays, so a song under the whole film is not touched.
+  - A shot whose start is trimmed stays where it is, and the rest of it comes up. `[` and `]` trim
+    the shot under the playhead, and `[` takes the playhead to where its picture has gone.
   - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
-  - A file let go of between two clips, a double click in Media, a paste and a duplicate **go in at
-    a cut and push what is after to make the room** (`ripple::put`), and look for no other row. Over
-    a clip that is the nearer of its ends, and past the end of the film right after it. Added or
-    pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
-    file is held. An empty stretch is filled before anything moves, and film clips that are pasted
-    come one after another.
-  - **A clip that is dragged trades places with those it passes** (`ripple::shift`): the film closes
-    behind it and opens at the cut nearest to it, once the hand is half over the neighbor. What is
-    after both places stays. Several shots that are chosen together come to lie one after the other.
-    Lifted onto another row it is where the hand has it, and one from another row goes in on the
-    film at a cut.
-  - Another speed or a key of it, an `Alt` drag of an end, a file that takes a clip's place and a
-    freeze move what is after by as much (`ripple::length`), so the next clip does not hold a slower
-    one short.
-  - A sound let go of among the film's own sounds goes to another row, as it does without: making
-    room there would take the pictures apart. So does whatever is dragged to where the row does not
-    open for it. Only words may be dragged over words, which crosses them.
-  - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
-    sounds of the film's own shots would come to lie on each other, a trim stops there.
-  - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,
-    voices, songs, words and marks. The film they are held to is the first row out from the middle
-    with a picture on it that is not words. So a song that begins with the first shot stays while
-    later ones are cut. What begins over something that is trimmed away or taken out begins at the
-    cut there is then.
-  - A cutaway or a sound is never cut short or taken out by that. Where the one before it on its row
-    is still on, it begins right after, and with no room at its place it is on another row there.
-  - Words are about the picture: a line over a cut has what is left of it, one that was only over
-    what is gone goes with it, and one that would run onto the next ends there. Where words go with
-    what is deleted or trimmed to the playhead, the status line says how many.
-  - An edit of a clip on another row than the film's takes along what follows on from it there, end to
-    start, and the first gap ends that. So a voice cut into pieces closes up, and cutaways stay on
-    their pictures. An edit of words over the film moves nothing. With no picture on the timeline a
-    row of sounds goes as the film does.
+  - **A title over a shot that is deleted stays, and is at the cut.** So is whatever else began over
+    what is taken out. Several of one row that come to the cut are there one after another, each as
+    long as it was, and the ones after them make way.
+  - **What is linked to a shot goes with it**, though it begins ahead of it, and a cross-fade is as
+    long as it was. Where a sound that begins ahead of its picture has no room for that, it begins
+    later in what it plays, so it stays in step.
+  - A file let go of over the film, a double click in Media, a paste and a duplicate **go in at the
+    nearest cut**, never into a shot, and as much time is put in as is lacking there. An empty stretch
+    is filled first. Added or pasted at the playhead it is after the shot the playhead is in. A line
+    shows the cut while a file is held. Past the end of the film it is where it is let go of.
+  - **A shot that is dragged leaves a gap**, as without Ripple. *Close this gap* closes it.
   - What goes along with a dragged end is no place for the end to catch on.
-- **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
+- **Off the film, and without Ripple, nothing moves the rest of a row but what is asked to.** *Close
+  this gap*, on an
   empty stretch, brings back what is after it on that row to meet what is before it
   (`edit::closing`), and `Shift`+`Delete` takes the selection out and closes the gaps it leaves
   (`edit::extracting`). What is linked to a clip that moves goes along, so a sound stays with its

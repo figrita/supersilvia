@@ -3070,8 +3070,8 @@ fn a_rippled_trim_is_live_and_one_step() {
     // Over the second line's start and back, so it goes and comes, and further than that.
     for (by, last, lines) in [
         (-10, (110, 170), vec![(70, 80), (90, 130), (140, 160)]),
-        (-40, (80, 140), vec![(70, 80), (80, 90), (110, 130)]),
-        (-55, (65, 125), vec![(65, 75), (95, 115)]),
+        (-40, (80, 140), vec![(70, 80), (80, 120), (120, 140)]),
+        (-55, (65, 125), vec![(65, 75), (75, 115), (115, 135)]),
         (20, (140, 200), vec![(70, 80), (90, 130), (170, 190)]),
     ] {
         go(&mut h, from + vec2(by as f32 * 4.0, 0.0));
@@ -3111,8 +3111,8 @@ fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     let ([pictures, sounds, said], marks) = film(&h);
     assert_eq!(pictures, [(0, 60), (60, 90), (90, 150)]);
     assert_eq!((&sounds, marks), (&pictures, vec![90]));
-    // The second goes on over the third, and is as long as it was.
-    assert_eq!(said, [(65, 70), (75, 115), (120, 140)]);
+    // What began over what is gone is at the cut, and the last line makes way for it.
+    assert_eq!(said, [(70, 80), (90, 130), (130, 150)]);
     undo(&mut h, "Change speed");
     assert_eq!(film(&h), began);
 
@@ -3176,13 +3176,11 @@ fn delete_and_the_playhead_s_trims_close_up_while_it_ripples() {
     bare(&mut h, Key::Delete);
     let closed = (
         [vec![(0, 60), (60, 120)], vec![(0, 60), (60, 120)]],
-        vec![(60, 70), (90, 110)],
+        vec![(60, 70), (70, 110), (110, 130)],
     );
     let ([pictures, sounds, said], marks) = film(&h);
     assert_eq!(([pictures, sounds], said), closed);
     assert_eq!(marks, [60]);
-    let told = h.state_mut().said.take();
-    assert_eq!(told.unwrap(), "1 clip of words went with its picture.");
     undo(&mut h, "Delete clip");
     assert_eq!(film(&h), began);
 
@@ -3190,8 +3188,7 @@ fn delete_and_the_playhead_s_trims_close_up_while_it_ripples() {
     click(&mut h, middle);
     key(&mut h, Modifiers::SHIFT, Key::Delete);
     assert_eq!(film(&h).0[0], [(0, 60), (120, 180)]);
-    assert_eq!(film(&h).0[2], began.0[2], "and the words stay");
-    assert_eq!(h.state().said, None);
+    assert_eq!(film(&h).0[2], began.0[2]);
     undo(&mut h, "Delete and leave gap");
     right_click(&mut h, middle);
     choose(&mut h, "Delete and leave the gap Shift+Delete");
@@ -3209,7 +3206,7 @@ fn delete_and_the_playhead_s_trims_close_up_while_it_ripples() {
     h.run_steps(2);
     bare(&mut h, Key::CloseBracket);
     assert_eq!(film(&h).0[0], [(0, 60), (60, 90), (90, 150)]);
-    assert_eq!(film(&h).0[2], [(70, 80), (90, 100), (120, 140)]);
+    assert_eq!(film(&h).0[2], [(70, 80), (90, 130), (130, 150)]);
     assert_eq!(head(&h), 90);
 
     // Its key turns it off again, and then a gap is left.
@@ -3276,46 +3273,27 @@ fn what_is_put_between_clips_makes_its_room_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
-/// **A shot that is dragged trades places with those it passes**, live, with what is over each on
-/// it all the way, and it is one step. `Escape` puts it back.
+/// A shot that is dragged leaves a gap and moves nothing else. Stretched, it does.
 #[test]
-fn a_shot_trades_places_with_its_neighbor_while_it_ripples() {
+fn a_shot_that_is_dragged_leaves_a_gap_while_it_ripples() {
     let mut h = rippling();
     let began = film(&h);
-    let from = at(&h, 90.0, "Picture 1");
-    press(&mut h, from, Modifiers::NONE);
-    let places = |h: &Tab<'_>| {
-        let timeline = h.state().timeline();
-        [10, 11, 12].map(|id| timeline.clip(ClipId(id)).unwrap().start)
-    };
-    let swapped = vec![(90, 110), (130, 140), (150, 190)];
-    for (by, order) in [
-        (20, [0, 60, 120]),
-        (40, [0, 120, 60]),
-        (-40, [60, 0, 120]),
-        (40, [0, 120, 60]),
-    ] {
-        go(&mut h, from + vec2(by as f32 * 4.0, 0.0));
-        assert_eq!(places(&h), order, "{by}");
-        let ([pictures, sounds, said], _) = film(&h);
-        assert_eq!(pictures, began.0[0], "{by}");
-        assert_eq!(sounds, pictures, "{by}");
-        if by == 40 {
-            assert_eq!(said, swapped);
-        }
+    let last = at(&h, 150.0, "Picture 1");
+    drag(&mut h, last, last + vec2(160.0, 0.0));
+    let ([pictures, sounds, said], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 120), (160, 220)]);
+    assert_eq!((sounds, &said, &marks), (pictures, &began.0[2], &began.1));
+    // Which closes when that is asked for.
+    let gap = at(&h, 140.0, "Picture 1");
+    right_click(&mut h, gap);
+    choose(&mut h, "Close this gap");
+    assert_eq!(film(&h).0[0], began.0[0]);
+    for _ in 0..2 {
+        h.state_mut().app.undo();
     }
-    let_go(&mut h, from + vec2(160.0, 0.0));
-    assert_eq!(places(&h), [0, 120, 60]);
-    undo(&mut h, "Move clip");
+    h.run_steps(2);
     assert_eq!(film(&h), began);
 
-    press(&mut h, from, Modifiers::NONE);
-    go(&mut h, from + vec2(160.0, 0.0));
-    bare(&mut h, Key::Escape);
-    assert_eq!((film(&h), steps(&h)), (began.clone(), 0));
-    let_go(&mut h, from + vec2(160.0, 0.0));
-
-    // Stretched, what is after it goes with its end.
     let end = at(&h, 119.0, "Picture 1");
     drag_with(&mut h, end, end + vec2(-120.0, 0.0), Modifiers::ALT);
     assert_eq!(film(&h).0[0], [(0, 60), (60, 90), (90, 150)]);

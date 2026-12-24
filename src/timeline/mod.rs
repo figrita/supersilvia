@@ -551,6 +551,14 @@ impl Clip {
         self.start + self.length
     }
 
+    /// Where one of its ends is.
+    pub fn edge(&self, end: End) -> Frames {
+        match end {
+            End::Start => self.start,
+            End::Finish => self.end(),
+        }
+    }
+
     /// Whether it is on `frame`.
     pub fn holds(&self, frame: Frames) -> bool {
         (self.start..self.end()).contains(&frame)

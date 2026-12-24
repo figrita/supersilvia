@@ -6,7 +6,7 @@ use super::super::{crossings, speeds, voice};
 use super::acts::Acts;
 use super::{Named, Rename, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{are_off, closing, ending, freezing, from_on};
+use crate::timeline::edit::{are_off, ending, freezing, from_on};
 use crate::timeline::layer::Beneath;
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
@@ -218,12 +218,9 @@ fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
 
 fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {
     let open = acts.open();
-    // Grey as well where what is after it has no room to come any nearer.
-    let closes = row.filter(|row| !closing(acts.view.timeline, *row, at).is_empty());
-    if entry(ui, "Close this gap", None, open && closes.is_some())
-        && let Some(row) = closes
-    {
-        acts.close_gap(row, at);
+    let closes = row.map_or(Vec::new(), |row| acts.closing(row, at));
+    if entry(ui, "Close this gap", None, open && !closes.is_empty()) {
+        acts.close_gap(closes);
     }
     ui.separator();
     let some = acts.copied();

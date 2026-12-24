@@ -6,8 +6,8 @@
 //! go, from the same [`edit::placing`] that puts them there. One that is not measured yet is drawn
 //! as long as a still, and all of them are put down by the app once it has been
 //! ([`Drawn::landed`](crate::ui::timeline::Drawn::landed)). Files from outside are not known yet, so
-//! theirs is the place alone: a line on the frame, on the row. Rippling, what is after them is drawn where it is
-//! pushed to, with a line at the cut they go in at.
+//! theirs is the place alone: a line on the frame, on the row. Rippling, what is after them is drawn
+//! where it goes, with a line at the cut they go in at.
 //!
 //! With `Alt` held a file is for the clip it is over, which plays it instead and says so.
 

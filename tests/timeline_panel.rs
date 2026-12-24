@@ -1109,27 +1109,6 @@ fn a_length_is_typed_for_all_that_are_chosen() {
     assert_eq!(tab.h.state().undo_len(), steps + 1);
 }
 
-/// The words over the end of a picture that is made shorter go with it where the timeline ripples,
-/// and that is said.
-#[test]
-fn a_shorter_picture_says_which_words_it_took() {
-    let mut tab = Tab::new();
-    let clip = tab.patch_clip(10, 0, 90);
-    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 60, 20);
-    let mut row = supersilvia::timeline::Row::new(RowId(5), words.source.kind());
-    row.clips.push(words);
-    let first = Change::Put { row: ROW, clip };
-    tab.edit(vec![first, Change::AddRow { row, at: 0 }]);
-    tab.select(&[10]);
-    let node = tab.node;
-    tab.h.state_mut().desk_mut(node).ripple(true);
-    type_into(&mut tab, "clip length ", "1");
-    assert_eq!(tab.clip(10).length, 30);
-    assert!(tab.timeline().clip(ClipId(11)).is_none());
-    let said = "1 clip of words went with its picture.";
-    assert!(tab.h.query_by_label_contains(said).is_some());
-}
-
 /// Two patches one over the other, clip 11 in front of clip 10, both chosen.
 fn stacked<'a>(back: i64, front: i64) -> Tab<'a> {
     let mut tab = Tab::new();
