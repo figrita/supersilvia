@@ -169,9 +169,9 @@ most-specific-first ordering. `Ctrl`+1..9 indexes `TabBar::order`, which is the 
 draws, so the shortcut cannot drift from what is on screen.
 
 **Dragging a node onto a tab shows it there** — silvia's gesture, and the one people
-use. The tab under the pointer lights up while a node drag is in flight, and dropping on the
-project tab does nothing, because a node cannot be shown on it. Neither half of that can see
-the other: the tab bar is drawn before the canvas and has no idea a node is being dragged,
+use. The tab under the pointer lights up while a node drag is in flight. The project tab and a
+timeline's do not, and dropping on one does nothing, because a node cannot be shown on it. Neither
+half of that can see the other: the tab bar is drawn before the canvas and has no idea a node is being dragged,
 and the canvas cannot see the bar. So the canvas reports the drag in `Effects::node_drag`,
 the bar reports the tab under the pointer as a `TabAction::DropTarget`, and **`App` joins
 them** — which is what keeps `ui/` a thing that draws and returns rather than a thing that

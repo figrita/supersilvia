@@ -101,10 +101,12 @@ pub struct TabBar<'a> {
     pub workspaces: &'a [Workspace],
     pub open: &'a BTreeSet<WorkspaceId>,
     pub active: Active,
-    /// A node, a cable or a clip is in the hand, as was reported last frame. A tab under the pointer
-    /// lights up while one is, because it takes a node and comes to the front for a cable, which a
-    /// clip turns into there.
-    pub dragging: bool,
+    /// Nodes are in the hand, as was reported last frame. The tab of a canvas under the pointer lights
+    /// up while they are, because it takes them.
+    pub nodes: bool,
+    /// A cable is, or a clip, which turns into one over a tab. Any tab lights up and comes to the
+    /// front for it.
+    pub cable: bool,
     /// The project holds edits no save has written: the project tab wears a dot.
     pub unsaved: bool,
     /// Width the caller keeps free at the bar's right end, for what it draws there.
@@ -419,6 +421,7 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
                 continue;
             }
 
+            let dragging = bar.cable || bar.nodes && workspace.kind.is_canvas();
             let response = tab(
                 ui,
                 icon_of(workspace.kind),
@@ -426,9 +429,9 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
                 0.0,
                 &format!("tab {}", workspace.name),
                 bar.active == Active::Workspace(id),
-                bar.dragging,
+                dragging,
             );
-            if bar.dragging && response.contains_pointer() {
+            if dragging && response.contains_pointer() {
                 actions.push(TabAction::DropTarget(id));
             }
             if response.clicked() {
