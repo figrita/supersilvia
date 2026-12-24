@@ -4389,8 +4389,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   together they are on screen. The entry is grey, and says why, where there is none.
 - **A meter in the bar says how loud the mix is**, left over right, falling from each peak
   (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
-  past it the sound is cut off, and the line is thick and red for two seconds. It has its place with
-  nothing to hear, and is the first to go from a bar too narrow for it.
+  past it the sound is turned down to fit, on its way to the speakers and into a file
+  ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
+  with nothing to hear, and is the first to go from a bar too narrow for it.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down

@@ -617,7 +617,11 @@ impl Synth {
                 self.transport.drive(playhead, last);
                 self.main_input.drive(Some(playhead));
                 self.tick(f32::INFINITY);
-                self.render_hear(last);
+                if let Some(r) = &self.offline
+                    && let Some(tape) = &r.tape
+                {
+                    r.writer.hear(tape.rest(last));
+                }
             }
             let Some(r) = &self.offline else { return };
             let done = Outcome::Done {

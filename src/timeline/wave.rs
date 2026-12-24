@@ -34,8 +34,8 @@ impl Wave {
 pub struct Loud {
     /// The loudest sample a moment ago on the left and on the right, 1 being full, falling since.
     pub sides: [f32; 2],
-    /// Seconds more for which to say that it was past full, where it was: what is past it is cut
-    /// off.
+    /// Seconds more for which to say that it was past full, where it was: it is turned down to fit
+    /// on its way out.
     over: f64,
 }
 
