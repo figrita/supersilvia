@@ -2694,24 +2694,57 @@ fn a_color_goes_at_the_playhead() {
     assert!(places(&h).contains(&place("Picture 1", 600, 750)));
 }
 
+/// What is in the bar, from the left: everything there with a name.
+fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
+    use egui::accesskit::Role;
+    let bar = h.get_by_label("Ruler").rect().min.y;
+    let mut parts: Vec<(String, Rect)> = [Role::Button, Role::Label, Role::ProgressIndicator]
+        .into_iter()
+        .flat_map(|role| h.query_all_by_role(role))
+        .filter(|part| part.rect().max.y < bar)
+        .map(|part| (format!("{:?}", part.accesskit_node().label()), part.rect()))
+        .collect();
+    parts.sort_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x));
+    parts
+}
+
+/// As it gets narrower things go one after another, and at every width what is left has room, on
+/// a timeline over an hour long, being wound, as well.
 #[test]
-fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
-    let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 10, 60)]));
-    for wide in (22..50_u8).map(|n| f32::from(n) * 20.0) {
-        h.set_size(vec2(wide, 416.0));
-        h.run_steps(3);
-        let left = [
-            "Cut at the playhead",
-            "Text at the playhead",
-            "A line of captions at the playhead",
-            "A color at the playhead",
-        ];
-        let edge = left.iter().filter_map(|name| h.query_by_label(name));
-        let edge = edge.map(|n| n.rect().max.x).fold(0.0, f32::max);
-        let right = h.query_by_label("Zoom out");
-        let right = right.or_else(|| h.query_by_label("Show the picture"));
-        let right = right.expect("the buttons on the right").rect().min.x;
-        assert!(edge < right, "{wide}: {edge} over {right}");
+fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
+    for (long, all) in [(60, 15), (30 * 3700, 16)] {
+        let mut h = tab(|stage| {
+            let still = Source::Picture("assets/still.png".into());
+            put(
+                stage,
+                vec![clip(10, video(A), 10, 60), clip(11, still, 80, long)],
+            );
+        });
+        if long > 60 {
+            stand(&mut h, 30 * 3600);
+            tap(&mut h, Key::J);
+        }
+        let mut most = usize::MAX;
+        for wide in (22..70_u8).rev().map(|n| f32::from(n) * 20.0) {
+            h.set_size(vec2(wide, 416.0));
+            h.run_steps(2);
+            let parts = in_the_bar(&h);
+            for pair in parts.windows(2) {
+                let ((left, a), (right, b)) = (&pair[0], &pair[1]);
+                assert!(
+                    a.max.x < b.min.x,
+                    "{wide}: {left} at {a} and {right} at {b}"
+                );
+            }
+            let end = parts.last().unwrap().1.max.x;
+            assert!(end < wide, "{wide}: {end}");
+            if most == usize::MAX {
+                assert_eq!(parts.len(), all, "{parts:?}");
+            }
+            assert!(parts.len() <= most, "{wide}: more in less room");
+            most = parts.len();
+        }
+        assert!(most < all - 5, "{most}");
     }
 }
 

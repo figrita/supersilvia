@@ -4411,7 +4411,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
   past it the sound is turned down to fit, on its way to the speakers and into a file
   ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
-  with nothing to hear, and is the first to go from a bar too narrow for it.
+  with nothing to hear.
+- **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
+  first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
+  Play, the loop, the time, the rate, the magnet, the cut, the picture's button and **Export…**
+  always stay.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down

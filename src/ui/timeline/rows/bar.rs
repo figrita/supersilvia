@@ -3,9 +3,10 @@
 //! The bar over the ruler: play, where it is, what a cut and a catch do, how closely the rows
 //! are looked at, and Export.
 //!
-//! **Nothing on it moves.** The time and the length are laid out for the widest they come to, and
-//! a bar too narrow for all of it leaves out the length first, and then the buttons that have a
-//! key of their own.
+//! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
+//! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
+//! that add something, those with a key of their own before the one without, and with the last of
+//! them the zooms, which `Ctrl` and the wheel do as well.
 
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
@@ -237,7 +238,7 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if wide >= CAPTIONED && add(ui, "Captions", line, Some(&keys::LINE)) {
         acts.add_line();
     }
-    // It has no key, so it is the last to go.
+    // It has no key, so it is the last of them to go.
     if wide >= LEAST && add(ui, "Color", "A color at the playhead", None) {
         acts.add_color();
     }
