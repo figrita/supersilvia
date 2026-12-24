@@ -26,6 +26,7 @@ use crate::maininput::{AudioSource, MainInput, VideoSource};
 use crate::nodes::Frame;
 use crate::platform::screen;
 use crate::timeline::Timeline;
+use crate::video::roll::Roll;
 use crate::video::silence::Silence;
 use crate::video::steady::Steady;
 use crate::video::stills::Stills;
@@ -44,7 +45,7 @@ enum Picture {
     Idle,
     Transcoding(clip::Transcode),
     Playing(Box<clip::Player>),
-    Stills(Stills),
+    Stills(Stills, Roll),
 }
 
 /// A soundtrack on its way to being readable.
@@ -361,7 +362,7 @@ impl Live {
     /// Is the file's picture not yet the frame its position names, or its sound not yet read:
     /// what a render holds for.
     pub fn waiting(&self) -> bool {
-        matches!(&self.picture, Picture::Stills(stills) if stills.decoding())
+        matches!(&self.picture, Picture::Stills(stills, roll) if stills.decoding() || roll.waiting())
             || matches!(self.sound, Sound::Decoding(_))
             || self.preparing()
             || self.clip_asked.is_some() && self.clip_asked != self.clip_delivered
@@ -421,7 +422,7 @@ impl Live {
                 self.cast = Some(Cast::Asking(screen::ask()));
             }
             VideoSource::File { asset } if VideoSource::is_picture(asset) => {
-                self.picture = Picture::Stills(Stills::open(resolve(asset)));
+                self.picture = Picture::Stills(Stills::open(resolve(asset)), Roll::default());
             }
             VideoSource::File { asset } => self.open_clip(&resolve(asset), cache),
             VideoSource::Syphon {
@@ -633,13 +634,14 @@ impl Live {
         }
 
         // Read at the position, as a clip is, so a render's frame `i / fps` is one frame.
-        if let Picture::Stills(stills) = &mut self.picture {
+        if let Picture::Stills(stills, roll) = &mut self.picture {
             stills.poll();
-            if let Some(frame) = stills.frame(stills.index_at(self.position.phase())) {
-                self.frame = Some(Arc::clone(frame));
+            if let Some(frame) = roll.at(stills, stills.index_at(self.position.phase())) {
+                self.frame = Some(frame);
             }
-            if let Some(e) = stills.error() {
-                self.error = Some(e.to_string());
+            let why = stills.error().map(str::to_string);
+            if let Some(e) = why.or_else(|| roll.fault()) {
+                self.error = Some(e);
             }
         }
 
@@ -690,7 +692,7 @@ impl Live {
         let Some(silence) = &mut self.silence else {
             return;
         };
-        let waiting = matches!(self.picture, Picture::Transcoding(_) | Picture::Stills(_))
+        let waiting = matches!(self.picture, Picture::Transcoding(_) | Picture::Stills(..))
             || matches!(self.cast, Some(Cast::Asking(_)));
         let fresh = self
             .frame
@@ -842,7 +844,7 @@ impl Live {
         if let Picture::Transcoding(job) = &self.picture {
             return format!("preparing clip… {:.0}%", job.progress() * 100.0);
         }
-        if let Picture::Stills(stills) = &self.picture
+        if let Picture::Stills(stills, _) = &self.picture
             && let Some(status) = stills.status()
         {
             return status;

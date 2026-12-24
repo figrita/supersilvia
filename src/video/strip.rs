@@ -199,11 +199,10 @@ impl<'a> Sheet<'a> {
 /// A still's one picture, or the ones along a picture that moves.
 fn still(source: &Path, plan: &Plan) -> Result<Image, String> {
     let mut sheet = Sheet::new(plan);
-    let frames = stills::small(source, plan.tile)?;
-    for n in 0..plan.count {
-        let at = f64::from(n) * plan.every + 1e-6;
-        let showing = frames.partition_point(|(from, _)| *from <= at).max(1) - 1;
-        let picture = &frames[showing].1;
+    let times: Vec<f64> = (0..plan.count)
+        .map(|n| f64::from(n) * plan.every + 1e-6)
+        .collect();
+    for (n, picture) in (0..).zip(stills::small(source, plan.tile, &times)?) {
         sheet.put(n, picture.as_raw(), (picture.width() * 4) as usize);
     }
     sheet.finished().ok_or_else(|| "no frames".to_string())

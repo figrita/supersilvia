@@ -58,6 +58,7 @@ pub mod png;
 pub mod preview;
 pub mod record;
 pub mod reel;
+pub mod roll;
 pub mod silence;
 pub mod steady;
 pub mod stills;
