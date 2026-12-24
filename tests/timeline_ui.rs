@@ -144,6 +144,9 @@ impl Media for Made {
             Source::Sound(_) => 60.0,
             _ => return Some(Shape::default()),
         };
+        if source.asset().is_some_and(|file| file.contains("new")) {
+            return None;
+        }
         Some(Shape {
             seconds: Some(seconds),
             size: Some((1920, 1080)),
@@ -194,6 +197,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    landed: Vec<(Source, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -240,6 +244,7 @@ impl Stage {
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
+            landed: Vec::new(),
             make_patch: None,
             copied: None,
             captions: None,
@@ -337,6 +342,7 @@ impl Stage {
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
+        self.landed.extend(out.landed);
         self.make_patch = out.patch.or(self.make_patch);
         self.copied = out.copied.or(self.copied.take());
         self.captions = out.captions.or(self.captions);
@@ -1552,6 +1558,36 @@ fn the_first_look_fits_all_of_it() {
     let last = h.get_by_label("b.mp4, Picture 1, 00:30:00").rect();
     assert!(rows.contains_rect(last), "{last} in {rows}");
     assert!(last.max.x > rows.max.x - 80.0, "and no smaller");
+}
+
+/// **A file that is not measured yet waits for that**, whole and where it was let go of, so it is
+/// neither five seconds long nor without its sound.
+#[test]
+fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
+    let mut h = two();
+    let to = at(&h, 171.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::At(171, 0))]);
+
+    // On a clip, to be what it plays.
+    let to = at(&h, 40.0, "Picture 1");
+    h.hover_at(to);
+    hold(&mut h, Modifiers::ALT);
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::ALT);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
+    h.run_steps(2);
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::On(ClipId(10)))]);
+    assert_eq!(steps(&h), 0);
 }
 
 /// Something in the hand is drawn as what it would be, and is only there once it is let go of.

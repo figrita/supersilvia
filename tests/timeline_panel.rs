@@ -15,6 +15,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Method;
+use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
@@ -500,6 +501,29 @@ fn escape_puts_a_drag_back() {
     near(tab.knob(10, Knob::X), 0.0);
     tab.button(from, false);
     tab.h.step();
+}
+
+/// A drag let go of on another tab is over: the picture stays where it was left.
+#[test]
+fn a_drag_let_go_of_on_another_tab_is_over() {
+    let mut tab = chosen();
+    let here = tab.h.state().active();
+    let from = tab.frame().center();
+    tab.hold(from, &[from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)]);
+    let (left, steps) = (tab.knob(10, Knob::X), tab.h.state().undo_len());
+    assert!(left > 0.1);
+    let first = tab.h.state().graph().default_workspace();
+    tab.h.state_mut().activate(Active::Workspace(first));
+    tab.h.run_steps(2);
+    tab.button(from, false);
+    tab.h.step();
+    tab.move_to(from + vec2(150.0, 40.0));
+    tab.h.step();
+    tab.h.state_mut().activate(here);
+    tab.h.run_steps(3);
+    near(tab.knob(10, Knob::X), left);
+    near(tab.knob(10, Knob::Y), 0.0);
+    assert_eq!(tab.h.state().undo_len(), steps);
 }
 
 /// A click takes the frontmost picture under it, and one on nothing takes none.

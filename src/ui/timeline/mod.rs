@@ -255,6 +255,8 @@ pub struct Drawn {
     pub transport: Vec<crate::transport::Command>,
     /// Files let go of over the rows from outside, and where.
     pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    /// A file of the project let go of over them that is not measured yet, and where.
+    pub landed: Option<(Source, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
     /// A line for the status bar.
@@ -326,11 +328,12 @@ impl Drawn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CarriedPatch(pub NodeId);
 
-/// What is in the hand over the rows, as the clip it would be, and what is known of it.
-fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Shape)> {
-    let known = |source: Source, part| {
-        let shape = media.shape(&source).unwrap_or_default();
-        (source, shape.cut_to(part))
+/// What is in the hand over the rows, as the clip it would be, and what is known of it once it has
+/// been measured. No part is marked of one that has not been.
+fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Option<Shape>)> {
+    let known = |source: Source, part| match media.shape(&source) {
+        Some(shape) => (source.measured(shape), Some(shape.cut_to(part))),
+        None => (source, None),
     };
     if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
         return Some(known(Source::Output(patch.0), None));
