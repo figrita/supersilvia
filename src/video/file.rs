@@ -155,7 +155,8 @@ impl<'a> Trouble<'a> {
 /// What a file holds, before a frame of it is kept.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Probed {
-    /// Its picture's size as it stands, turned where the file says to turn it.
+    /// Its picture's size as it stands: turned where the file says to turn it, and in square pixels
+    /// where the file's are not.
     pub width: u32,
     pub height: u32,
     /// Whether the file says its picture is to be turned or mirrored.
@@ -279,7 +280,13 @@ fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
             .and_then(|side| u32::try_from(side).ok())
             .unwrap_or(0)
     };
-    let (width, height) = (side("width"), side("height"));
+    let square = shape
+        .get::<gst::Fraction>("pixel-aspect-ratio")
+        .ok()
+        .filter(|r| r.numer() > 0 && r.denom() > 0)
+        .map_or(1.0, |r| f64::from(r.numer()) / f64::from(r.denom()));
+    let width = (f64::from(side("width")) * square).round() as u32;
+    let height = side("height");
     let orientation = orientation(pad).unwrap_or_default();
     let on_its_side = orientation.ends_with("90") || orientation.ends_with("270");
     let (width, height) = if on_its_side {

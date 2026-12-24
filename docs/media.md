@@ -864,7 +864,10 @@ asked for by its number is then a frame the file does not have. So the frames' t
 first, undecoded and up to 20,000 of them, a count rather than a time so that a clip has one rate
 on every machine. Where they keep the rate the file names, that is the rate. Otherwise it is the
 finest step they are laid on (`file::cadence`), at most 240 a second, and `videorate` repeats a
-frame where there is a gap: every source frame has a place, and none is skipped. A phone also
+frame where there is a gap: every source frame has a place, and none is skipped. A frame stays
+until the next one's time (`clip::hold`), as it does in the file: left to itself `videorate` shows
+the nearer of the two, and a slide that stands for a minute would go after half of it. Pixels that
+are not square, as DV's and many cameras' are not, are made square. A phone also
 films upright by storing the picture on its side with a tag, which `videoflip` turns by. The size
 cap is on the shorter side of the picture as it stands, so an upright 1080x1920 clip is prepared
 at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the

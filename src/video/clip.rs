@@ -297,7 +297,7 @@ pub struct Settings {
 }
 
 /// How a clip is prepared, beyond its settings: an entry made another way is another entry.
-const RECIPE: &str = "even upright, by the shorter side";
+const RECIPE: &str = "even upright square, each held, by the shorter side";
 
 /// FNV-1a. Stable across Rust versions, which `DefaultHasher` is not, and a cache keyed by
 /// an unstable hash would silently re-encode everything after a toolchain update.
@@ -353,7 +353,7 @@ fn transcode(key: u64, settings: Settings) -> String {
 }
 
 fn soundtrack(key: u64) -> String {
-    format!("{key:016x}.stereo.pcm")
+    format!("{key:016x}.timed.pcm")
 }
 
 fn poster(key: u64) -> String {
@@ -492,7 +492,8 @@ pub fn write_poster(source: &Path, dest: &Path) -> Result<(), String> {
             return Err(e);
         }
         if let Some((_, frame)) = player.latest() {
-            let image = downsample(&frame, POSTER_WIDTH)
+            let shape = player.info();
+            let image = downsample(&frame, (shape.width, shape.height), POSTER_WIDTH)
                 .ok_or_else(|| format!("{}: frame is not readable bytes", source.display()))?;
             return crate::video::png::write(dest, &image);
         }
@@ -503,19 +504,20 @@ pub fn write_poster(source: &Path, dest: &Path) -> Result<(), String> {
     }
 }
 
-/// A frame, box-filtered down to at most `width` across, keeping its aspect.
+/// A frame of a picture of this `shape`, box-filtered down to at most `width` across, keeping the
+/// shape.
 ///
 /// Box rather than nearest, because a poster is a whole picture shrunk by a factor of six or
 /// more and nearest at that ratio samples one pixel in thirty-six — which turns a face into
 /// noise. `None` for a frame that is not packed RGBA in system memory, which a poster's own
 /// player never produces.
-fn downsample(frame: &Frame, width: u32) -> Option<crate::video::png::Image> {
+fn downsample(frame: &Frame, shape: (u32, u32), width: u32) -> Option<crate::video::png::Image> {
     let src = frame.bytes()?;
-    if frame.width == 0 || frame.height == 0 {
+    if frame.width == 0 || frame.height == 0 || shape.0 == 0 {
         return None;
     }
-    let w = width.min(frame.width).max(1);
-    let h = ((u64::from(w) * u64::from(frame.height)) / u64::from(frame.width)).max(1) as u32;
+    let w = width.min(shape.0).max(1);
+    let h = ((u64::from(w) * u64::from(shape.1)) / u64::from(shape.0)).max(1) as u32;
     let mut out = crate::video::png::Image::new(w, h);
     for y in 0..h {
         // The source rows and columns this output pixel averages, as a half-open range.
@@ -699,9 +701,9 @@ fn run_transcode(
         source,
         "decodebin",
         &format!(
-            "dec. ! queue ! videoconvert ! {}videoscale \
-             ! video/x-raw,width={width},height={height} \
-             ! videorate ! video/x-raw,framerate={}/{} \
+            "dec. ! queue ! videoconvert ! {}videoscale add-borders=false \
+             ! video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 \
+             ! videorate name=even ! video/x-raw,framerate={}/{} \
              ! queue ! {} ! mp4mux ! filesink name=out",
             turning(&probed),
             rate.numer(),
@@ -713,6 +715,11 @@ fn run_transcode(
     locate(&pipeline, "out", &partial)?;
     sink_other_streams(&pipeline, "dec");
     crate::platform::video::settle_before_eos(&pipeline);
+    if let Some(pad) = pipeline.by_name("even").and_then(|e| e.static_pad("sink")) {
+        let (one, second) = (rate.denom().unsigned_abs(), rate.numer().unsigned_abs());
+        let step = gst::ClockTime::SECOND.mul_div_floor(one.into(), second.into());
+        hold(&pad, step.unwrap_or(gst::ClockTime::SECOND));
+    }
 
     if let Ok(mut s) = slot.lock() {
         *s = Some(pipeline.clone());
@@ -769,6 +776,39 @@ fn run_transcode(
             Err(e)
         }
     }
+}
+
+/// Have a `videorate`, whose sink `pad` is, show each frame until the next one's time. Between two
+/// it shows whichever is nearer, so a frame that stands for a minute would give way to the next
+/// after half of it. So where one comes more than a `step` after the last, the last comes again
+/// just before it: by a little over a step, so a time that is half way between two of the clip's
+/// goes to the first of them.
+fn hold(pad: &gst::Pad, step: gst::ClockTime) {
+    let last: Mutex<Option<gst::Buffer>> = Mutex::new(None);
+    pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+        let Some(gst::PadProbeData::Buffer(buffer)) = &info.data else {
+            return gst::PadProbeReturn::Ok;
+        };
+        let held = |now| {
+            let mut last = last
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            std::mem::replace(&mut *last, now)
+        };
+        if let Some(mut before) = held(None)
+            && let (Some(was), Some(at)) = (before.pts(), buffer.pts())
+            && at > was + step + step / 2
+        {
+            let again = before.make_mut();
+            again.set_pts(at - step - gst::ClockTime::MSECOND);
+            again.set_duration(step);
+            // It comes through here too, with none before it. What is wrong with it is wrong
+            // with the next.
+            let _ = pad.chain(before);
+        }
+        held(Some(buffer.clone()));
+        gst::PadProbeReturn::Ok
+    });
 }
 
 /// What stands a file's picture the way it was filmed, at the head of a chain that converts:
@@ -1380,13 +1420,25 @@ mod tests {
     /// not scaled up into a blur.
     #[test]
     fn a_poster_keeps_its_shape_and_its_color() {
-        let out = downsample(&flat(1920, 1080, [10, 200, 30, 255]), POSTER_WIDTH).unwrap();
+        let out = downsample(
+            &flat(1920, 1080, [10, 200, 30, 255]),
+            (1920, 1080),
+            POSTER_WIDTH,
+        )
+        .unwrap();
         assert_eq!(out.width, POSTER_WIDTH);
         assert_eq!(out.height, POSTER_WIDTH * 1080 / 1920);
         assert_eq!(&out.rgba[..4], &[10, 200, 30, 255], "flat in, flat out");
 
-        let small = downsample(&flat(64, 64, [1, 2, 3, 255]), POSTER_WIDTH).unwrap();
+        let small = downsample(&flat(64, 64, [1, 2, 3, 255]), (64, 64), POSTER_WIDTH).unwrap();
         assert_eq!((small.width, small.height), (64, 64), "never enlarged");
+        let wide = downsample(
+            &flat(1440, 1080, [1, 2, 3, 255]),
+            (1920, 1080),
+            POSTER_WIDTH,
+        );
+        let wide = wide.unwrap();
+        assert_eq!((wide.width, wide.height), (320, 180), "pixels not square");
     }
 
     /// Every output pixel averages the block under it, so nothing in the frame is dropped —
@@ -1399,7 +1451,7 @@ mod tests {
             unreachable!()
         };
         bytes[4..8].copy_from_slice(&[255, 255, 255, 255]);
-        let out = downsample(&frame, 1).unwrap();
+        let out = downsample(&frame, (2, 1), 1).unwrap();
         assert_eq!(out.rgba[0], 127, "a sample would have given 0 or 255");
     }
 
@@ -1407,7 +1459,7 @@ mod tests {
     /// neither is a panic.
     #[test]
     fn a_frame_a_poster_cannot_be_made_from_is_none() {
-        assert!(downsample(&flat(0, 0, [0; 4]), POSTER_WIDTH).is_none());
+        assert!(downsample(&flat(0, 0, [0; 4]), (0, 0), POSTER_WIDTH).is_none());
     }
 
     /// A size outside what the encoder declares is refused by name, and one inside is not.
