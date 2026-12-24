@@ -350,6 +350,8 @@ pub enum Command {
         /// The Outputs of the patches there are.
         into: Vec<NodeId>,
         made: Vec<Patching>,
+        /// A file for each of the nodes to have, as [`Self::AddPlaying`]'s has.
+        file: Option<String>,
     },
     /// Take a node out of the way of the picture that goes through it: what came into it goes to
     /// everything its picture went to. Where nothing came in, or a cable cannot be joined up, it

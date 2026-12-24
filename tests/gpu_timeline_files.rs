@@ -23,9 +23,10 @@ use supersilvia::clock::Warmup;
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Channel;
 use supersilvia::project::Active;
+use supersilvia::timeline::curve::{Curve, Ease, Key};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{Clip, ClipId, Fps, Row, RowId, RowKind, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, Fps, Knob, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::video::clip::Codec;
 use supersilvia::{App, Command};
@@ -917,6 +918,44 @@ fn a_clip_shows_its_frames_at_any_speed() {
             assert_eq!(shown[k * 15 + i], on, "{speed}, {i}");
         }
     }
+}
+
+/// `clip` faster and slower: over eight frames from 1 to 3, `n` of them being `n + n² / 8`; two at
+/// 3; over four down to a half, `3n - 5n² / 16`; and on at that.
+fn ramped(mut clip: Clip) -> Clip {
+    let keys = [(0, 1.0), (8, 3.0), (10, 3.0), (14, 0.5)].map(|(at, value)| Key {
+        at,
+        value,
+        ease: Ease::Straight,
+    });
+    let curve = Curve::try_from(keys.to_vec()).unwrap();
+    clip.curves.insert(Knob::Speed, curve);
+    clip
+}
+
+/// The frames of its file that shows from the fourth on, and from the fortieth back.
+const RAMPED: [u32; 20] = [
+    4, 5, 6, 8, 10, 12, 14, 17, 20, 23, 26, 28, 30, 32, 33, 33, 34, 34, 35, 35,
+];
+const BACK: [u32; 20] = [
+    40, 38, 37, 35, 34, 31, 29, 26, 24, 21, 18, 15, 13, 11, 11, 10, 10, 9, 9, 8,
+];
+
+/// The timeline shows the same: `every_frame_of_a_ramp_shows_its_own_frame_of_the_file`.
+#[test]
+fn a_film_of_a_ramp_has_the_frames_that_are_shown() {
+    let Some(mut show) = Show::new("tl-ramp") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    numbered(&path, &show.codec, &even(60, 30, 1), "30/1", "mp4mux");
+    let clips = [(10, 0, 4.0, 1.0), (11, 20, 40.0, -1.0)].map(|(id, start, from, speed)| {
+        let mut it = clip(id, &video("a.mp4"), start, 20);
+        (it.from, it.speed) = (from / 30.0, speed);
+        ramped(it)
+    });
+    show.put(clips.to_vec());
+    assert_eq!(show.numbers("ramp"), [RAMPED, BACK].concat());
 }
 
 /// A picture that starts after its sound is late by as much, and one that ends before it stands to

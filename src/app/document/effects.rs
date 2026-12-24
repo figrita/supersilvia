@@ -22,13 +22,30 @@ use std::sync::Arc;
 /// the Output.
 pub(super) const WIDTH: f32 = 2.0 * NODE_WIDTH + OUTPUT_NODE_WIDTH + 4.0 * HORIZONTAL_MARGIN;
 
+/// The effect to put on.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct What<'a> {
+    pub slug: &'static str,
+    /// The file it has from the start.
+    pub file: Option<&'a str>,
+}
+
 impl Document {
+    /// Have a node play a file, or look as it says.
+    pub(super) fn give_file(&mut self, id: NodeId, file: &str) {
+        if let Some(node) = self.graph_mut().get_mut(id) {
+            for option in node.def.options.iter().filter(|o| o.is_asset()) {
+                crate::nodes::set_option(node, option.key, file.to_owned());
+            }
+        }
+    }
+
     /// An effect of this kind in each of the patches there are and of those to be made. All of it
     /// or nothing.
     pub(super) fn add_effect(
         &mut self,
         out: &mut Applied,
-        what: (&'static str, NodeId),
+        what: (What<'_>, NodeId),
         whose: (&[NodeId], &[Patching]),
         env: &Env<'_>,
     ) -> Result<(), CommandError> {
@@ -43,7 +60,7 @@ impl Document {
     fn put_effects(
         &mut self,
         out: &mut Applied,
-        (slug, timeline): (&'static str, NodeId),
+        (what, timeline): (What<'_>, NodeId),
         (into, made): (&[NodeId], &[Patching]),
         env: &Env<'_>,
     ) -> Result<(), CommandError> {
@@ -52,10 +69,10 @@ impl Document {
         }
         for patch in made {
             let output = self.make_patch(out, timeline, patch, env)?;
-            self.put_effect(out, slug, output, env)?;
+            self.put_effect(out, what, output, env)?;
         }
         for output in into {
-            self.put_effect(out, slug, *output, env)?;
+            self.put_effect(out, what, *output, env)?;
         }
         Ok(())
     }
@@ -102,7 +119,7 @@ impl Document {
     fn put_effect(
         &mut self,
         out: &mut Applied,
-        slug: &'static str,
+        What { slug, file }: What<'_>,
         output: NodeId,
         env: &Env<'_>,
     ) -> Result<(), CommandError> {
@@ -122,6 +139,9 @@ impl Document {
         })?;
         splice(self.graph_mut(), id, (from, to), ports)?;
         self.beside(on, id, (from.node, output));
+        if let Some(file) = file {
+            self.give_file(id, file);
+        }
         self.mark(out, output);
         Ok(())
     }

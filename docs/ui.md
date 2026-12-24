@@ -677,7 +677,8 @@ cannot drift apart. Each list of the Nodes menu is as wide as its own longest na
 called and a person types what they want, so every node has a row of words in
 `nodes/words.rs` — *webcam*, *vhs*, *beat* — with the most telling first, and a registry test
 holds every node to having some. What *starts* with the query comes first, then a label with a
-later word that does, then a word of the node's typed whole, then one begun, then three or more
+later word that does or the most telling of the node's words typed whole, then another of them
+typed whole, then one begun, then three or more
 letters found together inside a name. Every word of a query of several has to match. The
 letters in order but apart, `chkr` for a Checkerboard, are looked for only when nothing answers
 to a word, so a loose match never stands among real ones
@@ -3041,6 +3042,17 @@ moves nothing. The one in use has an edge in the main color, and none has where 
 nobody's but the person's own. A tile is called by the grid's name and its own, `look Outline`, and
 says whether it is the one in use. A click on that one asks for nothing.
 
+### The looks of a Color Look
+
+**`Region::Looks` is a Color Look's looks as tiles** (`widgets/looks.rs`), three side by side under
+the *Look* heading: one drawn picture through each of the twelve, and the file's last. A click is one
+`SetOption`. The file's tile has the picture its card has among the project's files, and a plus while
+no file is chosen, when a click on it asks for one. The clip's Effects panel draws a node's regions as
+a canvas does, so the tiles are there too.
+
+The twelve pictures are one texture, made once for as long as the app runs, on a worker. The tiles are
+empty until it is there.
+
 ## The throb on a firing
 
 **An action is a moment, and a moment with nothing drawn is invisible.** So when an action
@@ -4294,16 +4306,17 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, the colors, the outline, the panel and the size, and
-leaves which side the lines are even on. **Captions keep the row's size**, so a look fits between
-the lines before it and after. The tile of the look in use is marked. None is where texts have
-different ones, or where anything a look sets was changed by hand under **Letters**, which is folded
-until it is opened, so the lines of a row of captions are in sight under the tiles.
+where they are captions. It sets the face, the colors, the outline, the shadow and the panel. **A
+look never changes how large the words are**, a title or a line of captions, nor which side their
+lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
+read over any picture. The tile of the look in use is marked. None is where texts have different
+ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
+is opened, so the lines of a row of captions are in sight under the tiles.
 
-**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows what
-the click does, on a ground from dark to light, since words are seen over both. The letters are drawn on a
-thread, pixel for pixel at the screen's own scale, the first time a text is selected, and kept while
-the app runs; until then the tiles are there and empty.
+**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
+what the click does, on a ground from dark to light, since words are seen over both. The letters are
+drawn on a thread, pixel for pixel at the screen's own scale, the first time a text is selected, and
+kept while the app runs; until then the tiles are there and empty.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
@@ -4322,14 +4335,21 @@ the app runs; until then the tiles are there and empty.
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
   *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
-  stays in its place** (`edit::speeding`): a slower one gets no longer than up to where the next
+  stays in its place** (`edit::pacing`): a slower one gets no longer than up to where the next
   begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
   the one before it, which keeps the transition between them. Its speed is then what plays all of
   its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
   ones before and after. A number is read and set at the playhead, or with the playhead outside
-  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
+  the clip, at the end nearest it. **The speed has keys like any other number**
+  (`edit::keying`), and the clip is as long as its part of the file then takes. A key of it stays on the picture it was
+  put on, as every other key of the clip does when the speed changes: what a clip slows down for is
+  still that when it gets there later. Turned at a key, the playhead stays on the key, so what is
+  seen is the picture that is made faster or slower. No key turns a clip round or holds it, which
+  *Plays* does for the whole of it, and one of the speeds under the number is that all through.
+  Turned by the wheel or the arrow keys, a speed is worked out from where the first step found the
+  clip, so many small steps make it as long as one large one. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
 - **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
   *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
@@ -4410,7 +4430,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag an upper corner | fade in or out |
 | drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
-| drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
+| drag, click, right-click a key | move every key on that frame, and for one of the speed the end of the clip as well; go to it; delete it or set how it leaves |
 | double-click a patch's clip, or one shown through a patch | open the patch |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
@@ -4452,6 +4472,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   The sound that is linked to it and its own goes with it. Only a file its row takes is for it,
   and only one: several let go of together are clips of their own. A file from outside is measured
   first, and one that has no place there by then is in Media and the status line says so.
+- **A color look is for the clip it is over**, with nothing held: a `.cube` from Media or from outside
+  says *Color Look* and marks the clip, and let go of there it is on it, in one step
+  (`App::give_clip_file`). A clip that has a Color Look has this file in it from then on, and any
+  other gets one, in the patch it has or in a new one. Beside every clip it does nothing, and one from
+  outside is said to go on a clip.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
   about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the
@@ -4488,6 +4513,13 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
     file is held. An empty stretch is filled before anything moves, and film clips that are pasted
     come one after another.
+  - **A clip that is dragged trades places with those it passes** (`ripple::shift`): the film closes
+    behind it and opens at the cut nearest to it, once the hand is half over the neighbor. What is
+    after both places stays. Several shots that are chosen together come to lie one after the other.
+    Lifted onto another row it is where the hand has it, and one from another row goes in on the
+    film at a cut.
+  - An `Alt` drag of an end, a file that takes a clip's place and a freeze move what is after by as
+    much (`ripple::length`).
   - A sound let go of among the film's own sounds goes to another row, as it does without: making
     room there would take the pictures apart.
   - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
@@ -4502,8 +4534,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   - Words are about the picture: a line over a cut has what is left of it, one that was only over
     what is gone goes with it, and one that would run onto the next ends there. Where words go with
     what is deleted or trimmed to the playhead, the status line says how many.
-  - An edit of a clip on another row than the film's moves what is after it on that row and nothing
-    else. One of words over the film moves nothing.
+  - An edit of a clip on another row than the film's takes along what follows on from it there, end to
+    start, and the first gap ends that. So a voice cut into pieces closes up, and cutaways stay on
+    their pictures. An edit of words over the film moves nothing. With no picture on the timeline a
+    row of sounds goes as the film does.
   - What goes along with a dragged end is no place for the end to catch on.
 - **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
   empty stretch, brings back what is after it on that row to meet what is before it
@@ -4596,7 +4630,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 
 **What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
-as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
+as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a chain where it is linked. Each kind has
 a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
 gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
 beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
@@ -4657,7 +4691,8 @@ the timeline show the same nodes.
 
 **Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
 open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever takes a
-picture and gives one, which `nodes::effects::kinds` asks of every node's ports. The one chosen goes
+picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts with what
+most clips are given, the Color Look (`nodes::effects::FIRST`), and has the rest by name. The one chosen goes
 last, just before the Output (`Command::AddEffect`). A clip with no patch gets one, named as *Make a
 patch of it* names it. Of several clips, those with a patch have it in their own and the rest share a
 new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A

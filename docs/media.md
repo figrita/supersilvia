@@ -1166,6 +1166,14 @@ tick's place and this one's. `synth/heads.rs` says where the playhead is.
 playhead, and the frame of the file that is on at it. It is exact forward, backward, held, and at any speed.
 Past either end of the file the nearest frame there is stays.
 
+**Where a clip whose speed moves is in its file is the area under its keys** (`Curve::sum`), and when
+it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
+moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
+are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
+its picture, its sound, its wave and its beats on its row and how far a trim may go are all from
+these. The speed has keys in `Clip::curves` as every number has, and
+`Clip::speed` is then 1 or −1, which way it goes.
+
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
 drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and
@@ -1198,17 +1206,20 @@ clip at this word, then the next two words' and the next clips', and with nothin
 text clip within ten seconds of the playhead, one at a time and nearest first. So captions that play
 are never late, a hand that goes over them finds them drawn, and one gone to from far off is there in
 the frame or two it takes to draw. At most three are drawn at once, and six with those on the frame,
-which wait for none that was passed over. Drawn words are kept up to 64 MB past those in use. A clip
+which wait for none that was passed over. Drawn words are kept up to 128 MB past those in use. A clip
 keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
 turn.
 
-**An outline's width is in hundredths of the letters' size**, so a look is as heavy on small letters
-as on large ones, and a size changed by hand takes the outline with it.
+**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so a look is
+as heavy on small letters as on large ones, and a size changed by hand takes both with it. A shadow
+is what is left of its color at each point's distance from the letters and the line round them, a
+fifth of its reach lower than they are. Those distances are the outline's own, so it costs no blur,
+and it is as even round a corner as along an edge.
 
 **Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
 largest Scale their clip has while it is on, up to four times, with the line round them and the
 panel in proportion. A Scale that moves is one picture for the whole clip and not one a frame. Very
-wide or tall words stop sooner, at 7680 pixels a side. What Pop and Zoom add for a moment is not
+wide or tall words stop sooner, at 8000 pixels a side with what is round them. What Pop and Zoom add for a moment is not
 counted, so words that come in that way are pixel for pixel once they stand still. Through a patch
 words are drawn at the frame's size, and a Scale enlarges the patch's picture.
 
@@ -1257,6 +1268,9 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
   always does, and every clip does under a scrub.
+- **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
+  file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
+  the sample.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
@@ -1533,8 +1547,9 @@ it, so a path outside `assets/` — one somebody typed by hand — still means i
 Every file in `assets/` gets one, and every one the project has made: **a small picture made
 out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
 (`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
-is the shape of its loudness, white on nothing so the page tints it. A color look's is what it does
-to every hue, from white down to black, and to the grays along the foot. The file picker on a node
+is the shape of its loudness, white on nothing so the page tints it. A color look's is one picture
+through it, the same for every look: two people, a sky, leaves and a ramp of grays, drawn by
+`video/looks.rs`. The file picker on a node
 draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
 them the same object wherever it is seen.
 

@@ -11,7 +11,8 @@
 //! A cable let go over empty canvas with `Ctrl` held opens it a third way: at the pointer,
 //! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
 //! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable, and
-//! *Add an effect…* on a timeline's clip on those that could go between the clip and its Output.
+//! *Add an effect…* on a timeline's clip on those that could go between the clip and its Output,
+//! the ones most clips are given before the rest ([`effects::FIRST`]).
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
@@ -26,7 +27,7 @@ use crate::command::Command;
 use crate::graph::{Connection, PortRef, WorkspaceId, WorkspaceKind};
 use crate::nodes::attach::{Carrier, Taker};
 use crate::nodes::{NodeDef, REGISTRY};
-use crate::nodes::{library, words};
+use crate::nodes::{effects, library, words};
 use crate::ui::emoji;
 use crate::ui::popup;
 use crate::ui::theme::{self, Theme};
@@ -198,7 +199,7 @@ pub struct Outcome {
 const NAME: u32 = 10_000;
 /// What the first letters of any later word of a label score.
 const LABEL_WORD: u32 = 8_000;
-/// What one of the node's own words scores, typed whole.
+/// What one of the node's own words scores, typed whole. The first of them scores [`LABEL_WORD`].
 const WORD: u32 = 6_000;
 /// What the first letters of one of the node's own words score.
 const WORD_START: u32 = 4_000;
@@ -210,8 +211,8 @@ const LATER: u32 = 10;
 
 /// How well `query` describes a node of this label, slug and words, `0` for not at all.
 ///
-/// What starts with the query comes first, then a label with a word that does, then the words
-/// the node is searched by, then the letters found together inside its name. Every word of a
+/// What starts with the query comes first, then a label with a word that does or the node's most
+/// telling word, then the rest of the words it is searched by, then the letters found together inside its name. Every word of a
 /// query of several has to match, and the poorest match is what the query scores. The letters
 /// merely in order are [`scattered`], which is asked only when nothing here answers.
 pub fn score<'a>(
@@ -249,7 +250,7 @@ fn score_word<'a>(
         Some(LATER * at as u32)
     };
     if let Some(later) = place(&|word| word == part) {
-        return WORD - later;
+        return if later == 0 { LABEL_WORD } else { WORD - later };
     }
     // One letter begins some word of most nodes, and two or three inside a name are a
     // coincidence sooner than a search.
@@ -328,6 +329,9 @@ pub fn find(query: &str, cable: Option<&Cable>, kind: Option<WorkspaceKind>) -> 
         .filter(|d| cable.is_none_or(|c| c.fits(d.slug)))
         .collect();
     all.sort_by_key(|d| d.label);
+    if matches!(cable, Some(Cable::Effect(_))) {
+        all.sort_by_key(|d| !effects::FIRST.contains(&d.slug));
+    }
     let (own, rest): (Vec<_>, Vec<_>) = all
         .into_iter()
         .partition(|d| kind.is_none_or(|k| library::belongs(d, k)));
@@ -650,8 +654,9 @@ pub fn paint_row(
 mod tests {
     use super::*;
 
-    /// The tiers, in order: a name that starts with the query, a later word of the label, one
-    /// of the node's words whole, one begun, and the letters inside a name.
+    /// The tiers, in order: a name that starts with the query, a later word of the label or the
+    /// node's most telling word whole, another of its words whole, one begun, and the letters
+    /// inside a name.
     #[test]
     fn a_name_beats_a_word_beats_letters_inside_one() {
         let at =
@@ -659,13 +664,13 @@ mod tests {
         let tiers = [
             at("Checkerboard", "checkerboard", ""),
             at("Edge checker", "edgechecker", ""),
-            at("Tiles", "tiles", "che"),
             at("Tiles", "tiles", "squares che"),
             at("Tiles", "tiles", "chess"),
             at("Psyche", "psyche", ""),
         ];
         assert!(tiers.windows(2).all(|w| w[0] > w[1]), "{tiers:?}");
-        assert!(tiers[5] > 0);
+        assert!(tiers[4] > 0);
+        assert_eq!(at("Tiles", "tiles", "che squares"), tiers[1]);
         assert_eq!(at("Color hue edges", "colorhueedges", ""), 0);
     }
 

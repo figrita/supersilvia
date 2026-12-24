@@ -5,6 +5,7 @@
 //! patches, made where there are none.
 
 use crate::app::App;
+use crate::app::files::node_for_drop;
 use crate::command::{Command, Patched, Patching, Seed};
 use crate::graph::{NodeId, WorkspaceKind};
 use crate::nodes::effects::Chains;
@@ -50,6 +51,45 @@ impl App {
     /// leaving it. Clips with no patch get one together, those of each size, since an Output has
     /// one.
     pub fn add_effect(&mut self, timeline: NodeId, slug: &'static str, on: On) {
+        self.add_effect_with(timeline, (slug, None), on);
+    }
+
+    /// Give a clip a file that is an effect's: a color look. The last effect on it that takes such
+    /// a file has this one from then on, and where there is none it gets one.
+    pub(in crate::app) fn give_clip_file(&mut self, timeline: NodeId, clip: ClipId, file: String) {
+        if self.refuse_while_rendering() {
+            return;
+        }
+        let Some(held) = self.timeline_of(timeline) else {
+            return;
+        };
+        let graph = self.doc.graph();
+        let takes = |id: &NodeId| {
+            let mut options = graph.get(*id)?.def.options.iter();
+            let option = options.find(|o| o.is_asset() && o.accepts.matches(&file))?;
+            Some((*id, option.key))
+        };
+        let chains = Chains::of(graph, &held);
+        let home = held.clip(clip).and_then(|clip| chains.home(clip));
+        let mut effects = home.and_then(|id| chains.get(id)).into_iter();
+        let there = effects.find_map(|chain| chain.effects.iter().rev().find_map(takes));
+        let on = BTreeSet::from([clip]);
+        self.desk_mut(timeline).selected.clone_from(&on);
+        if let Some((node, key)) = there {
+            self.choose_option(node, key, file);
+        } else {
+            let def = node_for_drop(std::path::Path::new(&file), WorkspaceKind::Timeline);
+            self.add_effect_with(timeline, (def.slug, Some(file)), On::Clips(on));
+        }
+    }
+
+    /// The effect, and the file it has from the start.
+    fn add_effect_with(
+        &mut self,
+        timeline: NodeId,
+        (slug, file): (&'static str, Option<String>),
+        on: On,
+    ) {
         if self.refuse_while_rendering() {
             return;
         }
@@ -72,6 +112,7 @@ impl App {
             timeline,
             into,
             made,
+            file,
         };
         if let Err(e) = self.apply(command) {
             self.fail(format!("no effect was added: {e}"));

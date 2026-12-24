@@ -7,6 +7,7 @@
 //! next frame.
 
 use super::Document;
+use super::effects::What;
 use super::history::{Origin, Step};
 use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
 use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
@@ -163,11 +164,7 @@ impl Document {
                 self.canvas(workspace)?;
                 let id = add_node(self.graph_mut(), slug, at, workspace, env)
                     .ok_or(CommandError::NoSuchNodeKind(slug))?;
-                if let Some(node) = self.graph_mut().get_mut(id) {
-                    for option in node.def.options.iter().filter(|o| o.is_asset()) {
-                        node.options.insert(option.key, file.clone());
-                    }
-                }
+                self.give_file(id, file);
                 self.mark(&mut out, id);
             }
             Command::Connect { from, to } => {
@@ -497,8 +494,13 @@ impl Document {
                 timeline,
                 ref into,
                 ref made,
+                ref file,
             } => {
-                self.add_effect(&mut out, (slug, timeline), (into, made), env)?;
+                let what = What {
+                    slug,
+                    file: file.as_deref(),
+                };
+                self.add_effect(&mut out, (what, timeline), (into, made), env)?;
             }
             Command::RemoveEffect(node) => self.remove_effect(&mut out, node)?,
             Command::SetFormula {
@@ -529,8 +531,8 @@ impl Document {
             } => {
                 // The value the option already holds is not an edit: nothing to log, publish,
                 // replan or rebuild. Asked of the graph as it stands, before a write copies it.
-                let held = self.graph.get(node).and_then(|n| n.options.get(key));
-                if held == Some(value) {
+                let held = self.graph.get(node);
+                if held.is_some_and(|n| crate::nodes::holds_option(n, key, value)) {
                     out.nothing = true;
                     return Ok(out);
                 }
@@ -542,7 +544,7 @@ impl Document {
                     return Err(CommandError::NoSuchKey(node, key));
                 }
                 let def = n.def;
-                n.options.insert(key, value.clone());
+                crate::nodes::set_option(n, key, value.clone());
                 // A period that shrank takes its Offset round it, in the same step.
                 crate::nodes::timing::fit_offsets(n);
                 // A time mode puts one row away, and the cable into it goes in the same step,
@@ -582,7 +584,7 @@ impl Document {
                     .ok_or(CommandError::NoSuchNode(node))?;
                 let def = n.def;
                 for (key, value) in options {
-                    n.options.insert(key, value.clone());
+                    crate::nodes::set_option(n, key, value.clone());
                 }
                 for (key, value) in controls {
                     n.controls.insert(key, *value);

@@ -3,7 +3,7 @@
 //! What one clip looks and sounds like, given to others.
 
 use super::{Change, Lifted, motion};
-use crate::timeline::{Clip, ClipId, End, RowKind, Source, Timeline};
+use crate::timeline::{Clip, ClipId, End, Knob, RowKind, Source, Timeline};
 use std::collections::BTreeSet;
 
 /// `ids` and what is linked to them set as what was lifted is, each as the first of its own sort:
@@ -37,7 +37,10 @@ pub fn dressing(timeline: &Timeline, ids: &BTreeSet<ClipId>, as_: &Lifted) -> Ve
 
 fn dress(clip: &mut Clip, of: &Clip) {
     clip.knobs.clone_from(&of.knobs);
+    let own = clip.curves.remove_entry(&Knob::Speed);
     clip.curves.clone_from(&of.curves);
+    clip.curves.remove(&Knob::Speed);
+    clip.curves.extend(own);
     (clip.fade, clip.tape) = (of.fade, of.tape);
     clip.fit_fades(End::Start);
     (clip.comes, clip.goes) = (of.comes, of.goes);
@@ -57,7 +60,7 @@ mod tests {
     use super::*;
     use crate::graph::NodeId;
     use crate::timeline::words::Words;
-    use crate::timeline::{Blend, Fit, Knob};
+    use crate::timeline::{Blend, Fit};
 
     #[test]
     fn a_clip_is_set_as_another_is_and_stays_what_it_was() {

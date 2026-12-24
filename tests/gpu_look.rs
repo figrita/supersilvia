@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A `.cube` file on a picture, through the whole app and a real GPU.
+//! A look on a picture, one that comes with supersilvia and a `.cube` file's, through the whole app
+//! and a real GPU.
 
 #[path = "common/gpu.rs"]
 mod gpu;
@@ -10,6 +11,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use supersilvia::graph::{ControlValue, NodeId, PortRef};
 use supersilvia::video::cube::Table;
+use supersilvia::video::looks::READY;
 use supersilvia::{App, Command};
 
 struct Scene {
@@ -89,7 +91,11 @@ impl Scene {
     }
 
     fn option(&mut self, value: String) {
-        let (node, key) = (self.look, "file");
+        self.pick("file", value);
+    }
+
+    fn pick(&mut self, key: &'static str, value: String) {
+        let node = self.look;
         self.app
             .apply(Command::SetOption { node, key, value })
             .unwrap();
@@ -182,6 +188,27 @@ fn a_look_is_drawn_as_its_table_says() {
     assert!(same, "none of it is the picture as it was");
 }
 
+/// Each look that comes with supersilvia is drawn as it says it is, and a node starts with the
+/// first of them.
+#[test]
+fn a_look_of_ours_is_drawn_as_it_says() {
+    let mut scene = Scene::new();
+    scene.is(1.0, |color| READY[0].color(color));
+    for look in READY {
+        scene.pick("look", look.key.to_owned());
+        scene.is(1.0, |color| look.color(color));
+    }
+    // A file is the look once it is chosen, whatever the look was, and stays by one that is chosen
+    // after it.
+    scene.choose("LUT_1D_SIZE 2\n1 1 1\n0 0 0\n");
+    scene.is(1.0, |color| color.map(|v| 1.0 - v.clamp(0.0, 1.0)));
+    scene.pick("look", "cool".to_owned());
+    scene.is(1.0, |color| READY[1].color(color));
+    let file = scene.files[0].to_str().unwrap().to_owned();
+    scene.option(file);
+    scene.is(1.0, |color| color.map(|v| 1.0 - v.clamp(0.0, 1.0)));
+}
+
 /// With no file, and with one that is no look, the picture is as it was, and the second is said.
 #[test]
 fn without_a_look_the_picture_is_as_it_was() {
@@ -191,6 +218,7 @@ fn without_a_look_the_picture_is_as_it_was() {
         let same = before == after;
         assert!(same, "{why}");
     };
+    scene.pick("look", "file".to_owned());
     untouched(&mut scene, "no file");
     scene.choose("LUT_1D_SIZE 2\n1 1 1\n0 0 0\n");
     scene.is(1.0, |color| color.map(|v| 1.0 - v.clamp(0.0, 1.0)));

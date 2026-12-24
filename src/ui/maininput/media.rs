@@ -20,6 +20,7 @@ use crate::ui::skim::Skims;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::Theme;
 use crate::ui::timeline::{CarriedPatch, source_of};
+use crate::video::look::Kind;
 use eframe::egui::{
     Align, CursorIcon, DragAndDrop, Label, Layout, Rect, RichText, Sense, TextEdit, Ui, UiBuilder,
     WidgetType, vec2,
@@ -200,7 +201,9 @@ fn file_tile(
         if crate::ui::clicked_twice(&w) {
             out.actions.push(open());
         }
-        if onto.is_some() {
+        if onto.is_some() && file.kind() == Kind::Look {
+            "Drag it onto a clip. Double-click for its details."
+        } else if onto.is_some() {
             "It does not go on a timeline. Double-click for its details."
         } else {
             "Drag it onto the canvas. Double-click for its details."

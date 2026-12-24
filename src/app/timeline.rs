@@ -240,6 +240,9 @@ impl App {
         if let Some((slug, on)) = out.effect {
             self.add_effect(node, slug, on);
         }
+        if let Some((clip, file)) = out.given {
+            self.give_clip_file(node, clip, file);
+        }
         if let Some(ask) = out.voice {
             self.answer_voice(node, ask);
         }

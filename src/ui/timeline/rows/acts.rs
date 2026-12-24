@@ -11,7 +11,7 @@ use crate::timeline::paint::Paint;
 use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
-    Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
+    Clip, ClipId, End, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
@@ -351,8 +351,8 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("Unlink clips", changes));
     }
 
-    /// Each of the selection at the speed `to` makes of its own.
-    fn at_speeds(&mut self, name: &'static str, to: impl Fn(f64) -> f64) {
+    /// Each of the selection as fast as `to` leaves it, with what is linked to it.
+    fn at_speeds(&mut self, name: &'static str, to: impl Fn(&mut Clip)) {
         let now = self.timeline();
         let ids = now.with_links(&self.desk.selected);
         let mut then = now.clone();
@@ -360,10 +360,10 @@ impl Acts<'_, '_> {
         while let Some(id) = left.first().copied() {
             let pair = now.linked(id);
             left.retain(|id| !pair.contains(id));
-            let clips = now.clips().filter(|c| pair.contains(&c.id));
+            let mut clips = now.clips().filter(|c| pair.contains(&c.id));
             // A pair goes at one speed, the one the picture of it was at.
-            let speed = clips.map(|c| c.speed).find(|s| *s != 0.0).unwrap_or(0.0);
-            let changes = edit::speeding(&then, id, to(speed), |s| self.shape(s));
+            let id = clips.find(|c| c.speed != 0.0).map_or(id, |c| c.id);
+            let changes = edit::pacing(&then, id, |s| self.shape(s), &to);
             if let Ok(sped) = then.apply(&changes) {
                 then = sped;
             }
@@ -374,17 +374,24 @@ impl Acts<'_, '_> {
 
     /// The selection at `speed`, each the way round it plays.
     pub fn speed(&mut self, speed: f64) {
-        let speed = speed.clamp(SPEEDS.0, SPEEDS.1);
-        self.at_speeds("Change speed", |was| if was < 0.0 { -speed } else { speed });
+        self.at_speeds("Change speed", |clip| {
+            clip.set(Knob::Speed, speed as f32);
+        });
     }
 
     pub fn reverse(&mut self) {
-        self.at_speeds("Reverse", |was| -was);
+        self.at_speeds("Reverse", |clip| clip.speed = -clip.speed);
     }
 
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
     pub fn freeze(&mut self, id: ClipId) {
-        if let Some((changes, still)) = edit::freezing(self.timeline(), id, self.head()) {
+        let (timeline, at) = (self.timeline(), self.head());
+        let frozen = if self.desk.rippling() {
+            edit::ripple::freezing(timeline, id, at)
+        } else {
+            edit::freezing(timeline, id, at)
+        };
+        if let Some((changes, still)) = frozen {
             self.edit(Edit::new("Freeze frame", changes));
             self.desk.selected = BTreeSet::from([still]);
         }
@@ -413,7 +420,8 @@ impl Acts<'_, '_> {
 
     /// Take every key on `at` frames into a clip away.
     pub fn unkey(&mut self, id: ClipId, at: Frames) {
-        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
+        let shape = |s: &Source| self.shape(s);
+        let changes = edit::keying(self.timeline(), id, None, shape, |clip| {
             let knobs: Vec<_> = clip.curves.keys().copied().collect();
             for knob in knobs {
                 clip.unkey(knob, clip.start + at);
@@ -424,7 +432,8 @@ impl Acts<'_, '_> {
 
     /// How every key on `at` frames into a clip leaves it.
     pub fn ease(&mut self, id: ClipId, at: Frames, ease: Ease) {
-        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
+        let shape = |s: &Source| self.shape(s);
+        let changes = edit::keying(self.timeline(), id, None, shape, |clip| {
             for curve in clip.curves.values_mut() {
                 curve.ease(at, ease);
             }

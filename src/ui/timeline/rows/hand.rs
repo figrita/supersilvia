@@ -182,6 +182,10 @@ impl Hand {
             Grab::Clips { .. } => began.with_links(&acts.desk.selected),
             Grab::End { id, .. } | Grab::Slip { id, .. } => began.linked(*id),
             Grab::Roll { cut, .. } => &began.linked(cut.0) | &began.linked(cut.1),
+            // What is linked to it goes as fast.
+            Grab::Key { id, .. } if began.clip(*id).is_some_and(|c| c.ramp().is_some()) => {
+                began.linked(*id)
+            }
             Grab::Fade { id, .. } | Grab::Key { id, .. } | Grab::Volume { id, .. } => {
                 BTreeSet::from([*id])
             }
@@ -563,14 +567,21 @@ impl Hand {
         let last = held().map(Clip::end).max().unwrap_or(clip.end());
         let edges = [clip.start, clip.end(), first, last];
         let (by, caught) = self.catch(lay, acts, &edges, by, catching);
-        let changes = edit::moving(&self.began, &self.ids, grabbed, by, out);
+        let changes = if self.rippling {
+            edit::ripple::moving(&self.began, &self.ids, grabbed, by, out)
+        } else {
+            edit::moving(&self.began, &self.ids, grabbed, by, out)
+        };
         let was = clip.start;
         let then = self.after(&changes);
-        self.caught = caught.filter(|at| {
+        let is = then.clip(grabbed).map_or(was, |c| c.start);
+        // It goes in at a cut, which is where the hand is or near it, and a line is there.
+        let cut = (self.rippling && is != was + by).then_some(is);
+        self.caught = cut.or(caught.filter(|at| {
             let clips = then.clips().filter(|c| self.ids.contains(&c.id));
             clips.into_iter().any(|c| c.start == *at || c.end() == *at)
-        });
-        let went = then.clip(grabbed).map_or(0, |c| c.start - was);
+        }));
+        let went = is - was;
         self.said = Some(time::change(went, then.fps));
         self.send(acts, "Move clip", then);
     }
@@ -594,17 +605,16 @@ impl Hand {
         };
         let (by, caught) = self.catch(lay, acts, &[was], by, catching);
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
-        let rippling = self.rippling && !stretch;
-        let changes = if stretch {
-            edit::stretching(&self.began, id, end, was + by)
-        } else if rippling {
-            edit::ripple::trimming(&self.began, id, end, was + by, shape)
-        } else {
-            edit::trimming(&self.began, id, end, was + by, shape)
+        let (began, to) = (&self.began, was + by);
+        let changes = match (stretch, self.rippling) {
+            (true, true) => edit::ripple::stretching(began, id, end, to),
+            (true, false) => edit::stretching(began, id, end, to),
+            (false, true) => edit::ripple::trimming(began, id, end, to, shape),
+            (false, false) => edit::trimming(began, id, end, to, shape),
         };
         let then = self.after(&changes);
         let long = then.clip(id).map_or(0, |c| c.length);
-        let is = if rippling && end == End::Start {
+        let is = if self.rippling && end == End::Start {
             // It begins where it did: what the hand has moved is how much of it there is.
             was + self.began.clip(id).map_or(0, |c| c.length) - long
         } else {
@@ -630,8 +640,13 @@ impl Hand {
             return;
         }
         // Seconds of the source to a frame. A held one goes through it as if it played.
-        let speed = if clip.speed == 0.0 { 1.0 } else { clip.speed };
-        let frame = self.began.fps.seconds(1) * speed;
+        let fps = self.began.fps;
+        let frame = if clip.ramp().is_some() {
+            // As many as there are to one of its own, all in all.
+            (clip.second_at(clip.end(), fps) - clip.from) / clip.length as f64
+        } else {
+            fps.seconds(1) * if clip.speed == 0.0 { 1.0 } else { clip.speed }
+        };
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
         let changes = edit::slipping(&self.began, id, -(by as f64) * frame, shape);
         let was = clip.from;
@@ -735,14 +750,20 @@ impl Hand {
         let (start, last) = (clip.start, clip.length - 1);
         let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
         let to = (at + by).clamp(0, last);
-        self.caught = caught.filter(|_| to == at + by);
-        self.grab = Grab::Key { id, at, to };
-        let changes = edit::setting(&self.began, &BTreeSet::from([id]), |clip| {
+        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let changes = edit::keying(&self.began, id, Some(to), shape, |clip| {
             for curve in clip.curves.values_mut() {
                 curve.shift_key(at, to);
             }
         });
         let then = self.after(&changes);
+        // One of its speed makes the clip shorter as it goes, and stays where that would end
+        // before it.
+        if then.clip(id).is_none_or(|c| to >= c.length) {
+            return;
+        }
+        self.caught = caught.filter(|_| to == at + by);
+        self.grab = Grab::Key { id, at, to };
         self.said = Some(time::stamp(start + to, then.fps));
         self.send(acts, "Move key", then);
     }
