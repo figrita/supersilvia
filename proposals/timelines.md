@@ -283,7 +283,7 @@ pub enum Curve {
 
 **Loop** on the ruler plays the timeline round, and an export of it is exactly its frames with the
 first not repeated at the end. Patches with a memory are run through once before the first frame is
-kept, which is the render's own Run warm-up. A Master Gear can take its length from the timeline,
+kept, or through their last ten seconds where the loop is longer. A Master Gear can take its length from the timeline,
 so a patch built on one closes with it. As for a render, nothing is measured or promised about the
 seam: see
 [docs/decisions.md](../docs/decisions.md#one-transport-over-the-one-clock-and-every-rate-integrates-it).

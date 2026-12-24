@@ -121,11 +121,21 @@ impl Project {
     }
 
     fn render(&mut self, name: &str, format: Format, sound: Option<Takes>) -> PathBuf {
+        self.render_after(Warmup::Run(10), name, format, sound)
+    }
+
+    fn render_after(
+        &mut self,
+        warmup: Warmup,
+        name: &str,
+        format: Format,
+        sound: Option<Takes>,
+    ) -> PathBuf {
         let destination = self.root.join(name);
         let settings = RenderSettings {
             fps: 30.0,
             frames: FRAMES,
-            warmup: Warmup::Run(10),
+            warmup,
             supersample: 1,
             format,
             sound,
@@ -149,7 +159,11 @@ impl Project {
     }
 
     fn pictures(&mut self, name: &str) -> Vec<Vec<u8>> {
-        let into = self.render(name, Format::PngSequence, None);
+        self.pictures_after(Warmup::Run(10), name)
+    }
+
+    fn pictures_after(&mut self, warmup: Warmup, name: &str) -> Vec<Vec<u8>> {
+        let into = self.render_after(warmup, name, Format::PngSequence, None);
         let read = |i| supersilvia::video::png::read(&into.join(format!("{i:05}.png"))).unwrap();
         (0..FRAMES).map(|i| read(i).rgba).collect()
     }
@@ -302,4 +316,50 @@ fn a_film_has_the_timelines_sound() {
     assert_eq!(through.len(), sound.len());
     let apart = through.iter().zip(&sound).map(|(a, b)| (a - b).abs());
     assert!(apart.fold(0.0, f32::max) < 1e-3, "the same sound");
+}
+
+/// **A loop begins as it ends**: a patch that remembers has been round once, so the first frame
+/// has what the last left it, and the last is what it was. The sound is the same either way.
+#[test]
+fn a_loop_goes_round_once_before_it_is_kept() {
+    let Some(mut project) = Project::cold("tl-round") else {
+        return;
+    };
+    let app = &mut project.app;
+    let timeline = app.graph().get(project.timeline).unwrap();
+    let timeline = timeline.timeline().unwrap();
+    let echo = timeline.clip(ClipId(102)).unwrap().source.clone();
+    let clip = Clip::new(ClipId(110), echo, 0, i64::from(FRAMES));
+    let row = RowId(90);
+    let words = Change::Take(ClipId(103));
+    let changes = vec![words, Change::Put { row, clip }, Change::Looping(true)];
+    let edit = Edit::new("Edit", changes);
+    let node = project.timeline;
+    app.apply(Command::EditTimeline { node, edit }).unwrap();
+    let asked = project.app.render_settings_of(node).unwrap().warmup;
+    assert_eq!(asked, Warmup::Round(300));
+
+    let black = project.pictures_after(Warmup::Black, "black");
+    let round = project.pictures_after(asked, "round");
+    let light = |picture: &[u8]| {
+        let colors = picture.as_chunks::<4>().0.iter().flat_map(|p| &p[..3]);
+        colors.map(|c| f64::from(*c)).sum::<f64>() / (picture.len() / 4 * 3) as f64
+    };
+    let (first, begun) = (light(&round[0]), light(&black[0]));
+    assert!(
+        first > begun * 3.0,
+        "{first} after a round, {begun} from black"
+    );
+    let last = FRAMES as usize - 1;
+    let far = round[last].iter().zip(&black[last]);
+    let far = far.map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(far <= Some(2), "the last frame is {far:?} away");
+
+    let takes = Some(Takes::Timeline(node));
+    let [plain, round] = [(Warmup::Black, "plain.mp4"), (asked, "round.mp4")]
+        .map(|(warmup, name)| heard(&project.render_after(warmup, name, Format::Video, takes)));
+    assert_eq!(plain.len(), round.len());
+    let far = plain.iter().zip(&round).map(|(a, b)| (a - b).abs());
+    let far = far.fold(0.0, f32::max);
+    assert!(far < 0.01, "a sample is {far} away");
 }

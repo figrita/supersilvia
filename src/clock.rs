@@ -177,7 +177,7 @@ impl Clock {
 }
 
 /// What was on screen before frame zero: the question a live renderer never has to answer
-/// and a render with feedback in it cannot avoid. silvia's three answers.
+/// and a render with feedback in it cannot avoid. silvia's three answers, and a loop's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Warmup {
     /// Clear the buffers and advance nothing: the first kept frame is the first frame run.
@@ -188,6 +188,9 @@ pub enum Warmup {
     /// Run this many frames at negative virtual time, `(i − warmup) / fps`, so the patch
     /// arrives at `t = 0` the way it would have live.
     Run(u32),
+    /// Run the last this many of the kept frames first, for what goes round: the first that is
+    /// kept follows the last, whatever the patch remembers. No more than all of them.
+    Round(u32),
 }
 
 impl Warmup {
@@ -195,7 +198,7 @@ impl Warmup {
     pub fn frames(self) -> u32 {
         match self {
             Self::Black => 0,
-            Self::Hold(n) | Self::Run(n) => n,
+            Self::Hold(n) | Self::Run(n) | Self::Round(n) => n,
         }
     }
 }
@@ -219,6 +222,10 @@ impl Stepper {
     /// A run of `frames` kept frames after a `warmup`, at `fps`.
     pub fn new(fps: f64, frames: u32, warmup: Warmup) -> Self {
         assert!(fps > 0.0, "a render at {fps} fps has no frame length");
+        let warmup = match warmup {
+            Warmup::Round(n) => Warmup::Round(n.min(frames)),
+            other => other,
+        };
         Self {
             fps,
             warmup,
@@ -252,6 +259,15 @@ impl Stepper {
         match self.warmup {
             Warmup::Hold(_) if i < warm => 0.0,
             _ => (f64::from(i) - f64::from(warm)) / self.fps,
+        }
+    }
+
+    /// Where frame `i` is on what is rendered, from the first kept frame: its time, and round
+    /// from the end through a [`Warmup::Round`].
+    pub fn place_of(&self, i: u32) -> f64 {
+        match self.warmup {
+            Warmup::Round(warm) if i < warm => f64::from(self.frames - warm + i) / self.fps,
+            _ => self.time_of(i),
         }
     }
 
@@ -383,6 +399,21 @@ mod tests {
         assert_eq!(s.kept_index(10), Some(0));
         assert!((s.time_of(11) - 1.0 / 30.0).abs() < 1e-9);
         assert_eq!(Stepper::new(30.0, 30, Warmup::Black).len(), 30);
+    }
+
+    /// Round the end of a loop time still runs up to zero, and the place goes from the last frame
+    /// to the first.
+    #[test]
+    fn a_round_comes_in_from_the_end() {
+        let s = Stepper::new(30.0, 60, Warmup::Round(15));
+        assert_eq!(s.len(), 75);
+        assert!((s.time_of(0) + 0.5).abs() < 1e-9);
+        assert!((s.place_of(0) - 1.5).abs() < 1e-9);
+        assert!((s.place_of(14) - 59.0 / 30.0).abs() < 1e-9);
+        assert_eq!((s.time_of(15), s.place_of(15)), (0.0, 0.0));
+        assert!((s.place_of(75) - 2.0).abs() < 1e-9);
+        let whole = Stepper::new(30.0, 10, Warmup::Round(300));
+        assert_eq!((whole.len(), whole.place_of(0)), (20, 0.0));
     }
 
     /// The property a render rests on: the time of a frame is a function of its index and of

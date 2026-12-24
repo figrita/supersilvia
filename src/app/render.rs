@@ -14,6 +14,7 @@ use super::App;
 use crate::clock::Warmup;
 use crate::graph::NodeId;
 use crate::maininput::{AudioSource, VideoSource};
+use crate::timeline::Clip;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -173,7 +174,15 @@ impl App {
         let (fps, frames, warmup) = if let Some(timeline) = node.timeline() {
             let (from, to) = timeline.span();
             let frames = u32::try_from(to - from).unwrap_or(0);
-            (timeline.fps.rate(), frames, Warmup::Black)
+            // Round once first where it loops, for what a patch on it remembers. Ten seconds is
+            // as long as anything seen lasts, and a longer loop is not rendered twice over.
+            let made = |c: &Clip| c.start < to && c.end() > from && c.patch().is_some();
+            let warmup = if timeline.looping && timeline.clips().any(made) {
+                Warmup::Round((timeline.fps.rate() * 10.0) as u32)
+            } else {
+                Warmup::Black
+            };
+            (timeline.fps.rate(), frames, warmup)
         } else {
             let fps = f64::from(number("fps")?.max(1.0));
             let duration = f64::from(number("duration")?.max(0.0));
