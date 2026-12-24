@@ -794,6 +794,36 @@ fn an_end_with_alt_plays_the_same_part_over_another_length() {
 }
 
 #[test]
+fn an_end_with_ctrl_and_alt_is_trimmed_alone() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        put(stage, vec![clip(20, video(A), 70, 40)]);
+    });
+    let alone = Modifiers::COMMAND | Modifiers::ALT;
+    let end = at(&h, 70.0, "Sound 1") - vec2(2.0, 0.0);
+    let (picture, next) = (place("Picture 1", 10, 70), place("Picture 1", 70, 110));
+    for ripple in [false, true] {
+        if h.state().desk.rippling() != ripple {
+            bare(&mut h, Key::B);
+        }
+        // Later than its picture, which has another right after it.
+        drag_with(&mut h, end, end + vec2(80.0, 0.0), alone);
+        let sound = place("Sound 1", 10, 90);
+        assert_eq!(places(&h), [picture.clone(), next.clone(), sound]);
+        undo(&mut h, "Trim clip");
+        // And the picture's end without the sound's, though there is a cut there.
+        let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
+        drag_with(&mut h, end, end - vec2(80.0, 0.0), alone);
+        let picture = place("Picture 1", 10, 50);
+        assert_eq!(
+            places(&h),
+            [picture, next.clone(), place("Sound 1", 10, 70)]
+        );
+        undo(&mut h, "Trim clip");
+    }
+}
+
+#[test]
 fn ctrl_slides_what_a_clip_plays_under_it() {
     let mut h = tab(|stage| {
         pair(stage);
