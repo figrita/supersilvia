@@ -14,7 +14,7 @@ use super::held::{Did, follow};
 use super::{along, apart, bare, between, film, next_to, refitted};
 use crate::timeline::edit::{self, Change, Lifted, Seated, beside, given, nearest, seated};
 use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// What an edit changes, and the clips it puts down.
 type Put = (Vec<Change>, Vec<ClipId>);
@@ -253,30 +253,67 @@ pub fn pasting(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Put {
 
 fn pasted(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Option<Put> {
     let clips = lifted.fresh(timeline);
-    let (kind, level) = lead(&clips)?;
-    let leads = |(of, on, _): &Seated| (*of, *on) == (kind, level);
-    let source = &clips.iter().find(|c| leads(c))?.2.source;
-    let rows = timeline.outward(kind);
-    let row = rows.get(nearest(timeline, source, level))?;
-    let on_film = is_of_film(timeline, row, source);
+    let stay = clips.into_iter().map(|clip| (clip, 0)).collect();
+    put_in(timeline, stay, |row, _| past(row, at.max(0)))
+}
+
+/// Copies of `ids` and what is linked to them, in at the cut nearest to where [`super::moving`]
+/// would have those go, and otherwise put down as [`edit::copying`] does it. And which is of which.
+pub fn copying(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    by: Frames,
+    out: i32,
+) -> (Vec<Change>, BTreeMap<ClipId, ClipId>) {
+    if by == 0 && out == 0 {
+        return (Vec::new(), BTreeMap::new());
+    }
+    let copies = edit::copies(timeline, ids, grabbed, out);
+    let which = copies.iter().map(|(of, seat, _)| (*of, seat.2.id));
+    let which = which.collect();
+    let clips = copies.into_iter().map(|(_, seat, far)| (seat, far));
+    match put_in(timeline, clips.collect(), |_, first| (first + by).max(0)) {
+        Some((changes, _)) => (changes, which),
+        None => edit::copying(timeline, ids, grabbed, by, out),
+    }
+}
+
+/// New clips, each with how many rows further out it goes than it says, in at the cut nearest to
+/// where `place` has the first of them on its row, given where it begins.
+fn put_in(
+    timeline: &Timeline,
+    clips: Vec<(Seated, i64)>,
+    place: impl Fn(&Row, Frames) -> Frames,
+) -> Option<Put> {
+    let further: HashMap<ClipId, i64> = clips.iter().map(|(seat, far)| (seat.2.id, *far)).collect();
+    let onto = |clip: &Clip, from: usize| (from as i64 + further[&clip.id]).max(0) as usize;
+    let mut clips: Vec<Seated> = clips.into_iter().map(|(seat, _)| seat).collect();
     let ids: Vec<ClipId> = clips.iter().map(|(_, _, c)| c.id).collect();
-    let mut clips = if on_film {
-        closed(timeline.fps, &clips, (kind, level))
-    } else {
-        clips
-    };
-    let held = || clips.iter().filter(|c| leads(c)).map(|(_, _, clip)| clip);
-    let first = held().map(|c| c.start).min()?;
-    let long = held().map(Clip::end).max()? - first;
-    let cut = cut_on(row, past(row, at.max(0)), on_film);
-    for (_, _, clip) in &mut clips {
+    let (kind, level) = lead(&clips)?;
+    let leads = clips.iter().filter(|c| (c.0, c.1) == (kind, level));
+    let leads: HashSet<ClipId> = leads.map(|(_, _, clip)| clip.id).collect();
+    let first = &clips.iter().find(|c| leads.contains(&c.2.id))?.2;
+    let (to, start) = (onto(first, level), first.start);
+    let rows = timeline.outward(kind);
+    let row = rows.get(nearest(timeline, &first.source, to))?;
+    let on_film = is_of_film(timeline, row, &first.source);
+    if on_film {
+        clips = closed(timeline.fps, &clips, (kind, level));
+    }
+    let held = || clips.iter().filter(|c| leads.contains(&c.2.id));
+    let first = held().map(|(_, _, c)| c.start).min()?;
+    let long = held().map(|(_, _, c)| c.end()).max()? - first;
+    let cut = cut_on(row, place(row, start), on_film);
+    for (_, on, clip) in &mut clips {
+        *on = onto(clip, *on);
         clip.start += cut.at - first;
         if clip.start < 0 {
             return None;
         }
     }
     let open = with_room(timeline, cut, long)?;
-    let then = set_down(open, clips, (kind, level), Some(cut.row))?;
+    let then = set_down(open, clips, (kind, to), Some(cut.row))?;
     Some((between(timeline, &then), ids))
 }
 

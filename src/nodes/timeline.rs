@@ -246,6 +246,7 @@ impl CpuNode for Player {
             head: cue.head,
             changed: false,
             rendering: cue.rendering,
+            scrubs: cue.scrubs,
         };
         self.sounds.play(id, &timeline, &folder, (now, cue.volume));
 

@@ -649,7 +649,7 @@ struct Head {
 }
 
 /// The fastest a source is taken to be playing. Past it, it was put somewhere else.
-pub(super) const FASTEST: f64 = 8.0;
+const FASTEST: f64 = 8.0;
 
 /// The slowest a source is heard at: under it a stopped one would hold one sample.
 pub(super) const SLOWEST: f64 = 0.001;
@@ -814,7 +814,7 @@ impl Reader {
 }
 
 /// Whether a source stopped or started between two speeds.
-pub(super) fn starts(was: f64, is: f64) -> bool {
+fn starts(was: f64, is: f64) -> bool {
     (was.abs() < SLOWEST) != (is.abs() < SLOWEST)
 }
 

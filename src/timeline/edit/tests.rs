@@ -1247,3 +1247,37 @@ fn a_drag_restated_is_the_drag() {
     let sent = restating(&now, &began, &held);
     assert_eq!(now.apply(&sent).unwrap().rows, began.rows);
 }
+
+/// A copy of what is held goes where that would, as a new clip: over nothing, and its original
+/// stays.
+#[test]
+fn a_copy_leaves_what_it_is_of_and_lies_over_nothing() {
+    let (timeline, ids) = with(&[(0, 50), (50, 40), (200, 30)]);
+    let a = ids[0];
+    let copy = |by, out| {
+        let (changes, copies) = copying(&timeline, &BTreeSet::from([a]), a, by, out);
+        let then = timeline.apply(&changes).unwrap();
+        let was: Vec<&Clip> = timeline.clips().collect();
+        let stay: Vec<&Clip> = then.clips().filter(|c| ids.contains(&c.id)).collect();
+        assert_eq!(stay, was);
+        let is = copies.get(&a).and_then(|id| then.find(*id));
+        is.map(|(row, clip)| {
+            let level = then.outward(row.kind).iter().position(|r| r.id == row.id);
+            (level.unwrap(), clip.start)
+        })
+    };
+    assert_eq!(copy(120, 0), Some((0, 120)), "where there is room");
+    assert_eq!(
+        copy(60, 0),
+        Some((0, 90)),
+        "after the one it is let go of on"
+    );
+    assert_eq!(
+        copy(10, 0),
+        Some((1, 10)),
+        "with none after that, a row out"
+    );
+    assert_eq!(copy(170, 0), Some((1, 170)));
+    assert_eq!(copy(-20, 1), Some((1, 0)));
+    assert_eq!(copy(0, 0), None);
+}

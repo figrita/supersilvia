@@ -33,17 +33,15 @@ pub fn moving(
     if by == 0 && out == 0 {
         return Vec::new();
     }
-    match moved(timeline, ids, grabbed, by, out) {
-        Some(then) => between(timeline, &then),
-        None => {
-            let held = words(timeline);
-            let clear = |stays: &Clip, new: &Clip| {
-                let words = matches!(new.source, Source::Text(_)) && held.contains(&stays.id);
-                words || beside(stays, new)
-            };
-            moving_where(timeline, ids, grabbed, (by, out), clear)
-        }
+    if let Some(then) = moved(timeline, ids, grabbed, by, out) {
+        return between(timeline, &then);
     }
+    let held = words(timeline);
+    let clear = |stays: &Clip, new: &Clip| {
+        let words = matches!(new.source, Source::Text(_)) && held.contains(&stays.id);
+        words || beside(stays, new)
+    };
+    moving_where(timeline, ids, grabbed, (by, out), clear)
 }
 
 /// `None` where they go as with nothing rippling, and the timeline as it is where they have no
