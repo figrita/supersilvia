@@ -3,7 +3,8 @@
 //! What is carried over the rows: a file or a patch from the project, and files from outside.
 //!
 //! A thing of the project's is drawn as the clips it would be, where they would go, from the same
-//! [`edit::placing`] that puts them there. Files from outside are not known yet, so theirs is the
+//! [`edit::placing`] that puts them there. One that is not measured yet is drawn as long as a still,
+//! and is put down by the app once it has been ([`Drawn::landed`](crate::ui::timeline::Drawn::landed)). Files from outside are not known yet, so theirs is the
 //! place alone: a line on the frame, on the row. Rippling, what is after them is drawn where it is
 //! pushed to, with a line at the cut they go in at.
 //!
@@ -62,14 +63,19 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     }
     let source = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
+    let known = acts.view.media.shape(&source);
+    let source = match known {
+        Some(shape) => source.measured(shape),
+        None => source,
+    };
     if let Some(over) = onto_clip(ui, lay, acts, &source, at) {
         return Some(over);
     }
     if let Some(clip) = replaced(ui, lay, acts.view.timeline, &source, at) {
-        return Some(replace(ui, acts, &source, clip));
+        return Some(replace(ui, acts, &source, known, clip));
     }
     let timeline = acts.view.timeline;
-    let shape = acts.view.media.shape(&source).unwrap_or_default();
+    let shape = known.unwrap_or_default();
     let level = lay.level(source.kind(), at.y);
     let rippling = acts.desk.rippling();
     let place = |at: Frames| {
@@ -97,7 +103,8 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     } else {
         (0, None)
     };
-    let (changes, ids) = place((frame + by).max(0));
+    let frame = (frame + by).max(0);
+    let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
     let cut = then.clip(*ids.first()?)?.start;
     let ghosts: BTreeSet<ClipId> = ids.into_iter().collect();
@@ -113,9 +120,13 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         // Taken, so nothing else it passed over has it too.
         DragAndDrop::take_payload::<Carried>(ui.ctx());
         DragAndDrop::take_payload::<CarriedPatch>(ui.ctx());
-        acts.out
-            .edit(acts.view.node, Edit::new("Add clip", changes));
-        acts.desk.selected.clone_from(&ghosts);
+        if known.is_none() {
+            acts.out.landed = Some((source, LetGo::At(frame, level)));
+        } else {
+            acts.out
+                .edit(acts.view.node, Edit::new("Add clip", changes));
+            acts.desk.selected.clone_from(&ghosts);
+        }
     }
     Some(Over {
         then,
@@ -167,9 +178,15 @@ fn replaced(ui: &Ui, lay: &Lay, timeline: &Timeline, source: &Source, at: Pos2) 
 
 /// A file held on a clip that is to play it. One that is no change there, or is too short for the
 /// transition the clip is in, is not taken.
-fn replace(ui: &Ui, acts: &mut Acts<'_, '_>, source: &Source, clip: ClipId) -> Over {
+fn replace(
+    ui: &Ui,
+    acts: &mut Acts<'_, '_>,
+    source: &Source,
+    known: Option<Shape>,
+    clip: ClipId,
+) -> Over {
     let timeline = acts.view.timeline;
-    let shape = acts.view.media.shape(source).unwrap_or_default();
+    let shape = known.unwrap_or_default();
     let changes = if acts.desk.rippling() {
         edit::ripple::replacing(timeline, clip, source, shape)
     } else {
@@ -183,11 +200,15 @@ fn replace(ui: &Ui, acts: &mut Acts<'_, '_>, source: &Source, clip: ClipId) -> O
     let ghosts: BTreeSet<ClipId> = fits.then_some(clip).into_iter().collect();
     if ui.input(|i| i.pointer.any_released()) {
         DragAndDrop::take_payload::<Carried>(ui.ctx());
-        if fits {
-            acts.desk.selected.clone_from(&ghosts);
+        if known.is_none() {
+            acts.out.landed = Some((source.clone(), LetGo::On(clip)));
+        } else {
+            if fits {
+                acts.desk.selected.clone_from(&ghosts);
+            }
+            let edit = Edit::new("Replace clip", changes);
+            acts.out.edit(acts.view.node, edit);
         }
-        let edit = Edit::new("Replace clip", changes);
-        acts.out.edit(acts.view.node, edit);
     }
     Over {
         then: then.unwrap_or_else(|_| Timeline::clone(timeline)),

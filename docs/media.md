@@ -1487,7 +1487,8 @@ it began on, which has none of what came since.
 
 A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
 the tab, or with no place given, goes to the playhead or after the clips there, as one
-[added from Media](ui.md#the-main-input-panel) does. A folder, and a file no row holds, is refused
+[added from Media](ui.md#the-main-input-panel) does. One carried over the rows from Media is put
+down by them, as what it was measured as, and comes here only where it has not been yet. A folder, and a file no row holds, is refused
 and what was dropped with it goes on. Where a project is replaced meanwhile, nothing is put down.
 
 ## The file button

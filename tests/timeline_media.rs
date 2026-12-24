@@ -923,6 +923,27 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     assert_eq!(w.h.state().undo_len(), undo + 3);
 }
 
+/// **A video with no picture in it is the sound it has**, carried over the rows as when it is added.
+#[test]
+fn a_video_of_sound_alone_is_carried_as_a_sound() {
+    let mut w = Window::new("sound-alone");
+    let path = w.root.join("talk.mkv");
+    wav(&path, 3.0);
+    w.h.state_mut().import_asset(&path).unwrap();
+    w.until("listed", |w| w.there("asset card talk.mkv"));
+    w.double_click("asset card talk.mkv");
+    w.until("measured and added", |w| !w.clips().is_empty());
+    assert!(w.h.state_mut().undo());
+    w.h.run_steps(2);
+    let to = w.at("Row Picture 1") + vec2(200.0, 0.0);
+    w.drag("asset card talk.mkv", to);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    let talk = Source::Sound("assets/talk.mkv".to_owned());
+    let is: Vec<_> = w.clips().iter().map(|c| (&c.source, c.length)).collect();
+    assert_eq!(is, [(&talk, 90)]);
+}
+
 /// **A color look let go of on a clip is on that clip**, out of the panel and from outside, one step
 /// each. The second is in the place of the first, and one let go of beside every clip is said to
 /// go on one.

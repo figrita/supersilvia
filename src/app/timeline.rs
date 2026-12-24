@@ -211,6 +211,9 @@ impl App {
         let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
+        for (source, to) in out.landed {
+            self.expect_on_timeline(node, source, to);
+        }
         for command in out.transport {
             self.timeline_transport(node, command);
         }

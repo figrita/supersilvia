@@ -254,6 +254,8 @@ pub struct Drawn {
     pub transport: Vec<crate::transport::Command>,
     /// Files let go of over the rows from outside, and where.
     pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    /// A file of the project let go of over them that is not measured yet, and where.
+    pub landed: Option<(Source, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
     /// A line for the status bar.
