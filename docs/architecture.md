@@ -214,7 +214,8 @@ Nine commands, all undoable by the snapshot mechanism with no undo-specific code
 `AddWorkspace`, `RemoveWorkspace`, `RenameWorkspace`, `SetBlurb`, `MoveWorkspace`,
 `DuplicateWorkspace`, `ShowOn`, `HideFrom` and `MoveTo`. `DuplicateWorkspace` lifts every node
 on the workspace into a clip and plants it on a new workspace beside the original, then cables
-each copy to whatever fed its original from outside the set; what it copies, and why, is
+each copy to whatever fed its original from outside the set. With a timeline it does so to the
+patches on it that read it in the same step; what it copies, and why, is
 [in decisions.md](decisions.md#a-duplicate-workspace-is-a-variation-not-a-second-view). `HideFrom` is refused where it would empty a node's set, and it checks every id
 in a multi-node command before it writes any, as the other multi-node commands do. `AddNode`
 names the workspace it lands on rather than implying one, so redo puts a node back where it

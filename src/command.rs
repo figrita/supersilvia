@@ -404,7 +404,8 @@ pub enum Command {
         id: WorkspaceId,
         to: usize,
     },
-    /// Copy a workspace whole, beside the original in project order, under `name`.
+    /// Copy a workspace whole, beside the original in project order, under `name`, and with a
+    /// timeline the patches on it that read it.
     ///
     /// **One command, so a duplicate is one undo step.** Every node on it is copied as a plain
     /// node on the copy alone, shared or not, with the cables between them; a cable arriving

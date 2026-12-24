@@ -343,17 +343,92 @@ fn a_tag_comes_back_from_its_file() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// A port takes one cable, and the first timeline's has it.
+/// What the Outputs on a timeline's clips are, and the workspace each is on.
+fn plays(app: &App, on: WorkspaceId) -> Vec<(NodeId, WorkspaceId)> {
+    let outputs = app.graph().timeline_on(on).unwrap().1.outputs();
+    let on = outputs.into_iter();
+    on.map(|id| (id, app.graph().patch_of(id).unwrap()))
+        .collect()
+}
+
+/// Its tags are of its own clips, in a copy of the patch that is on them. A patch that reads
+/// nothing of it is on both.
 #[test]
-fn a_copy_of_a_timeline_has_no_tags() {
+fn a_copy_of_a_timeline_has_a_copy_of_each_patch_that_reads_it() {
     let mut show = Show::new();
     show.tag(Of::clip(PICTURE), show.picture()).unwrap();
+    show.put_on(PICTURE, Some(show.output));
+    let second = show.cut(PICTURE, 50);
+    show.app.add_workspace(WorkspaceKind::Video);
+    let plain = show.app.active_workspace().unwrap();
+    let plain = add_on(&mut show.app, "output", plain);
+    show.put_on(second, Some(plain));
+    let names = |app: &App| -> Vec<String> {
+        let all = app.graph().workspaces().iter();
+        all.map(|w| w.name.clone()).collect()
+    };
+    let (was, steps, nodes) = (
+        names(&show.app),
+        show.app.undo_len(),
+        show.app.graph().len(),
+    );
+    let (held, tags) = (show.held().clone(), show.tags());
+
     show.app.duplicate_workspace(show.on);
     let copy = show.app.active_workspace().unwrap();
-    let copy = show.app.graph().timeline_on(copy).unwrap().0;
-    assert_ne!(copy, show.timeline);
-    assert_eq!(show.app.graph().tags_of(copy).count(), 0);
-    assert_eq!(show.tags().len(), 1);
+    assert_eq!(show.app.undo_len(), steps + 1);
+    let [patch, timeline, other] = &was[..] else {
+        panic!("{was:?}");
+    };
+    let now = [
+        patch.clone(),
+        format!("{patch} copy"),
+        timeline.clone(),
+        format!("{timeline} copy"),
+        other.clone(),
+    ];
+    assert_eq!(names(&show.app), now);
+
+    // The timeline, the tag, the invert and its Output.
+    assert_eq!(show.app.graph().len(), nodes + 4);
+    let graph = show.app.graph();
+    let theirs = graph.timeline_on(copy).unwrap().0;
+    let [(tag, of)] = &graph.tags_of(theirs).collect::<Vec<_>>()[..] else {
+        panic!("one tag");
+    };
+    assert_eq!(**of, tags[0].1);
+    let ours: Vec<NodeId> = plays(&show.app, copy).iter().map(|(id, _)| *id).collect();
+    assert_eq!(ours.len(), 2);
+    assert!(ours.contains(&plain) && !ours.contains(&show.output));
+    let output = ours.into_iter().find(|id| *id != plain).unwrap();
+    assert_eq!(graph.tags_into(output), [*tag].into());
+    assert_eq!((show.held(), show.tags()), (&held, tags));
+
+    show.app.undo();
+    assert_eq!((names(&show.app), show.app.graph().len()), (was, nodes));
+}
+
+/// A tag that reaches the Output over another workspace has that one copied too, or the copy
+/// would show the first timeline's clip.
+#[test]
+fn a_copy_of_a_timeline_copies_each_workspace_its_tag_goes_over() {
+    let mut show = Show::new();
+    show.app.add_workspace(WorkspaceKind::Video);
+    let between = show.app.active_workspace().unwrap();
+    let blur = add_on(&mut show.app, "blur", between);
+    connect(&mut show.app, (blur, "output"), (show.invert, "input"));
+    let to = PortRef::new(blur, "input");
+    show.tag(Of::clip(PICTURE), to).unwrap();
+    show.put_on(PICTURE, Some(show.output));
+    show.app.duplicate_workspace(show.on);
+    let copy = show.app.active_workspace().unwrap();
+    let theirs = show.app.graph().timeline_on(copy).unwrap().0;
+    let tags: Vec<NodeId> = show.app.graph().tags_of(theirs).map(|(id, _)| id).collect();
+    let [(output, _)] = plays(&show.app, copy)[..] else {
+        panic!("one Output");
+    };
+    let into: Vec<_> = show.app.graph().tags_into(output).into_iter().collect();
+    assert_eq!((tags.len(), into), (1, tags));
 }
 
 #[test]

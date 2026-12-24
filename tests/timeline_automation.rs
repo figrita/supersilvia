@@ -289,19 +289,41 @@ fn keys_stay_at_their_moment_when_the_frame_rate_changes() {
     assert_eq!(show.rows(), was);
 }
 
-/// A number takes one cable, and the first timeline's row has it.
+/// The copy's rows go into a copy of the patch it plays. A number elsewhere takes one cable, and
+/// the first timeline's row has it.
 #[test]
-fn a_copy_of_a_timeline_has_rows_that_go_nowhere() {
+fn a_copy_of_a_timeline_moves_a_copy_of_its_patch() {
     let mut show = Show::new();
     let row = show.automate(12);
+    show.app.add_workspace(WorkspaceKind::Video);
+    let elsewhere = show.app.active_workspace().unwrap();
+    let zoom = PortRef::new(add_on(&mut show.app, "zoom", elsewhere), "zoom");
+    let (timeline, at) = (show.timeline, 0);
+    let to = zoom;
+    let command = Command::Automate { to, timeline, at };
+    show.app.apply(command).unwrap();
+    let away = show.rows()[1].0;
+
     show.app.duplicate_workspace(show.on);
     let copy = show.app.active_workspace().unwrap();
     assert_ne!(copy, show.on);
     let copied = rows(&show.app, copy);
-    assert_eq!(copied[0].1, show.rows()[0].1);
-    assert_ne!(copied[0].0, row);
-    assert!(show.goes(copied[0].0).is_empty());
-    assert_eq!(show.goes(row), [show.number()]);
+    let keys = |rows: Vec<(NodeId, Automation)>| rows.into_iter().map(|(_, row)| row);
+    assert!(keys(copied.clone()).eq(keys(show.rows())));
+    let [into] = show.goes(copied[0].0)[..] else {
+        panic!("one number");
+    };
+    let graph = show.app.graph();
+    let (_, held) = graph.timeline_on(copy).unwrap();
+    let plays: Vec<_> = held.outputs().into_iter().collect();
+    let frame = graph.source_of(PortRef::new(plays[0], "input"));
+    assert_eq!(frame, Some(PortRef::new(into.node, "color")));
+    assert_ne!(into.node, show.mosaic);
+    assert!(show.goes(copied[1].0).is_empty());
+    assert_eq!(
+        (show.goes(row), show.goes(away)),
+        (vec![show.number()], vec![zoom])
+    );
 }
 
 /// A timeline leaves with its rows and their cables into the patches it plays. A patch it does
