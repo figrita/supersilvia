@@ -228,7 +228,7 @@ fn settle(ui: &Ui, side: Rect) {
     if pressed.flatten().is_none_or(|at| side.contains(at)) {
         return;
     }
-    let focused = ctx.memory(|m| m.focused());
+    let focused = ctx.memory(eframe::egui::Memory::focused);
     let typed = focused.and_then(|id| ctx.read_response(id));
     if let Some(field) = typed.filter(|field| side.contains(field.rect.center())) {
         field.surrender_focus();
