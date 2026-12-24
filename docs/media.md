@@ -1156,8 +1156,9 @@ a second later. Decoders are opened and closed on threads of their own (`video/r
 
 **On Linux every pipeline has the one VA-API display** (`platform::video::one_display`), which is
 never closed. Intel's driver keeps some things of all displays in one place and frees them when any
-is closed, so a decoder closed while another opened took the app down about once in a thousand. It
-is also quicker: a decoder no longer loads the driver to open.
+is closed, so a decoder closed while another opened took the app down about once in a thousand.
+Twenty-four 1080p decoders stepping together take 21 ms a frame with it, the same as with a display
+each, as long as frames stay on the GPU. Copied to system memory they take 56 ms and not 22.
 
 **A video plays from the conversion a Video node makes**, at the same cap, so a file on both is
 converted once. The clips near the playhead are converted first and at once, and the others one at a
