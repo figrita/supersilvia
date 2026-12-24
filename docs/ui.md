@@ -4293,8 +4293,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | middle-drag | pan |
 
 - **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
-  within eight points, with a line down the rows on what it caught on. `Shift` in the drag passes
-  them by, and the magnet in the bar turns it off.
+  within eight points, with a line down the rows on what it caught on. Where none of those is in
+  reach it catches on a beat of the music, while the beats are twelve points apart or more. `Shift`
+  in the drag passes them by, and the magnet in the bar turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
@@ -4353,6 +4354,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes later by as much, with what is linked to it and with what that would run into on another row
   (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
   nothing.
+- **Cut to the beat**, in a clip's menu, puts the selected pictures one after another, each for one,
+  two, four or eight beats of the music (`edit::beating`). The first stays where it begins, every
+  cut after that is on a beat, each plays from where it did, and what is after them makes room.
+  Music is a sound that is not a video's own, and every beat of it counts here, however close
+  together they are on screen. The entry is grey, and says why, where there is none.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:

@@ -144,6 +144,7 @@ pops, zooms or spins.
 | `Delete` | takes it out and leaves the gap |
 | `Shift`+`Delete` | takes it out and closes the gap |
 | *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
+| *Cut to the beat* | the selected pictures one after another, each for one, two, four or eight beats of the music |
 | *Select from here on* | every clip from there on, on every row, to move together |
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
