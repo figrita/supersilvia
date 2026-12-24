@@ -326,9 +326,11 @@ impl App {
     }
 
     /// Put down everything that has arrived and been measured: one step for what was let go of
-    /// together. Its clips are what is selected. Not while a render reads the timeline.
-    pub(super) fn put_arrivals_down(&mut self) {
-        if self.rendering() {
+    /// together. Its clips are what is selected. Not while a render reads the timeline, and not
+    /// while anything is held: a drag says what the timeline is from the one it began on, which
+    /// has none of these.
+    pub(super) fn put_arrivals_down(&mut self, ctx: &eframe::egui::Context) {
+        if self.rendering() || ctx.input(|i| i.pointer.any_down()) {
             return;
         }
         for batch in self.backstage.arrivals.whole(self.media.shapes()) {

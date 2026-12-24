@@ -1500,7 +1500,9 @@ whether its converted copy is. How far a conversion is comes from whoever starte
 and then puts it down with `timeline::edit::placing`: **one step for everything let go of
 together**, and what it made is selected. So the first video on an empty timeline gives it its frame
 and its rate from what the file is and never from a guess. A video with no picture in it is put down
-as the sound it has. A file that cannot be read is not, and says why.
+as the sound it has. A file that cannot be read is not, and says why. While a clip, an end or a
+number is held everything waits until it is let go of: a drag says what the timeline is from the one
+it began on, which has none of what came since.
 
 A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
 the tab, or with no place given, goes to the playhead or after the clips there, as one

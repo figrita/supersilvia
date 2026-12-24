@@ -40,6 +40,19 @@ pub fn clicked_away(ctx: &Context, response: &Response) -> bool {
     ctx.input(|i| i.pointer.any_click()) && !response.contains_pointer()
 }
 
+/// Whether a [`Popup`] is up in this window: drawn in this pass, or in the last, which is what
+/// there is to go by before any of them has been.
+pub fn is_open(ctx: &Context) -> bool {
+    let (at, now) = (shown_at(ctx), ctx.cumulative_pass_nr());
+    let last = ctx.data(|d| d.get_temp::<u64>(at));
+    last.is_some_and(|last| last + 1 >= now)
+}
+
+/// Where the pass is kept in which a popup was last shown in this window.
+fn shown_at(ctx: &Context) -> Id {
+    Id::new(("popup shown", ctx.viewport_id()))
+}
+
 /// One popup, described before it is shown.
 pub struct Popup {
     id: Id,
@@ -90,6 +103,8 @@ impl Popup {
     }
 
     pub fn show<R>(self, ctx: &Context, theme: &Theme, add: impl FnOnce(&mut Ui) -> R) -> Shown<R> {
+        let (at, now) = (shown_at(ctx), ctx.cumulative_pass_nr());
+        ctx.data_mut(|d| d.insert_temp(at, now));
         let shown = area(self.id, self.at).show(ctx, |ui| {
             let mut frame = frame(ui.style(), theme, self.edge);
             if let Some(margin) = self.margin {

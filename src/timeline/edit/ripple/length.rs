@@ -29,16 +29,22 @@ pub fn speeding(
 
 /// One end of a clip and of what is linked to it at `to`, playing the same part of the source in
 /// that time ([`edit::stretching`]). By its start as well it begins where it did.
-pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<Change> {
+pub fn stretching(
+    timeline: &Timeline,
+    id: ClipId,
+    end: End,
+    to: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
     // As long as that has it, and by its end, which has nothing before it to run into.
     let ends = timeline.clip(id).map_or(to, |clip| match end {
         End::Start => clip.end() + clip.start - to,
         End::Finish => to,
     });
     let stretched = resized(timeline, id, |alone| {
-        edit::stretching(alone, id, End::Finish, ends)
+        edit::stretching(alone, id, End::Finish, ends, &shape)
     });
-    stretched.unwrap_or_else(|| edit::stretching(timeline, id, end, to))
+    stretched.unwrap_or_else(|| edit::stretching(timeline, id, end, to, shape))
 }
 
 /// A clip playing another file ([`edit::replacing`]). What is after it comes up where that is
