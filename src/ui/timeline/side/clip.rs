@@ -663,7 +663,7 @@ fn pitch(ui: &mut Ui, view: &View<'_>, timed: &Set<'_>, slot: Rect, out: &mut Dr
     if tick.clicked() {
         let ids = sounds.iter().map(|c| c.id).collect();
         set(view, out, "Keep pitch", &ids, |c| {
-            c.tape = keeps == Some(true)
+            c.tape = keeps == Some(true);
         });
     }
 }
