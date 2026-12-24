@@ -10,6 +10,7 @@ use crate::graph::{NodeId, PortRef, WorkspaceKind};
 use crate::timeline::layer::Beneath;
 use crate::timeline::{ClipId, Source, Timeline};
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 impl App {
@@ -117,8 +118,7 @@ fn stem(source: &Source) -> String {
     if let Source::Text(words) = source {
         return words.name();
     }
-    let file = source.asset().unwrap_or("Clip");
-    let name = file.rsplit('/').next().unwrap_or(file);
-    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    stem.to_owned()
+    let file = Path::new(source.asset().unwrap_or("Clip"));
+    let stem = file.file_stem().unwrap_or(file.as_os_str());
+    stem.to_string_lossy().into_owned()
 }

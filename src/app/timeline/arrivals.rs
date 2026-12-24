@@ -53,47 +53,41 @@ pub(in crate::app) struct Arrivals {
 }
 
 impl Arrivals {
-    fn expect(&mut self, node: NodeId, to: LetGo, media: Vec<Option<Source>>) {
-        let media = media.into_iter().map(|source| {
-            self.given += 1;
-            let number = self.given;
-            Arrival {
-                number,
-                was: None,
-                source,
-            }
+    /// Wait for these, which belong together. The answer is the number to ask for the first of them
+    /// with, the rest having the ones after it.
+    fn expect(&mut self, node: NodeId, to: LetGo, media: Vec<Option<Source>>) -> u64 {
+        let media = media.into_iter().map(|source| (None, source)).collect();
+        self.wait(node, to, media, None)
+    }
+
+    /// The same for clips of another project, and the files they name there.
+    pub(super) fn expect_for(&mut self, node: NodeId, paste: Paste, files: Vec<String>) -> u64 {
+        let media = files.into_iter().map(|was| (Some(was), None)).collect();
+        self.wait(node, LetGo::At(0, 0), media, Some(paste))
+    }
+
+    fn wait(
+        &mut self,
+        node: NodeId,
+        to: LetGo,
+        media: Vec<(Option<String>, Option<Source>)>,
+        paste: Option<Paste>,
+    ) -> u64 {
+        let first = self.given + 1;
+        self.given += media.len() as u64;
+        let media = (first..).zip(media).map(|(number, (was, source))| Arrival {
+            number,
+            was,
+            source,
         });
         let media = media.collect();
         self.batches.push(Batch {
             node,
             to,
             media,
-            paste: None,
+            paste,
         });
-    }
-
-    /// Clips of another project, and the files they name there. The answer is the numbers to ask
-    /// for those with, in their order.
-    pub(super) fn expect_for(
-        &mut self,
-        node: NodeId,
-        paste: Paste,
-        files: Vec<String>,
-    ) -> std::ops::RangeInclusive<u64> {
-        let first = self.given + 1;
-        self.given += files.len() as u64;
-        let media = (first..).zip(files).map(|(number, was)| Arrival {
-            number,
-            was: Some(was),
-            source: None,
-        });
-        self.batches.push(Batch {
-            node,
-            to: LetGo::At(0, 0),
-            media: media.collect(),
-            paste: Some(paste),
-        });
-        first..=self.given
+        first
     }
 
     /// A file of the project has another name.
@@ -266,19 +260,16 @@ impl App {
         if files.is_empty() || self.refuse_while_rendering() {
             return;
         }
-        let (captions, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| is_captions(f));
+        let (captions, mut files): (Vec<_>, Vec<_>) =
+            files.into_iter().partition(|f| is_captions(f));
         for file in captions {
             self.read_captions(node, &file);
         }
-        let (refused, files): (Vec<_>, Vec<_>) = (files.into_iter())
-            .map(|file| (refusal(&file), file))
-            .partition(|(why, _)| why.is_some());
-        let refused: Vec<String> = refused.into_iter().filter_map(|(why, _)| why).collect();
-        self.backstage
-            .arrivals
-            .expect(node, to, vec![None; files.len()]);
-        let first = self.backstage.arrivals.given - files.len() as u64;
-        for (number, (_, file)) in (first + 1..).zip(files) {
+        let refused: Vec<String> = files.iter().filter_map(|file| refusal(file)).collect();
+        files.retain(|file| refusal(file).is_none());
+        let coming = vec![None; files.len()];
+        let first = self.backstage.arrivals.expect(node, to, coming);
+        for (number, file) in (first..).zip(files) {
             self.take_answer(FileAsk::Timeline(number), file);
         }
         if !refused.is_empty() {
