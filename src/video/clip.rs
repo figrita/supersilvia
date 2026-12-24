@@ -296,8 +296,12 @@ pub struct Settings {
     pub codec: Codec,
 }
 
-/// How a clip is prepared, beyond its settings: an entry made another way is another entry.
+/// How a clip is prepared, beyond its settings: an entry made another way is another entry, and
+/// goes once this one is made ([`clear_older`]).
 const RECIPE: &str = "even upright square bt709, each held, by the shorter side";
+
+/// Where an FNV-1a hash begins.
+const FNV: u64 = 0xcbf2_9ce4_8422_2325;
 
 /// FNV-1a. Stable across Rust versions, which `DefaultHasher` is not, and a cache keyed by
 /// an unstable hash would silently re-encode everything after a toolchain update.
@@ -339,7 +343,7 @@ fn key_of(cache: &Path, source: &Path, meta: &std::fs::Metadata) -> u64 {
             .map_or(0, |d| d.as_secs())
     };
     let name = inside.unwrap_or(source).to_string_lossy().into_owned();
-    let mut h = fnv1a(name.as_bytes(), 0xcbf2_9ce4_8422_2325);
+    let mut h = fnv1a(name.as_bytes(), FNV);
     h = fnv1a(&meta.len().to_le_bytes(), h);
     fnv1a(&mtime.to_le_bytes(), h)
 }
@@ -347,9 +351,14 @@ fn key_of(cache: &Path, source: &Path, meta: &std::fs::Metadata) -> u64 {
 /// What each thing derived from the source known by `key` is called.
 fn transcode(key: u64, settings: Settings) -> String {
     let mut h = fnv1a(&settings.short_side.to_le_bytes(), key);
-    h = fnv1a(RECIPE.as_bytes(), h);
     h = fnv1a(settings.codec.name.as_bytes(), h);
-    format!("{key:016x}-{h:016x}.mp4")
+    format!("{}{h:016x}.mp4", transcodes(key))
+}
+
+/// What the name of every transcode of it begins with that was made by this [`RECIPE`].
+fn transcodes(key: u64) -> String {
+    let recipe = fnv1a(RECIPE.as_bytes(), FNV) as u32;
+    format!("{key:016x}-{recipe:08x}-")
 }
 
 fn soundtrack(key: u64) -> String {
@@ -402,6 +411,29 @@ pub fn cache_entries(cache: &Path, source: &Path) -> Vec<PathBuf> {
         .collect();
     out.sort();
     out
+}
+
+/// Remove the pictures of `source` that are made another way now, once `copy` of it is whole: its
+/// copies by another recipe, and a poster or a strip under another name. A copy by the codec of
+/// another machine is one this recipe made, and stays.
+fn clear_older(source: &Path, copy: &Path) {
+    let Some(cache) = copy.parent() else { return };
+    let Some(key) = source_key(cache, source) else {
+        return;
+    };
+    let named = |path: &Path| path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let (current, kept) = (transcodes(key), [poster(key), strip(key)]);
+    // Only a cache's own entry says anything of the others there.
+    if !named(copy).is_some_and(|name| name.starts_with(&current)) {
+        return;
+    }
+    for path in cache_entries(cache, source) {
+        let picture = path.extension().is_some_and(|e| e == "mp4" || e == "png");
+        let is_current = |name: String| name.starts_with(&current) || kept.contains(&name);
+        if picture && !named(&path).is_some_and(is_current) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Name what was derived from `old` after `new`, which is the same file under another name. One
@@ -775,6 +807,7 @@ fn run_transcode(
             {
                 return Err(format!("{}: {e}", dest.display()));
             }
+            clear_older(source, dest);
             if let Ok(mut p) = progress.lock() {
                 *p = 1.0;
             }
@@ -1759,6 +1792,45 @@ mod tests {
             ));
         }
         assert_eq!(names[0], names[1]);
+    }
+
+    /// A new copy takes the ones another recipe made with it, and nothing else: not a copy at the
+    /// other size or by another machine's codec, not the sound, and nothing of another file.
+    #[test]
+    fn a_new_copy_removes_the_ones_made_another_way() {
+        let dir = scratch().join("older");
+        let (assets, cache) = (dir.join("assets"), dir.join("cache"));
+        std::fs::create_dir_all(&assets).unwrap();
+        std::fs::create_dir_all(&cache).unwrap();
+        let source = assets.join("clip.mp4");
+        std::fs::write(&source, b"never opened").unwrap();
+        let key = source_key(&cache, &source).unwrap();
+        let current = transcodes(key);
+        let stay = [
+            format!("{current}0000000000000001.mp4"),
+            format!("{current}0000000000000002.mp4"),
+            soundtrack(key),
+            poster(key),
+            strip(key),
+            wave(key),
+            format!("{key:016x}-00000000-0000000000000003.part"),
+            format!("{:016x}-0000000000000000.mp4", !key),
+        ];
+        let go = [
+            format!("{key:016x}-0123456789abcdef.mp4"),
+            format!("{key:016x}-00000000-0123456789abcdef.mp4"),
+            format!("{key:016x}.upright.png"),
+        ];
+        for name in stay.iter().chain(&go) {
+            std::fs::write(cache.join(name), b"something").unwrap();
+        }
+        clear_older(&source, &dir.join("somewhere else.mp4"));
+        clear_older(&source, &cache.join("a name of its own.mp4"));
+        assert!(go.iter().all(|name| cache.join(name).is_file()));
+        clear_older(&source, &cache.join(&stay[0]));
+        assert!(stay.iter().all(|name| cache.join(name).is_file()));
+        assert!(!go.iter().any(|name| cache.join(name).exists()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn file_name(path: &Path) -> String {

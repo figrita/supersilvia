@@ -1034,6 +1034,50 @@ fn a_row_sets_its_own_number() {
     assert_eq!(tab.clip(10).fade, (15, 30));
 }
 
+/// A panel scrolled with the pointer over its numbers goes past them and turns none. Once the wheel
+/// has been still, the one that is under the pointer is turned.
+#[test]
+fn a_scrolled_panel_turns_no_number() {
+    let mut tab = chosen();
+    tab.h.set_size(vec2(1400.0, 700.0));
+    tab.h.run_steps(2);
+    let notch = |tab: &mut Tab<'_>, by: f32| {
+        tab.h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, by),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        });
+        tab.h.step();
+    };
+    let steps = tab.h.state().undo_len();
+    let place = |tab: &Tab<'_>, name| tab.h.get_by_label_contains(name).rect();
+    // On the row after the last number, which is Fit.
+    let over = place(&tab, "clip turn ").center_bottom() + vec2(0.0, 12.0);
+    let below = place(&tab, "clip opacity ").center().y - over.y;
+    tab.h
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(over));
+    tab.h.run_steps(4);
+    for _ in 0..6 {
+        notch(&mut tab, -below / 6.0);
+    }
+    // Now on a number, with the wheel still turning.
+    let is_there = |tab: &Tab<'_>| place(tab, "clip opacity ").contains(over);
+    for by in [0.0, -4.0, 4.0, -4.0, 4.0] {
+        notch(&mut tab, by);
+        assert!(is_there(&tab), "scrolled to it");
+    }
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.h.run_steps(4);
+    notch(&mut tab, -4.0);
+    assert!(is_there(&tab));
+    assert!(tab.knob(10, Knob::Opacity) < 1.0);
+    tab.h.run_steps(4);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+}
+
 /// Two that differ show a dash, and one change makes them the same.
 #[test]
 fn several_clips_show_a_dash_where_they_differ() {

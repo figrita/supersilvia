@@ -955,7 +955,8 @@ Transcoded clips live in the project's own `cache/`, beside `assets/` — in the
 that it plays on another machine without re-encoding, which
 [decisions.md](decisions.md#assets-and-the-cache-live-inside-the-project) argues. It is
 made on demand, Save never touches it, and it is listed nowhere: a cache, and deleting it
-costs a re-import and nothing else.
+costs a re-import and nothing else. When clips come to be prepared another way, a file's older
+copies are removed once its new one is whole.
 
 **Everything derived from a source is named after that source.** A transcode's file name is
 the source key *and* a hash of the size cap, the codec and the way it is prepared
@@ -1247,9 +1248,10 @@ turn.
 **Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where the
 lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
 Arabic ones, have lines of another height. So the same words are drawn a second time beside the
-first, unseen, on a ground as pango sets one, and the rows it covers are the lines. The words stand
-in the middle of those, whatever script they are in. A word that is lit has a ground of another
-color there, which says where it is.
+first, unseen, each letter on a ground of a color of its own as pango sets one, and that says where
+every letter is. Letters on one height are a line, and those of the lit word are where it is. The
+words stand in the middle of their lines, whatever script they are in. An emoji is in its own colors
+there too, whatever is asked, so the pixels it covers are not read.
 
 **A panel is one piece** (`lettering/panel.rs`), round all of the lines or round each. Where a line is
 wider than the next the panel steps out, and both corners of the step are round. Lines that end too
