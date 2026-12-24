@@ -4497,6 +4497,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | double-click a patch's clip, or one shown through a patch | open the patch |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
+| click the time in the bar | type where the playhead goes, and Enter |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it. The name is kept with Enter, by a click elsewhere, and when it is scrolled out of sight |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
@@ -4561,6 +4562,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
   there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
   edge to edge.
+- **A time is typed as the bar shows it**, `01:30:12` with frames and hours in front, or as the ruler
+  does, `1:30`, or in seconds, `12.5`, as every number of seconds in the panel is (`time::read`).
+  All of it is selected at first. Only Enter goes there: a click elsewhere, `Escape` and what is no
+  time leave the playhead where it is.
 - **The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
   there has the clip under it: a double click opens one anywhere but on a key, its ends included.
 - **Captions stay in front.** Only words go on a row of captions, and look there as the row says.

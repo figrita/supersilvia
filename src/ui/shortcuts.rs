@@ -298,6 +298,11 @@ pub const TABLE: &[Group] = &[
                 "Its Volume, at the playhead where it moves",
             ),
             gesture(
+                Modifiers::NONE,
+                "click the time",
+                "Type where the playhead goes: 12.5 seconds, 1:30, or 01:30:12 with frames",
+            ),
+            gesture(
                 Modifiers::ALT,
                 "click a row's eye or speaker",
                 "Only that row of its kind; again, the others as they were",

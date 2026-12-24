@@ -183,6 +183,9 @@ impl Media for Made {
     }
 }
 
+/// A file that is not measured yet, the part of it that is asked for, and where.
+type Landed = (Source, Option<(f64, f64)>, LetGo);
+
 /// The tab on its own.
 struct Stage {
     app: App,
@@ -197,7 +200,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Source, Option<(f64, f64)>, LetGo)>,
+    landed: Vec<Landed>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -1522,6 +1525,46 @@ fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
     bare(&mut h, Key::ArrowRight);
     bare(&mut h, Key::S);
     assert_eq!(places(&h).len(), clips + 1);
+}
+
+/// The time in the bar takes one that is typed. The rest of the bar stays where it is meanwhile,
+/// and the keys are the field's.
+#[test]
+fn a_time_that_is_typed_is_where_the_playhead_goes() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    h.run_steps(2);
+    let play = |h: &Tab<'_>| h.get_by_label("Play").rect();
+    let cut = |h: &Tab<'_>| h.get_by_label("Cut at the playhead").rect();
+    let was = (play(&h), cut(&h));
+    let types = |h: &mut Tab<'_>, text: &str, key: Key| {
+        let time = h.get_by_label_contains("Time 00:0").rect().center();
+        click(h, time);
+        h.run_steps(2);
+        assert!(h.query_by_label("Go to").is_some());
+        h.input_mut().events.push(Event::Text(text.into()));
+        h.step();
+        assert_eq!((play(h), cut(h)), was);
+        bare(h, key);
+        h.run_steps(2);
+        assert!(h.query_by_label("Go to").is_none());
+        head(h)
+    };
+    assert_eq!(types(&mut h, "2.5", Key::Enter), 75);
+    assert_eq!(types(&mut h, "00:03:10", Key::Enter), 100);
+    assert_eq!(types(&mut h, "4", Key::Escape), 100);
+    assert_eq!(types(&mut h, "no", Key::Enter), 100);
+    // Left for something else it is not where the playhead goes.
+    let time = h.get_by_label_contains("Time 00:0").rect().center();
+    click(&mut h, time);
+    h.input_mut().events.push(Event::Text("1".into()));
+    h.step();
+    let clip = at(&h, 40.0, "Picture 1");
+    click(&mut h, clip);
+    h.run_steps(2);
+    assert_eq!((head(&h), steps(&h)), (100, 0));
+    bare(&mut h, Key::ArrowRight);
+    assert_eq!(head(&h), 101, "the keys are the rows' again");
 }
 
 #[test]
