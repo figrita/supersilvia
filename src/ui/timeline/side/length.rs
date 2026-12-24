@@ -1,78 +1,63 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! How long the clips chosen are, as a number: one, or as many stills as are to be three seconds
-//! each.
+//! How long a clip is, as a number.
 //!
-//! It is their ends that are drawn ([`lasting`]), so a clip begins where it did, stops where the
-//! next one begins and where its source has no more to play, and what is linked to it goes along.
-//! Where the timeline ripples nothing is in the way on the film, and what comes after each goes with
-//! its end.
+//! It is its end that is drawn ([`lasting`]), so it begins where it did, stops where the next one
+//! begins and where its source has no more to play, and what is linked to it goes along. Where the
+//! timeline ripples nothing is in the way on the film, and what comes after goes with the end.
 
 use super::super::{Desk, Drawn};
-use super::clip::{Set, plain};
+use super::clip::plain;
 use super::{Rows, as_it_is};
 use crate::graph::ControlRange;
+use crate::timeline::Clip;
 use crate::timeline::edit::{Edit, STILL, lasting, longest, restating, ripple};
-use crate::timeline::{Clip, RowKind};
 use crate::ui::number::{NumberAction, NumberSpec};
 use eframe::egui::Ui;
-use std::collections::HashSet;
 
 const LABEL: &str = "Length";
 
-/// How far the number goes, in seconds, where nothing chosen is longer or has more to play.
+/// How far the number goes, in seconds, where the clip is no longer and has no more to play.
 const MOST: f64 = 600.0;
 
-pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clips: &[&Clip], out: &mut Drawn) {
+pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clip: &Clip, out: &mut Drawn) {
     let view = rows.view;
     let fps = view.timeline.fps;
-    // A video's own sound goes with it, however long that is.
-    let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
-    let links: HashSet<u32> = (clips.iter().filter(|c| picture(c)))
-        .filter_map(|c| c.link)
-        .collect();
-    let with = |c: &Clip| c.link.is_some_and(|link| links.contains(&link));
-    let all = Set::of(clips, |c| picture(c) || !with(c));
-    let Some(first) = all.clips.iter().min_by_key(|c| c.start) else {
-        return;
-    };
+    let long = fps.seconds(clip.length);
     // All that is left to play of a file, and of anything else what a new one has.
-    let whole = |c: &Clip| {
-        let left = longest(c, fps, view.shape(&c.source).seconds);
-        left.map_or(STILL, |left| fps.seconds(left))
-    };
-    let most = all
-        .clips
-        .iter()
-        .map(|c| whole(c).max(fps.seconds(c.length)));
+    let left = longest(clip, fps, view.shape(&clip.source).seconds);
+    let whole = left.map_or(STILL, |left| fps.seconds(left));
     let range = ControlRange {
         min: fps.seconds(1) as f32,
-        max: most.fold(MOST, f64::max) as f32,
+        max: MOST.max(whole).max(long) as f32,
         step: fps.seconds(1) as f32,
     };
-    let mixed = all.same(|c| c.length).is_none();
-    let value = (fps.seconds(first.length) as f32, mixed);
     let spec = NumberSpec {
         unit: "s",
-        ..plain(LABEL, value, whole(first) as f32, range)
+        ..plain(LABEL, (long as f32, false), whole as f32, range)
     };
     let (action, ..) = rows.number(ui, &mut desk.side, "clip length", &spec, out);
-    let to: &dyn Fn(&Clip) -> f64 = match &action {
-        Some(NumberAction::Set(seconds)) => &|_| f64::from(*seconds),
-        Some(NumberAction::ResetAll) => &whole,
+    let to = match action {
+        Some(NumberAction::Set(seconds)) => fps.nearest(f64::from(seconds)),
+        Some(NumberAction::ResetAll) => fps.nearest(whole),
         _ => return,
     };
 
     let rippling = desk.rippling();
     let (began, keys) = desk.side.began.get_or_insert_with(|| as_it_is(view));
-    let mut keys = rippling.then(|| keys.clone());
-    let to = |clip: &Clip| fps.nearest(to(clip)).max(1);
-    let (then, ids) = lasting(began, &all.ids, to, keys.as_mut(), |s| view.shape(s));
+    let mut along: Option<ripple::Along> = rippling.then(|| keys.clone().into());
+    let changes = ripple::resizing(began, clip.id, along.as_mut(), |timeline| {
+        lasting(timeline, clip.id, to, |s| view.shape(s))
+    });
+    let Ok(then) = began.apply(&changes) else {
+        return;
+    };
+    let ids = began.linked(clip.id);
     let changes = if rippling {
         ripple::between(view.timeline, &then)
     } else {
         restating(view.timeline, &then, &ids)
     };
     let edit = Edit::live("Change length", changes);
-    out.edit(view.node, edit.by(&ids).along(keys));
+    out.edit(view.node, edit.by(&ids).along(along));
 }

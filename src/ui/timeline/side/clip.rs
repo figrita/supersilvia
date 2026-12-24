@@ -109,7 +109,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, &sounds, Knob::Volume, out);
         }
-        time(ui, rows, desk, &clips, out);
+        time(ui, rows, desk, (subject, &clips), out);
     });
 }
 
@@ -218,16 +218,15 @@ fn turning(knob: Knob) -> &'static str {
         Knob::Round => "Round corners",
         Knob::Feather => "Feather edge",
         Knob::Volume => "Change volume",
-        Knob::Speed => "Change speed",
     }
 }
 
 /// Where one number of several clips stands at the playhead.
-pub(super) struct Reading {
-    pub(super) value: f32,
-    pub(super) mixed: bool,
+struct Reading {
+    value: f32,
+    mixed: bool,
     /// Some of them have keys, and all of them have one here.
-    pub(super) moves: bool,
+    moves: bool,
     here: bool,
     /// The nearest keys either side of the playhead, in frames of the timeline.
     before: Option<Frames>,
@@ -235,10 +234,9 @@ pub(super) struct Reading {
 }
 
 impl Reading {
-    /// With the playhead on frame `head`.
-    pub(super) fn of(clips: &[&Clip], knob: Knob, head: Frames) -> Self {
-        let on = |c: &Clip| head.clamp(c.start, c.end() - 1);
-        let value = |c: &Clip| c.knob(knob, on(c));
+    fn of(clips: &[&Clip], knob: Knob, view: &View<'_>) -> Self {
+        let head = view.timeline.fps.frame(view.head.at);
+        let value = |c: &Clip| c.knob(knob, nearest(c, view));
         let first = clips.first().map_or(0.0, |c| value(c));
         // A key that was trimmed off is not one to go to.
         let keys = clips.iter().flat_map(|c| {
@@ -252,7 +250,7 @@ impl Reading {
             mixed: clips.iter().any(|c| value(c).to_bits() != first.to_bits()),
             moves: clips.iter().any(|c| c.curves.contains_key(&knob)),
             here: clips.iter().all(|c| {
-                let at = on(c) - c.start;
+                let at = nearest(c, view) - c.start;
                 (c.curves.get(&knob)).is_some_and(|curve| curve.key(at).is_some())
             }),
             before: keys.iter().copied().filter(|at| *at < head).max(),
@@ -283,8 +281,7 @@ fn knob(
         return;
     };
     let view = rows.view;
-    let head = view.timeline.fps.frame(view.head.at);
-    let read = Reading::of(&set_of.clips, knob, head);
+    let read = Reading::of(&set_of.clips, knob, view);
     let range = ControlRange { min, max, step };
     let spec = NumberSpec {
         unit,
@@ -305,11 +302,7 @@ fn knob(
         // The steps and the ends are every clip's, and a clip's number answers no controller.
         _ => {}
     }
-    if let Some(rekey) = keys(ui, view, set_of, (knob, &read), band, out) {
-        set(view, out, rekey.name(), ids, |c| {
-            rekey.put(c, knob, nearest(c, view) - c.start);
-        });
-    }
+    keys(ui, view, set_of, (knob, &read), band, out);
 }
 
 /// A number that is a clip's own.
@@ -337,47 +330,16 @@ pub(super) fn plain(
     }
 }
 
-/// What the keys at the end of a number's row are asked to be.
-#[derive(Debug, Clone, Copy)]
-pub(super) enum Rekey {
-    Add,
-    Take,
-    Ease(Ease),
-}
-
-impl Rekey {
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Add => "Add key",
-            Self::Take => "Take key away",
-            Self::Ease(_) => "Change how it moves",
-        }
-    }
-
-    /// Do it to a clip, `into` frames after its start.
-    pub(super) fn put(self, clip: &mut Clip, knob: Knob, into: Frames) {
-        match self {
-            Self::Add => clip.key(knob, clip.start + into),
-            Self::Take => clip.unkey(knob, clip.start + into),
-            Self::Ease(way) => {
-                if let Some(curve) = clip.curves.get_mut(&knob) {
-                    curve.ease(into, way);
-                }
-            }
-        }
-    }
-}
-
 /// The key at the playhead and the ways to the ones either side: hollow while the number has none,
 /// half full while it moves with none here, and full on one.
-pub(super) fn keys(
+fn keys(
     ui: &Ui,
     view: &View<'_>,
     set_of: &Set<'_>,
     (knob, read): (Knob, &Reading),
     band: Rect,
     out: &mut Drawn,
-) -> Option<Rekey> {
+) {
     let theme = view.theme;
     let name = knob.label().to_lowercase();
     let cell = |i: f32| {
@@ -403,9 +365,20 @@ pub(super) fn keys(
     });
     cursor(&button, CursorIcon::PointingHand);
     diamond(ui, at.center(), read, button.hovered(), theme);
-    let mut asked = None;
     if button.clicked() {
-        asked = Some(if read.here { Rekey::Take } else { Rekey::Add });
+        let word = if read.here {
+            "Take key away"
+        } else {
+            "Add key"
+        };
+        set(view, out, word, &set_of.ids, |c| {
+            let at = nearest(c, view);
+            if read.here {
+                c.unkey(knob, at);
+            } else {
+                c.key(knob, at);
+            }
+        });
     }
     if read.here {
         let into = |c: &Clip| nearest(c, view) - c.start;
@@ -414,7 +387,12 @@ pub(super) fn keys(
             for way in Ease::ALL {
                 let on = ease == Some(Some(way));
                 if ui.selectable_label(on, way.label()).clicked() {
-                    asked = Some(Rekey::Ease(way));
+                    set(view, out, "Change how it moves", &set_of.ids, |c| {
+                        let at = into(c);
+                        if let Some(curve) = c.curves.get_mut(&knob) {
+                            curve.ease(at, way);
+                        }
+                    });
                     ui.close();
                 }
             }
@@ -423,7 +401,6 @@ pub(super) fn keys(
     } else {
         button.on_hover_text("Put a key here");
     }
-    asked
 }
 
 fn diamond(ui: &Ui, at: Pos2, read: &Reading, hovered: bool, theme: &Theme) {
@@ -457,11 +434,19 @@ fn diamond(ui: &Ui, at: Pos2, read: &Reading, hovered: bool, theme: &Theme) {
 }
 
 /// How long it is, how fast it plays and which way, and how it comes and goes.
-fn time(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clips: &[&Clip], out: &mut Drawn) {
+fn time(
+    ui: &mut Ui,
+    rows: Rows<'_>,
+    desk: &mut Desk,
+    (one, clips): (Option<&Clip>, &[&Clip]),
+    out: &mut Drawn,
+) {
     if !rows.section(ui, TIME, &mut desk.side) {
         return;
     }
-    length::show(ui, rows, desk, clips, out);
+    if let Some(clip) = one {
+        length::show(ui, rows, desk, clip, out);
+    }
     // A still and a patch have no speed.
     let timed = Set::of(clips, |c| c.source.is_timed());
     if !timed.is_empty() {

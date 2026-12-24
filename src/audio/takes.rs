@@ -12,8 +12,7 @@
 
 use super::stretch::Grains;
 use super::track::{RATE, Track};
-use crate::timeline::curve::{Curve, Ease};
-use crate::timeline::{Clip, ClipId, Fps, Frames, RowKind, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, RowKind, Timeline};
 use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
 
@@ -28,39 +27,23 @@ struct Take {
     /// The sample of the file it begins on.
     from: f64,
     speed: f64,
-    /// The keys of its speed, where that moves, and how many samples a frame of theirs is.
-    ramp: Option<(Curve, f64)>,
     /// How many samples it lasts.
     len: usize,
 }
 
 /// What two takes that are laid alike have the same.
-type Name<'a> = (&'a str, [u64; 3], usize, Vec<(Frames, u32, Ease)>);
+type Name<'a> = (&'a str, [u64; 2], usize);
 
 impl Take {
     fn name(&self) -> Name<'_> {
-        let frame = self.ramp.as_ref().map_or(0.0, |(_, frame)| *frame);
-        let numbers = [self.from, self.speed, frame].map(f64::to_bits);
-        let keys = self.ramp.iter().flat_map(|(ramp, _)| ramp.keys());
-        let keys = keys.map(|key| (key.at, key.value.to_bits(), key.ease));
-        (&self.file, numbers, self.len, keys.collect())
+        let numbers = [self.from, self.speed].map(f64::to_bits);
+        (&self.file, numbers, self.len)
     }
 
     fn lay(&self, track: &Track) -> Grains {
         let read = |at, len| track.stretch(at, len, None);
-        let gone = self.ramp.as_ref().map(|(ramp, frame)| {
-            let from = first(self.speed, *frame);
-            move |at: f64| (ramp.sum(from + at / frame) - ramp.sum(from)) * frame
-        });
-        let gone = gone.as_ref().map(|gone| gone as &dyn Fn(f64) -> f64);
-        Grains::plan(&read, self.from, self.speed, gone, self.len)
+        Grains::plan(&read, self.from, self.speed, self.len)
     }
-}
-
-/// Which frame of a clip, parts of one counted, its first sample is of. Backwards, a frame begins
-/// at the end of what it shows, and so does a sample.
-fn first(speed: f64, frame: f64) -> f64 {
-    if speed < 0.0 { 1.0 / frame - 1.0 } else { 0.0 }
 }
 
 /// What has come of laying a take: nothing yet, its grains, or none where that failed.
@@ -152,12 +135,9 @@ fn takes(timeline: &Timeline) -> (Vec<Take>, HashMap<ClipId, (usize, i64)>) {
                 continue;
             };
             let length: i64 = take.iter().map(|clip| clip.length).sum();
-            let ramp = head.ramp().map(|ramp| (ramp.clone(), samples(1)));
             let mut from = head.from * f64::from(RATE);
-            if ramp.is_some() {
-                from = head.second_in(first(head.speed, samples(1)), fps) * f64::from(RATE);
-            } else if head.speed < 0.0 {
-                // The same, of a speed that is one all through.
+            if head.speed < 0.0 {
+                // Backwards, a frame begins at the end of what it shows, and so does a sample.
                 from += samples(1) * head.speed.abs() + head.speed;
             }
             let start = (samples(head.start) - 1e-4).ceil() as i64;
@@ -166,7 +146,6 @@ fn takes(timeline: &Timeline) -> (Vec<Take>, HashMap<ClipId, (usize, i64)>) {
                 file: file.to_owned(),
                 from,
                 speed: head.speed,
-                ramp,
                 // One over, for where the start is not on a whole sample.
                 len: samples(length).ceil() as usize + 1,
             });
@@ -178,8 +157,7 @@ fn takes(timeline: &Timeline) -> (Vec<Take>, HashMap<ClipId, (usize, i64)>) {
 /// Whether `clip`'s sound is not as its samples are at its speed: they are at 1 and at -1, a held
 /// one has none, and a tape's go up and down.
 fn keeps_pitch(clip: &Clip) -> bool {
-    let moves = clip.ramp().is_some();
-    !clip.tape && clip.speed != 0.0 && (moves || (clip.speed.abs() - 1.0).abs() > 1e-9)
+    !clip.tape && clip.speed != 0.0 && (clip.speed.abs() - 1.0).abs() > 1e-9
 }
 
 /// Whether `after` is more of the take `clip` is of.
@@ -188,7 +166,6 @@ pub(super) fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
     clip.source == after.source
         && clip.end() == after.start
         && clip.speed == after.speed
-        && clip.ramp().map(|ramp| ramp.later(-clip.length)).as_ref() == after.ramp()
         && (clip.tape, clip.off) == (after.tape, after.off)
         && apart < SAME
 }
@@ -196,9 +173,8 @@ pub(super) fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::edit::{Change, cutting};
-    use crate::timeline::{Knob, Source};
-    use std::collections::BTreeSet;
+    use crate::timeline::Source;
+    use crate::timeline::edit::Change;
     use std::time::Duration;
 
     fn sound(id: u32, start: i64, length: i64, speed: f64) -> Clip {
@@ -242,34 +218,6 @@ mod tests {
         assert_eq!(apart(&|c| c.from += 0.1), 2);
         assert_eq!(apart(&|c| c.speed = 1.9), 2);
         assert_eq!(apart(&|c| c.start += 1), 2);
-    }
-
-    /// Keys are on frames of the clip, so the half that is after a cut has its own further down.
-    #[test]
-    fn a_ramp_cut_in_two_is_one_take_and_another_ramp_is_another() {
-        let mut whole = sound(9, 3, 20, 1.0);
-        for (at, value) in [(3, 1.0), (15, 2.0)] {
-            whole.key(Knob::Speed, at);
-            whole.turn(Knob::Speed, at, value);
-        }
-        let one = cut(vec![whole]);
-        let two = one.apply(&cutting(&one, &BTreeSet::new(), 11)).unwrap();
-        let (one, cut_in_two) = (takes(&one).0, takes(&two).0);
-        assert_eq!((one.len(), &one), (1, &cut_in_two));
-        let apart = |change: &dyn Fn(&mut Clip)| {
-            let row = &two.rows[1];
-            let mut right = row.clips[1].clone();
-            change(&mut right);
-            let put = Change::Put {
-                row: row.id,
-                clip: right,
-            };
-            takes(&two.apply(&[put]).unwrap()).0
-        };
-        let turned = apart(&|c| c.turn(Knob::Speed, 15, 2.5));
-        assert_eq!(turned.len(), 2);
-        assert_ne!(turned[0].name(), turned[1].name());
-        assert_eq!(apart(&|c| c.set(Knob::Speed, 1.5)).len(), 2);
     }
 
     #[test]

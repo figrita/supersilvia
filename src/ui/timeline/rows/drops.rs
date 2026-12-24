@@ -14,7 +14,7 @@
 use super::acts::Acts;
 use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
-use crate::timeline::automation::Automations;
+use crate::timeline::edit::ripple::Along;
 use crate::timeline::edit::{self, Edit};
 use crate::timeline::{Clip, ClipId, Frames, Given, RowKind, Shape, Source, Timeline};
 use crate::ui::theme;
@@ -76,8 +76,8 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let media = media.map(|(source, shape)| (source, shape.unwrap_or_default()));
     let media: Vec<_> = media.collect();
     let rippling = acts.desk.rippling();
-    let place = |at: Frames, keys: Option<&mut Automations>| {
-        edit::ripple::placing(timeline, &media, (at, level), keys)
+    let place = |at: Frames, along: Option<&mut Along>| {
+        edit::ripple::placing(timeline, &media, (at, level), along)
     };
     let frame = begins(lay, timeline, at);
     // How long they come to is known once they are placed, so they are, and then caught.
@@ -92,8 +92,8 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let edges = if rippling { &edges[..1] } else { &edges };
     let (by, caught) = caught(ui, lay, acts, edges);
     let frame = (frame + by).max(0);
-    let mut keys = acts.along();
-    let (changes, ids) = place(frame, keys.as_mut());
+    let mut along = acts.along();
+    let (changes, ids) = place(frame, along.as_mut());
     let then = timeline.apply(&changes).ok()?;
     let cut = then.clip(*ids.first()?)?.start;
     let ghosts: BTreeSet<ClipId> = ids.into_iter().collect();
@@ -109,7 +109,7 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         put_down(ui.ctx());
         if known {
             let edit = Edit::new(edit::adding(media.len()), changes);
-            acts.out.edit(acts.view.node, edit.along(keys));
+            acts.out.edit(acts.view.node, edit.along(along));
             acts.desk.selected.clone_from(&ghosts);
         } else {
             let media = media.into_iter().map(|(source, _)| source);
@@ -144,8 +144,8 @@ fn replace(
 ) -> Over {
     let timeline = acts.view.timeline;
     let shape = known.unwrap_or_default();
-    let mut keys = acts.along();
-    let changes = edit::ripple::replacing(timeline, clip, (source, shape), keys.as_mut());
+    let mut along = acts.along();
+    let changes = edit::ripple::replacing(timeline, clip, (source, shape), along.as_mut());
     let then = timeline.apply(&changes);
     let fits = !changes.is_empty();
     if !fits {
@@ -276,10 +276,10 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Cli
 fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, source: &Source, y: f32) {
     let (kind, timeline) = (source.kind(), acts.view.timeline);
     let level = edit::nearest(timeline, source, lay.level(kind, y));
-    let cut = acts.along().map(|mut keys| {
+    let cut = acts.along().map(|mut along| {
         let media = [(source.clone(), Shape::default())];
         let at = (frame, level);
-        let (changes, ids) = edit::ripple::placing(timeline, &media, at, Some(&mut keys));
+        let (changes, ids) = edit::ripple::placing(timeline, &media, at, Some(&mut along));
         let then = timeline.apply(&changes).ok()?;
         let (row, clip) = then.find(*ids.first()?)?;
         let rows = then.outward(kind);

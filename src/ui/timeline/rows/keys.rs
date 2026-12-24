@@ -58,9 +58,6 @@ pub const NUDGE_ON_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT,
 pub const DELETE_OTHER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Delete);
 pub const DELETE_OTHER_BACK: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::SHIFT, Key::Backspace);
-/// The look and the sound of what was copied, on the selection. It arrives as a paste.
-pub const DRESS: KeyboardShortcut =
-    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::V);
 pub const CLOSER: KeyboardShortcut = bare(Key::Plus);
 /// The plus of a keyboard that has it over the equals.
 pub const CLOSER_ALT: KeyboardShortcut = bare(Key::Equals);
@@ -202,7 +199,6 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             let is = match event {
                 Event::Copy => Verb::Copy,
                 Event::Cut => Verb::Cut,
-                Event::Paste(_) if shift && command => Verb::Dress,
                 Event::Paste(_) => Verb::Paste,
                 _ => return true,
             };

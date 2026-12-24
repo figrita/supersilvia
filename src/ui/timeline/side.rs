@@ -20,7 +20,7 @@ use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::timeline::automation::Automations;
 use crate::timeline::words::Ink;
-use crate::timeline::{ClipId, Frames, Timeline};
+use crate::timeline::{ClipId, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
@@ -57,9 +57,6 @@ pub(super) struct Side {
     began: Option<Began>,
     /// The speed being turned, by a drag or by the wheel and the keys a little at a time.
     turning: Option<Turning>,
-    /// The frame the playhead was on and those it has been sent to from here since, until it is
-    /// on the last of them.
-    sent: Vec<Frames>,
     /// What a preset of Export did to the frame.
     reframed: Option<Reframed>,
     /// What was selected the frame before.
@@ -76,7 +73,6 @@ impl Default for Side {
             sizing: false,
             began: None,
             turning: None,
-            sent: Vec::new(),
             reframed: None,
             seen: BTreeSet::new(),
         }
@@ -95,11 +91,9 @@ fn as_it_is(view: &View<'_>) -> Began {
 /// nothing else is done between them: a length rounded at each would come to another one.
 #[derive(Debug, Clone)]
 struct Turning {
-    /// What was there and the playhead's frame before the first.
+    /// What was there before the first, and after the last.
     from: Began,
-    head: Frames,
-    /// The same after the last.
-    left: Option<(Began, Frames)>,
+    left: Option<Began>,
 }
 
 impl Side {
@@ -119,42 +113,16 @@ const RIGHT: f32 = 8.0 * ZOOM;
 impl Side {
     /// The speed being turned, which starts from here if none was.
     fn turning(&mut self, view: &View<'_>) -> &mut Turning {
-        let head = self.head(view);
         self.turning.get_or_insert_with(|| Turning {
             from: as_it_is(view),
-            head,
             left: None,
         })
     }
 
     /// Whether all is as the last turn of a speed left it.
-    fn is_turning(&mut self, view: &View<'_>) -> bool {
-        let head = self.head(view);
+    fn is_turning(&self, view: &View<'_>) -> bool {
         let left = self.turning.as_ref().and_then(|t| t.left.as_ref());
-        left.is_some_and(|(left, at)| *at == head && *left == as_it_is(view))
-    }
-
-    /// The frame the playhead is on, or is on its way to from here: it is there a pass or two
-    /// after it was sent, and a number turned at every pass is not turned where it was.
-    fn head(&mut self, view: &View<'_>) -> Frames {
-        let now = view.timeline.fps.frame(view.head.at);
-        match self.sent.iter().position(|at| *at == now) {
-            Some(i) if self.sent.last() != Some(&now) => drop(self.sent.drain(..i)),
-            _ => self.sent.clear(),
-        }
-        self.sent.last().copied().unwrap_or(now)
-    }
-
-    /// Send the playhead to this frame.
-    fn send(&mut self, view: &View<'_>, to: Frames, out: &mut Drawn) {
-        if self.head(view) == to {
-            return;
-        }
-        if self.sent.is_empty() {
-            self.sent.push(view.timeline.fps.frame(view.head.at));
-        }
-        self.sent.push(to);
-        out.seek(view.timeline, to);
+        left.is_some_and(|left| *left == as_it_is(view))
     }
 }
 

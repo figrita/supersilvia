@@ -757,17 +757,6 @@ fn an_end_trims_as_far_as_there_is_something_to_play() {
     assert_eq!((steps(&h), places(&h)[0].1), (0, 10));
 }
 
-#[test]
-fn an_end_with_alt_plays_the_same_part_over_another_length() {
-    let mut h = two();
-    let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
-    drag_with(&mut h, end, end - vec2(120.0, 0.0), Modifiers::ALT);
-    assert_eq!(places(&h)[0], place("Picture 1", 10, 40));
-    let speed = h.state().timeline().clip(ClipId(10)).unwrap().speed;
-    assert!((speed - 2.0).abs() < 1e-9, "{speed}");
-    undo(&mut h, "Stretch clip");
-}
-
 /// Two shots with their sounds, a second into their files, one right after the other.
 fn shots(stage: &mut Stage) {
     let shot = |id, source, start, link| Clip {
@@ -2819,46 +2808,6 @@ fn scored<'a>() -> Tab<'a> {
 }
 
 #[test]
-fn a_clip_is_given_the_look_of_the_one_copied() {
-    let mut h = two();
-    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
-    let ids: Vec<u32> = h.state().timeline().clips().map(|c| c.id.0).collect();
-    let mut first = of(&h, ids[0]);
-    first.set(Knob::Scale, 0.5);
-    first.fade = (12, 0);
-    let row = h.state().timeline().outward(RowKind::Picture)[0].id;
-    h.state_mut().edit(vec![Change::Put { row, clip: first }]);
-    h.state_mut().set_up += 1;
-    h.step();
-    let (one, two) = (at(&h, 40.0, "Picture 1"), at(&h, 130.0, "Picture 1"));
-    right_click(&mut h, two);
-    assert!(
-        is_off(&h, "Paste attributes Ctrl+Shift+V"),
-        "nothing is copied"
-    );
-    bare(&mut h, Key::Escape);
-    click(&mut h, one);
-    h.input_mut().events.push(Event::Copy);
-    h.step();
-    click(&mut h, two);
-    let was = of(&h, ids[1]);
-    let both = Modifiers::COMMAND | Modifiers::SHIFT;
-    h.event_modifiers(Event::Paste("a.mp4".into()), both);
-    h.run_steps(2);
-    let now = of(&h, ids[1]);
-    assert_eq!((now.knob(Knob::Scale, 110), now.fade), (0.5, (12, 0)));
-    assert_eq!(
-        (now.start, now.length, &now.source),
-        (was.start, was.length, &was.source)
-    );
-    assert_eq!(places(&h).len(), 2, "and no clip more");
-    undo(&mut h, "Paste attributes");
-    right_click(&mut h, two);
-    choose(&mut h, "Paste attributes Ctrl+Shift+V");
-    assert_eq!(of(&h, ids[1]).fade, (12, 0));
-}
-
-#[test]
 fn a_cut_becomes_a_cross_fade_from_the_menu() {
     const ON: &str = "Cross-fade X";
     const OFF: &str = "Take the cross-fade off X";
@@ -3058,8 +3007,7 @@ fn a_rippled_trim_is_live_and_one_step() {
     assert_eq!((film(&h), steps(&h)), (began, 0), "put back");
 }
 
-/// Another speed, one that is turned round and a key of it that is dragged: the shot is as long as
-/// it takes, and the next begins there.
+/// At another speed the shot is as long as it takes, and the next begins there.
 #[test]
 fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     let mut h = rippling();
@@ -3076,40 +3024,83 @@ fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     assert_eq!(said, [(70, 80), (90, 130), (130, 150)]);
     undo(&mut h, "Change speed");
     assert_eq!(film(&h), began);
+}
 
-    // 30 frames at 2 and 30 at 1, which are 90 of its file.
-    let timeline = h.state().timeline();
-    let mut keyed = [11, 21].map(|id| timeline.clip(ClipId(id)).unwrap().clone());
-    for clip in &mut keyed {
-        for (at, value) in [(60, 2.0), (90, 1.0)] {
-            clip.key(Knob::Speed, at);
-            clip.turn(Knob::Speed, at, value);
+/// **With somebody talking on another row all across the middle shot, time does not go from under
+/// them**: the gap is left, everything after it stays, and that is said once, when it is done.
+#[test]
+fn a_shot_under_somebody_talking_leaves_a_gap_while_it_ripples() {
+    let mut h = rippling();
+    let stage = h.state_mut();
+    let mut talk = [
+        clip(50, video("assets/talk.mp4"), 30, 120),
+        clip(51, Source::Sound("assets/talk.mp4".into()), 30, 120),
+    ];
+    let next = stage.timeline().next();
+    let rows = talk.each_mut().map(|clip| {
+        clip.link = Some(next + 2);
+        let kind = clip.source.kind();
+        let mut row = Row::new(RowId(next + u32::from(kind == RowKind::Sound)), kind);
+        row.clips = vec![clip.clone()];
+        let at = if kind == RowKind::Picture { 1 } else { 99 };
+        Change::AddRow { row, at }
+    });
+    stage.edit(rows.to_vec());
+    stage.set_up = stage.app.undo_len();
+    taller(&mut h);
+    let began = places(&h);
+    // What is at another place than it was, by its row.
+    let moved = |h: &Tab<'_>| {
+        let mut now = places(h);
+        now.retain(|place| !began.contains(place));
+        now
+    };
+    let line = "The gap stays. talk.mp4 plays across it, and what comes after has to stay in step \
+        with it.";
+    let said = |h: &mut Tab<'_>| h.state_mut().said.take();
+
+    let middle = at(&h, 80.0, "Picture 1");
+    click(&mut h, middle);
+    bare(&mut h, Key::Delete);
+    assert_eq!((places(&h).len(), moved(&h)), (began.len() - 2, vec![]));
+    assert_eq!(said(&mut h).as_deref(), Some(line));
+    h.run_steps(3);
+    assert_eq!(said(&mut h), None, "once");
+    // Asked to close it says so again.
+    let left = places(&h);
+    right_click(&mut h, middle);
+    choose(&mut h, "Close this gap");
+    assert_eq!((places(&h), steps(&h)), (left, 1));
+    assert_eq!(said(&mut h).as_deref(), Some(line));
+    undo(&mut h, "Delete clip");
+
+    // An end that is dragged says it as it is let go of, and not where it is put back.
+    let end = at(&h, 119.0, "Picture 1");
+    for escapes in [false, true] {
+        press(&mut h, end, Modifiers::NONE);
+        for by in [-20.0, -40.0, -60.0] {
+            go(&mut h, end + vec2(by, 0.0));
         }
-        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
-        ramp.ease(0, Ease::Hold);
+        let shorter = ["Picture 1", "Sound 1"].map(|row| place(row, 60, 105));
+        assert_eq!((moved(&h), said(&mut h)), (shorter.to_vec(), None));
+        if escapes {
+            bare(&mut h, Key::Escape);
+        }
+        let_go(&mut h, end + vec2(-60.0, 0.0));
+        assert_eq!(said(&mut h).as_deref(), (!escapes).then_some(line));
+        if !escapes {
+            undo(&mut h, "Trim clip");
+        }
+        assert_eq!(places(&h), began);
     }
-    put(h.state_mut(), keyed.to_vec());
+
+    // Its start goes to the playhead, which stays on the picture that was there.
+    h.state_mut().head.at = 80.0 / 30.0;
     h.run_steps(2);
-    let began = film(&h);
-    let shot = at(&h, 100.0, "Picture 1");
-    click(&mut h, shot);
-    let row = h.get_by_label("Row Picture 1").rect();
-    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
-    let [from, to] = [90.0, 100.0].map(|frame| on(&h, frame));
-    press(&mut h, from, Modifiers::NONE);
-    // It is one step however many moments the drag has.
-    for by in [0.2, 0.6, 1.0] {
-        go(&mut h, from.lerp(to, by));
-    }
-    let_go(&mut h, to);
-    let ([pictures, sounds, _], marks) = film(&h);
-    assert_eq!(pictures, [(0, 60), (60, 110), (110, 170)]);
-    assert_eq!((sounds, marks), (pictures, vec![110]));
-    // The other step is the keys.
-    assert_eq!(steps(&h), 2);
-    assert!(h.state_mut().app.undo());
-    h.run_steps(2);
-    assert_eq!(film(&h), began);
+    bare(&mut h, Key::OpenBracket);
+    let shorter = ["Picture 1", "Sound 1"].map(|row| place(row, 80, 120));
+    assert_eq!((moved(&h), head(&h)), (shorter.to_vec(), 80));
+    assert_eq!(said(&mut h).as_deref(), Some(line));
 }
 
 /// The keys of an automation row go along with the clips from where they were when a drag began, in
@@ -3294,7 +3285,7 @@ fn what_is_put_between_clips_makes_its_room_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
-/// A shot that is dragged leaves a gap and moves nothing else. Stretched, it does.
+/// A shot that is dragged leaves a gap and moves nothing else.
 #[test]
 fn a_shot_that_is_dragged_leaves_a_gap_while_it_ripples() {
     let mut h = rippling();
@@ -3314,11 +3305,6 @@ fn a_shot_that_is_dragged_leaves_a_gap_while_it_ripples() {
     }
     h.run_steps(2);
     assert_eq!(film(&h), began);
-
-    let end = at(&h, 119.0, "Picture 1");
-    drag_with(&mut h, end, end + vec2(-120.0, 0.0), Modifiers::ALT);
-    assert_eq!(film(&h).0[0], [(0, 60), (60, 90), (90, 150)]);
-    undo(&mut h, "Stretch clip");
 }
 
 /// A file from outside is told where it fell, and shown at the cut it will be put in at.
@@ -3421,81 +3407,6 @@ fn a_key_is_dragged_clicked_and_deleted() {
     choose(&mut h, "Delete key");
     let left = [(Knob::Scale, vec![10]), (Knob::Opacity, vec![10])];
     assert_eq!(keys(&h), left);
-}
-
-/// A video and its own sound on 10 to 130, from 1 to twice as fast in the first second and down
-/// to a half in the next. 45 of its frames go by to the first key, and 37.5 to the last.
-fn ramp<'a>() -> Tab<'a> {
-    tab(|stage| {
-        let mut both = [
-            clip(10, video(A), 10, 120),
-            clip(11, Source::Sound(A.into()), 10, 120),
-        ];
-        for clip in &mut both {
-            clip.link = Some(12);
-            for (at, value) in [(10, 1.0), (40, 2.0), (70, 0.5)] {
-                clip.key(Knob::Speed, at);
-                clip.turn(Knob::Speed, at, value);
-            }
-            for curve in clip.curves.values_mut() {
-                curve.ease(0, Ease::Straight);
-                curve.ease(30, Ease::Straight);
-            }
-        }
-        put(stage, both.to_vec());
-    })
-}
-
-/// Its pictures and its wave are where they are seen and heard.
-#[test]
-fn a_ramp_is_drawn_as_it_plays() {
-    let mut h = ramp();
-    let clip = at(&h, 35.0, "Picture 1");
-    click(&mut h, clip);
-    h.snapshot("timeline_ramp");
-}
-
-#[test]
-fn a_key_of_the_speed_is_dragged_and_the_clip_is_as_long_as_that_takes() {
-    let mut h = ramp();
-    let now = |h: &Tab<'_>, id| -> (Frames, Vec<Frames>) {
-        let clip = h.state().timeline().clip(ClipId(id)).unwrap();
-        let keys = clip.ramp().unwrap().keys().iter();
-        (clip.length, keys.map(|key| key.at).collect())
-    };
-    let clip = at(&h, 35.0, "Picture 1");
-    click(&mut h, clip);
-    let row = h.get_by_label("Row Picture 1").rect();
-    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
-    let from = on(&h, 40.0);
-    let to = on(&h, 50.0);
-    drag(&mut h, from, to);
-    // 60 to it. What is left to the last, 22.5, goes by at 1.25 and is 18 frames, and the 30 at
-    // the end are 60.
-    assert_eq!(now(&h, 10), (118, vec![0, 40, 58]));
-    assert_eq!(now(&h, 11), now(&h, 10));
-    undo(&mut h, "Move key");
-    assert_eq!(now(&h, 10), (120, vec![0, 30, 60]));
-    // The more it is faster the sooner it is over: past where it would end before the key the key
-    // stays, for a hand to find.
-    let from = on(&h, 40.0);
-    press(&mut h, from, Modifiers::NONE);
-    for frame in (41..125).step_by(3) {
-        let to = on(&h, f64::from(frame) as f32);
-        go(&mut h, to);
-    }
-    let to = on(&h, 124.0);
-    let_go(&mut h, to);
-    let (length, keys) = now(&h, 10);
-    assert!(keys[1] > 65 && keys[1] < length, "{keys:?} of {length}");
-    undo(&mut h, "Move key");
-
-    let key = on(&h, 40.0);
-    right_click(&mut h, key);
-    choose(&mut h, "Delete key");
-    // Straight down from 1 to a half, 82.5 are 110 frames.
-    assert_eq!(now(&h, 10), (170, vec![0, 110]));
-    assert_eq!(now(&h, 11), now(&h, 10));
 }
 
 #[test]

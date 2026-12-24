@@ -1,124 +1,73 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Clips as long as they are asked to be.
+//! A clip as long as it is asked to be.
 
-use super::ripple;
-use crate::timeline::automation::Automations;
-use crate::timeline::{Clip, ClipId, End, Frames, Shape, Source, Timeline};
-use std::collections::BTreeSet;
+use super::pace::berth;
+use super::{Change, trimming};
+use crate::timeline::{ClipId, End, Frames, Shape, Source, Timeline};
 
-/// The timeline with the end of each of `ids` where it is as long as `to` says, and the clips that
-/// was done to: those and what is linked to them. Each goes as far as it has something to play and
-/// up to the clip after it, or `rippling` with that and all the rest going along, these keys of the
-/// automation rows too. A hand that draws
-/// an end over the next clip makes a transition, and a length that was only asked for makes none.
+/// The end of a clip and of what is linked to it where the clip is `long` frames, as far as there is
+/// something to play and up to the clip after it. A hand that draws an end over the next clip makes a
+/// transition, and a length that was only asked for makes none.
 pub fn lasting(
     timeline: &Timeline,
-    ids: &BTreeSet<ClipId>,
-    to: impl Fn(&Clip) -> Frames,
-    mut rippling: Option<&mut Automations>,
+    id: ClipId,
+    long: Frames,
     shape: impl Fn(&Source) -> Shape,
-) -> (Timeline, BTreeSet<ClipId>) {
-    let (mut after, mut done) = (timeline.clone(), BTreeSet::new());
-    let mut clips: Vec<&Clip> = timeline.clips().filter(|c| ids.contains(&c.id)).collect();
-    clips.sort_by_key(|c| c.start);
-    for clip in clips.into_iter().map(|c| c.id) {
-        if done.contains(&clip) {
-            continue;
-        }
-        let hand = if rippling.is_some() {
-            ripple::group(timeline, clip)
-        } else {
-            timeline.linked(clip)
-        };
-        let ending = |at: Frames| {
-            let mut keys = rippling.as_deref().cloned();
-            let changes = ripple::trimming(&after, clip, End::Finish, at, keys.as_mut(), &shape);
-            Some((after.apply(&changes).ok()?, keys))
-        };
-        let end = after.clip(clip).map(|now| now.start + to(now).max(1));
-        let then = end.and_then(ending).and_then(|(then, keys)| {
-            let more = hand.iter().map(|id| over(&then, *id) - over(&after, *id));
-            match more.max() {
-                Some(more) if more > 0 => ending(then.clip(clip)?.end() - more),
-                _ => Some((then, keys)),
-            }
-        });
-        if let Some((then, keys)) = then {
-            after = then;
-            if let (Some(now), Some(keys)) = (rippling.as_deref_mut(), keys) {
-                *now = keys;
-            }
-        }
-        done.extend(hand);
-    }
-    (after, done)
-}
-
-/// For how many frames the clip after this one is on as well.
-fn over(timeline: &Timeline, id: ClipId) -> Frames {
-    let over = timeline.find(id).and_then(|(row, clip)| {
-        let next = row.clips.iter().skip_while(|c| c.id != id).nth(1)?;
-        Some((clip.end() - next.start).max(0))
-    });
-    over.unwrap_or(0)
+) -> Vec<Change> {
+    let timeline = &*timeline.unlocked();
+    let Some(clip) = timeline.clip(id) else {
+        return Vec::new();
+    };
+    let linked = timeline.linked(id);
+    let linked = linked.iter().filter_map(|id| timeline.clip(*id));
+    let room = linked.map(|clip| berth(timeline, clip.id).1 - clip.length);
+    let longer = (long.max(1) - clip.length).min(room.min().unwrap_or(0));
+    trimming(timeline, id, End::Finish, clip.end() + longer, shape)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{keyed, places, set, speeding, ten, with};
+    use super::super::ripple::{Along, resizing};
+    use super::super::tests::{places, set, ten, with};
     use super::*;
-    use crate::timeline::edit::setting;
+    use crate::timeline::edit::{pacing, setting};
 
-    fn long(timeline: &Timeline, ids: &[u32], to: Frames, rippling: bool) -> Timeline {
-        let mut keys = Automations::new();
-        let rippling = rippling.then_some(&mut keys);
-        lasting(timeline, &set(ids), |_| to, rippling, ten).0
+    fn long(timeline: &Timeline, id: ClipId, to: Frames, rippling: bool) -> Timeline {
+        let mut along = Along::default();
+        let along = rippling.then_some(&mut along);
+        let changes = resizing(timeline, id, along, |timeline| {
+            lasting(timeline, id, to, ten)
+        });
+        timeline.apply(&changes).unwrap()
     }
 
     #[test]
-    fn every_clip_is_as_long_as_it_is_asked_to_be() {
+    fn a_clip_is_as_long_as_it_is_asked_to_be() {
         // Ten seconds of 30 frames, and each begins a second into them: 270 are left.
         let (timeline, ids) = with(&[(0, 150), (150, 100), (300, 60), (400, 30)]);
-        let [a, b, c, d] = [0, 1, 2, 3].map(|i| ids[i].0);
-        // They begin where they did, and leave a gap or fill one.
-        let is = long(&timeline, &[a, b, c, d], 90, false);
-        assert_eq!(places(&is), [[(0, 90), (150, 240), (300, 390), (400, 490)]]);
+        let is = |n: usize, to| places(&long(&timeline, ids[n], to, false))[0][n];
+        // It begins where it did, and leaves a gap or fills one.
+        assert_eq!([is(0, 90), is(1, 120)], [(0, 90), (150, 270)]);
+        assert_eq!(is(0, 0), (0, 1));
         // As far as the next one, and as far as there is something to play.
-        let is = long(&timeline, &[b, c, d], 500, false);
-        assert_eq!(
-            places(&is),
-            [[(0, 150), (150, 300), (300, 400), (400, 670)]]
-        );
+        assert_eq!([is(0, 500), is(1, 500)], [(0, 150), (150, 300)]);
+        assert_eq!(is(3, 500), (400, 670));
         // What crosses goes on crossing for as long as it did.
         let (crossing, two) = with(&[(0, 100), (90, 60)]);
-        let is = long(&crossing, &[two[0].0], 200, false);
+        let is = long(&crossing, two[0], 200, false);
         assert_eq!(places(&is), [[(0, 100), (90, 150)]]);
-        let is = long(&timeline, &[a], 0, false);
-        assert_eq!(places(&is), [[(0, 1), (150, 250), (300, 360), (400, 430)]]);
     }
 
     #[test]
-    fn what_comes_after_each_goes_along_where_it_ripples() {
+    fn what_comes_after_goes_along_where_it_ripples() {
         let (timeline, ids) = with(&[(0, 150), (150, 100), (250, 60), (400, 30)]);
-        let [a, b, c, d] = [0, 1, 2, 3].map(|i| ids[i].0);
-        // One after another as they were, with the gap there was before the last.
-        let is = long(&timeline, &[a, b, c, d], 90, true);
-        assert_eq!(places(&is), [[(0, 90), (90, 180), (180, 270), (360, 450)]]);
-        let is = long(&timeline, &[a, b, c, d], 200, true);
-        let three = [(0, 200), (200, 400), (400, 600)];
-        assert_eq!(places(&is), [[&three[..], &[(690, 890)]].concat()]);
-        // Keys over what is cut off go, and the last is with the last clip.
-        let mut keys = keyed(&[0, 100, 245, 400]);
-        lasting(&timeline, &set(&[a, b, c, d]), |_| 90, Some(&mut keys), ten);
-        let left = keys[0].1.keys().iter().map(|key| (key.at, key.value));
-        assert_eq!(left.collect::<Vec<_>>(), [(0, 0.0), (360, 400.0)]);
-        // One alone.
-        let is = long(&timeline, &[b], 40, true);
-        assert_eq!(
-            places(&is),
-            [[(0, 150), (150, 190), (190, 250), (340, 370)]]
-        );
+        let is = long(&timeline, ids[1], 40, true);
+        let shorter = [(0, 150), (150, 190), (190, 250), (340, 370)];
+        assert_eq!(places(&is), [shorter]);
+        let is = long(&timeline, ids[1], 200, true);
+        let longer = [(0, 150), (150, 350), (350, 410), (500, 530)];
+        assert_eq!(places(&is), [longer]);
     }
 
     #[test]
@@ -128,15 +77,13 @@ mod tests {
             c.link = Some(77);
         });
         let linked = timeline.apply(&linked).unwrap();
-        // Two that are linked are drawn once, both as far as the first.
-        let (is, done) = lasting(&linked, &set(&[ids[0].0, ids[1].0]), |_| 45, None, ten);
+        let is = long(&linked, ids[0], 45, false);
         assert_eq!(places(&is), [[(0, 45), (100, 145)]]);
-        assert_eq!(done.len(), 2);
         // At twice the speed nine seconds are half as long.
         let sped = timeline
-            .apply(&speeding(&timeline, ids[1], 2.0, ten))
+            .apply(&pacing(&timeline, ids[1], 2.0, ten))
             .unwrap();
-        let is = long(&sped, &[ids[1].0], 900, false);
+        let is = long(&sped, ids[1], 900, false);
         assert_eq!(places(&is)[0][1], (100, 235));
         assert_eq!(is.clip(ids[1]).unwrap().from, 1.0);
     }

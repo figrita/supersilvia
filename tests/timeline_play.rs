@@ -22,12 +22,9 @@ use supersilvia::audio::tape::{Stereo, Takes, Tape};
 use supersilvia::graph::{NodeId, PortRef, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
 use supersilvia::mixer::Channel;
-use supersilvia::timeline::curve::{Curve, Ease, Key};
 use supersilvia::timeline::edit::{Change, Edit, cutting};
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{
-    Clip, ClipId, Knob, Layers, Picture, RowId, RowKind, Source, Timeline,
-};
+use supersilvia::timeline::{Clip, ClipId, Layers, Picture, RowId, RowKind, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::video::clip::{Codec, poster_path};
@@ -213,27 +210,6 @@ fn piece(clip: Clip, from: f64, speed: f64) -> Clip {
     }
 }
 
-/// `clip` faster and slower: over eight frames from 1 to 3, `n` of them being `n + n² / 8`; two at
-/// 3; over four down to a half, `3n - 5n² / 16`; and on at that.
-fn ramped(mut clip: Clip) -> Clip {
-    let keys = [(0, 1.0), (8, 3.0), (10, 3.0), (14, 0.5)].map(|(at, value)| Key {
-        at,
-        value,
-        ease: Ease::Straight,
-    });
-    let curve = Curve::try_from(keys.to_vec()).unwrap();
-    clip.curves.insert(Knob::Speed, curve);
-    clip
-}
-
-/// The frames of its file that shows from the fourth on, and from the fortieth back.
-const RAMPED: [u64; 20] = [
-    4, 5, 6, 8, 10, 12, 14, 17, 20, 23, 26, 28, 30, 32, 33, 33, 34, 34, 35, 35,
-];
-const BACK: [u64; 20] = [
-    40, 38, 37, 35, 34, 31, 29, 26, 24, 21, 18, 15, 13, 11, 11, 10, 10, 9, 9, 8,
-];
-
 /// **Every frame of the timeline shows its own frame of the file**, forward, backward, held and
 /// at twice the speed, wherever the playhead is put and in whatever order.
 #[test]
@@ -276,24 +252,6 @@ fn every_frame_shows_its_own_frame_of_the_file() {
         let want = want[frame];
         show.until("the frame played to", |s| s.shows() == want);
         show.app.transport(Transport::Play);
-    }
-}
-
-/// The same of a clip whose speed moves, and a film of it has these frames too:
-/// `a_film_of_a_ramp_has_the_frames_that_are_shown`.
-#[test]
-fn every_frame_of_a_ramp_shows_its_own_frame_of_the_file() {
-    let mut show = Show::new("tl-ramp");
-    let Some(video) = show.video("a") else { return };
-    show.put(vec![
-        ramped(piece(clip(10, &video, 0, 20), 4.0, 1.0)),
-        ramped(piece(clip(11, &video, 20, 20), 40.0, -1.0)),
-    ]);
-    let want = [RAMPED, BACK].concat();
-    for frame in (0..40).chain([31, 3, 24, 19, 8, 0]) {
-        show.seek(frame);
-        let want = Some(want[frame as usize]);
-        show.until("the frame", |s| s.shows() == want);
     }
 }
 

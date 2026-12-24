@@ -161,11 +161,11 @@ impl App {
             return;
         }
         let desk = self.desks.get(&node);
-        let mut keys = desk.and_then(|desk| desk.along(self.doc.graph(), node));
-        let (changes, ids) = ripple::pasting(timeline, &clips, at, keys.as_mut());
+        let mut along = desk.and_then(|desk| desk.along(self.doc.graph(), node));
+        let (changes, ids) = ripple::pasting(timeline, &clips, at, along.as_mut());
         let ids: BTreeSet<ClipId> = ids.into_iter().collect();
         let (fps, end) = (timeline.fps, end_of(&changes, &ids).unwrap_or(at));
-        let edit = Edit::new("Paste clips", changes).along(keys);
+        let edit = Edit::new("Paste clips", changes).along(along);
         if let Err(e) = self.apply(Command::EditTimeline { node, edit }) {
             self.fail(format!("not pasted: {e}"));
             return;
