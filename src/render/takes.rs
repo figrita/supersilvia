@@ -24,8 +24,8 @@
 //! an Output through those alone every take would be the same picture, so there are none
 //! ([`super::OutputRenderer::splits`]).
 
+use super::composite::target;
 use super::gpu::Gpu;
-use super::ring::Format;
 use crate::graph::NodeId;
 use crate::timeline::ClipId;
 
@@ -109,28 +109,10 @@ impl Takes {
         let most = if remembers { 2 } else { 1 };
         kept.views.truncate(most);
         if kept.views.len() < most {
-            kept.views.insert(0, target(gpu, size));
+            kept.views.insert(0, target(gpu, "take", size));
         } else {
             kept.views.rotate_right(1);
         }
         kept.views[0].clone()
     }
-}
-
-fn target(gpu: &Gpu, (width, height): (u32, u32)) -> wgpu::TextureView {
-    let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: Some("take"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: Format::Half.texture_format(),
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    texture.create_view(&wgpu::TextureViewDescriptor::default())
 }

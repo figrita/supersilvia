@@ -113,8 +113,7 @@ pub struct Frame {
 impl Frame {
     /// The timeline's own size.
     fn own(self) -> (u32, u32) {
-        let scale = self.scale.max(1);
-        (self.size.0 / scale, self.size.1 / scale)
+        (self.size.0 / self.scale, self.size.1 / self.scale)
     }
 }
 
@@ -518,7 +517,9 @@ impl Composer {
             })
             .or_insert_with(|| Lens::new(gpu, clip.size));
         lens.used = true;
-        let group = pipelines.beneath_group(gpu, shared, blocks, &target.view);
+        let numbers = (5, blocks, BENEATH);
+        let frame = std::slice::from_ref(&target.view);
+        let group = bound((gpu, shared), &pipelines.beneath_layout, numbers, frame);
         let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         let mut pass = shared::begin(encoder, &lens.view, load, "beneath");
         pass.set_pipeline(&pipelines.beneath);
@@ -618,10 +619,10 @@ impl Composer {
         let views = [first.clone(), second.clone(), under.clone()];
         let at = self.groups.iter().position(|g| g.views == views);
         let at = at.unwrap_or_else(|| {
-            let group = pipelines.group(gpu, shared, blocks, &views);
+            let numbers = (0, blocks, BLOCK);
             self.groups.push(Group {
+                bound: bound((gpu, shared), &pipelines.layout, numbers, &views),
                 views,
-                bound: group,
                 used: true,
             });
             self.groups.len() - 1
@@ -633,17 +634,21 @@ impl Composer {
 
 impl Lens {
     fn new(gpu: &Gpu, size: (u32, u32)) -> Self {
-        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT;
         Self {
             size,
-            view: picture(gpu, "beneath", size, usage)
-                .create_view(&wgpu::TextureViewDescriptor::default()),
+            view: target(gpu, "beneath", size),
             used: true,
         }
     }
 }
 
-/// A picture of the compositor's own, of a frame's format.
+/// What a picture on the way to a frame is drawn into and sampled from.
+pub(super) fn target(gpu: &Gpu, label: &str, size: (u32, u32)) -> wgpu::TextureView {
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT;
+    picture(gpu, label, size, usage).create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// A texture of a frame's format.
 fn picture(gpu: &Gpu, label: &str, size: (u32, u32), usage: wgpu::TextureUsages) -> wgpu::Texture {
     gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
@@ -746,36 +751,8 @@ impl Pipelines {
             entry(5, numbers(BENEATH)),
         ]);
         let pipeline = |layout, (module, fragment), blend| {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("timeline"),
-                bind_group_layouts: &[Some(layout)],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("timeline"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some(wgsl::VERTEX_ENTRY),
-                    buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some(fragment),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: Format::Half.texture_format(),
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
+            let format = Format::Half.texture_format();
+            shared::fullscreen_from(device, module, layout, format, "timeline", fragment, blend)
         };
         let by = |src_factor, dst_factor| wgpu::BlendComponent {
             src_factor,
@@ -808,64 +785,34 @@ impl Pipelines {
             beneath_layout,
         })
     }
+}
 
-    fn group(
-        &self,
-        gpu: &Gpu,
-        shared: &Shared,
-        blocks: &wgpu::Buffer,
-        views: &[wgpu::TextureView; 3],
-    ) -> wgpu::BindGroup {
-        let view = |i: usize| wgpu::BindingResource::TextureView(&views[i]);
-        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
-        gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("timeline"),
-            layout: &self.layout,
-            entries: &[
-                entry(
-                    0,
-                    wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: blocks,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(BLOCK as u64),
-                    }),
-                ),
-                entry(
-                    1,
-                    wgpu::BindingResource::Sampler(shared.sampler(Sampler::MirrorLinear)),
-                ),
-                entry(2, view(0)),
-                entry(3, view(1)),
-                entry(4, view(2)),
-            ],
-        })
-    }
-
-    /// What the frame so far is drawn through into a clip's picture of it.
-    fn beneath_group(
-        &self,
-        gpu: &Gpu,
-        shared: &Shared,
-        blocks: &wgpu::Buffer,
-        frame: &wgpu::TextureView,
-    ) -> wgpu::BindGroup {
-        let sampler = shared.sampler(Sampler::MirrorLinear);
-        let numbers = wgpu::BufferBinding {
-            buffer: blocks,
-            offset: 0,
-            size: wgpu::BufferSize::new(BENEATH as u64),
-        };
-        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
-        gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("beneath"),
-            layout: &self.beneath_layout,
-            entries: &[
-                entry(1, wgpu::BindingResource::Sampler(sampler)),
-                entry(2, wgpu::BindingResource::TextureView(frame)),
-                entry(5, wgpu::BindingResource::Buffer(numbers)),
-            ],
-        })
-    }
+/// What a pass draws with: `size` bytes of `blocks` at a time, bound at `at`, the sampler, and its
+/// pictures from 2 on.
+fn bound(
+    (gpu, shared): (&Gpu, &Shared),
+    layout: &wgpu::BindGroupLayout,
+    (at, blocks, size): (u32, &wgpu::Buffer, usize),
+    pictures: &[wgpu::TextureView],
+) -> wgpu::BindGroup {
+    let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+    let numbers = wgpu::BufferBinding {
+        buffer: blocks,
+        offset: 0,
+        size: wgpu::BufferSize::new(size as u64),
+    };
+    let sampler = shared.sampler(Sampler::MirrorLinear);
+    let mut entries = vec![
+        entry(at, wgpu::BindingResource::Buffer(numbers)),
+        entry(1, wgpu::BindingResource::Sampler(sampler)),
+    ];
+    let pictures = pictures.iter().map(wgpu::BindingResource::TextureView);
+    entries.extend((2..).zip(pictures).map(|(at, view)| entry(at, view)));
+    gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("timeline"),
+        layout,
+        entries: &entries,
+    })
 }
 
 // ------------------------------------------------------------------------------- the numbers
@@ -1018,7 +965,7 @@ fn sides(shot: &Shot, texels: (u32, u32), frame: Frame) -> ([f64; 2], [f64; 2]) 
     // made of words draws.
     let odd = [texels.0 ^ own.0, texels.1 ^ own.1].map(|odd| f64::from(odd & 1));
     let shown = f64::from(shot.scale) / f64::from(shot.fine);
-    let half = 0.5 * f64::from(frame.scale.max(1)) * shown;
+    let half = 0.5 * f64::from(frame.scale) * shown;
     let off = [
         if shot.mirror { -half } else { half } * odd[0],
         half * odd[1],
@@ -1128,7 +1075,7 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
     // timeline's, averaging the frame down gives them back.
     let scale = f64::from(frame.scale);
     let whole_pixels = (0..2).all(|i| (whole[i] - texels[i] * scale).abs() < 1e-3);
-    let sharp = if whole_pixels { frame.scale.max(1) } else { 1 };
+    let sharp = if whole_pixels { frame.scale } else { 1 };
 
     let shorter = (to[0] - from[0]).min(to[1] - from[1]).max(0.0);
     // An edge that fades is at least as round as it is wide: along a sharp corner two fades would

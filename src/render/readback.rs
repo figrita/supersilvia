@@ -367,6 +367,7 @@ impl Blit {
                 wgpu::TextureFormat::Rgba8Unorm,
                 "picture",
                 STRAIGHT_ENTRY,
+                None,
             ),
             byte: pipeline(wgpu::TextureFormat::Rgba8Unorm),
             half: pipeline(wgpu::TextureFormat::Rgba16Float),
