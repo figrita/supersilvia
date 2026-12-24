@@ -1373,7 +1373,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `chromakey` |
+| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `chromakey`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
@@ -1739,6 +1739,32 @@ what is kept — the picture with its alpha times the key — is laid over the B
 Porter–Duff over, so the Background shows through a transparent picture as it does through a
 keyed color. It publishes that key as `mask`, 1 where the picture stays, so Mix and Layer
 Blend can do the stacking.
+
+**Mask (`mask`) shows a picture through a shape**: a Line, which keeps one side of it, a Band, a
+Circle, a Rectangle, a Heart or a Star. The shape has a place, a Width and a Height, a Rotation and a
+Feather, each a port, and Invert keeps what is outside it. A new one is a circle in the middle, a
+third of the frame's height either way. What is left is the picture times the coverage, whole colors
+as the graph holds them, so a picture that was half transparent is half transparent inside the shape;
+the coverage is the `mask` beside it. It sits with the color maps by Chroma Key's test: it reads the
+texel under the fragment and no other.
+
+- **A feather is as wide all the way round.** The coverage is a ramp of the distance to the outline
+  after the shape is stretched, and it is centered on the outline, so a feather does not make a shape
+  larger. The distances are true ones. An oval has none that can be written down, and is stepped to
+  in three steps.
+- **An edge is one pixel of a 720-high frame at its hardest**, at a Feather of 0. No node reads how
+  many pixels it is drawn into, so an edge is as wide a part of the picture in a small window as in
+  an export.
+- **A shape closed to nothing leaves nothing.** Thinner than its feather it fades, so a Band can open
+  from a Height of 0.
+- **A Star and a Heart are regular at a Width and a Height that are equal.** A Star's points are on
+  the oval of that size, and it turns about its middle, so it spins in place.
+- Round is for a Rectangle alone, and at 1 its shorter side is half a circle, as a clip's is on a
+  timeline. A Line has no size, and a Band only a Height.
+
+It is a node beside `regionabsolute` and `regionsized`, whose rectangle does not turn and which say
+what is drawn outside it, and beside `circle` and `star`, which draw a shape in a color and take no
+picture.
 
 `stargate` is the one `Effect` that reads a *second* picture somewhere other than under the
 fragment. A thin slit shows the live picture and everywhere else is last frame, shifted along
