@@ -111,10 +111,16 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     });
 }
 
-/// What the panel is headed: the clip's own name and what it is, or how many there are.
+/// What the panel is headed: the clip's own name, what it is and whether it is off, or how many
+/// there are.
 fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, String) {
     let Some(clip) = subject else {
         return (format!("{} clips", clips.len()), String::new());
+    };
+    let off = |kind: &str| match (clip.off, kind) {
+        (false, _) => kind.to_owned(),
+        (true, "") => "Off".to_owned(),
+        (true, _) => format!("{kind}, off"),
     };
     let kind = match &clip.source {
         Source::Video(_) if clips.len() > 1 => "Video and sound",
@@ -123,7 +129,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Sound(_) => "Sound",
         Source::Output(_) if view.chains.home(clip).is_some() => {
             // Its effects, as on its row: the clip is nothing else.
-            return (naming::called(view, clip), "Adjustment".to_owned());
+            return (naming::called(view, clip), off("Adjustment"));
         }
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
@@ -131,7 +137,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Color(paint) if paint.to.is_none() => "",
         Source::Color(_) => "Color",
     };
-    (view.media.name(&clip.source), kind.to_owned())
+    (view.media.name(&clip.source), off(kind))
 }
 
 /// Where a picture is and how it goes onto what is behind it.
