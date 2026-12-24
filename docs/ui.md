@@ -4461,7 +4461,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. Where a line is
-  said already, `C` selects it. *Captions from a file…*, in an empty place's menu, asks for one as
+  said already, `C` selects it. *Add line* in the panel puts one after it instead
+  (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`).
 - **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
   on a picture row puts one over what is below.

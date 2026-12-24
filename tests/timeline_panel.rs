@@ -702,22 +702,34 @@ fn captioned<'a>() -> Tab<'a> {
     tab
 }
 
-/// *Add line* puts one where nothing is said, and where something is, it says so.
+/// *Add line* puts one where nothing is said, and where something is, after it, with the playhead
+/// on it and its words chosen: so lines are typed one after another.
 #[test]
-fn a_line_is_added_where_there_is_room_and_refused_aloud_where_there_is_none() {
+fn lines_are_added_one_after_another() {
     let mut tab = captioned();
     let add = |tab: &mut Tab<'_>| {
         tab.h.get_by_label("add caption").click();
         tab.h.run_steps(2);
     };
+    let starts = |tab: &Tab<'_>| -> Vec<_> { tab.timeline().clips().map(|c| c.start).collect() };
+    assert_eq!(starts(&tab), [0, 90]);
     tab.seek(1.0);
     add(&mut tab);
-    assert_eq!(tab.timeline().clips().count(), 2);
-    let said = tab.h.state().toast().unwrap_or_default().to_owned();
-    assert!(said.contains("already"), "{said:?}");
-    tab.seek(2.5);
+    assert_eq!(starts(&tab), [0, 60, 90], "in the gap after the first");
+    tab.h.event(egui::Event::Text("between".into()));
+    tab.h.run_steps(2);
     add(&mut tab);
-    assert_eq!(tab.timeline().clips().count(), 3);
+    let last = tab.timeline().clips().last().unwrap().clone();
+    assert_eq!(starts(&tab)[..3], [0, 60, 90]);
+    let two = tab.timeline().clips().nth(1).unwrap().source.clone();
+    assert!(matches!(two, Source::Text(words) if words.text == "between"));
+    tab.h.run_steps(4);
+    let at = tab.h.state().snapshot().heads[&tab.node].at;
+    assert_eq!(
+        tab.timeline().fps.frame(at),
+        last.start,
+        "past the one that was there"
+    );
 }
 
 /// Texts set in two styles have none in common.
@@ -820,10 +832,10 @@ fn a_tick_that_only_some_texts_have_is_between() {
 #[test]
 fn the_captions_stay_listed_when_the_chosen_line_goes() {
     let mut tab = captioned();
-    tab.h.get_by_label("take out caption 00:00.00").click();
+    tab.h.get_by_label("take out caption 00:00:00").click();
     tab.h.run_steps(2);
     assert_eq!(tab.timeline().clips().count(), 1);
-    let next = "take out caption 00:03.00";
+    let next = "take out caption 00:03:00";
     assert!(tab.h.query_by_label(next).is_some());
     // One that was not chosen goes without choosing another.
     tab.seek(1.0);
