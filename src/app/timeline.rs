@@ -221,8 +221,8 @@ impl App {
         let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
-        if let Some((source, part, to)) = out.landed {
-            self.expect_on_timeline(node, (source, part), to);
+        if let Some((media, to)) = out.landed {
+            self.expect_on_timeline(node, media, to);
         }
         for command in out.transport {
             self.timeline_transport(node, command);

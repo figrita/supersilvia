@@ -4193,6 +4193,12 @@ import, removal or look at the project tab found, and never reads the folder its
 | a node that plays its kind | that node plays it instead. A node that does not is only in the way of the canvas |
 | the sources above the tiles | the Main Input plays it: a clip, a picture or a GIF is its video, a sound its audio. Not an edit, as nothing on the panel is |
 
+**Several go together** (`Chosen`). A click chooses a file, one with `Ctrl` (`⌘` on a Mac) adds it
+or takes it out, and one with `Shift` chooses all from the last to this one. A drag of one of them
+has them all, in the order they were chosen in, and their number is on the picture in the hand. On
+the canvas they are a node each, a step apart; on a node or the sources it is the first of them. A
+drag or a right click on one that is not chosen is for that one.
+
 While it is held its picture is at the pointer, what would take it is outlined, and a line at the
 top of the canvas says what letting go would do, as they do for [a file held over the
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
@@ -4202,9 +4208,9 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
 workspace counted; a clip's is found by its effects too, and says them under the pointer; a
 timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves. A double click, a drop on the picture, which has a line round it while
-something is carried there, or **Add to Timeline 1** on a right click, adds it at the
-playhead, or for a picture after the clips there, at the first moment with room for all of it
+and put it down themselves, several files one after another and as one step. A double click, a drop on the picture, which has a line round it while
+something is carried there, or **Add to Timeline 1** on a right click, which is **Add 3 to
+Timeline 1** where that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first moment with room for all of it
 (`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
 the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
 clip, so a double click on one goes to its details as it does over a patch.

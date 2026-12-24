@@ -1116,6 +1116,11 @@ fn given(fps: Fps, source: &Source, shape: Shape) -> Frames {
     whole(fps.frames(seconds))
 }
 
+/// What an edit that puts this many files down is called.
+pub fn adding(files: usize) -> &'static str {
+    if files == 1 { "Add clip" } else { "Add clips" }
+}
+
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
 /// clips it makes, none of which crosses one that is there. A video brings its sound, linked. The
 /// first video on a timeline nobody has set gives it its frame, where it can be one, and its rate,

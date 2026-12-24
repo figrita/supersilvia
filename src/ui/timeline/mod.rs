@@ -261,7 +261,7 @@ pub struct Drawn {
     pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     /// What was let go of over the picture, or over the rows before it was measured: with the part
     /// of it that is marked, and where.
-    pub landed: Option<(Source, Option<Part>, LetGo)>,
+    pub landed: Option<(Vec<Picked>, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
     /// A line for the status bar.
@@ -344,14 +344,21 @@ impl Drawn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CarriedPatch(pub NodeId);
 
-/// What is in the hand, as what a clip would play, with the part of it that is marked in Media.
-fn in_hand(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Option<Part>)> {
+/// What a clip is to play, and the part of it that is marked in Media.
+pub type Picked = (Source, Option<Part>);
+
+/// What is in the hand, as what clips would play. `None` where none of it is anything one can.
+fn in_hand(ctx: &egui::Context, media: &dyn Media) -> Option<Vec<Picked>> {
     if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
-        return Some((Source::Output(patch.0), None));
+        return Some(vec![(Source::Output(patch.0), None)]);
     }
-    let file = egui::DragAndDrop::payload::<Carried>(ctx)?;
-    let source = source_of(&file.0).filter(|s| media.state(s) != State::Missing)?;
-    Some((source, file.1))
+    let files = egui::DragAndDrop::payload::<Carried>(ctx)?;
+    let clips = files.0.iter().filter_map(|(file, part)| {
+        let source = source_of(file).filter(|s| media.state(s) != State::Missing)?;
+        Some((source, *part))
+    });
+    let clips: Vec<Picked> = clips.collect();
+    (!clips.is_empty()).then_some(clips)
 }
 
 /// Nothing is in the hand: what was is put down, so nothing else it passed over has it too.
@@ -360,14 +367,15 @@ fn put_down(ctx: &egui::Context) {
     egui::DragAndDrop::take_payload::<CarriedPatch>(ctx);
 }
 
-/// What is in the hand over the rows, as the clip it would be, and what is known of it once it has
-/// been measured. No part is marked of one that has not been.
-fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Option<Shape>)> {
-    let (source, part) = in_hand(ctx, media)?;
-    Some(match media.shape(&source) {
+/// What is in the hand over the rows, as the clips it would be, and what is known of each once it
+/// has been measured. No part is marked of one that has not been.
+fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<Vec<(Source, Option<Shape>)>> {
+    let clips = in_hand(ctx, media)?.into_iter();
+    let clips = clips.map(|(source, part)| match media.shape(&source) {
         Some(shape) => (source.measured(shape), Some(shape.cut_to(part))),
         None => (source, None),
-    })
+    });
+    Some(clips.collect())
 }
 
 /// A file as a clip's source, by what its name says it is. `None` where no row holds one.

@@ -24,13 +24,14 @@ use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
-    Clip, ClipId, Frames, Head, Knob, Mark, Part, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View, Voice,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, Picked, State, View,
+    Voice,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -197,7 +198,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Source, Option<Part>, LetGo)>,
+    landed: Vec<(Vec<Picked>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -296,7 +297,7 @@ impl Stage {
             }
             Some(source) => {
                 let file = source.asset().unwrap().to_owned();
-                egui::DragAndDrop::set_payload(ui.ctx(), Carried(file, None));
+                egui::DragAndDrop::set_payload(ui.ctx(), Carried(vec![(file, None)]));
             }
             None => {}
         }
@@ -1710,7 +1711,8 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     let_go(&mut h, to);
     assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
     let landed = std::mem::take(&mut h.state_mut().landed);
-    assert_eq!(landed, [(video("assets/new.mp4"), None, LetGo::At(171, 0))]);
+    let new = vec![(video("assets/new.mp4"), None)];
+    assert_eq!(landed, [(new.clone(), LetGo::At(171, 0))]);
 
     // On a clip, to be what it plays.
     let to = at(&h, 40.0, "Picture 1");
@@ -1722,10 +1724,7 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
     h.run_steps(2);
     let landed = std::mem::take(&mut h.state_mut().landed);
-    assert_eq!(
-        landed,
-        [(video("assets/new.mp4"), None, LetGo::On(ClipId(10)))]
-    );
+    assert_eq!(landed, [(new, LetGo::On(ClipId(10)))]);
     assert_eq!(steps(&h), 0);
 }
 
