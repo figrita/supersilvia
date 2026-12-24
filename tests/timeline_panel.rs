@@ -1588,6 +1588,8 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
         assert_eq!((clip.start, clip.length), (20 * i64::from(id - 10), 5));
     }
     // What is clicked next goes on from there.
+    tab.h.get_by_label("plays Reverse").scroll_to_me();
+    tab.h.run_steps(8);
     tab.h.get_by_label("plays Reverse").click();
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
