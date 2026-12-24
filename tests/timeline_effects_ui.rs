@@ -404,6 +404,31 @@ fn an_effect_folds() {
     assert_eq!(rows(&tab), (true, true));
 }
 
+/// A Color Look is an effect as any is, and its file is chosen in the panel.
+#[test]
+fn a_color_look_has_its_file_in_the_panel() {
+    let mut tab = Tab::new();
+    tab.add("lut");
+    let [("lut", look)] = tab.effects(10)[..] else {
+        panic!("{:?}", tab.effects(10));
+    };
+    assert!(tab.says(&format!("lut{look}.amount ")));
+
+    let path = std::env::temp_dir().join(format!("ssv-effect-{}.cube", std::process::id()));
+    std::fs::write(&path, "LUT_1D_SIZE 2\n1 1 1\n0 0 0\n").unwrap();
+    let app = tab.h.state_mut();
+    app.answer_file_dialogs(Some(path.clone()));
+    let steps = tab.steps();
+    let file = tab.rect_of(&format!("lut{look}.file")).center();
+    tab.press(file, PointerButton::Primary);
+    tab.h.run_steps(4);
+    let node = tab.h.state().graph().get(look).unwrap();
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(node.option("file"), format!("assets/{name}"));
+    assert_eq!(tab.steps(), steps + 1);
+    std::fs::remove_file(path).unwrap();
+}
+
 /// Clips of one patch show its effects together, and those of two only what adds one.
 #[test]
 fn several_clips_show_the_effects_of_the_patch_they_share() {

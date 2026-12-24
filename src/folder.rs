@@ -127,12 +127,20 @@ pub const MOST_TEXT: u64 = 64 << 20;
 /// Read a project or workspace file.
 ///
 /// # Errors
-/// It is not there, is not an [ordinary file](check), is over [`MOST_TEXT`] or is not text.
+/// As [`read_bytes`], or it is not text.
 pub fn read(path: &Path) -> std::io::Result<String> {
+    String::from_utf8(read_bytes(path)?).map_err(std::io::Error::other)
+}
+
+/// Read a file of text whose encoding is not known.
+///
+/// # Errors
+/// It is not there, is not an [ordinary file](check) or is over [`MOST_TEXT`].
+pub fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     use std::io::Read as _;
     check(path)?;
     let file = std::fs::File::open(path)?;
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     let too_large = || {
         let most = MOST_TEXT >> 20;
         std::io::Error::other(format!("it is larger than {most} MB"))
@@ -140,10 +148,10 @@ pub fn read(path: &Path) -> std::io::Result<String> {
     if file.metadata()?.len() > MOST_TEXT {
         return Err(too_large());
     }
-    if file.take(MOST_TEXT + 1).read_to_string(&mut text)? as u64 > MOST_TEXT {
+    if file.take(MOST_TEXT + 1).read_to_end(&mut bytes)? as u64 > MOST_TEXT {
         return Err(too_large());
     }
-    Ok(text)
+    Ok(bytes)
 }
 
 /// [`read`], of a file of the project at `root`.

@@ -4,11 +4,12 @@
 //! large and how fast it is.
 //!
 //! A clip's picture is one frame of it, a picture's is itself made small, and a sound's is the
-//! shape of its loudness, white on nothing so it is drawn in whatever color the theme says.
+//! shape of its loudness, white on nothing so it is drawn in whatever color the theme says. A
+//! color look's is what it does to every hue and to the grays.
 //! Each is written into the project's `cache/` the first time and read back after that.
 
 use super::png::Image;
-use super::{clip, file, png, stills};
+use super::{clip, cube, file, png, stills};
 use crate::nodes::Accepts;
 use crate::timeline::Shape;
 use std::collections::HashMap;
@@ -21,15 +22,23 @@ pub enum Kind {
     Clip,
     Sound,
     Model,
+    /// A table of what each color turns into.
+    Look,
     Other,
 }
 
 impl Kind {
     pub fn of(name: &str) -> Self {
-        [Self::Picture, Self::Clip, Self::Sound, Self::Model]
-            .into_iter()
-            .find(|kind| kind.accepts().matches(name))
-            .unwrap_or(Self::Other)
+        [
+            Self::Picture,
+            Self::Clip,
+            Self::Sound,
+            Self::Model,
+            Self::Look,
+        ]
+        .into_iter()
+        .find(|kind| kind.accepts().matches(name))
+        .unwrap_or(Self::Other)
     }
 
     /// The files of this kind, as a dialog filters to them.
@@ -39,6 +48,7 @@ impl Kind {
             Self::Clip => Accepts::VIDEO,
             Self::Sound => Accepts::AUDIO,
             Self::Model => Accepts::MODEL,
+            Self::Look => Accepts::LOOK,
             Self::Other => Accepts::ANY,
         }
     }
@@ -49,6 +59,7 @@ impl Kind {
             Self::Clip => "Video",
             Self::Sound => "Audio",
             Self::Model => "3D model",
+            Self::Look => "Color look",
             Self::Other => "File",
         }
     }
@@ -58,8 +69,9 @@ impl Kind {
 /// cannot be read.
 pub type Shapes = HashMap<String, Result<Shape, String>>;
 
-/// The shape a sound's picture is drawn in: a bar every [`STEP`] pixels, [`BAR`] wide.
-const SOUND: (u32, u32) = (clip::POSTER_WIDTH, 180);
+/// The shape a sound's picture and a look's are drawn in.
+const CARD: (u32, u32) = (clip::POSTER_WIDTH, 180);
+/// A sound's is a bar every [`STEP`] pixels, [`BAR`] wide.
 const STEP: u32 = 4;
 const BAR: u32 = 2;
 
@@ -80,7 +92,7 @@ pub fn shape(path: &Path, kind: Kind) -> Option<Result<Shape, String>> {
             size: Some(size),
             ..Shape::default()
         })),
-        Kind::Model | Kind::Other => None,
+        Kind::Model | Kind::Look | Kind::Other => None,
     }
 }
 
@@ -96,6 +108,9 @@ pub fn poster(cache: &Path, path: &Path, kind: Kind) -> Option<Image> {
         Kind::Clip => clip::write_poster(path, &kept).and_then(|()| png::read(&kept)),
         Kind::Sound => crate::audio::track::peaks(path)
             .map(|peaks| bars(&peaks))
+            .and_then(|image| png::write(&kept, &image).map(|()| image)),
+        Kind::Look => cube::Table::open(path)
+            .map(|look| look.picture(CARD))
             .and_then(|image| png::write(&kept, &image).map(|()| image)),
         Kind::Model | Kind::Other => return None,
     };
@@ -131,7 +146,7 @@ fn picture(path: &Path, kept: &Path) -> Result<Image, String> {
 
 /// The shape of a sound: its peaks as bars about the middle, the loudest the full height.
 fn bars(peaks: &[f32]) -> Image {
-    let (width, height) = SOUND;
+    let (width, height) = CARD;
     let mut image = Image::new(width, height);
     let count = width / STEP;
     let top = peaks.iter().copied().fold(0.01, f32::max);
@@ -171,6 +186,25 @@ mod tests {
         // A sound too short for a bar each, and none at all, are still a line.
         assert!(bars(&[0.5]).rgba.iter().any(|b| *b > 0));
         assert!(bars(&[]).rgba.iter().any(|b| *b > 0));
+    }
+
+    /// A look's card is made once and kept, and what is no look has none.
+    #[test]
+    fn a_looks_picture_is_kept() {
+        let dir = std::env::temp_dir().join(format!("ssv-look-card-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (good, bad) = (dir.join("good.cube"), dir.join("bad.cube"));
+        std::fs::write(&good, "LUT_1D_SIZE 2\n0 0 0\n1 0 0\n").unwrap();
+        std::fs::write(&bad, "LUT_1D_SIZE 2\n0 0 0\n").unwrap();
+        let cache = dir.join("cache");
+        let card = |path| poster(&cache, path, Kind::of("a.cube"));
+        let made = card(&good).expect("a picture");
+        assert_eq!((made.width, made.height), CARD);
+        assert!(made.rgba.as_chunks::<4>().0.iter().all(|p| p[1] == 0));
+        let kept = clip::poster_path(&cache, &good).unwrap();
+        assert!(kept.is_file() && card(&good) == Some(made));
+        assert!(card(&bad).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The Main Input shows every clip and every picture there is, and nothing else.

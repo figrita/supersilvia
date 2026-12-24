@@ -1160,6 +1160,35 @@ fn export_writes_the_file_the_picture_and_the_assets_beside_it() {
     );
 }
 
+/// A look's file goes where its workspace does, and one that is gone is said.
+#[test]
+fn a_color_look_is_exported_with_its_workspace() {
+    let dir = dir("export-look");
+    let project = Project::new(dir.join("friday"));
+    let mut graph = Graph::new();
+    let node = add(&mut graph, "lut", Pos2::ZERO);
+    let look = media(
+        &dir,
+        "elsewhere/warm.cube",
+        b"LUT_1D_SIZE 2\n0 0 0\n1 1 1\n",
+    );
+    let reference = project.import_asset(&look).unwrap();
+    let options = &mut graph.get_mut(node).unwrap().options;
+    options.insert("file", reference.clone());
+
+    let (first, out) = (graph.workspaces()[0].id, dir.join("out"));
+    std::fs::create_dir_all(&out).unwrap();
+    let report = project.export_workspace(&graph, first, &out).unwrap();
+    assert_eq!(report.assets, ["assets/warm.cube"]);
+    assert!(out.join("assets/warm.cube").is_file());
+
+    std::fs::remove_file(project.resolve(&reference)).unwrap();
+    let again = dir.join("again");
+    std::fs::create_dir_all(&again).unwrap();
+    let report = project.export_workspace(&graph, first, &again).unwrap();
+    assert!(report.assets.is_empty() && report.missing.len() == 1);
+}
+
 #[test]
 fn an_export_into_a_project_lands_in_its_folders_and_is_adopted_on_open() {
     let dir = dir("export-into");
