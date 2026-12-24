@@ -1749,8 +1749,7 @@ knows the node by that alone.
   written to the three. A color cabled in is the middle of every band that has no cable of its own.
 
 `Lens` into Color Range into an effect into the Output is that effect on those colors alone, for a
-clip as for any picture. What an effect draws of its own on a clear place, as Mosaic does its border,
-is still drawn there.
+clip as for any picture.
 
 `chromakey` keys a soft edge as the mixture it is. Motion, hair and the lens make pixels that are
 a share `a` of the person and the rest of the screen, and the node works out `a`, takes the

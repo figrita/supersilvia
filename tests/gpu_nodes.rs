@@ -1240,6 +1240,29 @@ fn a_chroma_key_keeps_a_transparent_picture_over_its_background() {
     );
 }
 
+/// A Mosaic's border is as clear as the cell it is round, and over an opaque cell it is the
+/// Border Color.
+#[test]
+fn a_mosaics_border_is_as_clear_as_its_cell() {
+    let drawn = |input: [f32; 4]| {
+        let mut g = Graph::new();
+        let color = swatch(&mut g, input);
+        let mosaic = add(&mut g, "mosaic");
+        set_color(&mut g, mosaic, "borderColor", BLUE);
+        g.connect(PortRef::new(color, "output"), PortRef::new(mosaic, "input"))
+            .unwrap();
+        let out = shown(&mut g, mosaic, "color");
+        rendered(&g, out, 64)
+    };
+    let opaque = drawn([1.0, 0.0, 0.0, 1.0]);
+    assert!(opaque.iter().all(|p| p[3] == 255), "all of it is there");
+    assert!(opaque.contains(&[255, 0, 0, 255]) && opaque.contains(&[0, 0, 255, 255]));
+    let half = drawn(HALF_RED);
+    assert!(half.iter().all(|p| p[3] == 128), "a half of all of it is");
+    assert!(half.contains(&[128, 0, 0, 128]) && half.contains(&[0, 0, 128, 128]));
+    assert!(drawn(CLEAR).iter().all(|p| *p == [0; 4]), "none of it is");
+}
+
 /// Scatter lays each copy over what is under it. Opaque copies over an opaque background
 /// leave each pixel one or the other; half-transparent ones leave every pixel opaque, its red
 /// and blue adding up to the whole, and a pixel under one copy half of each.

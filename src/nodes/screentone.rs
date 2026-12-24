@@ -23,7 +23,8 @@
 //! `halftone` sizes its dots by the color's own channels, read through the prelude's
 //! `unpremultiply`, and prints its ink at the input's alpha through `premultiply`, so a
 //! half-transparent picture prints the same dots at half strength. `mosaic` and `dither` only
-//! mix whole colors, which is exact on premultiplied colors as they are.
+//! mix whole colors, which is exact on premultiplied colors as they are, and `mosaic`'s border is
+//! as clear as the cell it is round: where there is no picture there is no grid.
 //!
 //! `mosaic` publishes `mask` for the cell interior and `halftone` for its ink, which are both
 //! coverage; `dither`'s is its own thresholded output, 1 where the light color won.
@@ -283,7 +284,8 @@ node! {
         .concat()
     }),
     outputs: [
-        VaryingColor "color" "Color" = "    return mix({borderColor}, {input}, mask);",
+        VaryingColor "color" "Color" = "    let flood = {input};
+    return mix({borderColor} * flood.a, flood, mask);",
         VaryingNumber "mask" "Mask" = "    return mask;",
     ],
 }
