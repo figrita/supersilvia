@@ -4420,8 +4420,9 @@ ended. The file is named by the tab. Choosing a clip leaves Export for the clip'
 
 **What a film goes without stops no export and is said** over its button before it is made and under
 it after: the first file that is missing or cannot be read and how many more, with all of them on the
-hover. One on a row that is off counts where that row goes into a patch. A film whose sound goes on for more than half a second after its last picture has *No picture
-after* and the time there too, and a click puts the playhead where that is.
+hover. One on a row that is off counts where that row goes into a patch. A film whose sound goes on
+for more than half a second after its last picture has *No picture after* and the time there too, and a
+click puts the playhead where that is.
 
 ## A timeline's rows
 
@@ -4561,7 +4562,8 @@ without `Ctrl` is this.
 - **Select from here on**, in the menu of a clip and of an empty place, is every clip that starts
   there or after it, on every row.
 - **`E` turns the selection off**, and on again where all of it is (`edit::turning_off`): neither seen
-  nor heard, nor in a film or a file of captions. It is drawn faint and edited as any other.
+  nor heard, nor in a film or a file of captions. It is drawn faint and edited as any other, and [a
+  cable of its own](#rows-in-patches) still carries it.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do, up
   to where a clip would meet one that stays (`edit::nudging`). Pressed again, or held, it is one step.
 - **`T` puts words at the playhead and `C` a line of captions**, on the row of captions in front, which
