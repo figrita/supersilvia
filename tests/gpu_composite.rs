@@ -306,6 +306,14 @@ fn normal(shot: Shot) -> Layer {
     layer(shot, Blend::Normal)
 }
 
+/// The same layer of another clip.
+fn of_clip(id: u32, layer: Layer) -> Layer {
+    Layer {
+        clip: ClipId(id),
+        ..layer
+    }
+}
+
 /// `amount` of the way from one shot to another.
 fn across(first: Shot, second: Shot, method: Method, amount: f32) -> Layer {
     Layer {
@@ -1059,11 +1067,15 @@ fn a_lens_over_a_lens_sees_what_it_did() {
     });
 }
 
-/// An Output under two clips at once is drawn once, from beneath the lower, and both show it.
+/// An Output under two clips at once is drawn for each, from what is beneath that, and its own
+/// frame is the one in front's.
 #[test]
-fn an_output_on_two_rows_is_drawn_from_beneath_the_lower() {
+fn an_output_on_two_rows_is_drawn_from_beneath_each() {
     let mut bench = Bench::new(&[GRAY, BLUE]);
     let invert = bench.lens(&mut patching(), &["invert"], (8, 8));
+    let Picture::Output(node) = invert.picture else {
+        unreachable!("a patch is an Output");
+    };
     let left = Shot {
         crop: [0.0, 0.5, 0.0, 0.0],
         ..invert.clone()
@@ -1080,13 +1092,28 @@ fn an_output_on_two_rows_is_drawn_from_beneath_the_lower() {
         normal(output(1)),
         normal(left),
         normal(small),
-        normal(right),
+        of_clip(2, normal(right)),
     ];
-    let seen = bench.draw((8, 8), layers);
-    seen.holds("one picture twice", |x, _| match x {
+    let seen = bench.draw((8, 8), layers.clone());
+    let turned = [1.0, 1.0, 0.0, 1.0];
+    seen.holds("two pictures", |x, _| match x {
+        ..2 => NEGATIVE,
         2..6 => BLUE,
-        _ => NEGATIVE,
+        _ => turned,
     });
+    let own = |bench: &Bench| {
+        let texture = bench.renderer.texture_of(node).expect("drawn");
+        floats_of(&bench.gpu, &texture)
+    };
+    // The middle row's first pixel, which the clip beneath has turned already, and its last.
+    let frame = own(&bench);
+    let at = |x: usize| -> Color { std::array::from_fn(|c| frame[(4 * 8 + x) * 4 + c]) };
+    near(at(0), GRAY, "turned twice");
+    near(at(7), turned, "what the one in front is of");
+    assert_eq!(bench.renderer.takes(node), 1);
+    bench.draw((8, 8), layers[..2].to_vec());
+    bench.draw((8, 8), layers[..2].to_vec());
+    assert_eq!(bench.renderer.takes(node), 0, "one clip has none");
 }
 
 /// Beneath a transition is the frame under all of it, whichever side the Lens is on.
@@ -1175,7 +1202,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let twice = vec![
         ground.clone(),
         normal(counts.clone()),
-        normal(counts.clone()),
+        of_clip(2, normal(counts.clone())),
     ];
     for (what, layers, beneath) in [
         ("on two rows", twice, 0.75),

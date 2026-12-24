@@ -3,8 +3,8 @@
 //! The clip that is shown through a patch on a timeline, as a picture.
 //!
 //! A clip whose picture goes through an Output ([`Clip::through`](crate::timeline::Clip::through))
-//! is what every Clip node upstream of that Output reads. The Output is drawn once from it, and
-//! the clip shows what the Output drew, so an Invert between the two is an effect on that clip.
+//! is what every Clip node upstream of that Output reads. The Output is drawn from it, and the
+//! clip shows what the Output drew, so an Invert between the two is an effect on that clip.
 //!
 //! **It is the source's own picture**, at its own size and untouched by the clip: where it is put,
 //! its crop, its opacity and its fades are done to what the Output drew. Words are the timeline's
@@ -15,9 +15,10 @@
 //! works out which Outputs read one, the timeline's own node keeps the picture
 //! (`nodes::timeline`), and the synth says which it is for each Output on every tick.
 //!
-//! An Output shows one clip at a time. Where two are shown through it at once it is the one in
-//! front, for both. Off the clip it is the nearest frame of the nearest one, so a patch is not
-//! blank while it is being made, and it is transparent in a patch no clip is shown through.
+//! Where several are shown through one Output at once the Output is drawn for each, and what else
+//! looks at the patch has the one in front. Off the clip it is the nearest frame of the nearest
+//! one, so a patch is not blank while it is being made, and it is transparent in a patch no clip
+//! is shown through.
 
 use crate::nodes::{Category, NodeDef, OutputDef};
 use crate::timeline::Given;

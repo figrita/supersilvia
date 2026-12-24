@@ -326,22 +326,40 @@ the walk can stop between two.
 
 **An Output with a Lens upstream is drawn inside the walk**, just before the first layer that shows
 it. The frame so far is drawn into a picture of that Output's own, then its passes run, then the
-walk goes on. So it is made of this tick's frame, and one over another sees what the lower did. It
-is drawn once a tick: two clips of it show one picture, from beneath the lower, and a clip faded
-out or off the frame draws it all the same, since it may remember its frames. For a transition,
-what is beneath is the frame under the whole layer. `OutputJob::asks` names the Lens ports, which
+walk goes on. So it is made of this tick's frame, and one over another sees what the lower did. A
+clip faded out or off the frame draws it all the same, since it may remember its frames. For a
+transition, what is beneath is the frame under the whole layer. `OutputJob::asks` names the Lens ports, which
 the plan finds over every cable upstream and not only in the shader, since a simulation or a
 measurement may stand between. A Lens is transparent where nothing is beneath it and wherever no
 timeline draws it. A timeline's GPU time is over its whole walk, so it has these Outputs' in it.
 
 **An Output with a Clip upstream reads the clip that is shown through it**, and the clip's layer is
-that Output's frame. The timeline's node says which picture each such Output has this tick
-(`Layers::feeds`), the synth picks one for it where two timelines have one (`Synth::clip_through`), and
+that Output's frame. The timeline's node says which picture each such clip has this tick, front
+first (`Layers::feeds`), the synth picks the Output's own of them (`Synth::clip_through`: the
+frontmost, of the timeline in front where two have one), and
 `OutputJob::clip` is it: the renderer binds that texture to the ports `asks` names, for that Output
-alone. So the Output is drawn where it would be drawn anyway, once, from the clip's own texels, and
+alone. So the Output is drawn where it would be drawn anyway, from the clip's own texels, and
 its picture is placed by the Output's size and the clip's Fit. A clip is shown as it is until its
 patch's program is there, so making a patch of one never blinks. An Output may have both a Clip and
 a Lens upstream, and is then drawn in the walk.
+
+**An Output that several clips on the frame show is drawn once for each** (`render/takes.rs`), as two
+that cross-fade through one patch are. The one in front is the Output's own frame, and all that
+anything else sees of it: its preview, its window, a graph that samples it, what is read back, sent
+and timed. Each of the others is a **take**: the same program with the same numbers, of that clip's
+picture and of what is beneath that clip, drawn into a target of the take's own that only its
+timeline samples. An Output with one clip on the frame has no such target and no second draw. At
+most eight clips of an Output are drawn apart on a tick (`takes::MOST`); those past it show what the
+one in front does. A take's cost is counted in the [submission budget](#the-order-a-tick-submits-in) and
+is not in its Output's GPU time.
+
+What an Output remembers is each clip's own only where it is the Output's own last frame, as in a
+trail or a feedback loop on itself. A clip that crosses out goes on with its trail, whichever of the
+two is in front. One that comes in starts from the Output's last frame, as it would after a cut.
+Everything else that remembers is one for the patch and is of the clip in front: a simulation, a
+measurement, a node on the CPU, another Output in a loop. The rest of the picture is still each
+clip's own. Where the clip reaches the Output through those alone every take would be the same
+picture, so none are drawn (`OutputRenderer::splits`), and all show the one in front.
 
 **The picture of what is beneath is the frame through the inverse of the clip's placing**
 (`composite::beneath`). All of it is the whole of the clip's picture before its crop, at the size

@@ -14,8 +14,8 @@
 //! sound from the last tick's place to this one's ([`sounds`]).
 //!
 //! **A clip shown through an Output is a layer of that Output, and its own picture is what the
-//! Output is made of** ([`Feed`]), which the synth hands the Clip nodes there. One picture for
-//! each Output: of two of its clips on the frame, that of the one in front.
+//! Output is made of for it** ([`Feed`]), which the synth hands the Clip nodes there. Two of an
+//! Output's clips on one frame are two pictures, and the renderer draws the Output from each.
 //!
 //! **Live, a picture that is not ready is never a hole.** A clip shows the last frame its decoder
 //! gave until the next is here, and one whose decoder is still opening leaves the whole picture
@@ -130,15 +130,15 @@ impl Player {
         shots.chain(feeds).collect()
     }
 
-    /// The picture of a clip for each Output one is shown through: of the clips on the frame, of
-    /// those that patches warm up for, and of the ones nearest to it. One of those that is on its
+    /// The picture of each clip that is shown through an Output: those on the frame, front first,
+    /// those that patches warm up for, and the ones nearest to it. One of those that is on its
     /// way leaves its patch with what it had, unless it is for a film.
     fn feeds(&self, id: NodeId, near: &Near<'_>, rendering: bool) -> Vec<Feed> {
         let port = |clip| match self.pictures.of(clip) {
             State::In(port) => Some(PortRef::new(id, port)),
             State::Coming | State::Nowhere => None,
         };
-        let front = near.in_front(|clip| port(clip).is_some());
+        let front = near.front_first(|clip| port(clip).is_some());
         let on = front.len();
         let wants = front.iter().chain(&near.beside).enumerate();
         wants
@@ -151,6 +151,7 @@ impl Player {
                 };
                 Some(Feed {
                     output,
+                    clip: want.clip.id,
                     picture: port(want.clip.id).or_else(had)?,
                     on: i < on || near.warming.contains(&output),
                 })

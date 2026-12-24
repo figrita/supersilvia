@@ -186,8 +186,8 @@ line of them is another size, and an Output has one. So a patch can put somethin
 handles and the crop are the frame's then.
 
 A patch with a Clip in it is an effect. Dropped on a clip it goes on that one too, and a clip that is
-cut or copied keeps its own. Two clips through one patch at one moment show the one that is in front,
-so a cross-fade between two shows one of them twice.
+cut or copied keeps its own. Clips that cross-fade through one patch are each their own picture on
+every frame of the crossing, and one number in the patch turns it for all of them.
 
 **The timeline is in front while a patch of it is.** Play and `Space` play it there, so the clip runs
 through what is being built, and the show has its own place back on any other tab. The same goes for
@@ -223,9 +223,10 @@ Four rulings settle what `Lens` means everywhere it could be ambiguous:
    the picture under a clip at partial opacity twice, a frame apart, on anything moving, and
    the edge of a partly covering clip would tear the same way. So the compositor stops for it:
    what is beneath is drawn, the Output is drawn from it, and the walk goes on.
-2. **An Output is drawn once a frame.** Shown by two clips at once, one with `Lens` in it is drawn
-   from what is beneath the lower of them, and both show that picture. Pieces of a cut clip follow
-   each other, so each is its own.
+2. **An Output is drawn once a frame for each clip that shows it**, up to eight, one with `Lens` in
+   it from what is beneath that clip. Everything else sees the one in front: the patch's preview, its
+   window, another graph. A trail is each clip's own. A simulation, a measurement and a node on the
+   CPU are one for the patch, and of the clip in front.
 3. **Off a timeline, `Lens` is transparent.** An Output on none, or whose clip is
    not under the playhead, still previews in the graph, and the chain has nothing to work on.
 4. **Another graph sampling that Output gets the adjusted picture of the last frame.**

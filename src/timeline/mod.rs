@@ -1117,10 +1117,12 @@ impl Asks {
     }
 }
 
-/// The picture of a clip that is shown through an Output: what that patch is made of this frame.
+/// The picture of a clip that is shown through an Output: what that patch is made of for it this
+/// frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Feed {
     pub output: NodeId,
+    pub clip: ClipId,
     /// A frame the timeline's node published this tick.
     pub picture: PortRef,
     /// The Output is on the frame, or about to be. False for the clip nearest to it, which is
@@ -1136,7 +1138,8 @@ pub struct Layers {
     /// Outputs that are not on the frame and are soon: drawn so that one that remembers its
     /// earlier frames has some.
     pub warming: Vec<NodeId>,
-    /// One for each Output a clip is shown through, where the timeline has that clip's picture.
+    /// One for each clip that is shown through an Output, where the timeline has its picture. Of
+    /// those of one Output the first is in front: what the Output is to everything else.
     pub feeds: Vec<Feed>,
 }
 
