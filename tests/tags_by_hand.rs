@@ -60,8 +60,12 @@ impl Tab<'_> {
 
     /// Where the Output's Input is, on the tab in front.
     fn input(&self) -> Pos2 {
-        let port = format!("output{}.input (", self.output);
-        self.h.get_by_label_contains(&port).rect().center()
+        self.named(&format!("output{}.input (", self.output))
+    }
+
+    /// The middle of what has this in its name.
+    fn named(&self, name: &str) -> Pos2 {
+        self.h.get_by_label_contains(name).rect().center()
     }
 
     /// Hold what is in the hand over this tab until it is in front.
@@ -197,6 +201,44 @@ fn a_cable_from_a_patch_ends_at_a_dot() {
     assert_eq!(tab.steps(), steps + 1);
 }
 
+/// An automation row's dot is its node's own port: it goes into a second number with that.
+#[test]
+fn an_automation_row_goes_into_another_number_by_its_dot() {
+    let mut tab = Tab::new();
+    let (timeline, on) = (tab.node, tab.patch);
+    let app = tab.h.state_mut();
+    let mosaic = add_on(app, "mosaic", on);
+    let to = PortRef::new(mosaic, "cellSize");
+    let row = Command::Automate {
+        to,
+        timeline,
+        at: 0,
+    };
+    app.apply(row).unwrap();
+    app.end_gesture();
+    let row = app.graph().source_of(to).unwrap();
+    tab.h.run_steps(3);
+    let (steps, dot) = (tab.steps(), tab.named("Drag Cell Freq"));
+    tab.take(dot);
+    let to = tab.named(&format!("mosaic{mosaic}.randomness ("));
+    tab.land(to);
+    let graph = tab.h.state().graph();
+    assert_eq!(graph.targets_of(row).count(), 2);
+    assert_eq!(tab.steps(), steps + 1);
+}
+
+/// The tag under a row's name goes to that node of the patch, an Output as any.
+#[test]
+fn a_click_on_a_rows_tag_goes_to_the_node() {
+    let mut tab = Tab::new();
+    tab.tag(Of::Row(PICTURES), PortRef::new(tab.output, "input"));
+    let tag = tab.named("tag to output");
+    tab.click(tag);
+    let app = tab.h.state();
+    assert_eq!(app.active_workspace(), Some(tab.patch));
+    assert_eq!(app.canvas_throbbing(), Some(tab.output));
+}
+
 /// A right-click on a dot takes its cables off, as on any output, and the tag under the row's name
 /// goes with them.
 #[test]
@@ -301,15 +343,9 @@ fn a_tag_has_the_name_of_what_it_is_of() {
 fn a_click_on_a_tag_goes_to_what_it_is_of() {
     let mut tab = Tab::new();
     let (input, on) = (PortRef::new(tab.output, "input"), tab.patch);
-    let from = |tab: &Tab<'_>| {
-        tab.h
-            .get_by_label_contains("tag from track")
-            .rect()
-            .center()
-    };
     tab.tag(Of::Clips([ClipId(11)].into()), input);
     tab.show(on);
-    let at = from(&tab);
+    let at = tab.named("tag from track");
     tab.click(at);
     assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
     assert!(tab.desk().selected.iter().eq([&ClipId(11)]));
@@ -317,7 +353,7 @@ fn a_click_on_a_tag_goes_to_what_it_is_of() {
 
     tab.tag(Of::Row(PICTURES), input);
     tab.show(on);
-    let at = from(&tab);
+    let at = tab.named("tag from track");
     tab.click(at);
     assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
     let row = tab.h.state().graph().tags_of(tab.node).next().unwrap().0;

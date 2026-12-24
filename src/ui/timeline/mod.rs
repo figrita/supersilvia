@@ -16,7 +16,7 @@ mod speeds;
 mod viewer;
 
 use crate::command::Command;
-use crate::graph::{Graph, Node, NodeId, PortRef};
+use crate::graph::{Graph, Node, NodeId, PortRef, WorkspaceId};
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::{Loud, Wave};
@@ -324,6 +324,8 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// A clip to make a patch of.
     pub patch: Option<ClipId>,
+    /// The patch of a clip to open, where it was left.
+    pub open: Option<WorkspaceId>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.

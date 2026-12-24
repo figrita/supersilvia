@@ -177,6 +177,8 @@ struct Stage {
     pictures: Vec<(NodeId, Option<ClipId>)>,
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
+    /// The patch it had opened.
+    open: Option<WorkspaceId>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     landed: Vec<(Vec<Source>, LetGo)>,
     make_patch: Option<ClipId>,
@@ -233,6 +235,7 @@ impl Stage {
             theme: Theme::default(),
             pictures: Vec::new(),
             navigate: None,
+            open: None,
             dropped: Vec::new(),
             landed: Vec::new(),
             make_patch: None,
@@ -332,6 +335,7 @@ impl Stage {
             assert!(self.app.cancel_timeline_drag(node), "a drag to put back");
         }
         self.navigate = out.effects.navigate.or(self.navigate);
+        self.open = out.open.or(self.open);
         self.dropped.extend(out.dropped);
         self.landed.extend(out.landed);
         self.make_patch = out.patch.or(self.make_patch);
@@ -1777,7 +1781,7 @@ fn a_patch_is_carried_too_and_opens_from_its_clip() {
     let clip = at(&h, 60.0, "Picture 2");
     double_click(&mut h, clip);
     let first = h.state().app.graph().default_workspace();
-    assert_eq!(h.state().navigate, Some((first, patch)));
+    assert_eq!(h.state().open, Some(first));
 }
 
 /// **The playhead's line is taken from the ruler alone**: on the rows a hand has what is under it.
@@ -1787,7 +1791,6 @@ fn a_clip_is_taken_and_opened_where_the_playhead_is_on_it() {
         let tunnel = clip(10, Source::Output(stage.patch), 30, 60);
         put(stage, vec![tunnel]);
     });
-    let patch = h.state().patch;
     let first = h.state().app.graph().default_workspace();
     // At its beginning, where what is added at the playhead begins, and in the middle of it.
     for frame in [30, 60] {
@@ -1796,8 +1799,8 @@ fn a_clip_is_taken_and_opened_where_the_playhead_is_on_it() {
         for off in [0.5, 3.0, 6.0] {
             let on = at(&h, frame as f32, "Picture 1") + vec2(off, 0.0);
             double_click(&mut h, on);
-            let went = h.state_mut().navigate.take();
-            assert_eq!(went, Some((first, patch)), "{frame} {off}");
+            let went = h.state_mut().open.take();
+            assert_eq!(went, Some(first), "{frame} {off}");
             assert_eq!(head(&h), Frames::from(frame));
         }
     }
@@ -1882,7 +1885,6 @@ fn patched<'a>() -> Tab<'a> {
 #[test]
 fn a_clip_says_the_patch_it_is_shown_through() {
     let mut h = patched();
-    let patch = h.state().patch;
     let workspace = h.state().app.graph().default_workspace();
     for name in ["a.mp4 · Tunnel, Picture 1", "b.mp4 · Tunnel, Picture 1"] {
         assert!(h.query_by_label_contains(name).is_some(), "{name}");
@@ -1891,9 +1893,9 @@ fn a_clip_says_the_patch_it_is_shown_through() {
     right_click(&mut h, clip);
     assert!(h.query_by_label("Make a patch of it").is_none());
     choose(&mut h, "Open its patch");
-    assert_eq!(h.state_mut().navigate.take(), Some((workspace, patch)));
+    assert_eq!(h.state_mut().open.take(), Some(workspace));
     double_click(&mut h, clip);
-    assert_eq!(h.state().navigate, Some((workspace, patch)));
+    assert_eq!(h.state().open, Some(workspace));
 }
 
 #[test]

@@ -36,11 +36,9 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, side: &mut Side, clips: &[&Clip]
     };
     // Where a number has its keys, which this has none of.
     let past = Rows { end: 0.0, ..rows };
-    let on = view.graph.get(patch).and_then(|n| n.workspaces.first());
-    if let Some(on) = on
-        && past.button(ui, band, "Open", "open the patch")
-    {
-        out.effects.navigate = Some((*on, patch));
+    let on = view.graph.patch_of(patch);
+    if on.is_some() && past.button(ui, band, "Open", "open the patch") {
+        out.open = on;
     }
     let row = ui.interact(band, ui.id().with(PATCH), Sense::hover());
     if row.hovered()
