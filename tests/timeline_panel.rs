@@ -11,7 +11,7 @@ mod common;
 use common::picture_on;
 use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Method;
@@ -744,6 +744,90 @@ fn texts_in_two_styles_show_a_dash() {
     assert!(list(&tab, "—"));
     pick(&mut tab, "choose style", ready[1].0);
     assert!(list(&tab, ready[1].0));
+}
+
+/// **What only some of the texts have is said to be so**: a tick between on and off. A click
+/// gives it to the rest and leaves what the others have as it is, and its color is changed for
+/// those that have it.
+#[test]
+fn a_tick_that_only_some_texts_have_is_between() {
+    use eframe::egui::accesskit::Toggled;
+    use supersilvia::timeline::words::{Ink, Style, Words};
+    let red = Some((10, Ink([255, 0, 0, 255])));
+    let style = |tab: &Tab<'_>, id| match &tab.clip(id).source {
+        Source::Text(words) => words.style.clone(),
+        _ => unreachable!(),
+    };
+    let ticked = |tab: &Tab<'_>| {
+        tab.h
+            .get_by_label("text outline")
+            .accesskit_node()
+            .toggled()
+    };
+    // Whichever of the two has it.
+    for (with, without) in [(10, 11), (11, 10)] {
+        let mut tab = stacked(60, 60);
+        let mut changes = Vec::new();
+        for (row, id) in [(ROW, 10), (RowId(5), 11)] {
+            let outline = red.filter(|_| id == with);
+            let plain = Style::default();
+            let words = Words {
+                text: "said".into(),
+                style: Style { outline, ..plain },
+            };
+            let clip = Clip::new(ClipId(id), Source::Text(words), 0, 60);
+            changes.push(Change::Put { row, clip });
+        }
+        tab.edit(changes);
+        assert_eq!(ticked(&tab), Some(Toggled::Mixed), "{with}");
+        tab.h.get_by_label("text outline").click();
+        tab.h.run_steps(2);
+        assert_eq!(ticked(&tab), Some(Toggled::True));
+        assert_eq!(style(&tab, with).outline, red, "as it was");
+        assert!(style(&tab, without).outline.is_some());
+        assert!(tab.h.state_mut().undo());
+        tab.h.run_steps(2);
+
+        tab.h.get_by_label_contains("text color outline").click();
+        tab.h.run_steps(2);
+        let field = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
+            let hex = n.value().is_some_and(|value| value.starts_with('#'));
+            hex && n.role() == egui::accesskit::Role::TextInput
+        };
+        let hex = tab.h.get_by(field).rect().center();
+        tab.click(hex);
+        let all = egui::Modifiers::COMMAND;
+        tab.h.key_press_modifiers(all, egui::Key::A);
+        tab.h.step();
+        let typed = egui::Event::Text("#00ff00".into());
+        tab.h.input_mut().events.push(typed);
+        tab.h.step();
+        tab.key(egui::Key::Enter);
+        tab.h.run_steps(2);
+        assert_eq!(style(&tab, with).outline, Some((10, Ink([0, 255, 0, 255]))));
+        assert_eq!(style(&tab, without).outline, None, "it has none to color");
+    }
+}
+
+/// **The list of captions stays while lines are taken out of it**, the chosen one too.
+#[test]
+fn the_captions_stay_listed_when_the_chosen_line_goes() {
+    let mut tab = captioned();
+    tab.h.get_by_label("take out caption 00:00.00").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().clips().count(), 1);
+    let next = "take out caption 00:03.00";
+    assert!(tab.h.query_by_label(next).is_some());
+    // One that was not chosen goes without choosing another.
+    tab.seek(1.0);
+    tab.h.get_by_label("add caption").click();
+    tab.h.run_steps(2);
+    tab.h.get_by_label(next).click();
+    tab.h.run_steps(2);
+    let node = tab.node;
+    let left = tab.timeline().clips().next().unwrap().id;
+    let chosen = tab.h.state_mut().desk_mut(node).selected.clone();
+    assert_eq!(chosen, [left].into());
 }
 
 /// Undo after a preset puts the frame back, as it says, and the note over it goes with it.
