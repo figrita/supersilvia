@@ -23,8 +23,8 @@ mod pace;
 pub use pace::{Keys, Paces, keying, pacing_all};
 mod commands;
 pub use commands::{
-    FROZEN, alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing,
-    rolling, rolling_alone, soloing, trimming_to, turning_off,
+    alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing, rolling,
+    rolling_alone, soloing, trimming_to, turning_off,
 };
 mod crossing;
 pub use crossing::{crossing, meeting};

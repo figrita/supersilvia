@@ -834,7 +834,6 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
     assert!(serde_json::from_str::<Timeline>(&bad).is_err());
 }
 
-/// A number that moves is where it was on every frame, whatever is done to the clip's ends.
 /// Three clips that fade one into the next, the second fade beginning on the frame the first ends.
 #[test]
 fn a_cut_where_two_fades_meet_cuts_the_other_rows() {
@@ -869,6 +868,7 @@ fn the_most_a_number_is_at_is_while_its_clip_is_on() {
     assert_eq!(clip.most(Knob::Scale), last);
 }
 
+/// A number that moves is where it was on every frame, whatever is done to the clip's ends.
 #[test]
 fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let (timeline, ids) = with(&[(10, 60)]);

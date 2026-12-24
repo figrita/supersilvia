@@ -23,7 +23,7 @@ use crate::timeline::{
 use std::collections::{BTreeSet, HashMap};
 
 /// Where `at` is with the frames `from` up to `to` taken out: what was among them is on the cut.
-pub fn taken_out(at: Frames, (from, to): (Frames, Frames)) -> Frames {
+fn taken_out(at: Frames, (from, to): (Frames, Frames)) -> Frames {
     if at < to {
         at.min(from)
     } else {
@@ -32,7 +32,7 @@ pub fn taken_out(at: Frames, (from, to): (Frames, Frames)) -> Frames {
 }
 
 /// Where `at` is with `long` frames put in at `from`.
-pub fn put_in(at: Frames, from: Frames, long: Frames) -> Frames {
+fn put_in(at: Frames, from: Frames, long: Frames) -> Frames {
     if at < from { at } else { at + long }
 }
 

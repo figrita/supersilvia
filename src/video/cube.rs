@@ -20,10 +20,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
 /// The finest cube taken, by the entries along a side: 274,625 colors.
-pub const FINEST_CUBE: usize = 65;
+const FINEST_CUBE: usize = 65;
 
 /// The most entries a curve has.
-pub const FINEST_CURVE: usize = 65_536;
+const FINEST_CURVE: usize = 65_536;
 
 /// The entries of a curve in one row of its [`Table::frame`]. A texture is not as wide as the
 /// finest curve is long.

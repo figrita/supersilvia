@@ -407,7 +407,7 @@ pub fn send_name(id: crate::graph::NodeId, node: &crate::graph::Node) -> String 
 
 /// The longest name an Output is sent under, in bytes. NDI announces a stream over mDNS as
 /// `MACHINE (name)`, one DNS label of 63 bytes at most; 48 leaves the machine room.
-pub const NAME_BYTES: usize = 48;
+const NAME_BYTES: usize = 48;
 
 /// What a name that clashes has appended, as often as it takes.
 const COPY: &str = " copy";
@@ -420,7 +420,7 @@ pub const MIX_NAME: &str = "supersilvia Mix";
 /// [`NAME_BYTES`], `default` itself, which is the Output's number and so its own.
 ///
 /// Names are told apart as the network tells them, without regard to case.
-pub fn unique_name(wanted: &str, default: &str, taken: impl Fn(&str) -> bool) -> String {
+fn unique_name(wanted: &str, default: &str, taken: impl Fn(&str) -> bool) -> String {
     let wanted = wanted.trim();
     let mut name = if wanted.is_empty() {
         default.to_string()
@@ -709,7 +709,7 @@ pub fn rough_bytes(node: &crate::graph::Node, size: (u32, u32), frames: u64, sou
 
 /// What the Record row and the Render button say where no hardware encoder works here; the
 /// reason is under the pointer.
-pub const NO_ENCODER: &str = "no video encoder";
+const NO_ENCODER: &str = "no video encoder";
 
 /// What the Record row under the Record heading says, the way a way out's row does: lit while
 /// it records, with how long on the show's clock and how many frames repeat the one before for

@@ -315,7 +315,7 @@ impl Track {
     ///
     /// What a seek needs: a window to analyze at the destination, with nothing carried over
     /// from where the playhead was before.
-    pub fn window_ending_at(&self, t: f64, out: &mut Vec<f32>) {
+    fn window_ending_at(&self, t: f64, out: &mut Vec<f32>) {
         let end = self.index(t);
         let start = end.saturating_sub(FFT_SIZE);
         let mut have = Vec::new();
