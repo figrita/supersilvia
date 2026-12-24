@@ -1126,13 +1126,21 @@ nothing to it. `frame` and
 claim: a GIF of 43 bytes can say 65535 pixels a side. So the size is read alone, and a side over
 16384, the largest texture of every GPU the app runs on, is refused on the node — *huge.gif is
 65535x65535: the largest picture is 16384 on a side* — as is a still over 512 MB decoded or a
-GIF whose one frame is over the bound below, *too large to load*. Each GIF frame is
+GIF whose one frame is over 256 MB, *too large to load*. Each GIF frame is
 held to the same before it is allocated. `video::png` reads a PNG's header for itself, by the
 same rule, for the asset cards.
 
-**Its picture is bounded by count and by bytes**, 1024 frames or 256 MB, whichever comes
-first, because a wall of frames is a wall of megabytes and nothing in the file says how many
-are coming.
+**A GIF of up to 256 MB of frames is held whole, and a longer one is decoded as it plays**
+(`video::roll`). At 800 by 450 that is seven seconds of it, and at 1080p a little over one. Such a
+GIF is gone through once for its frames and their delays, and then a thread of its reader's own
+holds 64 MB of frames around the one that is on, half of them ahead: a frame takes 4 ms at 800 by
+450 and 21 at 1080p, so one that plays forward is always there. A GIF is read from its start and no
+other way, so a jump back, or playing backwards, starts over, and what was on stays on until the
+frame is reached. A render waits for it. Each node, clip and Main Input that shows one has a place
+of its own in it.
+
+**A GIF of more than 65,536 frames, or 64 GB of them, is refused** as too long, since nothing in the
+file says how many are coming and a small one can go on for days.
 
 **Why an image crate, given `video/png.rs`.** PNG in and out is still GStreamer's, and
 `decodebin` decodes a PNG, a JPEG and a WebP too. It cannot decode a GIF: no machine this has

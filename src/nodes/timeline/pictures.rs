@@ -26,6 +26,7 @@ use crate::timeline::{ClipId, Frames, Knob, RowKind, Source, Timeline};
 use crate::video::clip::{Codec, Settings};
 use crate::video::lettering::Lettering;
 use crate::video::reel::{Film, Openings, Reel};
+use crate::video::roll::Roll;
 use crate::video::stills::Stills;
 use crate::video::text::Words;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -94,6 +95,7 @@ struct Slot {
     /// The second of the file it was last asked for.
     second: f64,
     reel: Option<Reel>,
+    roll: Roll,
     frame: Option<Arc<Frame>>,
     /// How much larger that is drawn than its clip has it at a Scale of 1, a shot's `fine`.
     fine: f32,
@@ -330,6 +332,7 @@ impl Pictures {
                     whole,
                     second,
                     reel: None,
+                    roll: Roll::default(),
                     frame: None,
                     fine: 1.0,
                     exact: false,
@@ -398,11 +401,14 @@ impl Pictures {
             Source::Picture(file) => {
                 // A hair on, so a frame that begins where one of the timeline's does is on it.
                 let second = slot.second + 1e-4;
-                if let Some(Still { stills, .. }) = self.stills.get(file)
-                    && let Some(frame) = stills.frame(stills.index_at(second))
-                {
-                    slot.frame = Some(Arc::clone(frame));
-                    slot.exact = true;
+                if let Some(still) = self.stills.get_mut(file) {
+                    let index = still.stills.index_at(second);
+                    if let Some(frame) = slot.roll.at(&still.stills, index) {
+                        slot.frame = Some(frame);
+                        slot.exact = true;
+                    } else if let Some(why) = slot.roll.fault() {
+                        still.fault = Some(why);
+                    }
                 }
             }
             Source::Text(_) => {
@@ -547,7 +553,8 @@ impl Pictures {
                 }
                 Source::Picture(file) => {
                     let read = |s: &Still| s.fault.is_none() && s.stills.decoding();
-                    let reading = self.stills.get(file).is_some_and(read);
+                    let reading = self.stills.get(file).is_some_and(read)
+                        || slot.is_some_and(|s| s.roll.waiting());
                     (reading, reading)
                 }
                 Source::Text(words) => {

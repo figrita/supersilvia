@@ -23,6 +23,7 @@ use crate::nodes::{
     Accepts, Category, CpuDef, CpuNode, Frame, FrameOf, NodeDef, OptionDef, OptionKind, OutputDef,
     OutputKind, TickContext,
 };
+use crate::video::roll::Roll;
 use crate::video::stills::Stills;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -105,6 +106,9 @@ struct Picture {
     /// The file `stills` is, so a tick can tell whether it still matches.
     wanted: Option<PathBuf>,
     stills: Option<Stills>,
+    roll: Roll,
+    /// The frame it shows, which stays until the next is there.
+    shown: Option<Arc<Frame>>,
     /// Which frame is showing.
     at: usize,
     /// Where Time and Offset put it, in the GIF's own seconds, for the Debug line.
@@ -118,6 +122,8 @@ impl Picture {
         Self {
             wanted: None,
             stills: None,
+            roll: Roll::default(),
+            shown: None,
             at: 0,
             seconds: 0.0,
             black: Arc::new(Frame::solid(2, 2, [0, 0, 0, 255])),
@@ -141,6 +147,7 @@ impl CpuNode for Picture {
         let file = ctx.path(id, "file");
         if self.wanted != file {
             self.stills = file.clone().map(Stills::open);
+            self.shown = None;
             self.wanted = file;
         }
         if let Some(stills) = &mut self.stills {
@@ -155,19 +162,32 @@ impl CpuNode for Picture {
             None => 0.0,
         };
         self.at = stills.map_or(0, |s| s.index_at(self.seconds));
-        let frame = stills.and_then(|s| s.frame(self.at)).map(Arc::clone);
         let count = stills.map_or(0, Stills::count);
+        if let Some(stills) = stills
+            && let Some(frame) = self.roll.at(stills, self.at)
+        {
+            self.shown = Some(frame);
+        }
         ctx.publish(id, "frame", self.at as f64);
         ctx.publish(id, "frames", count as f64);
         ctx.publish_frame(
             id,
             "output",
-            frame.unwrap_or_else(|| Arc::clone(&self.black)),
+            Arc::clone(self.shown.as_ref().unwrap_or(&self.black)),
         );
     }
 
     fn error(&self) -> Option<String> {
-        self.stills.as_ref()?.error().map(str::to_string)
+        let why = self.stills.as_ref()?.error().map(str::to_string);
+        why.or_else(|| self.roll.fault())
+    }
+
+    fn waiting(&self) -> bool {
+        self.roll.waiting() || self.stills.as_ref().is_some_and(Stills::decoding)
+    }
+
+    fn preparing(&self) -> bool {
+        self.waiting()
     }
 
     /// What it is doing, for the bar on the file button.
@@ -177,7 +197,7 @@ impl CpuNode for Picture {
 
     fn debug(&self) -> Option<String> {
         let stills = self.stills.as_ref()?;
-        let first = stills.frame(0)?;
+        let first = self.shown.as_ref()?;
         Some(format!(
             "imagegif {}x{}, {} frames, at {}, {:.3}s in",
             first.width,
