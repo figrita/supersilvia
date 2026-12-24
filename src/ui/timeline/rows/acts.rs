@@ -3,7 +3,7 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, pauses, speeds};
+use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, heard, speeds};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
@@ -302,25 +302,18 @@ impl Acts<'_, '_> {
 
     /// The selected sounds down while another is heard over them.
     pub fn dip(&mut self) {
-        let (ids, media) = (self.sounds(), self.view.media);
-        let changes = edit::dipping(self.timeline(), &ids, |s| media.wave(s));
-        if changes.is_empty() {
-            self.out.said = Some("Nothing is heard over it.".to_owned());
-        }
-        self.edit(Edit::new("Dip under other sounds", changes));
+        heard::dip(self.view, &self.sounds(), self.out);
     }
 
     /// The selected sounds as loud as they go.
     pub fn level(&mut self) {
-        let (ids, media) = (self.sounds(), self.view.media);
-        let changes = edit::leveling(self.timeline(), &ids, |s| media.wave(s));
-        self.edit(Edit::new("Normalize volume", changes));
+        heard::level(self.view, &self.sounds(), self.out);
     }
 
     /// The selected sounds without their pauses.
     pub fn cut_pauses(&mut self) {
         let sounds = self.sounds();
-        pauses::cut_out(self.desk, self.view, &sounds, self.out);
+        heard::cut_out(self.desk, self.view, &sounds, self.out);
     }
 
     /// The selected sounds end with the pictures.

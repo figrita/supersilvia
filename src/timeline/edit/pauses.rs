@@ -427,8 +427,8 @@ mod tests {
     /// Two pauses under half a second, one of two seconds, and one at either end.
     const SAID: [(f64, f64); 4] = [(1.0, 4.0), (4.4, 7.0), (9.0, 12.0), (12.3, 18.0)];
 
-    fn said(source: &Source) -> Option<Arc<Wave>> {
-        source.asset().map(|_| wave(&SAID, -45))
+    fn talked() -> Arc<Wave> {
+        wave(&SAID, -45)
     }
 
     /// The talk, 1 with its sound 2, and right after it another shot, 3 with its sound 4.
@@ -450,7 +450,7 @@ mod tests {
 
     fn cut(timeline: &Timeline, ids: &[u32], rippling: bool) -> (Tight, Timeline) {
         let ids = set(&ids.iter().map(|id| id + 100).collect::<Vec<_>>());
-        let tight = unpausing(timeline, &ids, rippling, said);
+        let tight = unpausing(timeline, &ids, rippling, |_| Some(talked()));
         let then = timeline.apply(&tight.changes).unwrap();
         (tight, then)
     }
@@ -525,7 +525,7 @@ mod tests {
         timeline = timeline.apply(&[Change::AddRow { row, at: 9 }]).unwrap();
         let both = |source: &Source| match source.asset() {
             Some(MIC) => Some(wave(&[SAID[0], SAID[1], (7.4, 8.6), SAID[2], SAID[3]], -50)),
-            _ => said(source),
+            _ => Some(talked()),
         };
         for rippling in [false, true] {
             let tight = unpausing(&timeline, &set(&[102, 110]), rippling, both);

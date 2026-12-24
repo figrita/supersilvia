@@ -51,10 +51,11 @@ fn film() -> Timeline {
 
 /// Somebody who says half a second and is quiet for a whole one, again and again.
 fn talk() -> Arc<Wave> {
-    let level = |at: usize| if at % 150 < 50 { -20 } else { -45 };
+    let of = |at: usize| if at % 150 < 50 { (60, -20) } else { (1, -45) };
     Arc::new(Wave {
         rate: 100.0,
-        levels: (0..1500).map(level).collect(),
+        peaks: (0..1500).map(|at| (-of(at).0, of(at).0)).collect(),
+        levels: (0..1500).map(|at| of(at).1).collect(),
         ..Wave::default()
     })
 }
@@ -96,7 +97,8 @@ fn everything(
         row.is_some_and(|row| row.captions.is_some())
     });
     let voice = Source::Sound("assets/me.wav".into());
-    let tight = |rippling| unpausing(timeline, ids, rippling, |_| Some(talk())).changes;
+    let heard = |_: &Source| Some(talk());
+    let tight = |rippling| unpausing(timeline, ids, rippling, heard).changes;
     vec![
         ("place", placing(timeline, &new, at, level).0),
         ("move", moving(timeline, ids, id, by, out)),
@@ -129,6 +131,8 @@ fn everything(
         ("cover", covering(timeline, Some(row), at, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
+        ("level", leveling(timeline, ids, heard)),
+        ("dip", dipping(timeline, ids, heard)),
         ("pauses", tight(false)),
         ("ripple pauses", tight(true)),
         ("speed", all(&paced(false))),

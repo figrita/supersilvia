@@ -4725,7 +4725,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
   it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
   moment of what is played is a decibel under full, up to four times what was recorded
-  (`edit::leveling`). A video's menu has both for its own sound. **End with the pictures** is there
+  (`edit::leveling`). A video's menu has both for its own sound, and the panel has them beside *Level*
+  under *Volume* (`ui/timeline/heard.rs`). **End with the pictures** is there
   for a sound that goes on past the last picture: it ends with it, fading out over its last second
   (`edit::ending`).
 - **Cut out the pauses**, in the menu of a sound or of a video with its own, takes out what is quiet
