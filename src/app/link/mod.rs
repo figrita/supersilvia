@@ -60,9 +60,10 @@ pub(super) struct SynthLink {
     passes: HashMap<WorkspaceId, PassLink>,
     /// What the last plan was built from.
     built: Option<PlanKey>,
-    /// The fade and the crossfade method last handed over, how many have been, and whether
-    /// the next must be sent whatever it says. See `SynthLink::push_fade`.
-    fade_sent: Option<(f32, crate::mixer::Method, bool, bool)>,
+    /// The fade, the crossfade method, the Master, Blackout and Freeze last handed over, how
+    /// many have been, and whether the next must be sent whatever it says. See
+    /// `SynthLink::push_fade`.
+    fade_sent: Option<(f32, crate::mixer::Method, f32, bool, bool)>,
     fade_seq: u64,
     hands: crate::mixer::Hands,
     /// Every node the session leaves awake, what it was worked out from, and a count of the

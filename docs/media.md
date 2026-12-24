@@ -1806,15 +1806,15 @@ direction a message travels: one arrives, and the map is asked what it drives.
 the CC number alone, which is sixteen times fewer addresses and two controllers colliding the
 moment both send CC 7.
 
-**The target is a `Target`: a `PortRef`, or one of the Main Mixer's three show controls.**
+**The target is a `Target`: a `PortRef`, or one of the Main Mixer's four show controls.**
 A number control is keyed by its node and key — a port's, or [a hidden one](nodes.md) a
 region draws, which has the same address and no port — and an action input *is* a port, so
 one address covers all of those. What may be bound is `NodeDef::bindable`: every control a
 node has but the ones it lists as `unbindable`, which are an Output's render numbers. What is
-bound and not on a node is the rig's — the fade, `Target::Balance`, and the two presses
-under it, `Target::Blackout` and `Target::Freeze`, the controls a VJ most wants under a
-hand — each an arm of the enum rather than a second map kept in step with the first. In the
-file a port row is `{node, key}` and a mixer control is `{"mixer": "balance"}`,
+bound and not on a node is the rig's — the fade, `Target::Balance`, the Master,
+`Target::Master`, and the two presses under them, `Target::Blackout` and `Target::Freeze`, the
+controls a VJ most wants under a hand — each an arm of the enum rather than a second map kept in step with the first. In the
+file a port row is `{node, key}` and a mixer control is `{"mixer": "balance"}`, `"master"`,
 `"blackout"` or `"freeze"`, a name rather than an id since the graph holds nothing for it; a
 mixer row naming a control this build has no name for is dropped on load exactly as a row
 naming a control a node no longer has, or one it does not let MIDI bind.
@@ -1861,14 +1861,15 @@ history never sees it. The same two rules a control write keeps hold for it: the
 the fader's value across a `Msg::Fade` sent before the editor saw the write, measured against
 what the last one said; and a hand on the fade is later and wins, barred until the snapshot's
 `fade_seq` reaches the fade the hand's move went out on. A note bound to the fade does nothing, with its row still in
-the window, as a CC bound to a button does.
+the window, as a CC bound to a button does. **A CC on the Master is 0 at 0 and 1 at 127**, by the
+same rules, as `midi_master`.
 
 **A note on Blackout or Freeze flips it, and its note-off does nothing**, since each is a
 press that holds until pressed again. **A CC holds it on at 64 and above**, which reads a
 toggling button's 127 and 0 as on and off and a momentary one's as held while the finger is
 down. Both are written on the mix the synth draws on the tick they arrive and ride back as
 `midi_blackout` and `midi_freeze`, by the fade's two rules. `Msg::Fade` carries which of the
-three a hand moved since the last one, `mixer::Hands`, and a hand's value is taken over a
+four a hand moved since the last one, `mixer::Hands`, and a hand's value is taken over a
 write the editor had not seen even where it puts the control back where the write found it —
 which, for a press, a hand pressing it back always does.
 
@@ -1881,21 +1882,21 @@ near. Meanwhile the synth publishes where the fader is, in the control's own uni
 `midi_ghosts`, and the control wears [a ghost mark](ui.md#the-midi-window) there. A control
 moved by a hand, an undo or a project opened leaves its fader behind again, by the same test:
 the control is no longer where the fader last was. The synth keeps every fader's last code
-whatever the preference, so turning it on knows where each one stands. The fade keeps it too;
+whatever the preference, so turning it on knows where each one stands. The fade and the Master keep it too;
 Blackout and Freeze are presses, and take a message as it comes.
 
 Where a knob lands in the undo history is
 [architecture.md](architecture.md#a-gesture-ends-on-a-release-or-on-silence); the window and
 the `Alt`-click that binds are [ui.md](ui.md#the-midi-window).
 
-**What the map cannot address.** A target is a `PortRef` or one of the mixer's three, so it
-reaches a node's controls and its action inputs and, of the **rig's** controls, the fade,
-Blackout and Freeze alone. The Main Input's gain and thresholds, the crossfade method, the
+**What the map cannot address.** A target is a `PortRef` or one of the mixer's four, so it
+reaches a node's controls and its action inputs and, of the **rig's** controls, the fade, the
+Master, Blackout and Freeze alone. The Main Input's gain and thresholds, the crossfade method, the
 mix's resolution and the deck claims have no address: which deck is on air is already a note
 on an Output's `Show on A` or `Show on B`, the method and the resolution are pickers nobody
-turns mid-set, and the Main Input is tuned once for the room. The fade is the one a hand
-rides during a set and Blackout and Freeze are the ones it reaches for when the set goes
+turns mid-set, and the Main Input is tuned once for the room. The fade and the Master are the ones
+a hand rides during a set and Blackout and Freeze are the ones it reaches for when the set goes
 wrong, and the enum grows an arm the day another proves it. A binding to any of them is
-project data and saved; where the fade stands and whether a press holds are written to no
-file. See
-[decisions.md](decisions.md#the-fade-blackout-and-freeze-are-the-rig-controls-the-midi-map-can-address).
+project data and saved; where the fade and the Master stand and whether a press holds are written
+to no file. See
+[decisions.md](decisions.md#the-fade-the-master-blackout-and-freeze-are-the-rig-controls-the-midi-map-can-address).

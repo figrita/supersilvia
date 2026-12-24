@@ -5370,7 +5370,7 @@ Objective-C shim built by a build script, which is a second language.
 
 ### The mixer does not persist, and the Main Input does
 
-**Chosen.** Which Output is on air, where the fade is, which crossfade, which resolution,
+**Chosen.** Which Output is on air, where the fade and the Master are, which crossfade, which resolution,
 whether Blackout or Freeze holds and whether the mix is painted behind the canvas are **not
 written to the project**; each starts at its default every run, and Open and New start each at
 its default too. What the Main Input plays and how it is tuned **is**, as silvia's is:
@@ -5398,11 +5398,11 @@ resume the same window with no dialog; it is thrown away, and the portal is aske
 nothing (`PersistMode::DoNot`). Choosing *Screen or window* and being silently handed last
 week's window, with no say in it, is exactly the surprise this decision is about.
 
-### The fade, Blackout and Freeze are the rig controls the MIDI map can address
+### The fade, the Master, Blackout and Freeze are the rig controls the MIDI map can address
 
 **Chosen.** A binding's target is `midi::Target`: a port on a node, or one of the Main
-Mixer's three show controls — `Balance`, the A / B fade, and `Blackout` and `Freeze`, the two
-presses under it. Nothing else of the rig — the Main Input's gain and thresholds, the
+Mixer's four show controls — `Balance`, the A / B fade, `Master`, the brightness of the mix, and
+`Blackout` and `Freeze`, the two presses under them. Nothing else of the rig — the Main Input's gain and thresholds, the
 crossfade method, the resolution, the deck claims — has an address.
 
 **Rejected: a `PortRef` target.** A number control is keyed by its input port and an action
@@ -5416,10 +5416,10 @@ control's name: two maps drift, the window would have two tables, and learning w
 paths. One enum with an arm per mixer control costs a `match` at each place a target is read
 and buys one table, one gesture and one file row shape.
 
-**Why only these three.** Which deck is on air is already a button on the Output, so a note
+**Why only these four.** Which deck is on air is already a button on the Output, so a note
 reaches it through `show_a` and `show_b`. The method and the resolution are pickers nobody
-turns mid-set. The Main Input's tuning is set once for the room. The fade is the one thing on
-either panel a hand rides during a set, and Blackout and Freeze are what it reaches for when
+turns mid-set. The Main Input's tuning is set once for the room. The fade and the Master are what
+a hand rides during a set, and Blackout and Freeze are what it reaches for when
 the set goes wrong — under a pad, since a mouse is the slowest way to the panel. The enum can
 grow an arm the day another proves it.
 
@@ -5431,8 +5431,8 @@ flash. Rejected: a CC flipping on any value above zero, which a momentary button
 twice per press.
 
 **The binding persists and the position does not.** The map is project data — a binding names
-this project's controls — so `{"mixer": "balance"}`, `"blackout"` and `"freeze"` ride in
-`project.ssp` beside the port rows. Where the fade *is*, and whether a press holds, stays
+this project's controls — so `{"mixer": "balance"}`, `"master"`, `"blackout"` and `"freeze"` ride in
+`project.ssp` beside the port rows. Where the fade and the Master *are*, and whether a press holds, stays
 session state, by [the rig
 decision](#the-mixer-does-not-persist-and-the-main-input-does):
 opening a project with the fader bound to CC 1, the fade at deck A and nothing held is what a
@@ -5443,7 +5443,7 @@ balance on the tick the CC arrives, keeps it across a plan built before the edit
 lets a hand's later move win — the three rules every control write already keeps, with the
 plan generation standing in for the graph generation. The editor lands it with
 `Mixer::set_balance` rather than a `Command`, because moving the fade never was an edit.
-Blackout and Freeze are written the same way. A hand's move is said to the synth as well as
+The Master, Blackout and Freeze are written the same way. A hand's move is said to the synth as well as
 sent, `mixer::Hands` on `Msg::Fade`, because "the editor's value differs from the one the
 write found" is how the synth tells an answer from a stale fade, and a hand pressing a press
 back puts it exactly where the write found it.
@@ -5465,12 +5465,16 @@ that blacked the projector and left the stream showing the patch would be a pres
 could trust. An Output's own picture, its window and its Send rows are not touched: they are
 an Output, not the show, and a performer watching one while the room is black is the point.
 
+**The Master is the mix's in the same way, over Freeze and under Blackout**, so a frozen frame can
+be faded out. It is the brightness of the picture and not its alpha: at 0 the mix is opaque black,
+since a way out that carries alpha would otherwise show what is behind it.
+
 **Blackout keeps drawing the mix underneath; Freeze does not.** Letting Blackout go shows the
 mix as it stands on the next frame rather than the one from before the black. Freeze has
 nothing to draw: the frame it holds is the one it shows.
 
-**Not saved and not an edit**, by the rig decision above; both start off at launch and on
-Open and New.
+**Not saved and not an edit**, by the rig decision above; both start off, and the Master at 1, at
+launch and on Open and New.
 
 ### Quit, Open and New ask while the show is going out
 

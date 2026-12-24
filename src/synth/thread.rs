@@ -68,12 +68,13 @@ pub enum Msg {
         /// show is out. See [`super::heads`].
         timeline: Option<NodeId>,
     },
-    /// The fade, the crossfade method, Blackout and Freeze, whenever any changes or a hand
-    /// moves the fade. `seq` counts them, so the editor knows which one a snapshot has seen:
+    /// The fade, the crossfade method, the Master, Blackout and Freeze, whenever any changes or a
+    /// hand moves the fade. `seq` counts them, so the editor knows which one a snapshot has seen:
     /// see [`crate::synth::Snapshot::fade_seq`].
     Fade {
         balance: f32,
         method: crate::mixer::Method,
+        master: f32,
         blackout: bool,
         freeze: bool,
         /// Which of them a hand moved since the last: its value wins over a write this

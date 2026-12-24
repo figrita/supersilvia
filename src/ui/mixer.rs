@@ -5,9 +5,10 @@
 //! The mix first and largest, since it is what the audience sees; A and B side by side under it,
 //! each a live picture of the Output on it with the name of the workspace it lives on beside its
 //! letter, or *No Output assigned* inside the box; the balance as a crossfader, which answers to
-//! everything an `s-number` answers to; **Blackout** and **Freeze**, the two presses a show is
-//! caught with; the crossfade method; and the mix's resolution, *Project to background*, and the
-//! mix's own pop-out marks. All of it fits a window 720 points tall at the panel's own width.
+//! everything an `s-number` answers to; the **Master**, how bright the mix goes out; **Blackout** and
+//! **Freeze**, the two presses a show is caught with; the crossfade method; and the mix's
+//! resolution, *Project to background*, and the mix's own pop-out marks. All of it fits a window
+//! 720 points tall at the panel's own width.
 //! What it draws over is [`crate::mixer::Mixer`], the rig's, and like every
 //! surface in `ui/` it draws and returns what was asked for — a [`MixerAction`] per gesture,
 //! and a slot per picture for `App` to fill with a paint callback, since `ui/` has no GPU.
@@ -16,13 +17,13 @@
 //! layer find the balance as `A / B balance` and the method by the name it shows.
 
 use crate::graph::{NodeId, WorkspaceId};
-use crate::mixer::{Method, Resolution};
+use crate::mixer::{BALANCE, MASTER, Method, Resolution};
 use crate::ui::Thumbnail;
-use crate::ui::number;
+use crate::ui::number::{self, Fader, NumberSpec};
 use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed, heading};
 use crate::ui::surface::RaisedSelect as _;
 use crate::ui::theme::{self, Theme};
-use eframe::egui::{ComboBox, FontId, Modifiers, Rect, Sense, Ui, vec2};
+use eframe::egui::{ComboBox, FontId, Key, Modifiers, Rect, Sense, Ui, vec2};
 
 /// A picture mark's painter: what `node_widget` draws a mark on a picture with.
 type Mark = fn(&eframe::egui::Painter, Rect, eframe::egui::Color32);
@@ -31,7 +32,8 @@ type Mark = fn(&eframe::egui::Painter, Rect, eframe::egui::Color32);
 #[derive(Debug, Clone, PartialEq)]
 pub enum MixerAction {
     SetBalance(f32),
-    /// `Alt` + click on the fade, Blackout or Freeze: bind it to the next MIDI message, as
+    SetMaster(f32),
+    /// `Alt` + click on the fade, the Master, Blackout or Freeze: bind it to the next MIDI message, as
     /// any control.
     LearnMidi(crate::midi::Target),
     /// Blackout's press: the mix black wherever it is shown, or back.
@@ -65,6 +67,18 @@ pub struct ChannelView<'a> {
     pub workspace: Option<(WorkspaceId, &'a str)>,
 }
 
+/// The fade or the Master as the panel draws it.
+#[derive(Debug, Clone, Default)]
+pub struct FaderView {
+    pub value: f32,
+    /// What drives it, as the trigger's label, where a knob has been bound to it.
+    pub bound: Option<String>,
+    /// Waiting for a MIDI message: it wears the learning ring.
+    pub learning: bool,
+    /// Where the fader bound to it is, while soft takeover holds it out of pick-up.
+    pub ghost: Option<f32>,
+}
+
 /// One of the mixer's two presses as the panel draws it.
 #[derive(Debug, Clone, Default)]
 pub struct SwitchView {
@@ -80,13 +94,8 @@ pub struct SwitchView {
 pub struct MixerView<'a> {
     pub a: Option<ChannelView<'a>>,
     pub b: Option<ChannelView<'a>>,
-    pub balance: f32,
-    /// What drives the fade, as the trigger's label, where a knob has been bound to it.
-    pub bound: Option<String>,
-    /// The fade is waiting for a MIDI message: it wears the learning ring.
-    pub learning: bool,
-    /// Where the fader bound to the fade is, while soft takeover holds it out of pick-up.
-    pub ghost: Option<f32>,
+    pub balance: FaderView,
+    pub master: FaderView,
     pub blackout: SwitchView,
     pub freeze: SwitchView,
     pub method: Method,
@@ -122,13 +131,6 @@ pub struct MixerOutput {
 
 /// What the panel is called, in its header and up its spine.
 pub const TITLE: &str = "Main Mixer";
-
-/// The balance control's range: −1 is deck A alone, +1 is deck B alone.
-const BALANCE: crate::graph::ControlRange = crate::graph::ControlRange {
-    min: -1.0,
-    max: 1.0,
-    step: 0.01,
-};
 
 /// The closed row's scale here, against the node canvas's own `zoom`: the panel's rows are
 /// drawn at the Crossfade `ComboBox`'s size, not a node's tiny one, so the resolution row's
@@ -206,6 +208,10 @@ pub fn show(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, lock_cursor: bool)
     decks(ui, view, theme, &mut out);
     ui.add_space(ROW_GAP);
     balance(ui, view, theme, lock_cursor, &mut out.actions);
+    ui.add_space(ROW_GAP);
+    panel::row(ui, "Master", theme, |ui| {
+        master(ui, view, theme, lock_cursor, &mut out.actions);
+    });
     ui.add_space(ROW_GAP);
     holds(ui, view, theme, &mut out.actions);
     ui.add_space(ROW_GAP);
@@ -461,36 +467,67 @@ fn balance(
 ) {
     let width = ui.available_width();
     let (control, _) = ui.allocate_exact_size(vec2(width, number::FADER_HEIGHT), Sense::hover());
-    // The one control that is not a node's port and still answers to a knob: the map has an
-    // address for it, `midi::Target::Balance`. See docs/media.md.
-    match panel::fader(
-        ui,
-        control,
-        "A / B balance",
-        ("A", "B"),
-        (view.balance, -1.0),
-        BALANCE,
-        theme,
-        lock_cursor,
-        view.learning,
-        view.ghost,
-    ) {
+    let spec = NumberSpec {
+        fader: Some(Fader::Between("A", "B")),
+        ghost: view.balance.ghost,
+        ..panel::spec(
+            view.balance.value,
+            BALANCE.min,
+            BALANCE,
+            view.balance.learning,
+        )
+    };
+    match panel::scrubbed(ui, control, "A / B balance", &spec, theme, lock_cursor) {
         Some(Scrubbed::Set(v)) => actions.push(MixerAction::SetBalance(v)),
         Some(Scrubbed::Learn) => actions.push(MixerAction::LearnMidi(crate::midi::Target::Balance)),
+        Some(Scrubbed::Ask) | None => {}
+    }
+    bound(ui, control, "A / B balance", &view.balance, theme);
+}
+
+/// The Master, as a bar as full as the mix is bright. A right-click opens its default.
+fn master(
+    ui: &mut Ui,
+    view: &MixerView<'_>,
+    theme: &Theme,
+    lock_cursor: bool,
+    actions: &mut Vec<MixerAction>,
+) {
+    let width = ui.available_width();
+    let (control, _) = ui.allocate_exact_size(vec2(width, number::HEIGHT), Sense::hover());
+    let spec = NumberSpec {
+        label: "Brightness of the mix",
+        fader: Some(Fader::Level),
+        ghost: view.master.ghost,
+        ..panel::spec(view.master.value, MASTER.max, MASTER, view.master.learning)
+    };
+    let asking = ui.id().with("master asks");
+    let mut asked = ui.data(|d| d.get_temp::<bool>(asking)).unwrap_or(false);
+    match panel::scrubbed(ui, control, "Master", &spec, theme, lock_cursor) {
+        Some(Scrubbed::Set(v)) => actions.push(MixerAction::SetMaster(v)),
+        Some(Scrubbed::Learn) => actions.push(MixerAction::LearnMidi(crate::midi::Target::Master)),
+        Some(Scrubbed::Ask) => asked = true,
+        None if asked => {
+            let menu = number::default_menu(ui, control.left_bottom(), theme);
+            if menu.inner {
+                actions.push(MixerAction::SetMaster(MASTER.max));
+            }
+            let escaped = ui.input(|i| i.key_pressed(Key::Escape));
+            asked = !(menu.inner || menu.clicked_away || escaped);
+        }
         None => {}
     }
-    // The dot every bound control wears, on the corner as Blackout's and Freeze's are. Unbinding
-    // is in the MIDI window, on the fade's own row.
+    ui.data_mut(|d| d.insert_temp(asking, asked));
+    bound(ui, control, "Master", &view.master, theme);
+}
+
+/// The dot every bound control wears, on a fader's corner as on Blackout's and Freeze's.
+/// Unbinding is in the MIDI window, on the fader's own row.
+fn bound(ui: &Ui, control: Rect, name: &str, view: &FaderView, theme: &Theme) {
     if let Some(trigger) = &view.bound {
-        crate::ui::midi_mark(
-            ui,
-            crate::ui::MarkAt::Corner(control),
-            1.0,
-            theme,
-            "A / B balance",
-            trigger,
-            "unbind it in Project ▸ MIDI",
-        );
+        let at = crate::ui::MarkAt::Corner(control);
+        let unbind = "unbind it in Project ▸ MIDI";
+        crate::ui::midi_mark(ui, at, 1.0, theme, name, trigger, unbind);
     }
 }
 
@@ -593,7 +630,7 @@ fn worded_mark(
     response
 }
 
-/// Blackout and Freeze, side by side under the fade, each half the panel and the height of an
+/// Blackout and Freeze, side by side under the Master, each half the panel and the height of an
 /// `s-number`, so a lit one changes no width and moves nothing.
 fn holds(ui: &mut Ui, view: &MixerView<'_>, theme: &Theme, actions: &mut Vec<MixerAction>) {
     let width = ui.available_width();

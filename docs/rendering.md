@@ -303,6 +303,14 @@ shown again is newer than the black to an outlet that sends only newer frames â€
 allocates anything when it is pressed: the texel is the mixer's from the start, and the ring
 is the ring. See [decisions.md](decisions.md#blackout-and-freeze-are-the-mixs-and-every-way-out-shows-them).
 
+**The Master is there too** (`MixerJob::master`): under 1 the mix is drawn into a texture of its
+own that no viewer reads, and from there into the ring, faded toward opaque black in all four
+channels, which is the *Simple mix* with an empty deck. It is even in the values as they are kept,
+as that crossfade is. At 1 the mix goes straight into the ring and there is no second pass. The mix
+as it was is kept beside the ring because Freeze draws no new one: a frozen frame is drawn again
+from it when the Master moves, and is itself again at 1. A frame frozen at 1 is copied there on the
+first move.
+
 An Output on a deck with nothing plugged in publishes black, as any unplugged Output does,
 so unplugging the live deck's input blacks the projector. That is the DJ pulling the record
 off, and it is deliberate; the mixer holds nothing on an Output's behalf.

@@ -623,7 +623,7 @@ make an Output draw: the pictures with a window of their own, and the Output a r
 capturing. A frame whose key matches builds nothing, unless an awake Output has a rebuild
 waiting or the renderer asked for a source again; so a control scrub, which the plan reads
 nothing of, rebuilds no plan, and neither does a frame nobody touches. **The fade, the
-crossfade method, Blackout and Freeze are not in the plan**: a fade moves them every frame and
+crossfade method, the Master, Blackout and Freeze are not in the plan**: a fade moves them every frame and
 nothing a plan works out reads them, so they cross on their own as `Msg::Fade`, where any
 changed — and on a hand on the fade or a press whatever it says, because its MIDI barrier
 waits on the fade that carries the move, with `mixer::Hands` saying which a hand moved.
@@ -727,7 +727,7 @@ last plan, so one built before the editor had seen a claim does not undo it.
 Only the deck assignment is the synth's. The mix resolution stays with the plan, and the
 crossfade method with the editor's last `Msg::Fade`: no action input touches it, so nothing
 inside a tick can move it and there is nothing for the two sides to disagree about. The fade,
-Blackout and Freeze are the editor's last `Msg::Fade` too, except where a bound MIDI message
+the Master, Blackout and Freeze are the editor's last `Msg::Fade` too, except where a bound MIDI message
 has moved one inside a tick — the same rules a control write keeps, in
 [media.md](media.md#the-map).
 

@@ -221,7 +221,7 @@ pub enum MarkAt {
     Beside(Rect),
     /// On the slot's top-left corner, in the gutter: a number in a region's grid, whose cells
     /// stand a few points apart on every side, so the only room is where four rounded
-    /// corners leave it, and the Main Mixer's crossfader and presses, which are as wide as the
+    /// corners leave it, and the Main Mixer's faders and presses, which are as wide as the
     /// panel.
     Corner(Rect),
 }
@@ -237,7 +237,7 @@ impl MarkAt {
 
 /// The mark a bound control wears: a dot in the accent, just outside the control — silvia's
 /// `midi-mapped` indicator. Every bindable control draws it through here: a row's number,
-/// swatch and press button, a number a region draws, and the Main Mixer's fade.
+/// swatch and press button, a number a region draws, and the Main Mixer's own.
 ///
 /// Outside the control rather than on it, because a control is drawn to its own edges — a
 /// dot inside would sit on the trough, and on the one control that fills its row it would sit

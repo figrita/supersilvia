@@ -831,7 +831,8 @@ impl eframe::App for App {
         for action in mixer_actions {
             match action {
                 crate::ui::mixer::MixerAction::SetBalance(v) => self.set_balance(v),
-                // The fade, Blackout and Freeze learn as a node's control does: the next
+                crate::ui::mixer::MixerAction::SetMaster(v) => self.set_master(v),
+                // The fade, the Master, Blackout and Freeze learn as a node's control does: the next
                 // message binds to it, and it wears the learning ring until one does.
                 crate::ui::mixer::MixerAction::LearnMidi(target) => self.learn_midi(target),
                 crate::ui::mixer::MixerAction::SetBlackout(on) => self.set_blackout(on),

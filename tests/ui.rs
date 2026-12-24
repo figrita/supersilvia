@@ -11860,9 +11860,80 @@ fn a_right_click_leaves_the_crossfader_alone_and_its_hover_says_its_value() {
     );
 }
 
+/// **The Master is a bar over Blackout and Freeze**, full at launch: a drag carries it with the
+/// pointer from end to end, a click types it, the arrows step it, a right-click opens its default
+/// and `Alt` + click learns a MIDI control. None of it is an edit, and nothing under it moves.
+#[test]
+fn the_master_is_a_bar_that_goes_with_the_hand() {
+    use supersilvia::midi::{Kind, Message, Target};
+
+    let mut h = tall_harness();
+    h.step();
+    let master = |h: &Harness<'_, App>| h.state().mixer().master;
+    let bar = h.get_by_label("Master 1.00").rect();
+    let below = h.get_by_label("Blackout").rect();
+    assert!(fade(&h).bottom() < bar.top() && bar.bottom() < below.top());
+
+    let at = |share: f32| {
+        let ends = supersilvia::ui::number::BUTTON_WIDTH;
+        let track = bar.shrink2(egui::vec2(ends, 0.0));
+        Pos2::new(track.left() + track.width() * share, track.center().y)
+    };
+    press_at(&mut h, at(0.5));
+    move_to(&mut h, at(0.25));
+    assert!((master(&h) - 0.25).abs() < 0.02, "{}", master(&h));
+    move_to(&mut h, at(0.0) - egui::vec2(30.0, 0.0));
+    assert_eq!(master(&h), 0.0, "black at its foot");
+    move_to(&mut h, at(1.0) + egui::vec2(30.0, 0.0));
+    assert_eq!(master(&h), 1.0, "and the whole mix at its top");
+    move_to(&mut h, at(0.7));
+    release_at(&mut h, at(0.7));
+    assert!((master(&h) - 0.7).abs() < 0.02, "{}", master(&h));
+
+    click_at(&mut h, at(0.5));
+    h.run_steps(2);
+    let typed = egui::Event::Text("0.4".to_string());
+    h.input_mut().events.push(typed);
+    h.step();
+    assert_eq!(h.get_by_label("Blackout").rect(), below, "the panel jumped");
+    h.key_press(egui::Key::Enter);
+    h.run_steps(2);
+    assert!(near(master(&h), 0.4), "{}", master(&h));
+    h.key_press(egui::Key::ArrowUp);
+    h.step();
+    assert!(near(master(&h), 0.41), "{}", master(&h));
+
+    right_click(&mut h, at(0.5));
+    h.run_steps(3);
+    assert!(near(master(&h), 0.41), "not yet");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.query_by_label("Default").is_none(), "shut");
+    right_click(&mut h, at(0.5));
+    h.run_steps(3);
+    let default = h.get_by_label("Default").rect().center();
+    click_at(&mut h, default);
+    h.run_steps(2);
+    assert_eq!(master(&h), 1.0);
+    assert!(h.query_by_label("Default").is_none(), "chosen");
+
+    alt_click_at(&mut h, at(0.5));
+    h.step();
+    assert_eq!(h.state().midi_learning(), Some(Target::Master));
+    h.state_mut().apply_midi(Message {
+        channel: 0,
+        kind: Kind::Control { cc: 7, value: 90 },
+    });
+    h.run_steps(3);
+    let mark = h.get_by_label("Master bound to CC 7 ch 1").rect();
+    assert!(mark.center().distance(bar.min) < 4.0, "on its corner");
+    assert_eq!(h.get_by_label("Master 1.00").rect(), bar);
+    assert_eq!(h.state().undo_len(), 0, "a mix is not an edit");
+}
+
 /// **The whole panel is on screen in a 1280 by 720 window**, in the order a show reads it: the
-/// mix over the two decks, side by side over the crossfader, then the presses, the crossfade and
-/// the projection.
+/// mix over the two decks, side by side over the crossfader, then the Master, the presses, the
+/// crossfade and the projection.
 #[test]
 fn the_mixer_panel_fits_a_720_window_with_the_mix_first() {
     let mut h = Harness::builder()
@@ -11881,6 +11952,7 @@ fn the_mixer_panel_fits_a_720_window_with_the_mix_first() {
     assert!(above < fade.top());
     above = fade.bottom();
     for name in [
+        "Master 1.00",
         "Blackout",
         "mix resolution Match display",
         "pop out the mix",
@@ -11936,6 +12008,7 @@ fn the_mixer_panel_holds_when_it_is_narrow_and_scaled() {
             for label in [
                 "Channel B: no Output assigned",
                 "A / B balance -1.00",
+                "Master 1.00",
                 "Blackout",
                 "Freeze",
                 "mix resolution Match display",

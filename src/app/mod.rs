@@ -1167,36 +1167,28 @@ impl App {
                 workspace,
             })
         };
+        let trigger = |target| self.project.midi().trigger_of(target);
+        let bound = |target| trigger(target).map(crate::midi::Trigger::label);
+        let learning = |target| self.midi.learning() == Some(target);
+        let fader = |target, value| crate::ui::mixer::FaderView {
+            value,
+            bound: bound(target),
+            learning: learning(target),
+            ghost: self.midi_ghost(target),
+        };
+        let switch = |target, on| crate::ui::mixer::SwitchView {
+            on,
+            bound: bound(target),
+            learning: learning(target),
+        };
         let m = self.project.mixer();
         crate::ui::mixer::MixerView {
             a: channel(m.a),
             b: channel(m.b),
-            balance: m.balance,
-            bound: self
-                .project
-                .midi()
-                .trigger_of(crate::midi::Target::Balance)
-                .map(crate::midi::Trigger::label),
-            learning: self.midi.learning() == Some(crate::midi::Target::Balance),
-            blackout: crate::ui::mixer::SwitchView {
-                on: m.blackout,
-                bound: self
-                    .project
-                    .midi()
-                    .trigger_of(crate::midi::Target::Blackout)
-                    .map(crate::midi::Trigger::label),
-                learning: self.midi.learning() == Some(crate::midi::Target::Blackout),
-            },
-            freeze: crate::ui::mixer::SwitchView {
-                on: m.freeze,
-                bound: self
-                    .project
-                    .midi()
-                    .trigger_of(crate::midi::Target::Freeze)
-                    .map(crate::midi::Trigger::label),
-                learning: self.midi.learning() == Some(crate::midi::Target::Freeze),
-            },
-            ghost: self.midi_ghost(crate::midi::Target::Balance),
+            balance: fader(crate::midi::Target::Balance, m.balance),
+            master: fader(crate::midi::Target::Master, m.master),
+            blackout: switch(crate::midi::Target::Blackout, m.blackout),
+            freeze: switch(crate::midi::Target::Freeze, m.freeze),
             method: m.method,
             resolution: m.resolution,
             display: self.mix_display,
@@ -1233,6 +1225,14 @@ impl App {
         self.midi
             .bar_rig(crate::midi::Target::Balance, self.link.fade_seq() + 1);
         self.link.touch(crate::midi::Target::Balance);
+    }
+
+    /// How bright the mix goes out, as [`Self::set_balance`].
+    pub fn set_master(&mut self, master: f32) {
+        self.project.mixer_mut().set_master(master);
+        self.midi
+            .bar_rig(crate::midi::Target::Master, self.link.fade_seq() + 1);
+        self.link.touch(crate::midi::Target::Master);
     }
 
     /// Blackout on or off, as its press in the Main Mixer does: the mix black wherever it is

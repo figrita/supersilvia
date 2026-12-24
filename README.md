@@ -50,7 +50,7 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   list NDI sources, and to hear OSC, when you have allowed other devices to send it.
 - **Syphon** on macOS and **Spout** on Windows, to receive from and send to other apps on the
   same computer.
-- **A two-deck mixer** with an A/B crossfade, Blackout and Freeze.
+- **A two-deck mixer** with an A/B crossfade, a Master for the brightness, Blackout and Freeze.
 - **Picture windows.** Any picture can pop out into its own window or go fullscreen on a
   projector.
 - **Workspaces.** A project holds several graphs as tabs, and cables can cross between them.

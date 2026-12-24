@@ -25,7 +25,6 @@ use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SEL
 use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
 use crate::ui::number::{self, NumberAction, NumberSpec};
-use crate::ui::popup::Popup;
 use crate::ui::theme::{self, Theme};
 use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
@@ -382,10 +381,7 @@ impl Rows<'_> {
         if side.menu != Some(label) {
             return None;
         }
-        let menu = Popup::new(ui.id().with("number menu"), slot.left_bottom());
-        let shown = menu.show(ui.ctx(), self.view.theme, |ui| {
-            ui.selectable_label(false, "Default").clicked()
-        });
+        let shown = number::default_menu(ui, slot.left_bottom(), self.view.theme);
         if shown.inner || shown.clicked_away {
             side.menu = None;
         }
