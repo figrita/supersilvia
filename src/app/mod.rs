@@ -89,6 +89,7 @@ use crate::preferences;
 use crate::project::{self, Active, Project};
 use crate::render::{FrameJob, Viewer};
 use crate::synth::{Host, Msg, Snapshot};
+use crate::timeline::ClipId;
 use crate::ui::CanvasState;
 use crate::ui::ask::{Answer, Ask};
 use crate::ui::menu::MenuAction;
@@ -165,9 +166,11 @@ pub struct App {
     native_menu: Option<crate::platform::menu::Bar>,
     /// What each entry on the native bar sends, at its tag, as of the menus last shown.
     native_actions: Vec<MenuAction>,
-    /// The tab a node drag is over, as the bar reported it **this** frame. Cleared every
-    /// frame, so a pointer that left the bar stops being a drop target at once.
+    /// The tab a node drag or a cable is over, as the bar reported it **this** frame. Cleared
+    /// every frame, so a pointer that left the bar stops being a drop target at once.
     drop_target: Option<crate::graph::WorkspaceId>,
+    /// The tab the cable in the hand is over, and since when on egui's clock.
+    cable_over: Option<(crate::graph::WorkspaceId, f64)>,
     /// What the project tab has open: a rename, a delete asking, a card being dragged.
     project_tab: ProjectState,
     /// The file the project tab is playing.
@@ -481,6 +484,7 @@ impl App {
             native_menu: None,
             native_actions: Vec::new(),
             drop_target: None,
+            cable_over: None,
             project_tab: ProjectState::default(),
             preview: None,
             removing: None,
@@ -743,14 +747,6 @@ impl App {
         self.link.host().inline_synth()?.read_output(node)
     }
 
-    /// **Inline only, and a test's.** For how many clips an Output is drawn once more a tick, each
-    /// into a target of that clip's own: [`crate::render::takes`].
-    #[doc(hidden)]
-    pub fn takes(&self, node: NodeId) -> usize {
-        let synth = self.link.host().inline_synth();
-        synth.map_or(0, |synth| synth.takes(node))
-    }
-
     /// **Test accessor.** Why the last plan draws this Output on every tick, or `None` where
     /// it is idle — and where it is suspended, unplugged or not in the plan at all.
     #[doc(hidden)]
@@ -853,6 +849,17 @@ impl App {
     /// The node a followed link is throbbing on the canvas, if one is.
     pub fn canvas_throbbing(&self) -> Option<NodeId> {
         self.canvas.throbbing()
+    }
+
+    /// The clip a hand is moving on the timeline in front.
+    fn clip_in_hand(&self) -> Option<ClipId> {
+        let (node, _) = self.timeline_here()?;
+        self.desks.get(&node)?.clip_in_hand()
+    }
+
+    /// Whether a cable is in the hand, on whatever tab is in front.
+    pub fn holds_cable(&self) -> bool {
+        self.canvas.held().is_some()
     }
 
     /// The selected nodes, in id order. Session state, so it is not in the file.
@@ -1019,6 +1026,13 @@ impl App {
     fn navigate_to(&mut self, workspace: crate::graph::WorkspaceId, node: NodeId) {
         self.open_workspace(workspace);
         let graph = self.doc.graph();
+        if let Some((timeline, _)) = graph.timeline_of(node) {
+            let desk = self.desks.entry(timeline).or_default();
+            if !desk.choose_tagged(graph, node) {
+                self.canvas.throb_on(node);
+            }
+            return;
+        }
         if let Some(at) = crate::ui::canvas::Layouts::one(graph, node)
             .find(node)
             .map(|l| l.rect.center())
@@ -1027,6 +1041,46 @@ impl App {
             // Centring alone lands the view on a node that looks like every other node
             // around it. The throb is the answer to the click.
             self.canvas.throb_on(node);
+        }
+    }
+
+    /// Bring the tab a cable is held over to the front, once it has been there for a moment, with
+    /// the cable still in the hand. **Not a command**, as a click on the tab is none.
+    ///
+    /// A clip of the timeline in front that is held over another tab is the cable of its tag from
+    /// then on.
+    fn follow_cable(&mut self, ctx: &eframe::egui::Context) {
+        /// Longer than a hand on its way to another tab is over this one.
+        const MOMENT: f64 = 0.5;
+        let front = self.active_workspace();
+        let over = self.drop_target.filter(|tab| Some(*tab) != front);
+        if over.is_some()
+            && let Some(id) = self.clip_in_hand()
+            && let Some((node, timeline)) = front.and_then(|on| self.doc.graph().timeline_on(on))
+            && let Some(desk) = self.desks.get_mut(&node)
+            && let Some(cable) = desk.clip_as_cable((node, timeline), id)
+        {
+            self.canvas.hold(cable);
+        }
+        let over = over.filter(|_| self.holds_cable());
+        let now = ctx.input(|i| i.time);
+        let Some(tab) = over else {
+            self.cable_over = None;
+            return;
+        };
+        let since = self
+            .cable_over
+            .filter(|(was, _)| *was == tab)
+            .map_or(now, |(_, at)| at);
+        self.cable_over = Some((tab, since));
+        let left = since + MOMENT - now;
+        if left > 0.0 {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+            return;
+        }
+        self.activate(Active::Workspace(tab));
+        if let Some(at) = ctx.pointer_latest_pos() {
+            self.canvas.bring_cable(at);
         }
     }
 
@@ -1866,7 +1920,6 @@ impl App {
                 .map(|(id, _)| id)
                 .collect(),
             timeline: self.timeline_in_front(),
-            facing: self.faced(),
         }
     }
 
@@ -2342,7 +2395,6 @@ struct Seen {
     sent: std::collections::BTreeSet<NodeId>,
     off: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
-    facing: Option<NodeId>,
 }
 
 /// What the plan is built from, as the editor stands: the document's graph, the project's
@@ -2381,7 +2433,6 @@ fn session<'a>(
         off: seen.off,
         capture: seen.capture,
         timeline: seen.timeline,
-        facing: seen.facing,
     }
 }
 

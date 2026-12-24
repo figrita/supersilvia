@@ -36,7 +36,7 @@
 //! - **A node with no CPU half** — arithmetic, a shader, an Output — is a function of its
 //!   inputs, and comes back when all of them have; so is the Text node, whose CPU half lays
 //!   out its words alone. A loop through a frame, feedback, cannot be told: the walk comes
-//!   back to a node it is still working out. Nor can a Lens, whose picture is other clips'.
+//!   back to a node it is still working out. Nor can a tag, which goes by its timeline.
 //!   Any other CPU node keeps state the walk cannot read: it is still while nothing that moves
 //!   reaches it, a device's never comes back, and otherwise it cannot be told.
 //!
@@ -668,8 +668,8 @@ impl<'g> Walk<'g> {
             .as_ref()
             .filter(|_| node.def.slug != crate::nodes::text::DEF.slug);
         let Some(cpu) = cpu else {
-            // What a timeline gives a patch goes by the timeline, which no patch can read.
-            if node.def.outputs.iter().any(|o| o.given.is_some()) {
+            // A tag goes by its timeline, which no patch can read.
+            if node.tag().is_some() {
                 return Motion::Unknown(id);
             }
             for (from, key) in cables {
@@ -1767,10 +1767,10 @@ mod tests {
         assert_eq!(master_length(&g, master), None);
     }
 
-    /// What a timeline gives a patch goes by the timeline, so one with a Lens or a Clip in it
-    /// cannot be told, however plainly the rest of it comes back.
+    /// A tag goes by its timeline, so a patch that reads one cannot be told, however plainly the rest
+    /// of it comes back.
     #[test]
-    fn a_patch_of_what_a_timeline_gives_it_cannot_be_told() {
+    fn a_patch_that_reads_a_tag_cannot_be_told() {
         let mut g = Graph::new();
         let (master, colors) = driving(&mut g, (1.0, 2.0), "cosinegradient", "cycles");
         let screen = gear(&mut g, "layerblend", None);
@@ -1779,12 +1779,14 @@ mod tests {
         connect(&mut g, (screen, "output"), (output, "input"));
         assert_eq!(master_loop(&g, master).unsure.len(), 0);
 
-        for slug in ["lens", "clip"] {
-            let given = gear(&mut g, slug, None);
-            connect(&mut g, (given, "frame"), (screen, "background"));
-            let l = master_loop(&g, master);
-            assert_eq!((l.unsure.as_slice(), l.open.len()), (&[given][..], 0));
-            assert_eq!(master_length(&g, master), None);
-        }
+        let tag = gear(&mut g, "track", None);
+        let of = crate::timeline::tag::Of::Row(crate::timeline::RowId(1));
+        let node = g.get_mut(tag).unwrap();
+        node.values
+            .insert(crate::nodes::tag::OF, crate::graph::Value::Tag(of));
+        connect(&mut g, (tag, "frame"), (screen, "background"));
+        let l = master_loop(&g, master);
+        assert_eq!((l.unsure.as_slice(), l.open.len()), (&[tag][..], 0));
+        assert_eq!(master_length(&g, master), None);
     }
 }

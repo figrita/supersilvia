@@ -32,7 +32,6 @@ pub mod chain;
 pub mod checkerboard;
 pub mod chromakey;
 pub mod chromaticaberration;
-pub mod clip;
 pub mod clock;
 pub mod clockdivider;
 pub mod color;
@@ -61,7 +60,6 @@ pub mod gradients;
 pub mod hsla;
 pub mod imagegif;
 pub mod lastframe;
-pub mod lens;
 pub mod library;
 pub mod list;
 pub mod lut;
@@ -119,6 +117,7 @@ pub mod stepsequencer;
 pub mod streaks;
 pub mod stroke;
 pub mod syphon;
+pub mod tag;
 pub mod tap;
 #[cfg(test)]
 pub mod test_support;
@@ -674,11 +673,6 @@ pub struct OutputDef {
     /// `tick` reads the type to know which to publish. A registry test holds one to a
     /// `UniformNumber` output of a node with a `cpu` half.
     pub gathers: bool,
-    /// A `Texture` that a timeline gives the patch it is in: what is beneath the patch's clip,
-    /// or the clip that is shown through it. Its node publishes nothing. The renderer puts the
-    /// picture there before each Output that reads it, and the plan asks this to know which
-    /// Outputs those are.
-    pub given: Option<crate::timeline::Given>,
 }
 
 impl OutputDef {
@@ -701,7 +695,6 @@ impl OutputDef {
         integral: false,
         wraps_at: f64::INFINITY,
         gathers: false,
-        given: None,
     };
 }
 
@@ -797,6 +790,9 @@ pub enum ValueKind {
     /// A number that moves by keys along a timeline, which draws it as one of its rows. A new
     /// node holds none: [`crate::command::Command::Automate`] makes the two together.
     Automation,
+    /// What of a timeline the node is, on whose workspace it is. A new node holds none:
+    /// [`crate::command::Command::Tag`] makes the two together.
+    Tag,
 }
 
 /// One piece of state a node declares for itself: not a port's value, and not a choice out of
@@ -834,7 +830,8 @@ impl ValueDef {
             | ValueKind::Painting
             | ValueKind::Numbers
             | ValueKind::Timeline
-            | ValueKind::Automation => 0,
+            | ValueKind::Automation
+            | ValueKind::Tag => 0,
         }
     }
 
@@ -850,7 +847,8 @@ impl ValueDef {
             | ValueKind::Painting
             | ValueKind::Numbers
             | ValueKind::Timeline
-            | ValueKind::Automation => "",
+            | ValueKind::Automation
+            | ValueKind::Tag => "",
         }
     }
 }
@@ -1612,6 +1610,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &output::DEF,
     &timeline::DEF,
     &automationrow::DEF,
+    &tag::TRACK,
+    &tag::SOUNDTRACK,
     &rgba::DEF,
     &hsla::DEF,
     &edgedetection::DEF,
@@ -1750,8 +1750,6 @@ pub static REGISTRY: &[&NodeDef] = &[
     &video::DEF,
     &imagegif::DEF,
     &turntable::DEF,
-    &clip::DEF,
-    &lens::DEF,
     &drawingcanvas::DEF,
     &text::DEF,
     &textvalue::DEF,
@@ -3015,11 +3013,11 @@ mod tests {
     /// A uniform number is produced by `tick`, so a node publishing one has a CPU half, and
     /// a node with a CPU half has something to publish. Either alone is a definition that
     /// can never carry a value. A node with a file has a CPU half too, which reads the file, and
-    /// one whose own shader alone wants it publishes it under no output. What a timeline gives a patch
-    /// is a texture with none: the renderer puts it there.
+    /// one whose own shader alone wants it publishes it under no output. A tag has something with none:
+    /// its timeline publishes its number, and the renderer lays its picture.
     #[test]
     fn uniform_outputs_and_cpu_state_come_together() {
-        for def in REGISTRY {
+        for def in REGISTRY.iter().filter(|d| d.value(tag::OF).is_none()) {
             let publishes = def.outputs.iter().any(|p| {
                 matches!(
                     p.kind,
@@ -3028,7 +3026,7 @@ mod tests {
             }) || def
                 .outputs
                 .iter()
-                .any(|p| p.kind == OutputKind::Texture && !def.is_output && p.given.is_none());
+                .any(|p| p.kind == OutputKind::Texture && !def.is_output);
             // The tests' own node has a file and does nothing with it.
             let reads = def.slug != test_support::DEF.slug
                 && def.options.iter().any(|o| o.kind == OptionKind::Asset);

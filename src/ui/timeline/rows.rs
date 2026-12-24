@@ -11,6 +11,7 @@ mod acts;
 mod automation;
 mod bar;
 mod clips;
+pub(super) mod dots;
 mod drops;
 mod hand;
 mod heads;
@@ -26,7 +27,8 @@ mod verbs;
 use super::{Desk, Drawn, View};
 use crate::graph::{Graph, NodeId};
 use crate::timeline::edit::ripple::Along;
-use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
+use crate::timeline::tag::Of;
+use crate::timeline::{Clip, Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
 use acts::Acts;
@@ -57,6 +59,8 @@ pub(super) struct Rows {
     told: Option<shuttle::Told>,
     /// Bring the playhead in sight.
     pub(super) reveal: bool,
+    /// Bring what this tag or automation row is of in sight.
+    pub(super) sought: Option<NodeId>,
     zoom: Option<menu::Zoom>,
     reach: Reach,
     /// What the Edit menu has asked for.
@@ -219,6 +223,11 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let sight = desk.sight();
     (lay.first, lay.scale) = (sight.first, sight.scale);
     stand(&mut lay, desk, view.timeline);
+    if let Some(node) = desk.rows.sought.take() {
+        seek(desk, view, &lay, node);
+        lay.first = desk.first;
+        stand(&mut lay, desk, view.timeline);
+    }
 
     let mut acts = Acts { desk, view, out };
     for verb in std::mem::take(&mut acts.desk.rows.verbs) {
@@ -368,6 +377,44 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
     }
     desk.rows.playhead.in_sight = shows(&sight);
     desk.rows.reach = sight.reach(lay.lanes, timeline);
+    desk.look(sight);
+}
+
+/// The first clip there is that this tag is of, where it is of clips, and its row.
+fn tagged<'t>(view: &View<'t>, node: NodeId) -> Option<(&'t Row, &'t Clip)> {
+    match view.graph.get(node)?.tag()? {
+        Of::Clips(clips) => clips.iter().find_map(|id| view.timeline.find(*id)),
+        Of::Row(_) => None,
+    }
+}
+
+/// Where the row is that this tag or automation row is of, or that its first clip is on.
+fn row_of(view: &View<'_>, lay: &Lay, node: NodeId) -> Option<Rect> {
+    let row = match view.graph.get(node)?.tag() {
+        None => {
+            return lay
+                .automation()
+                .find_map(|(id, r)| (id == node).then_some(r));
+        }
+        Some(Of::Row(row)) => *row,
+        Some(Of::Clips(_)) => tagged(view, node)?.0.id,
+    };
+    let mut lanes = lay.rows.iter();
+    lanes.find_map(|lane| (lane.id == row).then_some(lane.rect))
+}
+
+/// Bring that in sight, and the beginning of the clip.
+fn seek(desk: &mut Desk, view: &View<'_>, lay: &Lay, node: NodeId) {
+    let Some(rect) = row_of(view, lay, node) else {
+        return;
+    };
+    let mut sight = desk.sight();
+    let (above, below) = (rect.min.y - lay.lanes.min.y, rect.max.y - lay.lanes.max.y);
+    let stack = desk.rows.heights.stack(view.timeline);
+    sight.scroll(lay.lanes.height(), stack, above.min(0.0) + below.max(0.0));
+    if let Some((_, clip)) = tagged(view, node) {
+        sight.reveal(lay.lanes, clip.start as f64);
+    }
     desk.look(sight);
 }
 

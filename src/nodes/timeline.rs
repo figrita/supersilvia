@@ -14,9 +14,9 @@
 //! them ([`pictures`]), hands the synth the [`Layers`] the renderer lays together, and plays the
 //! sound from the last tick's place to this one's ([`sounds`]).
 //!
-//! **A clip shown through an Output is a layer of that Output, and its own picture is what the
-//! Output is made of for it** ([`Feed`]), which the synth hands the Clip nodes there. Two of an
-//! Output's clips on one frame are two pictures, and the renderer draws the Output from each.
+//! **It says what is on its [tags](super::tag) too**, of those that something reads: the layers of a
+//! picture's, among the [`Layers`], and how loud a sound's is, which it publishes on the tag's own
+//! port. It ticks ahead of every node that is not its own, so that is this tick's number.
 //!
 //! **Live, a picture that is not ready is never a hole.** A clip shows the last frame its decoder
 //! gave until the next is here, and one whose decoder is still opening leaves the whole picture
@@ -34,9 +34,10 @@ use crate::nodes::output::{
     output_options,
 };
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
+use crate::timeline::tag::Of;
 use crate::timeline::wave::Loud;
-use crate::timeline::{Clip, Feed, Layers, Picture, Source, Timeline};
-use near::{Near, Patches, Place, Want};
+use crate::timeline::{Clip, Layer, Layers, Picture, Shot, Source, Timeline};
+use near::{Near, Place, Want};
 use pictures::{Folder, Pictures, State};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -120,41 +121,14 @@ impl Player {
         }
     }
 
-    /// The ports the picture on screen is made of, with those of the patches on it.
+    /// The ports what is on screen is made of, on the frame and in the tags.
     fn on_screen(&self) -> BTreeSet<&'static str> {
-        let shots = (self.layers.shots()).filter_map(|(_, shot)| match shot.picture {
-            Picture::Source(port) => Some(port.key),
-            Picture::Output(_) => None,
-        });
-        let feeds = self.layers.feeds.iter().map(|feed| feed.picture.key);
-        shots.chain(feeds).collect()
-    }
-
-    /// The picture of each clip that is shown through an Output: those on the frame, front first,
-    /// those that patches warm up for, and the ones nearest to it. One of those that is on its
-    /// way leaves its patch with what it had, unless it is for a film.
-    fn feeds(&self, id: NodeId, near: &Near<'_>, rendering: bool) -> Vec<Feed> {
-        let port = |clip| match self.pictures.of(clip) {
-            State::In(port) => Some(PortRef::new(id, port)),
-            State::Coming | State::Nowhere => None,
-        };
-        let front = near.front_first(|clip| port(clip).is_some());
-        let on = front.len();
-        let wants = front.iter().chain(&near.beside).enumerate();
-        wants
-            .filter_map(|(i, want)| {
-                let output = want.through?;
-                let had = || {
-                    let late = self.pictures.of(want.clip.id) == State::Coming && !rendering;
-                    let mut feeds = self.layers.feeds.iter();
-                    Some(feeds.find(|feed| late && feed.output == output)?.picture)
-                };
-                Some(Feed {
-                    output,
-                    clip: want.clip.id,
-                    picture: port(want.clip.id).or_else(had)?,
-                    on: i < on || near.warming.contains(&output),
-                })
+        let tags = self.layers.tags.iter().flat_map(|(_, layers)| layers);
+        let shots = self.layers.layers.iter().chain(tags).flat_map(Layer::shots);
+        shots
+            .filter_map(|(_, shot)| match shot.picture {
+                Picture::Source(port) => Some(port.key),
+                Picture::Output(_) => None,
             })
             .collect()
     }
@@ -224,11 +198,10 @@ impl CpuNode for Player {
             before: (cue.rendering && frame < from).then_some(from),
         };
         let exists = |output: NodeId| ctx.node(output).is_some();
-        let patches = Patches {
-            exists: &exists,
-            looked_at: &cue.looked_at,
-        };
-        let near = Near::of(&timeline, place, &patches);
+        let of = |key| move |tag: &&(PortRef, Of)| tag.0.key == key;
+        let seen: Vec<_> = cue.tags.iter().filter(of(super::tag::FRAME)).collect();
+        let read: Vec<&Of> = seen.iter().map(|(_, of)| of).collect();
+        let near = Near::of(&timeline, place, &read, exists);
         let resolve = |file: &str| ctx.resolve(file);
         let cache = ctx.cache_dir();
         let folder = Folder {
@@ -245,6 +218,10 @@ impl CpuNode for Player {
             scrubs: cue.scrubs,
         };
         self.sounds.play(id, &timeline, &folder, (now, cue.volume));
+        let heard = cue.tags.iter().filter(of(super::tag::VOLUME));
+        let loud: Vec<_> = heard
+            .map(|(port, of)| (port, self.sounds.loud_of(&timeline, of, cue.head.at)))
+            .collect();
 
         let is_gone = |clip: &Clip| clip.patch().is_some_and(|output| !exists(output));
         self.gone = near.showing.iter().any(|want| is_gone(want.clip));
@@ -252,26 +229,32 @@ impl CpuNode for Player {
             self.note_missing(&timeline);
         }
         let picture = |clip: &Clip| match &clip.source {
-            Source::Output(node) => (!is_gone(clip)).then_some(Picture::Output(*node)),
+            Source::Output(node) => exists(*node).then_some(Picture::Output(*node)),
             _ => match self.pictures.of(clip.id) {
-                // One whose patch is gone is shown as it is.
-                State::In(port) => Some(match clip.through.filter(|_| !is_gone(clip)) {
-                    Some(output) => Picture::Output(output),
-                    None => Picture::Source(PortRef::new(id, port)),
-                }),
+                State::In(port) => Some(Picture::Source(PortRef::new(id, port))),
                 State::Coming | State::Nowhere => None,
             },
         };
-        let mut layers = timeline.layers(frame, picture);
-        for layer in &mut layers {
-            layer.shot.fine = self.pictures.fine(layer.clip);
-            if let Some(over) = &mut layer.over {
-                over.shot.fine = self.pictures.fine(over.clip);
+        let layers = |of: Option<&Of>| {
+            let mut layers = timeline.layers(frame, of, picture);
+            let settle = |clip, shot: &mut Shot| {
+                shot.fine = self.pictures.fine(clip);
+                // One whose patch is gone is shown as it is.
+                shot.through = shot.through.filter(|output| exists(*output));
+            };
+            for layer in &mut layers {
+                settle(layer.clip, &mut layer.shot);
+                if let Some(over) = &mut layer.over {
+                    settle(over.clip, &mut over.shot);
+                }
             }
-        }
+            layers
+        };
         let layers = Layers {
-            layers,
-            feeds: self.feeds(id, &near, cue.rendering),
+            layers: layers(None),
+            tags: (seen.iter())
+                .map(|(port, of)| (port.node, layers(Some(of))))
+                .collect(),
             warming: near.warming,
         };
         let coming = |want: &Want<'_>| self.pictures.of(want.clip.id) == State::Coming;
@@ -281,6 +264,9 @@ impl CpuNode for Player {
         let keep = since.is_some_and(|since| since.elapsed() < HOLD);
         if !keep && *self.layers != layers {
             self.layers = Arc::new(layers);
+        }
+        for (port, loud) in loud {
+            ctx.publish(port.node, port.key, loud.into());
         }
         for (port, frame) in self.pictures.frames() {
             match frame {

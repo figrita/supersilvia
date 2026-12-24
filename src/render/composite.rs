@@ -8,17 +8,17 @@
 //! drawn after every other Output of the tick that has a program, and reads the frame each has
 //! just drawn. It never reads another timeline's.
 //!
-//! **A frame is a walk over its layers, back first, in runs.** A run is one pass over the target,
-//! and all that one run hands the next is what the target holds, so a walk may stop between two.
-//! A run begins where a layer has to read what is beneath it: a copy of that, no larger than the
-//! layer, is made first ([`Under`]).
+//! **A frame is its layers, back first, in runs.** A run is one pass over the target, and one begins
+//! where a layer has to read what is beneath it: a copy of that, no larger than the layer, is made
+//! first ([`Under`]).
 //!
-//! **It also stops before a layer whose Output is made of what is beneath it**, one with a Lens
-//! upstream ([`Made::Beneath`]). The frame so far is drawn into a picture of that clip's own,
-//! through the inverse of its placing ([`beneath`]), then the Output's passes run over it, and
-//! the walk goes on with a layer that shows them. So an adjustment is of this frame, and one over
-//! another sees what the lower did. The two sides of a cross-fade are of the frame under the
-//! whole layer. Two clips of one Output are each of what is beneath their own ([`super::takes`]).
+//! **The picture of a tag is laid as a timeline's is**, of the clips it has and over nothing, into a
+//! target of its own that lasts while each tick draws it. One with nothing on it is no draw.
+//!
+//! **A clip shown through an Output is a layer of that Output's whole frame** over the whole of this
+//! one, at the clip's opacity and by its mode: what places the clip was done in the tag its patch
+//! reads. An Output of another shape is as tall as the frame and not stretched, so what it drew at
+//! a place is at that place here.
 //!
 //! **Most layers need no copy.** On premultiplied colors Normal, Add, Screen and Exclusion are
 //! each `fg · f + bg · g` with factors the GPU's own blending has, whatever either alpha is; the
@@ -52,12 +52,11 @@ use super::gpu::Gpu;
 use super::output::Sampled;
 use super::ring::Format;
 use super::shared::{self, Shared};
-use super::takes::Take;
 use super::uniforms::Growing;
 use crate::compile::wgsl::{self, Sampler};
 use crate::graph::{NodeId, PortRef};
-use crate::timeline::{Blend, ClipId, Fit, Layer, Layers, Picture, Shot};
-use std::collections::{HashMap, HashSet};
+use crate::timeline::{Blend, Fit, Layer, Shot};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
@@ -70,19 +69,13 @@ const BLOCK: usize = 224;
 /// The size of `Shot` in it.
 const SHOT: usize = 96;
 
-/// The size of `Beneath` in it.
-const BENEATH: usize = 32;
-
-/// The fragment entry point that draws what is beneath a clip.
-const BENEATH_ENTRY: &str = "fs_beneath";
-
 /// The most samples across a pixel: a picture drawn 21 times smaller than it is, still whole.
 const MOST_TAPS: i32 = 16;
 
 /// The module: the prelude, Layer Blend's modes and the layer's stage, for
 /// any layer or for a `plain` one ([`Placed::plain`]).
 pub fn composite_wgsl(plain: bool) -> String {
-    let plain = format!("const PLAIN: bool = {plain};\nconst INSTEAD: u32 = {INSTEAD}u;");
+    let plain = format!("const PLAIN: bool = {plain};");
     [
         wgsl::PRELUDE,
         &plain,
@@ -137,8 +130,6 @@ pub enum Shown {
     Source(PortRef),
     /// An Output's own frame.
     Output(NodeId),
-    /// An Output drawn again for a clip that is not in front.
-    Take(Take),
 }
 
 /// A picture a layer shows, as the renderer knows it.
@@ -148,21 +139,23 @@ pub struct Seen {
     pub size: (u32, u32),
     /// Its first row is its top.
     pub flip: bool,
-    pub made: Made,
-    /// It is what is beneath its clip, changed, and is shown instead of that ([`INSTEAD`]).
-    pub instead: bool,
+    /// It is of the whole frame, wherever its clip is.
+    pub whole: bool,
 }
 
-/// What a picture is made of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Made {
-    /// Nothing the timeline has: it is there before the walk begins.
-    Alone,
-    /// What is beneath its clip: its Output is drawn in the walk, once that is.
-    Beneath,
-    /// The same, on a tick its Output does not draw, so it shows the frame it has and what was
-    /// beneath that is kept.
-    Resting,
+/// A frame that is laid together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Film {
+    Timeline(NodeId),
+    Tag(TagView),
+}
+
+/// A tag's picture, by its port, as what reads it has it: as its timeline shows those clips, or as
+/// an Output that is on some of them does ([`crate::timeline::before_patch`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TagView {
+    pub port: PortRef,
+    pub before: Option<NodeId>,
 }
 
 enum Stage {
@@ -180,9 +173,6 @@ struct Pipelines {
     any: Blends,
     /// The same for a layer that is [`Placed::plain`], which cost half as much to draw.
     plain: Blends,
-    /// What draws the frame so far into a clip's own picture of it.
-    beneath: wgpu::RenderPipeline,
-    beneath_layout: wgpu::BindGroupLayout,
 }
 
 /// A pipeline for each way a layer is blended.
@@ -204,10 +194,6 @@ const FIXED: [(Blend, wgpu::BlendFactor, wgpu::BlendFactor); 4] = {
     ]
 };
 
-/// Past the last of [`Blend::ALL`]: a picture made of what is beneath it, in the place of that. Its
-/// own alpha is not how much of that it covers, which is its box, its edge and its opacity.
-const INSTEAD: u32 = Blend::ALL.len() as u32;
-
 /// A layer ready to draw.
 struct Drawn {
     pictures: [Option<Shown>; 2],
@@ -221,83 +207,42 @@ struct Drawn {
     plain: bool,
 }
 
-/// One timeline's frame, worked out and not drawn: its layers back first, in runs.
+/// One frame, worked out and not drawn: its layers back first, in runs.
 pub struct Walk {
     layers: Vec<Drawn>,
-    /// One at least, so a frame of nothing is drawn too.
-    runs: Vec<Run>,
-}
-
-/// One pass over the frame, and what stops the walk before it.
-struct Run {
-    /// The Outputs and takes its layers show that are made of what the runs before it left.
-    clips: Vec<Clip>,
-    layers: Range<usize>,
-}
-
-/// An Output or a take of one to draw in the walk, and what is beneath its clip.
-#[derive(Clone, Copy)]
-pub struct Clip {
-    pub shown: Shown,
-    size: (u32, u32),
-    /// Where its numbers are in the tick's buffer. None where nothing is beneath it.
-    block: Option<u32>,
+    /// The layers of each pass. One at least, so a frame of nothing is drawn too.
+    runs: Vec<Range<usize>>,
 }
 
 impl Walk {
     fn new(layers: usize) -> Self {
         Self {
             layers: Vec::with_capacity(layers),
-            runs: vec![Run {
-                clips: Vec::new(),
-                layers: 0..0,
-            }],
+            runs: vec![Range::default()],
         }
     }
 
-    pub fn runs(&self) -> usize {
-        self.runs.len()
-    }
-
-    /// The Outputs to draw before run `at`, each once [`Composer::beneath`] has drawn what it is
-    /// made of.
-    pub fn clips(&self, at: usize) -> &[Clip] {
-        &self.runs[at].clips
-    }
-
-    /// Every Output and take drawn in the walk.
-    pub fn drawn_in_it(&self) -> impl Iterator<Item = Shown> + '_ {
-        self.runs.iter().flat_map(|r| &r.clips).map(|c| c.shown)
+    /// Whether nothing is on it.
+    pub fn is_empty(&self) -> bool {
+        self.layers.is_empty()
     }
 
     /// Put a layer in front of the rest, in a run of its own where the shader has to read what is
     /// beneath it.
     fn lay(&mut self, layer: Drawn) {
-        if layer.fixed.is_none() {
-            self.stop();
+        let at = self.layers.len();
+        if layer.fixed.is_none() && self.runs.last().is_some_and(|run| !run.is_empty()) {
+            self.runs.push(at..at);
         }
         self.layers.push(layer);
-        let end = self.layers.len();
         if let Some(run) = self.runs.last_mut() {
-            run.layers.end = end;
-        }
-    }
-
-    /// End the run being gathered, where it has a layer in it.
-    fn stop(&mut self) {
-        let end = self.layers.len();
-        if self.runs.last().is_some_and(|r| !r.layers.is_empty()) {
-            self.runs.push(Run {
-                clips: Vec::new(),
-                layers: end..end,
-            });
+            run.end = at + 1;
         }
     }
 }
 
-/// What is beneath one Output's clip: a picture of its own, since what reads a Lens after the
-/// Outputs, a thumbnail or a measurement, finds there what that Output was drawn from.
-struct Lens {
+/// The target of a tag's picture.
+struct Tagged {
     size: (u32, u32),
     view: wgpu::TextureView,
     used: bool,
@@ -322,18 +267,14 @@ struct Group {
 
 pub struct Composer {
     stage: Stage,
-    /// Every layer's block of the tick, of every timeline's.
+    /// Every layer's block of the tick, of every frame's.
     blocks: Growing,
-    /// Each timeline drawing this tick.
-    frames: HashMap<NodeId, Walk>,
-    /// The Outputs and takes drawn inside one of those walks.
-    claimed: HashSet<Shown>,
-    lenses: HashMap<Shown, Lens>,
+    /// Each frame laid together this tick.
+    frames: HashMap<Film, Walk>,
+    tags: HashMap<TagView, Tagged>,
     groups: Vec<Group>,
     /// The size a copy of what is beneath is made at.
     largest: (u32, u32),
-    /// The longest side of a texture on this device.
-    most: u32,
     under: Option<Under>,
 }
 
@@ -347,11 +288,9 @@ impl Composer {
                 gpu.device().limits().min_uniform_buffer_offset_alignment,
             ),
             frames: HashMap::new(),
-            claimed: HashSet::new(),
-            lenses: HashMap::new(),
+            tags: HashMap::new(),
             groups: Vec::new(),
             largest: (0, 0),
-            most: gpu.device().limits().max_texture_dimension_2d,
             under: None,
         }
     }
@@ -391,91 +330,60 @@ impl Composer {
         }
     }
 
+    pub fn is_ready(&self) -> bool {
+        matches!(self.stage, Stage::Ready(_))
+    }
+
     /// Start a tick: forget the last one's frames, and let go of what it did not draw with.
     pub fn begin(&mut self) {
         self.blocks.bytes.clear();
         self.frames.clear();
-        self.claimed.clear();
         self.groups.retain_mut(|g| std::mem::take(&mut g.used));
-        self.lenses.retain(|_, l| std::mem::take(&mut l.used));
+        self.tags.retain(|_, t| std::mem::take(&mut t.used));
         self.largest = (0, 0);
     }
 
-    /// Work out one timeline's frame. `seen` says what the picture of a clip is, or nothing for one
-    /// that is not there, which is left out: the other half of a cross-fade is then shown whole.
-    ///
-    /// An Output or a take made of what is beneath its clip is drawn from beneath the first layer
-    /// to show it. That is so for a clip that shows nothing of it too, faded out or off the frame:
-    /// an Output that remembers its frames is not to miss one.
+    /// Work out one frame. `seen` says what a clip shows, or nothing for one that has nothing there,
+    /// which is left out: the other half of a cross-fade is then shown whole.
     pub fn plan(
         &mut self,
-        node: NodeId,
+        film: Film,
         frame: Frame,
-        layers: &Layers,
-        seen: impl Fn(ClipId, Picture) -> Option<Seen>,
+        layers: &[Layer],
+        seen: impl Fn(&Shot) -> Option<Seen>,
     ) {
-        let mut walk = Walk::new(layers.layers.len());
-        for layer in &layers.layers {
-            for (clip, shot) in layer.shots() {
-                if let Some(picture) = seen(clip, shot.picture) {
-                    self.stop_for(shot, picture, frame, &mut walk);
-                }
+        let mut walk = Walk::new(layers.len());
+        for layer in layers {
+            let back = walk.is_empty();
+            if let Some((mut drawn, numbers)) = laid(layer, frame, back, &seen) {
+                drawn.block = self.blocks.aligned() as u32;
+                self.blocks.bytes.extend(&numbers);
+                walk.lay(drawn);
             }
-            let Some((mut drawn, numbers)) = laid(layer, frame, walk.layers.is_empty(), &seen)
-            else {
-                continue;
-            };
-            drawn.block = self.block(&numbers);
-            walk.lay(drawn);
         }
-        self.frames.insert(node, walk);
+        self.frames.insert(film, walk);
         let (width, height) = frame.size;
         self.largest = (self.largest.0.max(width), self.largest.1.max(height));
     }
 
-    /// Stop `walk` where `picture`, which `shot` shows, is made of what is beneath that, to draw it
-    /// first.
-    fn stop_for(&mut self, shot: &Shot, picture: Seen, frame: Frame, walk: &mut Walk) {
-        let shown = picture.shown;
-        if picture.made == Made::Alone {
-            return;
-        }
-        if let Some(lens) = self.lenses.get_mut(&shown) {
-            lens.used = true;
-        }
-        if picture.made == Made::Resting || !self.claimed.insert(shown) {
-            return;
-        }
-        let (size, numbers) = beneath(shot, picture.size, frame, self.most);
-        let numbers = numbers.filter(|_| !walk.layers.is_empty());
-        let block = numbers.map(|numbers| self.block(&numbers));
-        walk.stop();
-        if let Some(run) = walk.runs.last_mut() {
-            run.clips.push(Clip { shown, size, block });
-        }
+    /// Take a frame to draw it.
+    pub fn take(&mut self, film: Film) -> Option<Walk> {
+        self.frames.remove(&film)
     }
 
-    /// Put `bytes` in the tick's buffer: where they are.
-    fn block(&mut self, bytes: &[u8]) -> u32 {
-        let at = self.blocks.aligned() as u32;
-        self.blocks.bytes.extend(bytes);
-        at
-    }
-
-    /// Whether `node` is drawn inside a timeline's walk this tick, and so not before it.
-    pub fn claims(&self, node: NodeId) -> bool {
-        self.claimed.contains(&Shown::Output(node))
-    }
-
-    /// Take `node`'s frame to draw it: every run in order, and before each its Outputs.
-    pub fn take(&mut self, node: NodeId) -> Option<Walk> {
-        self.frames.remove(&node)
-    }
-
-    /// What is beneath the clip that shows this as it was last drawn, where a timeline shows it.
-    /// For an Output that rests, and for one whose timeline has no target to draw into.
-    pub fn held(&self, shown: Shown) -> Option<&wgpu::TextureView> {
-        self.lenses.get(&shown).map(|l| &l.view)
+    /// The target of a tag's picture of `size`, made where there is none.
+    pub fn target(&mut self, gpu: &Gpu, of: TagView, size: (u32, u32)) -> wgpu::TextureView {
+        let new = || Tagged {
+            size,
+            view: target(gpu, "tag", size),
+            used: true,
+        };
+        let held = self.tags.entry(of).or_insert_with(new);
+        if held.size != size {
+            *held = new();
+        }
+        held.used = true;
+        held.view.clone()
     }
 
     /// Put every planned layer's numbers in the tick's buffer, before the first is drawn, and
@@ -491,57 +399,33 @@ impl Composer {
         }
     }
 
-    /// Draw what is beneath `clip` into its picture and give that, or a transparent one where
-    /// nothing is.
-    pub fn beneath(
+    /// Record a whole frame into `target`, from what the Outputs sample.
+    pub fn draw(
         &mut self,
-        gpu: &Gpu,
-        shared: &Shared,
+        (gpu, shared): (&Gpu, &Shared),
         encoder: &mut wgpu::CommandEncoder,
-        clip: Clip,
         target: &Target,
-    ) -> wgpu::TextureView {
-        let (Some(block), Stage::Ready(pipelines), Some(blocks)) =
-            (clip.block, &self.stage, &self.blocks.buffer)
-        else {
-            self.lenses.remove(&clip.shown);
-            return shared.clear().clone();
-        };
-        let lens = self
-            .lenses
-            .entry(clip.shown)
-            .and_modify(|l| {
-                if l.size != clip.size {
-                    *l = Lens::new(gpu, clip.size);
-                }
-            })
-            .or_insert_with(|| Lens::new(gpu, clip.size));
-        lens.used = true;
-        let numbers = (5, blocks, BENEATH);
-        let frame = std::slice::from_ref(&target.view);
-        let group = bound((gpu, shared), &pipelines.beneath_layout, numbers, frame);
-        let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
-        let mut pass = shared::begin(encoder, &lens.view, load, "beneath");
-        pass.set_pipeline(&pipelines.beneath);
-        pass.set_bind_group(0, &group, &[block]);
-        pass.draw(0..3, 0..1);
-        lens.view.clone()
+        walk: &Walk,
+        sampled: &Sampled<'_>,
+    ) {
+        for at in 0..walk.runs.len() {
+            self.run((gpu, shared), encoder, target, (walk, at), sampled);
+        }
     }
 
-    /// Record run `at` of `walk` into `target`, from what the Outputs sample and every take.
-    pub fn run(
+    /// Record run `at` of `walk`.
+    fn run(
         &mut self,
-        gpu: &Gpu,
-        shared: &Shared,
+        (gpu, shared): (&Gpu, &Shared),
         encoder: &mut wgpu::CommandEncoder,
         target: &Target,
         (walk, at): (&Walk, usize),
-        (sampled, takes): (&Sampled<'_>, &HashMap<Take, wgpu::TextureView>),
+        sampled: &Sampled<'_>,
     ) {
-        let layers = &walk.layers[walk.runs[at].layers.clone()];
+        let layers = &walk.layers[walk.runs[at].clone()];
         let bound: Vec<usize> = layers
             .iter()
-            .map(|layer| self.group((gpu, shared), layer, (sampled, takes)))
+            .map(|layer| self.group((gpu, shared), layer, sampled))
             .collect();
         let Stage::Ready(pipelines) = &self.stage else {
             return;
@@ -586,7 +470,7 @@ impl Composer {
     pub fn forget(&mut self) {
         self.begin();
         self.groups.clear();
-        self.lenses.clear();
+        self.tags.clear();
         self.under = None;
     }
 
@@ -596,14 +480,13 @@ impl Composer {
         &mut self,
         (gpu, shared): (&Gpu, &Shared),
         layer: &Drawn,
-        (sampled, takes): (&Sampled<'_>, &HashMap<Take, wgpu::TextureView>),
+        sampled: &Sampled<'_>,
     ) -> usize {
         let [first, second] = layer.pictures.map(|picture| {
             picture
                 .and_then(|picture| match picture {
                     Shown::Source(port) => sampled.textures.get(&port),
                     Shown::Output(node) => sampled.latest.get(&node),
-                    Shown::Take(take) => takes.get(&take),
                 })
                 .unwrap_or(shared.black())
         });
@@ -619,9 +502,8 @@ impl Composer {
         let views = [first.clone(), second.clone(), under.clone()];
         let at = self.groups.iter().position(|g| g.views == views);
         let at = at.unwrap_or_else(|| {
-            let numbers = (0, blocks, BLOCK);
             self.groups.push(Group {
-                bound: bound((gpu, shared), &pipelines.layout, numbers, &views),
+                bound: bound((gpu, shared), &pipelines.layout, blocks, &views),
                 views,
                 used: true,
             });
@@ -629,16 +511,6 @@ impl Composer {
         });
         self.groups[at].used = true;
         at
-    }
-}
-
-impl Lens {
-    fn new(gpu: &Gpu, size: (u32, u32)) -> Self {
-        Self {
-            size,
-            view: target(gpu, "beneath", size),
-            used: true,
-        }
     }
 }
 
@@ -728,33 +600,25 @@ impl Pipelines {
             view_dimension: wgpu::TextureViewDimension::D2,
             multisampled: false,
         };
-        let numbers = |size: usize| wgpu::BindingType::Buffer {
+        let numbers = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: true,
-            min_binding_size: wgpu::BufferSize::new(size as u64),
+            min_binding_size: wgpu::BufferSize::new(BLOCK as u64),
         };
         let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
-        let group = |entries: &[wgpu::BindGroupLayoutEntry]| {
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("timeline"),
-                entries,
-            })
-        };
-        let layout = group(&[
-            entry(0, numbers(BLOCK)),
-            entry(1, sampler),
-            entry(2, picture),
-            entry(3, picture),
-            entry(4, picture),
-        ]);
-        let beneath_layout = group(&[
-            entry(1, sampler),
-            entry(2, picture),
-            entry(5, numbers(BENEATH)),
-        ]);
-        let pipeline = |layout, (module, fragment), blend| {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("timeline"),
+            entries: &[
+                entry(0, numbers),
+                entry(1, sampler),
+                entry(2, picture),
+                entry(3, picture),
+                entry(4, picture),
+            ],
+        });
+        let pipeline = |module, fragment, blend| {
             let format = Format::Half.texture_format();
-            shared::fullscreen_from(device, module, layout, format, "timeline", fragment, blend)
+            shared::fullscreen_from(device, module, &layout, format, "timeline", fragment, blend)
         };
         let by = |src_factor, dst_factor| wgpu::BlendComponent {
             src_factor,
@@ -767,49 +631,42 @@ impl Pipelines {
                     color: by(*src, *dst),
                     alpha: by(wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha),
                 };
-                pipeline(&layout, (module, wgsl::FRAGMENT_ENTRY), Some(blend))
+                pipeline(module, wgsl::FRAGMENT_ENTRY, Some(blend))
             });
             Blends {
                 fixed: fixed.collect(),
-                onto: pipeline(&layout, (module, ONTO_ENTRY), None),
+                onto: pipeline(module, ONTO_ENTRY, None),
             }
         };
-        let beneath = pipeline(&beneath_layout, (&any, BENEATH_ENTRY), None);
         let (any, plain) = (blends(&any), blends(&plain));
         if let Some(error) = super::adapter::block_on(scope.pop()) {
             return Err(error.to_string());
         }
-        Ok(Self {
-            layout,
-            any,
-            plain,
-            beneath,
-            beneath_layout,
-        })
+        Ok(Self { layout, any, plain })
     }
 }
 
-/// What a pass draws with: `size` bytes of `blocks` at a time, bound at `at`, the sampler, and its
-/// pictures from 2 on.
+/// What a pass draws with: a layer's numbers, the sampler and its pictures.
 fn bound(
     (gpu, shared): (&Gpu, &Shared),
     layout: &wgpu::BindGroupLayout,
-    (at, blocks, size): (u32, &wgpu::Buffer, usize),
-    pictures: &[wgpu::TextureView],
+    blocks: &wgpu::Buffer,
+    [first, second, under]: &[wgpu::TextureView; 3],
 ) -> wgpu::BindGroup {
     let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
     let numbers = wgpu::BufferBinding {
         buffer: blocks,
         offset: 0,
-        size: wgpu::BufferSize::new(size as u64),
+        size: wgpu::BufferSize::new(BLOCK as u64),
     };
     let sampler = shared.sampler(Sampler::MirrorLinear);
-    let mut entries = vec![
-        entry(at, wgpu::BindingResource::Buffer(numbers)),
+    let entries = [
+        entry(0, wgpu::BindingResource::Buffer(numbers)),
         entry(1, wgpu::BindingResource::Sampler(sampler)),
+        entry(2, wgpu::BindingResource::TextureView(first)),
+        entry(3, wgpu::BindingResource::TextureView(second)),
+        entry(4, wgpu::BindingResource::TextureView(under)),
     ];
-    let pictures = pictures.iter().map(wgpu::BindingResource::TextureView);
-    entries.extend((2..).zip(pictures).map(|(at, view)| entry(at, view)));
     gpu.device().create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("timeline"),
         layout,
@@ -823,7 +680,6 @@ fn bound(
 struct Half {
     shown: Shown,
     placed: Placed,
-    /// [`Blend::index`], or [`INSTEAD`].
     blend: u32,
 }
 
@@ -833,20 +689,21 @@ fn laid(
     layer: &Layer,
     frame: Frame,
     back: bool,
-    seen: &impl Fn(ClipId, Picture) -> Option<Seen>,
+    seen: &impl Fn(&Shot) -> Option<Seen>,
 ) -> Option<(Drawn, [u8; BLOCK])> {
-    let of = |clip, shot: &Shot, blend: Blend| {
-        let picture = seen(clip, shot.picture)?;
-        let instead = picture.instead && blend == Blend::Normal;
+    let of = |shot: &Shot, blend: Blend| {
+        let picture = seen(shot)?;
+        let all = picture.whole.then(|| whole(shot, picture.size, frame));
+        let shot = all.as_ref().unwrap_or(shot);
         Some(Half {
             shown: picture.shown,
             placed: place(shot, picture.size, picture.flip, frame),
-            blend: if instead { INSTEAD } else { blend.index() },
+            blend: blend.index(),
         })
     };
     let over = layer.over.as_ref();
-    let first = of(layer.clip, &layer.shot, layer.blend);
-    let second = over.and_then(|o| of(o.clip, &o.shot, o.blend));
+    let first = of(&layer.shot, layer.blend);
+    let second = over.and_then(|o| of(&o.shot, o.blend));
     let (first, second) = match first {
         Some(first) => (first, second),
         None => (second?, None),
@@ -962,9 +819,7 @@ fn sides(shot: &Shot, texels: (u32, u32), frame: Frame) -> ([f64; 2], [f64; 2]) 
         if near { side.round() } else { side }
     });
     // At its own size, an odd picture in an even frame has its middle half a pixel off, so its
-    // pixels lie on the frame's and words are sharp. Scaled and turned, that half pixel is too: it
-    // is where the picture is in the middle of one as large as the frame, which is what a patch
-    // made of words draws.
+    // pixels lie on the frame's and words are sharp. Scaled and turned, that half pixel is too.
     let odd = [texels.0 ^ own.0, texels.1 ^ own.1].map(|odd| f64::from(odd & 1));
     let shown = f64::from(shot.scale) / f64::from(shot.fine);
     let half = 0.5 * f64::from(frame.scale) * shown;
@@ -985,57 +840,25 @@ fn sides(shot: &Shot, texels: (u32, u32), frame: Frame) -> ([f64; 2], [f64; 2]) 
     (whole, middle)
 }
 
-/// The size of the picture of what is beneath `shot`'s clip, and the numbers it is drawn by; none
-/// where the clip has no size to look through.
-///
-/// It is as large as the clip's picture of `texels` is in the frame at a Scale of 1, so a clip that
-/// fills the frame has the frame there pixel for pixel, whatever its Output's own resolution. Its
-/// size does not follow a Scale that moves.
-fn beneath(
-    shot: &Shot,
-    texels: (u32, u32),
-    frame: Frame,
-    most: u32,
-) -> ((u32, u32), Option<[u8; BENEATH]>) {
+/// `shot` with nothing of its own but its opacity: a picture of `texels` as tall as `frame` and in
+/// its middle.
+fn whole(shot: &Shot, texels: (u32, u32), frame: Frame) -> Shot {
     let own = frame.own();
-    let unscaled = Shot {
+    let wider = u64::from(texels.0) * u64::from(own.1) > u64::from(own.0) * u64::from(texels.1);
+    Shot {
+        picture: shot.picture,
+        through: shot.through,
+        fine: 1.0,
+        fit: if wider { Fit::Fill } else { Fit::Inside },
+        at: [0.0; 2],
         scale: 1.0,
-        ..shot.clone()
-    };
-    let size = unscaled
-        .half(texels, own)
-        .map(|half| (f64::from(half) * f64::from(own.1)).max(1.0));
-    // A long thin picture that fills the frame is far larger than it, and held to twice its side.
-    let most = f64::from(most.min(2 * own.0.max(own.1)));
-    let less = (most / size[0].max(size[1])).min(1.0);
-    let size = size.map(|side| (side * less).round().max(1.0));
-
-    let (whole, middle) = sides(shot, texels, frame);
-    // A node that reads the picture takes its shape from its size, which is in whole pixels. The
-    // Output's own shape is the clip's.
-    let shape = (size[0] / size[1]) / (f64::from(texels.0.max(1)) / f64::from(texels.1.max(1)));
-    let mirror = if shot.mirror { -1.0 } else { 1.0 };
-    // From one of its pixels to the next, in the frame's.
-    let step = [mirror * shape * whole[0] / size[0], whole[1] / size[1]];
-    let (sin, cos) = (f64::from(shot.turn) * std::f64::consts::TAU).sin_cos();
-    let across = [cos * step[0], sin * step[0]];
-    let up = [-sin * step[1], cos * step[1]];
-    let origin = [0, 1].map(|i| middle[i] - f64::midpoint(across[i] * size[0], up[i] * size[1]));
-    let pitch = step[0].abs().max(step[1]);
-    let numbers = (pitch > 0.0).then(|| {
-        let mut block = [0u8; BENEATH];
-        let words = [across, up, origin].concat();
-        for (at, v) in words.iter().enumerate() {
-            block[at * 4..at * 4 + 4].copy_from_slice(&(*v as f32).to_ne_bytes());
-        }
-        block[24..28].copy_from_slice(&taps(pitch).to_ne_bytes());
-        // Drawn larger than it is, the frame's own pixels are kept, so they are what the clip
-        // puts back.
-        let sharp = if pitch < 1.0 - 1e-6 { 1.0 / pitch } else { 1.0 };
-        block[28..32].copy_from_slice(&(sharp as f32).to_ne_bytes());
-        block
-    });
-    ((size[0] as u32, size[1] as u32), numbers)
+        turn: 0.0,
+        crop: [0.0; 4],
+        round: 0.0,
+        feather: 0.0,
+        mirror: false,
+        opacity: shot.opacity,
+    }
 }
 
 /// Where `shot`'s picture of `texels` goes in `frame`, its first row its top where `flip` says
@@ -1134,10 +957,12 @@ fn touched(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::timeline::Picture;
 
     fn shot() -> Shot {
         Shot {
             picture: Picture::Output(NodeId(1)),
+            through: None,
             fine: 1.0,
             fit: Fit::Inside,
             at: [0.0, 0.0],
@@ -1253,10 +1078,8 @@ mod tests {
             plain: true,
         };
         let runs = |walk: &Walk| {
-            walk.runs
-                .iter()
-                .map(|r| (r.layers.start, r.layers.end))
-                .collect::<Vec<_>>()
+            let runs = walk.runs.iter();
+            runs.map(|r| (r.start, r.end)).collect::<Vec<_>>()
         };
         let mut walk = Walk::new(0);
         assert_eq!(runs(&walk), [(0, 0)], "nothing is one empty run");
@@ -1264,85 +1087,33 @@ mod tests {
             walk.lay(layer(fixed));
         }
         assert_eq!(runs(&walk), [(0, 2), (2, 4), (4, 5), (5, 6)]);
-        // Stopped twice in one place it stops once.
-        walk.stop();
-        walk.stop();
-        walk.lay(layer(Some(0)));
-        assert_eq!(runs(&walk)[3..], [(5, 6), (6, 7)]);
     }
 
-    /// The numbers [`beneath`] gives the shader: a pixel's step across and up, the low corner, how
-    /// many samples and how sharp.
-    fn through(shot: &Shot, texels: (u32, u32), frame: Frame) -> ((u32, u32), [f32; 8]) {
-        let (size, block) = beneath(shot, texels, frame, 8192);
-        let words = block.expect("it has a size").as_chunks::<4>().0.to_vec();
-        let mut numbers = [0.0; 8];
-        for (at, word) in words.iter().enumerate() {
-            numbers[at] = f32::from_ne_bytes(*word);
-        }
-        numbers[6] = i32::from_ne_bytes(words[6]) as f32;
-        (size, numbers)
-    }
-
+    /// Two units tall wherever its clip is, and as wide as its own shape says.
     #[test]
-    fn a_clip_that_fills_the_frame_has_the_frame_beneath_it_pixel_for_pixel() {
-        let once = Frame {
-            size: (1920, 1080),
-            scale: 1,
-        };
-        // Whatever its Output's own size.
-        for texels in [(1920, 1080), (1280, 720), (3840, 2160)] {
-            let (size, numbers) = through(&shot(), texels, once);
-            assert_eq!(size, (1920, 1080));
-            assert_eq!(numbers, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0]);
-        }
-        // Drawn twice as large, each of its pixels is the average of four.
-        let twice = Frame {
-            size: (3840, 2160),
-            scale: 2,
-        };
-        let (size, numbers) = through(&shot(), (1280, 720), twice);
-        assert_eq!(size, (1920, 1080));
-        assert_eq!(numbers, [2.0, 0.0, 0.0, 2.0, 0.0, 0.0, 2.0, 1.0]);
-    }
-
-    #[test]
-    fn what_is_beneath_a_clip_is_taken_through_its_placing() {
+    fn a_whole_picture_is_as_tall_as_the_frame_and_in_its_middle() {
         let frame = Frame {
             size: (400, 200),
             scale: 1,
         };
-        // Half as large, a quarter turn round and a unit right, so about (300, 100): its right is
-        // the frame's up, its up the frame's left, and its low corner the lower right one.
-        let placed = Shot {
-            at: [1.0, 0.0],
+        let away = Shot {
+            at: [1.0, 0.5],
             scale: 0.5,
             turn: 0.25,
-            ..shot()
-        };
-        let (size, numbers) = through(&placed, (400, 200), frame);
-        assert_eq!(size, (400, 200), "whatever its Scale");
-        let want = [0.0, 0.5, -0.5, 0.0, 350.0, 0.0, 1.0, 2.0];
-        for (got, want) in numbers.iter().zip(want) {
-            assert!((got - want).abs() < 1e-3, "{numbers:?}");
-        }
-        // Mirrored, its right is the frame's down.
-        let mirrored = Shot {
+            crop: [0.1; 4],
             mirror: true,
-            ..placed
-        };
-        let (_, numbers) = through(&mirrored, (400, 200), frame);
-        assert!((numbers[1] + 0.5).abs() < 1e-3 && (numbers[5] - 200.0).abs() < 1e-3);
-        // A square that fills the frame is as wide as it, and square.
-        let fill = Shot {
-            fit: Fit::Fill,
+            opacity: 0.5,
             ..shot()
         };
-        assert_eq!(through(&fill, (64, 64), frame).0, (400, 400));
-        let flat = Shot {
-            scale: 0.0,
-            ..shot()
+        let at = |texels| {
+            let placed = place(&whole(&away, texels, frame), texels, false, frame);
+            assert_eq!(placed.opacity, 0.5);
+            placed.touches
         };
-        assert!(beneath(&flat, (400, 200), frame, 8192).1.is_none());
+        assert_eq!(at((400, 200)), Some([0, 0, 400, 200]));
+        assert_eq!(at((1920, 960)), Some([0, 0, 400, 200]));
+        assert_eq!(at((100, 100)), Some([100, 0, 300, 200]), "a square one");
+        let wide = place(&whole(&away, (300, 100), frame), (300, 100), false, frame);
+        assert_eq!(wide.keep, [-300.0, -100.0, 300.0, 100.0], "past the sides");
     }
 }

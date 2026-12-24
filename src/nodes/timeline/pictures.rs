@@ -87,8 +87,6 @@ struct Slot {
     clip: ClipId,
     /// The file it shows, and nothing where it shows words.
     file: Option<String>,
-    /// Words in the middle of the whole frame, for a patch ([`Lettering::whole`]).
-    whole: bool,
     /// The second of the file it was last asked for.
     second: f64,
     reel: Option<Reel>,
@@ -322,8 +320,7 @@ impl Pictures {
             let second = want.clip.second_at(want.frame, timeline.fps);
             let free = |i: &usize| !taken.contains(&Some(*i));
             // Words are the clip's own, and a file's decoder is anyone's.
-            let whole = file.is_none() && want.through.is_some();
-            let own = |slot: &Slot| slot.whole == whole && slot.clip == want.clip.id;
+            let own = |slot: &Slot| slot.clip == want.clip.id;
             let fits = |slot: &Slot| slot.file == file && (file.is_some() || own(slot));
             let there = (0..SLOTS.len()).filter(free).filter_map(|i| {
                 let slot = self.slots[i].as_ref().filter(|slot| fits(slot))?;
@@ -331,7 +328,7 @@ impl Pictures {
             });
             let there = there.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
             let slot = there.map(|(_, _, i)| i).or_else(|| {
-                let now = i < near.now();
+                let now = i < near.showing.len();
                 if !now && !self.can_wait(want) {
                     return None;
                 }
@@ -353,7 +350,6 @@ impl Pictures {
                 self.slots[slot] = Some(Slot {
                     clip: want.clip.id,
                     file,
-                    whole,
                     second,
                     reel: None,
                     roll: Roll::default(),
@@ -469,8 +465,7 @@ impl Pictures {
             // Shown until the one wanted by now is in, so a style that is dragged is seen to
             // change.
             let slots = self.slots.iter_mut().flatten();
-            let is_its =
-                |s: &&mut Slot| s.clip == clip && s.file.is_none() && s.whole == words.whole;
+            let is_its = |s: &&mut Slot| s.clip == clip && s.file.is_none();
             for slot in slots.filter(is_its) {
                 if let Ok(frame) = &picture {
                     (slot.frame, slot.fine) = (Some(Arc::clone(frame)), fine);
@@ -487,8 +482,7 @@ impl Pictures {
     /// captions finds them drawn.
     fn draw(&mut self, timeline: &Timeline, near: &Near<'_>) {
         let words = |want: &Want<'_>| Some((want.clip.id, lettering(want, timeline.frame)?));
-        let now = near.showing.iter().chain(&near.beside);
-        for one in now.filter_map(words) {
+        for one in near.showing.iter().filter_map(words) {
             let of_it = self.drawing.iter().filter(|d| d.clip == one.0);
             let room = self.drawing.len() < AT_ONCE && of_it.count() < OF_ONE;
             self.want_words(one, room);
@@ -535,7 +529,7 @@ impl Pictures {
     fn settle(&mut self, near: &Near<'_>, taken: &[Option<usize>]) {
         self.there.clear();
         (self.waiting, self.preparing) = (self.room == Room::Soon, false);
-        for (want, slot) in near.wants().zip(taken).take(near.now()) {
+        for (want, slot) in near.wants().zip(taken).take(near.showing.len()) {
             let index = *slot;
             let slot = index.and_then(|i| self.slots[i].as_ref());
             let shown = slot.is_some_and(|s| s.frame.is_some());
@@ -715,8 +709,7 @@ impl Pictures {
 /// any other clip, and for one that says nothing.
 ///
 /// They are as large as the clip shows them where it is largest, so words are redrawn when a
-/// clip is changed and not while its Scale moves. A patch has them in a picture as large as the
-/// frame, and what it makes of that is what is scaled.
+/// clip is changed and not while its Scale moves.
 fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<(Lettering, f32)> {
     let Source::Text(words) = &want.clip.source else {
         return None;
@@ -725,20 +718,13 @@ fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<(Lettering, f32)> {
         return None;
     }
     let style = Timeline::style_of(want.row, words);
-    let words = Lettering {
-        whole: want.through.is_some(),
-        ..Lettering::new(words.text.clone(), style.clone(), frame)
-    };
-    Some(if words.whole {
-        (words, 1.0)
-    } else {
-        words.larger(want.clip.most(Knob::Scale).into())
-    })
+    let words = Lettering::new(words.text.clone(), style.clone(), frame);
+    Some(words.larger(want.clip.most(Knob::Scale).into()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::near::{Patches, Place};
+    use super::super::near::Place;
     use super::*;
     use crate::timeline::edit::Change;
     use crate::timeline::words::Words;
@@ -758,11 +744,7 @@ mod tests {
             backward: false,
             before: None,
         };
-        let patches = Patches {
-            exists: &|_| false,
-            looked_at: &[],
-        };
-        let near = Near::of(timeline, place, &patches);
+        let near = Near::of(timeline, place, &[], |_| false);
         let folder = Folder {
             resolve: &|_| None,
             cache: Path::new("nowhere"),

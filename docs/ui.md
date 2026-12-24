@@ -177,6 +177,16 @@ them** — which is what keeps `ui/` a thing that draws and returns rather than 
 reaches sideways. The bar tests `contains_pointer` rather than `hovered`, because egui takes
 hover away from every widget while something else is being dragged, which is exactly this case.
 
+**A cable held over a tab brings it to the front**, after half a second, which is longer than a
+hand on its way to another tab is over it, with the cable still in the hand. The ports there light
+for it and take it as they do any cable, and until it is let go it hangs from the tab it came in by,
+its own port being on another canvas. The same two reports are joined: `App::follow_cable` counts
+the time the bar's `DropTarget` has been one tab, and activates it. There is one cable in the hand
+for the whole editor (`ui::held`). On a timeline the ports are [the dots of its
+rows](#rows-in-patches). In front of the project tab, which has none, `Escape` or letting go puts it
+down, as either does over open canvas. Going there is switching
+tabs, so it is no edit; the cable it ends in is one.
+
 **Opening, closing and switching are not commands** — neither is reopening. They are the
 project's session state, saved in `project.ssp` and never in the undo history — see
 [architecture.md](architecture.md#session-state-which-are-open-which-is-showing-and-each-view).
@@ -1243,6 +1253,8 @@ rather than looking unplugged.
   twice; which ports exactly is the port's own hover, `to output2.input on Cameras`. Where a
   local cable leaves the same output, the pill sits over its first stretch, as an input's
   pill does over a local cable into an action input.
+- **What comes from a timeline is called what it is there** (`Graph::tag_name`), with the
+  timeline's icon: [a row's name](#rows-in-patches), or its clip's.
 
 **Which workspace the tag names** is the first **open** one in project order among the source
 node's set, because that is where clicking can go without opening anything; a node on none
@@ -4350,8 +4362,8 @@ off the tab waits at its edge. Each drag is worked out from the timeline it bega
 
 **A picture's edge has two handles of its own** (`viewer/edge.rs`), hollow where the others are full:
 *Feather*, inside the right side, pulled in for a wider fade, and *Round*, inside the top left
-corner, pulled along the diagonal. They are always on a clip that changes what is beneath it, since
-its box is the shape of what it does, and on any other picture only with **Handles** at *Crop*. Words
+corner, pulled along the diagonal. They are always on a clip of a patch that reads this timeline, since
+its edge is all that shows where it is, and on any other picture only with **Handles** at *Crop*. Words
 have no edge and neither handle. A picture higher than it is wide has the fade's on its lower side,
 and one less than 90 points across has both outside it, each on a line, so there is room for the hand
 on its corners and its middle.
@@ -4359,7 +4371,7 @@ on its corners and its middle.
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger.
 
 **With clips chosen** it has Cross-fade, where one meets the clip before it, then Place, Crop, Look,
-its [patch](#patches-and-effects), Sound and Time. Each but the patch is a heading that folds.
+its [patch](#patches-of-clips), Sound and Time. Each but the patch is a heading that folds.
 
 - **Several clips are set at once**, and a row where they differ shows a dash. A tick only some of
   them have is given to the rest by a click. A video and its own sound are one: the picture's rows and
@@ -4427,6 +4439,7 @@ timeline refuses is not done, and the status line says why.
 |---|---|
 | click a clip | select it, and what it is linked to; `Shift` or `Ctrl` adds it or takes it out |
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
+| drag a clip onto a tab | take it [into a patch](#rows-in-patches) there |
 | `Alt` + drag a clip | leave the selection where it is and take a copy of it along |
 | drag an end | trim, as far as there is something to play |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
@@ -4442,6 +4455,7 @@ timeline refuses is not done, and the status line says why.
 | click the time in the bar | type where the playhead goes, and Enter |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| drag the dot at the end of a row's head | take the row [into a patch](#rows-in-patches); a right-click takes its cables off |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
 | click the lock beside it | keep what is on the row as it is, or let it be changed again |
 | drag the line under a row's name | make the row taller or shorter; double-click puts it back |
@@ -4514,7 +4528,7 @@ goes up and down only: a press on it that goes along moves the clip.
   captions would come out of step with it. So a shot that goes leaves a gap, one drawn out goes up to
   the next or crosses with it, and a new one that has no room is on a row further out. A line says so,
   with the video's name. A sound alone across it does not stop Ripple, and neither does a picture
-  without a sound, an effect or words.
+  without a sound, a patch or words.
 - A shot whose start is trimmed stays where it is, and the rest of it comes up; with `[` the playhead
   goes to where its picture has gone. `Shift`+`Delete` leaves the gap that `Delete` and a cut close,
   and a shot that is dragged leaves one too.
@@ -4574,7 +4588,7 @@ without `Ctrl` is this.
   gets it, whatever the speakers have. The line is full: past it the sound is
   [turned down to fit](media.md#monitoring), and the line is thick and red for two seconds.
 - **A bar too narrow for everything leaves things out**: the meter first, then the length,
-  **+ Captions**, **+ Text**, and last **+ Effect** and the zooms together.
+  **+ Captions**, **+ Text**, and last the zooms.
 - **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
   back at once and as much faster; `K` stops. The key of the other way is a step slower. The transport
   has no speed, so but for playing it is the playhead asked to be somewhere new each pass
@@ -4595,12 +4609,11 @@ other key is the canvas's.
 
 ### What a clip shows
 
-Its name, with [its patch](#patches-and-effects) after it; a file's pictures along it
+Its name, with [its patch](#patches-of-clips) after it; a file's pictures along it
 (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it, on a curve that lifts
 what is quiet); its fades as the slopes they are; its speed where that is not 1; and a chain
 where it is linked. Files, patches, words and sounds each have a color of the theme's, and a patch
-its live picture at its beginning, [an effect's being its own](#patches-and-effects). A selected
-clip has an outline and its keys along its foot, one diamond for every frame with a key on it. A
+its live picture at its beginning, or [the one this clip last had](#patches-of-clips). A selected clip has an outline and its keys along its foot, one diamond for every frame with a key on it. A
 file being converted has a bar along its foot and can be edited meanwhile, and one that is gone
 says so in words.
 
@@ -4628,7 +4641,7 @@ step, and `Escape` puts it back. Between two keys a number whose scale is by
 ratio goes by ratio.
 
 **Its head** has the number's name, what it is at the playhead, and the tag of the first node it goes
-into, with *+2* after it where it goes into more. *Remove row* takes the node and its cables. A cable
+into, with *+2* after it where it goes into more. Its [dot](#rows-in-patches) is the node's port. *Remove row* takes the node and its cables. A cable
 taken off in the patch leaves the row, which then moves nothing.
 
 A key stays at its moment when the timeline's rate changes, as a clip does. **A copy of a timeline has
@@ -4636,45 +4649,62 @@ rows that go nowhere**: a number takes one cable, and it has the first one's. A 
 project takes its rows, with their cables into the patches it plays
 ([architecture.md](architecture.md#export-and-import)).
 
-## Patches and effects
+## Rows in patches
+
+**Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
+any on a canvas: hollow, or full where it has a cable, in the color of what it carries. A row of
+pictures gives its picture, a row of sounds how loud it is, an [automation row](#automation-rows) its
+number. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
+port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
+locked row is read as any other: reading it changes nothing on it.
+
+**A clip goes into a patch over the patch's tab.** There it turns into the cable of its own tag and is
+back where it was on its row, and it stays a cable over the rows again. A clip on a locked row goes the
+same way. Its tag is of that clip and of every clip made from it: its parts, and its copies.
+
+**What a row goes into is under its name**, the [tag](#the-tag-a-cable-whose-far-end-is-elsewhere) of
+the first node, with its icon and its name, and *+2* after it where there are more. The two switches
+stay on the name's line. A row too low for a second line, as captions are, has the full dot alone,
+which says under the pointer where it goes.
+
+**In the patch it is called what it is of**: `Picture 2`, `Cell Freq`, `Music · Volume`, and one of
+clips by the first of them, `sea.mp4 +2` where there are two more. When every clip it is of is gone it
+says *No clip*, dimmed, and stays, since one that is pasted back is in it again. A click goes to the
+timeline: its clips are chosen and in sight, and the head of a row throbs as a node does.
+
+**[The tag is a node](nodes.md#tags), and is there while it has a cable** (`nodes::tag`). A cable begins at the row
+itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
+
+## Patches of clips
 
 **A patch is seen and changed on its canvas and nowhere else.** The timeline says which one a clip has.
 
 **The panel's Patch row** (`ui/timeline/side/patch.rs`) is a list of what the clip goes through:
-*None*, every patch of the project with a Clip in it, and *New patch*, which makes one of the clip and
-opens it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so does a
-double click on the clip. A clip that is a patch has its name there in place of the list. Several clips
-chosen are put through one patch together. A patch chosen there, or let go of over a clip, is one step
-to undo, and taken off it leaves the clip as it was.
+*None*, every Output of the project that is not a timeline, and *New patch*, which opens a new one, an
+Output of the frame's size with the clip cabled into it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so
+does a double click on the clip. A clip that is a patch has its name there in place of the list.
+Several clips chosen are put through one patch together, and taken off it a clip is as it was. Each of
+these is one step to undo.
+
+**A patch dragged onto the rows goes on the clip it is let go of over, where it reads this timeline**
+([its rows or clips are in it](#rows-in-patches)). Any other, and any let go of at a clip's ends, is a
+clip of its own.
 
 **A clip that is cut, copied or duplicated keeps its patch, and the copies share it**, so a number
 turned for one is turned for all of them. Under the pointer the row says how many others that is, on
 every timeline.
 
-**An effect is a clip in front of what it changes**, of a patch of a Lens, a node and an Output. When
-it is there is its place on the row, where it is its box in the picture, how much of it its Opacity,
-and what it does its patch. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
-effect to what is below…* in the menu of an empty place on a picture row puts one there
-(`timeline::layer`): on that row if something is under it, on a new one in front if not, as long as the
-range or five seconds, and to the end of the last clip at most. All of it is one step, and the timeline
-stays in front with the clip chosen. Either opens [the node search](#three-ways-to-the-library) with
-whatever takes a picture and gives one (`nodes::attach::effects`).
+**A patch has its workspace's name** (`Graph::patch_name`), and where there are more Outputs on it than
+one, the second is `Night · 2`. A clip that goes through a patch is named with it, `sea.mp4 · Night`. A
+patch that begins with the clip's own name, as one made of it does, is said by the patch icon alone.
 
-**An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
-does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.
+**A clip of a patch that reads its own timeline has the picture it last had.** What the patch is made of
+is there only while the playhead is on the clip, so its picture lives then and stays as it was from then
+on. Clips that share a patch have one each ([rendering.md](rendering.md#a-timelines-picture)). Until it
+has had one, the icon of the node its patch is named after is in the middle of it, faint, on the clip's
+own ground (`timeline::icon_of`). The pictures are not saved.
 
-**A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
-clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
-patch is.
-
-**An effect's clip has the picture it last had.** What an effect is made of is there only while the
-playhead is on its clip, so its picture lives then and stays as it was from then on. Clips that share
-a patch have one each ([rendering.md](rendering.md#a-timelines-picture)). Until it has had one, the
-icon of the node its patch is named after is in the middle of it, faint, on the clip's own ground
-(`timeline::icon_of`). The pictures are not saved.
-
-**A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
-nodes of a patch made from the timeline are side by side, each clear of the next.
+**A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left.
 
 ## Project to background, `H` and `F`
 

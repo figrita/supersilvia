@@ -180,6 +180,11 @@ together until neither adds one. Everything else is idle: **not drawn at all**, 
 drawn at a lower rate — see
 [decisions.md](decisions.md#an-output-nobody-depends-on-is-not-drawn).
 
+**What is on a timeline or a tag is added on the tick**, since only the tick knows what is on the
+frame (`Synth::on_frame`): the Outputs on the clips of a timeline that draws, and on those of each
+tag that something drawing samples, each with what it needs, until none adds one. A timeline is not
+drawn for a patch that reads one of its tags. Its node ticks, and the patch has the clips.
+
 **What an Output needs.** The same closure run from one Output alone, over frames and the
 readings its shader reads, is what must draw on any tick it draws; the plan carries it per
 Output (`OutputPlan::needs`), and each pass measuring a reading that closure takes names the
@@ -329,8 +334,7 @@ picture that is not there is left out, and where it is one half of a cross-fade 
 is shown whole. A frame with no layers is transparent.
 
 **A frame is a walk over the layers, back first, in runs.** A run is one render pass. A new one
-starts where a layer has to read what is beneath it. A run leaves everything in the target, so
-the walk can stop between two.
+starts where a layer has to read what is beneath it.
 
 **A cross-fade is one layer of two pictures.** Each is placed and blended with what is beneath by its
 own mode, and the fade is from one result to the other. A clip's own fade is of its opacity.
@@ -344,67 +348,39 @@ corner would leave a crease. The shape is turned, scaled and mirrored with the p
 before its opacity, its blend mode and a cross-fade. Words have no edge of their own, so a text clip
 has neither number.
 
-**An Output with a Lens upstream is drawn inside the walk**, just before the first layer that shows
-it. The frame so far is drawn into a picture of that Output's own, then its passes run, then the
-walk goes on. So it is made of this tick's frame, and one over another sees what the lower did. A
-clip faded out or off the frame draws it all the same, since it may remember its frames. For a
-cross-fade, what is beneath is the frame under the whole layer. `OutputJob::asks` names the Lens ports, which
-the plan finds over every cable upstream and not only in the shader, since a simulation or a
-measurement may stand between. A Lens is transparent where nothing is beneath it and wherever no
-timeline draws it. A timeline's GPU time is over its whole walk, so it has these Outputs' in it.
+**The picture of a tag is laid as a timeline's is** ([tags](media.md#a-tag-is-rows-and-clips-in-a-patch)),
+of the clips it has, over nothing and at the timeline's own size: `Timeline::layers` gives the layers
+of both, for all of the timeline or for an `Of`. It goes into a target the compositor holds for as
+long as each tick draws it. A tag with nothing on it this frame is one transparent texel that is
+always there, and records nothing. In a supersampled render a tag is still at the timeline's own
+size, as every Output is at its own.
 
-**An Output with a Clip upstream reads the clip that is shown through it**, and the clip's layer is
-that Output's frame. The timeline's node says which picture each such clip has this tick, front
-first (`Layers::feeds`), the synth picks the Output's own of them (`Synth::clip_through`: the
-frontmost, of the timeline in front where two have one), and
-`OutputJob::clip` is it: the renderer binds that texture to the ports `asks` names, for that Output
-alone. So the Output is drawn where it would be drawn anyway, from the clip's own texels, and
-its picture is placed by the Output's size and the clip's Fit. A clip is shown as it is until its
-patch's program is there, so making a patch of one never blinks. An Output may have both a Clip and
-a Lens upstream, and is then drawn in the walk.
+**A tag is laid just before the first Output that reads it** (`Renderer::give_tags`), so the Outputs on
+its clips are this tick's. A tag nobody reads on a tick is not laid. What reads one beside the
+Outputs, a thumbnail or a measurement or an inlet, has it after all of them.
 
-**An Output that several clips on the frame show is drawn once for each** (`render/takes.rs`), as two
-that cross-fade through one patch are. The one in front is the Output's own frame, and all that
-anything else sees of it: its preview, its window, a graph that samples it, what is read back, sent
-and timed. Each of the others is a **take**: the same program with the same numbers, of that clip's
-picture and of what is beneath that clip, drawn into a target of the take's own that only its
-timeline samples. An Output with one clip on the frame has no such target and no second draw. At
-most eight clips of an Output are drawn apart on a tick (`takes::MOST`); those past it show what the
-one in front does. A take's cost is counted in the [submission budget](#the-order-a-tick-submits-in) and
-is not in its Output's GPU time.
+**An Output on a clip of a tag it reads has that tag without itself** (`timeline::before_patch`): each
+clip is its own source, so what the clip is shown through is made of the clip and is no loop. Every
+other reader has the tag as the timeline shows it. So one tag may be two pictures, and a `TagView`
+names which. An Output that is made of the tag through others has them read it that way too, as a
+patch in several passes does. What is made of two such Outputs at once has it as the first of them
+does.
 
-What an Output remembers is each clip's own only where it is the Output's own last frame, as in a
-trail or a feedback loop on itself. A clip that crosses out goes on with its trail, whichever of the
-two is in front. One that comes in starts from the Output's last frame, as it would after a cut.
-Everything else that remembers is one for the patch and is of the clip in front: a simulation, a
-measurement, a node on the CPU, another Output in a loop. The rest of the picture is still each
-clip's own. Where the clip reaches the Output through those alone every take would be the same
-picture, so none are drawn (`OutputRenderer::splits`), and all show the one in front.
+**A clip shown through an Output is that Output's whole frame**, as tall as the timeline's and in its
+middle, at the clip's opacity and by its blend mode. The clip's place, crop and edge are already in
+the tag, so they are done before the patch; its opacity, its fades and its blend mode are done after
+it, once. A cross-fade between two clips of one tag is in the tag. An Output has one frame a tick
+however many clips are shown through it, and each shows all of it. A clip is shown as it is until its
+patch's program is there, so making a patch of one never blinks.
 
-**The clip of an Output with a Lens keeps its last picture, for its row** (`render/last.rs`). Every
-frame in a ring says which clip it is of, so the last one drawn for a clip is that clip's picture, and
-costs nothing for as long as the Output draws nothing after it. An Output that goes on to another
-clip, or draws while none of its clips is on the frame, first leaves a copy of that frame behind, 160
-pixels tall at the most, and so does a take that ends. That is one small blit as the playhead leaves
-a clip, and none while it is away. The editor finds them by timeline and clip in `Published::clips`.
-Every edit tells the renderer which clips there are (`FrameJob::clips`), and the pictures of the
-others go.
-
-**A clip that changes what is beneath it is shown instead of that**, and not over it, as far as its
-box, its edge and its opacity cover a pixel (`onto` in `composite.wgsl`). Laid over it, a blurred title
-would have the sharp one behind it. That is so for a patch that is one line of effects from its Lens to
-its Output, each of which keeps the whole of a picture (`lens::is_instead`), at Normal, and the shader
-needs a copy of the part of the frame it covers, as for the modes below. **What a Mask, a Chroma Key or
-a region leaves out is there as it was**, since such a patch is laid over, as is one that draws
-something of its own or puts a second picture in.
-
-**The picture of what is beneath is the frame through the inverse of the clip's placing**
-(`composite::beneath`). All of it is the whole of the clip's picture before its crop, at the size
-that has in the timeline's frame at a Scale of 1, so a clip that fills the frame has the frame there
-texel for texel, whatever its Output's resolution. A clip that reaches off the frame has the frame
-there as in a mirror, as every picture goes on past its edge, so a blur beside the frame's edge is no
-darker. A long thin picture is held to twice the frame's longest side. Each Output has its own because thumbnails, inlets and workspace passes read it
-[after every Output](#the-workspace-pass).
+**A clip that is an Output that reads a tag keeps its last picture, for its row** (`render/last.rs`).
+Every frame in a ring says which clip it is of, so the last one drawn for a clip is that clip's
+picture, and costs nothing for as long as the Output draws nothing after it. An Output that goes on to
+another clip, or draws while none of its clips is on the frame, first leaves a copy of that frame
+behind, 160 pixels tall at the most. That is one small blit as the playhead leaves a clip, and none
+while it is away. A frame is of one clip: of two on the frame at once, the one in front. The editor
+finds them by timeline and clip in `Published::clips`. Every edit tells the renderer which clips there
+are (`FrameJob::clips`), and the pictures of the others go.
 
 **Normal, Add, Screen and Exclusion are blended by the GPU.** On premultiplied colors each is
 exact with fixed factors at any alpha. Multiply, Overlay, Soft Light, Hard Light and Difference
@@ -425,7 +401,7 @@ square hard edge, as a video at its own size is. They are the same shader with t
 
 **The pipelines link once, on a thread of their own**, when the first job with a timeline
 arrives, whether or not it is drawn. Until then the timeline is an Output whose program is
-linking. An edit to a timeline compiles nothing.
+linking, and so is an Output that reads a tag. An edit to a timeline compiles nothing.
 
 ## Draws and skips
 
@@ -476,14 +452,15 @@ only inside a loop, where the delay is the point. Nothing the tick draws is drop
 order decides nothing about what is drawn.
 
 **Timelines come after the plan's other Outputs**, wherever the plan has them, so a clip is
-always this tick's frame, and one with a Lens upstream is drawn inside the timeline that shows it
-([a timeline's picture](#a-timelines-picture)).
+always this tick's frame ([a timeline's picture](#a-timelines-picture)).
 
-**A timeline draws for a patch that is made of what is beneath its clip**, where that patch is on
-screen, on a deck, in a window, sent or rendered and its clip is on the frame: nothing else can give
-its Lens anything (`Synth::drawing`). Everything beneath it draws too. Away from the patch, or off its
-clip, the timeline is idle again. A patch with only a Clip in it needs the timeline's node to tick and
-not its picture.
+**An Output on a tag draws before what reads the tag**, with what it reads itself, and that is worked
+out each tick from the clips on that frame (`Synth::order`). A cable cannot say it: what is on a row is
+another thing from one second to the next. So two patches that each read the row the other is a clip
+on put neither before the other for good. On the frames one of them is on, that one draws first. Where
+both are on one frame there is a loop, and it reads the last frame where it comes round, as every loop
+of Outputs does, and stands still while the playhead does (`Synth::looped`). The plan's order stands
+for everything a tag does not decide, and is all there is where nothing reads one.
 
 **A measurement orders nothing.** A measurement samples whatever its chain reads, another
 Output's frame among it, but it runs in its workspace's pass, and every pass is drawn [in the

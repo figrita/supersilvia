@@ -195,29 +195,20 @@ impl App {
     }
 
     /// Every patch there is to put on a timeline: each Output of every workspace, in the order of
-    /// the tabs' project, under its workspace's name, a second one there counted. A timeline is
-    /// an Output and not a patch.
+    /// the tabs' project, by the name a clip of it has. A timeline is an Output and not a patch.
     pub(in crate::app) fn patches(&self) -> Vec<Patch<'_>> {
         let graph = self.doc.graph();
-        let mut patches: Vec<Patch<'_>> = Vec::new();
-        for workspace in graph.workspaces() {
-            let outputs = graph.on_workspace(workspace.id);
-            let outputs = outputs.filter(|(node, n)| {
-                let listed = patches.iter().any(|p| p.node == *node);
-                n.def.is_output && n.timeline().is_none() && !listed
-            });
-            let outputs: Vec<NodeId> = outputs.map(|(node, _)| node).collect();
-            let pictures = self.media.thumbnails();
-            patches.extend((1..).zip(outputs).map(|(n, node)| Patch {
+        let pictures = self.media.thumbnails();
+        let on = graph.workspaces().iter().flat_map(|workspace| {
+            let picture = pictures.get(&workspace.id).and_then(Option::as_ref);
+            let patches = graph.patches_on(workspace.id);
+            patches.map(move |(node, name)| Patch {
                 node,
-                name: match n {
-                    1 => workspace.name.clone(),
-                    n => format!("{} · {n}", workspace.name),
-                },
-                picture: pictures.get(&workspace.id).and_then(Option::as_ref),
-            }));
-        }
-        patches
+                name,
+                picture,
+            })
+        });
+        on.collect()
     }
 
     /// The frame the timeline's playhead is on.

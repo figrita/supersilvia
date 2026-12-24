@@ -8,7 +8,6 @@ use super::{Named, Rename, keys};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{are_off, ending, freezing, from_on};
-use crate::timeline::layer::Beneath;
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
@@ -279,11 +278,6 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);
-    }
-    let below = "Add an effect to what is below…";
-    if kind == RowKind::Picture && entry(ui, below, None, open) {
-        let over = Beneath { clicked: row, at };
-        acts.desk.add_effect(ui.ctx(), over);
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);

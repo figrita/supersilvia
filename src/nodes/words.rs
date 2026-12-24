@@ -75,10 +75,6 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("circle", "disc dot round ball shape spot"),
     ("circlepoints", "ring round positions copies radial points"),
-    (
-        "clip",
-        "timeline video footage source effect through patch film",
-    ),
     ("clock", "time hour minute day date real"),
     (
         "clockdivider",
@@ -203,10 +199,6 @@ const WORDS: &[(&str, &str)] = &[
         "overlay screen multiply composite blend layers merge",
     ),
     ("length", "count size many"),
-    (
-        "lens",
-        "adjustment layer beneath under below backdrop underneath grade timeline",
-    ),
     ("lerp", "interpolate mix between blend"),
     ("levels", "brightness contrast exposure tone curves"),
     ("lightness", "brightness gray grayscale"),
@@ -345,6 +337,7 @@ const WORDS: &[(&str, &str)] = &[
     ("solidsubtract", "cut carve hole boolean difference"),
     ("solidxor", "boolean difference hollow"),
     ("sort", "order rank ascending"),
+    ("soundtrack", "timeline volume loud level music"),
     ("sphere", "ball globe planet round 3d shape"),
     ("spiral", "swirl hypnotic vortex coil hypnosis"),
     ("stairsunion", "steps join merge combine"),
@@ -375,6 +368,7 @@ const WORDS: &[(&str, &str)] = &[
     ("time", "seconds clock elapsed animate"),
     ("timeline", "edit cut clips video sequence nle montage"),
     ("torus", "donut doughnut ring 3d shape"),
+    ("track", "timeline row clips film"),
     ("translate", "move position slide scroll pan shift"),
     ("triggeredcolor", "random beat flash change"),
     ("triggeredrandom", "dice beat change sample hold"),

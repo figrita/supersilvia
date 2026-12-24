@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What a timeline and the patches call each other: a clip by what it plays, an Output by its
+//! workspace, and a tag in a patch by the row or the clips it is of.
+
+use super::{Graph, NodeId, WorkspaceId};
+use crate::timeline::tag::Of;
+use crate::timeline::{RowKind, Source};
+use std::path::Path;
+
+/// What a tag says of what is at its other end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TagName {
+    /// *No clip* where every clip it is of is gone.
+    pub name: String,
+    pub gone: bool,
+}
+
+impl Graph {
+    /// What a clip of this is called: its file, its patch or its first words.
+    pub fn source_name(&self, source: &Source) -> String {
+        match source {
+            Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
+                let name = Path::new(file).file_name();
+                name.map_or_else(|| file.clone(), |name| name.to_string_lossy().into())
+            }
+            Source::Output(output) => {
+                (self.patch_name(*output)).unwrap_or_else(|| "a patch".to_owned())
+            }
+            Source::Text(words) => words.name(),
+        }
+    }
+
+    /// The Outputs that show this workspace in a clip ([`Graph::patch_of`]), first made first, and
+    /// what each is called there: the workspace's name, counted from the second one on.
+    pub fn patches_on(&self, on: WorkspaceId) -> impl Iterator<Item = (NodeId, String)> {
+        let name = self.workspace(on).map_or("", |w| &w.name);
+        let nodes = self.on_workspace(on).map(|(id, _)| id);
+        let patches = nodes.filter(move |id| self.patch_of(*id) == Some(on));
+        (1..).zip(patches).map(move |(nth, id)| match nth {
+            1 => (id, name.to_owned()),
+            _ => (id, format!("{name} · {nth}")),
+        })
+    }
+
+    /// What an Output is called where a clip shows it.
+    pub fn patch_name(&self, output: NodeId) -> Option<String> {
+        let mut patches = self.patches_on(self.patch_of(output)?);
+        patches.find_map(|(id, name)| (id == output).then_some(name))
+    }
+
+    /// What an automation row or a tag is called in the patches: the row's name, or that of the
+    /// first clip it is of that the timeline has, and how many more there are. One of sounds says
+    /// that it is their volume. `None` for any other node.
+    pub fn tag_name(&self, id: NodeId) -> Option<TagName> {
+        let (_, timeline) = self.timeline_of(id)?;
+        let node = self.get(id)?;
+        let is = |name| TagName { name, gone: false };
+        if let Some(row) = node.automation() {
+            return Some(is(row.name.clone()));
+        }
+        let heard = |name, kind| match kind {
+            RowKind::Picture => name,
+            RowKind::Sound => format!("{name} · Volume"),
+        };
+        let clips = match node.tag()? {
+            Of::Row(row) => {
+                let kind = timeline.row(*row)?.kind;
+                return Some(is(heard(timeline.row_name(*row), kind)));
+            }
+            Of::Clips(clips) => clips,
+        };
+        let mut clips = clips.iter().filter_map(|id| timeline.find(*id));
+        let Some((row, clip)) = clips.next() else {
+            let (name, gone) = ("No clip".to_owned(), true);
+            return Some(TagName { name, gone });
+        };
+        let name = heard(self.source_name(&clip.source), row.kind);
+        Some(is(match clips.count() {
+            0 => name,
+            more => format!("{name} +{more}"),
+        }))
+    }
+}

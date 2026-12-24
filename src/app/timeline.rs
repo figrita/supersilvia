@@ -12,16 +12,15 @@ mod shelf;
 mod tests;
 
 use super::App;
-use super::files::name_of;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
+use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
 use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(super) use copied::Copied;
@@ -52,15 +51,7 @@ struct Known<'a> {
 
 impl Media for Known<'_> {
     fn name(&self, source: &Source) -> String {
-        match source {
-            Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
-                name_of(Path::new(file))
-            }
-            Source::Output(node) => (self.app.home_of(*node))
-                .and_then(|w| self.app.doc.graph().workspace(w))
-                .map_or_else(|| "a patch".to_owned(), |w| w.name.clone()),
-            Source::Text(words) => words.name(),
-        }
+        self.app.doc.graph().source_name(source)
     }
 
     fn shape(&self, source: &Source) -> Option<Shape> {
@@ -112,10 +103,8 @@ impl Media for Known<'_> {
     }
 
     fn patches(&self) -> Vec<(NodeId, String)> {
-        let graph = self.app.doc.graph();
-        let mut patches = self.app.patches();
-        patches.retain(|patch| graph.is_given(patch.node, Given::Clip));
-        patches.into_iter().map(|p| (p.node, p.name)).collect()
+        let patches = self.app.patches().into_iter();
+        patches.map(|p| (p.node, p.name)).collect()
     }
 }
 
@@ -169,6 +158,7 @@ impl App {
             return false;
         };
         let timeline = Arc::clone(timeline);
+        let throb = self.canvas.throb_at(ui.input(|i| i.time));
         let mut desk = self.desks.remove(&node).unwrap_or_default();
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
@@ -190,13 +180,15 @@ impl App {
             popped: self.wall.open(),
             frame: &frame,
             ended: self.render_ended(node),
-            clipboard: self.clipboard(),
+            clipboard: self.clipboard(node),
+            held: self.canvas.held(),
+            throb,
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
         let whole = eframe::egui::UiBuilder::new().max_rect(ui.max_rect() + margin);
         let shown = ui.scope_builder(whole, |ui| crate::ui::timeline::show(ui, &mut desk, &view));
-        let mut out = shown.inner;
+        let out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
         if let Some((media, to)) = out.landed {
@@ -205,11 +197,14 @@ impl App {
         for command in out.transport {
             self.timeline_transport(node, command);
         }
+        if let Some(cable) = out.cable {
+            self.canvas.hold(cable);
+        }
         if let Some(line) = out.said {
             self.say(line);
         }
         if let Some(clips) = out.copied {
-            self.keep_copied(clips);
+            self.keep_copied(node, clips);
         }
         if let Some(at) = out.paste {
             self.bring_clips(node, at);
@@ -220,9 +215,6 @@ impl App {
         if let Some(clip) = out.patch {
             self.make_patch_of(node, clip);
         }
-        if let Some((slug, over)) = out.effect {
-            self.add_effect(node, slug, over);
-        }
         if let Some(file) = out.reveal {
             if file.is_dir() {
                 crate::platform::files::reveal(file);
@@ -230,12 +222,8 @@ impl App {
                 crate::platform::files::reveal_file(file);
             }
         }
-        // The way into a patch is to its workspace, and to any other node it is to that one.
-        if let Some((workspace, node)) = out.effects.navigate
-            && self.doc.graph().get(node).is_some_and(|n| n.def.is_output)
-        {
-            out.effects.navigate = None;
-            self.open_workspace(workspace);
+        if let Some(patch) = out.open {
+            self.open_workspace(patch);
         }
         self.apply_canvas(ui, out.effects);
         true

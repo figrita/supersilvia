@@ -4,22 +4,32 @@
 
 use super::acts::Acts;
 use super::clips::cut_off;
+use super::dots::Out;
 use super::hand::{Grab, Hand};
 use super::lay::{Lane, Lay, height};
 use super::menus;
 use super::ruler::{pressed, take};
-use super::{Named, Rename, automation, rename_field};
+use super::{Named, Rename, automation, dots, rename_field};
+use crate::graph::NodeId;
 use crate::timeline::{Row, RowKind, Timeline, edit};
 use crate::ui::icon::{self, Icon};
 use crate::ui::shortcuts::Keys;
 use crate::ui::theme;
 use eframe::egui::{
-    CursorIcon, Id, Modifiers, Rangef, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType,
-    pos2, vec2,
+    CursorIcon, Id, Modifiers, Rangef, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    WidgetType, pos2, vec2,
 };
 
-/// The room for each of the two switches at the right of a name.
+/// The room for each of the two switches at the right of a name, and for the dot beside them.
 const SWITCH: f32 = 24.0;
+const DOT: f32 = 8.0;
+
+/// The least a row's head is tall with a tag under its name, and how far that is from the name.
+const TAGGED: f32 = 40.0;
+const TAG_LINE: f32 = 20.0;
+
+/// How wide the line round the head of a row that a link led to is.
+const THROB: f32 = 2.5;
 
 /// How far from the line under a row it is taken hold of.
 const EDGE: f32 = 3.0;
@@ -75,6 +85,22 @@ pub(super) fn show(
         corner.max.y - 0.5,
         Stroke::new(1.0, theme.edge()),
     );
+    dots::show(ui, lay, acts, timeline);
+    // As a node says that a link led to it.
+    if let Some((node, brightness)) = acts.view.throb
+        && let Some(row) = super::row_of(acts.view, lay, node)
+    {
+        let head = Rect::from_x_y_ranges(lay.heads.x_range(), row.y_range());
+        let line = Stroke::new(THROB, theme.accent().gamma_multiply(brightness));
+        let painter = ui.painter().with_clip_rect(lay.heads);
+        painter.rect_stroke(head, 0.0, line, StrokeKind::Inside);
+        ui.ctx().request_repaint();
+    }
+}
+
+/// An automation row by name, and by the number of its node, since two may move numbers of one name.
+pub(super) fn called(name: &str, id: NodeId) -> String {
+    format!("{name} {id}")
 }
 
 fn head(
@@ -109,11 +135,20 @@ fn head(
     ui.painter()
         .rect_filled(rect.with_max_y(rect.max.y - 1.0), 0.0, ground);
 
-    let from = rect.max.x - 2.0 * SWITCH - 3.0;
-    let switches = Rect::from_min_max(pos2(from, rect.min.y), rect.max);
+    let (left, right) = (rect.min.x + 10.0, rect.max.x - DOT);
+    let out = Out::of(acts.view.graph, acts.view.node, row);
+    // What is on the name's line, which leaves a second one to a tag where there is room.
+    let line = if out.is_tagged() && rect.height() >= TAGGED {
+        let line = rect.center().y - TAG_LINE * 0.5;
+        out.tag(ui, Rangef::new(left, right), line + TAG_LINE, acts);
+        Rangef::point(line).expand(SWITCH * 0.5)
+    } else {
+        rect.y_range()
+    };
+    let from = right - 2.0 * SWITCH;
+    let switches = Rect::from_x_y_ranges(from..=right, line);
     let (locks, turns) = switches.split_left_right_at_x(from + SWITCH);
-    let turns = turns.with_max_x(from + 2.0 * SWITCH);
-    let words = Rect::from_min_max(pos2(rect.min.x + 10.0, rect.min.y), switches.left_bottom());
+    let words = Rect::from_x_y_ranges(left..=from, line);
     let named = Named::Row(row.id);
     if acts.desk.rows.is_renaming(named) {
         let field = Rect::from_center_size(words.center(), vec2(words.width() + 8.0, 20.0));
@@ -137,7 +172,8 @@ fn head(
         acts.desk.rows.rename = Some(Rename::new(named, name));
         acts.desk.rows.hand = None;
     } else if let Some(at) = pressed(ui, &response, acts)
-        .filter(|at| !switches.contains(*at) && !lay.rows.iter().any(|l| edge(l).contains(at.y)))
+        .filter(|at| !switches.contains(*at) && !lay.on_dot(*at))
+        .filter(|at| !lay.rows.iter().any(|l| edge(l).contains(at.y)))
     {
         let id = row.id;
         take(acts, lay, Grab::Row { id, to: None }, at);

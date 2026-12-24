@@ -12,7 +12,7 @@ use crate::graph::{
     ConnectError, ControlRange, ControlValue, Graph, LayoutMode, Node, NodeId, PortRef,
     WorkspaceId, WorkspaceKind,
 };
-use crate::timeline::layer::Beneath;
+use crate::timeline::tag::Of;
 use crate::timeline::{ClipId, Frames};
 use emath::Pos2;
 
@@ -78,21 +78,11 @@ pub enum Seed {
     /// reason `AutoArrange` carries its height: redo has to put the node back where the first
     /// run put it, whatever the window is doing by then.
     Starter { width: f32 },
-    /// A patch of a clip on a timeline: that clip on the left, an Output of `size` on the right,
-    /// with room for a node between them, and a cable from one to the other
-    /// (`nodes::library::PATCHED`), and the clip shown through that Output from then on, which
-    /// with nothing between the two looks as it did.
+    /// A patch of a clip on a timeline: an Output of `size` with that clip's tag cabled into it, and
+    /// the clip shown through it from then on, which looks as it did.
     Clip {
         timeline: NodeId,
         clip: ClipId,
-        size: (u32, u32),
-    },
-    /// An effect on a timeline: what is beneath its clip, a node of this kind that has the picture
-    /// go through it, and an Output of `size`; and a clip of that Output, over what it changes.
-    Effect {
-        slug: &'static str,
-        timeline: NodeId,
-        over: Beneath,
         size: (u32, u32),
     },
 }
@@ -337,6 +327,13 @@ pub enum Command {
         timeline: NodeId,
         at: Frames,
     },
+    /// Take a row of a timeline, or some of its clips, into a patch: a cable to this port from the
+    /// node that stands for them (`nodes::tag`), which is made where there is none yet.
+    Tag {
+        timeline: NodeId,
+        of: Of,
+        to: PortRef,
+    },
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -580,7 +577,7 @@ impl Command {
                 [one] => format!("Paste {}", one.def.label),
                 many => format!("Paste {} nodes", many.len()),
             },
-            Self::Connect { .. } => "Connect".to_owned(),
+            Self::Connect { .. } | Self::Tag { .. } => "Connect".to_owned(),
             Self::Bridge { slug, .. } => {
                 format!("Connect through {}", crate::nodes::label_of(slug))
             }
@@ -635,10 +632,6 @@ impl Command {
                 seed: Seed::Clip { .. },
                 ..
             } => format!("Make a patch of {name}"),
-            Self::AddWorkspace {
-                seed: Seed::Effect { slug, .. },
-                ..
-            } => format!("Add {}", crate::nodes::label_of(slug)),
             Self::AddWorkspace { name, .. } => format!("New workspace {name}"),
             Self::RemoveWorkspace(id) => format!("Delete {}", workspace(*id)),
             Self::RenameWorkspace { name, .. } => format!("Rename to {name}"),
@@ -717,7 +710,7 @@ impl Command {
             | Self::SetAxes { node, .. }
             | Self::EditTimeline { node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
-            Self::Automate { to, .. } => (vec![to.node], None),
+            Self::Automate { to, .. } | Self::Tag { to, .. } => (vec![to.node], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
             | Self::MoveTo { nodes, workspace } => (nodes.clone(), Some(*workspace)),

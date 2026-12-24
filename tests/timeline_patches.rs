@@ -1,18 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Layer 2: the patches of a timeline's clips, by hand in the whole app: an effect put over what is
-//! there, and the panel's row that says which patch a clip goes through.
+//! Layer 2: the patches of a timeline's clips, by hand in the whole app: the panel's row that
+//! says which patch a clip goes through, and the canvas one is opened on.
 
 mod common;
 #[path = "common/window.rs"]
 mod window;
 
 use common::{add_on, picture_on};
-use eframe::egui::{Key, PointerButton, Pos2, Rect, vec2};
+use eframe::egui::{Pos2, Rect, vec2};
 use egui_kittest::kittest::Queryable as _;
-use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceId};
 use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting};
-use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, RowId, Source};
 use supersilvia::ui::canvas::Layouts;
@@ -20,7 +19,6 @@ use supersilvia::{App, Command};
 use window::Window;
 
 const PICTURES: RowId = RowId(1);
-const EFFECT: &str = "An effect over what is at the playhead";
 
 /// A timeline in front: some words, and as many more after them, on one row. The first are chosen.
 struct Tab<'a> {
@@ -77,10 +75,6 @@ impl Tab<'_> {
         way.into_iter().map(|node| self.slug(node)).collect()
     }
 
-    fn selected(&mut self) -> Vec<ClipId> {
-        self.desk().selected.iter().copied().collect()
-    }
-
     fn steps(&self) -> usize {
         self.h.state().undo_len()
     }
@@ -104,12 +98,6 @@ impl Tab<'_> {
     /// Where what has this in its name is.
     fn named(&self, name: &str) -> Rect {
         self.h.get_by_label_contains(name).rect()
-    }
-
-    /// Look for this in the search that is open, and take the first there is.
-    fn find(&mut self, words: &str) {
-        self.typed(words);
-        self.press(Key::Enter);
     }
 
     /// Open the panel's list of patches, and this one of it.
@@ -172,140 +160,8 @@ fn apart(nodes: &[(&str, Rect)]) {
     }
 }
 
-/// **An effect is a clip in front of what it is over**: at the playhead, chosen, with its handles
-/// on the picture, and in one step. A double click opens its patch, with all of it in sight.
-#[test]
-fn an_effect_goes_over_what_is_at_the_playhead() {
-    let mut tab = Tab::new();
-    tab.seek(1.0);
-    let (was, steps) = (tab.timeline().clone(), tab.steps());
-    let spaces = tab.h.state().graph().workspaces().len();
-    tab.click_on(EFFECT);
-    tab.find("blur");
-    assert_eq!(tab.steps(), steps + 1);
-    assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
-    let front = &tab.timeline().rows[0];
-    assert_eq!(front.clips.len(), 1);
-    let made = front.clips[0].clone();
-    // For five seconds.
-    assert_eq!((made.start, made.end(), made.through), (30, 180, None));
-    assert_eq!(tab.selected(), [made.id]);
-    assert!(tab.there("scale top left") && tab.there("Blur Effect"));
-    let output = made.source.output().expect("a patch");
-    assert_eq!(tab.way(output), ["lens", "blur", "output"]);
-    let size = supersilvia::nodes::output::resolution_of;
-    let graph = tab.h.state().graph();
-    assert_eq!(size(graph.get(output).unwrap()), was.frame);
-    assert_eq!(graph.workspaces().last().unwrap().name, "Blur");
-
-    let at = tab.named("Blur, Picture 2").center();
-    tab.double_click(at);
-    let app = tab.h.state();
-    let patch = app.graph().workspaces().last().unwrap().id;
-    assert_eq!(app.active_workspace(), Some(patch));
-    tab.all_in_sight();
-
-    let on = tab.on;
-    tab.h.state_mut().open_workspace(on);
-    assert_eq!(tab.undo(), "Add Blur");
-    assert_eq!(*tab.timeline(), was);
-    assert_eq!(tab.h.state().graph().workspaces().len(), spaces);
-}
-
-/// From the menu of the rows it begins at the pointer.
-#[test]
-fn an_effect_goes_where_the_menu_was_opened() {
-    let mut tab = Tab::new();
-    tab.edit(vec![words(12, "End", 300)]);
-    tab.click_on("Fit the whole timeline");
-    let (sea, end) = (tab.named("Sea, Picture 1"), tab.named("End, Picture 1"));
-    let between = Pos2::new(f32::midpoint(sea.max.x, end.min.x), sea.center().y);
-    tab.click_with(PointerButton::Secondary, between);
-    tab.click_on("Add an effect to what is below…");
-    tab.find("blur");
-    let made = &tab.timeline().rows[0].clips[0];
-    assert!((235..=245).contains(&made.start), "{}", made.start);
-    assert_eq!(made.length, 150);
-}
-
-/// An effect just put over a picture has the handles that move its box, though the last clip was being
-/// cut, and with them those of the box's edge.
-#[test]
-fn a_new_effect_has_the_handles_of_its_box() {
-    let mut tab = Tab::new();
-    for kind in ["mask", "blur"] {
-        tab.click_on(EFFECT);
-        tab.find(kind);
-        for handle in ["scale top left", "turn", "feather", "round"] {
-            assert!(tab.there(handle), "{handle} of a new {kind}");
-        }
-        tab.click_on("handles Crop");
-        assert!(tab.there("crop left") && !tab.there("turn"));
-    }
-}
-
-/// Only what can be an effect is found, by what it is for as well as by its name, and `Escape`
-/// leaves everything as it was, the clips chosen too.
-#[test]
-fn the_search_holds_effects_and_is_put_away() {
-    let mut tab = Tab::new();
-    let steps = tab.steps();
-    for (words, kind, there) in [
-        ("checkerboard", "checkerboard", false),
-        ("heart", "mask", true),
-        ("green screen", "chromakey", true),
-        ("white balance", "coloradjust", true),
-        ("cinematic", "lut", true),
-    ] {
-        tab.click_on(EFFECT);
-        tab.typed(words);
-        assert_eq!(tab.there(&format!("add {kind}")), there, "{words}");
-        tab.press(Key::Escape);
-        assert!(!tab.there(&format!("add {kind}")), "the search is gone");
-    }
-    assert_eq!((tab.steps(), tab.selected()), (steps, vec![ClipId(10)]));
-}
-
-/// **Every kind the search holds goes between the picture and the Output**, whatever its ports are
-/// called, with no node of its patch on another, however wide it is. A kind that makes a picture of
-/// nothing is refused, and leaves everything as it was.
-#[test]
-fn every_effect_is_cabled_and_clear_of_the_next() {
-    let mut app = App::headless();
-    app.add_workspace(WorkspaceKind::Timeline);
-    let on = app.active_workspace().unwrap();
-    let (node, _) = app.graph().timeline_on(on).unwrap();
-    app.end_gesture();
-    let over = Beneath {
-        clicked: None,
-        at: 0,
-    };
-    let kinds = supersilvia::nodes::attach::effects();
-    assert!(kinds.len() > 40, "{}", kinds.len());
-    for slug in kinds {
-        app.add_effect(node, slug, over);
-        app.end_gesture();
-        let made = app.graph().workspaces().last().unwrap().id;
-        let nodes = nodes_of(&app, made);
-        let slugs: Vec<_> = nodes.iter().map(|n| n.0).collect();
-        assert_eq!(slugs, ["lens", slug, "output"]);
-        apart(&nodes);
-        let on = |slug| {
-            let mut nodes = app.graph().on_workspace(made);
-            nodes.find(|(_, n)| n.def.slug == slug).unwrap().0
-        };
-        let from = |id| app.graph().cables_into(id).iter().map(|c| c.from.node);
-        assert!(from(on("output")).eq([on(slug)]), "{slug}");
-        assert!(from(on(slug)).any(|id| id == on("lens")), "{slug}");
-        assert!(app.undo());
-    }
-    let (graph, steps) = (app.graph().clone(), app.undo_len());
-    app.add_effect(node, "checkerboard", over);
-    assert!(app.graph().same_document(&graph) && app.undo_len() == steps);
-}
-
-/// **The panel says which patch a clip goes through**, out of those that take one, and each choice
-/// is one step.
+/// **The panel says which patch a clip goes through**, out of every one there is, and each choice is
+/// one step.
 #[test]
 fn a_clips_patch_is_chosen_in_the_panel() {
     let mut tab = Tab::new();
@@ -315,7 +171,7 @@ fn a_clips_patch_is_chosen_in_the_panel() {
     picture_on(app, first);
     tab.open_list();
     let first = tab.h.state().graph().workspace(first).unwrap().name.clone();
-    assert!(!tab.there(&first), "nothing in it takes a clip");
+    assert!(tab.there(&first), "whatever is in it");
     let steps = tab.steps();
     tab.click_on("Sea");
     assert_eq!((tab.through(10), tab.steps()), (Some(sea), steps + 1));
@@ -339,7 +195,7 @@ fn a_new_patch_is_made_in_the_panel() {
     tab.choose("New patch");
     let through = tab.through(10).expect("a patch");
     assert_eq!(tab.steps(), steps + 1);
-    assert_eq!(tab.way(through), ["clip", "output"]);
+    assert_eq!(tab.way(through), ["track", "output"]);
     let app = tab.h.state();
     let made = app.graph().workspaces().last().unwrap();
     assert_eq!(made.name, "Evening");
@@ -462,7 +318,7 @@ fn a_patch_opens_where_it_was_left() {
         .state()
         .graph()
         .source_of(PortRef::new(patch, "input"));
-    assert_eq!(tab.slug(from.unwrap().node), "clip");
+    assert_eq!(tab.slug(from.unwrap().node), "track");
     tab.click_on("open the patch");
     tab.h.run_steps(3);
     tab.all_in_sight();

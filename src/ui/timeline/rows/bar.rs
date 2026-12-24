@@ -5,13 +5,11 @@
 //!
 //! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
 //! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
-//! that add something, those with a key of their own before an effect, and with the last of them the
-//! zooms, which `Ctrl` and the wheel do as well.
+//! that add something and last the zooms, which have keys as well.
 
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
 use super::{Named, Rename, keys, rename_field, time};
-use crate::timeline::layer::Beneath;
 use crate::ui::icon::{self, Icon};
 use crate::ui::menu::{self, said};
 use crate::ui::surface::{self, RaisedButton};
@@ -22,14 +20,13 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 1020.0;
+const METERED: f32 = 950.0;
 
-/// The width of the bar under which the length, the captions, the words, and the effect with the
-/// zoom are left out.
-const NARROW: f32 = 900.0;
-const CAPTIONED: f32 = 820.0;
-const WORDED: f32 = 740.0;
-const LEAST: f32 = 615.0;
+/// The width of the bar under which the length, the captions, the words and the zoom are left out.
+const NARROW: f32 = 830.0;
+const CAPTIONED: f32 = 750.0;
+const WORDED: f32 = 670.0;
+const LEAST: f32 = 545.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -243,33 +240,22 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if button(ui, Icon::Cut, "Cut at the playhead", &tip).clicked() {
         acts.cut();
     }
-    let add = |ui: &mut Ui, name: &str, does: &str, key: Option<&KeyboardShortcut>| {
+    let add = |ui: &mut Ui, name: &str, does: &str, key: &KeyboardShortcut| {
         let add = |ui: &mut Ui| icon::labeled(ui, Icon::Plus, name, None, true);
         let button = surface::on_raised(ui, add, |r| r);
         crate::ui::pointing(&button);
         // The panel has a fold of the same word, so it is named by what it does.
         let enabled = ui.is_enabled();
         button.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, does));
-        let tip = key.map_or(does.to_owned(), |key| {
-            format!("{does} ({})", said(&ctx, key))
-        });
+        let tip = format!("{does} ({})", said(&ctx, key));
         button.on_hover_text(tip).clicked()
     };
-    if wide >= WORDED && add(ui, "Text", "Text at the playhead", Some(&keys::TEXT)) {
+    if wide >= WORDED && add(ui, "Text", "Text at the playhead", &keys::TEXT) {
         acts.add_text();
     }
     let line = "A line of captions at the playhead";
-    if wide >= CAPTIONED && add(ui, "Captions", line, Some(&keys::LINE)) {
+    if wide >= CAPTIONED && add(ui, "Captions", line, &keys::LINE) {
         acts.add_line();
-    }
-    // This has no key, so it is the last of them to go.
-    let effect = "An effect over what is at the playhead";
-    if wide >= LEAST && add(ui, "Effect", effect, None) {
-        let over = Beneath {
-            clicked: None,
-            at: acts.head(),
-        };
-        acts.desk.add_effect(ui.ctx(), over);
     }
 }
 

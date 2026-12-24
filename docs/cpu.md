@@ -155,6 +155,10 @@ publishes what it holds; the rest tick, in the order above; then each is handed 
 output with no measurement behind it. A `latch` reads through `cpu::Inputs`, each input
 resolved as `ctx.input` and `ctx.list` resolve it, and can publish nothing.
 
+**A timeline ticks ahead of the rest too.** Nothing is cabled into what it plays, and it publishes the
+number of each of its tags of sounds ([media.md](media.md#a-tag-is-rows-and-clips-in-a-patch)) on the
+tag's own port, so whatever reads one has this frame's.
+
 Each node's half gets a `TickContext`, which is the entire surface between a CPU node and the
 rest of the app:
 

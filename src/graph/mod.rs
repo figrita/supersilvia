@@ -27,6 +27,7 @@
 //!   one node at once is refused at the second cable, since the node cannot be both.
 
 pub mod axes;
+mod names;
 pub mod node;
 mod order;
 pub mod port;
@@ -41,7 +42,9 @@ use crate::formula::Formula;
 use crate::nodes::NodeDef;
 use crate::timeline::Timeline;
 use crate::timeline::automation::{Automation, Automations};
+use crate::timeline::tag::Of;
 use emath::Pos2;
+pub use names::TagName;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
@@ -629,14 +632,6 @@ impl Graph {
         outputs.filter_map(|output| self.patch_of(output)).collect()
     }
 
-    /// Whether this Output's patch is made of what a timeline gives it: the clip that is shown
-    /// through it, or what is beneath its own. There is a node on its workspace that gives that.
-    pub fn is_given(&self, output: NodeId, what: crate::timeline::Given) -> bool {
-        let on = self.get(output).into_iter().flat_map(|n| &n.workspaces);
-        let mut nodes = on.flat_map(|w| self.on_workspace(*w));
-        nodes.any(|(_, node)| node.def.outputs.iter().any(|o| o.given == Some(what)))
-    }
-
     /// The timeline a workspace is, and the node that holds it: none on a canvas.
     pub fn timeline_on(&self, id: WorkspaceId) -> Option<(NodeId, &Arc<Timeline>)> {
         self.workspace(id)
@@ -658,10 +653,36 @@ impl Graph {
         rows.map(|(id, row)| (id, row.keys.clone())).collect()
     }
 
-    /// The timeline an automation row is on.
+    /// The tags of a timeline, by the nodes they are, first made first.
+    pub fn tags_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Of)> {
+        let on = self.get(timeline).and_then(|n| n.workspaces.first());
+        let nodes = on.into_iter().flat_map(|on| self.on_workspace(*on));
+        nodes.filter_map(|(id, n)| Some((id, n.tag()?)))
+    }
+
+    /// The timeline an automation row or a tag is on.
     pub fn timeline_of(&self, row: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
-        let on = self.get(row).filter(|n| n.automation().is_some())?;
+        let is_on = |n: &&Node| n.automation().is_some() || n.tag().is_some();
+        let on = self.get(row).filter(is_on)?;
         on.workspaces.iter().find_map(|on| self.timeline_on(*on))
+    }
+
+    /// The tags an Output is drawn from, over any cable and through other Outputs.
+    pub fn tags_into(&self, output: NodeId) -> BTreeSet<NodeId> {
+        let mut found = BTreeSet::new();
+        let mut seen = HashSet::from([output]);
+        let mut stack = vec![output];
+        while let Some(id) = stack.pop() {
+            for cable in self.cables_into(id).iter().filter(|c| c.flow.is_data()) {
+                let from = cable.from.node;
+                if self.get(from).is_some_and(|n| n.tag().is_some()) {
+                    found.insert(from);
+                } else if seen.insert(from) {
+                    stack.push(from);
+                }
+            }
+        }
+        found
     }
 
     /// Where a link that shows this node goes: `active` where the node is on it, else the
@@ -746,36 +767,15 @@ impl Graph {
             .nodes
             .get(&from.node)
             .ok_or(ConnectError::NoSuchNode(from.node))?;
-        let to_node = self
-            .nodes
-            .get(&to.node)
-            .ok_or(ConnectError::NoSuchNode(to.node))?;
 
         let from_port = from_node
             .output(from.key)
             .ok_or(ConnectError::NoSuchPort(from))?;
-        let to_port = to_node.input(to.key).ok_or(ConnectError::NoSuchPort(to))?;
 
         if from.node == to.node {
             return Err(ConnectError::SelfConnection(from.node));
         }
-
-        if crate::nodes::timing::is_inactive(to_node, to.key) {
-            return Err(ConnectError::Inactive(to));
-        }
-
-        if from_port.ty.is_data() != to_port.ty.is_data() {
-            return Err(ConnectError::ActionMismatch {
-                from: from_port.ty,
-                to: to_port.ty,
-            });
-        }
-        if !lands(from_port, to_port) {
-            return Err(ConnectError::TypeMismatch {
-                from: from_port.ty,
-                to: to_port.ty,
-            });
-        }
+        self.can_take(from_port.ty, to)?;
 
         // Only an immediate data loop can deadlock the compiler. Action edges are CPU
         // events, and a loop through a delayed port is feedback: the consumer reads a
@@ -787,6 +787,24 @@ impl Graph {
             });
         }
 
+        Ok(())
+    }
+
+    /// Whether an input takes a cable that carries this, wherever it comes from: all there is to ask
+    /// of one from a node that is made with it (`nodes::tag`), which nothing goes into.
+    pub fn can_take(&self, from: PortType, to: PortRef) -> Result<(), ConnectError> {
+        let node = self.get(to.node).ok_or(ConnectError::NoSuchNode(to.node))?;
+        let port = node.input(to.key).ok_or(ConnectError::NoSuchPort(to))?;
+        if crate::nodes::timing::is_inactive(node, to.key) {
+            return Err(ConnectError::Inactive(to));
+        }
+        let to = port.ty;
+        if from.is_data() != to.is_data() {
+            return Err(ConnectError::ActionMismatch { from, to });
+        }
+        if !lands(from, port) {
+            return Err(ConnectError::TypeMismatch { from, to });
+        }
         Ok(())
     }
 
@@ -1354,7 +1372,7 @@ impl Graph {
                         .get(&c.from.node)
                         .and_then(|n| n.output(c.from.key));
                     let target = self.nodes.get(&c.to.node).and_then(|n| n.input(c.to.key));
-                    matches!((source, target), (Some(from), Some(to)) if !lands(from, to))
+                    matches!((source, target), (Some(from), Some(to)) if !lands(from.ty, to))
                 })
                 .copied()
                 .collect();
@@ -1595,10 +1613,10 @@ impl Graph {
     }
 }
 
-/// May a cable out of `from` land on `to`? Where the types feed, and where a list meets a
+/// May a cable that carries `from` land on `to`? Where the types feed, and where a list meets a
 /// dual input that takes one ([`PortDef::takes_list`]).
-fn lands(from: &PortDef, to: &PortDef) -> bool {
-    from.ty.feeds(to.ty) || (from.ty == PortType::ListNumber && to.dual && to.takes_list)
+fn lands(from: PortType, to: &PortDef) -> bool {
+    from.feeds(to.ty) || (from == PortType::ListNumber && to.dual && to.takes_list)
 }
 
 /// The type a node's definition gives one of its inputs, which a dual input's effective type

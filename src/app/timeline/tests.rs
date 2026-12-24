@@ -10,6 +10,7 @@ use crate::app::render::{Format, RenderSettings};
 use crate::command::Command;
 use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use crate::timeline::edit::{Change, Edit, placing};
+use crate::timeline::tag::Of;
 use crate::timeline::words::Words;
 use crate::timeline::{Clip, ClipId, RowKind, Shape, Source, Timeline};
 use crate::ui::timeline::{LetGo, Media as _, State};
@@ -689,9 +690,8 @@ fn the_patches_are_every_output_that_is_no_timeline() {
     assert_eq!(clips, [(&Source::Output(patch), 0)]);
 }
 
-/// **A timeline is in front where its own tab is, and where a patch made of it is**: one a clip of
-/// it is shown through, or one of its clips that is made of what is beneath it. Of two, the one
-/// that was in front last.
+/// **A timeline is in front where its own tab is, and where a patch that a row or a clip of it goes
+/// into is.** Of two, the one that was in front last.
 #[test]
 fn a_patch_in_front_is_of_its_timeline() {
     let mut b = Bench::new("facing");
@@ -720,19 +720,32 @@ fn a_patch_in_front_is_of_its_timeline() {
     assert_eq!(front(&mut b, other_on), Some(other));
     assert_eq!(front(&mut b, patch), Some(b.node));
 
-    // With what is beneath a clip in it as well it is of both.
+    // With a row of that one in it as well it is of both.
     let add = Command::AddNode {
-        slug: "lens",
+        slug: "layerblend",
         at: emath::Pos2::ZERO,
         workspace: patch,
     };
     b.app.apply(add).unwrap();
-    let lens = b.app.graph().iter().map(|(id, _)| id).max().unwrap();
-    let cable = Command::Connect {
-        from: PortRef::new(lens, "frame"),
-        to: PortRef::new(through, "input"),
+    let blend = b.app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let source = b.app.graph().source_of(PortRef::new(through, "input"));
+    let row = b.app.graph().timeline_on(other_on).unwrap().1.rows[0].id;
+    let cable = |from, to, key| Command::Connect {
+        from,
+        to: PortRef::new(to, key),
     };
-    b.app.apply(cable).unwrap();
+    let tag = Command::Tag {
+        timeline: other,
+        of: Of::Row(row),
+        to: PortRef::new(blend, "background"),
+    };
+    for command in [
+        cable(source.unwrap(), blend, "foreground"),
+        tag,
+        cable(PortRef::new(blend, "output"), through, "input"),
+    ] {
+        b.app.apply(command).unwrap();
+    }
     assert_eq!(front(&mut b, other_on), Some(other));
     assert_eq!(front(&mut b, first), None);
     assert_eq!(front(&mut b, patch), Some(other), "the last in front");
@@ -777,9 +790,9 @@ fn a_file_of_captions_is_a_row_and_a_row_is_a_file() {
     assert_eq!(b.app.undo_len(), undo + 1);
 }
 
-/// **A patch of a clip is one step**: a workspace called what the clip is, holding the clip and
-/// an Output as large as its picture, open, with the clip shown through it. Undone, the clip is
-/// bare and the workspace is gone.
+/// **A patch of a clip is one step**: a workspace called what the clip is, holding an Output as
+/// large as the timeline's picture with the clip cabled into it, open, and the clip shown through
+/// it. Undone, the clip is bare and the workspace is gone.
 #[test]
 fn a_patch_is_made_of_a_clip_in_one_step() {
     let mut b = Bench::new("patch");
@@ -800,20 +813,18 @@ fn a_patch_is_made_of_a_clip_in_one_step() {
     assert_eq!(b.app.active_workspace(), Some(made.id));
     let on: Vec<_> = b.app.graph().on_workspace(made.id).collect();
     let slugs: Vec<_> = on.iter().map(|(_, n)| n.def.slug).collect();
-    assert_eq!(slugs, ["clip", "output"]);
-    let (output, node) = on[1];
-    assert_eq!(crate::nodes::output::resolution_of(node), (80, 40));
-    let into = PortRef::new(output, "input");
-    assert!(b.app.graph().source_of(into).is_some());
+    assert_eq!(slugs, ["output"]);
+    let (output, node) = on[0];
+    assert_eq!(crate::nodes::output::resolution_of(node), (1920, 1080));
+    let from = b.app.graph().source_of(PortRef::new(output, "input"));
+    let tag = b.app.graph().get(from.unwrap().node).unwrap().tag();
+    assert_eq!(tag, Some(&Of::clip(clips[0])));
     let clip = b.timeline().clip(clips[0]).unwrap();
     assert_eq!((clip.through, clip.patch()), (Some(output), Some(output)));
     assert_eq!(b.timeline().clip(clips[1]).unwrap().through, None);
 
-    // Words have the whole frame, and a second patch of one name is counted.
+    // A second patch of one name is counted.
     b.app.make_patch_of(b.node, clips[1]);
-    let words = b.timeline().clip(clips[1]).unwrap().through.unwrap();
-    let node = b.app.graph().get(words).unwrap();
-    assert_eq!(crate::nodes::output::resolution_of(node), (1920, 1080));
     b.app.make_patch_of(b.node, clips[0]);
     let all = b.app.graph().workspaces().iter();
     let names: Vec<_> = all.map(|w| w.name.clone()).collect();

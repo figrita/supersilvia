@@ -24,9 +24,9 @@
 //! [docs/rendering.md](../../docs/rendering.md#per-output-per-frame).
 
 use super::gpu::Gpu;
+use super::last::OutputClip;
 use super::lease::Lease;
 use super::shared::{self, Shared};
-use super::takes::Take;
 
 /// Maximum slots: latest, shown, one to draw, and two held by slower viewers.
 pub const RING: usize = 5;
@@ -76,7 +76,7 @@ pub struct Slot {
     /// The synth tick that drew this frame.
     tick: u64,
     /// The clip this frame is of.
-    pub clip: Option<Take>,
+    pub clip: Option<OutputClip>,
 }
 
 pub struct Ring {
@@ -89,7 +89,7 @@ pub struct Ring {
     count: u64,
     tick: u64,
     /// The clip the next frame drawn is of.
-    clip: Option<Take>,
+    clip: Option<OutputClip>,
 }
 
 impl Ring {
@@ -123,11 +123,11 @@ impl Ring {
     }
 
     /// Say which clip the frames drawn from now on are of.
-    pub fn set_clip(&mut self, clip: Option<Take>) {
+    pub fn set_clip(&mut self, clip: Option<OutputClip>) {
         self.clip = clip;
     }
 
-    pub fn clip(&self) -> Option<Take> {
+    pub fn clip(&self) -> Option<OutputClip> {
         self.clip
     }
 
@@ -256,7 +256,7 @@ impl Ring {
         self.commit_of(i, self.clip);
     }
 
-    fn commit_of(&mut self, i: usize, clip: Option<Take>) {
+    fn commit_of(&mut self, i: usize, clip: Option<OutputClip>) {
         self.count += 1;
         let s = &mut self.slots[i];
         s.drawn = self.count;
@@ -379,7 +379,7 @@ impl Ring {
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
-        (kept, clip): (&wgpu::Texture, Option<Take>),
+        (kept, clip): (&wgpu::Texture, Option<OutputClip>),
         completed: u64,
     ) -> bool {
         (self.width, self.height) = (kept.width(), kept.height());

@@ -333,6 +333,7 @@ pub(super) fn frozen(
     };
     let halves = timeline.apply(&cut).ok()?;
     still.id = ClipId(halves.next());
+    still.made_from = Some(id);
     Some((halves, row.id, still))
 }
 

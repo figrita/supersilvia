@@ -152,6 +152,11 @@ pub const TABLE: &[Group] = &[
             ),
             gesture(
                 Modifiers::NONE,
+                "hold a cable over a tab",
+                "Go to that tab with it",
+            ),
+            gesture(
+                Modifiers::NONE,
                 "drop a free node on a cable",
                 "Splice it in",
             ),
@@ -278,6 +283,11 @@ pub const TABLE: &[Group] = &[
                 Modifiers::ALT,
                 "drag a clip",
                 "Leave it and take a copy along",
+            ),
+            gesture(
+                Modifiers::NONE,
+                "drag a clip or a row's dot over a tab",
+                "Take it into the patch there",
             ),
             gesture(
                 Modifiers::COMMAND,

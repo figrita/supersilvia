@@ -18,14 +18,13 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::compile::{self, Shader};
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, WorkspaceKind};
-use supersilvia::nodes::{Frame, Pixels, lens};
+use supersilvia::nodes::{Frame, Pixels};
 use supersilvia::render::readback::Alpha;
-use supersilvia::render::{
-    FrameJob, Gpu, OutputJob, OutputMode, Renderer, SourceJob, UniformValue,
-};
+use supersilvia::render::{FrameJob, Gpu, OutputJob, OutputMode, Renderer, SourceJob};
 use supersilvia::timeline::edit::{Change, Edit, placing};
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::{
-    Asks, Blend, ClipId, Fit, Layer, Layers, Over, Picture, Shape, Shot, Source,
+    Blend, ClipId, Fit, Layer, Layers, Over, Picture, Row, Shape, Shot, Source,
 };
 use supersilvia::{App, Command};
 
@@ -54,12 +53,10 @@ fn laid(node: NodeId, size: (u32, u32), layers: Vec<Layer>, mode: OutputMode) ->
         uniforms: Vec::new(),
         taps: 0,
         clear: false,
-        asks: Asks::default(),
-        clip: None,
+        tags: Vec::new(),
         layers: Some(Arc::new(Layers {
             layers,
-            warming: Vec::new(),
-            feeds: Vec::new(),
+            ..Layers::default()
         })),
     }
 }
@@ -118,29 +115,8 @@ struct Bench {
     cards: Vec<(NodeId, Arc<Shader>)>,
     /// What the timeline's node published.
     sources: Vec<(PortRef, Arc<Frame>)>,
-    /// Outputs drawn from what is beneath their clips.
-    patches: Vec<Patch>,
     /// What each card is drawn at.
     sizes: (u32, u32),
-}
-
-/// An Output compiled from a graph with a Lens in it.
-struct Patch {
-    node: NodeId,
-    size: (u32, u32),
-    shader: Arc<Shader>,
-    values: Vec<(Arc<str>, UniformValue)>,
-    lens: PortRef,
-    instead: bool,
-}
-
-/// A graph whose ids are past the cards'.
-fn patching() -> Graph {
-    let mut graph = Graph::new();
-    for _ in 0..10 {
-        supersilvia::nodes::add_to_graph(&mut graph, "note", emath::Pos2::ZERO).expect("note");
-    }
-    graph
 }
 
 impl Bench {
@@ -165,52 +141,8 @@ impl Bench {
             renderer,
             cards,
             sources: Vec::new(),
-            patches: Vec::new(),
             sizes: (8, 8),
         }
-    }
-
-    /// Link an Output of `size` drawing a Lens through each of `effects` in turn: the shot of it.
-    fn lens(&mut self, graph: &mut Graph, effects: &[&str], size: (u32, u32)) -> Shot {
-        let mut add = |slug: &str| {
-            supersilvia::nodes::add_to_graph(graph, slug, emath::Pos2::ZERO).expect("node")
-        };
-        let source = add("lens");
-        let chain: Vec<NodeId> = effects.iter().map(|slug| add(slug)).collect();
-        let node = add("output");
-        let mut from = PortRef::new(source, "frame");
-        for effect in chain {
-            let input = PortRef::new(effect, "input");
-            graph.connect(from, input).expect("connect");
-            let picture = graph.get(effect).expect("added").def.outputs[0].key;
-            from = PortRef::new(effect, picture);
-        }
-        let input = PortRef::new(node, "input");
-        graph.connect(from, input).expect("connect");
-        let shader = Arc::new(compile::wgsl::build(graph, node).expect("connected"));
-        let values = resolved(graph, &shader);
-        self.patch(Patch {
-            node,
-            size,
-            shader,
-            values,
-            lens: PortRef::new(source, "frame"),
-            instead: lens::is_instead(graph, node),
-        })
-    }
-
-    /// Link an Output of what is beneath its clip: the shot of it.
-    fn patch(&mut self, patch: Patch) -> Shot {
-        let node = patch.node;
-        self.patches.push(patch);
-        self.link(node, |bench, send| {
-            let mut tick = bench.job(0.0, laid(TL, (8, 8), Vec::new(), OutputMode::Suspended));
-            for out in tick.outputs.iter_mut().filter(|o| o.node == node && send) {
-                out.shader = bench.patches.last().map(|p| Arc::clone(&p.shader));
-            }
-            tick
-        });
-        shot(Picture::Output(node))
     }
 
     /// Draw `job` until `node` is linked, told whether it is to send the shader: the first does.
@@ -262,21 +194,9 @@ impl Bench {
         let cards = self.cards.iter();
         let outputs = std::iter::once(timeline)
             .chain(cards.map(|(id, s)| job(*id, self.sizes, s, false, DRAW, Vec::new())))
-            .chain(self.patches.iter().map(|p| OutputJob {
-                asks: Asks {
-                    beneath: vec![p.lens],
-                    instead: p.instead,
-                    ..Asks::default()
-                },
-                ..job(p.node, p.size, &p.shader, false, DRAW, p.values.clone())
-            }))
             .collect();
         let sources = self.sources.iter();
         FrameJob {
-            asks: Asks {
-                beneath: self.patches.iter().map(|p| p.lens).collect(),
-                ..Asks::default()
-            },
             sources: sources
                 .map(|(port, frame)| SourceJob::new(*port, Arc::clone(frame)))
                 .collect(),
@@ -316,6 +236,7 @@ fn shot(picture: Picture) -> Shot {
         feather: 0.0,
         mirror: false,
         opacity: 1.0,
+        through: None,
     }
 }
 
@@ -1097,409 +1018,60 @@ fn a_cross_fade_keeps_each_clips_own_mode() {
     seen.holds("a quarter across", |_, _| [0.9375, 0.1875, 0.1875, 1.0]);
 }
 
-// ------------------------------------------------------------------------- what is beneath a clip
-
-const GRAY: Color = [0.25, 0.75, 0.5, 1.0];
-const NEGATIVE: Color = [0.75, 0.25, 0.5, 1.0];
-
-/// An Invert of what is beneath turns it over, at half opacity comes half way, and cut away shows
-/// it as it was.
-#[test]
-fn an_inverted_lens_inverts_what_is_beneath_its_clip() {
-    let mut bench = Bench::new(&[GRAY]);
-    let invert = bench.lens(&mut patching(), &["invert"], (8, 8));
-    let over = |shot: &Shot| vec![normal(output(1)), normal(shot.clone())];
-    let seen = bench.draw((8, 8), over(&invert));
-    seen.holds("inverted", |_, _| NEGATIVE);
-    let half = Shot {
-        opacity: 0.5,
-        ..invert.clone()
-    };
-    let seen = bench.draw((8, 8), over(&half));
-    seen.holds("half way", |_, _| [0.5, 0.5, 0.5, 1.0]);
-    let cut = Shot {
-        crop: [0.5, 0.0, 0.0, 0.25],
-        ..invert
-    };
-    let seen = bench.draw((8, 8), over(&cut));
-    seen.holds("cut", |x, y| if x >= 4 && y >= 2 { NEGATIVE } else { GRAY });
-}
-
-/// A patch of what is beneath and nothing else is not to be seen: whole, scaled, moved and
-/// mirrored, its clip puts every pixel back where it was taken from.
-#[test]
-fn a_lens_clip_lines_up_with_what_it_covers() {
-    let mut bench = Bench::new(&[]);
-    let ground = normal(shot(bench.publish("frame", &noise(128, 72, true))));
-    let plain = bench.draw((128, 72), vec![ground.clone()]);
-    let same = bench.lens(&mut patching(), &[], (128, 72));
-    let half = Shot {
-        scale: 0.5,
-        at: [0.5, -0.25],
-        ..same.clone()
-    };
-    let mirrored = Shot {
-        mirror: true,
-        ..half.clone()
-    };
-    for (what, lens) in [
-        ("whole", same),
-        ("half as large", half),
-        ("mirrored", mirrored),
-    ] {
-        let seen = bench.draw((128, 72), vec![ground.clone(), normal(lens)]);
-        seen.holds(what, |x, y| plain.at(x, y));
-    }
-}
-
-/// Turned, scaled and moved over a picture that is a slope, an Invert is one minus the slope at
-/// each pixel it covers, and the slope is what it was everywhere else. So it is where its Output
-/// has another resolution, or another shape.
-#[test]
-fn a_turned_lens_clip_covers_a_turned_part() {
-    let slope = module(
-        &[],
-        &[],
-        "
-@fragment
-fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
-    return vec4f(frag_coord.x / 160.0, frag_coord.y / 90.0, 0.25, 1.0);
-}
-",
-    );
-    let mut bench = Bench::with(vec![slope]);
-    bench.sizes = (160, 90);
-    let mut graph = patching();
-    let (sin, cos) = (0.09 * std::f32::consts::TAU).sin_cos();
-    // Half the picture's sides as it is drawn, at half its size.
-    for (size, half) in [
-        ((160, 90), [40.0, 22.5]),
-        ((320, 180), [40.0, 22.5]),
-        ((100, 50), [40.0, 20.0]),
-        ((64, 64), [22.5, 22.5]),
-    ] {
-        let turned = Shot {
-            at: [0.4, 0.1],
-            scale: 0.5,
-            turn: 0.09,
-            ..bench.lens(&mut graph, &["invert"], size)
-        };
-        let layers = vec![normal(output(1)), normal(turned)];
-        let seen = bench.draw((160, 90), layers);
-        let (mut inside, mut outside) = (0, 0);
-        for (i, got) in seen.pixels.iter().enumerate() {
-            let at = [(i % 160) as f32 + 0.5, (i / 160) as f32 + 0.5];
-            let [x, y] = [at[0] / 160.0, at[1] / 90.0];
-            // From the clip's middle, (98, 49.5), along its own sides.
-            let d = [at[0] - 98.0, at[1] - 49.5];
-            let q = [cos * d[0] + sin * d[1], cos * d[1] - sin * d[0]];
-            let past = (q[0].abs() - half[0]).max(q[1].abs() - half[1]);
-            let what = format!("{size:?} at {at:?}");
-            if past < -1.0 {
-                near(*got, [1.0 - x, 1.0 - y, 0.75, 1.0], &what);
-                inside += 1;
-            } else if past > 1.0 {
-                near(*got, [x, y, 0.25, 1.0], &what);
-                outside += 1;
-            }
-        }
-        assert!(inside > 1500 && outside > 9000, "{inside} and {outside}");
-    }
-}
-
-/// An Output of what is beneath its clip, moved `by` this many of its pixels to the right.
-fn along(bench: &mut Bench, size: (u32, u32), by: u32) -> Shot {
-    let (node, source) = (NodeId(50), NodeId(51));
-    let textures = [("u_beneath", source)];
-    let body = "
-@fragment
-fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
-    let last = vec2i(textureDimensions(u_beneath)) - 1;
-    let at = vec2i(frag_coord.xy) - vec2i(BY, 0);
-    return textureLoad(u_beneath, clamp(at, vec2i(0), last), 0);
-}
-";
-    let shader = module(&[], &textures, &body.replace("BY", &by.to_string()));
-    bench.patch(Patch {
-        node,
-        size,
-        shader,
-        values: gpu::reading(&textures),
-        lens: PortRef::new(source, "frame"),
-        instead: true,
-    })
-}
-
-/// **A clip that changes what is beneath it takes the place of that**, as far as its box covers a
-/// pixel: each is so much of the one and the rest of the other, over what is half there and over
-/// nothing as over an opaque picture, with an edge that fades, turned, and half way out.
-#[test]
-fn an_effect_clip_is_shown_instead_of_what_it_was_made_from() {
-    const SIZE: (u32, u32) = (64, 36);
-    let mut bench = Bench::new(&[at_alpha(GROUND, 1.0), at_alpha(GROUND, 0.5)]);
-    let invert = bench.lens(&mut patching(), &["invert"], SIZE);
-    let boxed = |shot: Shot| Shot {
-        scale: 0.8,
-        turn: 0.07,
-        round: 0.4,
-        feather: 0.3,
-        opacity: 0.75,
-        ..shot
-    };
-    let white = boxed(sheet(&mut bench));
-    let cover = covers(&mut bench, SIZE, &white);
-    let mixed = |was: Color, is: Color, x, y| {
-        let c = cover(x, y);
-        std::array::from_fn(|i| was[i] * (1.0 - c) + is[i] * c)
-    };
-    for (id, a) in [(1, 1.0), (2, 0.5)] {
-        let ground = Shot {
-            fit: Fit::Fill,
-            ..output(id)
-        };
-        let seen = bench.draw(SIZE, vec![normal(ground), normal(boxed(invert.clone()))]);
-        let [was, is] = [GROUND, GROUND.map(|c| 1.0 - c)].map(|color| at_alpha(color, a));
-        seen.holds("inverted", |x, y| mixed(was, is, x, y));
-    }
-
-    // A bar over nothing, 8 wide, that its patch moves along by as much: where it was there is
-    // less of it by what is seen of it where it goes.
-    let bar = |x: usize| (24..32).contains(&x);
-    let row: Vec<[u8; 4]> = (0..64).map(|x| [255 * u8::from(bar(x)); 4]).collect();
-    let ground = normal(shot(bench.publish("bar", &vec![row; 36])));
-    let moved = Shot {
-        scale: 1.0,
-        turn: 0.0,
-        ..boxed(along(&mut bench, SIZE, 8))
-    };
-    let white = Shot {
-        picture: white.picture,
-        ..moved.clone()
-    };
-    let cover = covers(&mut bench, SIZE, &white);
-    let seen = bench.draw(SIZE, vec![ground, normal(moved)]);
-    seen.holds("moved along", |x, y| {
-        let c = cover(x, y);
-        let (was, is) = (
-            f32::from(u8::from(bar(x))),
-            f32::from(u8::from(x > 7 && bar(x - 8))),
-        );
-        [was * (1.0 - c) + is * c; 4]
-    });
-    assert!((cover(28, 18) - 0.75).abs() < 0.01 && cover(28, 1) < 0.1);
-}
-
-/// A Mask says where the rest of its patch works, so what it leaves out is there as it was.
-#[test]
-fn what_a_mask_leaves_out_of_an_effect_is_as_it_was() {
-    let mut bench = Bench::new(&[GRAY]);
-    let masked = bench.lens(&mut patching(), &["invert", "mask"], (64, 64));
-    let seen = bench.draw((64, 64), vec![normal(output(1)), normal(masked)]);
-    near(seen.at(32, 32), NEGATIVE, "inside its circle");
-    for (x, y) in [(1, 1), (62, 1), (32, 2), (1, 62)] {
-        near(seen.at(x, y), GRAY, "outside it");
-    }
-}
-
-/// The frame goes on past its edge for a clip that reaches off it, so what a patch reads there is
-/// no darker.
-#[test]
-fn an_effect_clip_reads_on_past_the_edge_of_the_frame() {
-    let mut bench = Bench::new(&[GRAY]);
-    let moved = along(&mut bench, (32, 32), 6);
-    for (at, turn) in [([-1.0, 0.5], 0.0), ([1.0, 1.0], 0.0), ([-0.7, 0.2], 0.1)] {
-        let reaching = Shot {
-            at,
-            turn,
-            ..moved.clone()
-        };
-        let seen = bench.draw((32, 32), vec![normal(output(1)), normal(reaching)]);
-        seen.holds("no edge", |_, _| GRAY);
-    }
-}
-
-/// Two on two rows: the upper is of the frame with the lower in it, on the same tick.
-#[test]
-fn a_lens_over_a_lens_sees_what_it_did() {
-    let mut bench = Bench::new(&[GRAY]);
-    let mut graph = patching();
-    let lower = bench.lens(&mut graph, &["invert"], (8, 8));
-    let upper = Shot {
-        scale: 0.5,
-        ..bench.lens(&mut graph, &["invert"], (8, 8))
-    };
-    let layers = vec![normal(output(1)), normal(lower), normal(upper)];
-    let seen = bench.draw((8, 8), layers);
-    let middle = |v: usize| (2..6).contains(&v);
-    seen.holds("twice in the middle", |x, y| {
-        if middle(x) && middle(y) {
-            GRAY
-        } else {
-            NEGATIVE
-        }
-    });
-}
-
-/// An Output under two clips at once is drawn for each, from what is beneath that, and its own
-/// frame is the one in front's.
-#[test]
-fn an_output_on_two_rows_is_drawn_from_beneath_each() {
-    let mut bench = Bench::new(&[GRAY, BLUE]);
-    let invert = bench.lens(&mut patching(), &["invert"], (8, 8));
-    let Picture::Output(node) = invert.picture else {
-        unreachable!("a patch is an Output");
-    };
-    let left = Shot {
-        crop: [0.0, 0.5, 0.0, 0.0],
-        ..invert.clone()
-    };
-    let right = Shot {
-        crop: [0.75, 0.0, 0.0, 0.0],
-        ..invert
-    };
-    let small = Shot {
-        crop: [0.25, 0.0, 0.0, 0.0],
-        ..output(2)
-    };
-    let layers = vec![
-        normal(output(1)),
-        normal(left),
-        normal(small),
-        of_clip(2, normal(right)),
-    ];
-    let seen = bench.draw((8, 8), layers.clone());
-    let turned = [1.0, 1.0, 0.0, 1.0];
-    seen.holds("two pictures", |x, _| match x {
-        ..2 => NEGATIVE,
-        2..6 => BLUE,
-        _ => turned,
-    });
-    let own = |bench: &Bench| {
-        let texture = bench.renderer.texture_of(node).expect("drawn");
-        floats_of(&bench.gpu, &texture)
-    };
-    // The middle row's first pixel, which the clip beneath has turned already, and its last.
-    let frame = own(&bench);
-    let at = |x: usize| -> Color { std::array::from_fn(|c| frame[(4 * 8 + x) * 4 + c]) };
-    near(at(0), GRAY, "turned twice");
-    near(at(7), turned, "what the one in front is of");
-    assert_eq!(bench.renderer.takes(node), 1);
-    bench.draw((8, 8), layers[..2].to_vec());
-    bench.draw((8, 8), layers[..2].to_vec());
-    assert_eq!(bench.renderer.takes(node), 0, "one clip has none");
-}
-
-/// Beneath a cross-fade is the frame under all of it, whichever side the Lens is on.
-#[test]
-fn a_lens_in_a_cross_fade_is_of_the_frame_under_the_layer() {
-    let mut bench = Bench::new(&[GRAY, GREEN]);
-    let invert = bench.lens(&mut patching(), &["invert"], (8, 8));
-    // Half of green and half of the negative of the ground.
-    let want = [0.375, 0.625, 0.25, 1.0];
-    for (first, second) in [(output(2), invert.clone()), (invert, output(2))] {
-        let cross = across(first, second, 0.5);
-        let seen = bench.draw((8, 8), vec![normal(output(1)), cross]);
-        seen.holds("half across", |_, _| want);
-    }
-}
-
-/// A mode that reads what is beneath it has the Lens's own frame there: a picture multiplied by
-/// itself.
-#[test]
-fn a_lens_blends_into_what_it_came_from() {
-    let mut bench = Bench::new(&[GRAY]);
-    let lens = bench.lens(&mut patching(), &[], (8, 8));
-    let layers = vec![normal(output(1)), layer(lens, Blend::Multiply)];
-    let seen = bench.draw((8, 8), layers);
-    seen.holds("squared", |_, _| [0.0625, 0.5625, 0.25, 1.0]);
-}
-
-/// Transparent on no timeline, and with nothing beneath it. What it was on one is not kept.
-#[test]
-fn a_lens_with_nothing_beneath_it_is_transparent() {
-    let mut bench = Bench::new(&[GRAY]);
-    let lens = bench.lens(&mut patching(), &[], (8, 8));
-    let node = bench.patches[0].node;
-    let own = |bench: &Bench| {
-        let texture = bench.renderer.texture_of(node).expect("drawn");
-        floats_of(&bench.gpu, &texture)[..4].to_vec()
-    };
-    bench.draw((8, 8), vec![normal(output(1)), normal(lens.clone())]);
-    for (got, want) in own(&bench).iter().zip(GRAY) {
-        assert!((got - want).abs() < 1e-3);
-    }
-    bench.draw((8, 8), vec![normal(output(1))]);
-    assert_eq!(own(&bench), CLEAR, "off the timeline");
-    bench.draw((8, 8), vec![normal(output(1)), normal(lens.clone())]);
-    bench.draw((8, 8), vec![normal(lens), normal(output(1))]);
-    assert_eq!(own(&bench), CLEAR, "at the back");
-}
-
 /// An Output that remembers its last frame steps once a tick on a timeline, under two clips, under
 /// one that is faded out, and off it.
 #[test]
 fn an_output_that_remembers_steps_once_a_tick() {
-    let mut bench = Bench::new(&[GRAY]);
-    let (node, source) = (NodeId(50), NodeId(51));
-    let textures = [("u_beneath", source), ("u_self", node)];
-    let shader = module(
+    let node = NodeId(1);
+    let textures = [("u_self", node)];
+    let counts = module(
         &[],
         &textures,
         "
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let last = textureLoad(u_self, vec2i(frag_coord.xy), 0).r;
-    let beneath = textureLoad(u_beneath, vec2i(frag_coord.xy), 0).g;
-    return vec4f(last + 0.0625, beneath, 0.0, 1.0);
+    return vec4f(last + 0.0625, 0.0, 0.0, 1.0);
 }
 ",
     );
-    let counts = bench.patch(Patch {
-        node,
-        size: (8, 8),
-        shader,
-        values: gpu::reading(&textures),
-        lens: PortRef::new(source, "frame"),
-        instead: false,
-    });
+    let mut bench = Bench::with(vec![counts]);
     let at = |bench: &Bench| {
         let texture = bench.renderer.texture_of(node).expect("drawn");
-        let seen = floats_of(&bench.gpu, &texture);
-        [seen[0], seen[1]]
+        floats_of(&bench.gpu, &texture)[0]
     };
-    let mut last = at(&bench)[0];
+    let mut tick = |layers: Vec<Layer>| {
+        let mut job = bench.job(0.0, laid(TL, (8, 8), layers, DRAW));
+        job.outputs[1].uniforms = gpu::reading(&textures);
+        bench.renderer.draw(&job);
+        drain(&bench.gpu);
+        at(&bench)
+    };
+    let mut last = tick(Vec::new());
     let gone = Shot {
         opacity: 0.0,
-        ..counts.clone()
+        ..output(1)
     };
-    let ground = normal(output(1));
-    let twice = vec![
-        ground.clone(),
-        normal(counts.clone()),
-        of_clip(2, normal(counts.clone())),
-    ];
-    for (what, layers, beneath) in [
-        ("on two rows", twice, 0.75),
-        ("on one", vec![ground.clone(), normal(counts)], 0.75),
-        ("faded out", vec![ground.clone(), normal(gone)], 0.75),
-        ("on none", vec![ground], 0.0),
+    let twice = vec![normal(output(1)), of_clip(2, normal(output(1)))];
+    for (what, layers) in [
+        ("on two rows", twice),
+        ("on one", vec![normal(output(1))]),
+        ("faded out", vec![normal(gone)]),
+        ("on none", Vec::new()),
     ] {
         for _ in 0..2 {
-            bench.draw((8, 8), layers.clone());
-            let [count, seen] = at(&bench);
+            let count = tick(layers.clone());
             assert!(
                 (count - last - 0.0625).abs() < 1e-4,
                 "{what}: {last}, {count}"
             );
-            assert!((seen - beneath).abs() < 1e-3, "{what}: over {seen}");
             last = count;
         }
     }
     assert_eq!(bench.renderer.drops(node).total(), 0);
 }
 
-/// In a render drawn larger the patch is of the frame at its own size, and one that changes
-/// nothing leaves the film as it is without it. So does a picture at its own size.
+/// A render drawn larger comes back as one that is not, of a picture as large as the frame.
 #[test]
 fn a_supersampled_render_keeps_what_is_at_its_own_size() {
     let mut bench = Bench::new(&[]);
@@ -1509,11 +1081,9 @@ fn a_supersampled_render_keeps_what_is_at_its_own_size() {
         fit: Fit::Own,
         ..picture.clone()
     };
-    let lens = bench.lens(&mut patching(), &[], (32, 18));
     for (what, layers) in [
-        ("a picture", vec![normal(picture.clone())]),
+        ("a picture", vec![normal(picture)]),
         ("at its own size", vec![normal(own)]),
-        ("under a Lens", vec![normal(picture), normal(lens)]),
     ] {
         for scale in [1, 2, 4] {
             let film = bench.film((32, 18), scale, &layers);
@@ -1867,25 +1437,36 @@ fn a_timeline_of_a_patch_renders_as_the_patch_does() {
     }
 }
 
-/// A clip that inverts what is beneath it and leaves a trail, over a patch that moves. Every
-/// frame of its Output is half the negative of that frame of the patch and half the frame before,
-/// so it is of this frame's picture and steps once in it. A trail that starts from nothing is
-/// half there after one frame, three quarters after two, and the patch shows through the rest. A
+/// A patch that inverts a row and leaves a trail, as a clip over that row, where a patch moves.
+/// Every frame of its Output is half the negative of that frame of the patch and half the frame
+/// before, so it is of this frame's picture and steps once in it. A trail that starts from nothing
+/// is half there after one frame, three quarters after two, and the row shows through the rest. A
 /// second render is the first to the byte.
 #[test]
-fn a_lens_with_a_trail_renders_the_same_twice() {
+fn a_patch_of_a_row_with_a_trail_renders_the_same_twice() {
     let patch = std::cell::Cell::new(NodeId(0));
-    let mut whole = Whole::new("beneath", |app| {
+    let into = std::cell::Cell::new(NodeId(0));
+    let mut whole = Whole::new("trail", |app| {
         patch.set(moving(app));
         let first = app.graph().default_workspace();
-        let [lens, invert, mix, over] =
-            ["lens", "invert", "mix", "output"].map(|slug| common::add_on(app, slug, first));
-        common::connect(app, (lens, "frame"), (invert, "input"));
+        let [invert, mix, over] =
+            ["invert", "mix", "output"].map(|slug| common::add_on(app, slug, first));
+        into.set(invert);
         common::connect(app, (invert, "output"), (mix, "a"));
         common::connect(app, (over, "frame"), (mix, "b"));
         common::connect(app, (mix, "output"), (over, "input"));
         vec![patch.get(), over]
     });
+    let node = whole.app.graph().get(whole.timeline).unwrap();
+    let mut rows = node.timeline().unwrap().rows.iter();
+    let shown = Source::Output(patch.get());
+    let under = |row: &&Row| row.clips.iter().any(|clip| clip.source == shown);
+    let tag = Command::Tag {
+        timeline: whole.timeline,
+        of: Of::Row(rows.find(under).unwrap().id),
+        to: PortRef::new(into.get(), "input"),
+    };
+    whole.app.apply(tag).unwrap();
     let of_patch = whole.render(patch.get(), "patch");
     let once = whole.render(whole.timeline, "once");
     let twice = whole.render(whole.timeline, "twice");
@@ -1904,34 +1485,6 @@ fn a_lens_with_a_trail_renders_the_same_twice() {
                 (got - want).abs() <= 1.5,
                 "frame {i}, byte {at}: {got} and not {want}"
             );
-        }
-    }
-}
-
-/// What is measured of a Lens is what was beneath its clip, though the measuring is done once
-/// every Output has drawn: a patch of the mean color beneath it, inverted, over one of a single
-/// color.
-#[test]
-fn a_measurement_of_a_lens_is_of_what_was_beneath_its_clip() {
-    let mut whole = Whole::new("measured", |app| {
-        let first = app.graph().default_workspace();
-        let [color, ground, lens, tap, invert, over] =
-            ["color", "output", "lens", "tap", "invert", "output"]
-                .map(|slug| common::add_on(app, slug, first));
-        common::connect(app, (color, "output"), (ground, "input"));
-        common::connect(app, (lens, "frame"), (tap, "input"));
-        common::connect(app, (tap, "color"), (invert, "input"));
-        common::connect(app, (invert, "output"), (over, "input"));
-        vec![ground, over]
-    });
-    let seen = whole.render(whole.timeline, "measured");
-    // A measurement is one frame late, so the first frame is of none.
-    for (i, frame) in seen.iter().enumerate().skip(1) {
-        for got in frame.as_chunks::<4>().0 {
-            // The negative of #ff0080.
-            let off = got.iter().zip([0, 255, 127, 255]);
-            let most = off.map(|(g, w): (&u8, u8)| g.abs_diff(w)).max();
-            assert!(most <= Some(1), "frame {i} is {got:?}");
         }
     }
 }

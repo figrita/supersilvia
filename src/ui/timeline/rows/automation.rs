@@ -8,13 +8,14 @@
 
 use super::acts::Acts;
 use super::clips::{LINE, along, cut_off, diamond};
+use super::dots::Out;
 use super::hand::{Grab, Hand};
+use super::heads::called;
 use super::lay::Lay;
 use super::menus;
 use super::ruler::take;
 use crate::graph::PortType::UniformNumber;
-use crate::graph::{Graph, NodeId, PortRef};
-use crate::nodes::automationrow::VALUE;
+use crate::graph::{Graph, NodeId};
 use crate::timeline::Frames;
 use crate::timeline::automation::Automation;
 use crate::ui::number::NumberSpec;
@@ -31,9 +32,6 @@ const NEAR: f32 = 6.0;
 /// The room for the number in a head, whose name keeps clear of it.
 const VALUE_ROOM: f32 = 48.0;
 
-/// The room for how many more patches a row goes into, beside the first one's tag.
-const MORE_ROOM: f32 = 26.0;
-
 /// What a hand has hold of on a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Held {
@@ -48,7 +46,7 @@ pub(super) enum Held {
 pub(super) struct Shown<'g> {
     pub id: NodeId,
     pub row: &'g Automation,
-    rect: Rect,
+    pub rect: Rect,
 }
 
 /// Every row on screen, down it.
@@ -166,7 +164,7 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         let value = row.said(row.row.at(place));
         let response = ui.interact(rect, ui.id().with(("automation", row.id)), Sense::click());
         response.widget_info(|| {
-            let name = format!("Row {} {}, {value}", row.row.name, row.id);
+            let name = format!("Row {}, {value}", called(&row.row.name, row.id));
             WidgetInfo::labeled(WidgetType::Button, acts.open(), name)
         });
         let ground = if response.hovered() {
@@ -185,45 +183,8 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         painter.galley(at, name, ink);
         let (right, ink) = (pos2(words.max.x, y), theme.tag_text(UniformNumber));
         painter.text(right, Align2::RIGHT_CENTER, value, font, ink);
-        goes_into(ui, words, y + 21.0, row.id, acts);
+        Out::of_automation(view.graph, row.id).tag(ui, words.x_range(), y + 21.0, acts);
         menus::automation_row(&response, row.id, acts);
-    }
-}
-
-/// The tag of the first node a row goes into, and how many more there are, which says them all.
-fn goes_into(ui: &mut Ui, room: Rect, y: f32, row: NodeId, acts: &mut Acts<'_, '_>) {
-    let (graph, frame) = (acts.view.graph, acts.view.frame);
-    let mut into: Vec<PortRef> = Vec::new();
-    let value = PortRef::new(row, VALUE);
-    for to in graph.targets_of(value) {
-        if into.iter().all(|seen| seen.node != to.node) {
-            into.push(to);
-        }
-    }
-    let Some((first, rest)) = into.split_first() else {
-        return;
-    };
-    let left = room.width() - if rest.is_empty() { 0.0 } else { MORE_ROOM };
-    let (at, end) = (pos2(room.min.x, y), ([value, *first], UniformNumber, false));
-    let fx = &mut acts.out.effects;
-    let drawn = crate::ui::far_end(ui, at, frame, end, (1.0, Some(left)), fx);
-    if let Some(first) = drawn.filter(|_| !rest.is_empty()) {
-        let more = Rect::from_x_y_ranges(first.max.x..=room.max.x, first.y_range());
-        let ink = acts.view.theme.tag_text(UniformNumber);
-        let font = theme::ui_font(theme::FONT_TINY);
-        let (at, said) = (
-            more.left_center() + vec2(5.0, 0.0),
-            format!("+{}", rest.len()),
-        );
-        ui.painter().text(at, Align2::LEFT_CENTER, &said, font, ink);
-        let rest = rest
-            .iter()
-            .filter_map(|to| crate::ui::far_name(frame, to.node));
-        let rest = rest.collect::<Vec<_>>().join("\n");
-        let response = ui.interact(more, ui.id().with(("more", row)), Sense::hover());
-        let name = format!("{said}: {rest}");
-        crate::ui::accessible(&response, WidgetType::Label, &name);
-        response.on_hover_text(rest);
     }
 }
 

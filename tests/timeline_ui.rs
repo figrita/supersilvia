@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
@@ -45,7 +46,7 @@ const SONG: &str = "assets/song.wav";
 struct Made {
     film: Option<egui::TextureHandle>,
     wave: Arc<Wave>,
-    /// The effects that have had a picture.
+    /// The clips of patches that have had a picture.
     pictured: Vec<ClipId>,
 }
 
@@ -176,6 +177,8 @@ struct Stage {
     pictures: Vec<(NodeId, Option<ClipId>)>,
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
+    /// The patch it had opened.
+    open: Option<WorkspaceId>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     landed: Vec<(Vec<Source>, LetGo)>,
     make_patch: Option<ClipId>,
@@ -198,6 +201,14 @@ struct Stage {
 }
 
 impl Stage {
+    /// Cable a row or clips into a port.
+    fn tag(&mut self, of: Of, to: PortRef) {
+        let timeline = self.node;
+        let tag = Command::Tag { timeline, of, to };
+        self.app.apply(tag).unwrap();
+        self.app.end_gesture();
+    }
+
     fn new() -> Self {
         let mut app = App::headless();
         let first = app.graph().default_workspace();
@@ -224,6 +235,7 @@ impl Stage {
             theme: Theme::default(),
             pictures: Vec::new(),
             navigate: None,
+            open: None,
             dropped: Vec::new(),
             landed: Vec::new(),
             make_patch: None,
@@ -298,6 +310,8 @@ impl Stage {
             frame: &unread(self.app.graph(), &self.theme),
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
+            held: None,
+            throb: None,
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -321,6 +335,7 @@ impl Stage {
             assert!(self.app.cancel_timeline_drag(node), "a drag to put back");
         }
         self.navigate = out.effects.navigate.or(self.navigate);
+        self.open = out.open.or(self.open);
         self.dropped.extend(out.dropped);
         self.landed.extend(out.landed);
         self.make_patch = out.patch.or(self.make_patch);
@@ -1766,7 +1781,7 @@ fn a_patch_is_carried_too_and_opens_from_its_clip() {
     let clip = at(&h, 60.0, "Picture 2");
     double_click(&mut h, clip);
     let first = h.state().app.graph().default_workspace();
-    assert_eq!(h.state().navigate, Some((first, patch)));
+    assert_eq!(h.state().open, Some(first));
 }
 
 /// **The playhead's line is taken from the ruler alone**: on the rows a hand has what is under it.
@@ -1776,7 +1791,6 @@ fn a_clip_is_taken_and_opened_where_the_playhead_is_on_it() {
         let tunnel = clip(10, Source::Output(stage.patch), 30, 60);
         put(stage, vec![tunnel]);
     });
-    let patch = h.state().patch;
     let first = h.state().app.graph().default_workspace();
     // At its beginning, where what is added at the playhead begins, and in the middle of it.
     for frame in [30, 60] {
@@ -1785,8 +1799,8 @@ fn a_clip_is_taken_and_opened_where_the_playhead_is_on_it() {
         for off in [0.5, 3.0, 6.0] {
             let on = at(&h, frame as f32, "Picture 1") + vec2(off, 0.0);
             double_click(&mut h, on);
-            let went = h.state_mut().navigate.take();
-            assert_eq!(went, Some((first, patch)), "{frame} {off}");
+            let went = h.state_mut().open.take();
+            assert_eq!(went, Some(first), "{frame} {off}");
             assert_eq!(head(&h), Frames::from(frame));
         }
     }
@@ -1871,7 +1885,6 @@ fn patched<'a>() -> Tab<'a> {
 #[test]
 fn a_clip_says_the_patch_it_is_shown_through() {
     let mut h = patched();
-    let patch = h.state().patch;
     let workspace = h.state().app.graph().default_workspace();
     for name in ["a.mp4 · Tunnel, Picture 1", "b.mp4 · Tunnel, Picture 1"] {
         assert!(h.query_by_label_contains(name).is_some(), "{name}");
@@ -1880,9 +1893,9 @@ fn a_clip_says_the_patch_it_is_shown_through() {
     right_click(&mut h, clip);
     assert!(h.query_by_label("Make a patch of it").is_none());
     choose(&mut h, "Open its patch");
-    assert_eq!(h.state_mut().navigate.take(), Some((workspace, patch)));
+    assert_eq!(h.state_mut().open.take(), Some(workspace));
     double_click(&mut h, clip);
-    assert_eq!(h.state().navigate, Some((workspace, patch)));
+    assert_eq!(h.state().open, Some(workspace));
 }
 
 #[test]
@@ -1937,7 +1950,7 @@ fn carry(h: &mut Tab<'_>, source: Source, to: Pos2) {
 }
 
 #[test]
-fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
+fn a_patch_that_reads_nothing_here_is_a_clip_of_its_own() {
     let mut h = two();
     let patch = h.state().patch;
     let to = at(&h, 40.0, "Picture 1");
@@ -1949,16 +1962,12 @@ fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
 }
 
 #[test]
-fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
+fn a_patch_that_reads_the_timeline_goes_on_the_clip_it_is_let_go_of_over() {
     let mut h = tab(|stage| {
-        let add = Command::AddNode {
-            slug: "clip",
-            at: Pos2::ZERO,
-            workspace: stage.app.graph().default_workspace(),
-        };
-        stage.app.apply(add).unwrap();
         let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)];
         put(stage, clips.to_vec());
+        let into = PortRef::new(stage.patch, "input");
+        stage.tag(Of::clip(ClipId(11)), into);
         put(stage, vec![clip(12, Source::Sound(A.into()), 10, 60)]);
     });
     let patch = h.state().patch;
@@ -2066,7 +2075,7 @@ fn files_from_outside_are_told_where_they_fell() {
 }
 
 /// What was drawn in the last pass: every line of text that begins so and where it is, and every
-/// circle's place among the clips.
+/// circle's place among the clips, clear of the rows' dots.
 fn seen(h: &Tab<'_>, texts: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
     let (mut said, mut round) = (Vec::new(), Vec::new());
     for shape in &h.output().shapes {
@@ -2077,7 +2086,7 @@ fn seen(h: &Tab<'_>, texts: &[&str]) -> (Vec<Rect>, Vec<Rect>) {
                     said.push(text.visual_bounding_rect());
                 }
             }
-            egui::Shape::Circle(circle) if lanes(h).contains(circle.center) => {
+            egui::Shape::Circle(circle) if lanes(h).shrink(1.0).contains(circle.center) => {
                 round.push(circle.visual_bounding_rect());
             }
             _ => {}
@@ -3515,7 +3524,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 16), (30 * 3700, 17)] {
+    for (long, all) in [(60, 15), (30 * 3700, 16)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(
@@ -3761,6 +3770,24 @@ fn automated(stage: &mut Stage, slug: &'static str, key: &'static str) -> (NodeI
     (last(app), to)
 }
 
+/// The port `key` of a new node of this kind beside the patch, with this row or these clips of the
+/// timeline cabled into it.
+fn into_a_patch(stage: &mut Stage, of: Of, slug: &'static str, key: &'static str) -> PortRef {
+    let app = &mut stage.app;
+    let workspace = app.graph().default_workspace();
+    let at = Pos2::ZERO;
+    let add = Command::AddNode {
+        slug,
+        at,
+        workspace,
+    };
+    app.apply(add).unwrap();
+    let made = app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let to = PortRef::new(made, key);
+    stage.tag(of, to);
+    to
+}
+
 /// A row for a mosaic's Cell Freq, which goes from 2 to 50 and stands at 10, and the row's node.
 fn moved_by_keys<'a>() -> (Tab<'a>, NodeId) {
     let mut row = NodeId(0);
@@ -3929,12 +3956,12 @@ fn a_timeline_looks_like_this() {
     h.snapshot("timeline_rows");
 }
 
-/// An effect's clip has the icon of what it does in its middle until it has had a picture, and then
-/// that picture, which is this clip's and no other's. Any other patch has its live one.
+/// A clip of a patch that reads its timeline has the icon of what that does in its middle until it
+/// has had a picture, and then that picture, which is this clip's and no other's. Any other patch
+/// has its live one.
 #[test]
-fn an_effect_has_its_icon_until_it_has_a_picture() {
+fn a_patch_of_rows_has_its_icon_until_it_has_a_picture() {
     let mut h = picture(vec2(900.0, 260.0), Theme::default(), |stage| {
-        let on = stage.app.graph().default_workspace();
         let own = Source::Output(stage.patch);
         put(
             stage,
@@ -3944,26 +3971,20 @@ fn an_effect_has_its_icon_until_it_has_a_picture() {
                 clip(12, own, 90, 90),
             ],
         );
-        for slug in ["lens", "blur"] {
-            let at = Pos2::ZERO;
-            let add = Command::AddNode {
-                slug,
-                at,
-                workspace: on,
-            };
-            stage.app.apply(add).unwrap();
-        }
+        let input = into_a_patch(stage, Of::Row(RowId(1)), "blur", "input");
+        let from = PortRef::new(input.node, "output");
+        let to = PortRef::new(stage.patch, "input");
+        stage.app.apply(Command::Connect { from, to }).unwrap();
     });
     assert_eq!(h.state().pictures, []);
-    h.snapshot("timeline_effects");
+    h.snapshot("timeline_patch_icons");
     let (node, patch) = (h.state().node, h.state().patch);
     h.state_mut().media.pictured = vec![ClipId(12)];
     h.run_steps(2);
     assert_eq!(h.state().pictures, [(node, Some(ClipId(12)))]);
-    let lens = |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "lens").then_some(id);
-    let lens = h.state().app.graph().iter().find_map(lens).unwrap();
-    let app = &mut h.state_mut().app;
-    app.apply(Command::RemoveNodes(vec![lens])).unwrap();
+    let to = PortRef::new(patch, "input");
+    let cut = Command::Disconnect { to };
+    h.state_mut().app.apply(cut).unwrap();
     h.run_steps(2);
     assert_eq!(h.state().pictures, [(patch, None), (patch, None)]);
 }
@@ -4034,6 +4055,26 @@ fn a_timeline_with_automation_rows() {
         stage.head.at = 1.0;
     });
     h.snapshot("timeline_automation");
+}
+
+/// Rows that go into patches, on heads as narrow as they get: into one node, into three, and into
+/// none, tall rows and captions.
+#[test]
+fn a_timeline_whose_rows_go_into_patches() {
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), |stage| {
+        rich(stage);
+        automated(stage, "perlin", "scale");
+        for (row, slug, key) in [
+            (10, "chromakey", "input"),
+            (11, "layerblend", "background"),
+            (11, "chromakey", "input"),
+            (11, "output", "input"),
+            (12, "mosaic", "cellSize"),
+        ] {
+            into_a_patch(stage, Of::Row(RowId(row)), slug, key);
+        }
+    });
+    h.snapshot("timeline_dots");
 }
 
 #[test]

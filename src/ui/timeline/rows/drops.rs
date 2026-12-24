@@ -16,7 +16,7 @@ use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::ripple::Along;
 use crate::timeline::edit::{self, Edit};
-use crate::timeline::{Clip, ClipId, Frames, Given, RowKind, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, RowKind, Shape, Source, Timeline};
 use crate::ui::theme;
 use crate::ui::timeline::{LetGo, View, carried, put_down, source_of};
 use eframe::egui::{CursorIcon, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -204,8 +204,8 @@ pub(super) fn says_replace(ui: &Ui, lay: &Lay, view: &View<'_>, timeline: &Timel
     }
 }
 
-/// A patch with a clip in it, held on one that can be shown through it: it goes on that clip and
-/// is no clip of its own. At a clip's ends it is one, between that clip and the next.
+/// A patch that reads this timeline, held on a clip that can be shown through it: it goes on that
+/// clip and is no clip of its own. At a clip's ends it is one, between that clip and the next.
 fn onto_clip(
     ui: &Ui,
     lay: &Lay,
@@ -216,7 +216,7 @@ fn onto_clip(
     let timeline = acts.view.timeline;
     let patch = source.output()?;
     let spot = clips::spot(lay, timeline, &BTreeSet::new(), at)?;
-    if matches!(spot, Spot::End(..)) || !acts.view.graph.is_given(patch, Given::Clip) {
+    if matches!(spot, Spot::End(..)) || !acts.view.reads_a_tag_here(patch) {
         return None;
     }
     let clip = timeline.clip(spot.clip())?;

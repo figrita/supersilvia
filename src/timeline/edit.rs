@@ -929,6 +929,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                     (before, later)
                 };
                 other.id = ClipId(fresh());
+                other.made_from = Some(clip.id);
                 other.link = clip
                     .link
                     .map(|link| *links.entry(link).or_insert_with(&mut fresh));
@@ -1065,6 +1066,7 @@ impl Lifted {
     pub fn of(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Self {
         let mut clips = lifted(timeline, &timeline.with_links(ids));
         for (_, _, clip) in &mut clips {
+            clip.made_from = Some(clip.id);
             if let Some((row, _)) = timeline.find(clip.id) {
                 keep_look(row, clip);
             }
@@ -1075,6 +1077,15 @@ impl Lifted {
 
     pub fn is_empty(&self) -> bool {
         self.clips.is_empty()
+    }
+
+    /// The same for a timeline they are not of, on which they are made from no clip.
+    #[must_use]
+    pub fn elsewhere(mut self) -> Self {
+        for (_, _, clip) in &mut self.clips {
+            clip.made_from = None;
+        }
+        self
     }
 
     /// Change each and keep those of which this is so. No place on a row is changed here.

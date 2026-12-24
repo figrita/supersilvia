@@ -124,7 +124,6 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
-        Source::Output(_) if view.is_effect(clip) => "Effect",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
     };

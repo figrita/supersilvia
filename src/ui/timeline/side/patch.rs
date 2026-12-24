@@ -36,11 +36,9 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, side: &mut Side, clips: &[&Clip]
     };
     // Where a number has its keys, which this has none of.
     let past = Rows { end: 0.0, ..rows };
-    let on = view.graph.get(patch).and_then(|n| n.workspaces.first());
-    if let Some(on) = on
-        && past.button(ui, band, "Open", "open the patch")
-    {
-        out.effects.navigate = Some((*on, patch));
+    let on = view.graph.patch_of(patch);
+    if on.is_some() && past.button(ui, band, "Open", "open the patch") {
+        out.open = on;
     }
     let row = ui.interact(band, ui.id().with(PATCH), Sense::hover());
     if row.hovered()
@@ -50,8 +48,8 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, side: &mut Side, clips: &[&Clip]
     }
 }
 
-/// Which patch they go through: none, one of the project's that takes a clip, or a new one, which
-/// is made of one clip.
+/// Which patch they go through: none, one of the project's, or a new one, which is made of one
+/// clip.
 fn list(
     ui: &mut Ui,
     rows: Rows<'_>,
@@ -61,14 +59,9 @@ fn list(
     out: &mut Drawn,
 ) {
     let view = rows.view;
-    let now = of.same(|clip| clip.through);
-    let mut patches = view.media.patches();
-    // One that takes a clip no more is still the one it has.
-    if let Some(Some(id)) = now
-        && patches.iter().all(|(patch, _)| *patch != id)
-    {
-        patches.push((id, view.media.name(&Source::Output(id))));
-    }
+    let there = |id: &NodeId| view.graph.get(*id).is_some();
+    let now = of.same(|clip| clip.through.filter(there));
+    let patches = view.media.patches();
     let names = patches.iter().map(|(_, name)| name.as_str());
     let new = (of.clips.len() == 1).then_some("New patch");
     let choices: Vec<&str> = std::iter::once("None").chain(names).chain(new).collect();

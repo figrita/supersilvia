@@ -16,7 +16,8 @@ use crate::nodes::{Control, ValueKind, automationrow};
 use crate::project::Project;
 use crate::timeline::automation::{Automation, Automations, retimed};
 use crate::timeline::curve::{Curve, Ease, Key};
-use crate::timeline::edit::Change;
+use crate::timeline::edit::{Change, setting};
+use crate::timeline::tag::Of;
 use crate::timeline::{ClipId, Frames, RowKind};
 use emath::Pos2;
 
@@ -507,6 +508,14 @@ impl Document {
                 self.graph = std::sync::Arc::new(self.automated(to, timeline, at, env)?);
                 self.mark(&mut out, to.node);
             }
+            Command::Tag {
+                timeline,
+                ref of,
+                to,
+            } => {
+                self.graph = std::sync::Arc::new(self.tagged(timeline, of, to, env)?);
+                self.mark(&mut out, to.node);
+            }
             Command::SetFormula {
                 node,
                 key,
@@ -708,21 +717,8 @@ impl Document {
                         clip,
                         size,
                     } => {
-                        let starter = crate::nodes::library::PATCHED;
-                        let width = super::effects::WIDTH;
-                        let placed = self.seed_workspace(&mut out, id, starter, width, env);
-                        if let Some(output) = placed.last() {
-                            self.patch_clip(timeline, clip, *output, size);
-                        }
-                    }
-                    Seed::Effect {
-                        slug,
-                        timeline,
-                        over,
-                        size,
-                    } => {
-                        let effect = (slug, timeline, over, size);
-                        if let Err(why) = self.seed_effect(&mut out, id, effect, env) {
+                        if let Err(why) = self.seed_clip(&mut out, id, (timeline, clip, size), env)
+                        {
                             self.graph = asis;
                             return Err(why);
                         }
@@ -827,6 +823,9 @@ impl Document {
                 out.stale.retain(|o| !ids.contains(o));
                 out.removed.clone_from(ids);
             }
+        }
+        if cmd.reshapes() || matches!(cmd, Command::EditTimeline { .. }) {
+            self.settle_tags(&mut out);
         }
         if cmd.reshapes() {
             // A formula waiting for its cables may have been given them.
@@ -1288,8 +1287,11 @@ impl Document {
         let (Some(key), Some(timeline)) = (key, held.timeline()) else {
             return Err(CommandError::NoSuchKey(node, crate::nodes::timeline::CLIPS));
         };
-        let now = timeline.apply(changes).map_err(CommandError::Timeline)?;
-        if now == **timeline {
+        let mut now = timeline.apply(changes).map_err(CommandError::Timeline)?;
+        self.join_tags(node, &now);
+        now.forget_makings();
+        let held = self.graph.get(node).and_then(|n| n.timeline());
+        if held.is_some_and(|held| **held == now) {
             return Ok(false);
         }
         let now = Value::Timeline(std::sync::Arc::new(now));
@@ -1369,24 +1371,34 @@ impl Document {
         }
     }
 
-    /// Show a clip through this Output, which is made as large as its picture.
-    fn patch_clip(&mut self, timeline: NodeId, clip: ClipId, output: NodeId, size: (u32, u32)) {
+    /// Fill a brand-new workspace with a patch of a clip: an Output, with room on its left for what
+    /// goes between it and the clip's tag, which is cabled into it, and the clip shown through it.
+    fn seed_clip(
+        &mut self,
+        out: &mut Applied,
+        workspace: WorkspaceId,
+        (timeline, clip, size): (NodeId, ClipId, (u32, u32)),
+        env: &Env<'_>,
+    ) -> Result<(), CommandError> {
+        use crate::nodes::output::DEF;
+        use crate::ui::canvas::NODE_WIDTH;
+        use crate::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
+        let at = Pos2::new(NODE_WIDTH + 3.0 * HORIZONTAL_MARGIN, VERTICAL_MARGIN);
+        let output = add_node(self.graph_mut(), DEF.slug, at, workspace, env);
+        let output = output.ok_or(CommandError::NoSuchNodeKind(DEF.slug))?;
         if let Some(node) = self.graph_mut().get_mut(output) {
             crate::nodes::output::resize(node, size);
         }
-        let Some(node) = self.graph_mut().get_mut(timeline) else {
-            return;
-        };
-        for value in node.values.values_mut() {
-            let Value::Timeline(held) = value else {
-                continue;
-            };
-            let held = std::sync::Arc::make_mut(held);
-            let mut all = held.rows.iter_mut().flat_map(|row| &mut row.clips);
-            if let Some(clip) = all.find(|c| c.id == clip) {
-                clip.through = Some(output);
-            }
-        }
+        let to = PortRef::new(output, "input");
+        let graph = self.tagged(timeline, &Of::clip(clip), to, env)?;
+        self.graph = graph.into();
+        self.mark(out, output);
+        let held = self.graph.get(timeline).and_then(|n| n.timeline());
+        let held = held.ok_or(CommandError::NoSuchNode(timeline))?;
+        let on = std::collections::BTreeSet::from([clip]);
+        let changes = setting(held, &on, |clip| clip.through = Some(output));
+        self.edit_timeline(timeline, &changes)?;
+        Ok(())
     }
 }
 

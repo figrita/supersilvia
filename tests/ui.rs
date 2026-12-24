@@ -2760,6 +2760,127 @@ fn a_cable_let_go_over_the_tab_bar_lands_on_nothing_under_it() {
     );
 }
 
+/// A checkerboard on the first workspace and this node on the second, the first in front, and the
+/// checkerboard's cable in the hand over the second's tab.
+fn a_cable_over_the_other_tab(
+    h: &mut Harness<'_, App>,
+    slug: &'static str,
+) -> supersilvia::graph::WorkspaceId {
+    h.step();
+    let cb = add_at(h, "checkerboard", Pos2::new(40.0, 200.0));
+    add_empty_workspace(h);
+    let second = h.state().graph().workspaces()[1].id;
+    let there = Command::AddNode {
+        slug,
+        at: Pos2::new(300.0, 120.0),
+        workspace: second,
+    };
+    h.state_mut().apply(there).unwrap();
+    click_tab(h, "tab Workspace 1");
+    let from = source_output(h, cb);
+    press_at(h, from);
+    move_to(h, from + egui::vec2(20.0, 0.0));
+    let tab = h.get_by_label("tab Workspace 2").rect().center();
+    move_to(h, tab);
+    second
+}
+
+/// The steps in this many seconds of a harness's clock.
+fn steps_in(h: &Harness<'_, App>, seconds: f32) -> usize {
+    (seconds / h.input().predicted_dt).ceil() as usize
+}
+
+/// **A cable goes from one canvas to another in the hand**: held over a tab for a moment it brings
+/// the tab to the front, the ports there light for it, and it lands on one as any cable does.
+#[test]
+fn a_cable_held_over_a_tab_goes_on_to_that_canvas() {
+    let mut h = harness();
+    let second = a_cable_over_the_other_tab(&mut h, "output");
+    let edits = h.state().history().len();
+    let first = h.state().active();
+    let moment = steps_in(&h, 0.6);
+    h.run_steps(moment / 2);
+    assert_eq!(h.state().active(), first, "a hand on its way past");
+    h.run_steps(moment);
+    assert_eq!(h.state().active(), Active::Workspace(second));
+    assert!(h.state().holds_cable());
+    assert_eq!(h.state().history().len(), edits, "going there is no edit");
+
+    let to = port_at(&h, "output2.input (varying color input) (takes the cable)");
+    move_to(&mut h, to - egui::vec2(60.0, 40.0));
+    move_to(&mut h, to);
+    release_at(&mut h, to);
+    assert_eq!(h.state().graph().connections().len(), 1);
+    assert_eq!(h.state().history().len(), edits + 1);
+    assert!(!h.state().holds_cable());
+    let tag = "tag from checkerboard1.output on Workspace 1 into output2.input";
+    assert!(h.query_by_label(tag).is_some());
+}
+
+/// A node that carries it to a port on the other canvas stands on that canvas, beside the port.
+#[test]
+fn a_cable_from_another_canvas_is_converted_beside_the_port() {
+    let mut h = harness();
+    let second = a_cable_over_the_other_tab(&mut h, "zoom");
+    let moment = steps_in(&h, 0.6);
+    h.run_steps(moment);
+    let port = h.get_by_label_contains("zoom2.zoom (varying number input)");
+    let to = port.rect().center();
+    move_to(&mut h, to);
+    release_at(&mut h, to);
+    h.run_steps(2);
+    h.get_by_label("convert with luminosity.input to output")
+        .click();
+    h.run_steps(2);
+    let made = supersilvia::graph::NodeId(3);
+    let node = h.state().graph().get(made).unwrap();
+    assert!(node.workspaces.iter().eq([&second]));
+    let (made, zoom) = (
+        node_rect(&h, made),
+        node_rect(&h, supersilvia::graph::NodeId(2)),
+    );
+    assert!(made.max.x < zoom.min.x && made.max.x > zoom.min.x - 100.0);
+    assert!(made.y_range().intersects(zoom.y_range()));
+}
+
+/// `Escape` puts it down on whatever tab is in front, and so does letting go of it where nothing
+/// takes it, the tab bar and a tab with no ports among them.
+#[test]
+fn a_cable_from_another_canvas_is_put_down_anywhere() {
+    let nothing = |h: &Harness<'_, App>, why: &str| {
+        assert!(!h.state().holds_cable(), "{why}");
+        assert!(h.state().graph().connections().is_empty(), "{why}");
+    };
+    let mut h = harness();
+    a_cable_over_the_other_tab(&mut h, "output");
+    let tab = h.get_by_label("tab Workspace 2").rect().center();
+    release_at(&mut h, tab);
+    nothing(&h, "on the tab");
+
+    let mut h = harness();
+    a_cable_over_the_other_tab(&mut h, "output");
+    let moment = steps_in(&h, 0.6);
+    h.run_steps(moment);
+    key(&mut h, egui::Key::Escape);
+    nothing(&h, "by its key");
+    release_at(&mut h, tab);
+
+    let project: fn(&mut App) = |app| app.activate(Active::Project);
+    let timeline: fn(&mut App) =
+        |app| app.add_workspace(supersilvia::graph::WorkspaceKind::Timeline);
+    for to in [project, timeline] {
+        let mut h = harness();
+        a_cable_over_the_other_tab(&mut h, "output");
+        to(h.state_mut());
+        h.step();
+        assert!(h.state().holds_cable());
+        let middle = Pos2::new(400.0, 300.0);
+        move_to(&mut h, middle);
+        release_at(&mut h, middle);
+        nothing(&h, "on a tab with no ports");
+    }
+}
+
 /// **A cable let go on a window over the canvas lands on nothing**, though a port lies under
 /// the window: the Status box here, and the Preferences and MIDI windows by the same test.
 #[test]

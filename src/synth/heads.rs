@@ -15,18 +15,21 @@
 //! The editor says which has the playhead ([`Msg::Inputs`](super::Msg::Inputs)), and says none
 //! does while the show is out in a window or on the network, so opening a tab never stops one.
 //!
-//! **A patch of a timeline plays with it.** One made of a clip, or of what is beneath one, has the
-//! timeline in front while its own tab is, so the clip runs through the patch as it is made. One
-//! that is out by itself keeps its timeline moving, and a render of one runs it as the film does.
+//! **A patch that reads a tag plays with that timeline**, and so does one an automation row goes
+//! into. It has the timeline in front while its own tab is, so what is on the timeline runs through
+//! the patch as it is made. One that is out by itself keeps its timeline moving, and a render of
+//! one runs it as the film does.
 //!
 //! **A timeline is heard where it is seen.** In front, in its own window or sent out it is as loud
 //! as it is mixed, and on a deck it has the deck's share of the fade.
 
-use super::plan::{OutputPlan, Why};
+use super::plan::{OutputPlan, TagPlan, Why};
 use super::{Synth, offline};
-use crate::graph::{Graph, NodeId};
+use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::cpu::Cue;
-use crate::timeline::{Feed, Frames, Head, Layers, RowKind, Timeline};
+use crate::nodes::tag::VOLUME;
+use crate::timeline::tag::Of;
+use crate::timeline::{Frames, Head, Layers, RowKind, Timeline};
 use crate::transport::{Command, Seen, Transport};
 use std::collections::{HashMap, HashSet};
 
@@ -257,41 +260,58 @@ impl Synth {
     /// to a patch something shows.
     pub(super) fn moving_timelines(&self) -> HashSet<NodeId> {
         let mut moving = self.shown_timelines();
-        moving.extend(self.giving());
-        let rows = self.graph.iter().filter(|(_, n)| n.automation().is_some());
         let looked_at = self.looked_at();
+        moving.extend(self.giving(&looked_at));
+        let rows = self.graph.iter().filter(|(_, n)| n.automation().is_some());
         let goes = |id| self.graph.downstream_outputs(id).into_iter();
         let rows = rows.filter(|(id, _)| goes(*id).any(|output| looked_at.contains(&output)));
         moving.extend(rows.filter_map(|(id, _)| Some(self.graph.timeline_of(id)?.0)));
         moving
     }
 
-    /// The awake timelines that give a picture to an Output that is looked at.
-    fn giving(&self) -> impl Iterator<Item = NodeId> + '_ {
-        let looked_at = self.looked_at();
-        let outputs = self.plan.outputs.iter();
-        outputs
-            .filter(move |o| !o.asks.is_empty() && looked_at.contains(&o.node))
-            .flat_map(|o| o.on.iter().copied())
-            .filter(|id| self.awake.contains(id))
+    /// The timelines a tag of which goes into one of these.
+    fn giving(&self, outputs: &HashSet<NodeId>) -> impl Iterator<Item = NodeId> {
+        let goes = |tag: &&TagPlan| tag.into.iter().any(|output| outputs.contains(output));
+        self.plan.tags.iter().filter(goes).map(|tag| tag.timeline)
     }
 
-    /// The Outputs that are looked at, on screen or going out, with what each needs. In a render,
-    /// only the film's.
+    /// The Outputs that are looked at, on screen or going out, with every one behind them. In a
+    /// render, only the film's.
     pub(super) fn looked_at(&self) -> HashSet<NodeId> {
         let film = self.offline.as_ref().map(offline::Render::output);
         let outputs = self.plan.outputs.iter();
-        outputs
-            .filter(|o| film.map_or_else(|| self.is_shown(o), |film| film == o.node))
-            .flat_map(|o| std::iter::once(o.node).chain(o.needs.iter().copied()))
-            .collect()
+        let shown =
+            outputs.filter(|o| film.map_or_else(|| self.is_shown(o), |film| film == o.node));
+        self.plan.behind(shown.map(|o| o.node))
     }
 
     /// The timelines that play as the film being rendered does, where one is: the Output rendered,
-    /// or those that give a picture to it or to what it needs.
+    /// or those a tag of which goes into it or into what is behind it.
     pub(super) fn filmed(&self) -> Option<Vec<NodeId>> {
         let output = self.offline.as_ref()?.output();
-        Some(self.giving().chain([output]).collect())
+        Some(self.giving(&self.looked_at()).chain([output]).collect())
+    }
+
+    /// The tags of this timeline that something may read on this tick, each with what it is of. A
+    /// sound's are read by numbers as well as pictures, and cost little.
+    fn wanted(&self, timeline: NodeId) -> Vec<(PortRef, Of)> {
+        let mut tags = self.plan.tags.iter().filter(|tag| tag.timeline == timeline);
+        let Some(first) = tags.next() else {
+            return Vec::new();
+        };
+        let asked = self.plan.outputs.iter().filter(|o| {
+            let pictured = self.renderer.as_ref().map(|r| r.wants_picture(o.node));
+            o.mode.why().is_some() || self.is_shown(o) || pictured == Some(true)
+        });
+        let film = self.offline.as_ref().map(offline::Render::output);
+        let drawn = self.plan.behind(asked.map(|o| o.node).chain(film));
+        std::iter::once(first)
+            .chain(tags)
+            .filter(|tag| {
+                tag.port.key == VOLUME || tag.beside || tag.into.iter().any(|o| drawn.contains(o))
+            })
+            .map(|tag| (tag.port, tag.of.clone()))
+            .collect()
     }
 
     /// Whether an Output is on a screen, going out or being recorded.
@@ -319,25 +339,6 @@ impl Synth {
     pub(super) fn layers_of(&self, id: NodeId) -> Option<&Layers> {
         let (_, node) = self.cpu.get(&id).filter(|_| self.awake.contains(&id))?;
         node.layers().map(std::convert::AsRef::as_ref)
-    }
-
-    /// The clip in front of those shown through `output` this tick, and its picture. Where more
-    /// than one timeline has one: first of those with it on a frame that is drawn, then with it
-    /// on one that is not, and then of the one last in front. A film's is a timeline in the film.
-    pub(super) fn clip_through(
-        &self,
-        output: &OutputPlan,
-        drawing: &HashSet<NodeId>,
-        filmed: Option<&[NodeId]>,
-    ) -> Option<Feed> {
-        let on = output.on.iter();
-        let feeds = on.filter(|id| filmed.is_none_or(|filmed| filmed.contains(id)));
-        let feeds = feeds.filter_map(|id| {
-            let mut feeds = self.layers_of(*id)?.feeds.iter();
-            let feed = feeds.find(|feed| feed.output == output.node)?;
-            Some(((!feed.on, !drawing.contains(id)), *feed))
-        });
-        feeds.min_by_key(|(rank, _)| *rank).map(|(_, feed)| feed)
     }
 
     /// How loud a timeline is on the speakers, 0 to 1. The two decks' shares are of one power,
@@ -377,7 +378,7 @@ impl Synth {
             },
             scrubs: self.heads.front() == Some(id),
             rendering: filmed.is_some_and(|filmed| filmed.contains(&id)),
-            looked_at: self.looked_through(timeline),
+            tags: self.wanted(id),
         }
     }
 
@@ -394,28 +395,6 @@ impl Synth {
             frame,
             ..Cue::default()
         })
-    }
-
-    /// The Outputs clips of `timeline` are shown through that are looked at, or that another of
-    /// its patches is made of.
-    fn looked_through(&self, timeline: &Timeline) -> Vec<NodeId> {
-        let mut through: Vec<NodeId> = (timeline.rows.iter())
-            .flat_map(|row| row.clips.iter().filter_map(|clip| clip.through))
-            .collect();
-        if through.is_empty() {
-            return through;
-        }
-        through.sort_unstable();
-        through.dedup();
-        let looked_at = self.looked_at();
-        let patches = timeline.outputs();
-        let outputs = self.plan.outputs.iter();
-        let read: HashSet<NodeId> = outputs
-            .filter(|o| patches.contains(&o.node))
-            .flat_map(|o| o.needs.iter().copied())
-            .collect();
-        through.retain(|output| looked_at.contains(output) || read.contains(output));
-        through
     }
 
     /// The timeline whose sound the Main Input hears where it is told to listen to one: the one

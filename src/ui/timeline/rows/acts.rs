@@ -611,13 +611,7 @@ impl Acts<'_, '_> {
 
     /// Show the patch that draws a clip, on its own workspace.
     pub fn open_patch(&mut self, clip: &Clip) {
-        let patch = clip
-            .patch()
-            .and_then(|id| Some((id, self.view.graph.get(id)?)));
-        if let Some((id, node)) = patch
-            && let Some(on) = node.workspaces.iter().next()
-        {
-            self.out.effects.navigate = Some((*on, id));
-        }
+        let on = clip.patch().and_then(|id| self.view.graph.patch_of(id));
+        self.out.open = on.or(self.out.open);
     }
 }

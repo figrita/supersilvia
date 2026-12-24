@@ -88,13 +88,15 @@ impl Default for Meters {
 }
 
 impl App {
-    /// The tab bar as the session and the graph stand, lit for a drop while nodes are held.
+    /// The tab bar as the session and the graph stand, lit while nodes, a cable or a clip are held.
     pub(super) fn tab_bar(&self) -> TabBar<'_> {
         TabBar {
             workspaces: self.doc.graph().workspaces(),
             open: &self.project.session().open,
             active: self.project.session().active,
-            dragging: self.canvas.dragging_nodes(),
+            dragging: self.canvas.dragging_nodes()
+                || self.holds_cable()
+                || self.clip_in_hand().is_some(),
             unsaved: self.dirty(),
             // The frame's to say: only where the readouts stand at the bar's end.
             reserve: 0.0,
@@ -904,6 +906,7 @@ impl eframe::App for App {
         for action in tab_actions {
             self.handle_tab(action);
         }
+        self.follow_cable(ui.ctx());
 
         let between = ui.available_rect_before_wrap();
         let central = egui::CentralPanel::default_margins().show(ui, |ui| {
@@ -911,6 +914,10 @@ impl eframe::App for App {
             // Output goes on rendering while the project is being looked at.
             let shown = self.active_workspace();
             self.keep_preview(ui.ctx(), shown.is_none());
+            let kind = self.active_kind();
+            if self.show.hidden || !kind.is_some_and(crate::graph::WorkspaceKind::is_canvas) {
+                self.canvas.keep_cable(ui);
+            }
             let Some(workspace) = shown else {
                 self.canvas
                     .measure_strip(ui.available_height(), self.prefs.get().show_minimap);
