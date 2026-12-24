@@ -9773,7 +9773,7 @@ fn switching_tabs_brings_back_the_view_each_was_left_at() {
     assert_eq!(
         h.state().canvas_transform().pan,
         egui::Vec2::ZERO,
-        "a workspace never looked at opens at the origin"
+        "a new workspace opens at the origin"
     );
 
     click_tab(&mut h, "tab Workspace 1");

@@ -1258,6 +1258,13 @@ every route in is `App::navigate_to` — a tag, the status box, the MIDI panel, 
 first frame that draws, so a link followed while the window is not painting still throbs in
 full when it comes back.
 
+**A workspace nobody has looked at yet is shown whole** (`CanvasState::show_whole`), from as far
+away as that takes: it may have been made from a timeline, or on a larger window. One with all of
+it in sight from its corner opens there, a new one always does, since it was laid out for the
+canvas in front, and an example opens on its Output. The project file has no view for one that was
+never looked at. **Where the view goes is settled by the pass that draws the canvas** (`Arrival`),
+since a canvas has no size while a timeline or the project tab is in front.
+
 Each tag is a `Response` with the `Link` role, named
 `tag from {slug}{id}.{key} on {workspace name}` beside an input and
 `tag to {slug}{id} on {workspace name}` beside an output. **The widget carries the name; the
@@ -4450,9 +4457,16 @@ picture on its way to the Output, what is furthest up first, and none that only 
 patch* goes there. Clips that share a patch show its effects, and those of different patches only the
 button that adds.
 
-**A clip is named after its effects**: `sea.mp4 · Blur, Vignette`, and a count of the rest past two. A
-patch that is no plain line of them is named by its workspace, and one with nothing in it yet by the
-patch icon alone.
+**A new effect's rows are in sight.** The panel stays where it is if they are already, and otherwise
+moves until the effect's bar is at its top, or the panel is at its end.
+
+**Opening the patch shows all of it** (`App::open_patch`), from the panel, the clip's menu or a double
+click: the first time, and again when it has grown until its Output is out of the view it was left
+at. Any other time it is as it was left.
+
+**A clip is named after its effects**: `sea.mp4 · Blur, Vignette`, and a count of the rest past
+two. Its name in the accessibility tree has them all. A patch that is no plain line of them is
+named by its workspace, and one with nothing in it yet by the patch icon alone.
 
 **A clip that is cut, copied or duplicated keeps its effects, and the copies share the one patch**, so
 a number turned for one is turned for all of them. A new patch for one of them is *Take the patch

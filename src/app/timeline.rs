@@ -176,7 +176,7 @@ impl App {
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
         let whole = eframe::egui::UiBuilder::new().max_rect(ui.max_rect() + margin);
         let shown = ui.scope_builder(whole, |ui| crate::ui::timeline::show(ui, &mut desk, &view));
-        let out = shown.inner;
+        let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
         for command in out.transport {
@@ -206,6 +206,13 @@ impl App {
             } else {
                 crate::platform::files::reveal_file(file);
             }
+        }
+        // The way into a patch is to all of it, and to any other node it is to that one.
+        if let Some((workspace, node)) = out.effects.navigate
+            && self.doc.graph().get(node).is_some_and(|n| n.def.is_output)
+        {
+            out.effects.navigate = None;
+            self.open_patch(workspace, node);
         }
         self.apply_canvas(ui, out.effects);
         true
