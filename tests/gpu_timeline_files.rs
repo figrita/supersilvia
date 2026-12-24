@@ -22,7 +22,6 @@ use supersilvia::audio::tape::Takes;
 use supersilvia::clock::Warmup;
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Channel;
-use supersilvia::project::Active;
 use supersilvia::timeline::curve::{Curve, Ease, Key};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::words::Words;
@@ -1063,7 +1062,8 @@ fn a_timeline_that_is_closed_leaves_nothing_open() {
         }
         show.app.add_workspace(WorkspaceKind::Video);
         tick(&mut show);
-        show.app.activate(Active::Workspace(on));
+        let tab = supersilvia::project::Active::Workspace(on);
+        show.app.activate(tab);
         for _ in 0..random(10) {
             tick(&mut show);
         }
