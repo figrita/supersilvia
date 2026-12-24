@@ -324,6 +324,17 @@ is shown whole. A frame with no layers is transparent.
 starts where a layer has to read what is beneath it. A run leaves everything in the target, so
 the walk can stop between two.
 
+**A transition is one layer of two pictures**, but for *Out, then in*, which is two. Each is placed and
+blended with what is beneath, and the way across is from one result to the other. The mixer's eight
+crossings are its own functions (`render/cross.wgsl`), with the radial wipe's circle softened over a
+pixel here. A push and a cover move a clip's **whole frame** (`Across::Slid`): what is inside the
+second clip's frame is that clip or nothing, and the rest is the first. So a picture larger than the
+frame comes no sooner than one that fits it, one that is smaller leaves nothing of the first beside
+it to vanish at the end, and there is no seam, since the two add up to the whole of the pixel the edge
+is on. A clip that slides in on its own is cut to its moving frame in the same way (`Moved::by`).
+**Zoom through** draws each picture larger or smaller inside its own sides (`Moved::zoom`), mirrored
+past its edge, so the one that comes in fills its place from the first frame.
+
 **Blurred behind is one picture of two** (`Fit::Blurred`, `composite/backdrop.rs`): the clip's
 fitted inside the frame, over the same picture filling it, blurred and at 0.65 of its light. The
 two are laid together in the layer's own shader, before its opacity, its blend mode and a

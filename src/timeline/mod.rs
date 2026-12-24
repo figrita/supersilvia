@@ -1183,9 +1183,19 @@ pub struct Over {
     /// Its own, which need not be the first clip's: each is blended with what is beneath, and
     /// the way across is from one of those to the other.
     pub blend: Blend,
-    pub method: Method,
+    pub across: Across,
     /// How much of the way across, more than 0 and less than 1.
     pub amount: f32,
+}
+
+/// How a transition is drawn, of the two clips each as it is placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Across {
+    /// By one of the mixer's crossings.
+    Mixed(Method),
+    /// The second clip's whole frame moves over the first's, by the second's [`Moved::by`]: what
+    /// is in it is the second clip or nothing, and the rest is the first.
+    Slid,
 }
 
 /// A picture, and where in the frame it goes.
@@ -1212,11 +1222,15 @@ pub struct Shot {
 /// is moved with the clip's picture and is not placed as that is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moved {
-    /// In [`Shot::at`]'s units.
+    /// In [`Shot::at`]'s units. The frame the clip is seen in moves with it, so a picture larger
+    /// than the frame has none of the rest of it come first.
     pub by: [f32; 2],
     /// Larger and round about the picture's own middle.
     pub times: f32,
     pub turn: f32,
+    /// The picture larger inside its own sides, which stay where they are. A smaller one goes on
+    /// to them as in a mirror.
+    pub zoom: f32,
 }
 
 impl Default for Moved {
@@ -1225,6 +1239,7 @@ impl Default for Moved {
             by: [0.0; 2],
             times: 1.0,
             turn: 0.0,
+            zoom: 1.0,
         }
     }
 }
@@ -1233,7 +1248,9 @@ impl Shot {
     /// What fills the frame behind it, where its Fit has that: a picture of the frame's own shape
     /// and size, wherever the clip's own is put, that comes in and goes with the clip as one.
     pub fn behind(&self) -> Option<Self> {
-        let Moved { by, times, turn } = self.moved;
+        let Moved {
+            by, times, turn, ..
+        } = self.moved;
         // The frame's middle, about the picture's own.
         let own = [self.at[0] - by[0], self.at[1] - by[1]];
         let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
@@ -1342,12 +1359,12 @@ impl Timeline {
                             ways::cross(second.enter, &mut a.shot, &mut b.shot, amount, aspect);
                         match crossed {
                             Crossed::Both => (Some(a), Some(b)),
-                            Crossed::Mix(method) => {
+                            Crossed::Into(across) => {
                                 a.over = Some(Over {
                                     clip: b.clip,
                                     shot: b.shot,
                                     blend: b.blend,
-                                    method,
+                                    across,
                                     amount: amount as f32,
                                 });
                                 (Some(a), None)
