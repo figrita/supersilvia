@@ -26,7 +26,7 @@ use supersilvia::timeline::{
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
-use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, LetGo, Media, State, View};
+use supersilvia::ui::timeline::{CaptionFile, CarriedPatch, Desk, Film, LetGo, Media, State, View};
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
 
@@ -186,6 +186,7 @@ struct Stage {
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     make_patch: Option<ClipId>,
+    captions: Option<CaptionFile>,
     /// How long the last pass of it was.
     took: Duration,
     /// A payload to put in the hand on the next pass.
@@ -225,6 +226,7 @@ impl Stage {
             navigate: None,
             dropped: Vec::new(),
             make_patch: None,
+            captions: None,
             took: Duration::ZERO,
             carry: None,
             slow: false,
@@ -313,6 +315,7 @@ impl Stage {
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
         self.make_patch = out.patch.or(self.make_patch);
+        self.captions = out.captions.or(self.captions);
         if ui.ctx().input(|i| i.pointer.any_released()) {
             self.app.end_gesture();
         }
@@ -1841,17 +1844,6 @@ fn a_clips_menu_does_what_it_says() {
     assert_eq!((of(&h, 10).speed, of(&h, 11).speed), (-1.0, -1.0));
     undo(&mut h, "Reverse");
 
-    h.state_mut().head.at = 1.0;
-    right_click(&mut h, picture);
-    choose(&mut h, "Hold frame");
-    assert_eq!(of(&h, 10).speed, 0.0);
-    assert!(
-        (of(&h, 10).from - 20.0 / 30.0).abs() < 1e-9,
-        "the one there"
-    );
-    assert_eq!(of(&h, 11).speed, 1.0, "its sound goes on");
-    undo(&mut h, "Hold frame");
-
     right_click(&mut h, picture);
     choose(&mut h, "Unlink");
     assert_eq!((of(&h, 10).link, of(&h, 11).link), (None, None));
@@ -1866,6 +1858,9 @@ fn an_empty_place_has_a_menu_of_its_own() {
     choose(&mut h, "Add row");
     assert_eq!(h.state().timeline().rows.len(), 3);
     undo(&mut h, "Add row");
+    right_click(&mut h, empty);
+    choose(&mut h, "Captions from a file…");
+    assert_eq!(h.state().captions, Some(CaptionFile::Read));
 }
 
 /// `A` with its sound, 30 frames of nothing, and `B` with its own.

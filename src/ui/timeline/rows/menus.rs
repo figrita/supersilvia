@@ -7,9 +7,10 @@ use super::keys;
 use super::{Named, Rename};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{closing, freezing, from_on};
-use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Source, Timeline};
+use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
+use crate::ui::timeline::CaptionFile;
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
 
 /// What the menu over the rows was opened on.
@@ -108,7 +109,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     ui.separator();
     let timed = chosen().any(|c| c.source.is_timed());
-    let video = |c: &Clip| matches!(c.source, Source::Video(_));
     ui.add_enabled_ui(open && timed, |ui| {
         icon::submenu_button(ui, "Speed", |ui| {
             for speed in acts::OFFERED {
@@ -123,10 +123,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     let running = chosen().any(|c| c.source.is_timed() && c.speed != 0.0);
     if entry(ui, "Reverse", None, open && running) {
         acts.reverse();
-    }
-    let holds = chosen().any(|c| video(c) && c.speed != 0.0);
-    if entry(ui, "Hold frame", None, open && holds) {
-        acts.hold();
     }
     let freezes = freezing(timeline, id, head).is_some();
     if entry(ui, "Freeze frame", None, open && freezes) {
@@ -218,6 +214,9 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
         acts.add_line();
+    }
+    if entry(ui, "Captions from a file…", None, open) {
+        acts.out.captions = Some(CaptionFile::Read);
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);

@@ -4336,7 +4336,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
   cut there, the frame is a clip of its own between the halves, and what is after it on the row
   goes later by as much, with what is linked to it and with what that would run into on another row
-  (`edit::freezing`). *Hold frame* makes the whole clip its one frame and moves nothing.
+  (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
+  nothing.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
@@ -4350,7 +4351,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. Where a line is
-  said already, `C` selects it.
+  said already, `C` selects it. *Captions from a file…*, in an empty place's menu, asks for one as
+  the panel does (`Drawn::captions`).
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The

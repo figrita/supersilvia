@@ -263,19 +263,6 @@ impl Acts<'_, '_> {
         self.at_speeds("Reverse", |was| -was);
     }
 
-    /// The selection's videos still, on the frame the playhead is at where it is on them.
-    pub fn hold(&mut self) {
-        let (head, fps) = (self.head(), self.timeline().fps);
-        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
-            if matches!(clip.source, Source::Video(_)) && clip.speed != 0.0 {
-                let on = if clip.holds(head) { head } else { clip.start };
-                clip.from = clip.second_at(on, fps).max(0.0);
-                clip.speed = 0.0;
-            }
-        });
-        self.edit(Edit::new("Hold frame", changes));
-    }
-
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
     pub fn freeze(&mut self, id: ClipId) {
         if let Some((changes, still)) = edit::freezing(self.timeline(), id, self.head()) {
