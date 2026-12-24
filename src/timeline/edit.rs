@@ -591,6 +591,18 @@ pub fn moving(
     by: Frames,
     out: i32,
 ) -> Vec<Change> {
+    moving_where(timeline, ids, grabbed, (by, out), |_, _| true)
+}
+
+/// The same, on rows of which no clip that stays is in the way of one of them: `beside` says so of
+/// the two.
+fn moving_where(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    (by, out): (Frames, i32),
+    beside: impl Fn(&Clip, &Clip) -> bool,
+) -> Vec<Change> {
     let (mut clips, out) = raised(timeline, &timeline.with_links(ids), grabbed, out);
     let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
     let by = by.max(-first);
@@ -600,7 +612,7 @@ pub fn moving(
     for (_, _, clip) in &mut clips {
         clip.start += by;
     }
-    seat(timeline, clips)
+    seated(timeline, clips, beside)
 }
 
 /// `ids` with the rows that [`moving`] has them go to, and how far out that is by now.

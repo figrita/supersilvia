@@ -1254,3 +1254,83 @@ fn whatever_is_done_no_row_gets_a_gap_or_an_overlap() {
         }
     }
 }
+
+/// Where a row cannot make room for a clip that is moved there, it is on another one, beside what
+/// is there: a voice among the shots' own sounds, or two clips held from two rows.
+#[test]
+fn a_clip_with_no_room_where_it_is_moved_to_is_on_another_row() {
+    let voice = [(10, 60), (110, 160)];
+    let timeline = dressed(&shots(&[100, 100, 100]), &[(20, 60), (150, 180)], &voice);
+    let [voices, cutaways] = [Sound, Picture].map(|kind| timeline.outward(kind)[1].id);
+    let first = |row: RowId| timeline.row(row).unwrap().clips[0].id;
+    let then = |ids: &[ClipId], by, out| {
+        let ids: BTreeSet<ClipId> = ids.iter().copied().collect();
+        let changes = moving(&timeline, &ids, *ids.first().unwrap(), by, out);
+        timeline.apply(&changes).unwrap()
+    };
+    let clear = |is: &Timeline, id: ClipId, at: Frames| {
+        let (row, clip) = is.find(id).unwrap();
+        assert_eq!(clip.start, at);
+        let mut pairs = row.clips.windows(2);
+        assert!(pairs.all(|pair| pair[0].end() <= pair[1].start), "{row:#?}");
+        assert_eq!(on(is, Picture, 0), on(&timeline, Picture, 0));
+        assert_eq!(on(is, Sound, 0), on(&timeline, Sound, 0));
+    };
+    clear(&then(&[first(voices)], 60, -1), first(voices), 70);
+    let both = then(&[first(voices), first(cutaways)], 80, 0);
+    clear(&both, first(voices), 90);
+    clear(&both, first(cutaways), 100);
+}
+
+/// Every two clips of a row that are on together, and for how long.
+fn overlaps(timeline: &Timeline) -> HashMap<(ClipId, ClipId), Frames> {
+    let rows = timeline.rows.iter();
+    let pairs = rows.flat_map(|row| row.clips.windows(2));
+    let over = pairs.filter(|pair| pair[0].end() > pair[1].start);
+    over.map(|pair| ((pair[0].id, pair[1].id), pair[0].end() - pair[1].start))
+        .collect()
+}
+
+/// **No clip that is moved comes to be over another**, whichever it is, how many there are and
+/// whatever row they are let go of on, but words over words where they are about the film.
+#[test]
+fn nothing_that_is_moved_lands_on_anything() {
+    for seed in 0..150 {
+        let mut dice = Dice(seed * 7919 + 11);
+        let lengths: Vec<Frames> = (0..5).map(|_| 30 + dice.roll(80)).collect();
+        let mut places = |many: usize, apart: i64| -> Places {
+            let mut at = 0;
+            let place = |_| {
+                let from = at + dice.roll(apart) * dice.roll(2);
+                at = from + 10 + dice.roll(80);
+                (from, at)
+            };
+            (0..many).map(place).collect()
+        };
+        let (over, voice, titles) = (places(5, 60), places(6, 60), places(4, 60));
+        let mut timeline = dressed(&shots(&lengths), &over, &voice);
+        timeline = row_of(&timeline, &Source::Text(Words::new("Title")), None, &titles);
+        for step in 0..20 {
+            let ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
+            let one = |dice: &mut Dice| ids[dice.roll(ids.len() as i64) as usize];
+            let grabbed = one(&mut dice);
+            let mut hand = BTreeSet::from([grabbed]);
+            hand.extend((0..dice.roll(4)).map(|_| one(&mut dice)));
+            let (by, out) = (dice.roll(400) - 200, dice.roll(5) as i32 - 2);
+            let changes = moving(&timeline, &hand, grabbed, by, out);
+            let said = format!("seed {seed} step {step}: {hand:?} of {grabbed:?} {by} {out}");
+            let then = timeline.apply(&changes);
+            let then = then.unwrap_or_else(|fault| panic!("{said}: {fault:?}"));
+            assert_eq!(then.clips().count(), timeline.clips().count(), "{said}");
+            let (was, words) = (overlaps(&timeline), words(&then));
+            for (pair, over) in overlaps(&then) {
+                if words.contains(&pair.0) && words.contains(&pair.1) {
+                    continue;
+                }
+                let had = was.get(&pair).copied().unwrap_or(0);
+                assert!(over <= had, "{said}: {pair:?} by {over}\n{timeline:#?}");
+            }
+            timeline = then;
+        }
+    }
+}

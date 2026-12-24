@@ -11,16 +11,18 @@
 
 use super::held::{Did, follow};
 use super::put::{closed, cut_on, is_of_film, lacking, lead, opened, set_down};
-use super::{along, bare, between, next_to, on_film, refitted};
+use super::{along, bare, between, next_to, on_film, refitted, words};
 use crate::timeline::edit::commands::as_far;
-use crate::timeline::edit::{self, Change, Seated, lifted, nearest, raised};
-use crate::timeline::{Clip, ClipId, Frames, Row, Timeline};
+use crate::timeline::edit::{Change, Seated, beside, lifted, moving_where, nearest, raised};
+use crate::timeline::{Clip, ClipId, Frames, Row, Source, Timeline};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// `ids` and what is linked to them, the first of them `by` frames along and those of `grabbed`'s
 /// kind `out` rows away from the middle, with the row they leave closed and the one they land on
 /// opened. Words that are held to the film, and clips from several rows of which none is the
-/// film's, go as [`edit::moving`] has them.
+/// film's, go where they are let go of, as with nothing rippling, and the row does not open for
+/// them. There only words over words may cross. Anything else in the way of one sends it to another
+/// row.
 pub fn moving(
     timeline: &Timeline,
     ids: &BTreeSet<ClipId>,
@@ -33,7 +35,14 @@ pub fn moving(
     }
     match moved(timeline, ids, grabbed, by, out) {
         Some(then) => between(timeline, &then),
-        None => edit::moving(timeline, ids, grabbed, by, out),
+        None => {
+            let held = words(timeline);
+            let clear = |stays: &Clip, new: &Clip| {
+                let words = matches!(new.source, Source::Text(_)) && held.contains(&stays.id);
+                words || beside(stays, new)
+            };
+            moving_where(timeline, ids, grabbed, (by, out), clear)
+        }
     }
 }
 
@@ -56,12 +65,15 @@ fn moved(
     }
     // Where each goes: how far out, and then when.
     let (raised, _) = raised(timeline, &hand, grabbed, out);
-    let levels: HashMap<ClipId, usize> = raised.iter().map(|(_, on, c)| (c.id, *on)).collect();
+    let further: HashMap<ClipId, i64> = (were.iter().zip(&raised))
+        .map(|((_, was, clip), (_, on, _))| (clip.id, *on as i64 - *was as i64))
+        .collect();
     let mut leads = were
         .iter()
         .filter(|(of, on, _)| (*of, *on) == (kind, level));
     let (_, _, first) = leads.next()?;
-    let to = levels[&first.id];
+    let onto = |clip: &Clip, from: usize| (from as i64 + further[&clip.id]).max(0) as usize;
+    let to = onto(first, level);
     let rows = timeline.outward(kind);
     let row = rows.get(nearest(timeline, &first.source, to));
     let to_film = row.is_some_and(|row| is_of_film(timeline, row, &first.source));
@@ -73,7 +85,7 @@ fn moved(
         were.clone()
     };
     for (_, on, clip) in &mut clips {
-        *on = levels[&clip.id];
+        *on = onto(clip, *on);
     }
     let on_home: HashSet<ClipId> = home.clips.iter().map(|c| c.id).collect();
     let held = || clips.iter().filter(|(_, _, c)| on_home.contains(&c.id));

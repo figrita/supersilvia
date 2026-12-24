@@ -4560,7 +4560,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     freeze move what is after by as much (`ripple::length`), so the next clip does not hold a slower
     one short.
   - A sound let go of among the film's own sounds goes to another row, as it does without: making
-    room there would take the pictures apart.
+    room there would take the pictures apart. So does whatever is dragged to where the row does not
+    open for it. Only words may be dragged over words, which crosses them.
   - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
     sounds of the film's own shots would come to lie on each other, a trim stops there.
   - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,

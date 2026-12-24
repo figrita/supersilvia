@@ -199,16 +199,21 @@ pub(super) fn closed(fps: Fps, clips: &[Seated], lead: (RowKind, usize)) -> Vec<
             }
         }
     }
-    let seat = |row: &Row| {
-        let seat = &seats[row.id.0 as usize][0];
-        (seat.0, seat.1)
+    // One that had no room left on its row is on a new one, which is out past all of theirs.
+    let past = |kind: RowKind| {
+        let levels = seats.iter().filter(|s| s[0].0 == kind).map(|s| s[0].1 + 1);
+        levels.max().unwrap_or(0)
     };
-    let rows = held.rows.into_iter();
-    let clips = rows.flat_map(|row| {
-        let (kind, level) = seat(&row);
-        (row.clips.into_iter()).map(move |clip| (kind, level, clip))
-    });
-    clips.collect()
+    let mut clips = Vec::new();
+    for kind in [RowKind::Picture, RowKind::Sound] {
+        let mut next = past(kind);
+        for row in held.outward(kind) {
+            let level = seats.get(row.id.0 as usize).map_or(next, |s| s[0].1);
+            next = next.max(level + 1);
+            clips.extend(row.clips.iter().map(|clip| (kind, level, clip.clone())));
+        }
+    }
+    clips
 }
 
 /// The timeline with every empty stretch of the film, which is `row`, closed at once. `None` where
@@ -285,6 +290,7 @@ pub(super) fn set_down(
     let (leads, rest): (Vec<Seated>, Vec<Seated>) =
         clips.into_iter().partition(|c| (c.0, c.1) == lead);
     let ids: Vec<ClipId> = leads.iter().map(|(_, _, c)| c.id).collect();
+    let all = then.clips().count() + leads.len() + rest.len();
     let (seen, heard): (Vec<Seated>, Vec<Seated>) =
         rest.into_iter().partition(|c| c.0 == RowKind::Picture);
     // Pictures stay in front of each other as they were. A sound is as good on any row, so those
@@ -297,7 +303,7 @@ pub(super) fn set_down(
         then.find(*id)
             .is_some_and(|(on, _)| row.is_none_or(|row| on.id == row))
     };
-    ids.iter().all(there).then_some(then)
+    (then.clips().count() == all && ids.iter().all(there)).then_some(then)
 }
 
 /// Copies of `ids` and what is linked to them, in right after the last of them.
