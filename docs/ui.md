@@ -3464,7 +3464,7 @@ and moves it as the resolution moves, so a second Output at 4K can be thought ab
 is made. Here it is on the resolution row itself, between the label and the picker, in
 `text_muted`: whole megabytes, which is the grain the choice is made at, and the picker prints
 the same figure for the size it holds and for each short side it offers. It is the two
-half-float targets an Output commits (`nodes::output::memory_bytes`, eight bytes a pixel,
+half-float targets an Output commits (`nodes::output::megabytes_at`, eight bytes a pixel,
 twice) and nothing else; a capture ring
 exists only while a render runs, and the figure is there to be read while one is not. It is
 not behind View ▸ Costs for the same reason the status line is not: it is what the node *is*.

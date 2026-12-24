@@ -341,7 +341,6 @@ pub const NDI: &str = "ndi";
 pub const SYPHON: &str = "syphon";
 pub const SYPHON_FLIP: &str = "syphonFlip";
 pub const TRANSPARENT: &str = "transparent";
-pub const SWITCHES: [&str; 4] = [NDI, SYPHON, SYPHON_FLIP, TRANSPARENT];
 
 /// The name it is sent under, both ways; empty for [`default_name`]. See [`send_name`].
 pub const SEND_NAME: &str = "sendName";
@@ -642,32 +641,20 @@ pub fn status<'a>(
     error: Option<&'a str>,
     missing: Option<crate::video::ndi::Missing>,
 ) -> Status<'a> {
-    use std::borrow::Cow;
-    let press = if on { Press::Stop } else { Press::Send };
-    match (missing, on, error) {
-        (Some(missing), _, _) => Status {
-            on_air: false,
-            line: Cow::Borrowed(if missing.found {
-                "runtime won't load"
-            } else {
-                "runtime not installed"
-            }),
-            press: if on { Press::Stop } else { Press::GetIt },
-        },
-        (None, false, _) => Status {
-            on_air: false,
-            line: Cow::Borrowed("off"),
-            press,
-        },
-        (None, true, Some(error)) => Status {
-            on_air: false,
-            line: Cow::Borrowed(error),
-            press,
-        },
-        (None, true, None) => Status {
-            on_air: true,
-            line: Cow::Owned(format!("on air · {name}")),
-            press,
+    let line = match (missing, on, error) {
+        (Some(missing), _, _) if missing.found => "runtime won't load".into(),
+        (Some(_), _, _) => "runtime not installed".into(),
+        (None, false, _) => "off".into(),
+        (None, true, Some(error)) => error.into(),
+        (None, true, None) => format!("on air · {name}").into(),
+    };
+    Status {
+        on_air: on && missing.is_none() && error.is_none(),
+        line,
+        press: match (on, missing) {
+            (true, _) => Press::Stop,
+            (false, Some(_)) => Press::GetIt,
+            (false, None) => Press::Send,
         },
     }
 }
@@ -735,27 +722,22 @@ pub fn record_status(
     encoder: bool,
     rendering: bool,
 ) -> Status<'_> {
-    use std::borrow::Cow;
-    match (recording, rendering, error) {
-        (Some((seconds, dropped)), _, _) => Status {
-            on_air: true,
-            line: Cow::Owned(format!("{} · {dropped} dropped", clock(seconds))),
-            press: Press::Stop,
-        },
-        (None, true, _) => Status {
-            on_air: false,
-            line: Cow::Borrowed("not while rendering"),
-            press: Press::Record,
-        },
-        (None, false, Some(error)) => Status {
-            on_air: false,
-            line: Cow::Borrowed(error),
-            press: Press::Record,
-        },
-        (None, false, None) => Status {
-            on_air: false,
-            line: Cow::Borrowed(if encoder { "not recording" } else { NO_ENCODER }),
-            press: Press::Record,
+    let line = match (recording, rendering, error) {
+        (Some((seconds, dropped)), _, _) => {
+            format!("{} · {dropped} dropped", clock(seconds)).into()
+        }
+        (None, true, _) => "not while rendering".into(),
+        (None, false, Some(error)) => error.into(),
+        (None, false, None) if encoder => "not recording".into(),
+        (None, false, None) => NO_ENCODER.into(),
+    };
+    Status {
+        on_air: recording.is_some(),
+        line,
+        press: if recording.is_some() {
+            Press::Stop
+        } else {
+            Press::Record
         },
     }
 }
@@ -857,30 +839,20 @@ pub fn supersampling_of(node: &crate::graph::Node) -> u32 {
 const TARGETS: u64 = 2;
 const BYTES_PER_PIXEL: u64 = 8;
 
-/// How much VRAM this Output has committed, in bytes.
+/// How much VRAM an Output of this size commits, in whole megabytes, rounded up: the grain the
+/// choice is made at.
 ///
 /// silvia prints a memory figure under its resolution and moves it as the resolution moves,
 /// so a second Output at 4K can be thought about before it is made. This is that figure: the
 /// two half-float targets the renderer allocates per Output and nothing else. A capture ring
 /// is not in it — it exists only while a render runs, and the number is here to be read
 /// while one is not.
-pub fn memory_bytes(node: &crate::graph::Node) -> u64 {
-    let (w, h) = resolution_of(node);
-    memory_at(w, h)
-}
-
-/// What an Output of `width` x `height` commits, in bytes: [`memory_bytes`] for a size rather
-/// than a node, which the resolution picker prints for the size it holds and each it offers.
-pub fn memory_at(width: u32, height: u32) -> u64 {
-    u64::from(width) * u64::from(height) * BYTES_PER_PIXEL * TARGETS
-}
-
-/// [`memory_at`] in whole megabytes, rounded up: the grain the choice is made at.
 pub fn megabytes_at(width: u32, height: u32) -> u64 {
-    memory_at(width, height).div_ceil(1024 * 1024)
+    let bytes = u64::from(width) * u64::from(height) * BYTES_PER_PIXEL * TARGETS;
+    bytes.div_ceil(1024 * 1024)
 }
 
-/// That figure as a node prints it: whole megabytes.
+/// That figure as a node prints it.
 pub fn memory_label(node: &crate::graph::Node) -> String {
     let (w, h) = resolution_of(node);
     format!("{} MB", megabytes_at(w, h))
@@ -901,7 +873,10 @@ mod tests {
         assert!(!holds_resolution("1920"));
         assert_eq!(read_resolution("2001x999"), (2001, 999));
         assert_eq!(read_resolution("0x99999"), (MIN_SIDE, MAX_SIDE));
-        assert_eq!(read_resolution("banana"), DEFAULT_RESOLUTION);
+        for rubbish in ["banana", "1280x", ""] {
+            assert_eq!(parse_resolution(rubbish), None);
+            assert_eq!(read_resolution(rubbish), DEFAULT_RESOLUTION);
+        }
     }
 
     #[test]
@@ -912,18 +887,14 @@ mod tests {
 
     #[test]
     fn every_supersampling_choice_is_a_multiplier_this_build_knows() {
-        let mut g = crate::graph::Graph::new();
-        let id = crate::nodes::add_to_graph(&mut g, "output", emath::Pos2::ZERO)
-            .expect("in the registry");
+        let scale = |value: &str| {
+            let (g, id) = with(&[("supersampling", value)]);
+            supersampling_of(g.get(id).expect("just added"))
+        };
         for (value, _) in DEF.option("supersampling").unwrap().choices {
-            g.get_mut(id)
-                .expect("just added")
-                .options
-                .insert("supersampling", (*value).to_string());
-            let scale = supersampling_of(g.get(id).expect("just added"));
-            assert_eq!(scale.to_string(), *value, "{value:?} is not a multiplier");
-            assert!(matches!(scale, 1 | 2 | 4));
+            assert_eq!(scale(value).to_string(), *value, "is not a multiplier");
         }
+        assert_eq!(scale("8"), 1, "one this build does not know is 1x");
     }
 
     /// A hundred frames of 1000×1000 are a hundred million pixels: at 0.15 bits each a video of
@@ -931,52 +902,23 @@ mod tests {
     /// bits each 175 million, with no sound in them.
     #[test]
     fn a_rough_size_is_its_pixels_and_its_sound() {
-        let mut g = crate::graph::Graph::new();
-        let id = crate::nodes::add_to_graph(&mut g, "output", emath::Pos2::ZERO)
-            .expect("in the registry");
-        let mut bytes = |writer: &str, sound: f64| {
-            let node = g.get_mut(id).expect("just added");
-            node.options.insert("writer", writer.to_string());
-            rough_bytes(node, (1000, 1000), 100, sound)
+        let bytes = |writer: &str, sound: f64| {
+            let (g, id) = with(&[("writer", writer)]);
+            rough_bytes(g.get(id).expect("just added"), (1000, 1000), 100, sound)
         };
         assert_eq!(bytes(VIDEO, 0.0), 1_875_000);
         assert_eq!(bytes(VIDEO, 10.0), 2_115_000);
         assert_eq!(bytes(GIF, 10.0), 50_000_000);
         assert_eq!(bytes(PNG, 10.0), 175_000_000);
-        assert_eq!(rough_bytes(g.get(id).unwrap(), (1000, 1000), 0, 0.0), 0);
-    }
-
-    #[test]
-    fn an_unknown_supersampling_is_the_render_as_it_was() {
-        let mut g = crate::graph::Graph::new();
-        let id = crate::nodes::add_to_graph(&mut g, "output", emath::Pos2::ZERO)
-            .expect("in the registry");
-        g.get_mut(id)
-            .expect("just added")
-            .options
-            .insert("supersampling", "8".to_string());
-        assert_eq!(
-            supersampling_of(g.get(id).expect("just added")),
-            1,
-            "a multiplier this build does not know is 1x"
-        );
     }
 
     /// The figure moves with the resolution, because that is the whole of what it is for.
     #[test]
     fn the_memory_figure_follows_the_resolution() {
-        let mut g = crate::graph::Graph::new();
-        let id = crate::nodes::add_to_graph(&mut g, "output", emath::Pos2::ZERO)
-            .expect("in the registry");
-        let at = |g: &crate::graph::Graph, id| memory_bytes(g.get(id).expect("just added"));
-        let small = at(&g, id);
-        assert_eq!(small, 1280 * 720 * 8 * 2);
-        assert_eq!(memory_label(g.get(id).expect("just added")), "15 MB");
-        g.get_mut(id)
-            .expect("just added")
-            .options
-            .insert("resolution", "1920x1080".to_string());
-        assert!(at(&g, id) > small, "a bigger picture costs more");
+        for (size, says) in [("1280x720", "15 MB"), ("1920x1080", "32 MB")] {
+            let (g, id) = with(&[("resolution", size)]);
+            assert_eq!(memory_label(g.get(id).expect("just added")), says);
+        }
     }
 
     fn with(options: &[(&'static str, &str)]) -> (crate::graph::Graph, crate::graph::NodeId) {
@@ -1079,7 +1021,7 @@ mod tests {
 
     #[test]
     fn every_send_switch_is_on_or_off_and_off_on_a_new_output() {
-        for key in SWITCHES {
+        for key in &SEND_OPTIONS[1..] {
             let option = DEF.option(key).expect("declared");
             assert_eq!(option.default, OFF, "{key}");
             let values: Vec<&str> = option.choices.iter().map(|(v, _)| *v).collect();
@@ -1238,56 +1180,23 @@ mod tests {
     }
 
     #[test]
-    fn a_free_name_is_kept_trimmed() {
-        assert_eq!(
-            unique_name(" warpzone ", "supersilvia Output 3", held(&[])),
-            "warpzone"
-        );
-    }
-
-    #[test]
-    fn a_name_someone_has_gets_copy() {
-        assert_eq!(
-            unique_name("warpzone", "supersilvia Output 3", held(&["warpzone"])),
-            "warpzone copy"
-        );
-    }
-
-    #[test]
-    fn copy_is_appended_until_the_name_is_free() {
-        assert_eq!(
-            unique_name(
+    fn a_name_is_trimmed_and_gets_copy_until_it_is_free() {
+        let default = "supersilvia Output 3";
+        for (wanted, names, is) in [
+            (" warpzone ", &[][..], "warpzone"),
+            ("warpzone", &["warpzone"], "warpzone copy"),
+            (
                 "warpzone",
-                "supersilvia Output 3",
-                held(&["warpzone", "warpzone copy", "warpzone copy copy"])
+                &["warpzone", "warpzone copy", "warpzone copy copy"],
+                "warpzone copy copy copy",
             ),
-            "warpzone copy copy copy"
-        );
-    }
-
-    /// A default name is a name like any other: typing another Output's is a clash.
-    #[test]
-    fn another_outputs_default_is_taken() {
-        assert_eq!(
-            unique_name(
-                "supersilvia Output 7",
-                "supersilvia Output 3",
-                held(&["supersilvia Output 7"])
-            ),
-            "supersilvia Output 7 copy"
-        );
-    }
-
-    #[test]
-    fn empty_is_the_default() {
-        assert_eq!(
-            unique_name("", "supersilvia Output 3", held(&["warpzone"])),
-            "supersilvia Output 3"
-        );
-        assert_eq!(
-            unique_name("  ", "supersilvia Output 3", held(&[])),
-            "supersilvia Output 3"
-        );
+            // Another Output's default is a name like any other.
+            ("Output 7", &["Output 7"], "Output 7 copy"),
+            ("", &["warpzone"], default),
+            ("  ", &[], default),
+        ] {
+            assert_eq!(unique_name(wanted, default, held(names)), is);
+        }
     }
 
     /// Past the cap, the ` copy`s stop and the Output's own default is what is left.
@@ -1383,12 +1292,5 @@ mod tests {
         assert!(settle_names(&mut g, &[ids[0]]));
         assert_eq!(name_of(&g, ids[0]), "warpzone copy");
         assert_eq!(name_of(&g, ids[1]), "warpzone");
-    }
-
-    #[test]
-    fn rubbish_resolution_is_none_not_a_panic() {
-        assert_eq!(parse_resolution("banana"), None);
-        assert_eq!(parse_resolution("1280x"), None);
-        assert_eq!(parse_resolution(""), None);
     }
 }
