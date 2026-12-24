@@ -1138,7 +1138,7 @@ the layers ([rendering.md](rendering.md#a-timelines-picture)), and plays the sou
 tick's place and this one's. `synth/heads.rs` says where the playhead is.
 
 **A clip's picture is the frame its document says**: `Clip::second_at` for the frame under the
-playhead, to the nearest frame of the file. It is exact forward, backward, held, and at any speed.
+playhead, and the frame of the file that is on at it. It is exact forward, backward, held, and at any speed.
 Past either end of the file the nearest frame there is stays.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
