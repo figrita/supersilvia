@@ -190,7 +190,7 @@ mod tests {
         Some(Arc::new(Wave {
             rate: 10.0,
             peaks,
-            beats: Vec::new(),
+            ..Wave::default()
         }))
     }
 

@@ -12,6 +12,7 @@
 mod adding;
 mod crossings;
 mod naming;
+mod pauses;
 mod renaming;
 mod rows;
 mod side;
