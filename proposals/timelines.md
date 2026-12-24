@@ -145,6 +145,7 @@ slides, rises, pops, zooms or spins.
 | *Select from here on* | every clip from there on, on every row, to move together |
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
+| drag the line on a sound | its volume, at the playhead where it moves |
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
 | `Ctrl` and drag its middle | slips it: another part of the file, in the same place |
 | `Ctrl` and drag a cut | rolls it: both edges together |

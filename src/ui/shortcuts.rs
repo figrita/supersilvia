@@ -267,6 +267,11 @@ pub const TABLE: &[Group] = &[
                 "Roll: the end of one clip and the start of the next",
             ),
             gesture(
+                Modifiers::NONE,
+                "drag a sound's line",
+                "Its Volume, at the playhead where it moves",
+            ),
+            gesture(
                 Modifiers::ALT,
                 "drop a file on a clip",
                 "Replace: the clip plays that file, with all that is set on it",

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
-use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::edit::{self, Change, Edit};
 use supersilvia::timeline::wave::Wave;
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
@@ -244,6 +244,14 @@ impl Stage {
         let node = self.node;
         let edit = Command::EditTimeline { node, edit };
         self.app.apply(edit).unwrap();
+    }
+
+    /// The same, for one clip's Volume.
+    fn edit_volume(&mut self, id: u32, volume: f32) {
+        let ids = BTreeSet::from([ClipId(id)]);
+        let turn = |clip: &mut Clip| clip.set(Knob::Volume, volume);
+        let changes = edit::setting(self.timeline(), &ids, turn);
+        self.edit(changes);
     }
 
     fn show(&mut self, ui: &mut egui::Ui) {
@@ -2121,6 +2129,99 @@ fn rich(stage: &mut Stage) {
     stage.edit(changes);
     stage.head.at = 11.4;
     stage.desk.selected = BTreeSet::from([ClipId(1001)]);
+}
+
+/// Where the Volume line of a sound on `Sound 1` is at this Volume: two thirds up its wave at 1,
+/// which is over the middle of the wave and under the middle of the clip.
+fn line(h: &Tab<'_>, frame: f32, volume: f32) -> Pos2 {
+    let up = if volume <= 1.0 {
+        volume * 2.0 / 3.0
+    } else {
+        2.0 / 3.0 + volume.log2() / 6.0
+    };
+    let row = h.get_by_label("Row Sound 1").rect();
+    pos2(x(h, frame), row.max.y - 5.0 - up * 19.0)
+}
+
+fn volume(h: &Tab<'_>, id: u32, frame: Frames) -> f32 {
+    let clip = h.state().timeline().clip(ClipId(id)).unwrap();
+    clip.knob(Knob::Volume, frame)
+}
+
+/// **A sound's line is its Volume**, the number in the panel, and the rest of the clip is still
+/// what it is moved by.
+#[test]
+fn a_sound_is_turned_up_and_down_by_its_line() {
+    let mut h = tab(pair);
+    let was = places(&h);
+    let from = line(&h, 40.0, 1.0);
+    for (to, is) in [(0.5, 0.5), (0.0, 0.0), (2.0, 2.0), (4.0, 4.0)] {
+        let to = line(&h, 40.0, to);
+        drag(&mut h, from, to);
+        let now = volume(&h, 11, 40);
+        assert!((now - is).abs() < 0.02, "{now} {is}");
+        assert_eq!(places(&h), was);
+        undo(&mut h, "Change volume");
+    }
+    // Past the foot is silence and past the top the most there is.
+    drag(&mut h, from, from + vec2(0.0, 60.0));
+    assert_eq!(volume(&h, 11, 40), 0.0);
+    undo(&mut h, "Change volume");
+
+    // It catches where a sound is as loud as its file, unless `Shift` is held.
+    h.state_mut().edit_volume(11, 0.5);
+    let (from, near) = (line(&h, 40.0, 0.5), line(&h, 40.0, 1.0) + vec2(0.0, 1.0));
+    drag(&mut h, from, near);
+    assert_eq!(volume(&h, 11, 40), 1.0);
+
+    // Pressed there and taken along, or pressed anywhere else, it is the clip that moves.
+    let on = line(&h, 40.0, 1.0);
+    let row = h.get_by_label("Row Sound 1").rect();
+    for y in [on.y, row.center().y, row.max.y - 14.5, row.min.y + 8.0] {
+        let from = pos2(on.x, y);
+        let steps = h.state().app.undo_len();
+        drag(&mut h, from, from + vec2(40.0, 3.0));
+        assert_eq!(
+            h.state().app.undo_name().as_deref(),
+            Some("Move clip"),
+            "{y}"
+        );
+        assert_eq!(h.state().app.undo_len(), steps + 1);
+        assert_eq!(volume(&h, 11, 40), 1.0);
+        h.state_mut().app.undo();
+        h.run_steps(2);
+    }
+}
+
+/// A Volume that moves gets a key at the playhead, as its number in the panel gives it one, and
+/// `Escape` puts it back.
+#[test]
+fn a_line_that_moves_is_turned_at_the_playhead() {
+    let mut h = tab(|stage| {
+        let mut sound = clip(11, Source::Sound(A.into()), 10, 60);
+        sound.key(Knob::Volume, 10);
+        sound.turn(Knob::Volume, 50, 0.5);
+        put(stage, vec![sound]);
+        stage.head.at = 1.0;
+    });
+    // The curve is at 0.5 from its last key on, and the playhead is on frame 30.
+    let from = line(&h, 60.0, 0.5);
+    let at_head = volume(&h, 11, 30);
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + vec2(0.0, 6.0));
+    let turned = volume(&h, 11, 30);
+    assert!(turned < at_head - 0.3, "{turned} {at_head}");
+    assert_eq!(volume(&h, 11, 60), 0.5);
+    bare(&mut h, Key::Escape);
+    assert_eq!(volume(&h, 11, 30), at_head);
+    let_go(&mut h, from);
+    assert_eq!(steps(&h), 0);
+
+    drag(&mut h, from, from + vec2(0.0, 6.0));
+    let clip = h.state().timeline().clip(ClipId(11)).unwrap();
+    let keys = clip.curves[&Knob::Volume].keys().iter().map(|k| k.at);
+    assert_eq!(keys.collect::<Vec<_>>(), [0, 20, 40]);
+    undo(&mut h, "Change volume");
 }
 
 /// The preset of this name.

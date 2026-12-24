@@ -38,12 +38,21 @@ const KEY_UP: f32 = 7.0;
 /// How far from the middle of a fade's handle a name keeps.
 const GRIP: f32 = 7.0;
 
+/// How far up a wave its Volume line is where it is as loud as its file: over the middle of the
+/// wave and under the middle of the clip, which are there to move it by.
+const FULL: f32 = 2.0 / 3.0;
+
+/// How near a Volume line is taken hold of.
+const LINE: f32 = 3.0;
+
 /// A place on a clip a hand can take, or the clip's middle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Spot {
     Body(ClipId),
     End(ClipId, End),
     Fade(ClipId, End),
+    /// The line at a sound's Volume.
+    Volume(ClipId),
     /// Every number's key on this frame of the clip.
     Key(ClipId, Frames),
 }
@@ -51,7 +60,11 @@ pub(super) enum Spot {
 impl Spot {
     pub fn clip(self) -> ClipId {
         match self {
-            Self::Body(id) | Self::End(id, _) | Self::Fade(id, _) | Self::Key(id, _) => id,
+            Self::Body(id)
+            | Self::End(id, _)
+            | Self::Fade(id, _)
+            | Self::Volume(id)
+            | Self::Key(id, _) => id,
         }
     }
 }
@@ -89,6 +102,55 @@ fn key_place(lay: &Lay, clip: &Clip, rect: Rect, at: Frames) -> Pos2 {
     pos2(lay.x((clip.start + at) as f64), rect.max.y - KEY_UP)
 }
 
+/// Where a sound's Volume line goes up and down, on a clip large enough for one.
+fn volume_room(clip: &Clip, rect: Rect) -> Option<Rect> {
+    let shown = clip.source.kind() == RowKind::Sound && has_fades(rect);
+    let (top, foot) = (rect.min.y + NAME + 2.0, rect.max.y - 3.0);
+    shown.then(|| Rect::from_x_y_ranges(rect.x_range(), top..=foot))
+}
+
+/// How far up its room a line at `volume` is, from nothing to one: evenly up to as loud as the
+/// file, and as far again for each doubling over that.
+fn line_up(volume: f32) -> f32 {
+    let most = Knob::Volume.fitted(f32::INFINITY);
+    if volume <= 1.0 {
+        volume.max(0.0) * FULL
+    } else {
+        FULL + (1.0 - FULL) * volume.log(most)
+    }
+}
+
+/// The Volume of a line this far up its room.
+fn volume_at(up: f32) -> f32 {
+    let most = Knob::Volume.fitted(f32::INFINITY);
+    if up <= FULL {
+        up.max(0.0) / FULL
+    } else {
+        most.powf((up - FULL) / (1.0 - FULL))
+    }
+}
+
+/// What a clip's Volume on `frame` is with its line `up` points higher there, in the steps the
+/// panel's number has. `catching`, it stays where the sound is as loud as its file for a little.
+pub(super) fn louder(
+    lay: &Lay,
+    timeline: &Timeline,
+    (id, frame): (ClipId, Frames),
+    up: f32,
+    catching: bool,
+) -> Option<f32> {
+    let (row, clip) = timeline.find(id)?;
+    let lane = lay.rows.iter().find(|l| l.id == row.id)?;
+    let tall = volume_room(clip, lay.clip(lane, clip))?.height();
+    let to = line_up(clip.knob(Knob::Volume, frame)) + up / tall;
+    let volume = if catching && (to - FULL).abs() * tall <= 1.5 {
+        1.0
+    } else {
+        (volume_at(to) * 100.0).round() / 100.0
+    };
+    Some(Knob::Volume.fitted(volume))
+}
+
 /// What is under `at`.
 pub(super) fn spot(
     lay: &Lay,
@@ -120,7 +182,15 @@ pub(super) fn spot(
     let middle = rect.center().x;
     let body = (rect.width() - 2.0 * inside).max(6.0) * 0.5;
     if (at.x - middle).abs() <= body {
-        Some(Spot::Body(clip.id))
+        let into = lay.frame(at.x) - clip.start as f64;
+        let line = volume_room(clip, rect)
+            .map(|room| room.max.y - line_up(clip.knob_at(Knob::Volume, into)) * room.height());
+        let on = line.is_some_and(|y| (at.y - y).abs() <= LINE);
+        Some(if on {
+            Spot::Volume(clip.id)
+        } else {
+            Spot::Body(clip.id)
+        })
     } else if at.x < middle {
         Some(Spot::End(clip.id, End::Start))
     } else {
@@ -239,6 +309,7 @@ impl Drawing<'_, '_> {
         let look = look(theme, &clip.source);
         let grips = self.grips(clip, rect);
         // A hair of the row between two that meet.
+        let whole = rect;
         let rect = rect.with_max_x((rect.max.x - 1.0).max(rect.min.x + 1.0));
         let seen = rect.intersect(self.lay.lanes);
         if !seen.is_positive() {
@@ -282,7 +353,7 @@ impl Drawing<'_, '_> {
             if let Source::Output(node) = clip.source {
                 thumbnail = self.patch(painter, below, node);
             }
-            self.volume(painter, clip, inner.shrink2(vec2(0.0, 2.0)));
+            self.volume(painter, clip, whole);
         }
         self.fades(painter, clip, rect);
         painter.rect_stroke(
@@ -435,28 +506,34 @@ impl Drawing<'_, '_> {
         }
     }
 
-    /// A sound's Volume where it moves: a line over the wave, full at the top, or at the most
-    /// it comes to where that is more.
+    /// A sound's Volume as a line over its wave, level where it does not move.
     fn volume(&self, painter: &Painter, clip: &Clip, rect: Rect) {
-        let Some(curve) = clip.curves.get(&Knob::Volume) else {
+        let Some(room) = volume_room(clip, rect) else {
             return;
         };
-        let most = curve.keys().iter().map(|k| k.value).fold(1.0, f32::max);
-        let seen = rect.intersect(self.lay.lanes).x_range();
+        let seen = room.with_max_x(room.max.x - 1.0);
+        let seen = seen.intersect(self.lay.lanes).x_range();
         let start = clip.start as f64;
-        let y = |x: f32| {
-            let value = curve.at(self.lay.frame(x) - start) / most;
-            rect.max.y - value.clamp(0.0, 1.0) * rect.height()
+        let point = |x: f32| {
+            let volume = clip.knob_at(Knob::Volume, self.lay.frame(x) - start);
+            pos2(x, room.max.y - line_up(volume) * room.height())
         };
-        let mut points = Vec::new();
-        let mut x = seen.min;
-        while x < seen.max {
-            points.push(pos2(x, y(x)));
-            x += 3.0;
+        let mut points = vec![point(seen.min)];
+        if clip.curves.contains_key(&Knob::Volume) {
+            let mut x = seen.min + 3.0;
+            while x < seen.max {
+                points.push(point(x));
+                x += 3.0;
+            }
         }
-        points.push(pos2(seen.max, y(seen.max)));
+        points.push(point(seen.max));
         let ink = self.view.theme.text_primary();
-        painter.add(Shape::line(points, Stroke::new(1.5, ink)));
+        let stroke = if self.hot == Some(Spot::Volume(clip.id)) {
+            Stroke::new(2.0, ink)
+        } else {
+            Stroke::new(1.0, ink.gamma_multiply(0.75))
+        };
+        painter.add(Shape::line(points, stroke));
     }
 
     /// A fade as the slope it is: what it takes away is dark.

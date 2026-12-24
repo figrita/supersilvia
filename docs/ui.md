@@ -4269,6 +4269,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
 | `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
 | drag an upper corner | fade in or out |
+| drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
 | drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
 | double-click a patch's clip, or one shown through a patch | open the patch |
@@ -4291,6 +4292,12 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   over the rows shows it where the playhead is on the clip. It stops at both ends of the file, and
   so does a roll, at the ends of both files. `Ctrl` and a click still adds a clip to the selection
   or takes it out: a press is a slip once it has gone as far as any drag.
+- **The line on a sound is its Volume**, the panel's number by another hand (`edit::setting` and
+  `Clip::turn`): with keys it is their curve, and a drag gives it one at the playhead. As loud as
+  the file is two thirds of the way up the wave, where the line catches, and four times that is the
+  top. It is taken within three points of it, over the middle of the wave and under the middle of
+  the clip, and only up or down: a press on it that goes along moves the clip, and so does one with
+  anything held.
 - **A drag near the left or right edge scrolls**, faster the nearer.
 - **While it plays the view turns by pages** to stay with the playhead, and only where the playhead
   was in sight to begin with.
@@ -4342,7 +4349,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
 as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
 a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
-beginning. A Volume that moves is a line over the wave. A selected clip has an outline and its keys
+beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
 along its foot, one diamond for every number that has a key on that frame. A file being converted
 has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
 
