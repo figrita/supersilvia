@@ -12,6 +12,7 @@ use super::edit::{Change, STILL};
 use super::{Clip, ClipId, Frames, Knob, Row, RowId, RowKind, Source, Timeline};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 /// A color with its alpha, straight, 0 to 255. Saved as `#rrggbbaa`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -93,7 +94,8 @@ pub struct Style {
     #[serde(default)]
     pub align: Align,
     pub ink: Ink,
-    /// A line round every letter, this wide on the same terms as the size.
+    /// A line round every letter, this wide in hundredths of the size, so it is as heavy on small
+    /// letters as on large ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outline: Option<(u32, Ink)>,
     /// A panel behind the words.
@@ -107,11 +109,12 @@ pub struct Style {
 /// The sizes words are set at.
 pub const SIZES: (u32, u32) = (8, 800);
 
-/// The widest an outline is.
-pub const OUTLINE: u32 = 60;
+/// The widest an outline is, in hundredths of the size.
+pub const OUTLINE: u32 = 40;
 
 const WHITE: Ink = Ink([255, 255, 255, 255]);
 const BLACK: Ink = Ink([0, 0, 0, 255]);
+const YELLOW: Ink = Ink([255, 214, 10, 255]);
 
 impl Default for Style {
     fn default() -> Self {
@@ -129,60 +132,11 @@ impl Default for Style {
 }
 
 impl Style {
-    /// The styles that come with it, by what a menu calls them.
-    pub fn ready() -> Vec<(&'static str, Self)> {
-        let small = Self {
-            size: 64,
-            ..Self::default()
-        };
-        vec![
-            ("Plain", Self::default()),
-            (
-                "Outlined",
-                Self {
-                    outline: Some((6, BLACK)),
-                    ..Self::default()
-                },
-            ),
-            (
-                "On a panel",
-                Self {
-                    ground: Some(Ink([0, 0, 0, 178])),
-                    ..small.clone()
-                },
-            ),
-            (
-                "Dark on light",
-                Self {
-                    ink: BLACK,
-                    ground: Some(WHITE),
-                    ..small.clone()
-                },
-            ),
-            (
-                "Word by word",
-                Self {
-                    size: 88,
-                    outline: Some((6, BLACK)),
-                    lit: Some(Ink([255, 214, 10, 255])),
-                    ..Self::default()
-                },
-            ),
-            (
-                "Title",
-                Self {
-                    size: 180,
-                    ..Self::default()
-                },
-            ),
-        ]
-    }
-
     /// What a new row of captions is set in.
     pub fn captions() -> Self {
         Self {
             size: 56,
-            outline: Some((5, BLACK)),
+            outline: Some((9, BLACK)),
             ..Self::default()
         }
     }
@@ -193,6 +147,83 @@ impl Style {
             *wide = (*wide).clamp(1, OUTLINE);
         }
     }
+}
+
+/// A style with a name, to be put on words in one go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    pub name: String,
+    pub style: Style,
+}
+
+impl Look {
+    /// The looks that come with it, in the order they are shown.
+    pub fn ready() -> &'static [Self] {
+        static READY: OnceLock<Vec<Look>> = OnceLock::new();
+        READY.get_or_init(ready)
+    }
+
+    /// `style` with this look on. The side its lines are even on is the words' own. So is the size
+    /// of `captions`, where a line is to be as large as the ones before it.
+    pub fn on(&self, style: &Style, captions: bool) -> Style {
+        let own = if captions { style } else { &self.style };
+        Style {
+            align: style.align,
+            size: own.size,
+            ..self.style.clone()
+        }
+    }
+}
+
+/// What [`Look::ready`] keeps.
+fn ready() -> Vec<Look> {
+    let of = |name: &str, style| Look {
+        name: name.to_owned(),
+        style,
+    };
+    let lined = |ink| Style {
+        ink,
+        outline: Some((10, BLACK)),
+        size: 104,
+        ..Style::default()
+    };
+    let label = |ink, ground| Style {
+        ink,
+        ground: Some(ground),
+        size: 84,
+        ..Style::default()
+    };
+    let dark = Ink([16, 16, 20, 255]);
+    vec![
+        of("Outline", lined(WHITE)),
+        of("Yellow", lined(YELLOW)),
+        of(
+            "By word",
+            Style {
+                lit: Some(YELLOW),
+                ..lined(WHITE)
+            },
+        ),
+        of(
+            "Sticker",
+            Style {
+                outline: Some((13, WHITE)),
+                ..lined(Ink([240, 36, 94, 255]))
+            },
+        ),
+        of("Label", label(dark, WHITE)),
+        of("Dark label", label(WHITE, dark)),
+        of("Red label", label(WHITE, Ink([229, 38, 46, 255]))),
+        of(
+            "Typewriter",
+            Style {
+                font: "Monospace".into(),
+                weight: Weight::Normal,
+                size: 74,
+                ..label(Ink([242, 242, 242, 255]), Ink([0, 0, 0, 200]))
+            },
+        ),
+    ]
 }
 
 /// What a text clip is.
@@ -352,21 +383,32 @@ const SPELLED: [(&str, &str); 6] = [
     ("&amp;", "&"),
 ];
 
+/// The most letters a time takes: `00:00:01.200` and room to spare.
+const TIME: usize = 32;
+
 /// A line without its `<i>`, `<00:01.200>` and `{\an8}`, and with what it spells out.
 fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line.trim();
+    // Where the last of each is, so that one no other closes is not looked for again.
+    let (angle, brace) = (rest.rfind('>'), rest.rfind('}'));
+    let whole = rest.len();
     while let Some(at) = rest.find(['<', '{']) {
         let after = &rest[at + 1..];
-        let (close, tag) = if rest[at..].starts_with('<') {
+        let (close, last, tag) = if rest[at..].starts_with('<') {
             let named = |c: char| c.is_alphabetic() || c == '/';
-            let timed = |(time, _): (&str, &str)| time.contains(':') && seconds(time).is_some();
-            let tag = after.starts_with(named) || after.split_once('>').is_some_and(timed);
-            ('>', tag)
+            let timed = || {
+                let time = after.bytes().take(TIME).position(|b| b == b'>');
+                let time = time.map(|end| &after[..end]);
+                time.is_some_and(|time| time.contains(':') && seconds(time).is_some())
+            };
+            ('>', angle, after.starts_with(named) || timed())
         } else {
-            ('}', after.starts_with('\\'))
+            ('}', brace, after.starts_with('\\'))
         };
-        let end = rest[at..].find(close).filter(|_| tag);
+        let here = whole - rest.len() + at;
+        let closed = tag && last.is_some_and(|last| last > here);
+        let end = closed.then(|| rest[at..].find(close)).flatten();
         out.push_str(&rest[..at]);
         let next = end.map_or(at + 1, |end| at + end + 1);
         if end.is_none() {
@@ -404,18 +446,21 @@ impl Timeline {
         row.captions.as_ref().unwrap_or(&words.style)
     }
 
-    /// What a row of captions says, in seconds from the timeline's start.
+    /// What a row of captions says over what is exported, in seconds from where that starts, so a
+    /// file of them goes beside a film of a part.
     pub fn captions(&self, row: RowId) -> Vec<Caption> {
         let clips = self.row(row).map_or(&[][..], |row| &row.clips[..]);
+        let (first, last) = self.plays();
         clips
             .iter()
             .filter_map(|clip| {
                 let Source::Text(words) = &clip.source else {
                     return None;
                 };
-                Some(Caption {
-                    from: self.fps.seconds(clip.start),
-                    to: self.fps.seconds(clip.end()),
+                let (from, to) = (clip.start.max(first), clip.end().min(last));
+                (from < to).then(|| Caption {
+                    from: self.fps.seconds(from - first),
+                    to: self.fps.seconds(to - first),
                     text: words.text.clone(),
                 })
             })
@@ -467,7 +512,8 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
         if let Some(last) = row.clips.last_mut() {
             if last.start >= start {
                 if let Source::Text(words) = &mut last.source {
-                    words.text = format!("{}\n{}", words.text, caption.text);
+                    words.text.push('\n');
+                    words.text.push_str(&caption.text);
                 }
                 last.length = last.length.max(length);
                 continue;
@@ -562,6 +608,61 @@ mod tests {
             written(&read_once).starts_with(
                 "1\n00:00:01,000 --> 00:00:02,500\nHello there\nyou\n\n2\n00:01:02,040"
             )
+        );
+    }
+
+    /// A line of a million marks that nothing closes, and as many captions at one moment, take no
+    /// longer than reading them does.
+    #[test]
+    fn a_file_made_to_be_slow_is_not() {
+        let began = std::time::Instant::now();
+        for mark in ["<", "<b", "<0:", "{\\", "{\\<"] {
+            let line = mark.repeat(1_000_000 / mark.len());
+            assert_eq!(plain(&line), line);
+        }
+        let same = |i: usize| Caption {
+            from: 1.0,
+            to: 2.0,
+            text: i.to_string(),
+        };
+        let captions: Vec<_> = (0..200_000).map(same).collect();
+        let (changes, _) = captioning(&Timeline::default(), &captions);
+        let [Change::AddRow { row, .. }] = &changes[..] else {
+            panic!("one row");
+        };
+        assert_eq!(row.clips.len(), 1);
+        let took = began.elapsed();
+        assert!(took.as_secs() < 5, "{took:?}");
+    }
+
+    /// A film of a part has a file of captions that begins where it does.
+    #[test]
+    fn a_part_has_its_own_captions() {
+        let timeline = Timeline::default();
+        let line = |from: f64, to: f64, text: &str| Caption {
+            from,
+            to,
+            text: text.into(),
+        };
+        let all = [
+            line(0.0, 1.0, "before"),
+            line(1.0, 3.0, "into it"),
+            line(3.0, 4.0, "in it"),
+            line(4.0, 6.0, "out of it"),
+            line(6.0, 7.0, "after"),
+        ];
+        let (changes, row) = captioning(&timeline, &all);
+        let timeline = timeline.apply(&changes).unwrap();
+        assert_eq!(timeline.captions(row), all);
+        let part = [Change::Range(Some((60, 150)))];
+        let part = timeline.apply(&part).unwrap();
+        assert_eq!(
+            part.captions(row),
+            [
+                line(0.0, 1.0, "into it"),
+                line(1.0, 2.0, "in it"),
+                line(2.0, 3.0, "out of it"),
+            ]
         );
     }
 
@@ -713,11 +814,41 @@ mod tests {
     }
 
     #[test]
+    fn a_look_leaves_the_side_and_captions_their_size() {
+        let looks = Look::ready();
+        let mut names: Vec<_> = looks.iter().map(|look| &look.name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), looks.len(), "each has a name of its own");
+        let was = Style {
+            align: Align::Right,
+            size: 41,
+            ..Style::default()
+        };
+        for look in looks {
+            let own = look.on(&was, false);
+            assert_eq!((own.align, own.size), (Align::Right, look.style.size));
+            let caption = look.on(&was, true);
+            assert_eq!((caption.align, caption.size), (Align::Right, 41));
+            let but = |style: Style| Style {
+                align: look.style.align,
+                size: look.style.size,
+                ..style
+            };
+            assert_eq!(
+                (but(own), but(caption)),
+                (look.style.clone(), look.style.clone())
+            );
+        }
+    }
+
+    #[test]
     fn a_style_is_saved_as_a_person_would_write_it() {
-        let style = Style::ready().pop().unwrap().1;
-        let text = serde_json::to_string(&style).unwrap();
-        assert!(text.contains("\"#ffffffff\""), "{text}");
-        assert_eq!(serde_json::from_str::<Style>(&text).unwrap(), style);
+        for Look { style, .. } in Look::ready() {
+            let text = serde_json::to_string(style).unwrap();
+            assert!(text.contains("\"ink\":\"#"), "{text}");
+            assert_eq!(serde_json::from_str::<Style>(&text).unwrap(), *style);
+        }
         assert!(Ink::try_from("#12".to_owned()).is_err());
     }
 }

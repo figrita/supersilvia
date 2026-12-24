@@ -6,7 +6,7 @@
 
 use super::super::rows::time::stamp;
 use super::super::{Desk, Drawn, Ended, State, View, node_ctx, without};
-use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
+use super::{LEFT, RIGHT, Reframed, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::command::Command;
 use crate::graph::Node;
 use crate::nodes::output::{self as settings, GIF, PNG, RENDER_SETTINGS, SOUND, VIDEO};
@@ -125,8 +125,6 @@ fn shape(ui: &mut Ui, side: &mut Side, view: &View<'_>, out: &mut Drawn) {
             resolution::Pick::Size(w, h) => (w, h),
         });
         if let Some((w, h)) = picked.filter(|size| *size != frame) {
-            // Chosen by hand, so there is nothing to put back.
-            side.was = None;
             reframe(view, out, (w, h));
         }
         if popped.dismissed && !button.clicked() {
@@ -261,10 +259,8 @@ pub(super) fn export(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Dr
     scrolled(ui, "export panel", |ui| {
         let side = &mut desk.side;
         ui.add_space(8.0);
-        if side.was == Some(view.timeline.frame) {
-            // Undone, so there is nothing to put back.
-            side.was = None;
-        }
+        // Undone or chosen by hand since, there is nothing to put back.
+        side.reframed = side.reframed.filter(|r| r.made == view.timeline.frame);
         presets(ui, side, view, node.option("writer"), out);
         put_back(ui, side, view, out);
         ui.add_space(4.0);
@@ -432,9 +428,9 @@ fn presets(ui: &mut Ui, side: &mut Side, view: &View<'_>, writer: &str, out: &mu
             });
         }
         // From the timeline's own frame, whatever the last preset made of it.
-        let own = side.was.unwrap_or(frame);
-        let to = preset.frame(own);
-        side.was = (to != own).then_some(own);
+        let was = side.reframed.map_or(frame, |r| r.was);
+        let to = preset.frame(was);
+        side.reframed = (to != was).then_some(Reframed { was, made: to });
         if to != frame {
             reframe(view, out, to);
             let said = format!("The timeline is {}×{} now. Undo puts it back", to.0, to.1);
@@ -485,9 +481,9 @@ fn card(ui: &Ui, rect: Rect, preset: Preset, on: bool, view: &View<'_>) -> bool 
 /// What a preset did to the timeline's frame, and the way back. Before one has, what one would.
 fn put_back(ui: &mut Ui, side: &mut Side, view: &View<'_>, out: &mut Drawn) {
     let band = Rows::band(ui, OPTION_ROW_PITCH + 4.0);
-    let words = side.was.map_or_else(
+    let words = side.reframed.map_or_else(
         || "Upright and GIF change the timeline's frame".to_owned(),
-        |(w, h)| format!("The timeline was {w}×{h}"),
+        |Reframed { was: (w, h), .. }| format!("The timeline was {w}×{h}"),
     );
     ui.painter().text(
         pos2(band.min.x + LEFT, band.center().y),
@@ -498,11 +494,11 @@ fn put_back(ui: &mut Ui, side: &mut Side, view: &View<'_>, out: &mut Drawn) {
     );
     let line = ui.interact(band, ui.id().with("frame note"), Sense::hover());
     crate::ui::accessible(&line, WidgetType::Label, words);
-    if let Some((w, h)) = side.was
+    if let Some(Reframed { was, .. }) = side.reframed
         && rows(view).button(ui, band, "Put it back", "put the frame back")
     {
-        side.was = None;
-        reframe(view, out, (w, h));
+        side.reframed = None;
+        reframe(view, out, was);
     }
 }
 

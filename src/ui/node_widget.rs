@@ -1994,7 +1994,7 @@ pub fn mark_rect(band: Rect, zoom: f32, index: u8) -> Option<Rect> {
     })
 }
 
-/// One mark over a picture: the hover plate, the icon, the cursor and the accessibility name.
+/// One mark over a picture: its plate, the icon, the cursor and the accessibility name.
 ///
 /// Both places a picture is drawn call this — the node's own band, and the window that
 /// picture is popped out into — because the marks on the two are meant to read as one family
@@ -2020,13 +2020,14 @@ pub fn picture_mark(
         .on_hover_cursor(eframe::egui::CursorIcon::PointingHand);
     crate::ui::accessible(&w, WidgetType::Button, &name);
     if let Some(tint) = tint {
-        if w.hovered() {
-            ui.painter().rect_filled(
-                rect,
-                CornerRadius::same(crate::ui::theme::RADIUS_SM),
-                theme.bg_hover(),
-            );
-        }
+        // A plate under it either way: a mark in the text's color is lost on a picture as bright.
+        let plate = if w.hovered() {
+            theme.bg_hover()
+        } else {
+            theme.bg_primary().gamma_multiply(0.75)
+        };
+        let round = CornerRadius::same(crate::ui::theme::RADIUS_SM);
+        ui.painter().rect_filled(rect, round, plate);
         draw(ui.painter(), rect, tint);
     }
     w

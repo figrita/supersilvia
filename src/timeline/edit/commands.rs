@@ -4,9 +4,9 @@
 //! freezing a frame, one file for another.
 //!
 //! **Nothing here happens by itself.** A move leaves a gap and a cut leaves everything where it
-//! was; what moves the rest of a row is asked for each time. What is linked to a clip that moves
-//! goes with it, so a sound stays with its picture, and the most that may move is what every one
-//! of them has room for.
+//! was; what moves the rest of a row is asked for each time, or by the switch that has every edit
+//! do so ([`super::ripple`]). What is linked to a clip that moves goes with it, so a sound stays
+//! with its picture, and the most that may move is what every one of them has room for.
 
 use super::{
     Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
@@ -16,7 +16,7 @@ use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, RowKind, Shape, Sou
 use std::collections::{BTreeMap, BTreeSet};
 
 /// As much of `by` as `fits`: none of it always does, and nothing does past where it stops.
-fn as_far(by: Frames, fits: impl Fn(Frames) -> bool) -> Frames {
+pub(super) fn as_far(by: Frames, fits: impl Fn(Frames) -> bool) -> Frames {
     if fits(by) {
         return by;
     }
@@ -33,28 +33,31 @@ fn as_far(by: Frames, fits: impl Fn(Frames) -> bool) -> Frames {
 }
 
 /// `ids` and nothing linked to them, `by` frames along on the rows they are on.
-fn shifted(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> Vec<Change> {
+pub(super) fn shifted(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> Vec<Change> {
     setting(timeline, ids, |clip| clip.start += by)
+}
+
+/// Whether the same clips are in the same order on every row and no two are further over each other
+/// than they were. Two that cross already may be, with `further`.
+pub(super) fn apart(was: &Timeline, is: &Timeline, further: bool) -> bool {
+    let mut rows = was.rows.iter().zip(&is.rows);
+    rows.all(|(was, is)| {
+        let mut pairs = was.clips.windows(2).zip(is.clips.windows(2));
+        pairs.all(|(was, is)| {
+            let over = |pair: &[Clip]| (pair[0].end() - pair[1].start).max(0);
+            let same = was[0].id == is[0].id && was[1].id == is[1].id;
+            same && (over(is) <= over(was) || (further && over(was) > 0))
+        })
+    })
 }
 
 /// As much of `by` as `ids` can go along together before one of them would meet a clip that is not
 /// one of them. Two that cross already cross no further, or, with `further`, as far as a row lets
 /// them.
 fn along(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames, further: bool) -> Frames {
-    let apart = |then: &Timeline| {
-        let mut rows = timeline.rows.iter().zip(&then.rows);
-        rows.all(|(was, is)| {
-            let mut pairs = was.clips.windows(2).zip(is.clips.windows(2));
-            pairs.all(|(was, is)| {
-                let over = |pair: &[Clip]| (pair[0].end() - pair[1].start).max(0);
-                let same = was[0].id == is[0].id && was[1].id == is[1].id;
-                same && (over(is) <= over(was) || (further && over(was) > 0))
-            })
-        })
-    };
     as_far(by, |by| {
         let then = timeline.apply(&shifted(timeline, ids, by));
-        then.is_ok_and(|then| apart(&then))
+        then.is_ok_and(|then| apart(timeline, &then, further))
     })
 }
 
@@ -91,10 +94,17 @@ pub fn closing(timeline: &Timeline, row: RowId, at: Frames) -> Vec<Change> {
 /// Take `ids` and what is linked to them out, and close the gap each leaves on its row, as
 /// [`closing`] does.
 pub fn extracting(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
+    let extracted = extracted(timeline, ids);
+    extracted.map_or_else(Vec::new, |(then, ids)| restating(timeline, &then, &ids))
+}
+
+/// The timeline that leaves, and the clips it changes.
+pub(super) fn extracted(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+) -> Option<(Timeline, BTreeSet<ClipId>)> {
     let gone = timeline.with_links(ids);
-    let Ok(mut then) = timeline.apply(&removing(timeline, ids)) else {
-        return Vec::new();
-    };
+    let mut then = timeline.apply(&removing(timeline, ids)).ok()?;
     let mut gaps: Vec<(Frames, RowId, Option<ClipId>)> = Vec::new();
     for row in &timeline.rows {
         let mut before = None;
@@ -116,7 +126,7 @@ pub fn extracting(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
             then = closed;
         }
     }
-    restating(timeline, &then, &ids)
+    Some((then, ids))
 }
 
 /// The clips under `at` with one end of each there: `ids` and what is linked to them, or every one

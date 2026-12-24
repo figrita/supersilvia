@@ -41,7 +41,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            8,
+                            9,
                             "#000000ff"
                           ]
                         }
@@ -65,7 +65,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            8,
+                            9,
                             "#000000ff"
                           ]
                         }
@@ -89,7 +89,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            8,
+                            9,
                             "#000000ff"
                           ]
                         }
@@ -113,7 +113,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            8,
+                            9,
                             "#000000ff"
                           ]
                         }
@@ -137,7 +137,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            8,
+                            9,
                             "#000000ff"
                           ]
                         }
@@ -157,7 +157,7 @@
                   "align": "center",
                   "ink": "#ffffffff",
                   "outline": [
-                    8,
+                    9,
                     "#000000ff"
                   ],
                   "lit": "#ffd60aff"
@@ -180,7 +180,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            16,
+                            8,
                             "#0b0f2aff"
                           ]
                         }
@@ -209,7 +209,7 @@
                           "align": "center",
                           "ink": "#ffffffff",
                           "outline": [
-                            14,
+                            8,
                             "#120b24ff"
                           ]
                         }

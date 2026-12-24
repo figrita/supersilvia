@@ -23,15 +23,15 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 985.0;
+const METERED: f32 = 1015.0;
 
 /// The width of the bar under which the length, the captions, the words, the color with the zoom,
 /// and the voice are left out.
-const NARROW: f32 = 865.0;
-const CAPTIONED: f32 = 785.0;
-const WORDED: f32 = 705.0;
-const LEAST: f32 = 645.0;
-const VOICED: f32 = 450.0;
+const NARROW: f32 = 895.0;
+const CAPTIONED: f32 = 815.0;
+const WORDED: f32 = 735.0;
+const LEAST: f32 = 675.0;
+const VOICED: f32 = 480.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -62,7 +62,7 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     } else {
         "Show the picture"
     };
-    if switch(&mut right, Icon::Above, does, shown).clicked() {
+    if switch(&mut right, Icon::Above, (does, does), shown).clicked() {
         acts.desk.picture = !shown;
         // What makes a file is beside the picture, and goes with it.
         acts.desk.exporting &= !shown;
@@ -140,7 +140,7 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if while_open(ui, acts, to_start).clicked() {
         acts.seek(0);
     }
-    let (icon, does) = if acts.rate() != 0 {
+    let (icon, does) = if acts.goes() {
         (Icon::Pause, "Pause")
     } else {
         (Icon::TriangleRight, "Play")
@@ -150,7 +150,7 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
         acts.play_pause();
     }
     let looping = acts.view.timeline.looping;
-    let round = |ui: &mut Ui| switch(ui, Icon::Repeat, "Loop", looping);
+    let round = |ui: &mut Ui| switch(ui, Icon::Repeat, ("Loop", "Loop"), looping);
     if while_open(ui, acts, round).clicked() {
         acts.loop_on();
     }
@@ -233,10 +233,19 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
 fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let ctx = ui.ctx().clone();
     let catching = acts.desk.catching;
-    let magnet = switch(ui, Icon::Magnet, "Catch on edges", catching);
+    let edges = "Catch on edges";
+    let magnet = switch(ui, Icon::Magnet, (edges, edges), catching);
     let magnet = magnet.on_hover_text("Hold Shift in a drag to pass them by");
     if magnet.clicked() {
         acts.desk.catching = !catching;
+    }
+    let rippling = acts.desk.rippling();
+    let tip = format!(
+        "Ripple: what comes after an edit moves with it ({})",
+        said(&ctx, &keys::RIPPLE)
+    );
+    if switch(ui, Icon::Ripple, ("Ripple", &tip), rippling).clicked() {
+        acts.ripple();
     }
     let tip = format!("Cut at the playhead ({})", said(&ctx, &keys::CUT));
     if button(ui, Icon::Cut, "Cut at the playhead", &tip).clicked() {
@@ -303,8 +312,8 @@ fn button(ui: &mut Ui, icon: Icon, name: &str, tip: &str) -> Response {
     response.on_hover_text(tip)
 }
 
-/// A button that is on or off, lit while it is on.
-fn switch(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {
+/// A button that is on or off, lit while it is on: what it is called, and what its tooltip says.
+fn switch(ui: &mut Ui, icon: Icon, (name, tip): (&str, &str), on: bool) -> Response {
     let high = ui.spacing().interact_size.y;
     let pad = ui.spacing().button_padding;
     let atom = vec2((high - 2.0 * pad.x).max(0.0), (high - 2.0 * pad.y).max(0.0));
@@ -326,5 +335,5 @@ fn switch(ui: &mut Ui, icon: Icon, name: &str, on: bool) -> Response {
     let enabled = ui.is_enabled();
     response.widget_info(|| WidgetInfo::selected(WidgetType::Button, enabled, on, name));
     crate::ui::pointing(&response);
-    response.on_hover_text(name)
+    response.on_hover_text(tip)
 }

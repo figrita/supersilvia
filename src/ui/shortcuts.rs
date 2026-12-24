@@ -203,6 +203,10 @@ pub const TABLE: &[Group] = &[
                 &[edit::TRIM_START, edit::TRIM_END],
                 "The start or the end of the same clips to the playhead",
             ),
+            one(
+                edit::RIPPLE,
+                "Ripple: what comes after an edit moves with it, or not",
+            ),
             any(
                 &[
                     edit::NUDGE_BACK,
@@ -214,11 +218,11 @@ pub const TABLE: &[Group] = &[
             ),
             any(
                 &[keys::DELETE, keys::DELETE_BACK],
-                "Delete the selection, and leave the gap",
+                "Delete the selection, and leave the gap; rippling, close it",
             ),
             any(
-                &[edit::DELETE_CLOSING, edit::DELETE_CLOSING_BACK],
-                "Delete the selection, and close the gap",
+                &[edit::DELETE_OTHER, edit::DELETE_OTHER_BACK],
+                "Delete the selection, and close the gap; rippling, leave it",
             ),
             any(
                 &[keys::COPY, keys::CUT, keys::PASTE],
