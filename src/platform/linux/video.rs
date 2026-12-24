@@ -271,23 +271,25 @@ pub fn one_display(pipeline: &gst::Pipeline) {
     }
 }
 
-/// A VA-API display, as an element that has opened one hands it on. `None` where there is none.
+/// A VA-API display, as the first element that hands on the one it has opened gives it: a decoder
+/// does and a mixer does not. `None` where there is none.
 fn open_display() -> Option<gst::Context> {
     let named = |f: gst::PluginFeature| f.downcast::<gst::ElementFactory>().ok();
     let elements = gst::Registry::get().features_by_plugin("va");
-    let mut elements = elements.into_iter().filter_map(named);
-    let element = elements.find(|f| !f.name().contains("renderD"))?;
-    let pipeline = gst::Pipeline::new();
-    pipeline.add(&element.create().build().ok()?).ok()?;
-    let opened = pipeline.set_state(gst::State::Ready);
-    let said = pipeline.bus()?.iter().find_map(|message| {
-        let gst::MessageView::HaveContext(have) = message.view() else {
-            return None;
-        };
-        Some(have.context()).filter(|c| c.context_type() == "gst.va.display.handle")
-    });
-    let _ = pipeline.set_state(gst::State::Null);
-    opened.ok().and(said)
+    let elements = elements.into_iter().filter_map(named);
+    let mut elements = elements.filter(|f| !f.name().contains("renderD"));
+    elements.find_map(|element| {
+        let pipeline = gst::Pipeline::new();
+        pipeline.add(&element.create().build().ok()?).ok()?;
+        let _ = pipeline.set_state(gst::State::Ready);
+        let bus = pipeline.bus()?;
+        let said = bus.iter().find_map(|message| match message.view() {
+            gst::MessageView::HaveContext(have) => Some(have.context()),
+            _ => None,
+        });
+        let _ = pipeline.set_state(gst::State::Null);
+        said.filter(|context| context.context_type() == "gst.va.display.handle")
+    })
 }
 
 /// Nothing: the frames a zero-copy pipeline makes need no device handed to it here.
@@ -390,6 +392,7 @@ mod tests {
             eprintln!("no VA-API here; skipping");
             return;
         }
+        assert!(open_display().is_some());
         std::thread::scope(|threads| {
             for _ in 0..8 {
                 threads.spawn(|| {
