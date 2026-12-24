@@ -151,12 +151,18 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// Play where it stands, and stop where it goes, at whatever rate.
+    /// Whether there is something to stop: a playhead that goes, at whatever rate, or a voice being
+    /// recorded, which waits for its input before the playhead does.
+    pub fn goes(&self) -> bool {
+        self.rate() != 0 || self.view.voice.now.is_some()
+    }
+
+    /// Play where it stands, and stop where it goes.
     pub fn play_pause(&mut self) {
-        if self.view.voice.now.is_none() && self.rate() == 0 {
-            self.play();
-        } else {
+        if self.goes() {
             self.stop();
+        } else {
+            self.play();
         }
     }
 

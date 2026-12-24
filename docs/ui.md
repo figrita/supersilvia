@@ -3030,6 +3030,16 @@ tick *may* write is a node's own number controls and its `Runtime` options, whic
 `slimemold`'s `Randomize` and [the presets](#options-and-the-file-button) are action inputs —
 see [decisions.md](decisions.md#a-button-that-writes-its-nodes-settings).
 
+## Tiles
+
+**Ready-made choices are a grid of pictures** (`ui/tiles.rs`), each of what it does, with its name
+under it. The caller gives the rect, the zoom and how many are side by side, and paints each
+picture in the place it is handed; how tall the grid is comes from those alone
+(`Grid::height`), so a node's body can leave the room for it and a picture that is not made yet
+moves nothing. The one in use has an edge in the main color, and none has where what is set is
+nobody's but the person's own. A tile is called by the grid's name and its own, `look Outline`, and
+says whether it is the one in use. A click on that one asks for nothing.
+
 ## The throb on a firing
 
 **An action is a moment, and a moment with nothing drawn is invisible.** So when an action
@@ -4519,7 +4529,8 @@ that, since showing one would be listening.
 **The timeline plays from its playhead while the voice is said** (`app/timeline/voice.rs`). It waits
 at the start until the input has given a tenth of a second, so a slow one loses no words, and goes on
 past its own end, where it neither stops nor loops until this is over. The button has a red dot and
-the time in it, at the size it always is, and is what stops it, as `Space` and the pause button are.
+the time in it, at the size it always is, and is what stops it, as `Space`, `K` and the pause
+button are.
 `Escape` throws the voice away and puts the playhead back. The clip grows on its row with its wave
 under it. The timeline is not edited until it is over: the rows are drawn from it with the clip as it
 would be by now, and nothing else on the tab can be changed meanwhile, Export… among it.

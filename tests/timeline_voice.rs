@@ -185,6 +185,7 @@ fn a_voice_is_recorded_from_the_bar_and_stopped_with_space() {
     let (button, play) = (tab.rect(BUTTON), tab.rect("Play"));
     tab.press(BUTTON);
     tab.press(RECORD);
+    assert!(tab.is_there("Pause"), "from the first, before it plays");
     tab.until("said", |tab| tab.head() > 1.2);
     let now: Vec<Rect> = kept.iter().map(|name| tab.rect(name)).collect();
     assert_eq!(before, now);

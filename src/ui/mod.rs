@@ -50,6 +50,7 @@ pub mod surface;
 pub mod tabs;
 pub mod text;
 pub mod theme;
+pub mod tiles;
 pub mod timecode;
 pub mod timeline;
 

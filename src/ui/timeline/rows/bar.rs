@@ -140,7 +140,7 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if while_open(ui, acts, to_start).clicked() {
         acts.seek(0);
     }
-    let (icon, does) = if acts.rate() != 0 {
+    let (icon, does) = if acts.goes() {
         (Icon::Pause, "Pause")
     } else {
         (Icon::TriangleRight, "Play")
