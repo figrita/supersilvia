@@ -2930,53 +2930,6 @@ fn scored<'a>() -> Tab<'a> {
 }
 
 #[test]
-fn sounds_are_set_by_how_loud_they_are_from_their_menu() {
-    let mut h = scored();
-    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
-    let song = at(&h, 200.0, "Sound 2");
-    right_click(&mut h, song);
-    choose_in(&mut h, "Volume", "Dip under other sounds");
-    let dipped = of(&h, 50);
-    let volumes = [0, 20, 60, 200].map(|at| dipped.knob(Knob::Volume, at));
-    assert_eq!(volumes, [1.0, 0.25, 0.25, 1.0]);
-    assert_eq!(of(&h, 11).knob(Knob::Volume, 20), 1.0);
-    undo(&mut h, "Dip under other sounds");
-
-    // A video's menu is for its own sound, which the song is over.
-    let picture = at(&h, 30.0, "Picture 1");
-    right_click(&mut h, picture);
-    choose_in(&mut h, "Volume", "Normalize");
-    let volume = of(&h, 11).knob(Knob::Volume, 20);
-    assert!(volume > 0.85 && volume < 1.5, "{volume}");
-    assert!(of(&h, 10).knobs.is_empty(), "the picture has none");
-    undo(&mut h, "Normalize volume");
-
-    // With no other sound over it there is nothing to dip under.
-    key(&mut h, Modifiers::COMMAND, Key::A);
-    right_click(&mut h, song);
-    h.get_by_label("Volume").hover();
-    h.run_steps(4);
-    assert!(is_off(&h, "Dip under other sounds"));
-    bare(&mut h, Key::Escape);
-    bare(&mut h, Key::Escape);
-
-    // The panel has both beside Level, for what is chosen.
-    key(&mut h, Modifiers::COMMAND, Key::A);
-    h.state_mut().desk.picture = true;
-    h.set_size(vec2(1016.0, 1600.0));
-    h.run_steps(3);
-    choose(&mut h, "dip under other sounds");
-    let told = h.state_mut().said.take();
-    assert_eq!(told.as_deref(), Some("Nothing is heard over it."));
-    choose(&mut h, "normalize the volume");
-    assert!((of(&h, 11).knob(Knob::Volume, 20) - volume).abs() < 1e-6);
-    choose(&mut h, "normalize the volume");
-    let told = h.state_mut().said.take();
-    assert_eq!(told.as_deref(), Some("It is as loud as it goes."));
-    undo(&mut h, "Normalize volume");
-}
-
-#[test]
 fn a_clip_is_given_the_look_of_the_one_copied() {
     let mut h = two();
     let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();

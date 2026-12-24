@@ -60,7 +60,7 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
     film cut where its picture changes.
   - Key out a green screen, mask a part of the picture, split the screen, and move anything with
     keyframes. Color by hand, with a ready-made look or with a `.cube` file.
-  - Record a voice over it, clean the room out of it, and dip the music under it.
+  - Record a voice over it and clean the room out of it.
   - Export a video, an upright one, a GIF or a PNG sequence with transparency.
 - **Rendering.** An Output can render to a video file through the GPU's hardware encoder, a
   PNG sequence or an animated GIF, a frame at a time so nothing is dropped. Snap saves one

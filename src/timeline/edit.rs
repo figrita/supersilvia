@@ -38,8 +38,6 @@ mod lasting;
 pub use lasting::lasting;
 mod layout;
 pub use layout::{Cell, Layout, gapping, laying, layout_of, layouts, sharing};
-mod level;
-pub use level::{dipping, dips, leveling};
 mod motion;
 pub mod ripple;
 pub use motion::{Motion, animating, motion_of};

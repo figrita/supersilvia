@@ -7,7 +7,7 @@ use super::acts::Acts;
 use super::{Named, Rename};
 use super::{beats, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{are_off, closing, dips, ending, freezing, from_on};
+use crate::timeline::edit::{are_off, closing, ending, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
@@ -145,31 +145,11 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
-    sound(ui, acts);
-    patch(ui, acts, clip);
-}
-
-/// The volume of a selection's sounds, by how loud they are.
-fn sound(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
-    let sounds = acts.sounds();
-    if sounds.is_empty() {
-        return;
-    }
-    ui.add_enabled_ui(acts.open(), |ui| {
-        icon::submenu_button(ui, "Volume", |ui| {
-            if entry(ui, "Normalize", None, true) {
-                acts.level();
-            }
-            let dips = dips(acts.view.timeline, &sounds);
-            if entry(ui, "Dip under other sounds", None, dips) {
-                acts.dip();
-            }
-        });
-    });
-    let long = !ending(acts.view.timeline, &sounds).is_empty();
-    if long && entry(ui, "End with the pictures", None, acts.open()) {
+    let long = !ending(timeline, &acts.sounds()).is_empty();
+    if long && entry(ui, "End with the pictures", None, open) {
         acts.end_with_pictures();
     }
+    patch(ui, acts, clip);
 }
 
 /// The pictures of a selection cut to the beats of the music.

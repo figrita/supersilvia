@@ -4719,16 +4719,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
   Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
   **Export…** always stay.
-- **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
-  sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
-  same loudness the rows draw, so it is down for the words and not for the room, and stays down
-  through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
-  it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
-  moment of what is played is a decibel under full, up to four times what was recorded
-  (`edit::leveling`). A video's menu has both for its own sound, and the panel has them beside *Level*
-  under *Volume* (`ui/timeline/heard.rs`). **End with the pictures** is there
-  for a sound that goes on past the last picture: it ends with it, fading out over its last second
-  (`edit::ending`).
+- **End with the pictures** is in the menu of a sound that goes on past the last picture: it ends
+  with it, fading out over its last second (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
   cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the

@@ -3,7 +3,7 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, heard, speeds};
+use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
@@ -298,16 +298,6 @@ impl Acts<'_, '_> {
     /// Whether there are any to paste.
     pub fn dresses(&self) -> bool {
         matches!(self.view.clipboard, Clipboard::Here(_))
-    }
-
-    /// The selected sounds down while another is heard over them.
-    pub fn dip(&mut self) {
-        heard::dip(self.view, &self.sounds(), self.out);
-    }
-
-    /// The selected sounds as loud as they go.
-    pub fn level(&mut self) {
-        heard::level(self.view, &self.sounds(), self.out);
     }
 
     /// The selected sounds end with the pictures.

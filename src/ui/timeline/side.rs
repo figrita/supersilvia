@@ -505,34 +505,12 @@ impl Rows<'_> {
 
     /// A button at the far end of a row, which does what the word says.
     fn button(self, ui: &mut Ui, band: Rect, word: &str, name: &str) -> bool {
-        let rect = self.at_end(ui, band, 0.0, word);
+        let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
+        let tall = SELECT_HEIGHT * ZOOM;
+        let right = band.max.x - RIGHT - self.end;
+        let at = pos2(right - wide, band.center().y - tall * 0.5);
+        let rect = Rect::from_min_size(at, vec2(wide, tall));
         press::click(ui, rect, word, name, self.theme, ZOOM)
-    }
-
-    /// Two of them, each its word, its name and what it says under the pointer. Which was clicked.
-    fn two_buttons(self, ui: &mut Ui, band: Rect, two: [[&str; 3]; 2]) -> Option<usize> {
-        let mut room = 0.0;
-        let mut clicked = None;
-        for (n, [word, name, says]) in two.into_iter().enumerate().rev() {
-            let rect = self.at_end(ui, band, room, word);
-            room += rect.width() + 4.0 * ZOOM;
-            let face = press::Face::Plain;
-            let button = press::click_response(ui, rect, word, name, self.theme, ZOOM, face);
-            if button.on_hover_text(says).clicked() {
-                clicked = Some(n);
-            }
-        }
-        clicked
-    }
-
-    /// Where a button with this word is, with this much room between it and the end of its row.
-    fn at_end(self, ui: &Ui, band: Rect, room: f32, word: &str) -> Rect {
-        let size = vec2(
-            press::choice_width(ui.ctx(), &[word], ZOOM),
-            SELECT_HEIGHT * ZOOM,
-        );
-        let right = band.max.x - RIGHT - self.end - room;
-        Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size)
     }
 }
 
