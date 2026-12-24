@@ -253,8 +253,8 @@ A **text clip** has the Text node's face, size and alignment, with a fill, an ou
 behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
 person's own are saved beside them.
 
-**Captions** are text clips on a row of their own, one style for all of them, typed in a list with
-their times beside them. A `.srt` file is read and written. A style can light each word in
+**Captions** are text clips on a row of their own in front of the pictures, one style for all of
+them, typed in a list with their times beside them. A `.srt` file is read and written. A style can light each word in
 turn, spread over the line's time by the length of the words. Nothing listens and writes them down:
 see [what it weighs](#what-it-weighs).
 
@@ -267,7 +267,8 @@ together, and unlinked with one click. A sound clip has a volume, two fades and 
 row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
 
 **Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
-with the speed as tape does, which is what a scrub sounds like either way.
+with the speed as tape does, which is what a scrub sounds like either way. At any speed it stays in
+its place, and is as long as the clips beside it leave room for.
 
 **The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and

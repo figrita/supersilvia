@@ -4233,12 +4233,17 @@ letting go puts it back and leaves none.
   dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
-  it half a second. Beside the speed of a clip with sound is *Keep pitch*, which is the sound's
-  with either of a linked pair chosen. **The diamond at the end of a number is its keys**: hollow
+  it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
+  *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
+  stays in its place** (`edit::speeding`): a slower one gets no longer than up to where the next
+  begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
+  the one before it, which keeps the transition between them. Its speed is then what plays all of
+  its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
   ones before and after. A number is read and set at the playhead, or with the playhead outside
-  the clip, at the end nearest it.
+  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
+  wheel or a key does to it after is another.
 - **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
   what draws them on a node.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
@@ -4330,8 +4335,12 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   edge to edge.
 - **The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
   there has the clip under it: a double click opens one anywhere but on a key, its ends included.
-- **Only words go on a row of captions**, and look there as the row says. Anything else let go of
-  over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **Captions stay in front.** Only words go on a row of captions, and look there as the row says.
+  Anything else let go of over one or past it stays behind it, and a row made for a picture, by a
+  drag, a drop, a paste or a copy, is behind the captions in front of where it was to go. In front
+  of them is only what a hand puts on a row there. Lines of captions stay on their row while
+  pictures chosen with them go up or down, and one put where another is said is on another row of
+  the same look. Taken off the captions, a line keeps the look it had.
 - **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
   brings back what is after it on that row to meet what is before it (`edit::closing`), and
   `Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What

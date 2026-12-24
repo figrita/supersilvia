@@ -243,12 +243,123 @@ fn lifted(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Seated> {
         .collect()
 }
 
-/// The changes that put `clips` down, each on its row or, where any of its kind has no room, all
-/// of that kind one further out until they have. Rows that are not there yet are made.
+/// Clips by how far out they are to be.
+type Levels = BTreeMap<usize, Vec<Clip>>;
+
+/// The rows clips of one sort go down on: the ones there are, from the middle out, and where one
+/// is made when none of those has the room.
+struct Tier<'a> {
+    kind: RowKind,
+    rows: Vec<&'a Row>,
+    /// Where a new one is down the timeline, and its look where these are rows of captions.
+    new: usize,
+    look: Option<&'a Style>,
+    /// The clips by where among `rows` they are to be. Past the last is on a new one.
+    clips: Levels,
+}
+
+impl<'a> Tier<'a> {
+    fn sounds(timeline: &'a Timeline, clips: Levels) -> Self {
+        Self {
+            kind: RowKind::Sound,
+            rows: timeline.outward(RowKind::Sound),
+            new: usize::MAX,
+            look: None,
+            clips,
+        }
+    }
+
+    /// The rows of captions, for words that are to be on some of them.
+    fn lines(timeline: &'a Timeline, clips: Levels) -> Self {
+        let all = timeline.outward(RowKind::Picture);
+        let levels: Vec<usize> = (0..all.len())
+            .filter(|level| all[*level].captions.is_some())
+            .collect();
+        let on = |level: usize| levels.partition_point(|l| *l < level);
+        let front = levels.last().map_or(0, |level| level + 1);
+        let top = clips.keys().last().and_then(|level| all.get(*level));
+        Self {
+            kind: RowKind::Picture,
+            rows: levels.iter().map(|level| all[*level]).collect(),
+            new: all.len() - front,
+            look: top.and_then(|row| row.captions.as_ref()),
+            clips: (clips.into_iter().map(|(level, c)| (on(level), c))).collect(),
+        }
+    }
+
+    /// The rows of pictures as far as the captions in front of where `clips` are to be. What is
+    /// let go of over captions, or past the last row, is behind the captions there.
+    fn pictures(timeline: &'a Timeline, clips: Levels) -> Self {
+        let all = timeline.outward(RowKind::Picture);
+        let free = |level: &usize| all[*level].captions.is_none();
+        let top = clips.keys().last().map_or(0, |level| level + 1);
+        let under = (0..top.min(all.len())).rfind(free);
+        let under = under.or_else(|| (0..all.len()).find(free));
+        // As far as the captions, or behind them all where nothing else is there.
+        let wall = under.map_or(0, |under| {
+            let captions = (under..all.len()).find(|level| !free(level));
+            captions.unwrap_or(all.len())
+        });
+        let rows: Vec<&Row> = (0..wall).filter(free).map(|level| all[level]).collect();
+        let on = |level: usize| {
+            let inside = (0..level.min(all.len())).filter(free).count();
+            match all.get(level) {
+                Some(row) if row.captions.is_some() => inside.saturating_sub(1),
+                Some(_) => inside,
+                None => rows.len() + level - all.len(),
+            }
+        };
+        // Those that were on rows of their own stay so, the inner ones giving way.
+        let mut placed: Vec<(i64, Vec<Clip>)> = Vec::new();
+        for (level, clips) in clips.into_iter().rev() {
+            let most = placed.last().map_or(i64::MAX, |(out, _)| out - 1);
+            placed.push(((on(level) as i64).min(most), clips));
+        }
+        let short = placed.last().map_or(0, |(at, _)| (-at).max(0));
+        let clips = placed.into_iter();
+        Self {
+            kind: RowKind::Picture,
+            new: all.len() - wall,
+            look: None,
+            clips: clips.map(|(at, c)| ((at + short) as usize, c)).collect(),
+            rows,
+        }
+    }
+
+    /// Whether `clips` fit on the row `level` out, beside what stays there: all but `lifted`, each
+    /// `beside` each of them.
+    fn fits(
+        &self,
+        level: usize,
+        clips: &[Clip],
+        lifted: &BTreeSet<ClipId>,
+        beside: impl Fn(&Clip, &Clip) -> bool,
+    ) -> bool {
+        let mut row = Row::new(RowId(0), self.kind);
+        let stay = self.rows.get(level).map_or(&[][..], |r| &r.clips[..]);
+        let stay = stay.iter().filter(|c| !lifted.contains(&c.id));
+        let mut each = (stay.clone()).flat_map(|c| clips.iter().map(move |new| (c, new)));
+        if !each.all(|(stays, new)| beside(stays, new)) {
+            return false;
+        }
+        row.clips = stay.chain(clips).cloned().collect();
+        row.clips.sort_by_key(|c| c.start);
+        row.check().is_ok()
+    }
+}
+
+/// A line of captions as it is on `row`, for where it is no longer among them.
+fn keep_look(row: &Row, clip: &mut Clip) {
+    if let (Some(look), Source::Text(words)) = (&row.captions, &mut clip.source) {
+        words.style.clone_from(look);
+    }
+}
+
+/// The changes that put `clips` down, each on its row or, where any of its sort has no room, all
+/// of that sort one further out until they have. Rows that are not there yet are made.
 ///
-/// Over a row that does not take one of them, captions under anything but words, they go to the
-/// nearest that do, inward before outward: a hand is on the captions because they are in front of
-/// where it is going.
+/// **Pictures stay behind the captions in front of them**, and a new row of them is made there.
+/// Words put on captions are captions: with no room there, on another row of them.
 fn seat(timeline: &Timeline, clips: Vec<Seated>) -> Vec<Change> {
     seated(timeline, clips, |_, _| true)
 }
@@ -265,71 +376,60 @@ fn seated(
         .iter()
         .map(|(_, _, c)| c.id.0.max(c.link.unwrap_or(0)));
     let mut next = named.chain([timeline.next() - 1]).max().unwrap_or(0) + 1;
-    let mut kinds: BTreeMap<bool, BTreeMap<usize, Vec<Clip>>> = BTreeMap::new();
-    for (kind, level, clip) in clips {
-        let levels = kinds.entry(kind == RowKind::Sound).or_default();
-        levels.entry(level).or_default().push(clip);
-    }
-    let mut changes = Vec::new();
-    for (sound, levels) in kinds {
-        let kind = if sound {
-            RowKind::Sound
+    let all = timeline.outward(RowKind::Picture);
+    // Words from among pictures are captions where they are put, but not beside lines that are.
+    let some = lifted.iter().any(|id| is_line(timeline, *id));
+    let line = |level: usize, clip: &Clip| {
+        let onto = all.get(level).is_some_and(|row| row.captions.is_some());
+        let words = matches!(clip.source, Source::Text(_));
+        onto && words && (!some || is_line(timeline, clip.id))
+    };
+    let (mut sounds, mut lines, mut pictures) = (Levels::new(), Levels::new(), Levels::new());
+    for (kind, level, mut clip) in clips {
+        let to = if kind == RowKind::Sound {
+            &mut sounds
+        } else if line(level, &clip) {
+            &mut lines
         } else {
-            RowKind::Picture
-        };
-        let rows = timeline.outward(kind);
-        // Whether `clips` fit beside what stays on the row at `level`.
-        let fits = |level: usize, clips: &[Clip]| {
-            let mut row = Row::new(RowId(0), kind);
-            let stay = rows.get(level).map_or(&[][..], |r| &r.clips[..]);
-            let stay = stay.iter().filter(|c| !lifted.contains(&c.id));
-            let mut each = stay
-                .clone()
-                .flat_map(|c| clips.iter().map(move |new| (c, new)));
-            if !each.all(|(stays, new)| beside(stays, new)) {
-                return false;
+            if let Some((row, _)) = timeline.find(clip.id) {
+                keep_look(row, &mut clip);
             }
-            row.clips = stay.chain(clips).cloned().collect();
-            row.clips.sort_by_key(|c| c.start);
-            row.captions = rows.get(level).and_then(|r| r.captions.clone());
-            row.check().is_ok()
+            &mut pictures
         };
-        let barred = levels.iter().any(|(level, clips)| {
-            let row = rows.get(*level);
-            row.is_some_and(|row| clips.iter().any(|c| !row.takes(&c.source)))
-        });
-        let mut near = (0..=rows.len() as i64).flat_map(|far| {
-            let inward = (barred && far > 0).then_some(-far);
-            inward.into_iter().chain([far])
-        });
-        let at = |level: usize, out: i64| usize::try_from(level as i64 + out).ok();
-        let all_fit = |out: &i64| {
-            let mut levels = levels.iter();
-            levels.all(|(level, clips)| at(*level, *out).is_some_and(|level| fits(level, clips)))
+        to.entry(level).or_default().push(clip);
+    }
+    let mut tiers = vec![
+        Tier::sounds(timeline, sounds),
+        Tier::lines(timeline, lines),
+        Tier::pictures(timeline, pictures),
+    ];
+    // The furthest down first, so what one makes leaves where the next does as it was.
+    tiers.sort_by_key(|tier| std::cmp::Reverse(tier.new));
+
+    let mut changes = Vec::new();
+    for tier in tiers {
+        let Some(top) = tier.clips.keys().last() else {
+            continue;
+        };
+        let fit = |out: &usize| {
+            let mut levels = tier.clips.iter();
+            levels.all(|(level, clips)| tier.fits(level + out, clips, &lifted, &beside))
         };
         // Past the last row nothing that stays is in the way. Clips held together can be in each
         // other's, as a sound that has become shorter than the one it crossed, and go nowhere.
-        let Some(out) = near.find(all_fit) else {
+        let Some(out) = (0..=tier.rows.len()).find(fit) else {
             return Vec::new();
         };
-        let level = |level: usize| at(level, out).unwrap_or(0);
-        let mut made: BTreeMap<usize, RowId> = BTreeMap::new();
-        let last = level(levels.keys().last().copied().unwrap_or(0));
-        for level in rows.len()..=last {
-            let row = Row::new(RowId(next), kind);
+        let mut rows: Vec<RowId> = tier.rows.iter().map(|row| row.id).collect();
+        while rows.len() <= top + out {
+            let mut row = Row::new(RowId(next), tier.kind);
+            row.captions = tier.look.cloned();
+            rows.push(row.id);
             next += 1;
-            made.insert(level, row.id);
-            changes.push(Change::AddRow {
-                row,
-                at: match kind {
-                    RowKind::Picture => 0,
-                    RowKind::Sound => usize::MAX,
-                },
-            });
+            changes.push(Change::AddRow { row, at: tier.new });
         }
-        for (from, clips) in levels {
-            let to = level(from);
-            let row = rows.get(to).map_or_else(|| made[&to], |row| row.id);
+        for (level, clips) in tier.clips {
+            let row = rows[level + out];
             changes.extend(clips.into_iter().map(|clip| Change::Put { row, clip }));
         }
     }
@@ -390,8 +490,15 @@ pub fn nearest(timeline: &Timeline, source: &Source, level: usize) -> usize {
     near.find_map(|level| level.filter(takes)).unwrap_or(level)
 }
 
-/// `ids` and what is linked to them, `by` frames along, and the ones of `grabbed`'s kind `out`
-/// rows away from the middle.
+/// Whether a clip is on a row of captions.
+fn is_line(timeline: &Timeline, id: ClipId) -> bool {
+    let found = timeline.find(id);
+    found.is_some_and(|(row, _)| row.captions.is_some())
+}
+
+/// `ids` and what is linked to them, `by` frames along, and the ones of `grabbed`'s kind `out` rows
+/// away from the middle. Lines of captions leave their row only where nothing else that is seen
+/// goes with them.
 pub fn moving(
     timeline: &Timeline,
     ids: &BTreeSet<ClipId>,
@@ -402,15 +509,21 @@ pub fn moving(
     let kind = timeline.clip(grabbed).map(|c| c.source.kind());
     let mut clips = lifted(timeline, &timeline.with_links(ids));
     let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
-    let near = clips.iter().filter(|(k, _, _)| Some(*k) == kind);
-    let near = near.map(|(_, level, _)| *level).min().unwrap_or(0);
+    let line = |clip: &Clip| is_line(timeline, clip.id);
+    let mut seen = (clips.iter()).filter(|(kind, _, _)| *kind == RowKind::Picture);
+    let lines = seen.all(|(_, _, c)| line(c));
+    let goes: Vec<bool> = (clips.iter())
+        .map(|(k, _, c)| Some(*k) == kind && (lines || !line(c)))
+        .collect();
+    let near = clips.iter().zip(&goes).filter(|(_, goes)| **goes);
+    let near = near.map(|((_, level, _), _)| *level).min().unwrap_or(0);
     let (by, out) = (by.max(-first), i64::from(out).max(-(near as i64)));
     if by == 0 && out == 0 {
         return Vec::new();
     }
-    for (k, level, clip) in &mut clips {
+    for ((_, level, clip), goes) in clips.iter_mut().zip(goes) {
         clip.start += by;
-        if Some(*k) == kind {
+        if goes {
             *level = (*level as i64 + out) as usize;
         }
     }
@@ -591,9 +704,24 @@ pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<
     seat(timeline, stretched)
 }
 
+/// The fewest and the most frames a clip can be on from where it begins and stay in its place: to
+/// a frame past the end of the one before it, and up to the start of the next, or as far over
+/// that as it is already.
+fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
+    let Some((row, clip)) = timeline.find(id) else {
+        return (1, Frames::MAX);
+    };
+    let at = row.clips.partition_point(|c| c.start < clip.start);
+    let before = at.checked_sub(1).map_or(0, |i| row.clips[i].end());
+    let after = row.clips.get(at + 1);
+    let after = after.map_or(Frames::MAX, |next| next.start.max(clip.end()));
+    ((before + 1 - clip.start).max(1), after - clip.start)
+}
+
 /// A clip and what is linked to it at `speed`, playing the part of the source it played. It is
-/// as long as that takes, or as long as its row has room for. The other way round, it plays the
-/// same part from its end.
+/// as long as that takes, in its place: a slower one ends where the next begins, and a faster one
+/// is no faster than has the part last through the transition it comes in by. The other way round,
+/// it plays the same part from its end.
 ///
 /// Its length is whole frames, so a part of one is lost each time: a drag through many speeds
 /// asks it of the timeline the drag began on.
@@ -603,33 +731,42 @@ pub fn speeding(
     speed: f64,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
-    let speed = fitted_speed(speed);
+    let mut speed = fitted_speed(speed);
     let clips = lifted(timeline, &timeline.linked(id));
-    let room = clips
-        .iter()
-        .map(|(_, _, c)| room(timeline, c.id, End::Finish).1)
-        .min()
-        .unwrap_or(0);
+    // Backwards, the last frame is the part's first and takes none of it.
+    let ends = Frames::from(speed < 0.0);
+    let mut room = Frames::MAX;
+    for (_, _, clip) in &clips {
+        let (least, most) = berth(timeline, clip.id);
+        room = room.min(most - clip.length);
+        if least > 1 && clip.source.is_timed() && clip.speed != 0.0 {
+            let fastest = clip.speed.abs() * (clip.length - ends) as f64 / (least - ends) as f64;
+            speed = speed.signum() * speed.abs().min(fastest);
+        }
+    }
     let sped = clips.into_iter().map(|(kind, level, mut clip)| {
         if clip.source.is_timed() && speed != clip.speed {
             if speed * clip.speed < 0.0 {
                 clip.from = clip.second_at(clip.end() - 1, timeline.fps).max(0.0);
             }
             if speed != 0.0 && clip.speed != 0.0 {
-                // Never a frame more than the part has. Backwards, the last frame is the
-                // part's first and takes none of it.
+                // Never a frame more than the part has.
                 let more = (clip.speed / speed).abs();
-                let length = if speed > 0.0 {
-                    clip.length as f64 * more
-                } else {
-                    (clip.length - 1) as f64 * more + 1.0
-                };
+                let length = (clip.length - ends) as f64 * more + ends as f64;
                 clip.length = whole(length).clamp(1, clip.length + room);
                 clip.retime_keys(|at| (at as f64 * more).round() as Frames);
             }
             clip.speed = speed;
-            let longest = longest(&clip, timeline.fps, shape(&clip.source).seconds);
-            clip.length = clip.length.min(longest.unwrap_or(Frames::MAX));
+            let (least, _) = berth(timeline, clip.id);
+            let seconds = shape(&clip.source).seconds;
+            if let Some(longest) = longest(&clip, timeline.fps, seconds) {
+                // One that was held near where its source ends begins as much before that as it
+                // has to be long.
+                let short = timeline.fps.seconds((least - longest).max(0));
+                clip.from = (clip.from - short * speed).max(0.0);
+                clip.length = clip.length.min(longest);
+            }
+            clip.length = clip.length.max(least);
             clip.fit_fades(End::Start);
         }
         (kind, level, clip)
@@ -838,7 +975,13 @@ pub struct Lifted(Vec<Seated>);
 impl Lifted {
     /// Copies of `ids` and what is linked to them.
     pub fn of(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Self {
-        Self(lifted(timeline, &timeline.with_links(ids)))
+        let mut clips = lifted(timeline, &timeline.with_links(ids));
+        for (_, _, clip) in &mut clips {
+            if let Some((row, _)) = timeline.find(clip.id) {
+                keep_look(row, clip);
+            }
+        }
+        Self(clips)
     }
 
     pub fn is_empty(&self) -> bool {

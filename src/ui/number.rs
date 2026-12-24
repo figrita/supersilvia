@@ -1108,6 +1108,16 @@ pub fn hovered_this_pass(ctx: &eframe::egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(eframe::egui::Id::new(HOVERED))) == Some(frame)
 }
 
+/// Where the pass a value was last typed in is kept.
+const TYPED: &str = "number-typed";
+
+/// Whether a number took a value typed into it in this pass: a whole edit, where what a drag, a
+/// wheel or a key gives may be one of many.
+pub fn typed_this_pass(ctx: &eframe::egui::Context) -> bool {
+    let frame = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(eframe::egui::Id::new(TYPED))) == Some(frame)
+}
+
 /// A scrub in progress, from the frame it starts to the frame it stops or is abandoned.
 #[derive(Clone, Copy)]
 struct Drag {
@@ -1272,7 +1282,11 @@ fn typed_entry(
     // Blur commits, as Enter does: a click elsewhere means the number that is showing.
     if committed || response.lost_focus() {
         response.surrender_focus();
-        ui.data_mut(|d| d.remove::<String>(edit_id));
+        let frame = ui.ctx().cumulative_pass_nr();
+        ui.data_mut(|d| {
+            d.remove::<String>(edit_id);
+            d.insert_temp(eframe::egui::Id::new(TYPED), frame);
+        });
         // Anything unparseable leaves the value alone rather than snapping it to zero.
         return Typing::Editing(spec.typed(&text).map(NumberAction::Set));
     }

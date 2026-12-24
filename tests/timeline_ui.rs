@@ -2033,7 +2033,7 @@ fn a_key_is_dragged_clicked_and_deleted() {
 }
 
 #[test]
-fn words_go_in_front_and_not_among_the_captions() {
+fn words_go_in_front_of_all_but_the_captions() {
     let mut h = tab(|stage| {
         let mut row = Row::new(RowId(40), RowKind::Picture);
         row.captions = Some(Style::captions());
@@ -2043,7 +2043,7 @@ fn words_go_in_front_and_not_among_the_captions() {
     h.state_mut().head.at = 1.0;
     bare(&mut h, Key::T);
     let all = places(&h);
-    assert_eq!(all[0], place("Picture 3", 30, 180), "{all:?}");
+    assert_eq!(all[0], place("Picture 2", 30, 180), "{all:?}");
     undo(&mut h, "Add text");
     // Where the row has room there is no need of another.
     h.state_mut().head.at = 5.0;
