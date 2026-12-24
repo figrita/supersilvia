@@ -345,6 +345,53 @@ fn a_click_on_a_picture_is_the_color() {
     close(w.color(key, "background"), KEPT);
 }
 
+/// The eyedropper on a node that keeps or changes some colors: Color Range's three bands go to the
+/// color, in one step, and Color Curves has a handle at it that changes nothing yet.
+#[test]
+fn a_color_taken_by_a_node_is_where_its_graph_is() {
+    let mut w = Window::new();
+    let color = w.add("color", pos2(40.0, 40.0));
+    let out = w.add("output", pos2(340.0, 40.0));
+    let range = w.add("colorrange", pos2(740.0, 40.0));
+    let curves = w.add("colorcurves", pos2(740.0, 440.0));
+    let set = Command::SetControl {
+        node: color,
+        key: "color",
+        value: ControlValue::Color(GREEN),
+    };
+    w.app.apply(set).unwrap();
+    let cable = Command::Connect {
+        from: PortRef::new(color, "output"),
+        to: PortRef::new(out, "input"),
+    };
+    w.app.apply(cable).unwrap();
+    w.steps(20);
+    let picture = w.at("output2 body").center_bottom() - vec2(0.0, 120.0);
+    let [r, g, b, _] = GREEN;
+    let hsv = supersilvia::nodes::colorrange::hsv([r, g, b]);
+
+    let steps = w.app.undo_len();
+    w.click(w.at("colorrange3.keyColor from a picture").center());
+    w.click(picture);
+    w.steps(10);
+    let node = w.app.graph().get(range).unwrap();
+    for (key, wanted) in ["hue", "saturation", "brightness"].into_iter().zip(hsv) {
+        let got = node.number(key);
+        assert!((got - wanted).abs() < 0.01, "{key} is {got}, not {wanted}");
+    }
+    assert_eq!(w.app.undo_len(), steps + 1);
+
+    w.click(w.at("colorcurves4.handles from a picture").center());
+    w.click(picture);
+    w.steps(10);
+    let handles = w.app.graph().get(curves).unwrap().values.get("handles");
+    let handles = handles.and_then(|v| v.points()).unwrap_or_default();
+    assert_eq!(handles.len(), 1);
+    assert!((handles[0].time - hsv[0]).abs() < 0.01, "{handles:?}");
+    assert_eq!(handles[0].value, 0.0);
+    assert_eq!(w.app.undo_len(), steps + 2);
+}
+
 /// The mix is a picture as any other.
 #[test]
 fn the_mix_is_a_picture_to_click() {

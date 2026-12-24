@@ -28,7 +28,6 @@ use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::timeline::Timeline;
 use crate::ui::icon::{self, Icon};
 use crate::ui::menu::why;
-use crate::ui::skim::Skims;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::tabs;
 use crate::ui::theme::{self, Theme};
@@ -248,7 +247,7 @@ pub struct ProjectPage<'a> {
 /// Draw the page and return every action the interaction asked for.
 pub fn show(
     ui: &mut Ui,
-    (state, skims): (&mut ProjectState, &mut Skims),
+    state: &mut ProjectState,
     page: &ProjectPage<'_>,
     theme: &Theme,
 ) -> Vec<ProjectAction> {
@@ -273,7 +272,7 @@ pub fn show(
         Stroke::new(1.0, theme.border_subtle()),
     );
     ui.add_space(GAP * 0.5);
-    media::show(ui, (&mut state.media, skims), page, theme, &mut actions);
+    media::show(ui, &mut state.media, page, theme, &mut actions);
     actions
 }
 
@@ -704,7 +703,7 @@ mod tests {
     use super::*;
     use crate::timeline::{Clip, ClipId, Row, RowId, RowKind, Source};
 
-    /// A timeline is one node, which is nothing to say of it: it says how long it is instead.
+    /// A timeline's nodes are nothing to say of it: it says how long it is instead.
     #[test]
     fn a_timeline_says_how_long_it_is_and_not_how_many_nodes() {
         let mut timeline = Timeline::default();

@@ -13,6 +13,7 @@
 //! **A row holds one clip at a time, except where two neighbors overlap, and the overlap is the
 //! cross-fade.** What a row may hold is [`Row::check`], and every edit keeps it.
 
+pub mod automation;
 pub mod curve;
 pub mod edit;
 pub mod layer;
@@ -349,7 +350,7 @@ pub enum Knob {
     /// The radius of the corners of what the crop leaves, 1 being half its shorter side.
     Round,
     /// How wide its edge fades, inward, as a share of its shorter side: half is to the middle.
-    Soft,
+    Feather,
     /// How loud, 1 as it came.
     Volume,
     /// How fast it plays. [`Clip::speed`] is that while it does not move.
@@ -363,13 +364,13 @@ impl Knob {
         Self::Y,
         Self::Scale,
         Self::Turn,
-        Self::Opacity,
+        Self::Feather,
+        Self::Round,
         Self::Left,
         Self::Right,
         Self::Top,
         Self::Bottom,
-        Self::Round,
-        Self::Soft,
+        Self::Opacity,
     ];
     /// What a sound has.
     pub const SOUND: [Self; 1] = [Self::Volume];
@@ -386,7 +387,7 @@ impl Knob {
             Self::Top => "Crop top",
             Self::Bottom => "Crop bottom",
             Self::Round => "Round",
-            Self::Soft => "Soft",
+            Self::Feather => "Feather",
             Self::Volume => "Volume",
             Self::Speed => "Speed",
         }
@@ -402,7 +403,7 @@ impl Knob {
                 Control::num(0.0, 0.0, 1.0, 0.001, "")
             }
             Self::Round => Control::num(0.0, 0.0, 1.0, 0.01, ""),
-            Self::Soft => Control::num(0.0, 0.0, 0.5, 0.01, ""),
+            Self::Feather => Control::num(0.0, 0.0, 0.5, 0.01, ""),
             Self::Volume => Control::num(1.0, 0.0, 4.0, 0.01, "x"),
             Self::Speed => {
                 let (slowest, fastest) = (SPEEDS.0 as f32, SPEEDS.1 as f32);
@@ -474,9 +475,6 @@ pub struct Clip {
     /// Neither seen nor heard. It keeps its place.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
-    /// Its voice is cleaned, by how much from 0 to 1 ([`crate::audio::clean`]). For a sound.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub clean: Option<f32>,
     /// How many frames it takes to come in and to go.
     #[serde(default, skip_serializing_if = "no_fade")]
     pub fade: (Frames, Frames),
@@ -535,7 +533,6 @@ impl Clip {
             speed: 1.0,
             tape: false,
             off: false,
-            clean: None,
             fade: (0, 0),
             link: None,
             fit: Fit::default(),
@@ -974,9 +971,6 @@ impl Clip {
             0.0
         };
         self.speed = fitted_speed(self.speed);
-        let sound = self.source.kind() == RowKind::Sound;
-        let clean = self.clean.filter(|clean| sound && clean.is_finite());
-        self.clean = clean.map(|clean| clean.clamp(0.0, 1.0));
         if !self.source.is_patchable() {
             self.through = None;
         }
@@ -1296,6 +1290,9 @@ pub enum Given {
 pub struct Asks {
     pub beneath: Vec<PortRef>,
     pub clip: Vec<PortRef>,
+    /// What is beneath its clip, changed, is all it is
+    /// ([`lens::is_instead`](crate::nodes::lens::is_instead)).
+    pub instead: bool,
 }
 
 impl Asks {
@@ -1404,7 +1401,7 @@ pub struct Shot {
     /// The radius of the corners of what the cut leaves, 1 being half its shorter side.
     pub round: f32,
     /// How wide its edge fades, inward, as a share of its shorter side.
-    pub soft: f32,
+    pub feather: f32,
     /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
     pub opacity: f32,
@@ -1467,7 +1464,7 @@ impl Timeline {
                 knob(Knob::Bottom),
             ],
             round: edge(Knob::Round),
-            soft: edge(Knob::Soft),
+            feather: edge(Knob::Feather),
             mirror: clip.mirror,
             opacity: knob(Knob::Opacity),
         }
@@ -1520,8 +1517,6 @@ impl Timeline {
 /// from the media it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Shape {
-    /// The second of it a new clip begins at.
-    pub from: f64,
     /// How long it is, where it has a length and it is known.
     pub seconds: Option<f64>,
     /// Its picture's size, where it has one and it is known.
@@ -1530,19 +1525,4 @@ pub struct Shape {
     pub fps: Option<f64>,
     /// Whether a video has sound in it.
     pub sound: bool,
-}
-
-/// The seconds of a file that are used, from one to the other.
-pub type Part = (f64, f64);
-
-impl Shape {
-    /// The same, for a clip of this part of it alone.
-    #[must_use]
-    pub fn cut_to(self, part: Option<Part>) -> Self {
-        part.map_or(self, |(from, to)| Self {
-            from,
-            seconds: Some(to),
-            ..self
-        })
-    }
 }

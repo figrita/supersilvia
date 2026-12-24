@@ -6,7 +6,7 @@
 
 use crate::app::App;
 use crate::command::{Command, Seed};
-use crate::graph::{NodeId, WorkspaceKind};
+use crate::graph::{NodeId, PortRef, WorkspaceKind};
 use crate::timeline::layer::Beneath;
 use crate::timeline::{ClipId, Source, Timeline};
 use std::collections::HashSet;
@@ -45,6 +45,19 @@ impl App {
         }
     }
 
+    /// Have this number of a patch move along a timeline, from where it stands at the playhead
+    /// there.
+    pub fn automate(&mut self, to: PortRef, timeline: NodeId) {
+        let Some(held) = self.timeline_of(timeline) else {
+            return;
+        };
+        let head = self.link.snapshot().heads.get(&timeline);
+        let at = held.fps.frame(head.map_or(0.0, |head| head.at));
+        if let Err(e) = self.apply(Command::Automate { to, timeline, at }) {
+            self.fail(format!("no row was made: {e}"));
+        }
+    }
+
     /// Put an effect over what is beneath a place on a timeline, as a clip of its own, without
     /// leaving the timeline.
     pub fn add_effect(&mut self, timeline: NodeId, slug: &'static str, over: Beneath) {
@@ -69,14 +82,8 @@ impl App {
             self.fail(format!("no effect was added: {e}"));
             return;
         }
-        let graph = self.doc.graph();
-        let cuts = graph.workspaces().last().is_some_and(|made| {
-            let mut nodes = graph.on_workspace(made.id);
-            nodes.any(|(_, node)| node.def.outline.is_some())
-        });
         // The clip it made is the first thing named after all there was.
-        self.desk_mut(timeline)
-            .choose_effect(ClipId(held.next()), cuts);
+        self.desk_mut(timeline).choose_effect(ClipId(held.next()));
     }
 
     fn timeline_of(&self, node: NodeId) -> Option<Arc<Timeline>> {

@@ -258,6 +258,11 @@ impl OutputRenderer {
         self.asks().is_some_and(|asks| !asks.beneath.is_empty())
     }
 
+    /// Whether that, changed, is all the program draws.
+    pub fn is_instead(&self) -> bool {
+        self.asks().is_some_and(|asks| asks.instead)
+    }
+
     /// Whether the program drawing samples `port`.
     fn samples(&self, of: impl Fn(&PortRef) -> bool) -> bool {
         let uniforms = self.programs.current().map(|(_, setup)| &setup.uniforms);

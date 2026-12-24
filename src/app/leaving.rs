@@ -83,11 +83,7 @@ enum Leave {
 
 impl App {
     /// Do it, or ask first where there are unsaved edits or the show is going out.
-    /// A voice being recorded is kept first, since the timeline it lands on is one of those edits.
     pub(super) fn guarded(&mut self, ui: &egui::Ui, pending: Pending) {
-        if self.voice_before(&pending) {
-            return;
-        }
         if self.must_ask(&pending) {
             self.ask_to_leave(pending, None);
         } else {

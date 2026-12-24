@@ -142,10 +142,9 @@ impl App {
         air
     }
 
-    /// Whether this has to ask first: unsaved edits, a voice that is about to be one, or the show
-    /// going out.
+    /// Whether this has to ask first: unsaved edits, or the show going out.
     pub(super) fn must_ask(&self, pending: &Pending) -> bool {
-        self.dirty() || self.recording_voice() || !self.stopped_by(pending).is_quiet()
+        self.dirty() || !self.stopped_by(pending).is_quiet()
     }
 }
 

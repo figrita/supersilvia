@@ -83,7 +83,9 @@ fn resolve_lists(
                 UniformProvider::NodeList { node, port } => {
                     let at = PortRef::new(*node, port);
                     let items = lists(at);
-                    if g.get(*node)?.output(port)?.ty == PortType::ListColor {
+                    let out = g.get(*node)?.output(port);
+                    // A list of a node's own, which is no port of it, is numbers.
+                    if out.is_some_and(|p| p.ty == PortType::ListColor) {
                         UniformValue::ColorList(items.as_chunks::<4>().0.to_vec())
                     } else {
                         UniformValue::List(items)
@@ -1120,6 +1122,42 @@ fn one_chroma_key_fits_every_green_screen() {
     }
 }
 
+/// An effect a clip is shown by instead of what is beneath it keeps the whole of a picture: one that
+/// left some out would leave a hole there. A Mask does, and is laid over it.
+#[test]
+fn an_effect_shown_instead_of_what_is_beneath_keeps_all_of_it() {
+    let patch = |from: &str, slug: &str| {
+        let mut g = Graph::new();
+        let [first, effect, out] = [from, slug, "output"].map(|slug| add(&mut g, slug));
+        let picture = |id, g: &Graph| {
+            let varying = |ty| ty == PortType::VaryingColor;
+            let def = g.get(id).unwrap().def;
+            let input = def.inputs.iter().find(|p| varying(p.ty)).map(|p| p.key);
+            let output = def.outputs.iter().find(|p| varying(p.ty)).map(|p| p.key);
+            (input, output)
+        };
+        for (from, to) in [(first, effect), (effect, out)] {
+            let from = PortRef::new(from, picture(from, &g).1.unwrap());
+            let to = PortRef::new(to, picture(to, &g).0.unwrap());
+            g.connect(from, to).unwrap();
+        }
+        (g, out)
+    };
+    let mut over = Vec::new();
+    for slug in nodes::attach::effects() {
+        let (g, out) = patch("lens", slug);
+        if !nodes::lens::is_instead(&g, out) {
+            over.push(slug);
+            continue;
+        }
+        let (g, out) = patch("checkerboard", slug);
+        let least = rendered(&g, out, 48).iter().map(|p| p[3]).min();
+        assert_eq!(least, Some(255), "{slug}");
+    }
+    assert!(over.contains(&"mask") && over.contains(&"chromakey"));
+    assert!(!over.contains(&"blur") && over.len() < 12, "{over:?}");
+}
+
 /// Spill Suppression takes a screen's light off what the key keeps in full: skin and gray cloth
 /// with green light on them lose a third or more of what green leads by. Skin and white with no such light
 /// on them are left alone, yellow stays yellow, and at 0 nothing is taken.
@@ -1141,6 +1179,90 @@ fn spill_is_taken_off_what_is_kept() {
     }
     let yellow = chroma_keyed([240, 200, 40], None, None);
     assert!(yellow[1] >= 180, "yellow turned orange: {yellow:?}");
+}
+
+/// A patch of one color in somebody is one color still when it is keyed, though what is read around
+/// it crosses their soft edge into the screen: no pixel of it is over two steps from the next.
+#[test]
+fn a_flat_patch_beside_a_soft_edge_stays_flat() {
+    const SIZE: usize = 256;
+    // This color, as wide about the middle and as soft at its sides, over what there is.
+    let upright = |g: &mut Graph, under: PortRef, color, width, feather| {
+        let color = swatch(g, bytes(color));
+        let [cut, over] = ["mask", "layerblend"].map(|slug| add(g, slug));
+        nodes::set_option(g.get_mut(cut).unwrap(), "shape", "rectangle".into());
+        for (key, value) in [("width", width), ("height", 4.0), ("feather", feather)] {
+            set(g, cut, key, value);
+        }
+        for (from, to) in [
+            (PortRef::new(color, "output"), PortRef::new(cut, "input")),
+            (under, PortRef::new(over, "background")),
+            (PortRef::new(cut, "color"), PortRef::new(over, "foreground")),
+        ] {
+            g.connect(from, to).unwrap();
+        }
+        PortRef::new(over, "output")
+    };
+    let dull = [[50, 120, 60], [80, 150, 88]];
+    for screen in SCREENS {
+        for patch in [[53, 79, 62], [212, 172, 30], [220, 170, 140]] {
+            for (feather, picked) in [(0.05, false), (0.2, false), (0.05, true), (0.2, true)] {
+                if patch == [53, 79, 62] && dull.contains(&screen) {
+                    continue;
+                }
+                let mut g = Graph::new();
+                let ground = swatch(&mut g, bytes(screen));
+                let ground = PortRef::new(ground, "output");
+                let person = upright(&mut g, ground, [135, 135, 140], 1.0, feather);
+                let person = upright(&mut g, person, patch, 0.76, 0.0);
+                let [key, out] = ["chromakey", "output"].map(|slug| add(&mut g, slug));
+                g.connect(person, PortRef::new(key, "input")).unwrap();
+                if picked {
+                    set_color(&mut g, key, "keyColor", bytes(screen));
+                }
+                let keyed = PortRef::new(key, "color");
+                g.connect(keyed, PortRef::new(out, "input")).unwrap();
+                let row = &rendered(&g, out, SIZE as u32)[SIZE / 2 * SIZE..][..SIZE];
+                for (at, two) in row[82..174].windows(2).enumerate() {
+                    let apart = two[0].iter().zip(two[1]).map(|(a, b)| a.abs_diff(b)).max();
+                    assert!(
+                        apart <= Some(2),
+                        "{patch:?} before {screen:?}, picked {picked}, at {at}: {two:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A small hole in somebody that the screen shows through is cut to nothing, though all that is read
+/// around it is them: no screen is too dull for that.
+#[test]
+fn a_gap_in_somebody_is_cut() {
+    const SIZE: usize = 64;
+    for screen in SCREENS {
+        let mut g = Graph::new();
+        let green = swatch(&mut g, bytes(screen));
+        let cloth = swatch(&mut g, bytes([135, 135, 140]));
+        let [gap, over, key, out] =
+            ["mask", "layerblend", "chromakey", "output"].map(|slug| add(&mut g, slug));
+        for (key, value) in [("width", 0.2), ("height", 0.2), ("feather", 0.05)] {
+            set(&mut g, gap, key, value);
+        }
+        for (from, to) in [
+            ((green, "output"), (gap, "input")),
+            ((cloth, "output"), (over, "background")),
+            ((gap, "color"), (over, "foreground")),
+            ((over, "output"), (key, "input")),
+            ((key, "color"), (out, "input")),
+        ] {
+            g.connect(PortRef::new(from.0, from.1), PortRef::new(to.0, to.1))
+                .unwrap();
+        }
+        let row = &rendered(&g, out, SIZE as u32)[SIZE / 2 * SIZE..][..SIZE];
+        assert_eq!(row[SIZE / 2], [0; 4], "{screen:?}");
+        assert_eq!(row[SIZE / 4], [135, 135, 140, 255], "{screen:?}");
+    }
 }
 
 /// A soft edge between a person and a screen is keyed as the share of the person it is. A strip
@@ -1171,7 +1293,7 @@ fn a_soft_edge_loses_the_screen_and_keeps_its_share() {
     assert!(cover.iter().filter(|c| (1..255).contains(&c[0])).count() >= 8);
     for screen in [[56, 176, 72], [50, 120, 60], [100, 170, 50]] {
         for (what, person, off) in [
-            ("cloth", [135, 135, 140], 0.27),
+            ("cloth", [135, 135, 140], 0.28),
             ("skin", [220, 170, 140], 0.45),
             ("hair", [66, 44, 32], 0.35),
         ] {
@@ -1237,6 +1359,237 @@ fn a_chroma_key_keeps_a_transparent_picture_over_its_background() {
         keyed(CLEAR, None),
         [0, 0, 255, 255],
         "nothing shows the background"
+    );
+}
+
+/// A Mosaic's border is as clear as the cell it is round, and over an opaque cell it is the
+/// Border Color.
+#[test]
+fn a_mosaics_border_is_as_clear_as_its_cell() {
+    let drawn = |input: [f32; 4]| {
+        let mut g = Graph::new();
+        let color = swatch(&mut g, input);
+        let mosaic = add(&mut g, "mosaic");
+        set_color(&mut g, mosaic, "borderColor", BLUE);
+        g.connect(PortRef::new(color, "output"), PortRef::new(mosaic, "input"))
+            .unwrap();
+        let out = shown(&mut g, mosaic, "color");
+        rendered(&g, out, 64)
+    };
+    let opaque = drawn([1.0, 0.0, 0.0, 1.0]);
+    assert!(opaque.iter().all(|p| p[3] == 255), "all of it is there");
+    assert!(opaque.contains(&[255, 0, 0, 255]) && opaque.contains(&[0, 0, 255, 255]));
+    let half = drawn(HALF_RED);
+    assert!(half.iter().all(|p| p[3] == 128), "a half of all of it is");
+    assert!(half.contains(&[128, 0, 0, 128]) && half.contains(&[0, 0, 128, 128]));
+    assert!(drawn(CLEAR).iter().all(|p| *p == [0; 4]), "none of it is");
+}
+
+/// What a Color Range makes of one color, and its mask, with these of its numbers and options.
+fn ranged(input: [f32; 4], numbers: &[(&'static str, f32)], keep: &str) -> ([u8; 4], u8) {
+    let drawn = |port| {
+        let mut g = Graph::new();
+        let color = swatch(&mut g, input);
+        let range = add(&mut g, "colorrange");
+        for (key, value) in numbers {
+            set(&mut g, range, key, *value);
+        }
+        let options = &mut g.get_mut(range).unwrap().options;
+        options.insert("keep", keep.to_string());
+        g.connect(PortRef::new(color, "output"), PortRef::new(range, "input"))
+            .unwrap();
+        (g, range, port)
+    };
+    let (g, range, port) = drawn("color");
+    let picture = middle_of(g, range, port);
+    let (mut g, range, port) = drawn("mask");
+    let rgba = add(&mut g, "rgba");
+    g.connect(PortRef::new(range, port), PortRef::new(rgba, "r"))
+        .unwrap();
+    (picture, middle_of(g, rgba, "output")[0])
+}
+
+/// A new Color Range keeps strong oranges whole and leaves green, gray, black and a face clear,
+/// and Outside is the other way about. What is half there is kept half there.
+#[test]
+fn a_color_range_keeps_the_colors_in_its_bands() {
+    let orange = [255, 102, 13];
+    let rest = [[26, 204, 51], [128, 128, 128], [0, 0, 0], [217, 158, 133]];
+    let whole = |[r, g, b]: [u8; 3]| [r, g, b, 255];
+    let (kept, mask) = ranged(bytes(orange), &[], "inside");
+    is(kept, whole(orange), "an orange");
+    assert_eq!(mask, 255);
+    assert_eq!(ranged(bytes(orange), &[], "outside"), ([0; 4], 0));
+    for color in rest {
+        assert_eq!(
+            ranged(bytes(color), &[], "inside"),
+            ([0; 4], 0),
+            "{color:?}"
+        );
+        let (kept, mask) = ranged(bytes(color), &[], "outside");
+        is(kept, whole(color), "outside");
+        assert_eq!(mask, 255);
+    }
+    let [r, g, b, _] = bytes(orange);
+    let (half, mask) = ranged([r, g, b, 0.5], &[], "inside");
+    is(half, [128, 51, 7, 128], "half an orange");
+    assert_eq!(
+        mask, 255,
+        "the mask is of the color and not of how much there is"
+    );
+}
+
+/// Hue goes round: a band at one end of it has the other end in it. At a Q of 1 all three bands
+/// take in every color, and at the most a band is a sixteenth of its graph either way.
+#[test]
+fn a_color_ranges_bands_go_from_everything_to_a_sliver() {
+    let red = |hue: f32| {
+        let [r, g, b] = supersilvia::nodes::colorrange::rgb([hue, 0.9, 0.9]);
+        [r, g, b, 1.0]
+    };
+    let at_red = [("hue", 0.98), ("hueQ", 8.0)];
+    assert_eq!(ranged(red(0.02), &at_red, "inside").1, 255);
+    assert_eq!(ranged(red(0.12), &at_red, "inside").1, 0);
+
+    let all = [("hueQ", 1.0), ("saturationQ", 1.0), ("brightnessQ", 1.0)];
+    for color in [[0, 0, 0], [255; 3], [128; 3], [20, 60, 200], [90, 200, 10]] {
+        assert_eq!(ranged(bytes(color), &all, "inside").1, 255, "{color:?}");
+    }
+    let sliver = |brightness: f32| {
+        let numbers = [
+            ("hueQ", 1.0),
+            ("saturationQ", 1.0),
+            ("brightness", 0.5),
+            ("brightnessQ", 16.0),
+            ("softness", 0.0),
+        ];
+        ranged(
+            [brightness, brightness, brightness, 1.0],
+            &numbers,
+            "inside",
+        )
+        .1
+    };
+    assert_eq!([0.42, 0.45, 0.55, 0.58].map(sliver), [0, 255, 255, 0]);
+}
+
+/// A number cabled into a band is where it is. A color cabled into Color is where every band is
+/// that has no cable of its own.
+#[test]
+fn a_cable_says_where_a_color_ranges_bands_are() {
+    let green = [26, 204, 51];
+    let mask = |hue: Option<f32>, color: bool| {
+        let mut g = Graph::new();
+        let picture = swatch(&mut g, bytes(green));
+        let range = add(&mut g, "colorrange");
+        let number = add(&mut g, "number");
+        let source = add(&mut g, "hsla");
+        let mut cable = |from: (NodeId, &'static str), to: &'static str| {
+            g.connect(PortRef::new(from.0, from.1), PortRef::new(range, to))
+                .unwrap();
+        };
+        cable((picture, "output"), "input");
+        if hue.is_some() {
+            cable((number, "output"), "hue");
+        }
+        if color {
+            cable((source, "output"), "keyColor");
+        }
+        // The same green.
+        let [h, s, l] = [0.357, 0.776, 0.451];
+        for (key, value) in [("h", h), ("s", s), ("l", l)] {
+            set(&mut g, source, key, value);
+        }
+        let rgba = add(&mut g, "rgba");
+        let out = add(&mut g, "output");
+        g.connect(PortRef::new(range, "mask"), PortRef::new(rgba, "r"))
+            .unwrap();
+        g.connect(PortRef::new(rgba, "output"), PortRef::new(out, "input"))
+            .unwrap();
+        rendered_publishing(&g, out, 8, &|_| hue.unwrap_or(0.0))[36][0]
+    };
+    assert_eq!(mask(None, false), 0);
+    assert_eq!(mask(Some(0.36), false), 255, "the band is on the green");
+    assert_eq!(mask(None, true), 255, "all three are");
+    assert_eq!(mask(Some(0.9), true), 0, "its own cable goes first");
+}
+
+/// What Color Curves makes of one color, with these handles.
+fn curved(input: [f32; 4], [read, change]: [&str; 2], handles: &[f32]) -> [u8; 4] {
+    let mut g = Graph::new();
+    let color = swatch(&mut g, input);
+    let curves = add(&mut g, "colorcurves");
+    let options = &mut g.get_mut(curves).unwrap().options;
+    options.insert("read", read.to_string());
+    options.insert("change", change.to_string());
+    g.connect(PortRef::new(color, "output"), PortRef::new(curves, "input"))
+        .unwrap();
+    let out = shown(&mut g, curves, "output");
+    rendered_lists(&g, out, 8, &|_| 0.0, &|_| handles.to_vec())[36]
+}
+
+/// A handle on green turns green to pink, and leaves skin, grays, white and black exactly as they
+/// are. No handle, and one that is not pulled, change nothing.
+#[test]
+fn a_color_curve_turns_one_color_and_leaves_the_rest() {
+    let green = [0.0, 0.8, 0.4, 1.0];
+    let hues = ["hue", "hue"];
+    let pull = [5.0 / 12.0, 1.0];
+    is(
+        curved(green, hues, &pull),
+        [204, 0, 102, 255],
+        "green to pink",
+    );
+    let half = curved([0.0, 0.8, 0.4, 0.5], hues, &pull);
+    is(half, [102, 0, 51, 128], "half of it");
+    for color in [[217, 158, 133], [128; 3], [150, 150, 158], [255; 3], [0; 3]] {
+        let same = curved(bytes(color), hues, &pull);
+        assert_eq!(same, [color[0], color[1], color[2], 255], "{color:?}");
+    }
+    for flat in [&[][..], &[5.0 / 12.0, 0.0]] {
+        is(
+            curved(green, hues, flat),
+            [0, 204, 102, 255],
+            "a flat curve",
+        );
+    }
+}
+
+/// Each of the three is read, and each is changed, as the two menus say.
+#[test]
+fn a_color_curve_reads_one_thing_and_changes_another() {
+    let green = [0.2, 0.8, 0.5, 1.0];
+    let to = |pair, handles: &[f32]| curved(green, pair, handles);
+    is(
+        to(["hue", "saturation"], &[0.4167, -1.0]),
+        [204, 204, 204, 255],
+        "gray",
+    );
+    is(
+        to(["hue", "brightness"], &[0.4167, -1.0]),
+        [0, 0, 0, 255],
+        "black",
+    );
+    is(
+        to(["saturation", "brightness"], &[0.75, -0.5]),
+        [26, 102, 64, 255],
+        "darker",
+    );
+    is(
+        to(["brightness", "saturation"], &[0.8, 1.0]),
+        [0, 204, 102, 255],
+        "stronger",
+    );
+    is(
+        to(["brightness", "saturation"], &[0.3, 1.0]),
+        [51, 204, 128, 255],
+        "too far",
+    );
+    // Twice as bright would be past white, and it keeps its color there.
+    is(
+        to(["brightness", "brightness"], &[0.8, 1.0]),
+        [64, 255, 159, 255],
+        "white is the most",
     );
 }
 

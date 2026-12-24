@@ -49,7 +49,7 @@ const FULL: f32 = 2.0 / 3.0;
 const HATCH: f32 = 8.0;
 
 /// How near a Volume line is taken hold of.
-const LINE: f32 = 3.0;
+pub(super) const LINE: f32 = 3.0;
 
 /// A place on a clip a hand can take, or the clip's middle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,9 +148,26 @@ fn volume_at(up: f32) -> f32 {
     }
 }
 
+/// A key, larger and lit where a hand is `on` it.
+pub(super) fn diamond(painter: &Painter, at: Pos2, on: bool, theme: &Theme) {
+    let (r, ink) = if on {
+        (5.0, theme.primary())
+    } else {
+        (4.0, theme.text_primary())
+    };
+    let (up, across) = (vec2(0.0, r), vec2(r, 0.0));
+    let corners = vec![at - up, at + across, at + up, at - across];
+    let edge = Stroke::new(1.0, theme.edge());
+    painter.add(Shape::convex_polygon(corners, ink, edge));
+}
+
 /// The points of a line whose height is `at` across `seen`, with keys at these places on it: as
 /// few as look as round as it is, and one at every key, so its corners are sharp.
-fn along(seen: Rangef, keys: impl Iterator<Item = f32>, at: impl Fn(f32) -> f32) -> Vec<Pos2> {
+pub(super) fn along(
+    seen: Rangef,
+    keys: impl Iterator<Item = f32>,
+    at: impl Fn(f32) -> f32,
+) -> Vec<Pos2> {
     let mut last = pos2(seen.min, at(seen.min));
     let mut points = vec![last];
     // How high the last key was, on a point of the line or too near one for its own.
@@ -702,17 +719,7 @@ impl Drawing<'_, '_> {
             for key in keyed(clip) {
                 let on = hot == Some(Spot::Key(clip.id, key));
                 let at = key_place(self.lay, clip, rect, key);
-                let r = if on { 5.0 } else { 4.0 };
-                painter.add(Shape::convex_polygon(
-                    vec![
-                        at - vec2(0.0, r),
-                        at + vec2(r, 0.0),
-                        at + vec2(0.0, r),
-                        at - vec2(r, 0.0),
-                    ],
-                    if on { theme.primary() } else { ink },
-                    Stroke::new(1.0, theme.edge()),
-                ));
+                diamond(painter, at, on, theme);
             }
         }
     }

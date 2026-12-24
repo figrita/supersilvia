@@ -16,7 +16,6 @@ use crate::graph::{NodeId, WorkspaceId};
 use crate::nodes::output::clock;
 use crate::project::AssetInfo;
 use crate::ui::icon::{self, Icon};
-use crate::ui::skim::Skims;
 use crate::ui::surface::{RaisedButton as _, RaisedSelect as _};
 use crate::ui::theme::{self, Theme};
 use crate::ui::{panel, player, press};
@@ -185,7 +184,7 @@ impl MediaState {
 
 pub(super) fn show(
     ui: &mut Ui,
-    (state, skims): (&mut MediaState, &mut Skims),
+    state: &mut MediaState,
     page: &ProjectPage<'_>,
     theme: &Theme,
     actions: &mut Vec<ProjectAction>,
@@ -222,7 +221,7 @@ pub(super) fn show(
                 .filter(|f| state.filter.takes(f) && f.info.name.to_lowercase().contains(&search))
                 .collect();
             state.sort.apply(&mut listed);
-            grid(ui, (state, skims), page, &listed, theme);
+            grid(ui, state, page, &listed, theme);
         });
     }
     if !beside && chosen.is_none() {
@@ -360,7 +359,7 @@ fn tools(ui: &mut Ui, state: &mut MediaState, page: &ProjectPage<'_>, theme: &Th
 
 fn grid(
     ui: &mut Ui,
-    (state, skims): (&mut MediaState, &mut Skims),
+    state: &mut MediaState,
     page: &ProjectPage<'_>,
     files: &[&AssetCard],
     theme: &Theme,
@@ -398,7 +397,7 @@ fn grid(
             chosen,
             under: Some(&under),
         };
-        let w = tile.show(ui, rect, Sense::click(), skims, theme);
+        let w = tile.show(ui, rect, Sense::click(), theme);
         crate::ui::cursor(&w, CursorIcon::PointingHand);
         if w.clicked() {
             state.selected = (!chosen).then(|| reference.clone());
@@ -449,14 +448,7 @@ pub(in crate::ui) struct Tile<'a> {
 }
 
 impl Tile<'_> {
-    pub(in crate::ui) fn show(
-        &self,
-        ui: &Ui,
-        rect: Rect,
-        sense: Sense,
-        skims: &mut Skims,
-        theme: &Theme,
-    ) -> Response {
+    pub(in crate::ui) fn show(&self, ui: &Ui, rect: Rect, sense: Sense, theme: &Theme) -> Response {
         let info = self.info;
         let w = ui.interact(rect, ui.id().with(("file", &info.reference)), sense);
         let name = format!("asset card {}", info.name);
@@ -464,19 +456,11 @@ impl Tile<'_> {
 
         let screen = Rect::from_min_size(rect.min, wide(rect.width()));
         face(ui, theme, info, self.picture, screen);
-        // What the project made is no media of its own until it is brought in.
-        let along = (
-            info.reference.as_str(),
-            self.seconds.filter(|_| !info.is_made()),
-        );
-        // Where the pointer is along it stands where its length does.
-        let badge = skims.show(ui, &w, screen, along, theme).or_else(|| {
-            if info.frames > 0 {
-                Some(format!("{} frames", info.frames))
-            } else {
-                self.seconds.map(clock)
-            }
-        });
+        let badge = if info.frames > 0 {
+            Some(format!("{} frames", info.frames))
+        } else {
+            self.seconds.map(clock)
+        };
         if let Some(said) = badge {
             badge_on(ui, screen, said);
         }
@@ -641,22 +625,38 @@ fn one(
         None => (None, None),
     };
     let (rect, _) = ui.allocate_exact_size(wide(ui.available_width()), Sense::hover());
+    let plays = matches!(kind, Kind::Clip | Kind::Sound);
+    let failed = shown.and_then(|s| s.error.as_deref());
+    let why = failed.filter(|_| plays).or(file.trouble.as_deref());
+    let picture = live.or(file.thumbnail.as_ref());
     face(
         ui,
         theme,
         &file.info,
-        live.or(file.thumbnail.as_ref()),
+        picture.filter(|_| why.is_none()),
         rect,
     );
+    // Why there is no picture is where it would be, under the icon that is. Its place is taken
+    // whether or not there is a reason: one that comes between a press and its release would give
+    // every button below another id, and the click would be lost.
+    let under = rect
+        .with_min_y(rect.center().y + 32.0)
+        .shrink2(vec2(8.0, 0.0));
+    let within = UiBuilder::new()
+        .max_rect(under)
+        .layout(Layout::top_down(Align::Center));
+    let mut under = ui.new_child(within);
+    if let Some(why) = why {
+        under.label(eframe::egui::RichText::new(why).color(theme.text_muted()));
+    }
     outline(ui, rect, theme.border_subtle());
     ui.add_space(4.0);
 
     // The row is there for anything that could play, so opening one moves nothing.
-    if matches!(kind, Kind::Clip | Kind::Sound) {
+    if plays {
         ui.horizontal(|ui| {
             let playing = shown.is_some_and(|s| s.playing);
             let length = shown.map_or(0.0, |s| s.length);
-            let failed = shown.and_then(|s| s.error.as_deref());
             let ready = failed.is_none() && length > 0.0;
             ui.add_enabled_ui(ready, |ui| {
                 let (picture, name) = if playing {
@@ -668,10 +668,6 @@ fn one(
                     actions.push(ProjectAction::Play(!playing));
                 }
             });
-            if let Some(why) = failed {
-                quiet(ui, why, theme).on_hover_text(why);
-                return;
-            }
             let at = shown.map_or(0.0, |s| s.at);
             let length = if ready {
                 length
@@ -698,7 +694,12 @@ fn one(
     }
 
     name_row(ui, state, page, file, theme, actions);
-    let format = shown.map(|s| format_of(s, kind)).unwrap_or_default();
+    let read = shown.map(|s| format_of(s, kind)).unwrap_or_default();
+    let format = if read.is_empty() && why.is_some() {
+        "Unknown"
+    } else {
+        &read
+    };
     let what = if file.info.frames > 0 {
         "PNG sequence".to_owned()
     } else {
@@ -706,10 +707,7 @@ fn one(
     };
     fact(ui, "Type", &what, theme);
     // Always a row, so the line arriving moves nothing.
-    fact(ui, "Format", &format, theme);
-    if let Some(why) = &file.trouble {
-        ui.label(eframe::egui::RichText::new(why).color(theme.text_muted()));
-    }
+    fact(ui, "Format", format, theme);
     fact(ui, "Size", &size_of(file.info.size), theme);
     let came = if file.info.is_made() { "Made" } else { "Added" };
     fact(ui, came, &file.added, theme);

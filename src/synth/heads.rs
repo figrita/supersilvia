@@ -41,19 +41,12 @@ pub(super) struct Heads {
     /// Where the show was when a timeline took the transport.
     show: Option<Head>,
     seen: Option<Seen>,
-    /// The timeline whose end is not one for now.
-    runs_on: Option<NodeId>,
 }
 
 impl Heads {
     /// Another project: none of the timelines are there, and the show starts over.
     pub fn clear(&mut self) {
         *self = Self::default();
-    }
-
-    /// Which timeline plays on past its end, from here on.
-    pub fn run_on(&mut self, id: Option<NodeId>) {
-        self.runs_on = id;
     }
 
     /// The editor says which timeline is in front.
@@ -107,7 +100,6 @@ impl Heads {
                 head.playing = true;
                 // From its end there is nothing to play, so it starts again.
                 if let Some(timeline) = timeline
-                    && self.runs_on != Some(id)
                     && at_end(timeline, head.at)
                 {
                     head.at = timeline.fps.seconds(timeline.plays().0);
@@ -154,7 +146,6 @@ impl Heads {
             None => time.advance,
         };
         if let Some(id) = self.front
-            && self.runs_on != Some(id)
             && transport.playing()
             && !transport.is_rendering()
             && let Some(timeline) = graph.get(id).and_then(|n| n.timeline())
@@ -176,9 +167,7 @@ impl Heads {
             match timeline.filter(|_| on_air(*id)) {
                 Some(timeline) => {
                     head.at += played;
-                    if self.runs_on != Some(*id) {
-                        *head = played_on(timeline, *head, played);
-                    }
+                    *head = played_on(timeline, *head, played);
                 }
                 None => head.playing = false,
             }
@@ -264,11 +253,16 @@ impl Synth {
             .collect()
     }
 
-    /// Every timeline that moves: those something shows, and those that give a picture to a patch
-    /// something shows.
+    /// Every timeline that moves: those something shows, and those that give a picture or a number
+    /// to a patch something shows.
     pub(super) fn moving_timelines(&self) -> HashSet<NodeId> {
         let mut moving = self.shown_timelines();
         moving.extend(self.giving());
+        let rows = self.graph.iter().filter(|(_, n)| n.automation().is_some());
+        let looked_at = self.looked_at();
+        let goes = |id| self.graph.downstream_outputs(id).into_iter();
+        let rows = rows.filter(|(id, _)| goes(*id).any(|output| looked_at.contains(&output)));
+        moving.extend(rows.filter_map(|(id, _)| Some(self.graph.timeline_of(id)?.0)));
         moving
     }
 
@@ -372,8 +366,10 @@ impl Synth {
     pub(super) fn cue(&self, id: NodeId, timeline: &Timeline) -> Cue {
         let output = self.offline.as_ref().map(offline::Render::output);
         let filmed = self.filmed();
+        let head = self.heads.head(id, &self.transport, filmed.as_deref());
         Cue {
-            head: self.heads.head(id, &self.transport, filmed.as_deref()),
+            head,
+            frame: timeline.fps.frames(head.at),
             volume: if output == Some(id) {
                 1.0
             } else {
@@ -383,6 +379,21 @@ impl Synth {
             rendering: filmed.is_some_and(|filmed| filmed.contains(&id)),
             looked_at: self.looked_through(timeline),
         }
+    }
+
+    /// What an automation row moves by this tick: where its timeline is. In a film it is where the
+    /// film is, whether that is of the timeline or of a patch the row goes into.
+    pub(super) fn cue_of_row(&self, row: NodeId) -> Option<Cue> {
+        let (id, timeline) = self.graph.timeline_of(row)?;
+        let filmed = self.offline.as_ref().map(|_| [id]);
+        let filmed = filmed.as_ref().map(<[NodeId; 1]>::as_slice);
+        let head = self.heads.head(id, &self.transport, filmed);
+        let frame = timeline.fps.frames(head.at);
+        Some(Cue {
+            head,
+            frame,
+            ..Cue::default()
+        })
     }
 
     /// The Outputs clips of `timeline` are shown through that are looked at, or that another of
@@ -566,26 +577,6 @@ mod tests {
         let head = s.1.head(T, &s.2, None);
         assert!(!head.playing, "stopped on its last frame");
         assert!((head.at - (4.0 - 1.0 / 30.0)).abs() < 1e-6, "{head:?}");
-    }
-
-    /// A one second timeline that something is recorded onto, played from its last frame, and one
-    /// that loops: neither its end nor its loop is there until the recording is over.
-    #[test]
-    fn one_that_is_recorded_onto_plays_on_past_its_end() {
-        for looping in [false, true] {
-            let mut s = setup(1, looping);
-            s.1.ask(Some(T), &mut s.2);
-            s.1.run_on(Some(T));
-            let timeline = s.0.get(T).unwrap().timeline().cloned();
-            s.1.command(T, Command::Seek(29.0 / 30.0), timeline.as_deref(), &mut s.2);
-            s.1.command(T, Command::Play, timeline.as_deref(), &mut s.2);
-            run(&mut s, 2.0, false);
-            assert!(s.2.playing());
-            assert!((s.2.playhead() - (2.0 + 29.0 / 30.0)).abs() < 1e-6);
-            s.1.run_on(None);
-            run(&mut s, 0.1, false);
-            assert!(!s.2.playing() || s.2.playhead() < 1.0, "it ends again");
-        }
     }
 
     #[test]

@@ -82,7 +82,7 @@ const MOST_TAPS: i32 = 16;
 /// The module: the prelude, Layer Blend's modes and the layer's stage, for
 /// any layer or for a `plain` one ([`Placed::plain`]).
 pub fn composite_wgsl(plain: bool) -> String {
-    let plain = format!("const PLAIN: bool = {plain};");
+    let plain = format!("const PLAIN: bool = {plain};\nconst INSTEAD: u32 = {INSTEAD}u;");
     [
         wgsl::PRELUDE,
         &plain,
@@ -150,6 +150,8 @@ pub struct Seen {
     /// Its first row is its top.
     pub flip: bool,
     pub made: Made,
+    /// It is what is beneath its clip, changed, and is shown instead of that ([`INSTEAD`]).
+    pub instead: bool,
 }
 
 /// What a picture is made of.
@@ -202,6 +204,10 @@ const FIXED: [(Blend, wgpu::BlendFactor, wgpu::BlendFactor); 4] = {
         (Blend::Exclusion, OneMinusDst, OneMinusSrc),
     ]
 };
+
+/// Past the last of [`Blend::ALL`]: a picture made of what is beneath it, in the place of that. Its
+/// own alpha is not how much of that it covers, which is its box, its edge and its opacity.
+const INSTEAD: u32 = Blend::ALL.len() as u32;
 
 /// A layer ready to draw.
 struct Drawn {
@@ -869,7 +875,8 @@ impl Pipelines {
 struct Half {
     shown: Shown,
     placed: Placed,
-    blend: Blend,
+    /// [`Blend::index`], or [`INSTEAD`].
+    blend: u32,
 }
 
 /// `layer` and `Layer`'s numbers of it, in `frame`, or nothing where it shows nothing. The one at the
@@ -880,12 +887,13 @@ fn laid(
     back: bool,
     seen: &impl Fn(ClipId, Picture) -> Option<Seen>,
 ) -> Option<(Drawn, [u8; BLOCK])> {
-    let of = |clip, shot: &Shot, blend| {
+    let of = |clip, shot: &Shot, blend: Blend| {
         let picture = seen(clip, shot.picture)?;
+        let instead = picture.instead && blend == Blend::Normal;
         Some(Half {
             shown: picture.shown,
             placed: place(shot, picture.size, picture.flip, frame),
-            blend,
+            blend: if instead { INSTEAD } else { blend.index() },
         })
     };
     let over = layer.over.as_ref();
@@ -914,7 +922,7 @@ fn laid(
             ]
         })?;
     let mode = if back {
-        Some(Blend::Normal)
+        Some(Blend::Normal.index())
     } else {
         (blends[0] == blends[1]).then_some(blends[0])
     };
@@ -929,14 +937,14 @@ fn laid(
     let rest = 2 * SHOT;
     put(rest, &(frame.size.0 as f32).to_ne_bytes());
     put(rest + 4, &(frame.size.1 as f32).to_ne_bytes());
-    put(rest + 8, &blends[0].index().to_ne_bytes());
-    put(rest + 12, &blends[1].index().to_ne_bytes());
+    put(rest + 8, &blends[0].to_ne_bytes());
+    put(rest + 12, &blends[1].to_ne_bytes());
     put(rest + 16, &amount.to_ne_bytes());
     let drawn = Drawn {
         pictures: [Some(first.shown), second.map(|s| s.shown)],
         block: 0,
         part: [part[0], part[1], part[2] - part[0], part[3] - part[1]],
-        fixed: mode.and_then(|mode| FIXED.iter().position(|(b, _, _)| *b == mode)),
+        fixed: mode.and_then(|mode| FIXED.iter().position(|(b, _, _)| b.index() == mode)),
         plain,
     };
     Some((drawn, block))
@@ -1126,7 +1134,7 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
     let shorter = (to[0] - from[0]).min(to[1] - from[1]).max(0.0);
     // An edge that fades is at least as round as it is wide: along a sharp corner two fades would
     // meet in a crease.
-    let soft = f64::from(shot.soft).clamp(0.0, 0.5) * shorter;
+    let soft = f64::from(shot.feather).clamp(0.0, 0.5) * shorter;
     let round = (f64::from(shot.round).clamp(0.0, 1.0) * 0.5 * shorter).max(soft);
 
     let seen = shot.opacity > 0.0 && whole[0] > 0.0 && from[0] < to[0] && from[1] < to[1];
@@ -1189,7 +1197,7 @@ mod tests {
             turn: 0.0,
             crop: [0.0; 4],
             round: 0.0,
-            soft: 0.0,
+            feather: 0.0,
             mirror: false,
             opacity: 1.0,
         }

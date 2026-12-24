@@ -124,8 +124,6 @@ pub struct Synth {
     seq: u64,
     /// The one clock.
     clock: Clock,
-    /// When it was last read for a tick.
-    clock_read: Option<std::time::Instant>,
     /// The playhead over it, which every speed integrates. See [`crate::transport`].
     transport: Transport,
     /// Where each node was on the transport when it last ticked, so its next tick's advance
@@ -469,7 +467,6 @@ impl Default for Synth {
             project: 0,
             seq: 0,
             clock: Clock::new(),
-            clock_read: None,
             transport: Transport::default(),
             seen: HashMap::new(),
             heads: heads::Heads::default(),
@@ -750,7 +747,6 @@ impl Synth {
                 None => self.transport.apply(command),
             },
             Msg::Head(id, command) => self.head_command(id, command),
-            Msg::RunOn(id) => self.heads.run_on(id),
             Msg::Interval(ms) => self.interval_ms = ms.max(1.0),
             Msg::ReopenVideo => self.main_input.reopen_video(),
             Msg::ForgetDevices => self.main_input.forget_devices(),
@@ -808,7 +804,6 @@ impl Synth {
     /// loop and `App::tick` calls it inline where there is no GPU, so a test and a
     /// performance execute the same code through the same channel and the same swap.
     pub fn step(&mut self, beat: Beat) {
-        self.clock_read = Some(std::time::Instant::now());
         // Before anything reads the graph or the buttons: a message applied after the tick
         // that read them would reach the audience a frame late, which is the whole thing
         // this is here to fix.
@@ -1041,7 +1036,10 @@ impl Synth {
                     self.paces.remove(&id);
                 }
             }
-            let cue = node.timeline().map(|timeline| self.cue(id, timeline));
+            let cue = match node.timeline() {
+                Some(timeline) => Some(self.cue(id, timeline)),
+                None => self.cue_of_row(id),
+            };
             let mut ctx = TickContext::new(
                 graph,
                 &mut self.uniforms,
@@ -2357,7 +2355,6 @@ impl Synth {
             ticks: self.clock.ticks(),
             dt: self.clock.dt(),
             elapsed: self.clock.elapsed(),
-            at: self.clock_read,
         }
     }
 

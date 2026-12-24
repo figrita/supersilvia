@@ -36,8 +36,8 @@ pub enum WorkspaceKind {
     Video,
     /// Nodes and cables on a canvas, its library the solids and Render 3D.
     Solids,
-    /// Clips on rows, and no canvas: it holds the one node that is the timeline, and nothing
-    /// else goes on it.
+    /// Clips on rows, and no canvas: it holds the node that is the timeline and its automation
+    /// rows, and nothing else goes on it.
     Timeline,
 }
 

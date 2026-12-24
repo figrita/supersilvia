@@ -522,9 +522,7 @@ Playing, a timeline that loops goes from the end of its range to the start of it
 and one that does not stops on its last frame. Playing from there starts it again. Put past its
 range, it plays on to the last frame there is. The range goes as far as there are clips
 (`Timeline::span`), and is kept as it was set for when there are clips there again. Where it has none
-in it there is nothing to export, which the status line says, and all of the timeline plays. One that
-[a voice](ui.md#recording-a-voice) is being recorded onto has no end until that is over
-(`Msg::RunOn`).
+in it there is nothing to export, which the status line says, and all of the timeline plays.
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an
 `Arc<Timeline>`. It gives back three things: the frames of its clips, published as any source's
@@ -1168,7 +1166,7 @@ would write it, in the order of their tabs, and none twice (`WorkspaceFile::leav
 several workspaces goes with the one most of what it reads is on (`Graph::patch_of`). All of them
 keep the project's ids, so they are one numbering: a clip names its Output by it, a node on two of
 the patches is in both under one id and comes back as one node on both, and a cable from one patch to
-another is in the timeline's own `connections`. What leads out of all of them stays behind and is
+another is in the timeline's own `connections`, as is one from an automation row into a patch. What leads out of all of them stays behind and is
 reported like any export's, and their media goes with the timeline's.
 
 Only a timeline has `patches`, and each is a canvas with none of its own. A file that says anything

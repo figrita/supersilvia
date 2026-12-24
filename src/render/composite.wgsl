@@ -87,18 +87,23 @@ fn into(shot: Shot, q: vec2f) -> vec2f {
     return clamp(q * shot.onto + 0.5, shot.inside.xy, shot.inside.zw);
 }
 
+// How much of a pixel a picture's box covers.
+fn covering(shot: Shot, q: vec2f) -> f32 {
+    let covered = boxed(q, shot.keep);
+    if (PLAIN || max(shot.corner, shot.fade) <= 0.0) {
+        return covered;
+    }
+    return min(covered, shaped(q, shot.keep, shot.corner, shot.fade));
+}
+
 // The picture at a pixel, premultiplied and at its opacity, and transparent where it is not. One
 // drawn smaller than it is is averaged over the pixel.
 fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f) -> vec4f {
     let q = turned(shot, at);
-    var covered = boxed(q, shot.keep);
-    if (!PLAIN && max(shot.corner, shot.fade) > 0.0) {
-        covered = min(covered, shaped(q, shot.keep, shot.corner, shot.fade));
-    }
+    let covered = covering(shot, q) * shot.opacity;
     if (covered <= 0.0) {
         return vec4f(0.0);
     }
-    covered *= shot.opacity;
     if (PLAIN) {
         return covered * textureSampleLevel(picture, pictures, into(shot, q), 0.0);
     }
@@ -128,40 +133,45 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     return mix(first, placed(layer.second, second_picture, frag_coord.xy), layer.amount);
 }
 
+// A picture on what is beneath it. One made of that takes the place of as much of it as its box
+// covers, whatever its own alpha: laid over it, a blurred title would have the sharp one behind it.
+fn onto(under: vec4f, seen: vec4f, blend: u32, shot: Shot, at: vec2f) -> vec4f {
+    if (blend != INSTEAD) {
+        return layer_blend(blend, under, seen);
+    }
+    return seen + under * (1.0 - covering(shot, turned(shot, at)) * shot.opacity);
+}
+
 // The layer blended with what is beneath it, to be written in its place.
 @fragment
 fn fs_onto(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let under = textureLoad(beneath, vec2i(frag_coord.xy), 0);
-    let first = layer_blend(layer.blends.x, under, placed(layer.first, first_picture, frag_coord.xy));
+    let at = frag_coord.xy;
+    let a = placed(layer.first, first_picture, at);
+    let first = onto(under, a, layer.blends.x, layer.first, at);
     if (layer.amount == 0.0) {
         return first;
     }
-    let second = layer_blend(layer.blends.y, under, placed(layer.second, second_picture, frag_coord.xy));
-    return mix(first, second, layer.amount);
+    let b = placed(layer.second, second_picture, at);
+    return mix(first, onto(under, b, layer.blends.y, layer.second, at), layer.amount);
 }
 
 // A pixel of what is beneath a clip: the frame so far, `first_picture`, at the place the clip puts
-// that pixel. Transparent off the frame, from two pixels past its edge, so nothing the clip shows
-// of the frame is mixed with what is not there.
+// that pixel. The frame goes on past its edge as in a mirror, as every picture does, so a blur beside
+// that edge has nothing dark in it.
 @fragment
 fn fs_beneath(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let size = vec2f(textureDimensions(first_picture));
     let middle = clip.origin + clip.across * frag_coord.x + clip.up * frag_coord.y;
-    let pitch = max(length(clip.across), length(clip.up));
-    let edges = clamp(min(middle, size - middle) / pitch + 2.0, vec2f(0.0), vec2f(1.0));
-    let covered = edges.x * edges.y;
-    if (covered <= 0.0) {
-        return vec4f(0.0);
-    }
     let across = f32(clip.taps);
     var sum = vec4f(0.0);
     for (var j = 0; j < clip.taps; j++) {
         for (var i = 0; i < clip.taps; i++) {
             let off = (vec2f(f32(i), f32(j)) + 0.5) / across - 0.5;
             let at = middle + clip.across * off.x + clip.up * off.y;
-            let t = clamp(sharpened(at, clip.sharp), vec2f(0.5), size - 0.5) / size;
+            let t = sharpened(at, clip.sharp) / size;
             sum += textureSampleLevel(first_picture, pictures, t, 0.0);
         }
     }
-    return sum * (covered / (across * across));
+    return sum / (across * across);
 }

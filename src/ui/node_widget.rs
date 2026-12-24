@@ -270,6 +270,11 @@ pub fn advance(ctx: &eframe::egui::Context, font: &FontId) -> f32 {
     ctx.fonts_mut(|f| f.glyph_width(font, '0')).max(0.01)
 }
 
+/// Whether something stands at the end of this input's row for its label to stop short of.
+fn has_control(node: &Node, index: usize) -> bool {
+    canvas::input_has_control(node, index) || canvas::speed_tall(node, index)
+}
+
 /// How much room a port row's label has, from its own anchor, before it runs into whatever
 /// ends the row: the control beside it, the dot at the far end, or (on an output) the
 /// readout or declared range already drawn there, whose width is `taken`.
@@ -278,11 +283,17 @@ pub fn advance(ctx: &eframe::egui::Context, font: &FontId) -> f32 {
 /// because that is what the label is painted inside. One function rather than the same
 /// arithmetic in the painter and in `no_registry_label_clips_its_declared_width`, which is
 /// the only guard the registry's labels have.
-fn label_room(block_width: f32, is_output: bool, has_control: bool, taken: f32, zoom: f32) -> f32 {
+fn label_room(
+    block_width: f32,
+    is_output: bool,
+    control: Option<f32>,
+    taken: f32,
+    zoom: f32,
+) -> f32 {
     let far = if is_output {
         LABEL_INSET * zoom + taken
-    } else if has_control {
-        (crate::ui::number::WIDTH + CONTROL_INSET + CONTROL_LABEL_GAP) * zoom
+    } else if let Some(width) = control {
+        (width + CONTROL_INSET + CONTROL_LABEL_GAP) * zoom
     } else {
         CONTROL_INSET * zoom
     };
@@ -1095,7 +1106,7 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
         let room = label_room(
             band.width(),
             is_output,
-            node.controls.contains_key(port.key) || (!is_output && canvas::speed_tall(node, index)),
+            (!is_output && has_control(node, index)).then(|| canvas::control_width(node)),
             taken,
             zoom,
         );
@@ -2245,7 +2256,12 @@ pub(in crate::ui) fn number_spec(
 
 /// Where a control sits within its row: right-aligned, vertically centered.
 fn control_slot(band: Rect, zoom: f32) -> Rect {
-    let w = crate::ui::number::WIDTH * zoom;
+    slot_of(band, crate::ui::number::WIDTH, zoom)
+}
+
+/// [`control_slot`], for a control `width` world units wide.
+fn slot_of(band: Rect, width: f32, zoom: f32) -> Rect {
+    let w = width * zoom;
     let h = crate::ui::number::HEIGHT * zoom;
     Rect::from_min_size(
         Pos2::new(
@@ -2257,7 +2273,10 @@ fn control_slot(band: Rect, zoom: f32) -> Rect {
 }
 
 /// Toggle one popup: open it, or close it where it is already the one open.
-fn toggle(open: &mut Option<crate::ui::OpenControl>, want: crate::ui::OpenControl) {
+pub(in crate::ui) fn toggle(
+    open: &mut Option<crate::ui::OpenControl>,
+    want: crate::ui::OpenControl,
+) {
     *open = if *open == Some(want) {
         None
     } else {
@@ -2287,6 +2306,7 @@ pub fn controls(
         return;
     }
     input_controls(ui, cx, fx, open);
+    crate::ui::curves::row(ui, cx, fx, open);
     axes_chips(ui, cx, open);
     // The headings a run of inputs folds under — a moving node's time rows, a shape's turn
     // and scale — the same bar again, with any option it carries on the bar's right end (the
@@ -2388,7 +2408,13 @@ fn input_controls(
     use crate::graph::ControlValue;
     use crate::ui::{OpenControl, color, number};
     let (node, id, theme, zoom) = (cx.node, cx.id, cx.theme(), cx.zoom());
+    let width = canvas::control_width(node);
     for (index, port) in node.inputs.iter().enumerate() {
+        if let Some(band) = cx.block(canvas::Row::Input(index))
+            && crate::ui::bands::row(ui, cx, fx, open, port.key, slot_of(band, width, zoom))
+        {
+            continue;
+        }
         let Some(current) = node.controls.get(port.key) else {
             press_row(ui, cx, fx, index, port.key);
             loop_meter(ui, cx, index, port.key);
@@ -2397,7 +2423,7 @@ fn input_controls(
         let Some(band) = cx.block(canvas::Row::Input(index)) else {
             continue;
         };
-        let slot = control_slot(band, zoom);
+        let slot = slot_of(band, width, zoom);
         midi_mark(ui, cx, slot, port.key);
         let source = cx.frame.graph.source_of(PortRef::new(id, port.key));
         let enabled = source.is_none();
@@ -3401,6 +3427,24 @@ fn option_row(
         }
         return;
     }
+    if let Some(option) = option_def.filter(|o| o.switch) {
+        // Under the controls of the inputs, whose rows on a canvas stop short of the far edge.
+        let inputs = cx.block(canvas::Row::Input(0)).unwrap_or(band);
+        let under = band.with_max_x(inputs.max.x);
+        let slot = slot_of(under, canvas::control_width(node), zoom);
+        let height = canvas::SELECT_HEIGHT * zoom;
+        let frame = Rect::from_center_size(slot.center(), vec2(slot.width(), height));
+        let name = name.to_string();
+        let picked = crate::widgets::segments(ui, frame, option.choices, value, &name, zoom, theme);
+        if let Some(i) = picked {
+            fx.commands.push(Command::SetOption {
+                node: id,
+                key,
+                value: option.choices[i].0.to_string(),
+            });
+        }
+        return;
+    }
     if option_def.is_some_and(|o| o.resolution) {
         resolution_button(ui, cx, open, band, room, key, value);
         return;
@@ -3573,13 +3617,14 @@ fn value_rows(
                 crate::ui::formula::row(ui, cx, fx, open, band, value_def.key, rows);
             }
             // Drawn in a region, which has no row to find here — see `widgets::curve`,
-            // `widgets::steps`, `widgets::paint` and `widgets::bars` — or, a timeline, in a tab
-            // of its own.
+            // `widgets::steps`, `widgets::paint` and `widgets::bars` — or, a timeline and its
+            // rows, in a tab of its own.
             nodes::ValueKind::Points { .. }
             | nodes::ValueKind::Cells { .. }
             | nodes::ValueKind::Painting
             | nodes::ValueKind::Numbers
-            | nodes::ValueKind::Timeline => {}
+            | nodes::ValueKind::Timeline
+            | nodes::ValueKind::Automation => {}
         }
     }
 }
@@ -3837,6 +3882,15 @@ const SELECT_PAD: f32 = 6.0;
 const CHEVRON: f32 = 3.5;
 const CHEVRON_GAP: f32 = 6.0;
 
+/// How wide everything a select's box holds is besides its label, in world units.
+fn select_furniture(select: &Select<'_>) -> f32 {
+    let chevron = match select.state {
+        SelectState::Overridden => 0.0,
+        SelectState::Open | SelectState::Idle => CHEVRON * 2.0 + CHEVRON_GAP,
+    };
+    SELECT_PAD * 2.0 + chevron
+}
+
 /// A select, drawn right-aligned in its row and grown to fit what it holds.
 ///
 /// **It hugs its value.** The design system's select is a native `<select>` with `padding: 4px
@@ -3858,19 +3912,10 @@ pub(in crate::ui) fn select_button(
     theme: &crate::ui::theme::Theme,
     zoom: f32,
 ) -> Response {
-    let font = tiny(zoom);
-    let chevron = select.state != SelectState::Overridden;
-    let pad = SELECT_PAD * zoom;
-    // Everything the box holds besides the label.
-    let furniture = pad * 2.0
-        + if chevron {
-            (CHEVRON * 2.0 + CHEVRON_GAP) * zoom
-        } else {
-            0.0
-        };
-    let (shown, text_w) = fit_text(
+    let furniture = select_furniture(select) * zoom;
+    let (_, text_w) = fit_text(
         ui.ctx(),
-        &font,
+        &tiny(zoom),
         select.value,
         (room - furniture).max(0.0),
         select.keep,
@@ -3884,6 +3929,31 @@ pub(in crate::ui) fn select_button(
             band.center().y - height * 0.5,
         ),
         vec2(width, height),
+    );
+
+    select_box(ui, rect, name, select, theme, zoom)
+}
+
+/// [`select_button`], in a box of a given size.
+pub(in crate::ui) fn select_box(
+    ui: &mut Ui,
+    rect: Rect,
+    name: impl crate::ui::Name,
+    select: &Select<'_>,
+    theme: &crate::ui::theme::Theme,
+    zoom: f32,
+) -> Response {
+    let font = tiny(zoom);
+    let chevron = select.state != SelectState::Overridden;
+    let pad = SELECT_PAD * zoom;
+    let room = rect.width() - select_furniture(select) * zoom;
+    let (shown, _) = fit_text(
+        ui.ctx(),
+        &font,
+        select.value,
+        // What was measured to fit does, whatever its box was rounded to.
+        room.max(0.0) + 0.01,
+        select.keep,
     );
 
     let sense = if chevron {
@@ -4319,10 +4389,13 @@ fn card(
 pub struct Tag<'a> {
     /// The far node's `NodeDef::icon`, at `theme::ICON_TINY`.
     pub icon: &'a str,
+    /// What is drawn in its place, for a node that no canvas shows.
+    pub mark: Option<crate::ui::icon::Icon>,
     /// The workspace's name.
     pub label: &'a str,
-    /// What the accessibility tree carries: `tag from {slug}{id}.{key} on {workspace name}`
-    /// beside an input, `tag to {slug}{id} on {workspace name}` beside an output.
+    /// What the accessibility tree carries: `tag from {slug}{id}.{key} on {workspace name} into
+    /// {port}` beside an input, `tag to {slug}{id} on {workspace name} from {port}` beside an
+    /// output. The port is the one it stands at, since two may be cabled to one node.
     pub name: &'a str,
     /// What hovering it says, in words a person reads: which node, on which workspace, and
     /// that a click goes there.
@@ -4334,6 +4407,8 @@ pub struct Tag<'a> {
     /// Which way it stands from the port: leftwards beside an input, where the cable would
     /// have come in, and rightwards beside an output, where it would have left.
     pub leftwards: bool,
+    /// The room it has, for one line with its end cut off. With none it is broken into lines.
+    pub within: Option<f32>,
 }
 
 /// Draw one tag with its near edge at `at`, on the side [`Tag::leftwards`] says, and return
@@ -4362,7 +4437,8 @@ pub fn tag(
     };
     let icon = icon_world * zoom;
     let gap = gap_world * zoom;
-    let room = (theme::TAG_MAX_WIDTH - theme::TAG_PAD * 2.0 - icon_world - gap_world).max(1.0);
+    let most = tag.within.unwrap_or(theme::TAG_MAX_WIDTH);
+    let room = (most - theme::TAG_PAD * 2.0 - icon_world - gap_world).max(1.0);
     let galley = crate::ui::text::wrapped(
         ui.ctx(),
         tag.label,
@@ -4370,7 +4446,12 @@ pub fn tag(
         room,
         zoom,
         |text, _, font, wrap| {
-            eframe::egui::text::LayoutJob::simple(text.to_owned(), font, Color32::PLACEHOLDER, wrap)
+            let (text, ink) = (text.to_owned(), Color32::PLACEHOLDER);
+            let mut job = eframe::egui::text::LayoutJob::simple(text, font, ink, wrap);
+            if tag.within.is_some() {
+                (job.wrap.max_rows, job.wrap.break_anywhere) = (1, true);
+            }
+            job
         },
     );
     // The pill takes its height from its name, floored at the row-sized minimum, which the
@@ -4416,14 +4497,12 @@ pub fn tag(
     );
     // Icon then name, the pair centerd in the pill.
     let left = rect.center().x - (icon + gap + galley.size().x) * 0.5;
-    if !tag.icon.is_empty() {
-        crate::ui::emoji::paint(
-            ui.painter(),
-            Pos2::new(left + icon * 0.5, rect.center().y),
-            icon,
-            tag.icon,
-            ink,
-        );
+    let center = Pos2::new(left + icon * 0.5, rect.center().y);
+    if let Some(mark) = tag.mark {
+        let square = Rect::from_center_size(center, Vec2::splat(icon));
+        crate::ui::icon::paint(ui.painter(), square, mark, ink);
+    } else if !tag.icon.is_empty() {
+        crate::ui::emoji::paint(ui.painter(), center, icon, tag.icon, ink);
     }
     ui.painter().galley(
         Pos2::new(left + icon + gap, rect.center().y - galley.size().y * 0.5),
@@ -4985,7 +5064,7 @@ mod tests {
                 let room = label_room(
                     width,
                     false,
-                    node.controls.contains_key(input.key) || canvas::speed_tall(node, index),
+                    has_control(node, index).then(|| canvas::control_width(node)),
                     0.0,
                     1.0,
                 );
@@ -5005,7 +5084,7 @@ mod tests {
                 let taken = output.range.map_or(0.0, |range| {
                     range.chars().count() as f32 * advance + READOUT_GAP
                 });
-                let room = label_room(width, true, false, taken, 1.0);
+                let room = label_room(width, true, None, taken, 1.0);
                 if output.label.chars().count() > capacity(room) {
                     failures.push(format!(
                         "{} output {:?} at width {width}",

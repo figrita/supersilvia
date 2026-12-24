@@ -3,8 +3,12 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
+use super::super::{Clipboard, Desk, Drawn, View, crossings, speeds};
 use super::Soloed;
+use crate::command::Command;
+use crate::graph::{NodeId, Value};
+use crate::nodes::automationrow::KEYS;
+use crate::timeline::automation::Automation;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
 use crate::timeline::words::{self, Words};
@@ -65,15 +69,6 @@ impl Acts<'_, '_> {
 
     fn shape(&self, source: &Source) -> Shape {
         self.view.media.shape(source).unwrap_or_default()
-    }
-
-    /// Throw the voice being recorded away, or choose nothing where there is none.
-    pub fn let_go(&mut self) {
-        if self.view.voice.now.is_some() {
-            self.out.voice = Some(VoiceAsk::Discard);
-        } else {
-            self.desk.selected.clear();
-        }
     }
 
     /// Put the playhead on a frame and bring it in sight.
@@ -437,6 +432,24 @@ impl Acts<'_, '_> {
                 curve.ease(at, ease);
             }
         });
+    }
+
+    /// An automation row as it is from now on.
+    pub fn automate(&mut self, node: NodeId, row: Automation) {
+        if self.open() {
+            self.out.effects.commands.push(Command::SetValue {
+                node,
+                key: KEYS,
+                value: Value::Automation(row),
+            });
+        }
+    }
+
+    pub fn remove_automation(&mut self, node: NodeId) {
+        if self.open() {
+            let remove = Command::RemoveNodes(vec![node]);
+            self.out.effects.commands.push(remove);
+        }
     }
 
     /// Words at the playhead, in front of what is there: on the front row where that has the room

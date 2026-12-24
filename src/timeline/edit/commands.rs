@@ -343,10 +343,10 @@ pub(super) fn frozen(
     Some((halves, row.id, still))
 }
 
-/// A clip playing another file from its beginning, or that of the part of it that is used, where the
-/// clip is and as long as it was, or as long as that is. What is set on it stays: its numbers and
-/// their keys, its fades and transitions, its patch. The sound linked to a video that is the video's
-/// own is the new one's, where that has any. Nothing where the row does not take the file.
+/// A clip playing another file from its beginning, where it is and as long as it was, or as long
+/// as the file. What is set on it stays: its numbers and their keys, its fades and transitions,
+/// its patch. The sound linked to a video that is the video's own is the new one's, where that
+/// has any. Nothing where the row does not take the file.
 pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
     let Some((row, clip)) = timeline.find(id) else {
@@ -356,14 +356,12 @@ pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape)
         return Vec::new();
     };
     let long = shape.seconds.filter(|_| source.is_timed());
-    let long = long.map_or(Frames::MAX, |s| {
-        whole(timeline.fps.frames(s - shape.from)).max(1)
-    });
+    let long = long.map_or(Frames::MAX, |s| whole(timeline.fps.frames(s)).max(1));
     let (was, fps) = (clip.start, timeline.fps);
     // `into` the file, which is where the picture of it is by then.
     let played = |clip: &Clip, source: Source, into: Frames| {
         let mut clip = clip.clone();
-        (clip.source, clip.from) = (source, shape.from + fps.seconds(into));
+        (clip.source, clip.from) = (source, fps.seconds(into));
         (clip.speed, clip.tape) = (1.0, false);
         clip.curves.remove(&Knob::Speed);
         clip.length = clip.length.min(long - into);

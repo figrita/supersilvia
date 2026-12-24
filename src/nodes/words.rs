@@ -35,6 +35,7 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("autogain", "normalize level automatic range compressor"),
     ("automation", "record gesture playback loop knob keyframe"),
+    ("automationrow", "timeline keyframe animate curve"),
     ("average", "gray grayscale mono black white mean"),
     (
         "bands",
@@ -90,6 +91,10 @@ const WORDS: &[(&str, &str)] = &[
          blacks white balance temperature warmth tint saturation vibrance",
     ),
     (
+        "colorcurves",
+        "hue vs saturation brightness grade grading selective recolor replace turn eyedropper",
+    ),
+    (
         "colorformula",
         "math expression code equation shader script warp displace function program glsl hlsl \
          picture sample",
@@ -98,6 +103,10 @@ const WORDS: &[(&str, &str)] = &[
     (
         "colormapping",
         "grade grading duotone tritone gradient shadows highlights lut",
+    ),
+    (
+        "colorrange",
+        "key keying qualifier select isolate pick eyedropper hue saturation brightness selective",
     ),
     (
         "colorshift",

@@ -10655,8 +10655,27 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.state_mut().close_workspace(first);
     asset_and_user(&mut h, &dir.join("elsewhere"), first);
 
+    // The six bytes are no clip, which is found on threads of their own, in their own time: a
+    // second here, and many times that on a machine with other work. The picture has the clock in
+    // it, which is held meanwhile, and what was said of the save, which goes.
+    let until = |h: &mut Harness<'_, App>, so: fn(&Harness<'_, App>) -> bool| {
+        for _ in 0..3000 {
+            if so(h) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            h.step();
+        }
+        panic!("never said");
+    };
+    h.state_mut()
+        .transport(supersilvia::transport::Command::Pause);
     click_tab(&mut h, "tab project");
-    h.run_steps(4);
+    until(&mut h, |h| {
+        let text = painted_text(h);
+        text.iter().any(|t| t.ends_with("can't be shown"))
+            && !text.iter().any(|t| t == "Saved friday")
+    });
     h.snapshot("project_tab_narrow");
 
     // A chosen file's details: in the list's place there, and beside it on a wider page.
@@ -10670,19 +10689,9 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.get_by_label("asset card gumbasia.webm").click();
     h.run_steps(4);
     assert!(h.query_by_label("search media").is_some());
-    // The six bytes are no clip, which the decoder says on its own thread, in its own time: a
-    // second here, and many times that on a machine with other work. The picture has the clock
-    // in it, which is held meanwhile.
-    h.state_mut()
-        .transport(supersilvia::transport::Command::Pause);
-    for _ in 0..3000 {
-        if h.query_by_label_contains("gumbasia.webm: ").is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        h.step();
-    }
-    h.get_by_label_contains("gumbasia.webm: ");
+    // Why is said once, and the row for its format says there is none that can be read.
+    until(&mut h, |h| h.query_by_label("Unknown").is_some());
+    assert_eq!(h.query_all_by_label_contains("gumbasia.webm: ").count(), 1);
     h.snapshot("project_tab");
     std::fs::remove_dir_all(&dir).ok();
 }
@@ -10734,7 +10743,7 @@ fn a_cable_with_one_end_elsewhere_is_a_tag_and_not_a_cable() {
     across_two_workspaces(&mut h);
 
     assert!(
-        h.query_by_label("tag from checkerboard1.output on Workspace 1")
+        h.query_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
             .is_some(),
         "the tag names the source port and the workspace it is on"
     );
@@ -10747,7 +10756,7 @@ fn a_cable_with_one_end_elsewhere_is_a_tag_and_not_a_cable() {
     // name — but it still has to sit in a port row, so a bump that grew it past the row
     // pitch would put two tags into each other.
     let pill = h
-        .get_by_label("tag from checkerboard1.output on Workspace 1")
+        .get_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
         .rect();
     assert!(
         pill.height() <= supersilvia::ui::canvas::PORT_PITCH,
@@ -10761,7 +10770,7 @@ fn a_cable_with_one_end_elsewhere_is_a_tag_and_not_a_cable() {
     click_tab(&mut h, "tab Workspace 1");
     assert!(h.query_by_label("checkerboard1").is_some());
     assert!(
-        h.query_by_label("tag from checkerboard1.output on Workspace 1")
+        h.query_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
             .is_none(),
         "a node does not tag itself"
     );
@@ -10780,7 +10789,7 @@ fn clicking_a_tag_goes_to_the_node_the_cable_came_from() {
     );
     let edits = h.state().history().len();
 
-    h.get_by_label("tag from checkerboard1.output on Workspace 1")
+    h.get_by_label("tag from checkerboard1.output on Workspace 1 into output2.input")
         .click();
     h.run_steps(2);
 
@@ -10815,7 +10824,7 @@ fn a_tags_tooltip_names_the_far_node_and_its_workspace() {
     let mut h = harness();
     h.step();
     across_two_workspaces(&mut h);
-    let tag = "tag from checkerboard1.output on Workspace 1";
+    let tag = "tag from checkerboard1.output on Workspace 1 into output2.input";
     assert!(
         h.query_by_role_and_label(egui::accesskit::Role::Link, tag)
             .is_some(),
@@ -10847,7 +10856,7 @@ fn clicking_an_outputs_tag_goes_to_the_node_the_cable_feeds() {
     assert_eq!(h.state().active(), Active::Workspace(first));
     let edits = h.state().history().len();
 
-    let tag = "tag to output2 on Workspace 2";
+    let tag = "tag to output2 on Workspace 2 from checkerboard1.output";
     h.get_by_label(tag).hover();
     h.run_steps(4);
     assert!(
@@ -10889,7 +10898,7 @@ fn a_tag_survives_the_source_workspace_being_closed_and_opens_it_again() {
         "the source workspace has no tab"
     );
 
-    let tag = "tag from checkerboard1.output on Workspace 1";
+    let tag = "tag from checkerboard1.output on Workspace 1 into output2.input";
     assert!(
         h.query_by_label(tag).is_some(),
         "and the tag still names it"
@@ -10898,6 +10907,76 @@ fn a_tag_survives_the_source_workspace_being_closed_and_opens_it_again() {
     h.run_steps(2);
     assert!(h.state().open_workspaces().contains(&first));
     assert_eq!(h.state().active(), Active::Workspace(first));
+}
+
+/// A number's editor offers it to a timeline: nothing where there is none, a button for the one
+/// there is, and a menu of the timelines and their rows where there is a choice. A row chosen only
+/// gets another cable, and each of its tags is a link of its own.
+#[test]
+fn a_number_is_automated_from_its_editor() {
+    fn open(h: &mut Harness<'_, App>, number: &str) {
+        open_range_editor(h, &format!("polkadot1.{number}"));
+        assert!(range_editor_open(h), "{number}");
+    }
+    fn timeline(h: &mut Harness<'_, App>) -> supersilvia::graph::NodeId {
+        h.state_mut()
+            .add_workspace(supersilvia::graph::WorkspaceKind::Timeline);
+        h.run_steps(2);
+        let on = h.state().active_workspace().unwrap();
+        let (timeline, _) = h.state().graph().timeline_on(on).unwrap();
+        click_tab(h, "tab Workspace 1");
+        // The panels a timeline folds are out again.
+        h.run_steps(30);
+        timeline
+    }
+    fn rows(h: &Harness<'_, App>, timeline: supersilvia::graph::NodeId) -> Vec<String> {
+        let rows = h.state().graph().automation_of(timeline);
+        rows.map(|(_, row)| row.name.clone()).collect()
+    }
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ("Generate", "add polkadot"));
+    open(&mut h, "frequency");
+    assert!(h.query_by_label_contains("Automate").is_none());
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+
+    let first = timeline(&mut h);
+    let steps = h.state().undo_len();
+    open(&mut h, "frequency");
+    h.get_by_label("Automate on Timeline 1").click();
+    h.run_steps(3);
+    assert!(!range_editor_open(&h));
+    assert_eq!(rows(&h, first), ["Frequency"]);
+    assert_eq!(h.state().undo_len(), steps + 1);
+
+    let second = timeline(&mut h);
+    let steps = h.state().undo_len();
+    open(&mut h, "softness");
+    h.get_by_label("Automate on").click();
+    h.run_steps(2);
+    assert!(h.query_by_label("New row on Timeline 1").is_some());
+    assert!(h.query_by_label("New row on Timeline 2").is_some());
+    h.get_by_label("Frequency, Workspace 1").click();
+    h.run_steps(3);
+    assert_eq!((rows(&h, first).len(), rows(&h, second).len()), (1, 0));
+    assert_eq!(h.state().undo_len(), steps + 1);
+    let tags = h.query_all_by_role(egui::accesskit::Role::Link);
+    let tags = tags.filter_map(|n| n.accesskit_node().label());
+    let tags: Vec<String> = tags.filter(|l| l.starts_with("tag from")).collect();
+    let into = |number: &str| {
+        let row = "tag from automationrow3.value on Timeline 1 into polkadot1.";
+        assert!(tags.contains(&format!("{row}{number}")), "{tags:?}");
+    };
+    into("frequency");
+    into("softness");
+
+    open(&mut h, "radius");
+    h.get_by_label("Automate on").click();
+    h.run_steps(2);
+    h.get_by_label("New row on Timeline 2").click();
+    h.run_steps(3);
+    assert_eq!(rows(&h, second), ["Radius"]);
 }
 
 /// The node menu's Workspaces ▸ puts a node on a second workspace, and it is one node.
@@ -15673,6 +15752,145 @@ fn an_automations_curve_is_drawn_from_the_value_the_node_holds() {
 }
 
 // -------------------------------------------------- the node's own values, drawn by the node
+
+/// A Color Range alone, and its id.
+fn a_color_range(h: &mut Harness<'_, App>) -> supersilvia::graph::NodeId {
+    h.step();
+    add_node(h, ("Color", "add colorrange"));
+    let id = h.state().graph().iter().next().expect("one node").0;
+    h.run_steps(2);
+    id
+}
+
+/// A drag anywhere on a Color Range's graph is its dot's: sideways where the band is, and up and
+/// down its Q, both one step to undo. The top is the narrowest and the foot takes in everything.
+#[test]
+fn a_color_ranges_dot_moves_both_of_its_numbers_in_one_step() {
+    let mut h = tall_harness();
+    let id = a_color_range(&mut h);
+    let label = format!("colorrange{id}.hue 0.06 Q 5.0");
+    let graph = h.get_by_label(&label).rect();
+    let steps = h.state().undo_len();
+    drag_with(
+        &mut h,
+        graph.center(),
+        graph.center_top(),
+        egui::Modifiers::NONE,
+    );
+    assert!((float(&h, id, "hue") - 0.5).abs() < 0.01);
+    assert_eq!(h.state().graph().get(id).unwrap().number("hueQ"), 16.0);
+    assert_eq!(h.state().undo_len(), steps + 1);
+    h.get_by_label(&format!("colorrange{id}.hue 0.50 Q 16.0"));
+
+    drag_with(
+        &mut h,
+        graph.center(),
+        graph.left_bottom(),
+        egui::Modifiers::NONE,
+    );
+    h.get_by_label(&format!("colorrange{id}.hue 0.00 Q 1.0"));
+    h.state_mut().undo();
+    h.state_mut().undo();
+    h.run_steps(2);
+    h.get_by_label(&label);
+    hover_at(&mut h, Pos2::new(300.0, 700.0));
+    h.snapshot("color_range");
+}
+
+/// A cable into a band has its dot, and a hand there moves the Q alone. A color cabled into Color
+/// has the dots of the bands with no cable.
+#[test]
+fn a_color_ranges_dot_goes_with_its_cable() {
+    use supersilvia::graph::{ControlValue, PortRef};
+    let mut h = tall_harness();
+    let id = a_color_range(&mut h);
+    let number = add_at(&mut h, "number", Pos2::new(600.0, 40.0));
+    let color = add_at(&mut h, "color", Pos2::new(600.0, 300.0));
+    let set = |node, key, value| Command::SetControl { node, key, value };
+    let cable = |from, key| Command::Connect {
+        from: PortRef::new(from, "output"),
+        to: PortRef::new(id, key),
+    };
+    for command in [
+        set(number, "value", ControlValue::Float(0.25)),
+        set(color, "color", ControlValue::Color([0.0, 0.5, 0.5, 1.0])),
+        cable(number, "hue"),
+    ] {
+        h.state_mut().apply(command).expect("the nodes are there");
+    }
+    h.run_steps(4);
+    let graph = h
+        .get_by_label(&format!("colorrange{id}.hue 0.25 Q 5.0"))
+        .rect();
+    drag_with(
+        &mut h,
+        graph.center(),
+        graph.center_bottom(),
+        egui::Modifiers::NONE,
+    );
+    h.get_by_label(&format!("colorrange{id}.hue 0.25 Q 1.0"));
+    assert_eq!(float(&h, id, "hue"), 0.06, "its own number is as it was");
+
+    h.state_mut()
+        .apply(cable(color, "keyColor"))
+        .expect("a color goes there");
+    h.run_steps(4);
+    h.get_by_label(&format!("colorrange{id}.hue 0.25 Q 1.0"));
+    h.get_by_label(&format!("colorrange{id}.saturation 1.00 Q 3.5"));
+    h.get_by_label(&format!("colorrange{id}.brightness 0.50 Q 2.0"));
+}
+
+/// A double-click on the graph of Color Curves puts a handle on the curve, a drag pulls it, and a
+/// double-click on it or Delete takes it away, each one step to undo.
+#[test]
+fn a_color_curves_handles_come_and_go() {
+    let mut h = tall_harness();
+    h.step();
+    add_node(&mut h, ("Color", "add colorcurves"));
+    let id = h.state().graph().iter().next().expect("one node").0;
+    h.run_steps(2);
+    let name = format!("colorcurves{id}.handles");
+    let handles = |h: &Harness<'_, App>| {
+        let value = h.state().graph().get(id)?.values.get("handles")?;
+        Some(value.points()?.to_vec())
+    };
+    let count = |h: &Harness<'_, App>| handles(h).map_or(0, |all| all.len());
+    let steps = h.state().undo_len();
+    double_click(&mut h, &format!("{name} graph"));
+    h.run_steps(2);
+    let dot = h.get_by_label(&format!("{name} 1 at 0.50 by +0.00")).rect();
+    assert_eq!(h.state().undo_len(), steps + 1);
+
+    let to = dot.center() + egui::vec2(-20.0, -30.0);
+    drag_with(&mut h, dot.center(), to, egui::Modifiers::NONE);
+    let pulled = handles(&h).unwrap()[0];
+    assert!((0.35..0.45).contains(&pulled.time) && (0.5..0.8).contains(&pulled.value));
+    assert_eq!(h.state().undo_len(), steps + 2);
+    hover_at(&mut h, Pos2::new(300.0, 700.0));
+    h.snapshot("color_curves");
+
+    // It was the last one pressed.
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(count(&h), 0);
+    assert!(
+        h.state().graph().get(id).is_some(),
+        "the node is still there"
+    );
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(count(&h), 1);
+    let dot = h
+        .get_by_label_contains(&format!("{name} 1 "))
+        .rect()
+        .center();
+    press_at(&mut h, dot);
+    release_at(&mut h, dot);
+    let again = format!("{name} 1 at {:.2} by {:+.2}", pulled.time, pulled.value);
+    double_click(&mut h, &again);
+    h.run_steps(2);
+    assert_eq!(count(&h), 0);
+}
 
 /// The palette is a picture of itself and a grid of twelve, not fifteen rows with nothing
 /// drawn.

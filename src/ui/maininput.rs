@@ -31,7 +31,6 @@ use crate::ui::Thumbnail;
 use crate::ui::number;
 use crate::ui::panel::{self, ROW_GAP, SECTION_GAP, Scrubbed};
 use crate::ui::scope;
-use crate::ui::skim::Skims;
 use crate::ui::sources;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::surface::RaisedSelect as _;
@@ -77,7 +76,7 @@ pub enum MainInputAction {
     /// Show this file on the project tab.
     OpenMedia(String),
     /// Put these on the timeline in front, at its playhead, one after another.
-    AddToTimeline(Vec<crate::ui::timeline::Picked>),
+    AddToTimeline(Vec<crate::timeline::Source>),
     /// Show the workspace this patch is on.
     GoToPatch(crate::graph::NodeId),
 }
@@ -181,7 +180,7 @@ const VIDEO_CHOICES: [(&str, &str); 6] = [
 pub fn show(
     ui: &mut Ui,
     view: &MainInputView<'_>,
-    list: (&mut Narrowed, &mut Skims),
+    narrowed: &mut Narrowed,
     theme: &Theme,
     lock_cursor: bool,
 ) -> MainInputOutput {
@@ -244,7 +243,7 @@ pub fn show(
 
     // The project tab lists the same files, so there it is not said twice.
     if view.lists_media && panel::part(ui, "Media", &mut folds.media, theme) {
-        media::show(ui, view, top, list, theme, &mut out);
+        media::show(ui, view, top, narrowed, theme, &mut out);
     }
     if folds != view.folds {
         out.actions.push(MainInputAction::SetFolds(folds));

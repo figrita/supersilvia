@@ -100,7 +100,7 @@ pub struct Clip {
     pub fit: Fit,
     pub blend: Blend,
     pub mirror: bool,
-    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, round, soft, volume
+    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, feather, round, volume
 }
 ```
 
@@ -140,7 +140,7 @@ clip's **Fit**.
 
 | | |
 | --- | --- |
-| drag from Media, or from a file manager | a clip where it is dropped, or after the clip it is dropped on; a file from outside is imported on the way. Of a file with a part marked on its card (`I`, `O`), that part |
+| drag from Media, or from a file manager | a clip where it is dropped, or after the clip it is dropped on; a file from outside is imported on the way |
 | the same with `Alt`, onto a clip | the clip shows that file instead, and keeps all else |
 | drag its middle, its end | moves it, trims it |
 | `S` | cuts what is under the playhead, on the selected clips or on every row |
@@ -230,8 +230,9 @@ layer. **Putting `Lens` in the graph is what makes a clip one.** **+ Effect** ov
 rows does that at the playhead, with the effect after it.
 
 The clip's own controls then mean what they mean on an adjustment layer elsewhere, with
-nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untouched one. A
-blend mode blends the adjusted picture into what it came from. A clip scaled down and turned
+nothing added. Opacity at 0.5 is half of the adjusted picture and half of the untouched one, and so is
+a feathered edge half way in. A blend mode blends the adjusted picture into what it came from. A Mask
+in the patch leaves what is outside it untouched. A clip scaled down and turned
 adjusts the region it covers and leaves the rest alone.
 
 **`Lens` is what its own clip covers.** What is beneath is drawn into the node's picture through
@@ -283,11 +284,6 @@ its place, and is as long as the clips beside it leave room for.
 **The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and
 an export is one more file listening.
-
-**A voice is recorded onto it while it plays**
-([docs/ui.md](../docs/ui.md#recording-a-voice)): from the playhead, on a row of its own, where it was
-said against the picture. There is no count before it starts, no level to set first, and no going
-over the same stretch again and again to choose the best of them.
 
 ## Moving things over time
 

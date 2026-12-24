@@ -224,6 +224,8 @@ pub struct Effects {
     pub cancel_timeline: Option<NodeId>,
     /// A control `Alt`-clicked, waiting for the next MIDI message.
     pub learn_midi: Option<PortRef>,
+    /// A number that is to move along a timeline, by its node.
+    pub automate: Option<(PortRef, NodeId)>,
     /// A bound control whose binding the range editor was asked to forget.
     pub unbind_midi: Option<PortRef>,
     /// A copy, a cut or a paste asked for by a node's menu or by the browser's own row.

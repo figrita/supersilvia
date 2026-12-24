@@ -903,6 +903,7 @@ impl Renderer {
                     size: (texture.width(), texture.height()),
                     flip: true,
                     made: composite::Made::Alone,
+                    instead: false,
                 })
             };
             let through = |clip: ClipId, output: NodeId| {
@@ -935,6 +936,7 @@ impl Renderer {
                     } else {
                         composite::Made::Resting
                     },
+                    instead: shown.is_instead(),
                 })
             };
             composer.plan(out.node, frame, layers, |clip, picture| match picture {

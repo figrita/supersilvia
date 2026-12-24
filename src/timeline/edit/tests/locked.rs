@@ -87,7 +87,6 @@ fn everything(
         clicked: Some(row),
         at,
     };
-    let voice = Source::Sound("assets/me.wav".into());
     vec![
         ("place", placing(timeline, &new, at, level).0),
         ("move", moving(timeline, ids, id, by, out)),
@@ -115,7 +114,6 @@ fn everything(
         ("end", ending(timeline, ids)),
         ("cross", crossing(timeline, timeline, ids, |_| 12, ten)),
         ("dress", dressing(timeline, ids, &lifted)),
-        ("voice", voicing(timeline, voice, (at, 40), 0.0).0),
         ("cover", covering(timeline, over, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),

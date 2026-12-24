@@ -2541,39 +2541,32 @@ tick hides never reach it. See [ui.md](ui.md#the-value-on-the-row).
 
 ### A timeline and a viewport, over one parameter address space
 
-**Agreed, and half built.** Timelines are: clips on rows, with keyframes that are the clip's own
-([ui.md](ui.md#a-timelines-picture-and-its-panel), [media.md](media.md#how-a-timeline-plays)). A lane
-over a knob of a patch, and a handle on a picture for a node's numbers, are **not built**. This
-records what is agreed for them whatever the details become, because each of these is assumed by
-everything downstream of it.
+**Agreed, and mostly built.** A timeline is clips on rows, with keyframes that are the clip's own
+([ui.md](ui.md#a-timelines-picture-and-its-panel), [media.md](media.md#how-a-timeline-plays)), and
+rows that move a number of a patch ([ui.md](ui.md#automation-rows)). A handle on a picture for a
+node's numbers is **not built**.
 
-> **Everything with a value has an address, and automation, graph uniform numbers, MIDI and
-> direct manipulation are all sources that write to addresses.**
+> **Everything with a value has an address, and graph uniform numbers, MIDI and direct manipulation
+> are all sources that write to addresses.**
 
-Not four systems — one address space with four writers. Half of it exists: `Node.controls`
-is already "the single source of truth for a parameter", and `ui/` already emits commands
+Not three systems — one address space with three writers. `Node.controls`
+is "the single source of truth for a parameter", and `ui/` emits commands
 that `App::apply` handles without caring which view produced them. **A viewport is a second
 editor, not a second model** — dragging a handle on a picture emits the same kind of
 coalesced command a number scrub does.
 
-**Keyframes are document; values are derived.** Automation must not go through the undo
-history: editing a lane is an edit, *playing* one is not, and a lane emitting a `SetControl`
-every frame during playback would make undo meaningless however well it coalesced. So a lane
-is saved, undoable document data, and the value it produces each frame is derived state
-written during `tick` — the same relationship the graph has with its compiled shader. The
-transport is app state, like a pan.
+**What moves a number along a timeline is a node and a cable.** An automation row is a node on the
+timeline's workspace with one number out of it. So the number shows what moves it as it does for any
+cable, one row goes into as many numbers as there are cables from it, and saving, undoing, copying and
+sending it are what they are for any node. It is begun on the number, since that is what somebody
+wants to move. **Rejected: a lane that writes to a number by its address.** That is a link nothing in
+the patch shows, a third thing beside the cable and the hand to say which of them wins, and a switch
+to have the number back from it. A cable has all three answers.
 
-**Precedence is connection > lane > manual, with whichever is winning visible**, the way a
-connected input already draws its control disabled. A lane is the third case and gets the
-same treatment: visible, not silent.
-
-**A lane is Read, Off, or Write** — the mixing-console model rather than the
-post-production one, because a live tool needs to take the knob back without destroying the
-automation. Off is therefore distinct from delete.
-
-**Automation is created per parameter and grouped per node.** The unit is the address, so
-the affordance belongs on the parameter; the node is how lanes are grouped for display,
-because a flat list across a real graph is unreadable. A folder, not a switch.
+**Keyframes are document; values are derived.** Automation does not go through the undo
+history: editing a row is an edit, *playing* one is not. The row's keys are saved, undoable document
+data, and its number on each frame is derived state written during `tick` — the same relationship the
+graph has with its compiled shader. The transport is app state, like a pan.
 
 **The graph and the timeline are orthogonal:**
 
@@ -2586,8 +2579,8 @@ there, so a cut or a seek lands on the same picture every time.
 
 **A timeline is an Output, on a tab that is all its own.** It has no port and stands on no canvas:
 nothing in a patch would read it but what reads any Output's frame, and rows want the whole width.
-**Rejected: a Timeline node with an output per lane.** It puts an
-editor inside a node's face, and asks for a cable from each lane before anything moves.
+**Rejected: a Timeline node on a patch's canvas, with an output for each row.** It puts an editor
+inside a node's face.
 
 **A patch is shown on its canvas alone. Rejected: a list of a clip's effects beside its other
 numbers**, as most editors have. A patch is no list, and a list of one says what is not so: two

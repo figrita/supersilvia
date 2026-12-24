@@ -8,7 +8,7 @@ use super::hand::{Grab, Hand};
 use super::lay::{Lane, Lay, height};
 use super::menus;
 use super::ruler::{pressed, take};
-use super::{Named, Rename, rename_field};
+use super::{Named, Rename, automation, rename_field};
 use crate::timeline::{Row, RowKind, Timeline, edit};
 use crate::ui::icon::{self, Icon};
 use crate::ui::shortcuts::Keys;
@@ -48,6 +48,7 @@ pub(super) fn show(
             head(&mut inner, lay, acts, timeline, (lane, rect));
         }
     }
+    automation::heads(&mut inner, lay, acts);
     // Over the heads, so the half of each that is on the next one is its own.
     for lane in &lay.rows {
         if let Some(row) = timeline.row(lane.id) {

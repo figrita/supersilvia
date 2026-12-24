@@ -3,11 +3,11 @@
 //! The small pictures along a video or a picture, all in one image: what its clip on a
 //! timeline is drawn from.
 //!
-//! A video has one a second. A short one has [`FEWEST`], or every one of its own where it has not as
-//! many, so that looking along it is not a slideshow ([`crate::ui::skim`]), and a long one has
-//! [`MOST`] spread along it, so the image is a modest texture whatever the length. How a file's pictures are laid out is a [`Plan`], worked
-//! out from its length and its size alone, so the image in the project's `cache/` is all there
-//! is to keep.
+//! A video has one a second. A short one has [`FEWEST`], or every one of its own where it has
+//! fewer, since its clip is looked at closely, and a long one has [`MOST`] spread along it, so the
+//! image is a modest texture whatever the length. How a file's pictures are laid out is a
+//! [`Plan`], worked out from its length and its size alone, so the image in the project's `cache/`
+//! is all there is to keep.
 //!
 //! **A picture costs as little as the file allows.** The converted copy is all keyframes, so
 //! each picture is one seek and one frame decoded. The file itself is played through and the

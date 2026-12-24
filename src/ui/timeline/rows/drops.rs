@@ -17,7 +17,7 @@ use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
 use crate::timeline::{Clip, ClipId, Frames, Given, RowKind, Shape, Source, Timeline};
 use crate::ui::theme;
-use crate::ui::timeline::{LetGo, View, carried, in_hand, put_down, source_of};
+use crate::ui::timeline::{LetGo, View, carried, put_down, source_of};
 use eframe::egui::{CursorIcon, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::collections::BTreeSet;
 
@@ -108,14 +108,14 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         caught.filter(|at| real.contains(at))
     };
     if ui.input(|i| i.pointer.any_released()) {
-        let held = in_hand(ui.ctx(), acts.view.media);
         put_down(ui.ctx());
         if known {
             let edit = Edit::new(edit::adding(media.len()), changes);
             acts.out.edit(acts.view.node, edit);
             acts.desk.selected.clone_from(&ghosts);
         } else {
-            acts.out.landed = held.map(|held| (held, LetGo::At(frame, level)));
+            let media = media.into_iter().map(|(source, _)| source);
+            acts.out.landed = Some((media.collect(), LetGo::At(frame, level)));
         }
     }
     Some(Over {
@@ -160,7 +160,7 @@ fn replace(
     if ui.input(|i| i.pointer.any_released()) {
         put_down(ui.ctx());
         if known.is_none() {
-            acts.out.landed = Some((vec![(source.clone(), None)], LetGo::On(clip)));
+            acts.out.landed = Some((vec![source.clone()], LetGo::On(clip)));
         } else {
             if fits {
                 acts.desk.selected.clone_from(&ghosts);

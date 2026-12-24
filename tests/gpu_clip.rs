@@ -623,7 +623,7 @@ fn every_picture_has_round_corners_but_words() {
     let plain = seen(&mut scene, clip(4, &words, 40, 10));
     scene.edit(vec![Change::Take(ClipId(4))]);
     let mut shaped = round(clip(5, &words, 40, 10));
-    shaped.set(Knob::Soft, 0.5);
+    shaped.set(Knob::Feather, 0.5);
     let shaped = seen(&mut scene, shaped);
     let same = plain == shaped;
     assert!(same, "words are as they were");

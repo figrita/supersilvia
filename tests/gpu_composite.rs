@@ -18,7 +18,7 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::compile::{self, Shader};
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, WorkspaceKind};
-use supersilvia::nodes::{Frame, Pixels};
+use supersilvia::nodes::{Frame, Pixels, lens};
 use supersilvia::render::readback::Alpha;
 use supersilvia::render::{
     FrameJob, Gpu, OutputJob, OutputMode, Renderer, SourceJob, UniformValue,
@@ -131,6 +131,7 @@ struct Patch {
     shader: Arc<Shader>,
     values: Vec<(Arc<str>, UniformValue)>,
     lens: PortRef,
+    instead: bool,
 }
 
 /// A graph whose ids are past the cards'.
@@ -181,7 +182,8 @@ impl Bench {
         for effect in chain {
             let input = PortRef::new(effect, "input");
             graph.connect(from, input).expect("connect");
-            from = PortRef::new(effect, "output");
+            let picture = graph.get(effect).expect("added").def.outputs[0].key;
+            from = PortRef::new(effect, picture);
         }
         let input = PortRef::new(node, "input");
         graph.connect(from, input).expect("connect");
@@ -193,6 +195,7 @@ impl Bench {
             shader,
             values,
             lens: PortRef::new(source, "frame"),
+            instead: lens::is_instead(graph, node),
         })
     }
 
@@ -237,7 +240,8 @@ impl Bench {
             .chain(self.patches.iter().map(|p| OutputJob {
                 asks: Asks {
                     beneath: vec![p.lens],
-                    clip: Vec::new(),
+                    instead: p.instead,
+                    ..Asks::default()
                 },
                 ..job(p.node, p.size, &p.shader, false, DRAW, p.values.clone())
             }))
@@ -246,7 +250,7 @@ impl Bench {
         FrameJob {
             asks: Asks {
                 beneath: self.patches.iter().map(|p| p.lens).collect(),
-                clip: Vec::new(),
+                ..Asks::default()
             },
             sources: sources
                 .map(|(port, frame)| SourceJob::new(*port, Arc::clone(frame)))
@@ -284,7 +288,7 @@ fn shot(picture: Picture) -> Shot {
         turn: 0.0,
         crop: [0.0; 4],
         round: 0.0,
-        soft: 0.0,
+        feather: 0.0,
         mirror: false,
         opacity: 1.0,
     }
@@ -671,7 +675,7 @@ fn a_soft_edge_fades_inward() {
     // Half the frame's size, 16 to 48 across and 9 to 27 up, and faded over 4.5.
     let soft = Shot {
         scale: 0.5,
-        soft: 0.25,
+        feather: 0.25,
         ..sheet(&mut bench)
     };
     let seen = covers(&mut bench, SIZE, &soft);
@@ -695,7 +699,10 @@ fn a_soft_edge_fades_inward() {
     assert!(seen(17, 10) < seen(17, 18) / 3.0);
 
     // The most of it is a fade all the way to the middle.
-    let most = Shot { soft: 0.5, ..soft };
+    let most = Shot {
+        feather: 0.5,
+        ..soft
+    };
     let seen = covers(&mut bench, SIZE, &most);
     assert!(seen(31, 17) > 0.95 && seen(31, 13) < 0.7 && seen(31, 9) < 0.05);
 }
@@ -728,7 +735,7 @@ fn a_round_clip_turns_with_its_corners() {
     for soft in [0.0, 0.2] {
         let circle = |turn| Shot {
             round: 1.0,
-            soft,
+            feather: soft,
             turn,
             ..square.clone()
         };
@@ -1208,6 +1215,117 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     }
 }
 
+/// An Output of what is beneath its clip, moved `by` this many of its pixels to the right.
+fn along(bench: &mut Bench, size: (u32, u32), by: u32) -> Shot {
+    let (node, source) = (NodeId(50), NodeId(51));
+    let textures = [("u_beneath", source)];
+    let body = "
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let last = vec2i(textureDimensions(u_beneath)) - 1;
+    let at = vec2i(frag_coord.xy) - vec2i(BY, 0);
+    return textureLoad(u_beneath, clamp(at, vec2i(0), last), 0);
+}
+";
+    let shader = module(&[], &textures, &body.replace("BY", &by.to_string()));
+    bench.patch(Patch {
+        node,
+        size,
+        shader,
+        values: gpu::reading(&textures),
+        lens: PortRef::new(source, "frame"),
+        instead: true,
+    })
+}
+
+/// **A clip that changes what is beneath it takes the place of that**, as far as its box covers a
+/// pixel: each is so much of the one and the rest of the other, over what is half there and over
+/// nothing as over an opaque picture, with an edge that fades, turned, and half way out.
+#[test]
+fn an_effect_clip_is_shown_instead_of_what_it_was_made_from() {
+    const SIZE: (u32, u32) = (64, 36);
+    let mut bench = Bench::new(&[at_alpha(GROUND, 1.0), at_alpha(GROUND, 0.5)]);
+    let invert = bench.lens(&mut patching(), &["invert"], SIZE);
+    let boxed = |shot: Shot| Shot {
+        scale: 0.8,
+        turn: 0.07,
+        round: 0.4,
+        feather: 0.3,
+        opacity: 0.75,
+        ..shot
+    };
+    let white = boxed(sheet(&mut bench));
+    let cover = covers(&mut bench, SIZE, &white);
+    let mixed = |was: Color, is: Color, x, y| {
+        let c = cover(x, y);
+        std::array::from_fn(|i| was[i] * (1.0 - c) + is[i] * c)
+    };
+    for (id, a) in [(1, 1.0), (2, 0.5)] {
+        let ground = Shot {
+            fit: Fit::Fill,
+            ..output(id)
+        };
+        let seen = bench.draw(SIZE, vec![normal(ground), normal(boxed(invert.clone()))]);
+        let [was, is] = [GROUND, GROUND.map(|c| 1.0 - c)].map(|color| at_alpha(color, a));
+        seen.holds("inverted", |x, y| mixed(was, is, x, y));
+    }
+
+    // A bar over nothing, 8 wide, that its patch moves along by as much: where it was there is
+    // less of it by what is seen of it where it goes.
+    let bar = |x: usize| (24..32).contains(&x);
+    let row: Vec<[u8; 4]> = (0..64).map(|x| [255 * u8::from(bar(x)); 4]).collect();
+    let ground = normal(shot(bench.publish("bar", &vec![row; 36])));
+    let moved = Shot {
+        scale: 1.0,
+        turn: 0.0,
+        ..boxed(along(&mut bench, SIZE, 8))
+    };
+    let white = Shot {
+        picture: white.picture,
+        ..moved.clone()
+    };
+    let cover = covers(&mut bench, SIZE, &white);
+    let seen = bench.draw(SIZE, vec![ground, normal(moved)]);
+    seen.holds("moved along", |x, y| {
+        let c = cover(x, y);
+        let (was, is) = (
+            f32::from(u8::from(bar(x))),
+            f32::from(u8::from(x > 7 && bar(x - 8))),
+        );
+        [was * (1.0 - c) + is * c; 4]
+    });
+    assert!((cover(28, 18) - 0.75).abs() < 0.01 && cover(28, 1) < 0.1);
+}
+
+/// A Mask says where the rest of its patch works, so what it leaves out is there as it was.
+#[test]
+fn what_a_mask_leaves_out_of_an_effect_is_as_it_was() {
+    let mut bench = Bench::new(&[GRAY]);
+    let masked = bench.lens(&mut patching(), &["invert", "mask"], (64, 64));
+    let seen = bench.draw((64, 64), vec![normal(output(1)), normal(masked)]);
+    near(seen.at(32, 32), NEGATIVE, "inside its circle");
+    for (x, y) in [(1, 1), (62, 1), (32, 2), (1, 62)] {
+        near(seen.at(x, y), GRAY, "outside it");
+    }
+}
+
+/// The frame goes on past its edge for a clip that reaches off it, so what a patch reads there is
+/// no darker.
+#[test]
+fn an_effect_clip_reads_on_past_the_edge_of_the_frame() {
+    let mut bench = Bench::new(&[GRAY]);
+    let moved = along(&mut bench, (32, 32), 6);
+    for (at, turn) in [([-1.0, 0.5], 0.0), ([1.0, 1.0], 0.0), ([-0.7, 0.2], 0.1)] {
+        let reaching = Shot {
+            at,
+            turn,
+            ..moved.clone()
+        };
+        let seen = bench.draw((32, 32), vec![normal(output(1)), normal(reaching)]);
+        seen.holds("no edge", |_, _| GRAY);
+    }
+}
+
 /// Two on two rows: the upper is of the frame with the lower in it, on the same tick.
 #[test]
 fn a_lens_over_a_lens_sees_what_it_did() {
@@ -1350,6 +1468,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         shader,
         values: gpu::reading(&textures),
         lens: PortRef::new(source, "frame"),
+        instead: false,
     });
     let at = |bench: &Bench| {
         let texture = bench.renderer.texture_of(node).expect("drawn");
@@ -1897,7 +2016,7 @@ fn ten_layers_at_1080p() {
     };
     let round = Shot {
         round: 0.5,
-        soft: 0.1,
+        feather: 0.1,
         ..hd.clone()
     };
     let half = |shot: &Shot| Shot {

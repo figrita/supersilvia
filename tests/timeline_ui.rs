@@ -14,7 +14,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
-use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
@@ -27,8 +27,7 @@ use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, Picked, State, View,
-    Voice,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -148,7 +147,6 @@ impl Media for Made {
             size: Some((1920, 1080)),
             fps: Some(30.0),
             sound: true,
-            ..Shape::default()
         })
     }
 
@@ -197,7 +195,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Vec<Picked>, LetGo)>,
+    landed: Vec<(Vec<Source>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -296,7 +294,7 @@ impl Stage {
             }
             Some(source) => {
                 let file = source.asset().unwrap().to_owned();
-                egui::DragAndDrop::set_payload(ui.ctx(), Carried(vec![(file, None)]));
+                egui::DragAndDrop::set_payload(ui.ctx(), Carried(vec![file]));
             }
             None => {}
         }
@@ -317,7 +315,6 @@ impl Stage {
             frame: &unread(self.app.graph(), &self.theme),
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
-            voice: Voice::default(),
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -1707,7 +1704,7 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     let_go(&mut h, to);
     assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
     let landed = std::mem::take(&mut h.state_mut().landed);
-    let new = vec![(video("assets/new.mp4"), None)];
+    let new = vec![video("assets/new.mp4")];
     assert_eq!(landed, [(new.clone(), LetGo::At(171, 0))]);
 
     // On a clip, to be what it plays.
@@ -3556,7 +3553,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 17), (30 * 3700, 18)] {
+    for (long, all) in [(60, 16), (30 * 3700, 17)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(
@@ -3778,6 +3775,170 @@ fn a_line_that_moves_is_turned_at_the_playhead() {
     undo(&mut h, "Change volume");
 }
 
+/// The number `key` of a new node of this kind beside the patch, moved by a new row from frame 10
+/// on. Its row's node, and the number.
+fn automated(stage: &mut Stage, slug: &'static str, key: &'static str) -> (NodeId, PortRef) {
+    let app = &mut stage.app;
+    let workspace = app.graph().default_workspace();
+    let at = Pos2::ZERO;
+    let add = Command::AddNode {
+        slug,
+        at,
+        workspace,
+    };
+    app.apply(add).unwrap();
+    let last = |app: &App| app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let (to, timeline) = (PortRef::new(last(app), key), stage.node);
+    let row = Command::Automate {
+        to,
+        timeline,
+        at: 10,
+    };
+    app.apply(row).unwrap();
+    app.end_gesture();
+    (last(app), to)
+}
+
+/// A row for a mosaic's Cell Freq, which goes from 2 to 50 and stands at 10, and the row's node.
+fn moved_by_keys<'a>() -> (Tab<'a>, NodeId) {
+    let mut row = NodeId(0);
+    let mut h = tab(|stage| row = automated(stage, "mosaic", "cellSize").0);
+    taller(&mut h);
+    (h, row)
+}
+
+/// The keys of an automation row.
+fn row_keys(h: &Tab<'_>, row: NodeId) -> Vec<(Frames, f32)> {
+    let row = h.state().app.graph().get(row).unwrap();
+    let keys = row.automation().unwrap().keys.keys().iter();
+    keys.map(|k| (k.at, k.value)).collect()
+}
+
+/// Where the row for Cell Freq has this frame at this value: 44 points from 2 to 50.
+fn on_row(h: &Tab<'_>, frame: f32, value: f32) -> Pos2 {
+    let row = h.get_by_label_contains("Row Cell Freq").rect();
+    let up = (value - 2.0) / 48.0 * (row.height() - 12.0);
+    pos2(x(h, frame), row.max.y - 6.0 - up)
+}
+
+/// **A row's keys are put, dragged and turned as a sound's are**: two clicks put one, a drag takes
+/// it both ways, the line goes up and down at the playhead, and `Escape` puts all of it back.
+#[test]
+fn a_rows_keys_are_moved_by_hand() {
+    let (mut h, row) = moved_by_keys();
+    assert_eq!(row_keys(&h, row), [(10, 10.0)]);
+    let to = on_row(&h, 40.0, 10.0);
+    double_click(&mut h, to);
+    assert_eq!(row_keys(&h, row), [(10, 10.0), (40, 10.0)]);
+    undo(&mut h, "Edit Automation Row");
+    double_click(&mut h, to);
+
+    let before = row_keys(&h, row);
+    let up = on_row(&h, 50.0, 26.0);
+    press(&mut h, to, Modifiers::NONE);
+    go(&mut h, up);
+    assert_ne!(row_keys(&h, row), before, "it is seen as it goes");
+    bare(&mut h, Key::Escape);
+    assert_eq!(row_keys(&h, row), before);
+    go(&mut h, to);
+    let_go(&mut h, to);
+    assert_eq!((row_keys(&h, row), steps(&h)), (before, 1));
+
+    drag(&mut h, to, up);
+    let keys = row_keys(&h, row);
+    assert_eq!((keys.len(), keys[1].0), (2, 50));
+    assert!((keys[1].1 - 26.0).abs() < 0.6, "{keys:?}");
+    assert_eq!(steps(&h), 2);
+
+    // The line, taken past its last key, where it stands level.
+    stand(&mut h, 30);
+    let line = on_row(&h, 80.0, keys[1].1);
+    let was = h.state().app.graph().get(row).unwrap().automation();
+    let was = was.unwrap().at(30.0);
+    drag(&mut h, line, line - vec2(0.0, 11.0));
+    let keys = row_keys(&h, row);
+    assert_eq!((keys.len(), keys[1].0), (3, 30));
+    assert!((keys[1].1 - was - 12.0).abs() < 0.6, "{keys:?} {was}");
+    assert_eq!(steps(&h), 3);
+
+    let first = on_row(&h, 10.0, 10.0);
+    click(&mut h, first);
+    assert_eq!((head(&h), steps(&h)), (10, 3), "a click goes to it");
+}
+
+/// A key catches on the end of a clip while catching is on, and not with `Shift`.
+#[test]
+fn a_rows_key_catches_on_a_cut() {
+    let (mut h, row) = moved_by_keys();
+    put(h.state_mut(), vec![clip(10, video(A), 20, 40)]);
+    h.state_mut().desk.catching = true;
+    h.run_steps(2);
+    let (from, to) = (on_row(&h, 10.0, 10.0), on_row(&h, 21.0, 10.0));
+    drag_with(&mut h, from, to, Modifiers::SHIFT);
+    assert_eq!(row_keys(&h, row)[0].0, 21);
+    h.state_mut().app.undo();
+    h.run_steps(2);
+    drag(&mut h, from, to);
+    assert_eq!(row_keys(&h, row), [(20, 10.0)]);
+}
+
+#[test]
+fn a_rows_menus_ease_and_delete_a_key_and_remove_it() {
+    let (mut h, row) = moved_by_keys();
+    let (first, second) = (on_row(&h, 10.0, 10.0), on_row(&h, 40.0, 10.0));
+    double_click(&mut h, second);
+    right_click(&mut h, first);
+    choose(&mut h, "Hold");
+    let node = h.state().app.graph().get(row).unwrap();
+    let ease = node.automation().unwrap().keys.key(10).map(|k| k.ease);
+    assert_eq!(ease, Some(Ease::Hold));
+    right_click(&mut h, second);
+    choose(&mut h, "Delete key");
+    assert_eq!(row_keys(&h, row), [(10, 10.0)]);
+    assert_eq!(steps(&h), 3);
+    right_click(&mut h, first);
+    // A row with no key would be no number.
+    let last = h.query_by_label("Delete key");
+    assert!(last.is_none_or(|entry| entry.accesskit_node().is_disabled()));
+    bare(&mut h, Key::Escape);
+    right_click(&mut h, second);
+    choose(&mut h, "Remove row");
+    assert!(h.state().app.graph().get(row).is_none());
+    assert!(h.query_by_label_contains("Row Cell Freq").is_none());
+}
+
+/// A row says the first node it goes into, by a tag that goes there, and how many more.
+#[test]
+fn a_row_says_what_it_goes_into() {
+    let (mut h, row) = moved_by_keys();
+    let app = &mut h.state_mut().app;
+    let on = app.graph().default_workspace();
+    let from = PortRef::new(row, supersilvia::nodes::automationrow::VALUE);
+    for slug in ["zoom", "perlin"] {
+        let (at, workspace) = (Pos2::ZERO, on);
+        let add = Command::AddNode {
+            slug,
+            at,
+            workspace,
+        };
+        app.apply(add).unwrap();
+        let node = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let key = if slug == "zoom" { "zoom" } else { "scale" };
+        let to = PortRef::new(node, key);
+        app.apply(Command::Connect { from, to }).unwrap();
+    }
+    h.run_steps(2);
+    let more = "+2: Zoom on Workspace 1\nPerlin Noise on Workspace 1";
+    let more = h.get_by(|n| n.value().is_some_and(|v| v == more)).rect();
+    let tag = h.get_by_label_contains("tag to mosaic");
+    let head = h.get_by_label_contains("Row Cell Freq").rect();
+    assert!(head.contains_rect(tag.rect()) && head.contains_rect(more));
+    assert!(tag.rect().max.x <= more.min.x);
+    tag.click();
+    h.run_steps(2);
+    assert_eq!(h.state().navigate.map(|(workspace, _)| workspace), Some(on));
+}
+
 /// The preset of this name.
 fn preset(key: &str) -> Theme {
     let presets = theme::PRESETS.iter();
@@ -3832,6 +3993,46 @@ fn a_meter_says_that_it_is_too_loud() {
     h.state_mut().loud.hear(&[], 5.0);
     h.step();
     h.get_by_label("Level");
+}
+
+/// Rows that move a number: one that goes by ratio into three nodes of a patch with a long name,
+/// and one with a cable that was taken off.
+#[test]
+fn a_timeline_with_automation_rows() {
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), |stage| {
+        put(stage, vec![clip(10, video(A), 0, 120)]);
+        let id = stage.app.graph().default_workspace();
+        let name = "Night over the harbor".to_owned();
+        let named = Command::RenameWorkspace { id, name };
+        stage.app.apply(named).unwrap();
+        let (row, _) = automated(stage, "perlin", "scale");
+        let from = PortRef::new(row, supersilvia::nodes::automationrow::VALUE);
+        for (slug, key) in [("zoom", "zoom"), ("mosaic", "randomness")] {
+            let (other, to) = automated(stage, slug, key);
+            let app = &mut stage.app;
+            app.apply(Command::RemoveNodes(vec![other])).unwrap();
+            app.apply(Command::Connect { from, to }).unwrap();
+        }
+        let (other, to) = automated(stage, "mosaic", "cellSize");
+        stage.app.apply(Command::Disconnect { to }).unwrap();
+        for (node, keys) in [
+            (row, [(10, 0.2), (60, 90.0), (110, 2.0)]),
+            (other, [(10, 30.0), (50, 5.0), (90, 45.0)]),
+        ] {
+            let held = stage.app.graph().get(node).unwrap().automation();
+            let mut held = held.unwrap().clone();
+            for (at, value) in keys {
+                held.keys.put(at, value);
+            }
+            held.keys.ease(50, Ease::Hold);
+            let key = supersilvia::nodes::automationrow::KEYS;
+            let value = supersilvia::graph::Value::Automation(held);
+            let set = Command::SetValue { node, key, value };
+            stage.app.apply(set).unwrap();
+        }
+        stage.head.at = 1.0;
+    });
+    h.snapshot("timeline_automation");
 }
 
 #[test]

@@ -12,10 +12,10 @@ use crate::timeline::wave::Wave;
 use std::path::Path;
 
 /// Stretches to a second.
-pub const STRETCHES: u32 = 100;
+const STRETCHES: u32 = 100;
 
 /// Samples to a stretch.
-pub(super) const EACH: usize = (RATE / STRETCHES) as usize;
+const EACH: usize = (RATE / STRETCHES) as usize;
 
 /// What a kept file begins with.
 const KEPT: [u8; 4] = *b"peak";
@@ -64,7 +64,7 @@ fn read(bytes: &[u8]) -> Option<Wave> {
 }
 
 /// The quietest and the loudest of these samples, at 127 to full.
-pub(super) fn peak(samples: impl Iterator<Item = f32> + Clone) -> (i8, i8) {
+fn peak(samples: impl Iterator<Item = f32> + Clone) -> (i8, i8) {
     let part = |sample: f32| (sample * 127.0).round().clamp(-127.0, 127.0) as i8;
     (
         part(samples.clone().fold(f32::INFINITY, f32::min)),

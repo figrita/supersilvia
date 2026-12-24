@@ -10,7 +10,6 @@ mod patching;
 mod shelf;
 #[cfg(test)]
 mod tests;
-mod voice;
 
 use super::App;
 use super::render::Outcome;
@@ -18,7 +17,7 @@ use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, Media, State, View, Voice};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -35,7 +34,6 @@ pub(super) type Desks = HashMap<NodeId, Desk>;
 pub(super) struct Backstage {
     pub(super) shelf: shelf::Shelf,
     pub(super) arrivals: arrivals::Arrivals,
-    voices: voice::Voices,
     facing: facing::Facing,
     /// Files let go of over the window while this timeline was in front, and where its rows say
     /// that was, once they have been drawn.
@@ -105,8 +103,7 @@ impl Media for Known<'_> {
     }
 
     fn wave(&self, source: &Source) -> Option<Arc<Wave>> {
-        let (file, stage) = (source.asset()?, &self.app.backstage);
-        (stage.shelf.wave(file)).or_else(|| stage.voices.wave(file))
+        self.app.backstage.shelf.wave(source.asset()?)
     }
 
     fn patches(&self) -> Vec<(NodeId, String)> {
@@ -127,20 +124,12 @@ impl App {
             .chain(open.filter(|id| Some(*id) != front))
             .collect();
         let busy = self.rendering();
-        let over = self.skims.take_over();
         self.backstage.shelf.keep(
             ctx,
             (self.doc.graph(), &open),
             (&self.project, self.media.shapes()),
-            over.as_deref(),
             busy,
         );
-        let shape = over.as_ref().and_then(|file| self.media.shapes().get(file));
-        let fps = shape.and_then(|s| s.as_ref().ok()?.fps);
-        let film = over
-            .as_ref()
-            .and_then(|file| self.backstage.shelf.film(file));
-        self.skims.know(over, fps, film);
         for file in self.backstage.shelf.changed() {
             self.media.look_again(&file);
         }
@@ -174,8 +163,7 @@ impl App {
         let Some((node, timeline)) = self.doc.graph().timeline_on(on) else {
             return false;
         };
-        let timeline = (self.with_voice(node, timeline)).unwrap_or_else(|| Arc::clone(timeline));
-        let (inputs, input) = self.voices_offered();
+        let timeline = Arc::clone(timeline);
         let mut desk = self.desks.remove(&node).unwrap_or_default();
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
@@ -198,11 +186,6 @@ impl App {
             frame: &frame,
             ended: self.render_ended(node),
             clipboard: self.clipboard(),
-            voice: Voice {
-                inputs: &inputs,
-                chosen: input.as_deref(),
-                now: self.voice_on(node),
-            },
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -234,9 +217,6 @@ impl App {
         }
         if let Some((slug, over)) = out.effect {
             self.add_effect(node, slug, over);
-        }
-        if let Some(ask) = out.voice {
-            self.answer_voice(node, ask);
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {

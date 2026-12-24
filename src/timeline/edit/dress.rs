@@ -7,8 +7,8 @@ use crate::timeline::{Clip, ClipId, End, Knob, RowKind, Source, Timeline};
 use std::collections::BTreeSet;
 
 /// `ids` and what is linked to them set as what was lifted is, each as the first of its own sort:
-/// a picture's place, crop, look and patch, a sound's volume, tape and cleaning, the
-/// fades of either and every key. What each plays, where it is, how long and how fast stay its own.
+/// a picture's place, crop, look and patch, a sound's volume and tape, the fades of either and
+/// every key. What each plays, where it is, how long and how fast stay its own.
 ///
 /// Words are set in the style of words. Those of a row of captions keep that row's.
 ///
@@ -55,7 +55,7 @@ fn dress(clip: &mut Clip, of: &Clip) {
     clip.curves.clone_from(&of.curves);
     clip.curves.remove(&Knob::Speed);
     clip.curves.extend(own);
-    (clip.fade, clip.tape, clip.clean) = (of.fade, of.tape, of.clean);
+    (clip.fade, clip.tape) = (of.fade, of.tape);
     (clip.fit, clip.blend, clip.mirror) = (of.fit, of.blend, of.mirror);
     // A patch is of a picture that is not one already.
     if clip.source.is_patchable() && of.source.is_patchable() {
@@ -82,7 +82,7 @@ mod tests {
         from.set(Knob::Scale, 0.5);
         from.key(Knob::X, 10);
         from.set(Knob::Round, 1.0);
-        from.key(Knob::Soft, 10);
+        from.key(Knob::Feather, 10);
         from.fade = (15, 15);
         (from.fit, from.blend, from.through) = (Fit::Fill, Blend::Screen, Some(NodeId(7)));
         let like = Lifted::of(&timeline, &set(&[ids[0].0]));
@@ -94,7 +94,7 @@ mod tests {
             like.fit_fades(End::Start);
             assert_eq!((&now.knobs, &now.curves), (&like.knobs, &like.curves));
             assert_eq!(now.knobs[&Knob::Round], 1.0);
-            assert!(now.curves.contains_key(&Knob::Soft));
+            assert!(now.curves.contains_key(&Knob::Feather));
             assert_eq!(
                 (now.fit, now.blend, now.through),
                 (like.fit, like.blend, like.through)
@@ -116,34 +116,6 @@ mod tests {
         let then = timeline.apply(&dressing(&timeline, &both, &like)).unwrap();
         assert_eq!(then.clip(ids[1]).unwrap().fade, (10, 0));
         assert_eq!(then.clip(ids[2]).unwrap().fade, (0, 12));
-    }
-
-    #[test]
-    fn a_sound_takes_the_cleaning_and_a_picture_has_none() {
-        let (mut timeline, ids) = with(&[(0, 50), (60, 20)]);
-        let mut sounds = timeline.rows[0].clips.clone();
-        for (sound, id) in sounds.iter_mut().zip([70, 71]) {
-            (sound.id, sound.source) = (ClipId(id), Source::Sound("assets/a.mp4".into()));
-        }
-        sounds[0].clean = Some(0.8);
-        let row = timeline.rows.iter_mut().find(|r| r.kind == RowKind::Sound);
-        row.unwrap().clips = sounds;
-        let like = Lifted::of(&timeline, &set(&[70]));
-        let changes = dressing(&timeline, &set(&[ids[1].0, 71]), &like);
-        let then = timeline.apply(&changes).unwrap();
-        assert_eq!(then.clip(ClipId(71)).unwrap().clean, Some(0.8));
-
-        let mut put = then.clip(ids[0]).unwrap().clone();
-        put.clean = Some(0.8);
-        let mut over = then.clip(ClipId(70)).unwrap().clone();
-        over.clean = Some(7.0);
-        let puts = [(RowKind::Picture, put), (RowKind::Sound, over)].map(|(kind, clip)| {
-            let row = then.outward(kind)[0].id;
-            Change::Put { row, clip }
-        });
-        let then = then.apply(&puts).unwrap();
-        let clean = [ids[0], ClipId(70)].map(|id| then.clip(id).unwrap().clean);
-        assert_eq!(clean, [None, Some(1.0)]);
     }
 
     #[test]

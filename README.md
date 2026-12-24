@@ -59,7 +59,7 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   - Cut, trim and cross-fade. Slow down, speed up and freeze.
   - Key out a green screen, crop a picture or mask a part of it, and move anything with keyframes.
     Color by hand, with a ready-made look or with a `.cube` file.
-  - Record a voice over it and clean the room out of it.
+  - Move any number of a patch by keys, on a row of its own.
   - Export a video, an upright one, a GIF or a PNG sequence with transparency.
 - **Rendering.** An Output can render to a video file through the GPU's hardware encoder, a
   PNG sequence or an animated GIF, a frame at a time so nothing is dropped. Snap saves one

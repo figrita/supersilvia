@@ -8,6 +8,7 @@
 //! a patch's clip with it.
 
 mod acts;
+mod automation;
 mod bar;
 mod clips;
 mod drops;
@@ -214,6 +215,8 @@ impl Desk {
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
     shuttle::go(ui, desk, view, out);
+    let automation = view.graph.automation_of(view.node).map(|(id, _)| id);
+    desk.rows.heights.automation = automation.collect();
     let mut lay = Lay::new(ui.max_rect());
     let lanes = ui.interact(lay.lanes, ui.id().with("lanes"), Sense::click_and_drag());
     lanes.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, "Rows"));
@@ -252,6 +255,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     };
     let drawn = drawing.show(ui, &mut acts.out.effects.thumbnails);
     acts.desk.rows.drawn = drawn;
+    automation::draw(ui, &lay, view, &lanes, hand.as_ref());
     let caught = match &over {
         Some(over) => over.caught,
         None => hand.as_ref().and_then(|hand| hand.caught),
@@ -378,6 +382,9 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let Some(at) = lanes.interact_pointer_pos() else {
         return;
     };
+    if automation::clicks(lanes, lay, acts, at) {
+        return;
+    }
     let timeline = acts.view.timeline;
     let spot = clips::spot(lay, timeline, &acts.desk.selected, at);
     if lanes.secondary_clicked() {
@@ -389,7 +396,7 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
                 menus::Target::Clip(id)
             }
             None => {
-                let kind = if at.y > lay.middle + MIDDLE * 0.5 {
+                let kind = if at.y > lay.sounds() - MIDDLE * 0.5 {
                     RowKind::Sound
                 } else {
                     RowKind::Picture

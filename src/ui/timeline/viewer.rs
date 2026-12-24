@@ -7,8 +7,8 @@
 //! its turn. **A drag answers from where it began**: each frame of one is worked out from the
 //! timeline as it was under the press and from where the pointer is, never from the frame before.
 
+mod edge;
 mod landing;
-mod mask;
 mod safe;
 mod scopes;
 
@@ -33,8 +33,6 @@ pub(super) enum Handles {
     Move,
     /// They cut the picture's sides instead of scaling it.
     Crop,
-    /// They lay the shape a mask cuts the picture with, and move one that has none.
-    Mask,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -44,23 +42,17 @@ pub(super) struct Viewer {
     safe: bool,
     scopes: scopes::Scopes,
     hold: Option<Hold>,
-    cutting: Option<mask::Hold>,
 }
 
 impl Viewer {
-    /// Whether a clip is in the hand, or its mask.
+    /// Whether a clip is in the hand.
     pub(super) fn holds(&self) -> bool {
-        self.hold.is_some() || self.cutting.is_some()
+        self.hold.is_some()
     }
 
     /// Whether the handles cut the picture.
     pub(super) fn crops(&self) -> bool {
         self.handles == Handles::Crop
-    }
-
-    /// Whether the handles lay this clip's mask. `None` where it has none.
-    pub(super) fn masks(&self, view: &View<'_>, clip: &Clip) -> Option<bool> {
-        mask::is_on(view, clip).then_some(self.handles == Handles::Mask)
     }
 
     /// What a hand has of a clip that it takes by its middle, with the playhead on `now`. One with
@@ -100,6 +92,8 @@ enum Grip {
     Turn,
     /// These sides of it: the left or the right, and the top or the bottom.
     Sides(Option<Side>, Option<Side>),
+    /// How wide its edge fades, or how round its corners are.
+    Edge(edge::Pull),
 }
 
 /// The one a side of the picture is as it is seen, lower on its axis or higher.
@@ -141,6 +135,8 @@ struct Lying {
     turn: f32,
     /// Cut from the left, the right, the top and the bottom as they are seen.
     cut: [f32; 4],
+    /// How round the corners of what is left are and how wide its edge fades, as the clip has them.
+    edge: [f32; 2],
     mirror: bool,
 }
 
@@ -163,6 +159,7 @@ impl Lying {
             } else {
                 [left, right, top, bottom]
             },
+            edge: [shot.round, shot.feather],
             mirror: shot.mirror,
         })
     }
@@ -250,11 +247,11 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         theme.text_muted(),
     );
 
-    // The document is closed while a render runs, and the timeline while a voice is recorded.
+    // The document is closed while a render runs.
     if view.open() {
         handles(ui, desk, view, on, out);
     } else {
-        (desk.viewer.hold, desk.viewer.cutting) = (None, None);
+        desk.viewer.hold = None;
     }
 
     // At the frame's right end, or clear of its size where it is as narrow as that.
@@ -316,8 +313,6 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     let of = |id: ClipId| view.timeline.clip(id);
     // One on a locked row can be chosen, and has no handles.
     let fixed = |id: ClipId| view.timeline.is_locked(id);
-    let cut = subject.filter(|(id, _)| desk.viewer.handles == Handles::Mask && !fixed(*id));
-    let cut = cut.and_then(|(clip, lying)| mask::Cut::of(view, of(clip)?, lying));
     if let Some((clip, lying)) = &subject
         && !fixed(*clip)
         && ground.hover_pos().is_some_and(|at| lying.holds(at))
@@ -330,16 +325,20 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         };
         cursor(&ground, icon);
     }
-    if let Some(cut) = &cut {
-        if let Some((grip, from)) = cut.show(ui, id, area, view.theme) {
-            desk.viewer.cutting = Some(mask::Hold::new(grip, cut.clone(), from));
-        }
-    } else if let Some((clip, lying)) = &subject {
+    if let Some((clip_id, lying)) = &subject
+        && let Some(clip) = of(*clip_id)
+    {
         let crop = desk.viewer.crops();
         outline(ui.painter(), lying, crop, view.theme);
-        let taken = (!fixed(*clip)).then(|| grips(ui, id, lying, crop, area, view.theme));
+        let shaped = edge::has_edge(clip) && (crop || edge::is_effect(view, clip));
+        let shape = shaped.then(|| edge::Edge::of(lying));
+        if let Some(shape) = &shape {
+            shape.draw(ui.painter(), lying, view.theme);
+        }
+        let taken =
+            (!fixed(*clip_id)).then(|| grips(ui, id, lying, (crop, shape), area, view.theme));
         if let Some((grip, from)) = taken.flatten() {
-            desk.viewer.hold = Some(Hold::new(grip, *clip, view.timeline, from));
+            desk.viewer.hold = Some(Hold::new(grip, *clip_id, view.timeline, from));
         }
     }
 
@@ -364,10 +363,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         let clip = inside
             .map(|(clip, _)| clip)
             .or_else(|| under(view, now, on, from));
-        if let Some(cut) = cut.filter(|_| inside.is_some()) {
-            let grip = cut.middle();
-            desk.viewer.cutting = grip.map(|grip| mask::Hold::new(grip, cut, from));
-        } else if let Some(clip) = clip {
+        if let Some(clip) = clip {
             if inside.is_none() {
                 choose(desk, view.timeline, Some(clip), false);
             }
@@ -378,7 +374,6 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         }
     }
     drag(ui, desk, view, (now, on), out);
-    mask::drag(ui, desk, view, on, out);
 }
 
 /// Choose the clip under a click with what is linked to it, or add it to what is chosen or take
@@ -449,37 +444,30 @@ fn reachable(at: Pos2, middle: Pos2, area: Rect) -> Pos2 {
     middle + way * x.min(part(way.y, low.y, high.y)).min(1.0)
 }
 
-/// One handle, answered: and where it was pressed, if that was just now. It is dragged along `way`,
-/// which is 0 for one that goes anywhere, and round where there is none.
-fn answered(ui: &Ui, id: Id, name: &str, at: Pos2, way: Option<Vec2>) -> (Response, Option<Pos2>) {
-    let hit = Rect::from_center_size(at, Vec2::splat(HIT));
-    let handle = ui.interact(hit, id.with(name), Sense::drag());
-    accessible(&handle, WidgetType::Other, name);
-    let icon = match way {
-        None if handle.dragged() => CursorIcon::Grabbing,
-        None => CursorIcon::Grab,
-        Some(way) if way == Vec2::ZERO => CursorIcon::Move,
-        Some(way) => resizing(way),
-    };
-    cursor(&handle, icon);
-    let press = || ui.input(|i| i.pointer.press_origin()).unwrap_or(at);
-    let pressed = handle.drag_started().then(press);
-    (handle, pressed)
-}
-
 /// The handles, drawn and answered: the one just pressed, and where.
 fn grips(
     ui: &Ui,
     id: Id,
     lying: &Lying,
-    crop: bool,
+    (crop, shape): (bool, Option<edge::Edge>),
     area: Rect,
     theme: &Theme,
 ) -> Option<(Grip, Pos2)> {
     let mut taken = None;
-    let mut take = |grip: Grip, name: &str, at: Pos2, way: Option<Vec2>| -> Response {
-        let (handle, pressed) = answered(ui, id, name, at, way);
-        taken = pressed.map(|from| (grip, from)).or(taken);
+    let mut take = |grip: Grip, name: &str, at: Pos2, way: Vec2| -> Response {
+        let hit = Rect::from_center_size(at, Vec2::splat(HIT));
+        let handle = ui.interact(hit, id.with(name), Sense::drag());
+        accessible(&handle, WidgetType::Other, name);
+        let icon = match grip {
+            Grip::Turn if handle.dragged() => CursorIcon::Grabbing,
+            Grip::Turn => CursorIcon::Grab,
+            _ => resizing(way),
+        };
+        cursor(&handle, icon);
+        if handle.drag_started() {
+            let press = ui.input(|i| i.pointer.press_origin());
+            taken = Some((grip, press.unwrap_or(at)));
+        }
         handle
     };
     let painter = ui.painter();
@@ -508,31 +496,36 @@ fn grips(
                 (Some(_), None) => lying.seen(pos2(1.0, 0.0)) - lying.middle,
                 _ => lying.seen(pos2(0.0, 1.0)) - lying.middle,
             };
-            let handle = take(Grip::Sides(x, y), &format!("crop {name}"), place, Some(way));
+            let handle = take(Grip::Sides(x, y), &format!("crop {name}"), place, way);
             bracket(painter, lying, place, (x, y), lit(&handle), theme);
         }
-        return taken;
-    }
-    for (name, at, ..) in corners {
-        let place = to_screen(at);
-        let way = place - lying.middle;
-        let handle = take(Grip::Corner, &format!("scale {name}"), place, Some(way));
-        square(painter, place, lit(&handle), theme);
-    }
-    // Out from the top edge, or in where there is no room outside.
-    let top = lying.seen(left.center_top());
-    let up = lying.seen(left.center_top() - vec2(0.0, STALK));
-    let inward = lying.seen(left.center_top() + vec2(0.0, STALK));
-    let inside = area.shrink(HANDLE);
-    let knob = if inside.contains(up) { up } else { inward };
-    line(painter, [top, knob], theme);
-    let handle = take(Grip::Turn, "turn", knob, None);
-    let ink = if lit(&handle) {
-        theme.primary()
     } else {
-        theme.text_primary()
-    };
-    painter.circle(knob, HANDLE * 0.6, ink, Stroke::new(1.0, theme.edge()));
+        for (name, at, ..) in corners {
+            let place = to_screen(at);
+            let way = place - lying.middle;
+            let handle = take(Grip::Corner, &format!("scale {name}"), place, way);
+            square(painter, place, lit(&handle), theme);
+        }
+        // Out from the top edge, or in where there is no room outside.
+        let top = lying.seen(left.center_top());
+        let up = lying.seen(left.center_top() - vec2(0.0, STALK));
+        let inward = lying.seen(left.center_top() + vec2(0.0, STALK));
+        let inside = area.shrink(HANDLE);
+        let knob = if inside.contains(up) { up } else { inward };
+        line(painter, [top, knob], theme);
+        let handle = take(Grip::Turn, "turn", knob, Vec2::ZERO);
+        let ink = if lit(&handle) {
+            theme.primary()
+        } else {
+            theme.text_primary()
+        };
+        painter.circle(knob, HANDLE * 0.6, ink, Stroke::new(1.0, theme.edge()));
+    }
+    if let Some(shape) = shape {
+        shape.grips(painter, lying, area, theme, |pull, name, at, way| {
+            take(Grip::Edge(pull), name, at, way)
+        });
+    }
     taken
 }
 
@@ -710,32 +703,19 @@ fn slid(lying: &Lying, by: Vec2, unit: f32, catching: bool) -> (Vec<(Knob, f32)>
     (numbers, guides)
 }
 
-/// The lines a drag has caught on, across the frame.
-fn ruled(painter: &Painter, on: Rect, guides: &[Guide], theme: &Theme) {
-    let line = Stroke::new(1.0, theme.primary());
-    for guide in guides {
-        match *guide {
-            Guide::Upright(x) => painter.vline(x, on.y_range(), line),
-            Guide::Level(y) => painter.hline(on.x_range(), y, line),
-        };
-    }
-}
-
-/// The hand on a drag: where it is, whether it still holds, and whether Shift frees it from what it
-/// would catch on. `None` where it let go while this was not on screen, as on another tab.
-fn pointer(ui: &Ui) -> Option<(Option<Pos2>, bool, bool)> {
-    ui.input(|i| {
-        let (at, down) = (i.pointer.latest_pos(), i.pointer.primary_down());
-        let there = down || i.pointer.primary_released();
-        there.then_some((at, down, i.modifiers.shift))
-    })
-}
-
 /// Go on with the drag there is.
 fn drag(ui: &Ui, desk: &mut Desk, view: &View<'_>, (now, on): (Frames, Rect), out: &mut Drawn) {
-    let (Some(mut hold), Some((at, down, free))) = (desk.viewer.hold.take(), pointer(ui)) else {
+    let Some(mut hold) = desk.viewer.hold.take() else {
         return;
     };
+    let (at, down, released, free) = ui.input(|i| {
+        let (at, down) = (i.pointer.latest_pos(), i.pointer.primary_down());
+        (at, down, i.pointer.primary_released(), i.modifiers.shift)
+    });
+    if !down && !released {
+        // Let go of where this was not on screen, as on another tab.
+        return;
+    }
     if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         out.effects.cancel_timeline = Some(view.node);
         return;
@@ -747,7 +727,13 @@ fn drag(ui: &Ui, desk: &mut Desk, view: &View<'_>, (now, on): (Frames, Rect), ou
         let catching = desk.catching && !free;
         let (name, numbers, guides) = hold.to(at, &lying, (clip, now), on, catching);
         if down {
-            ruled(ui.painter(), on, &guides, view.theme);
+            for guide in guides {
+                let line = Stroke::new(1.0, view.theme.primary());
+                match guide {
+                    Guide::Upright(x) => ui.painter().vline(x, on.y_range(), line),
+                    Guide::Level(y) => ui.painter().hline(on.x_range(), y, line),
+                };
+            }
         }
         let mut moved = clip.clone();
         for (knob, value) in numbers {
@@ -885,6 +871,15 @@ impl Hold {
                     guides.extend(line.map(Guide::Level));
                 }
                 ("Crop picture", numbers, guides)
+            }
+            Grip::Edge(pull) => {
+                let shape = edge::Edge::of(lying);
+                let name = match pull {
+                    edge::Pull::Feather(_) => "Feather edge",
+                    edge::Pull::Round(_) => "Round corners",
+                };
+                let number = shape.pulled(pull, lying.along(by), catching);
+                (name, vec![number], Vec::new())
             }
         }
     }
