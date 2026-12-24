@@ -3064,27 +3064,6 @@ tick *may* write is a node's own number controls and its `Runtime` options, whic
 `slimemold`'s `Randomize` and [the presets](#options-and-the-file-button) are action inputs —
 see [decisions.md](decisions.md#a-button-that-writes-its-nodes-settings).
 
-## Tiles
-
-**Ready-made choices are a grid of pictures** (`ui/tiles.rs`), each of what it does, with its name
-under it. The caller gives the rect, the zoom and how many are side by side, and paints each
-picture in the place it is handed; how tall the grid is comes from those alone
-(`Grid::height`), so a node's body can leave the room for it and a picture that is not made yet
-moves nothing. The one in use has an edge in the main color, and none has where what is set is
-nobody's but the person's own. A tile is called by the grid's name and its own, `look Sepia`, and
-says whether it is the one in use. A click on that one asks for nothing.
-
-### The looks of a Color Look
-
-**`Region::Looks` is a Color Look's looks as tiles** (`widgets/looks.rs`), three side by side under
-the *Look* heading: one drawn picture through each of the twelve, and the file's last. A click is one
-`SetOption`. The file's tile has the picture its card has among the project's files, and a plus while
-no file is chosen, when a click on it asks for one. The clip's Effects panel draws a node's regions as
-a canvas does, so the tiles are there too.
-
-The twelve pictures are one texture, made once for as long as the app runs, on a worker. The tiles are
-empty until it is there.
-
 ## The throb on a firing
 
 **An action is a moment, and a moment with nothing drawn is invisible.** So when an action
@@ -4543,11 +4522,6 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   The sound that is linked to it and its own goes with it. Only a file its row takes is for it,
   and only one: several let go of together are clips of their own. A file from outside is measured
   first, and one that has no place there by then is in Media and the status line says so.
-- **A color look is for the clip it is over**, with nothing held: a `.cube` from Media or from outside
-  says *Color Look* and marks the clip, and let go of there it is on it, in one step
-  (`App::give_clip_file`). A clip that has a Color Look has this file in it from then on, and any
-  other gets one, in the patch it has or in a new one. Beside every clip it does nothing, and one from
-  outside is said to go on a clip.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
   about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the
@@ -4783,14 +4757,13 @@ effects beside it: what adds one, shows one or takes one off works on the patch,
 the timeline show the same nodes.
 
 **Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
-open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever takes a
-picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts with what
-most clips are given, the Color Look and the Color Adjust (`nodes::effects::FIRST`), and has the rest by
-name. The one chosen goes
-last, just before the Output (`Command::AddEffect`). A clip with no patch gets one, named as *Make a
-patch of it* names it. Of several clips, those with a patch have it in their own and the rest share a
-new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A
-patch's own clip has no such entry, unless it is one of what is below.
+open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever
+takes a picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts
+with what most clips are given, the Color Adjust (`nodes::effects::FIRST`), and has the rest by name.
+The one chosen goes last, just before the Output (`Command::AddEffect`). A clip with no patch gets
+one, named as *Make a patch of it* names it. Of several clips, those with a patch have it in their own
+and the rest share a new one, as large as they are, so clips of two sizes get two. All of it is one
+step to undo. A patch's own clip has no such entry, unless it is one of what is below.
 
 <a id="a-choice-is-seen-before-it-is-made"></a>
 **A choice is seen before it is made** (`app/trying.rs`). The effect under the pointer in that list, or

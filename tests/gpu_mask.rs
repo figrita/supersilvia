@@ -36,7 +36,8 @@ impl Masked {
             assert!(controls.contains_key(key), "no {key}");
             controls.insert(key, ControlValue::Float(value));
         }
-        nodes::set_option(graph.get_mut(mask).unwrap(), "shape", shape.into());
+        let options = &mut graph.get_mut(mask).unwrap().options;
+        options.insert("shape", shape.into());
         for (from, to) in [((picture, "output"), mask), ((mask, "color"), out)] {
             let from = PortRef::new(from.0, from.1);
             graph.connect(from, PortRef::new(to, "input")).unwrap();
@@ -46,7 +47,7 @@ impl Masked {
 
     fn inverted(mut self) -> Self {
         let mask = self.graph.get_mut(self.mask).unwrap();
-        nodes::set_option(mask, "invert", nodes::ON.into());
+        mask.options.insert("invert", nodes::ON.into());
         self
     }
 

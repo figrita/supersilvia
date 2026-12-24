@@ -59,11 +59,6 @@ pub(super) enum FileAsk {
     MainInput { audio: bool },
     /// A file let go of over a timeline, by the number it is waited for with. No dialog asks it.
     Timeline(u64),
-    /// A file let go of on a clip, for an effect on it. No dialog asks it either.
-    OnClip {
-        timeline: NodeId,
-        clip: crate::timeline::ClipId,
-    },
     /// A file of captions to put on this timeline.
     Captions(NodeId),
     /// A file to write a row of a timeline's captions to, and the name it is offered.
@@ -96,9 +91,7 @@ impl FileAsk {
                 Pick::File(accepts.label, accepts.extensions)
             }
             Self::ImportWorkspace => Pick::File("Workspace", &[crate::workspace::EXTENSION]),
-            Self::ImportAsset | Self::Timeline(_) | Self::OnClip { .. } => {
-                Pick::File("Any file", &[])
-            }
+            Self::ImportAsset | Self::Timeline(_) => Pick::File("Any file", &[]),
             Self::Captions(_) => Pick::File("Captions", crate::timeline::words::FILES),
             Self::SaveCaptions { name, .. } => Pick::Save(name.clone(), "Captions", "srt"),
             Self::ReplaceAsset(reference) => {
@@ -150,8 +143,6 @@ enum Lands {
     Node(&'static crate::nodes::NodeDef),
     /// A clip on the timeline showing.
     Clip,
-    /// An effect on a clip of the timeline showing.
-    OnClip,
     /// A file in `assets/` and nothing else: the project tab is showing.
     Asset,
     /// The window says a file is coming and not which, so what it makes is not known yet.
@@ -168,10 +159,7 @@ fn lands(path: Option<&std::path::Path>, on: Option<WorkspaceKind>) -> Lands {
         {
             Lands::Workspace
         }
-        Some(p) if on == Some(WorkspaceKind::Timeline) => match Kind::of(&name_of(p)) {
-            Kind::Look => Lands::OnClip,
-            _ => Lands::Clip,
-        },
+        Some(_) if on == Some(WorkspaceKind::Timeline) => Lands::Clip,
         Some(p) => on.map_or(Lands::Asset, |on| Lands::Node(node_for_drop(p, on))),
     }
 }
@@ -230,11 +218,6 @@ fn drop_line(files: &[(Lands, String)], workspace: Option<&str>) -> String {
     ));
     let onto = format!("add to {}", workspace.unwrap_or("this timeline"));
     parts.extend(named(Lands::Clip, &onto, &onto));
-    parts.extend(named(
-        Lands::OnClip,
-        "drop it on a clip",
-        "drop one on a clip",
-    ));
     parts.extend(named(Lands::Asset, "add to assets", "add to assets"));
     parts.extend(named(Lands::Unknown, "import", "import"));
     parts.join(" · ")
@@ -376,7 +359,6 @@ pub(super) fn start_dir(
         | FileAsk::ImportWorkspace
         | FileAsk::ReplaceAsset(_)
         | FileAsk::Timeline(_)
-        | FileAsk::OnClip { .. }
         | FileAsk::Captions(_)
         | FileAsk::ImportAsset => Some(project.to_path_buf()),
     }
@@ -457,7 +439,6 @@ impl App {
                 | FileAsk::ReplaceAsset(_)
                 | FileAsk::MainInput { .. }
                 | FileAsk::Timeline(_)
-                | FileAsk::OnClip { .. }
         );
         if imports && let Some(why) = look::unread(&[name_of(&path)]) {
             self.fail(why);
@@ -490,11 +471,6 @@ impl App {
                 let source = (self.import_asset(&path))
                     .and_then(|reference| crate::ui::timeline::source_of(&reference));
                 self.backstage.arrivals.arrived(number, source.as_ref());
-            }
-            FileAsk::OnClip { timeline, clip } => {
-                if let Some(file) = self.import_asset(&path) {
-                    self.give_clip_file(timeline, clip, file);
-                }
             }
             FileAsk::Captions(timeline) => self.read_captions(timeline, &path),
             FileAsk::SaveCaptions { timeline, row, .. } => {
@@ -579,7 +555,7 @@ impl App {
                 continue;
             }
             match lands(Some(&path), kind) {
-                Lands::Clip | Lands::OnClip => clips.push(path),
+                Lands::Clip => clips.push(path),
                 Lands::Workspace => self.import_workspace_file(&path),
                 Lands::Asset | Lands::Unknown => self.take_answer(FileAsk::ImportAsset, path),
                 Lands::Node(def) => {

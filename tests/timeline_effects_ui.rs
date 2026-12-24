@@ -243,18 +243,6 @@ impl Tab<'_> {
         self.click(entry);
     }
 
-    /// Wait for the pictures on the tiles of the looks, which are made on a worker.
-    fn pictures_of_looks(&mut self) {
-        for _ in 0..2000 {
-            self.h.run_steps(1);
-            if supersilvia::widgets::looks::sheet(&self.h.ctx).is_some() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        panic!("never made");
-    }
-
     /// The kinds the open search offers, from the top.
     fn offered(&self) -> Vec<String> {
         let offered = self.h.query_all_by_label_contains("add ");
@@ -336,20 +324,14 @@ fn the_search_holds_effects_and_is_put_away() {
     assert_eq!(tab.steps(), steps);
 }
 
-/// The list of effects starts with the color looks, which "filter" finds before anything else.
+/// The list of effects starts with Color Adjust, which its words find before anything else.
 #[test]
-fn the_colors_are_the_first_effects_offered() {
+fn a_color_adjust_is_the_first_effect_offered() {
     let mut tab = Tab::new();
     let first = |tab: &Tab<'_>| tab.offered().into_iter().next();
     tab.click("add an effect");
-    assert_eq!(tab.offered()[..2], ["lut", "coloradjust"]);
+    assert_eq!(first(&tab).as_deref(), Some("coloradjust"));
     assert!(tab.there("add bloom"), "the rest are under it, by name");
-    for word in ["filter", "Look", "lut", "vintage"] {
-        tab.type_text(word);
-        assert_eq!(first(&tab).as_deref(), Some("lut"), "{word}");
-        tab.key(Key::Escape);
-        tab.click("add an effect");
-    }
     for word in ["brightness", "correction", "white balance"] {
         tab.type_text(word);
         assert_eq!(first(&tab).as_deref(), Some("coloradjust"), "{word}");
@@ -530,47 +512,28 @@ fn an_effect_folds() {
     assert_eq!(rows(&tab), (true, true));
 }
 
-/// A Color Look is an effect as any is: its look is chosen in the panel by its picture, or from a
-/// file, each in one step, and the two are kept beside each other.
+/// A Color Look is an effect as any is, and its file is chosen in the panel.
 #[test]
-fn a_color_look_is_chosen_by_its_picture_in_the_panel() {
+fn a_color_look_has_its_file_in_the_panel() {
     let mut tab = Tab::new();
     tab.add("lut");
     let [("lut", look)] = tab.effects(10)[..] else {
         panic!("{:?}", tab.effects(10));
     };
     assert!(tab.says(&format!("lut{look}.amount ")));
-    let has = |tab: &Tab<'_>, value: &str, file: &str| {
-        let node = tab.h.state().graph().get(look).unwrap();
-        assert_eq!((node.option("look"), node.option("file")), (value, file));
-    };
-    has(&tab, "warm", "");
-    let tile = |name: &str| format!("lut{look}.look {name}");
-    let steps = tab.steps();
-    tab.click(&tile("Noir"));
-    has(&tab, "noir", "");
-    tab.click(&tile("Noir"));
-    assert_eq!(tab.steps(), steps + 1, "the one in use is no edit");
 
-    tab.pictures_of_looks();
-    let bar = format!("effect lut{look}");
-    tab.snapshot(&bar, "add an effect", "color_look_in_the_panel");
-
-    // The file's tile asks for one where there is none, and is the look once there is.
     let path = std::env::temp_dir().join(format!("ssv-effect-{}.cube", std::process::id()));
     std::fs::write(&path, "LUT_1D_SIZE 2\n1 1 1\n0 0 0\n").unwrap();
     let app = tab.h.state_mut();
     app.answer_file_dialogs(Some(path.clone()));
-    tab.click(&tile("File"));
+    let steps = tab.steps();
+    let file = tab.rect_of(&format!("lut{look}.file")).center();
+    tab.press(file, PointerButton::Primary);
     tab.h.run_steps(4);
-    let file = format!("assets/{}", path.file_name().unwrap().to_str().unwrap());
-    has(&tab, "file", &file);
-    assert_eq!(tab.steps(), steps + 2);
-    tab.click(&tile("Night"));
-    has(&tab, "night", &file);
-    tab.click(&tile("File"));
-    has(&tab, "file", &file);
-    assert_eq!(tab.steps(), steps + 4);
+    let node = tab.h.state().graph().get(look).unwrap();
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(node.option("file"), format!("assets/{name}"));
+    assert_eq!(tab.steps(), steps + 1);
     std::fs::remove_file(path).unwrap();
 }
 

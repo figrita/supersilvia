@@ -1038,10 +1038,6 @@ pub struct OptionDef {
     /// which asks the machine for its list again: a camera plugged in after the app started
     /// is not in it until then.
     pub devices: bool,
-    /// Another of the node's options, and the value it takes with a file chosen for this one, in
-    /// the same step ([`set_option`]): Color Look's file is its look once there is one. A registry
-    /// test holds both to being there.
-    pub brings: Option<(&'static str, &'static str)>,
     /// Drawn as a row of segments, one per choice, at the right end of the bar of the row
     /// heading this names, rather than as a row of its own: [`timing::MODE`] on the Time
     /// heading, where it shows whether the heading is open or closed. Stored, saved, undone
@@ -1067,7 +1063,6 @@ impl OptionDef {
         in_region: false,
         found: None,
         devices: false,
-        brings: None,
         on_heading: None,
     };
 
@@ -2108,26 +2103,6 @@ pub fn fit_option(graph: &Graph, id: NodeId, key: &str, value: String) -> String
     }
 }
 
-/// Store an option on its node, and with a file what its option [brings](OptionDef::brings).
-pub fn set_option(node: &mut Node, key: &'static str, value: String) {
-    let with = brought(node.def, key, &value);
-    node.options.insert(key, value);
-    if let Some((key, value)) = with {
-        node.options.insert(key, value.to_owned());
-    }
-}
-
-/// Whether [`set_option`] would change nothing.
-pub fn holds_option(node: &Node, key: &str, value: &str) -> bool {
-    let is = |key: &str, value: &str| node.options.get(key).is_some_and(|held| held == value);
-    is(key, value) && brought(node.def, key, value).is_none_or(|(key, value)| is(key, value))
-}
-
-fn brought(def: &NodeDef, key: &str, value: &str) -> Option<(&'static str, &'static str)> {
-    let option = def.option(key).filter(|_| !value.is_empty())?;
-    option.brings
-}
-
 /// `#rrggbbaa` to linear 0..1. Anything unparseable is opaque magenta, which is visible
 /// rather than silently black.
 pub fn parse_hex_rgba(hex: &str) -> [f32; 4] {
@@ -2765,24 +2740,6 @@ mod tests {
                         o.default,
                     );
                 }
-            }
-        }
-    }
-
-    /// What comes with a file is another option's value.
-    #[test]
-    fn what_an_option_brings_is_there() {
-        for def in REGISTRY {
-            for o in def.options {
-                let Some((key, value)) = o.brings else {
-                    continue;
-                };
-                assert!(
-                    o.is_asset() && key != o.key && option_is_valid(def, key, value),
-                    "{}.{} brings {value:?} to {key:?}",
-                    def.slug,
-                    o.key,
-                );
             }
         }
     }

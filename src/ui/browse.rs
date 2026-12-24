@@ -12,7 +12,7 @@
 //! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
 //! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable, and
 //! *Add an effect…* on a timeline's clip on those that could go between the clip and its Output,
-//! the ones most clips are given before the rest ([`effects::FIRST`]).
+//! the one most clips are given before the rest ([`effects::FIRST`]).
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
@@ -337,10 +337,7 @@ pub fn find(query: &str, cable: Option<&Cable>, kind: Option<WorkspaceKind>) -> 
         .collect();
     all.sort_by_key(|d| d.label);
     if matches!(cable, Some(Cable::Effect(_))) {
-        all.sort_by_key(|d| {
-            let place = effects::FIRST.iter().position(|slug| *slug == d.slug);
-            place.unwrap_or(effects::FIRST.len())
-        });
+        all.sort_by_key(|d| d.slug != effects::FIRST);
     }
     let (own, rest): (Vec<_>, Vec<_>) = all
         .into_iter()

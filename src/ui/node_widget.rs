@@ -1440,7 +1440,6 @@ fn regions(
                 }
                 crate::widgets::RegionEvent::RevealMainInput => fx.reveal_main_input = true,
                 crate::widgets::RegionEvent::AdjustModel => fx.adjust_model = Some(cx.id),
-                crate::widgets::RegionEvent::File(key) => fx.file_requests.push((cx.id, key)),
                 crate::widgets::RegionEvent::Touch(touch) => fx.touches.push((cx.id, touch)),
                 // A swatch a node keeps for itself opens the picker a row's swatch opens.
                 crate::widgets::RegionEvent::Color { key, at } => {

@@ -13,10 +13,8 @@
 //! with the line that says so.
 //!
 //! [`Table::frame`] lays the table out for a shader and [`Table::look`] is what that shader does
-//! with it ([`crate::nodes::lut`]), which the picture on a card is made by. The looks that come with
-//! supersilvia are tables too ([`looks`]).
+//! with it ([`crate::nodes::lut`]), which the picture on a card is made by.
 
-use super::looks;
 use crate::nodes::{Frame, Pixels};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -52,22 +50,6 @@ pub struct Table {
 }
 
 impl Table {
-    /// A cube of `size` entries a side, each what `of` makes of its color.
-    pub fn of(size: usize, of: impl Fn([f32; 3]) -> [f32; 3]) -> Self {
-        let most = (size - 1) as f32;
-        let entries = (0..size.pow(3)).map(|i| {
-            let at = [i % size, i / size % size, i / size / size];
-            of(at.map(|v| v as f32 / most))
-        });
-        Self {
-            form: Form::Cube,
-            size,
-            low: [0.0; 3],
-            high: [1.0; 3],
-            entries: entries.collect(),
-        }
-    }
-
     /// Read the look at `path`. Blocks for as long as reading takes: **call this on a worker.**
     pub fn open(path: &Path) -> Result<Self, String> {
         let bytes =
@@ -300,7 +282,7 @@ fn shown(word: &str) -> String {
     format!("\"{said}\"")
 }
 
-/// A look being read or made on a worker, from being named to being there.
+/// A look being read on a worker, from being named to being there.
 pub struct Look {
     news: Option<mpsc::Receiver<Result<Read, String>>>,
     read: Result<Option<Read>, String>,
@@ -316,40 +298,19 @@ pub struct Read {
     pub frame: Arc<Frame>,
 }
 
-impl From<Table> for Read {
-    fn from(table: Table) -> Self {
-        Self {
-            form: table.form,
-            size: table.size,
-            low: table.low,
-            high: table.high,
-            frame: Arc::new(table.frame()),
-        }
-    }
-}
-
 impl Look {
     pub fn open(path: PathBuf) -> Self {
-        Self::on_a_worker(move || Table::open(&path).map(Read::from))
-    }
-
-    /// The look at this place among [`looks::READY`], which is there at once where any node has had
-    /// it before.
-    pub fn ready(at: usize) -> Self {
-        match looks::made(at) {
-            Some(read) => Self {
-                news: None,
-                read: Ok(Some(read.clone())),
-            },
-            None => Self::on_a_worker(move || Ok(looks::make(at).clone())),
-        }
-    }
-
-    fn on_a_worker(work: impl FnOnce() -> Result<Read, String> + Send + 'static) -> Self {
         let (outbox, news) = mpsc::channel();
         std::thread::spawn(move || {
+            let read = Table::open(&path).map(|table| Read {
+                form: table.form,
+                size: table.size,
+                low: table.low,
+                high: table.high,
+                frame: Arc::new(table.frame()),
+            });
             // Whoever asked may be gone by now.
-            let _ = outbox.send(work());
+            let _ = outbox.send(read);
         });
         Self {
             news: Some(news),

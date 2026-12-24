@@ -21,7 +21,6 @@ pub mod bars;
 pub mod buttons;
 pub mod curve;
 pub mod gear;
-pub mod looks;
 pub mod paint;
 pub mod palette;
 pub mod picture;
@@ -38,10 +37,7 @@ use crate::graph::{ControlValue, Node, NodeId};
 use crate::nodes::{Heading, Region};
 use crate::ui::canvas::{self, Transform};
 use crate::ui::theme::Theme;
-use eframe::egui::{
-    Align2, Color32, FontId, Pos2, Rect, Response, Sense, TextureHandle, Ui, pos2, vec2,
-};
-use std::collections::HashMap;
+use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
 
 /// How one kind of region is sized and drawn: the widget behind a [`Region`] name.
 ///
@@ -111,7 +107,6 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Gear => &gear::GEAR,
         Region::Teeth => &gear::TEETH,
         Region::Section(_) => &section::SECTION,
-        Region::Looks => &looks::TILES,
     }
 }
 
@@ -162,8 +157,6 @@ pub enum RegionEvent {
     RevealMainInput,
     /// Open the window this node's model is converted in.
     AdjustModel,
-    /// Ask for the file of one of the node's options, as its row's button does.
-    File(&'static str),
 }
 
 /// What the node published this frame, for the regions that draw it.
@@ -199,8 +192,6 @@ pub struct Live<'a> {
     /// Every control whose fader soft takeover holds out of pick-up, and where the fader is,
     /// so a region's own number wears the ghost mark a row's does.
     pub ghosts: &'a [(crate::midi::Target, f32)],
-    /// Each file's small picture, by its reference, as far as they have been made.
-    pub posters: Option<&'a HashMap<String, Option<TextureHandle>>>,
     /// The Main Input has no picture and no sound chosen, so what reads it has nothing to show.
     pub main_input_unset: bool,
     /// The cables into this node's inputs and what each carries this frame, for a region that

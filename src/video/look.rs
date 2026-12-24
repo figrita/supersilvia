@@ -5,12 +5,13 @@
 //!
 //! A clip's picture is one frame of it, a picture's is itself made small, and a sound's is the
 //! shape of its loudness, white on nothing so it is drawn in whatever color the theme says. A
-//! color look's is the picture every look is shown on ([`looks`]), through it.
+//! color look's is what it does to every hue, from white down to black.
 //! Each is written into the project's `cache/` the first time and read back after that.
 
 use super::png::Image;
-use super::{clip, cube, file, looks, png, stills};
+use super::{clip, cube, file, png, stills};
 use crate::nodes::Accepts;
+use crate::nodes::hsla::hsl2rgb;
 use crate::timeline::Shape;
 use std::collections::HashMap;
 use std::path::Path;
@@ -102,9 +103,9 @@ pub fn unread(files: &[String]) -> Option<String> {
     }
 }
 
-/// The shape a sound's picture is drawn in, which is a look's too.
-const CARD: (u32, u32) = looks::CARD;
-/// It is a bar every [`STEP`] pixels, [`BAR`] wide.
+/// The shape a sound's picture and a look's are drawn in.
+const CARD: (u32, u32) = (clip::POSTER_WIDTH, 180);
+/// A sound's is a bar every [`STEP`] pixels, [`BAR`] wide.
 const STEP: u32 = 4;
 const BAR: u32 = 2;
 
@@ -155,7 +156,7 @@ pub fn poster(cache: &Path, path: &Path, kind: Kind) -> Option<Image> {
             .map(|peaks| bars(&peaks))
             .and_then(|image| png::write(&kept, &image).map(|()| image)),
         Kind::Look => cube::Table::open(path)
-            .map(|table| looks::picture(|color| table.look(color)))
+            .map(|look| hues(&look))
             .and_then(|image| png::write(&kept, &image).map(|()| image)),
         Kind::Model | Kind::Other => return None,
     };
@@ -182,6 +183,19 @@ fn picture(path: &Path, kept: &Path) -> Result<Image, String> {
         png::write(kept, &shown)?;
     }
     Ok(shown)
+}
+
+/// What a look does to colors: every hue across, from white down through it to black.
+fn hues(look: &cube::Table) -> Image {
+    let (width, height) = CARD;
+    let mut image = Image::new(width, height);
+    for (i, texel) in (0u32..).zip(image.rgba.as_chunks_mut::<4>().0) {
+        let part = |at: u32, of: u32| (at as f32 + 0.5) / of as f32;
+        let (hue, dark) = (part(i % width, width), part(i / width, height));
+        let [r, g, b] = look.look(hsl2rgb(hue, 1.0, 1.0 - dark));
+        *texel = [r, g, b, 1.0].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    }
+    image
 }
 
 /// The shape of a sound: its peaks as bars about the middle, the loudest the full height.

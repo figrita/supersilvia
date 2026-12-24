@@ -236,13 +236,10 @@ impl App {
             self.add_effect(node, slug, on);
         }
         let pointed = out.pointed.and_then(|choice| match choice {
-            Choice::Effect(slug, on) => self.effect_on(node, (slug, None), on),
+            Choice::Effect(slug, on) => self.effect_on(node, slug, on),
         });
         if let Some(edit) = pointed {
             self.point_at(edit);
-        }
-        if let Some((clip, file)) = out.given {
-            self.give_clip_file(node, clip, file);
         }
         if let Some(ask) = out.voice {
             self.answer_voice(node, ask);
