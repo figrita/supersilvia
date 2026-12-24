@@ -5,7 +5,7 @@
 
 use super::{Graph, NodeId, WorkspaceId};
 use crate::timeline::tag::Of;
-use crate::timeline::{RowKind, Source};
+use crate::timeline::{RowKind, Source, Timeline};
 use std::path::Path;
 
 /// What a tag says of what is at its other end.
@@ -49,21 +49,28 @@ impl Graph {
         patches.find_map(|(id, name)| (id == output).then_some(name))
     }
 
-    /// What an automation row or a tag is called in the patches: the row's name, or that of the
-    /// first clip it is of that the timeline has, and how many more there are. One of sounds says
-    /// that it is their volume. `None` for any other node.
+    /// What an automation row or a tag is called in the patches: the row's name, or what
+    /// [`Self::name_of`] says. `None` for any other node.
     pub fn tag_name(&self, id: NodeId) -> Option<TagName> {
         let (_, timeline) = self.timeline_of(id)?;
         let node = self.get(id)?;
-        let is = |name| TagName { name, gone: false };
         if let Some(row) = node.automation() {
-            return Some(is(row.name.clone()));
+            let (name, gone) = (row.name.clone(), false);
+            return Some(TagName { name, gone });
         }
+        self.name_of(timeline, node.tag()?)
+    }
+
+    /// What a tag of this on a timeline is called, there or not: the row's name, or that of the
+    /// first clip it is of that the timeline has, and how many more there are. One of sounds says
+    /// that it is their volume.
+    pub fn name_of(&self, timeline: &Timeline, of: &Of) -> Option<TagName> {
+        let is = |name| TagName { name, gone: false };
         let heard = |name, kind| match kind {
             RowKind::Picture => name,
             RowKind::Sound => format!("{name} · Volume"),
         };
-        let clips = match node.tag()? {
+        let clips = match of {
             Of::Row(row) => {
                 let kind = timeline.row(*row)?.kind;
                 return Some(is(heard(timeline.row_name(*row), kind)));

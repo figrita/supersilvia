@@ -16,7 +16,7 @@ use crate::graph::{Graph, PortRef, PortType};
 use crate::nodes::{self, Bridge};
 use crate::ui::browse::{ROW_HEIGHT, paint_row};
 use crate::ui::popup;
-use crate::ui::theme::{self, Theme};
+use crate::ui::theme::Theme;
 use eframe::egui::{Align, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, Ui, vec2};
 
 /// Panel width. Wide enough for a node's label with the port that distinguishes it.
@@ -141,12 +141,7 @@ pub fn show(
             // trap, and the same answer.
             ui.set_max_height(height);
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(
-                eframe::egui::RichText::new("Convert")
-                    .strong()
-                    .size(theme::FONT_TINY)
-                    .color(theme.text_secondary()),
-            );
+            crate::ui::menu::heading(ui, "Convert", theme);
             ScrollArea::vertical()
                 .max_height(height - HEADER_HEIGHT)
                 .auto_shrink([false, true])

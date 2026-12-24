@@ -2340,14 +2340,16 @@ once and read the same wherever on the node the pointer landed.
   `Command::DisconnectPort` — one command, so however many edges it carried is one undo step.
   It is where silvia disconnects and supersilvia previously had no substitute: `Disconnect` above only
   ever reaches a port from its input side, and a cable leaving an output had nothing but
-  `Disconnect all` on the whole node. A right-click on a bare port is refused by the command
-  bus rather than answered by the canvas. Hovering a port paints every cable touching it at
+  `Disconnect all` on the whole node. On an input with no cable it opens the menu of the
+  [rows that go into it](#rows-in-patches), where there is one, and on an output with none it does
+  nothing. Hovering a port paints every cable touching it at
   the same emphasis a hovered cable gets, so the gesture is shown before it is made; only the
   *nearest* cable to the pointer is still what a double-click on the cable itself deletes, so
   a port lighting up several wires at once does not make all of them one double-click from
   gone. Ports gathered on one point of a header share a square, and egui hands the click to
   whichever registered last, so there the right-click clears the first gathered port that
-  carries a cable, and another right-click the next. See
+  carries a cable, and another right-click the next. Where none does, the menu is for the port
+  that the pointer's words name. See
   [decisions.md](decisions.md#a-port-right-click-clears-its-cables-not-ctrl-hover).
 - **Releasing a dragged cable lands on the port under the pointer** — by the port's own
   square, the one it lights in — and of the ports there, the nearest it can legally land on,
@@ -4660,6 +4662,13 @@ pictures gives its picture, a row of sounds how loud it is, an [automation row](
 number. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
 port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
 locked row is read as any other: reading it changes nothing on it.
+
+**In the patch, a right-click on an input with no cable lists the rows that go into it** as they are
+(`rows_menu` in `ui/mod.rs`): those of pictures for a picture, the automation rows and how loud each row
+of sounds is for a number, in their order on the timeline and by the names below. One click makes the
+cable that a drag from the row's dot does. Where the project has more timelines than one, each has its
+name over its rows. A long list scrolls, and an input that no row goes into has no menu. Single clips
+are not in it.
 
 **A clip goes into a patch over the patch's tab.** There it turns into the cable of its own tag and is
 back where it was on its row, and it stays a cable over the rows again. A clip on a locked row goes the

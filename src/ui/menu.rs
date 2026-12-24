@@ -982,6 +982,12 @@ fn draw_items(ui: &mut Ui, items: &[Item], actions: &mut Vec<MenuAction>) {
     }
 }
 
+/// The quiet name over a menu's rows, or over some of them.
+pub fn heading(ui: &mut Ui, text: &str, theme: &crate::ui::theme::Theme) {
+    let text = egui::RichText::new(text).size(crate::ui::theme::FONT_TINY);
+    ui.label(text.color(theme.text_secondary()));
+}
+
 /// A plain row of a menu, the bar's or a right-click's: what it does, and at the right the
 /// keys or the gesture that do the same.
 pub fn row(ui: &mut Ui, label: &str, same: Option<String>, enabled: bool) -> egui::Response {
