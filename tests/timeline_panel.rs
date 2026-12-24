@@ -1848,29 +1848,36 @@ fn a_ramp_is_chosen_by_its_picture() {
         let keys = tab.clip(id).ramp().into_iter().flat_map(Curve::keys);
         keys.map(|key| key.value).collect()
     };
-    // From 2 to a half is one and a quarter all in all.
+    // From 2 to a half over 100 frames is 124.25, and the clip plays 100 as it did.
     for id in [10, 11] {
-        assert_eq!(
-            (values(&tab, id), tab.clip(id).length),
-            (vec![2.0, 0.5], 81)
-        );
+        assert_eq!(tab.clip(id).length, 100);
+        let [fast, slow] = values(&tab, id)[..] else {
+            panic!("two keys");
+        };
+        near(fast, 200.0 / 124.25);
+        near(slow, 50.0 / 124.25);
     }
     assert_eq!(tab.h.state().undo_len(), steps + 1);
     let name = tab.h.state().undo_name();
     assert_eq!(name.as_deref(), Some("Change ramp"));
     assert!(tab.h.query_by_label("choose ramp Slow down").is_some());
 
-    // Another is of the speed there was, and so is none.
+    // Another is over the same frames, and none is the speed there was.
     let row = tab.h.get_by_label_contains("choose ramp").rect();
     tab.click(row.center());
     tab.snapshot("timeline_panel_ramps");
     tab.h.get_by_label("ramp Slow in the middle").click();
     tab.h.run_steps(2);
-    assert_eq!(values(&tab, 10), [2.0, 0.5, 0.5, 2.0]);
+    assert_eq!((values(&tab, 10).len(), tab.clip(10).length), (4, 100));
     type_into(&mut tab, "clip length ", "2");
     assert!(tab.h.query_by_label("choose ramp Keys").is_some());
+    tab.h.state_mut().undo();
+    tab.h.run_steps(2);
     pick(&mut tab, "choose ramp", "ramp Even");
-    assert_eq!((values(&tab, 11), tab.clip(11).speed), (vec![], 1.0));
+    for id in [10, 11] {
+        let clip = tab.clip(id);
+        assert_eq!((clip.ramp(), clip.speed, clip.length), (None, 1.0, 100));
+    }
     assert!(tab.h.query_by_label("choose ramp Even").is_some());
 }
 
