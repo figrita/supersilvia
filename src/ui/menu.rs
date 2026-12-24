@@ -670,8 +670,14 @@ fn node_edits(nodes: &[NodeId], clipboard: bool, any_expanded: bool) -> Vec<Item
     edit
 }
 
-/// What takes a clip out with the space it had, here and in the clip's own menu.
-pub(crate) const DELETE_CLOSING: &str = "Delete and close the gap";
+/// What takes a clip out the way Delete does not, here and in the clip's own menu.
+pub(crate) fn delete_other(rippling: bool) -> &'static str {
+    if rippling {
+        "Delete and leave the gap"
+    } else {
+        "Delete and close the gap"
+    }
+}
 
 /// What gives a clip the look and the sound of the one copied, in both as well.
 pub(crate) const DRESS: &str = "Paste attributes";
@@ -695,7 +701,7 @@ fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
             Verb::Duplicate => keys::DUPLICATE,
             Verb::SelectAll => keys::SELECT_ALL,
             Verb::Delete => keys::DELETE,
-            Verb::DeleteClosing => crate::ui::timeline::keys::DELETE_CLOSING,
+            Verb::DeleteOther => crate::ui::timeline::keys::DELETE_OTHER,
         }))
     };
     let delete = if clips.selected > 1 {
@@ -718,7 +724,12 @@ fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
         entry("Select all", Verb::SelectAll, clips.any, why::NO_CLIPS),
         Item::Separator,
         entry(delete, Verb::Delete, selected, none),
-        entry(DELETE_CLOSING, Verb::DeleteClosing, selected, none),
+        entry(
+            delete_other(clips.rippling),
+            Verb::DeleteOther,
+            selected,
+            none,
+        ),
     ]
 }
 
@@ -1460,7 +1471,9 @@ pub(crate) mod tests {
         };
         let list = |delete: &str, why: [&str; 8]| {
             let first = ["Copy", "Cut", "Paste", DRESS, "Duplicate", "Select all"];
-            let labels = first.into_iter().chain([delete, DELETE_CLOSING]);
+            let labels = first
+                .into_iter()
+                .chain([delete, "Delete and close the gap"]);
             let both = labels.zip(why);
             both.map(|(a, b)| (a.to_owned(), b.to_owned()))
                 .collect::<Vec<_>>()
@@ -1477,6 +1490,7 @@ pub(crate) mod tests {
             any: true,
             selected: 2,
             copied: true,
+            rippling: false,
             zoom: Reach::default(),
         };
         assert_eq!(edit(all, false), list("Delete clips", [""; 8]));
@@ -1485,6 +1499,12 @@ pub(crate) mod tests {
             edit(all, true),
             list("Delete clips", ["", busy, busy, busy, busy, "", busy, busy])
         );
+        let rippling = Clips {
+            rippling: true,
+            ..all
+        };
+        let last = edit(rippling, false).pop().unwrap().0;
+        assert_eq!(last, "Delete and leave the gap");
     }
 
     /// Workspace ▸ New is the tab bar's `+`, with `Ctrl+T` beside the kind it makes, and there is

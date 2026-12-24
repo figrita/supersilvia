@@ -2592,9 +2592,13 @@ editor inside a node's face, and asks for a cable from each lane before anything
 **Two clips that overlap are the transition**, and nothing else is. An object between two clips, as
 most editors have, can be lost, left behind by a move, and longer than what is under it.
 
-**Nothing after an edit moves by itself.** A row that closed its own gaps would take the words and
-the music on the other rows out of step, so closing one is a command. An edit names every clip it
-changes, so a row that ripples would be more names in the same list and no other kind of edit.
+**Nothing after an edit moves by itself, unless a switch says so.** A row that closed its own gaps
+would take the words on the other rows out of step, so closing one is a command, and rippling, which
+does it with every edit, takes the words and the marks along with the pictures they are over. An edit
+names every clip it changes, so a rippled one is more names in the same list and no other kind of
+edit. **Rejected: rippling as a property of a row**, saved with it. It is how a hand works and not
+what a timeline is, as catching on edges is. **Rejected: moving everything on every row.** A song
+under a film is not in step with any one shot, and closing a gap by hand leaves it alone.
 
 **Retiming is a function feeding the Time input.** Trimming, reversing, freeze-frame and
 speed ramps are all that, which is why time was made an input port in the first place; what
