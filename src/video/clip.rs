@@ -353,7 +353,7 @@ fn transcode(key: u64, settings: Settings) -> String {
 }
 
 fn soundtrack(key: u64) -> String {
-    format!("{key:016x}.timed.pcm")
+    format!("{key:016x}.placed.pcm")
 }
 
 fn poster(key: u64) -> String {

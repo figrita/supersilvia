@@ -654,3 +654,95 @@ fn what_was_opened_is_closed() {
     assert!(more <= 3, "{more} more after five");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Where each click starts in `track`, in samples.
+fn clicks(track: &Track) -> Vec<usize> {
+    let mut sound = Vec::new();
+    track.read_between(0.0, track.duration(), &mut sound);
+    let mut out: Vec<usize> = Vec::new();
+    for (i, _) in sound.iter().enumerate().filter(|(_, s)| s.abs() > 0.25) {
+        if out.last().is_none_or(|last| i - last > 12_000) {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// A second of `rate` samples with a click of ten milliseconds at 0, 0.25 and 0.7 seconds, encoded
+/// by `chain` into `path`.
+fn click_into(path: &Path, rate: usize, chain: &str) {
+    let mut bytes = Vec::new();
+    for i in 0..rate {
+        let inside = |ms: usize| (ms * rate / 1000..(ms + 10) * rate / 1000).contains(&i);
+        let click = [0, 250, 700].into_iter().any(inside);
+        let high = (i * 1000 / rate).is_multiple_of(2);
+        let sample: i16 = match (click, high) {
+            (false, _) => 0,
+            (true, true) => 24_000,
+            (true, false) => -24_000,
+        };
+        bytes.extend(sample.to_le_bytes());
+    }
+    let pipeline = gst::parse::launch(&format!(
+        "appsrc name=src format=time ! {chain} ! filesink location=\"{}\"",
+        path.display()
+    ))
+    .unwrap()
+    .downcast::<gst::Pipeline>()
+    .unwrap();
+    let src = pipeline
+        .by_name("src")
+        .unwrap()
+        .downcast::<gst_app::AppSrc>()
+        .unwrap();
+    let caps = format!("audio/x-raw,format=S16LE,layout=interleaved,channels=1,rate={rate}");
+    src.set_caps(Some(&caps.parse().unwrap()));
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let mut buffer = gst::Buffer::from_mut_slice(bytes);
+    buffer.get_mut().unwrap().set_pts(gst::ClockTime::ZERO);
+    src.push_buffer(buffer).unwrap();
+    src.end_of_stream().unwrap();
+    let end = pipeline.bus().unwrap().timed_pop_filtered(
+        gst::ClockTime::from_seconds(60),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    pipeline.set_state(gst::State::Null).unwrap();
+    let end = end.expect("encoded in time");
+    assert!(!matches!(end.view(), gst::MessageView::Error(_)), "{end:?}");
+}
+
+/// **A click is heard where it is in the sound, whatever the sound is written as.** MP3 begins
+/// with 1105 samples that are not in it, and says so in some files and not in others.
+#[test]
+fn a_click_in_an_mp3_is_where_it_is_in_a_wav() {
+    let _turn = turn();
+    gst::init().unwrap();
+    if gst::ElementFactory::find("lamemp3enc").is_none() {
+        eprintln!("no MP3 encoder here; skipping");
+        return;
+    }
+    let dir = scratch("clicks");
+    for (rate, starts) in [(48_000, [0, 12_000, 33_600]), (44_100, [0, 12_000, 33_600])] {
+        for (name, chain) in [
+            ("plain.wav", "wavenc"),
+            ("bare.mp3", "lamemp3enc bitrate=192"),
+            ("tagged.mp3", "lamemp3enc bitrate=192 ! xingmux ! id3v2mux"),
+            (
+                "film.mkv",
+                "lamemp3enc bitrate=192 ! mpegaudioparse ! matroskamux",
+            ),
+            (
+                "film.mp4",
+                "lamemp3enc bitrate=192 ! mpegaudioparse ! mp4mux",
+            ),
+        ] {
+            let file = dir.join(format!("{rate}-{name}"));
+            click_into(&file, rate, chain);
+            let got = clicks(&Track::decode(&file, &dir.join("cache")).unwrap());
+            assert_eq!(got.len(), 3, "{rate} {name}: {got:?}");
+            for (got, want) in got.iter().zip(starts) {
+                assert!(got.abs_diff(want) <= 64, "{rate} {name}: {got} for {want}");
+            }
+        }
+    }
+}
