@@ -4288,7 +4288,7 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
   video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
   the timeline's own frame too, which is a step to undo; the row under them says what the frame
-  was, with a button that puts it back. Everything a preset sets is changed by hand below it.
+  was, with a button that puts it back, until another is chosen by hand. Everything a preset sets is changed by hand below it.
   *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
@@ -4470,7 +4470,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   frame that is made upright, or wide again (`words::framing`). Where a line is
   said already, `C` selects it. *Add line* in the panel puts one after it instead
   (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
-  the panel does (`Drawn::captions`).
+  the panel does (`Drawn::captions`). *Save…* under the lines writes what is said over the range, counted
+  from its start, so the file goes beside the film of it.
 - **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
   on a picture row puts one over what is below.
 - **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
@@ -4664,6 +4665,9 @@ decoded frame is uploaded top row first where a framebuffer is filled bottom row
 is the same flip `video`'s own generator does in WGSL.
 
 ## The strip on a picture
+
+The marks in a picture's corner, which pop it out and fill the screen, each have a dark plate, so
+they are found on a picture as bright as they are.
 
 A picture carries the controls every video player has put along its bottom edge, on the same
 hover rule as the marks in the corner above them: a **scrubber**, a **speaker** that mutes,

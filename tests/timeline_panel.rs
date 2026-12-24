@@ -899,6 +899,34 @@ fn undo_takes_back_what_a_preset_did() {
     assert!(tab.h.query_by_label(note).is_none());
 }
 
+/// The way back from a preset's frame is still there after a look at a clip, and *Video* takes it.
+/// A frame chosen by hand since is the timeline's own.
+#[test]
+fn a_presets_frame_is_put_back_after_leaving_export() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 60);
+    tab.put(clip);
+    let gif_and_away = |tab: &mut Tab<'_>| {
+        tab.export();
+        tab.h.get_by_label("export gif").click();
+        tab.h.run_steps(2);
+        tab.h.get_by_label("close export").click();
+        tab.h.run_steps(2);
+        assert_eq!(tab.timeline().frame, (640, 360));
+    };
+    gif_and_away(&mut tab);
+    tab.export();
+    assert!(tab.h.query_by_label("The timeline was 1920×1080").is_some());
+    tab.h.get_by_label("export video").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (1920, 1080));
+
+    gif_and_away(&mut tab);
+    tab.edit(vec![Change::Frame(800, 800)]);
+    tab.export();
+    assert!(tab.h.query_by_label("put the frame back").is_none());
+}
+
 /// A press begins a step of its own, so `Escape` in a drag keeps what was typed before it.
 #[test]
 fn escape_in_a_drag_keeps_what_was_typed_before_it() {

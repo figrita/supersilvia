@@ -184,6 +184,8 @@ pub struct Pictures {
     preparing: bool,
     /// More clips are on screen than there are slots.
     crowded: bool,
+    /// One on screen has none for as long as those of the last frame are drawn from.
+    changing: bool,
 }
 
 impl Pictures {
@@ -306,7 +308,7 @@ impl Pictures {
         near: &Near<'_>,
         held: &BTreeSet<&'static str>,
     ) -> Vec<Option<usize>> {
-        self.crowded = false;
+        (self.crowded, self.changing) = (false, false);
         let mut taken: Vec<Option<usize>> = Vec::new();
         for (i, want) in near.wants().enumerate() {
             let file = match &want.clip.source {
@@ -346,7 +348,12 @@ impl Pictures {
                         .min_by_key(|i| self.slots[*i].as_ref().map(|s| s.wanted))
                 };
                 let slot = empty.or_else(idle);
-                self.crowded |= now && slot.is_none();
+                if now && slot.is_none() {
+                    // One that is free but for the frame before is this one's in a tick.
+                    let soon = (0..SLOTS.len()).any(|i| free(&i));
+                    self.changing |= soon;
+                    self.crowded |= !soon;
+                }
                 let slot = slot?;
                 self.slots[slot] = Some(Slot {
                     clip: want.clip.id,
@@ -438,16 +445,18 @@ impl Pictures {
                     }
                 }
             }
-            Source::Text(_) => {
-                if let Some((words, fine)) = lettering(want, timeline.frame)
-                    && let Some(drawn) = self.drawn.get_mut(&words)
-                {
-                    drawn.wanted = tick;
-                    slot.exact = true;
-                    slot.frame = drawn.picture.as_ref().ok().cloned();
-                    slot.fine = fine;
+            Source::Text(_) => match lettering(want, timeline.frame) {
+                Some((words, fine)) => {
+                    if let Some(drawn) = self.drawn.get_mut(&words) {
+                        drawn.wanted = tick;
+                        slot.exact = true;
+                        slot.frame = drawn.picture.as_ref().ok().cloned();
+                        slot.fine = fine;
+                    }
                 }
-            }
+                // It says nothing now, whatever it said.
+                None => slot.frame = None,
+            },
             Source::Color(paint) => {
                 let of = (paint.clone(), timeline.frame);
                 if slot.paint.as_ref() != Some(&of) {
@@ -562,7 +571,7 @@ impl Pictures {
     /// theirs is on its way.
     fn settle(&mut self, near: &Near<'_>, taken: &[Option<usize>]) {
         self.there.clear();
-        (self.waiting, self.preparing) = (false, false);
+        (self.waiting, self.preparing) = (self.changing, false);
         for (want, slot) in near.wants().zip(taken).take(near.now()) {
             let index = *slot;
             let slot = index.and_then(|i| self.slots[i].as_ref());
@@ -769,4 +778,95 @@ fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<(Lettering, f32)> {
 /// How far through a clip a frame is, 0 to 1.
 fn through(start: Frames, length: Frames, frame: Frames) -> f64 {
     (frame - start) as f64 / length.max(1) as f64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::near::{Patches, Place};
+    use super::*;
+    use crate::timeline::edit::Change;
+    use crate::timeline::words::Words;
+    use crate::timeline::{Clip, Row, RowId};
+
+    /// What is made of `timeline` on `frame`, with the slots on screen until now `held`: those in
+    /// use after it.
+    fn follow(
+        pictures: &mut Pictures,
+        timeline: &Timeline,
+        frame: Frames,
+        held: &BTreeSet<&'static str>,
+    ) -> BTreeSet<&'static str> {
+        let place = Place {
+            frame,
+            playing: false,
+            backward: false,
+            before: None,
+        };
+        let patches = Patches {
+            exists: &|_| false,
+            looked_at: &[],
+        };
+        let near = Near::of(timeline, place, &patches);
+        let folder = Folder {
+            resolve: &|_| None,
+            cache: Path::new("nowhere"),
+        };
+        pictures.follow(timeline, &near, &folder, held);
+        let shown = near.showing.iter().filter_map(|w| {
+            let State::In(port) = pictures.of(w.clip.id) else {
+                return None;
+            };
+            Some(port)
+        });
+        shown.collect()
+    }
+
+    /// Where twenty pictures cut to twenty others, those that find no slot free are waited for
+    /// and there on the next tick, and nobody is told there are too many.
+    #[test]
+    fn a_cut_of_everything_at_once_is_waited_for() {
+        let mut changes = Vec::new();
+        for i in 0..20 {
+            let mut row = Row::new(RowId(100 + i), RowKind::Picture);
+            for (n, start) in [(0, 0), (1, 30)] {
+                let source = Source::Color(Paint::default());
+                let clip = Clip::new(ClipId(200 + 2 * i + n), source, start, 30);
+                row.clips.push(clip);
+            }
+            changes.push(Change::AddRow { row, at: 0 });
+        }
+        let timeline = Timeline::default().apply(&changes).unwrap();
+        let mut pictures = Pictures::default();
+        let held = follow(&mut pictures, &timeline, 29, &BTreeSet::new());
+        assert_eq!(held.len(), 20);
+        assert!(!pictures.waiting());
+        let held = follow(&mut pictures, &timeline, 30, &held);
+        assert_eq!(held.len(), 12, "the rest of the slots were on screen");
+        assert!(pictures.waiting());
+        assert!(!pictures.crowded);
+        assert_eq!(follow(&mut pictures, &timeline, 30, &held).len(), 20);
+        assert!(!pictures.waiting());
+    }
+
+    /// A clip whose words are rubbed out shows none, on the tick it says nothing.
+    #[test]
+    fn no_words_are_no_picture() {
+        let says = |text: &str| {
+            let timeline = Timeline::default();
+            let row = timeline.rows[0].id;
+            let clip = Clip::new(ClipId(200), Source::Text(Words::new(text)), 0, 30);
+            timeline.apply(&[Change::Put { row, clip }]).unwrap()
+        };
+        let (said, blank) = (says("Hello"), says(" \n"));
+        let mut pictures = Pictures::default();
+        let mut held = BTreeSet::new();
+        let began = Instant::now();
+        while held.is_empty() {
+            held = follow(&mut pictures, &said, 5, &held);
+            assert!(began.elapsed() < Duration::from_secs(30), "never drawn");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(follow(&mut pictures, &blank, 5, &held).is_empty());
+        assert!(!pictures.waiting());
+    }
 }
