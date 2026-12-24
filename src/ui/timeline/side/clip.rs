@@ -7,14 +7,16 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::viewer::Handles;
-use super::super::{Desk, Drawn, View, crossings, naming, nearest};
+use super::super::{Desk, Drawn, View, crossings, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
 use crate::timeline::ways::Way;
-use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source, Timeline};
+use crate::timeline::{
+    Blend, Clip, ClipId, End, Fit, Frames, Given, Knob, RowKind, Source, Timeline,
+};
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
@@ -116,7 +118,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
-        super::effects::show(ui, rows, desk, view, &clips, out);
+        super::patch::show(ui, rows, &mut desk.side, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             let side = &mut desk.side;
             knob(ui, rows, side, view, &sounds, Knob::Volume, out);
@@ -142,10 +144,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
-        Source::Output(_) if view.chains.home(clip).is_some() => {
-            // Its effects, as on its row: the clip is nothing else.
-            return (naming::called(view, clip), off("Adjustment"));
-        }
+        Source::Output(id) if view.graph.is_given(*id, Given::Beneath) => "Effect",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
         // A plain one is called that already.
@@ -168,25 +167,24 @@ fn place(
     let theirs = |c: &Clip| !matches!(c.source, Source::Text(_) | Source::Color(_));
     if rows.section(ui, PLACE, &mut desk.side) {
         // The handles are on one picture.
-        let subject = desk.subject(view.timeline).filter(|_| one);
-        if let Some(clip) = subject {
-            let masks = desk.viewer.masks(view, clip);
-            let chosen = match masks {
-                Some(true) => 2,
-                _ => usize::from(desk.viewer.crops()),
-            };
-            let captions = &["Move", "Crop", "Mask"][..2 + usize::from(masks.is_some())];
-            if let Some(i) = rows.segments(ui, "Handles", "handles", captions, Some(chosen)) {
-                desk.viewer.handles = [Handles::Move, Handles::Crop, Handles::Mask][i];
-                match i {
-                    1 => desk.side.unfold(CROP),
-                    2 => desk.side.unfold(super::effects::EFFECTS),
-                    _ => {}
+        if one && desk.subject(view.timeline).is_some() {
+            let chosen = Some(usize::from(desk.viewer.crops()));
+            if let Some(i) = rows.segments(ui, "Handles", "handles", &["Move", "Crop"], chosen) {
+                desk.viewer.handles = [Handles::Move, Handles::Crop][i];
+                if i == 1 {
+                    desk.side.unfold(CROP);
                 }
             }
         }
         for k in [Knob::X, Knob::Y, Knob::Scale, Knob::Turn] {
             knob(ui, rows, &mut desk.side, view, pictures, k, out);
+        }
+        // Words have no edge to shape.
+        let edged = Set::of(&pictures.clips, |c| !matches!(c.source, Source::Text(_)));
+        if !edged.is_empty() {
+            for k in [Knob::Feather, Knob::Round] {
+                knob(ui, rows, &mut desk.side, view, &edged, k, out);
+            }
         }
         // Words are drawn for the frame, and are the size they are. A color fills it.
         let framed = Set::of(&pictures.clips, theirs);
@@ -208,13 +206,6 @@ fn place(
     if rows.section(ui, CROP, &mut desk.side) {
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {
             knob(ui, rows, &mut desk.side, view, pictures, k, out);
-        }
-        // Words have no edge to shape.
-        let edged = Set::of(&pictures.clips, |c| !matches!(c.source, Source::Text(_)));
-        if !edged.is_empty() {
-            for k in [Knob::Round, Knob::Soft] {
-                knob(ui, rows, &mut desk.side, view, &edged, k, out);
-            }
         }
     }
     if rows.section(ui, LOOK, &mut desk.side) {
@@ -252,7 +243,7 @@ fn turning(knob: Knob) -> &'static str {
         Knob::Opacity => "Change opacity",
         Knob::Left | Knob::Right | Knob::Top | Knob::Bottom => "Crop picture",
         Knob::Round => "Round corners",
-        Knob::Soft => "Soften edge",
+        Knob::Feather => "Feather edge",
         Knob::Volume => "Change volume",
         Knob::Speed => "Change speed",
     }

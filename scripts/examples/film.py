@@ -5,7 +5,7 @@ here and in frames there, with numbers that rise in the order the clips are made
 FPS = 30
 
 # Knobs that are what a new clip has, which a save leaves out.
-PLAIN = {"x": 0.0, "y": 0.0, "scale": 1.0, "turn": 0.0, "opacity": 1.0, "left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0, "round": 0.0, "soft": 0.0}
+PLAIN = {"x": 0.0, "y": 0.0, "scale": 1.0, "turn": 0.0, "opacity": 1.0, "left": 0.0, "right": 0.0, "top": 0.0, "bottom": 0.0, "round": 0.0, "feather": 0.0}
 
 
 def style(size, **more):

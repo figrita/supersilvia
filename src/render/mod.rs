@@ -342,8 +342,6 @@ pub struct FrameJob {
     /// Every port a timeline gives a picture, whether or not an Output reads it: transparent until
     /// it has one.
     pub asks: Asks,
-    /// Whether the job is of an edit that is only tried: see [`link::Programs::set_trying`].
-    pub trying: bool,
 }
 
 /// A texture a published picture names, and the view a viewer samples it through.
@@ -905,6 +903,7 @@ impl Renderer {
                     size: (texture.width(), texture.height()),
                     flip: true,
                     made: composite::Made::Alone,
+                    instead: false,
                 })
             };
             let through = |clip: ClipId, output: NodeId| {
@@ -937,6 +936,7 @@ impl Renderer {
                     } else {
                         composite::Made::Resting
                     },
+                    instead: shown.is_instead(),
                 })
             };
             composer.plan(out.node, frame, layers, |clip, picture| match picture {
@@ -1434,7 +1434,6 @@ impl Renderer {
             // Before anything else: land a program that finished linking since the last tick,
             // so the tick a link completes on is the tick that uses it.
             renderer.poll_shader();
-            renderer.set_trying(job.trying);
             renderer.readbacks().poll(&self.gpu);
             renderer.sweep();
             renderer.resize(
@@ -1520,13 +1519,6 @@ impl Renderer {
         self.inlets.clear();
         self.composer.forget();
         self.errors.clear();
-    }
-
-    /// Let go of the worlds of these nodes, whose ids are other nodes' now. A program and a
-    /// texture are told apart by what is in them.
-    pub fn forget_nodes(&mut self, gone: &HashSet<NodeId>) {
-        self.sims.forget_nodes(gone);
-        self.inlets.retain(|(node, _), _| !gone.contains(node));
     }
 
     /// Put the live show's GPU state aside for a render: every simulation's world

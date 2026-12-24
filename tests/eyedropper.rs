@@ -16,8 +16,6 @@ use supersilvia::graph::{ControlValue, NodeId, PortRef, WorkspaceKind};
 use supersilvia::mixer::Channel;
 use supersilvia::render::eyedropper::Color;
 use supersilvia::render::{Gpu, Picture, Texture, Viewer};
-use supersilvia::timeline::edit::{Change, Edit};
-use supersilvia::timeline::{Clip, ClipId, Knob, Row, RowId, RowKind, Source};
 use supersilvia::{App, Command};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -419,93 +417,5 @@ fn it_is_given_up() {
         assert_eq!(w.color(key, "background"), KEPT, "way {way}");
         assert_eq!(w.app.undo_len(), made);
         assert!(way == 2 || made == steps);
-    }
-}
-
-/// On a timeline a click for an effect's color reads the clip as it was before its effects,
-/// where it lies: turned, mirrored and off the middle, on a place the key has cut away. A click
-/// beside the clip reads what is on the frame.
-#[test]
-fn a_clip_is_read_as_it_was_before_its_effects() {
-    let mut w = Window::new();
-    // A green picture with a red quarter at its top left.
-    let image = image::RgbaImage::from_fn(320, 180, |x, y| {
-        image::Rgba(if x < 160 && y < 90 {
-            [200, 40, 30, 255]
-        } else {
-            [72, 168, 84, 255]
-        })
-    });
-    image.save(w.root.join("assets/screen.png")).unwrap();
-    let under = image::RgbaImage::from_pixel(320, 180, image::Rgba([40, 60, 180, 255]));
-    under.save(w.root.join("assets/under.png")).unwrap();
-    w.app.add_workspace(WorkspaceKind::Timeline);
-    let on = w.app.active_workspace().unwrap();
-    let (node, timeline) = w.app.graph().timeline_on(on).unwrap();
-    let mut rows = timeline.rows.iter();
-    let at = rows.position(|r| r.kind == RowKind::Picture).unwrap();
-    let (row, front) = (timeline.rows[at].id, RowId(77));
-    let of = |name: &str| Source::Picture(format!("assets/{name}.png"));
-    let mut clip = Clip::new(ClipId(50), of("screen"), 0, 240);
-    clip.mirror = true;
-    for (knob, value) in [(Knob::Scale, 0.5), (Knob::X, 0.5), (Knob::Turn, 0.25)] {
-        clip.set(knob, value);
-    }
-    let edit = Edit::new(
-        "Put",
-        vec![
-            Change::AddRow {
-                at,
-                row: Row::new(front, RowKind::Picture),
-            },
-            Change::Put {
-                row,
-                clip: Clip::new(ClipId(51), of("under"), 0, 240),
-            },
-            Change::Put { row: front, clip },
-        ],
-    );
-    w.app.apply(Command::EditTimeline { node, edit }).unwrap();
-    w.app.desk_mut(node).selected = [ClipId(50)].into();
-    let shown = |app: &App| app.snapshot().published.sources.len();
-    w.until("both pictures", |app| shown(app) == 2);
-    w.click(w.at("add an effect").center());
-    w.step(vec![Event::Text("green screen".to_owned())]);
-    w.steps(2);
-    let enter = |pressed| Event::Key {
-        key: Key::Enter,
-        physical_key: None,
-        pressed,
-        repeat: false,
-        modifiers: Modifiers::NONE,
-    };
-    w.step(vec![enter(true)]);
-    w.step(vec![enter(false)]);
-    let fed = |app: &App| app.snapshot().layers[&node].feeds.len();
-    w.until("the picture of the patch", |app| fed(app) == 1);
-    // The panel moves to the effect that was put on.
-    w.steps(40);
-    let is_key =
-        |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "chromakey").then_some(id);
-    let key = w.app.graph().iter().find_map(is_key).unwrap();
-    // A quarter turn stands it up and brings what the mirror put at the top right to the top left.
-    let corner = |name| w.at(name).center();
-    let (from, to) = (corner("scale top right"), corner("scale bottom left"));
-    let on = |across: f32, down: f32| from + vec2(across, down) * (to - from);
-    let (red, green, beside) = (on(0.25, 0.25), on(0.75, 0.25), from + vec2(-90.0, 200.0));
-    for (at, [r, g, b]) in [
-        (green, [72_u8, 168, 84]),
-        (red, [200, 40, 30]),
-        (green, [72, 168, 84]),
-        (beside, [40, 60, 180]),
-    ] {
-        w.arm("chromakey4.keyColor #");
-        w.click(at);
-        w.steps(10);
-        let wanted = [r, g, b, 255].map(|v| f32::from(v) / 255.0);
-        close(w.color(key, "keyColor"), wanted);
-        // The popup is over the rows, and Escape is not what puts it away.
-        w.click(w.at("section Time").center());
-        w.steps(20);
     }
 }

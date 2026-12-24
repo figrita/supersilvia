@@ -244,8 +244,7 @@ or not**, the row's width shared evenly among as many as fit at 180 points. Its 
 it away. Its **New workspace** menu offers each kind, as the tab bar's `+` does. A card is its
 picture, its name with the mark its kind's tab wears before it, and one line under that: its
 description, or where it has none how many nodes it has, or how long a timeline is and of how
-many clips, or [the effects](#the-effects-on-a-clip) in the patch of a clip, and `closed` where
-it has no tab. An open one's picture has the stronger outline.
+many clips, and `closed` where it has no tab. An open one's picture has the stronger outline.
 
 | on a card | |
 | --- | --- |
@@ -2981,12 +2980,6 @@ window of its own, on a thread of its own, and is not one of them.
   under the pointer hears a click.
 - It is given up when its popup is no longer drawn: another tab, or its node deleted.
 
-**For a clip's effect it reads the clip as it was before its effects.** What a Chroma Key leaves in
-the viewer has no screen in it, and the screen's color is what is wanted. So where the color is an
-effect's and the pointer is on a clip that has that effect, the point is taken back through the
-clip's place, turn and mirror to the picture its patch is given. An effect before the key that
-moves the picture is not taken back.
-
 ## The axes chip
 
 **An input that reads a picture into space carries a chip on its line**: any number input of a
@@ -4214,8 +4207,7 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
 **Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
-workspace counted; a clip's is found by its effects too, and says them under the pointer; a
-timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
+workspace counted; a timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
 and put it down themselves, several files one after another and as one step. A double click, a drop on the picture, which has a line round it while
 something is carried there, or **Add to Timeline 1** on a right click, which is **Add 3 to
 Timeline 1** where that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first moment with room for all of it
@@ -4321,22 +4313,19 @@ nothing to slide, and is moved. The numbers of either are set as a row sets them
 they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
 the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
-**A mask is laid on the picture too** (`viewer/mask.rs`). A clip with one in its patch has a third
-choice, *Mask*, in **Handles**, and a mask just put on chooses it. The shape's outline is then on the
-picture, in a box as wide and as high as it is. A drag anywhere on the picture moves it, a corner
-takes its width and its height by the same share, a side takes one of them, the stalk turns it, and
-the ring under it is its feather. It catches on the picture's middle, on being as wide as it is high
-and on the eighths of a turn. A Line has no sides, and a Band only its two. These are the node's own
-numbers, so its rows move with a drag and a drag is one step on them, which `Escape` takes back.
+**A picture's edge has two handles of its own** (`viewer/edge.rs`), hollow where the others are full.
+The one inside the right side is pulled in for a wider fade, *Feather*, with a dashed line where the
+fade is over. The one inside the top left corner is pulled along the diagonal for rounder corners,
+*Round*. They are always on a clip that changes what is beneath it, since its box is the shape of what
+it does, and on any other picture only with **Handles** at *Crop*. Words have no edge and neither
+handle. Both catch at nothing.
 
-- What the handles turn is told by the node's definition (`NodeDef::outline`): which inputs lay the
-  shape, and its lines. The viewer knows no node by name.
-- **A number with a cable in it has no handle.** The shape is drawn where the cable has it. One that is
-  moved by a field is another shape at each pixel, and has no handles.
-- With several masks the last is the one laid. An effect after it that moves the picture is not
-  followed: the handles are on the picture as the mask was given it.
-- A clip with no mask has its own handles while *Mask* is chosen, so going from one to the next needs
-  no click there.
+- They stand 18 points in from the edge and go with the picture as it is scaled, turned and cut. A
+  picture that is higher than it is wide has the fade's on its lower side, where there is the most
+  room.
+- A picture less than 90 points across has them outside it, each on a line, by as much as they can be
+  pulled, so there is room for the hand on its corners and its middle.
+- Where the side or the corner one stands on is off the tab, it stands on another.
 
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
@@ -4372,7 +4361,7 @@ under the list of its lines, in *Letters*, which keeps the box and the list in s
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
 - **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
-  [Effects](#the-effects-on-a-clip), Sound and Time, each a heading that folds. **A transition is
+  its [patch](#patches-and-effects), Sound and Time, each but the patch a heading that folds. **A transition is
   chosen where two clips touch**: *Method* is *Cut* there, and anything else makes the two overlap
   for half a second about the cut, or for what *Lasts* says (`edit::crossing`). Nothing after them
   moves. Each clip plays on under the other from what its file has, one making up for what the
@@ -4612,7 +4601,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
   with nothing to hear.
 - **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
-  first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
+  first, then the length, **+ Captions**, **+ Text**, **+ Color**, and last **+ Effect** and the zooms
+  together.
   Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
   **Export…** always stay.
 - **End with the pictures** is in the menu of a sound that goes on past the last picture: it ends
@@ -4675,8 +4665,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`). *Save…* under the lines writes what is said over the range, counted
   from its start, so the file goes beside the film of it.
-- **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
-  on a picture row puts one over what is below.
+- **`+ Effect` is [an effect](#patches-and-effects) over what is at the playhead**, and the menu of an
+  empty place on a picture row puts one over what is below.
 - **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
   room for it, as a still would be, and in front of all but the captions where none has. It is in an
   empty place's menu too, and has no key. It is what the panel is of then.
@@ -4687,7 +4677,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's
+**What a clip shows** is its name, with [its patch](#patches-and-effects) after it, a file's
 pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it,
 and drawn on a curve that lifts what is quiet, so that speech has words with pauses between them),
 its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
@@ -4750,62 +4740,41 @@ is down, and then ask about unsaved changes. A render and a voice each refuse to
 other goes on. [media.md](media.md#a-voice-being-recorded) has the file and where on the timeline its
 sound belongs.
 
-## The effects on a clip
+## Patches and effects
 
-**An effect on a clip is a node between the Clip and the Output of its patch.** There is no list of
-effects beside it: what adds one, shows one or takes one off works on the patch, and the canvas and
-the timeline show the same nodes.
+**A patch is seen and changed on its canvas and nowhere else.** The timeline says which one a clip has.
 
-**Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
-open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever
-takes a picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts
-with what most clips are given, the Color Adjust (`nodes::effects::FIRST`), and has the rest by name.
-The one chosen goes last, just before the Output (`Command::AddEffect`). A clip with no patch gets
-one, named as *Make a patch of it* names it. Of several clips, those with a patch have it in their own
-and the rest share a new one, as large as they are, so clips of two sizes get two. All of it is one
-step to undo. A patch's own clip has no such entry, unless it is one of what is below.
+**The panel's Patch row** (`ui/timeline/side/patch.rs`) is a list of what the clip goes through:
+*None*, every patch of the project with a Clip in it, and *New patch*, which makes one of the clip and
+opens it, as *Make a patch of it* does. A clip that is a patch has its name there in place of the list.
+*Open* goes to its canvas, and so does a double click on the clip. A patch chosen there, or let go of
+over a clip, is one step to undo. Several clips chosen are put through one patch together, and a new
+one is made of one clip.
 
-<a id="a-choice-is-seen-before-it-is-made"></a>
-**A choice is seen before it is made** (`app/trying.rs`). The effect under the pointer in that list, or
-the one the arrow keys or the typed words went to, is on the picture as it would be if it were chosen, and
-choosing it changes nothing more. It is pointed at for a tenth of a second first, so a pointer on its
-way down the list builds nothing, and what was seen last stays until the next one is ready. Leaving
-the list brings the picture back at once, and so does `Escape`, which closes the list too. The clip's
-handles are away while something is tried. Undo, the unsaved mark, a save and a copy know nothing of
-it, and nothing is tried while a picture goes anywhere but the editor: into a window of its own, to
-another app, into a recording or a render. The playhead stays where it is.
+**A clip that is cut, copied or duplicated keeps its patch, and the copies share it**, so a number
+turned for one is turned for all of them. Under the pointer the row says how many others that is, on
+every timeline.
 
-**Add an effect to what is below…**, in the menu of an empty place on a picture row, makes a patch of
-a Lens, the effect and an Output, and a clip of it there (`timeline::layer`): on that row if something
-is under it, on a new one in front if not, as long as the range or five seconds. More are stacked on
-it as on any clip.
+**An effect is a clip in front of what it changes**, of a patch of a Lens, a node and an Output. When
+it is there is its place on the row, where it is its box in the picture, how much of it its Opacity,
+and what it does its patch. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
+effect to what is below…* in the menu of an empty place on a picture row puts one there
+(`timeline::layer`): on that row if something is under it, on a new one in front if not, as long as the
+range or five seconds, and to the end of the last clip at most. The timeline stays in front, and all of
+it is one step to undo. The clip made is chosen, with the handles of its box on the picture.
 
-**The panel's Effects section** (`ui/timeline/side/effects.rs`) is each of them in the order the
-picture goes through them, under a bar that folds, with the rows it has on a canvas: a number turned
-in one place is turned in the other, and a cabled input shows what comes in. The pictures in and out
-have no rows. `×` takes one off and joins the cables up (`Command::RemoveEffect`); of a node with two
-pictures, the first is what goes on. A patch wired by hand is shown as it is wired: every node with a
-picture on its way to the Output, what is furthest up first, and none that only turns a number. *Open
-patch* goes there. Clips that share a patch show its effects, and those of different patches only the
-button that adds.
+Either opens [the node search](#three-ways-to-the-library) with what can be one in it: whatever takes a
+picture and gives one, which `nodes::attach::effects` asks of every node's ports.
 
-**A new effect's rows are in sight.** The panel stays where it is if they are already, and otherwise
-moves until the effect's bar is at its top, or the panel is at its end.
+**An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
+does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.
 
-**Opening the patch shows all of it** (`App::open_patch`), from the panel, the clip's menu or a double
-click: the first time, and again when it has grown until its Output is out of the view it was left
-at. Any other time it is as it was left.
+**A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
+clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
+patch is.
 
-**A clip is named after its effects**: `sea.mp4 · Blur, Vignette`, and a count of the rest past
-two. Its name in the accessibility tree has them all. A patch that is no plain line of them is
-named by its workspace, and one with nothing in it yet by the patch icon alone.
-
-**A clip that is cut, copied or duplicated keeps its effects, and the copies share the one patch**, so
-a number turned for one is turned for all of them. A new patch for one of them is *Take the patch
-off* and an effect of its own.
-
-**Nothing in these patches covers anything else.** An effect goes beside what comes into it, and only
-what it would cover moves over, in the same step.
+**A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
+nodes of a patch made from the timeline are side by side, each clear of the next.
 
 ## Project to background, `H` and `F`
 

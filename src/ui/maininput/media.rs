@@ -144,8 +144,7 @@ pub(super) fn show(
     let found = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
     match &view.onto {
         Some(onto) if patches => {
-            let does = |p: &Patch<'_>| p.effects.iter().any(|effect| found(effect));
-            let patches = onto.patches.iter().filter(|p| found(&p.name) || does(p));
+            let patches = onto.patches.iter().filter(|p| found(&p.name));
             let patches: Vec<_> = patches.collect();
             if patches.is_empty() {
                 let none = "No patches yet. An Output on a workspace makes one.";
@@ -309,11 +308,8 @@ fn patch_tile(
             ui.close();
         }
     });
-    let mut named = of.name.clone();
-    if !of.effects.is_empty() {
-        named = format!("{named}\n{}", of.effects.join(", "));
-    }
     w.on_hover_text(format!(
-        "{named}\nDrag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
+        "{}\nDrag it onto the timeline. Double-click to add it at the playhead, or after the clip there.",
+        of.name
     ));
 }

@@ -360,7 +360,7 @@ pub enum Knob {
     /// The radius of the corners of what the crop leaves, 1 being half its shorter side.
     Round,
     /// How wide its edge fades, inward, as a share of its shorter side: half is to the middle.
-    Soft,
+    Feather,
     /// How loud, 1 as it came.
     Volume,
     /// How fast it plays. [`Clip::speed`] is that while it does not move.
@@ -374,13 +374,13 @@ impl Knob {
         Self::Y,
         Self::Scale,
         Self::Turn,
-        Self::Opacity,
+        Self::Feather,
+        Self::Round,
         Self::Left,
         Self::Right,
         Self::Top,
         Self::Bottom,
-        Self::Round,
-        Self::Soft,
+        Self::Opacity,
     ];
     /// What a sound has.
     pub const SOUND: [Self; 1] = [Self::Volume];
@@ -397,7 +397,7 @@ impl Knob {
             Self::Top => "Crop top",
             Self::Bottom => "Crop bottom",
             Self::Round => "Round",
-            Self::Soft => "Soft",
+            Self::Feather => "Feather",
             Self::Volume => "Volume",
             Self::Speed => "Speed",
         }
@@ -413,7 +413,7 @@ impl Knob {
                 Control::num(0.0, 0.0, 1.0, 0.001, "")
             }
             Self::Round => Control::num(0.0, 0.0, 1.0, 0.01, ""),
-            Self::Soft => Control::num(0.0, 0.0, 0.5, 0.01, ""),
+            Self::Feather => Control::num(0.0, 0.0, 0.5, 0.01, ""),
             Self::Volume => Control::num(1.0, 0.0, 4.0, 0.01, "x"),
             Self::Speed => {
                 let (slowest, fastest) = (SPEEDS.0 as f32, SPEEDS.1 as f32);
@@ -1312,6 +1312,9 @@ pub enum Given {
 pub struct Asks {
     pub beneath: Vec<PortRef>,
     pub clip: Vec<PortRef>,
+    /// What is beneath its clip, changed, is all it is
+    /// ([`lens::is_instead`](crate::nodes::lens::is_instead)).
+    pub instead: bool,
 }
 
 impl Asks {
@@ -1431,7 +1434,7 @@ pub struct Shot {
     /// The radius of the corners of what the cut leaves, 1 being half its shorter side.
     pub round: f32,
     /// How wide its edge fades, inward, as a share of its shorter side.
-    pub soft: f32,
+    pub feather: f32,
     /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
     pub opacity: f32,
@@ -1486,7 +1489,7 @@ impl Shot {
             turn,
             crop: [0.0; 4],
             round: 0.0,
-            soft: 0.0,
+            feather: 0.0,
             mirror: false,
             ..self.clone()
         })
@@ -1550,7 +1553,7 @@ impl Timeline {
                 knob(Knob::Bottom),
             ],
             round: edge(Knob::Round),
-            soft: edge(Knob::Soft),
+            feather: edge(Knob::Feather),
             mirror: clip.mirror,
             opacity: knob(Knob::Opacity),
             moved: Moved::default(),

@@ -187,15 +187,12 @@ flash, feedback, the throttle, a saturated GPU, churn read off wgpu's own counte
 another thread reading the frame it holds),
 `gpu_readback.rs`, `gpu_upload.rs`, `gpu_mixer.rs` (the mix and the viewer's blit),
 `gpu_scopes.rs` (what the levels of a picture are),
-`eyedropper.rs` (a color read off a texture, and the whole app picking one: off an Output, the mix, and
-a clip before its effects),
+`eyedropper.rs` (a color read off a texture, and the whole app picking one off an Output and the mix),
 `gpu_composite.rs` (a timeline's layers: where each goes, its edges, what fills the frame behind one, the nine modes against Layer
 Blend, the eight ways across, a push with no seam, a zoom with no edge, this tick's frames, a clip against a Video node to the bit, what a
 Lens has beneath its clip and that it lines up; its ignored test prints what ten layers cost),
 `gpu_clip.rs` (a clip shown through a patch: what the Clip node has, where the Output's picture goes,
 several through one with a transition and with a trail, off the clip, with a Lens, read by a Tap),
-`gpu_trying.rs` (the whole app under a pointer, with its pictures read back: a choice pointed at and
-not made),
 `gpu_timeline.rs` (a timeline's film from a project that was never played, and its sound),
 `gpu_sims.rs` (the slime mold's kernels and the fluid's: projection, walls and Wrap, one
 clock making one fluid, a layer through a new size and a park, an inlet reading this tick's

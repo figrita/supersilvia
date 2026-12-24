@@ -3,7 +3,7 @@
 //! Rows that are locked: nothing on one is changed or goes along, whatever is done beside it.
 
 use super::*;
-use crate::timeline::layer::covering;
+use crate::timeline::layer::{Beneath, covering};
 use crate::timeline::words::{Caption, Style, captioning, framing, saying};
 
 /// Four shots with their own sounds, titles and a cutaway over them, captions, and a voice and a
@@ -83,6 +83,10 @@ fn everything(
         let row = timeline.row(row);
         row.is_some_and(|row| row.captions.is_some())
     });
+    let over = Beneath {
+        clicked: Some(row),
+        at,
+    };
     let voice = Source::Sound("assets/me.wav".into());
     vec![
         ("place", placing(timeline, &new, at, level).0),
@@ -112,7 +116,7 @@ fn everything(
         ("cross", crossing(timeline, timeline, ids, |_| 12, ten)),
         ("dress", dressing(timeline, ids, &lifted)),
         ("voice", voicing(timeline, voice, (at, 40), 0.0).0),
-        ("cover", covering(timeline, Some(row), at, still.clone()).0),
+        ("cover", covering(timeline, over, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
         ("speed", all(&paced(false))),

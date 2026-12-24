@@ -225,11 +225,6 @@ impl OutputRenderer {
         &mut self.timer
     }
 
-    /// See [`Programs::set_trying`].
-    pub fn set_trying(&mut self, trying: bool) {
-        self.programs.set_trying(trying);
-    }
-
     /// Replace the program with one linked from `shader`; see [`Programs::set_shader`].
     pub fn set_shader(&mut self, gpu: &Gpu, shader: &Shader) {
         self.dark = false;
@@ -261,6 +256,11 @@ impl OutputRenderer {
     /// Whether the program drawing reads what is beneath the Output's clip.
     pub fn is_over(&self) -> bool {
         self.asks().is_some_and(|asks| !asks.beneath.is_empty())
+    }
+
+    /// Whether that, changed, is all the program draws.
+    pub fn is_instead(&self) -> bool {
+        self.asks().is_some_and(|asks| asks.instead)
     }
 
     /// Whether the program drawing samples `port`.

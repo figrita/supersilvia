@@ -104,14 +104,18 @@ fn chromakey1_color(uv: vec2f) -> vec4f {
     let key = unpremultiply(checkerboard4_output(uv)).rgb;
     let reach = max(vignette5_mask(uv), 1e-4);
     var picture = vec4f(0.0);
-    var around = vec4f(key, 1.0) * 3e-4;
+    var around = vec4f(0.0);
+    var most = 0.0;
     for (var i = 0; i < 9; i++) {
-        let turn = (f32(i) + 0.5) * 0.7853982;
+        let turn = (f32(i) + 0.25) * 0.7853982;
         let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
         picture = checkerboard3_output(uv + offset);
         let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
-        around += picture * near * near * near * near;
+        let weight = near * near * near * near;
+        around += picture * weight;
+        most = select(most, max(most, picture.a * weight), i < 8);
     }
+    around += vec4f(key, 1.0) * max(32.0 * most - 24.0 * around.a, 1e-3);
     let foreground = unpremultiply(picture).rgb;
     let screen = around.rgb / around.a;
     let blue = key.b > key.g;
@@ -124,8 +128,8 @@ fn chromakey1_color(uv: vec2f) -> vec4f {
     let mask = clamp((away - reach) / fade + 1.0, 0.0, 1.0);
     let bg = checkerboard8_output(uv);
     let person = max(foreground - screen * (1.0 - mask), vec3f(0.0));
-    let spilled = pure * max(screen_lead(person, blue), 0.0) / screenLead;
-    let cleaned = max(person - screen * (spilled * clamp(vignette7_mask(uv), 0.0, 1.0)), vec3f(0.0));
+    let spilled = pure * max(screen_lead(person, blue), 0.0) / max(screen_lead(key, blue), 0.05);
+    let cleaned = max(person - key * (spilled * clamp(vignette7_mask(uv), 0.0, 1.0)), vec3f(0.0));
     let whole = mask * max(foreground, vec3f(1.0));
     let kept = vec4f(min(cleaned, whole), mask) * picture.a;
     return kept + bg * (1.0 - kept.a);
@@ -135,14 +139,18 @@ fn chromakey1_mask(uv: vec2f) -> f32 {
     let key = unpremultiply(checkerboard4_output(uv)).rgb;
     let reach = max(vignette5_mask(uv), 1e-4);
     var picture = vec4f(0.0);
-    var around = vec4f(key, 1.0) * 3e-4;
+    var around = vec4f(0.0);
+    var most = 0.0;
     for (var i = 0; i < 9; i++) {
-        let turn = (f32(i) + 0.5) * 0.7853982;
+        let turn = (f32(i) + 0.25) * 0.7853982;
         let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
         picture = checkerboard3_output(uv + offset);
         let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
-        around += picture * near * near * near * near;
+        let weight = near * near * near * near;
+        around += picture * weight;
+        most = select(most, max(most, picture.a * weight), i < 8);
     }
+    around += vec4f(key, 1.0) * max(32.0 * most - 24.0 * around.a, 1e-3);
     let foreground = unpremultiply(picture).rgb;
     let screen = around.rgb / around.a;
     let blue = key.b > key.g;

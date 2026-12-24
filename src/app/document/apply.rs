@@ -492,15 +492,6 @@ impl Document {
                     return Ok(out);
                 }
             }
-            Command::AddEffect {
-                slug,
-                timeline,
-                ref into,
-                ref made,
-            } => {
-                self.add_effect(&mut out, (slug, timeline), (into, made), env)?;
-            }
-            Command::RemoveEffect(node) => self.remove_effect(&mut out, node)?,
             Command::SetFormula {
                 node,
                 key,
@@ -686,6 +677,7 @@ impl Document {
                 if let Seed::Clip { timeline, clip, .. } = seed {
                     self.patchable(timeline, clip)?;
                 }
+                let asis = std::sync::Arc::clone(&self.graph);
                 let id = self.graph_mut().add_workspace(name.clone(), kind);
                 self.graph_mut().set_layout(id, layout);
                 // A workspace is a view: no node moved, so no shader changed — unless it was
@@ -705,7 +697,19 @@ impl Document {
                         let width = super::effects::WIDTH;
                         let placed = self.seed_workspace(&mut out, id, starter, width, env);
                         if let Some(output) = placed.last() {
-                            self.patch_clips(timeline, &[clip], *output, size);
+                            self.patch_clip(timeline, clip, *output, size);
+                        }
+                    }
+                    Seed::Effect {
+                        slug,
+                        timeline,
+                        over,
+                        size,
+                    } => {
+                        let effect = (slug, timeline, over, size);
+                        if let Err(why) = self.seed_effect(&mut out, id, effect, env) {
+                            self.graph = asis;
+                            return Err(why);
                         }
                     }
                 }
@@ -1281,7 +1285,7 @@ impl Document {
 
     /// Whether a patch can be made of this clip: it is there and on no locked row, has a picture,
     /// and is not a patch already.
-    pub(super) fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
+    fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
         let node = self.graph.get(timeline);
         let held = node.ok_or(CommandError::NoSuchNode(timeline))?.timeline();
         if held.is_some_and(|t| t.is_locked(clip)) {
@@ -1296,14 +1300,8 @@ impl Document {
         }
     }
 
-    /// Show clips through this Output, which is made as large as their picture.
-    pub(super) fn patch_clips(
-        &mut self,
-        timeline: NodeId,
-        clips: &[ClipId],
-        output: NodeId,
-        size: (u32, u32),
-    ) {
+    /// Show a clip through this Output, which is made as large as its picture.
+    fn patch_clip(&mut self, timeline: NodeId, clip: ClipId, output: NodeId, size: (u32, u32)) {
         if let Some(node) = self.graph_mut().get_mut(output) {
             crate::nodes::output::resize(node, size);
         }
@@ -1315,8 +1313,8 @@ impl Document {
                 continue;
             };
             let held = std::sync::Arc::make_mut(held);
-            let all = held.rows.iter_mut().flat_map(|row| &mut row.clips);
-            for clip in all.filter(|c| clips.contains(&c.id)) {
+            let mut all = held.rows.iter_mut().flat_map(|row| &mut row.clips);
+            if let Some(clip) = all.find(|c| c.id == clip) {
                 clip.through = Some(output);
             }
         }

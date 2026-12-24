@@ -21,12 +21,12 @@ use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId,
 use supersilvia::mixer::Method;
 use supersilvia::render::takes::MOST;
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Source};
 use supersilvia::transport::Command as Transport;
-use supersilvia::ui::timeline::On;
 use supersilvia::video::png::{self, Image};
 use supersilvia::{App, Command};
 
@@ -347,11 +347,10 @@ fn an_effect_between_a_clip_and_its_output_is_on_the_clip() {
     scene.shows(patch.output, "the patch as it was", &all(negative));
 }
 
-/// **An effect put on from the timeline is in its picture at once, paused as it is**, so is a number
-/// of it turned, and taking it off gives back the picture there was, to the byte. So does undoing
-/// the lot.
+/// **An effect put over a clip is in the picture at once, paused as it is**, so is a number of it
+/// turned, and undone it leaves the picture there was, to the byte.
 #[test]
-fn an_effect_changes_the_picture_and_taken_off_puts_it_back() {
+fn an_effect_changes_the_picture_beneath_it() {
     let mut scene = Scene::new("clip-effect");
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
@@ -359,46 +358,34 @@ fn an_effect_changes_the_picture_and_taken_off_puts_it_back() {
     let places = [(8, 27), (56, 27), (8, 9), (56, 9)];
     let all = |colors: [Texel; 4]| -> Vec<_> { places.into_iter().zip(colors).collect() };
     let plain = all([RED, GREEN, BLUE, WHITE]);
-    let negative = [
-        [0, 255, 255, 255],
-        [255, 0, 255, 255],
-        [255, 255, 0, 255],
-        [0, 0, 0, 255],
-    ];
     scene.app.transport(Transport::Pause);
     scene.seek(10);
     scene.shows(timeline, "bare", &plain);
     let bare = scene.seen(timeline).unwrap().texels;
     let steps = scene.app.undo_len();
 
-    let on = |slug, scene: &mut Scene| {
-        let clips = On::Clips([ClipId(1)].into());
-        scene.app.add_effect(timeline, slug, clips);
-        scene.app.end_gesture();
-        let graph = scene.app.graph();
-        let mut nodes = graph.iter().filter(|(_, n)| n.def.slug == slug);
-        nodes.next().unwrap().0
+    let over = Beneath {
+        clicked: None,
+        at: 5,
     };
-    let invert = on("invert", &mut scene);
-    scene.shows(timeline, "inverted", &all(negative));
-
-    // Half as far from the middle: 0 to a quarter, and all to three.
-    let contrast = on("contrast", &mut scene);
-    let set = Command::SetControl {
-        node: contrast,
-        key: "contrast",
-        value: ControlValue::Float(0.5),
-    };
-    scene.app.apply(set).unwrap();
-    let near = |v: u8| if v == 0 { 64 } else { 191 };
-    let flat = negative.map(|[r, g, b, a]| [near(r), near(g), near(b), a]);
-    scene.shows(timeline, "turned down", &all(flat));
-
-    for node in [contrast, invert] {
-        scene.app.apply(Command::RemoveEffect(node)).unwrap();
+    scene.app.add_effect(timeline, "contrast", over);
+    scene.app.end_gesture();
+    let is =
+        |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "contrast").then_some(id);
+    let contrast = scene.app.graph().iter().find_map(is).unwrap();
+    // Half as far from the middle, 0 to a quarter and all to three, and half as far again.
+    for (value, none, full) in [(0.5, 64, 191), (0.25, 96, 159)] {
+        let set = Command::SetControl {
+            node: contrast,
+            key: "contrast",
+            value: ControlValue::Float(value),
+        };
+        scene.app.apply(set).unwrap();
+        let to = |v: u8| if v == 0 { none } else { full };
+        let turned = |[r, g, b, a]: Texel| [to(r), to(g), to(b), a];
+        let turned = all([RED, GREEN, BLUE, WHITE].map(turned));
+        scene.shows(timeline, "turned", &turned);
     }
-    scene.shows(timeline, "taken off", &plain);
-    assert_eq!(scene.seen(timeline).unwrap().texels, bare);
     while scene.app.undo_len() > steps {
         scene.app.undo();
     }
@@ -658,7 +645,7 @@ fn every_picture_has_round_corners_but_words() {
     let plain = seen(&mut scene, clip(4, &words, 40, 10));
     scene.edit(vec![Change::Take(ClipId(4))]);
     let mut shaped = round(clip(5, &words, 40, 10));
-    shaped.set(Knob::Soft, 0.5);
+    shaped.set(Knob::Feather, 0.5);
     let shaped = seen(&mut scene, shaped);
     let same = plain == shaped;
     assert!(same, "words are as they were");
