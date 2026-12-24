@@ -64,7 +64,7 @@ pub fn crossing(
         let (end, start) = around(row, id, long(over).max(0), left);
         let put = |clip: &Clip, side, by| Change::Put {
             row: row.id,
-            clip: trimmed(clip.clone(), side, by, after.fps),
+            clip: trimmed(clip.clone(), side, by, &after),
         };
         let changes = [
             put(first, End::Finish, end - first.end()),

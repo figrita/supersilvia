@@ -308,6 +308,11 @@ fn another_file_plays_from_its_start_with_what_was_set() {
         put(&Source::Picture("assets/still.png".into()), None).length,
         60
     );
+    // Of a part of it, the part.
+    let shape = ten(&file).cut_to(Some((4.0, 5.0)));
+    let then = timeline.apply(&replacing(&timeline, ids[0], &file, shape));
+    let then = then.unwrap().clip(ids[0]).unwrap().clone();
+    assert_eq!((then.from, then.length), (4.0, 30));
     // A sound is not for a picture row, nor a patch a file.
     for source in [
         Source::Sound(B.into()),

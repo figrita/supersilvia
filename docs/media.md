@@ -1453,8 +1453,9 @@ first. Nothing of it is read on the frame.
 
 **A strip is one image of small pictures along a file** (`video/strip.rs`), 64 pixels tall, 17 to a
 line for a 16:9 clip and never over 2048 pixels a side. There is one for every second, up to 300,
-and past that they are spread along the file: two hours is a picture every 24 seconds. A still has
-one and a GIF eight. It is made out of the converted copy where there is one, by going to each
+and past that they are spread along the file: two hours is a picture every 24 seconds. One shorter
+than 48 seconds has 48, or all of its own frames where those are fewer, so that looking along it is
+smooth. A still has one and a GIF eight. It is made out of the converted copy where there is one, by going to each
 moment, since every frame there is a keyframe; out of the file itself it is played through and what
 falls between is dropped. The decoder is held to two threads.
 
@@ -1470,6 +1471,13 @@ Both are made by one worker each, a file at a time, and not while something rend
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
 Measured on a one-minute 1080p clip: the strip takes 1.6 seconds from the file and 0.4 from its
 copy, and is 655 KB; the wave takes one, of which decoding the sound is 0.1.
+
+**A card in Media shows the same pictures** as the pointer goes along it
+([ui.md](ui.md#looking-along-a-file-and-choosing-a-part)), so nothing is decoded for a pointer that
+moves. A video on no timeline has its strip made once the pointer has rested on it for 150 ms, and
+is done before any other: the worker leaves the file it is at, which is begun again afterwards. The
+last eight looked along keep theirs, whatever the project holds, which is 70 MB where each is as
+large as a 16:9 strip gets; the others are read back from `cache/`.
 
 **What a file is waiting for is looked at once a second**, on a thread: whether it is there, and
 whether its converted copy is. How far a conversion is comes from whoever started it

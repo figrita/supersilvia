@@ -231,14 +231,17 @@ impl Timeline {
     fn retime(&mut self, fps: Fps) {
         let from = std::mem::replace(&mut self.fps, fps);
         let to = |at: Frames| fps.nearest(from.seconds(at));
+        let frame = self.frame;
         for row in &mut self.rows {
             // The two clips before: where one begins and both end.
             let (mut start, mut end, mut before) = (-1, 0, 0);
             for clip in &mut row.clips {
                 let last = to(clip.end());
-                clip.retime_keys(to);
-                clip.start = to(clip.start).max(start + 1).max(before);
-                clip.length = last.max(clip.start + 1).max(end + 1) - clip.start;
+                motion::keeping(clip, frame, |clip| {
+                    clip.retime_keys(to);
+                    clip.start = to(clip.start).max(start + 1).max(before);
+                    clip.length = last.max(clip.start + 1).max(end + 1) - clip.start;
+                });
                 clip.fade = (to(clip.fade.0), to(clip.fade.1));
                 clip.fit_fades(End::Start);
                 (start, before, end) = (clip.start, end, clip.end());
@@ -648,16 +651,17 @@ fn source_left(clip: &Clip, end: End, fps: Fps, seconds: Option<f64>) -> Option<
 }
 
 /// `clip` with one of its ends `by` frames along: what it plays there is what its source has there.
-fn trimmed(mut clip: Clip, end: End, by: Frames, fps: Fps) -> Clip {
-    match end {
+/// Its keys are where they were on `timeline`, but a motion's are over all of it.
+fn trimmed(mut clip: Clip, end: End, by: Frames, timeline: &Timeline) -> Clip {
+    motion::keeping(&mut clip, timeline.frame, |clip| match end {
         End::Start => {
-            clip.from = clip.second_at(clip.start + by, fps);
+            clip.from = clip.second_at(clip.start + by, timeline.fps);
             clip.start += by;
             clip.length -= by;
             clip.retime_keys(|at| at - by);
         }
         End::Finish => clip.length += by,
-    }
+    });
     clip.fit_fades(End::Start);
     clip
 }
@@ -697,7 +701,7 @@ pub fn trimming(
     }
     let trimmed = clips
         .into_iter()
-        .map(|(kind, level, clip)| (kind, level, trimmed(clip, end, by, timeline.fps)));
+        .map(|(kind, level, clip)| (kind, level, trimmed(clip, end, by, timeline)));
     seat(timeline, trimmed.collect())
 }
 
@@ -951,7 +955,8 @@ pub const STILL: f64 = 5.0;
 /// How long a new clip of this is.
 fn given(fps: Fps, source: &Source, shape: Shape) -> Frames {
     let seconds = shape.seconds.filter(|_| source.is_timed());
-    whole(fps.frames(seconds.unwrap_or(STILL)))
+    let seconds = seconds.map_or(STILL, |seconds| seconds - shape.from);
+    whole(fps.frames(seconds))
 }
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
@@ -991,6 +996,7 @@ pub fn placing(
         let next = timeline.next();
         let length = given(timeline.fps, source, *shape);
         let mut clip = Clip::new(ClipId(next), source.clone(), at, length);
+        clip.from = shape.from;
         let mut clips = Vec::new();
         let id = clip.id;
         placed.push(id);
@@ -999,6 +1005,7 @@ pub fn placing(
         {
             let sound = Source::Sound(file.clone());
             let mut sound = Clip::new(ClipId(next + 1), sound, clip.start, clip.length);
+            sound.from = shape.from;
             sound.link = Some(next + 2);
             clip.link = sound.link;
             placed.push(sound.id);

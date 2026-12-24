@@ -9,7 +9,8 @@
 //! with its picture, and the most that may move is what every one of them has room for.
 
 use super::{
-    Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
+    Change, asked, crosses, motion, named, removing, restating, setting, source_left, trimmed,
+    whole,
 };
 use crate::timeline::ways::{Enter, Way};
 use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
@@ -159,7 +160,7 @@ pub fn trimming_to(
             if free {
                 changes.push(Change::Put {
                     row: row.id,
-                    clip: trimmed(clip.clone(), end, by, timeline.fps),
+                    clip: trimmed(clip.clone(), end, by, timeline),
                 });
             }
         }
@@ -234,7 +235,7 @@ pub fn rolling(
             for (clip, end) in row.clips.iter().filter_map(|c| Some((c, end(c)?))) {
                 changes.push(Change::Put {
                     row: row.id,
-                    clip: trimmed(clip.clone(), end, by, timeline.fps),
+                    clip: trimmed(clip.clone(), end, by, timeline),
                 });
             }
         }
@@ -316,10 +317,10 @@ pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Chan
     Some((restating(timeline, &then, &ids), name))
 }
 
-/// A clip playing another file from its beginning, where it is and as long as it was, or as long
-/// as the file. What is set on it stays: its numbers and their keys, its fades and transitions,
-/// its patch. The sound linked to a video that is the video's own is the new one's, where that
-/// has any. Nothing where the row does not take the file.
+/// A clip playing another file from its beginning, or that of the part of it that is used, where the
+/// clip is and as long as it was, or as long as that is. What is set on it stays: its numbers and
+/// their keys, its fades and transitions, its patch. The sound linked to a video that is the video's
+/// own is the new one's, where that has any. Nothing where the row does not take the file.
 pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape) -> Vec<Change> {
     let Some((row, clip)) = timeline.find(id) else {
         return Vec::new();
@@ -328,14 +329,18 @@ pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape)
         return Vec::new();
     };
     let long = shape.seconds.filter(|_| source.is_timed());
-    let long = long.map_or(Frames::MAX, |s| whole(timeline.fps.frames(s)).max(1));
+    let long = long.map_or(Frames::MAX, |s| {
+        whole(timeline.fps.frames(s - shape.from)).max(1)
+    });
     let (was, fps) = (clip.start, timeline.fps);
     // `into` the file, which is where the picture of it is by then.
     let played = |clip: &Clip, source: Source, into: Frames| {
         let mut clip = clip.clone();
-        (clip.source, clip.from) = (source, fps.seconds(into));
+        (clip.source, clip.from) = (source, shape.from + fps.seconds(into));
         (clip.speed, clip.tape) = (1.0, false);
-        clip.length = clip.length.min(long - into);
+        motion::keeping(&mut clip, timeline.frame, |clip| {
+            clip.length = clip.length.min(long - into);
+        });
         clip.fit_fades(End::Start);
         clip
     };
@@ -352,7 +357,7 @@ pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape)
         let sounds = row.clips.iter().filter(|c| linked.contains(&c.id));
         for sound in sounds.filter(|c| own.as_ref() == Some(&c.source)) {
             let late = (was - sound.start).max(0);
-            let sound = trimmed(sound.clone(), End::Start, late, fps);
+            let sound = trimmed(sound.clone(), End::Start, late, timeline);
             let into = sound.start - was;
             let sound = played(&sound, Source::Sound(file.to_owned()), into);
             changes.push(if sound.length > 0 {

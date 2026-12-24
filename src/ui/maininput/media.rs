@@ -13,9 +13,10 @@
 
 use super::{MainInputAction, MainInputOutput, MainInputView, Patch};
 use crate::project::AssetInfo;
-use crate::timeline::Source;
+use crate::timeline::{Part, Source};
 use crate::ui::press;
 use crate::ui::project::{Tile, patch, tiles};
+use crate::ui::skim::Skims;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::Theme;
 use crate::ui::timeline::{CarriedPatch, source_of};
@@ -25,10 +26,10 @@ use eframe::egui::{
     WidgetType, vec2,
 };
 
-/// A file in the hand, by its reference: what egui carries from the tile to wherever it is let
-/// go.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Carried(pub String);
+/// A file in the hand, by its reference, and the part of it that is marked: what egui carries from
+/// the tile to wherever it is let go.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Carried(pub String, pub Option<Part>);
 
 /// The narrowest a tile is: three across at the panel's own width.
 const TILE: f32 = 80.0;
@@ -55,7 +56,7 @@ pub(super) fn show(
     ui: &mut Ui,
     view: &MainInputView<'_>,
     top: f32,
-    narrowed: &mut Narrowed,
+    (narrowed, skims): (&mut Narrowed, &mut Skims),
     theme: &Theme,
     out: &mut MainInputOutput,
 ) {
@@ -121,7 +122,7 @@ pub(super) fn show(
             let onto = onto.as_ref().map(|onto| onto.name);
             room(ui, top, |ui| {
                 tiles(ui, "panel media", &files, TILE, 1, |ui, file, rect| {
-                    file_tile(ui, (view, onto), file, rect, theme, out);
+                    file_tile(ui, (view, onto), file, rect, (theme, skims), out);
                 });
             });
         }
@@ -148,7 +149,7 @@ fn file_tile(
     (view, onto): (&MainInputView<'_>, Option<&str>),
     file: &AssetInfo,
     rect: Rect,
-    theme: &Theme,
+    (theme, skims): (&Theme, &mut Skims),
     out: &mut MainInputOutput,
 ) {
     let tile = Tile {
@@ -158,16 +159,17 @@ fn file_tile(
         chosen: false,
         under: None,
     };
-    let w = tile.show(ui, rect, Sense::click_and_drag(), theme);
+    let w = tile.show(ui, rect, Sense::click_and_drag(), skims, theme);
     crate::ui::cursor(&w, CursorIcon::Grab);
+    let part = skims.part(&file.reference, tile.seconds);
     if w.drag_started() {
-        DragAndDrop::set_payload(ui.ctx(), Carried(file.reference.clone()));
+        DragAndDrop::set_payload(ui.ctx(), Carried(file.reference.clone(), part));
     }
     let open = || MainInputAction::OpenMedia(file.reference.clone());
     // Not every file is a clip: a model is a node's, and a font is a text's.
     let clip = onto.zip(source_of(&file.reference));
     let does = if let Some((onto, source)) = &clip {
-        let add = || MainInputAction::AddToTimeline(source.clone());
+        let add = || MainInputAction::AddToTimeline(source.clone(), part);
         if crate::ui::clicked_twice(&w) {
             out.actions.push(add());
         }
@@ -176,12 +178,25 @@ fn file_tile(
                 out.actions.push(add());
                 ui.close();
             }
+            if source.is_timed() {
+                let key = crate::ui::menu::said(ui.ctx(), &crate::ui::skim::keys::ALL);
+                if crate::ui::menu::row(ui, "Use all of it", Some(key), part.is_some()).clicked() {
+                    skims.whole(&file.reference);
+                    ui.close();
+                }
+            }
             if ui.button("Show its details").clicked() {
                 out.actions.push(open());
                 ui.close();
             }
         });
-        "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
+        if source.is_timed() {
+            "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip \
+             there.\nI and O mark where the part to use begins and ends."
+        } else {
+            "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip \
+             there."
+        }
     } else {
         if crate::ui::clicked_twice(&w) {
             out.actions.push(open());
@@ -212,7 +227,7 @@ fn patch_tile(
     if w.drag_started() {
         DragAndDrop::set_payload(ui.ctx(), CarriedPatch(of.node));
     }
-    let add = || MainInputAction::AddToTimeline(Source::Output(of.node));
+    let add = || MainInputAction::AddToTimeline(Source::Output(of.node), None);
     if crate::ui::clicked_twice(&w) {
         out.actions.push(add());
     }

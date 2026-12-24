@@ -271,7 +271,8 @@ is exactly the thing the UI is not allowed to do.
 
 **Media** is under it (`ui/project/media.rs`): a tile to each file, with [its
 picture](media.md#posters), how long it plays, its name, its size and `unused` where nothing
-plays it. Only the tiles in sight are drawn. Above them are a search by name, a filter — All,
+plays it. The pointer [looks along one](#looking-along-a-file-and-choosing-a-part) here as it does
+under the Main Input. Only the tiles in sight are drawn. Above them are a search by name, a filter — All,
 Images, Video, Audio, Unused, Renders, each with how many it lists where there is room for the
 number — the order (Name, Newest, Largest), and a slider for the size of the pictures, which is
 [a preference](#preferences).
@@ -3731,9 +3732,9 @@ broke it may be the project, and what it held is gone.
 ## The keyboard shortcuts window
 
 **Help ▸ Keyboard shortcuts…**, `F1` or `Ctrl`/`Cmd`+`/`, `ui/shortcuts.rs`: a fixed-size
-`egui::Window` like About, its rows scrolling inside it, in six groups by where a key is
-answered — **Global**, **Canvas**, **Timeline**, **Number control**, **Nodes menu and browser**
-and **Picture windows** — each row the keys in monospace and what they do. A gesture of the
+`egui::Window` like About, its rows scrolling inside it, in seven groups by where a key is
+answered — **Global**, **Canvas**, **Timeline**, **Media, with the pointer on a file**, **Number
+control**, **Nodes menu and browser** and **Picture windows** — each row the keys in monospace and what they do. A gesture of the
 pointer's is a row as well, with what is held through it: `Shift+click`, `Alt+click`,
 *double-click a cable*.
 
@@ -4201,6 +4202,34 @@ the one added, except while it plays. A sound is at the playhead on a row of its
 clip, so a double click on one goes to its details as it does over a patch.
 ([media.md](media.md#media-on-its-way-onto-a-timeline))
 
+### Looking along a file, and choosing a part
+
+**The pointer's place across a card is a place in the file** (`ui/skim.rs`). A thin line stands
+there, the length in the corner gives way to the time, and a video's card shows the picture there.
+When the pointer leaves, the card has its own picture back. That is on every card of a video or a
+sound, here and on the project tab. The pictures are the ones a clip is drawn from
+([media.md](media.md#what-a-timelines-rows-are-drawn-from)), so the first time on a file they come a
+moment after the line does, and on a large card they are soft.
+
+| with the pointer on a card | |
+| --- | --- |
+| `I` | the part to use begins with this picture |
+| `O` | it ends with this picture, which is in it |
+| `X` | use all of it, as **Use all of it** on its menu does |
+
+**The part is a bright band along the card's foot.** A drag onto the rows, a double click and *Add to
+Timeline 1* then bring only that, the picture and the sound of it alike, and so does `Alt` over a
+clip, which plays the part instead. The clip can be trimmed out past it, since it plays the same
+file. A mark on the wrong side of the other replaces it, and a mark at the file's own start or end is
+none.
+
+A part belongs to the file, so both cards of it have it, and marking another later changes no clip.
+It is session state: not saved, and no step to undo. A picture has no part, nor has what the project
+made before it is brought in, and on a canvas a file is all of it.
+
+`I` and `O` are [the rows' own](#the-keyboard-shortcuts-window) as well. The pointer decides: on a
+card they are the card's, which takes them before what is in front has them.
+
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
 source*, *Timeline*, any named capture device the machine has, or a sound file. *Video source* is the
 soundtrack of whatever the video source is, so it follows a clip changed under it and is
@@ -4328,9 +4357,11 @@ kept while the app runs; until then the tiles are there and empty.
   the bottom right, by the clip's place on its row, so it is the same each time. Another choice
   takes the place of the last, and *None* takes the keys off and leaves the picture where it was
   before them, or, of keys made by hand, where they had it at the clip's middle. The row says
-  *Keys* where they are nobody's motion. **A clip trimmed keeps its keys where they were**, as it keeps
-  all of them: a shorter one is cut off in the middle of the movement and a longer one stands still
-  at its end. Its keys are then no motion's, and choosing one spreads it over the clip as it is.
+  *Keys* where they are nobody's motion. **A clip trimmed moves over the whole of its new length**: the
+  first key goes with its start and the last with its end, whichever way it was trimmed, and where a
+  shorter file takes its place, the look is given to another clip, or the timeline has another rate.
+  Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
+  of a cut, so the movement runs on through it.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,

@@ -1511,6 +1511,8 @@ impl Timeline {
 /// from the media it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Shape {
+    /// The second of it a new clip begins at.
+    pub from: f64,
     /// How long it is, where it has a length and it is known.
     pub seconds: Option<f64>,
     /// Its picture's size, where it has one and it is known.
@@ -1519,4 +1521,19 @@ pub struct Shape {
     pub fps: Option<f64>,
     /// Whether a video has sound in it.
     pub sound: bool,
+}
+
+/// The seconds of a file that are used, from one to the other.
+pub type Part = (f64, f64);
+
+impl Shape {
+    /// The same, for a clip of this part of it alone.
+    #[must_use]
+    pub fn cut_to(self, part: Option<Part>) -> Self {
+        part.map_or(self, |(from, to)| Self {
+            from,
+            seconds: Some(to),
+            ..self
+        })
+    }
 }

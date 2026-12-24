@@ -325,13 +325,18 @@ impl Drawn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CarriedPatch(pub NodeId);
 
-/// What is in the hand over the rows, as the clip it would be.
-fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<Source> {
+/// What is in the hand over the rows, as the clip it would be, and what is known of it.
+fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Shape)> {
+    let known = |source: Source, part| {
+        let shape = media.shape(&source).unwrap_or_default();
+        (source, shape.cut_to(part))
+    };
     if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
-        return Some(Source::Output(patch.0));
+        return Some(known(Source::Output(patch.0), None));
     }
     let file = egui::DragAndDrop::payload::<Carried>(ctx)?;
-    source_of(&file.0).filter(|s| media.state(s) != State::Missing)
+    let source = source_of(&file.0).filter(|s| media.state(s) != State::Missing)?;
+    Some(known(source, file.1))
 }
 
 /// A file as a clip's source, by what its name says it is. `None` where no row holds one.
