@@ -171,6 +171,7 @@ impl Show {
             path.display()
         );
         let pipeline = gst::parse::launch(&description).unwrap();
+        supersilvia::platform::video::one_display(&pipeline);
         pipeline.set_state(gst::State::Playing).unwrap();
         let end = pipeline.bus().unwrap().timed_pop_filtered(
             gst::ClockTime::from_seconds(30),
