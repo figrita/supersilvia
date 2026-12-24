@@ -1190,19 +1190,18 @@ a frame just ticked is held until every one of them, and every inlet, has linked
 (`Synth::worlds_ready`), under the same minute. Once every frame is drawn the capture is turned
 off and the last reads drain.
 
-**A model is waited for the same way**, while a `model` converts its file or a `turntable` reads
-its own, and so is the table a `lut` reads. **A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
-not delivered holds the frame: only what waits ticks again, with the transport where it is, so
-it sees no advance and asks for the same frame, and nothing else takes a second step. A
-simulation's passes wait with it, handed over in the job that draws the frame, so a world steps
-on that frame's picture and not on the clip's last. The frame is drawn once every clip has the
-frame it asked for, or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. **What takes
-as long as it takes has no such limit** (`CpuNode::preparing`): a timeline that is still converting a
-clip or decoding a sound holds the film until it is done or has failed. The first frame is ticked once
-more, from scratch, after a hold like that. Live play
-never waits; it shows what the decoder has. The Main Input's clip and sound file are driven to
-each frame's time with the clock, so an audio-reactive patch renders against the file —
-[media.md](media.md#the-main-input).
+**A model is waited for the same way**, while a `model` converts its file or a `turntable` reads its
+own. **A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
+not delivered holds the frame: only what waits ticks again, with the transport where it is, so it
+sees no advance and asks for the same frame, and nothing else takes a second step. A simulation's
+passes wait with it, handed over in the job that draws the frame, so a world steps on that frame's
+picture and not on the clip's last. The frame is drawn once every clip has the frame it asked for,
+or after five seconds (`WAIT_LIMIT`), a decoder that has stopped. **What takes as long as it takes
+has no such limit** (`CpuNode::preparing`): a timeline that is still converting a clip or decoding a
+sound holds the film until it is done or has failed. The first frame is ticked once more, from
+scratch, after a hold like that. Live play never waits; it shows what the decoder has. The Main
+Input's clip and sound file are driven to each frame's time with the clock, so an audio-reactive
+patch renders against the file — [media.md](media.md#the-main-input).
 
 The three warm-ups are `clock::Warmup`: **Black** blanks every Output before frame zero
 (`OutputJob::clear`) and runs nothing before it; **Hold** runs the warm-up frames at `t = 0`

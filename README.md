@@ -61,7 +61,7 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   patches on rows.
   - Cut, trim and cross-fade. Slow down, speed up and freeze.
   - Key out a green screen, crop a picture or mask a part of it, and move anything with keyframes.
-    Color by hand or with a `.cube` file.
+    Correct its color, or change only some of its colors.
   - Move any number of a patch by keys, on a row of its own.
   - Take any row or clip into a patch with a cable.
   - Export a video, an upright one, a GIF or a PNG sequence with transparency.

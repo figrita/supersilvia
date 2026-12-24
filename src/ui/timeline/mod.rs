@@ -426,7 +426,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
         Kind::Clip => Some(Source::Video(file)),
         Kind::Picture => Some(Source::Picture(file)),
         Kind::Sound => Some(Source::Sound(file)),
-        Kind::Model | Kind::Look | Kind::Other => None,
+        Kind::Model | Kind::Other => None,
     }
 }
 

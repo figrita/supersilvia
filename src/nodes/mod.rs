@@ -62,7 +62,6 @@ pub mod imagegif;
 pub mod lastframe;
 pub mod library;
 pub mod list;
-pub mod lut;
 pub mod macros;
 pub mod maininput;
 pub mod mask;
@@ -1215,12 +1214,6 @@ impl Accepts {
         extensions: &["stl", "obj"],
     };
 
-    /// What a `lut` node takes: a color look's table.
-    pub const LOOK: Self = Self {
-        label: "Color look",
-        extensions: &["cube"],
-    };
-
     /// Does this file name look like one of these? Case-insensitively, because a `.MP4` off
     /// a camera is an mp4.
     pub fn matches(&self, name: &str) -> bool {
@@ -1601,7 +1594,6 @@ pub static REGISTRY: &[&NodeDef] = &[
     &recolor::COLORIZE,
     &recolor::COLORMAPPING,
     &recolor::COLORSHIFT,
-    &lut::DEF,
     &coloradjust::DEF,
     &colorrange::DEF,
     &colorcurves::DEF,

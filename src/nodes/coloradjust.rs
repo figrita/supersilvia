@@ -138,7 +138,7 @@ pub static DEF: NodeDef = NodeDef {
     label: "Color Adjust",
     tooltip: "Sets a picture right: how light it is, its bright and its dark parts, how warm it is \
               and how colorful. Every number is 0 where it changes nothing. Exposure is in stops, \
-              each twice the light. For the look in a .cube file, add a Color Look after it.",
+              each twice the light.",
     inputs: &[
         InputDef {
             key: "input",

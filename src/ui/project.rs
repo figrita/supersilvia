@@ -47,7 +47,6 @@ pub fn icon_for(name: &str) -> &'static str {
         Kind::Picture => "🖼",
         Kind::Sound => "🔊",
         Kind::Model => "🫖",
-        Kind::Look => "🦎",
         Kind::Other => "📄",
     }
 }

@@ -177,7 +177,7 @@ impl App {
             return match kind {
                 Kind::Clip | Kind::Picture => Some((Lands::Video, rect)),
                 Kind::Sound => Some((Lands::Audio, rect)),
-                Kind::Model | Kind::Look | Kind::Other => None,
+                Kind::Model | Kind::Other => None,
             };
         }
         let workspace = self.active_workspace().filter(|_| !self.show.hidden)?;

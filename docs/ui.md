@@ -318,25 +318,24 @@ each section — a `.ssw` for workspaces, any file for media — and dropping a 
 window is the same import: a `.ssw` is a workspace and anything else is media. Export is on
 the card, and on the Workspace menu, because it acts on one thing and that is where you are.
 
-**A dropped file lands where it is pointed.** With a workspace showing, media makes a node on
-that workspace — a `video`, an `imagegif` for a picture, a `lut` for a `.cube`, or for a 3D model a
-`turntable`, and on a solids workspace a `model`, which opens
-[the import window](#the-import-window) — with its corner under the pointer, and a second file a step
-down and across from the first. Where the pointer is over a panel or
-the bar rather than the canvas, it lands at the centre of the view. **On Wayland winit hears no
-drag at all**, so `platform::filedrop` does: a `wl_data_device` of its own on eframe's display,
-on a thread, which takes only a `text/uri-list` over the editor's own surface and reads it as
-the drag enters. `App::feed_file_drags` puts what it hears into egui's input before each frame,
-as hovered and dropped files and, since a drag holds the pointer, as the pointer's position — so
-a drop from Dolphin lands under the hand as one on X11, Windows or the Mac does. With the project tab showing there is no
-canvas, so media is an asset and nothing else, and it joins the Media list, chosen. On a timeline
-media is a clip, where the rows say it was let go, or [at the
-playhead](media.md#media-on-its-way-onto-a-timeline). A `.ssw` is
-imported as a workspace on any of them. **While a file is held over the window** an outline in `primary`,
-as a tab offered a node is lit, rings where it would land — the canvas, or the page — and one line at its top says what
-the drop will make: `new Video node on Tunnel`, `tunnel.ssw: import as workspace`,
-`gumbasia.webm: add to assets`, `clip.mp4: add to Timeline 1`, several files counted on the same line. The line is one line
-of fixed height however many files are held, truncated rather than wrapped, and it goes the
+**A dropped file lands where it is pointed.** With a workspace showing, media makes a node on that
+workspace — a `video`, an `imagegif` for a picture, or for a 3D model a `turntable`, and on a solids
+workspace a `model`, which opens [the import window](#the-import-window) — with its corner under the
+pointer, and a second file a step down and across from the first. Where the pointer is over a panel
+or the bar rather than the canvas, it lands at the centre of the view. **On Wayland winit hears no
+drag at all**, so `platform::filedrop` does: a `wl_data_device` of its own on eframe's display, on a
+thread, which takes only a `text/uri-list` over the editor's own surface and reads it as the drag
+enters. `App::feed_file_drags` puts what it hears into egui's input before each frame, as hovered
+and dropped files and, since a drag holds the pointer, as the pointer's position — so a drop from
+Dolphin lands under the hand as one on X11, Windows or the Mac does. With the project tab showing
+there is no canvas, so media is an asset and nothing else, and it joins the Media list, chosen. On a
+timeline media is a clip, where the rows say it was let go, or [at the
+playhead](media.md#media-on-its-way-onto-a-timeline). A `.ssw` is imported as a workspace on any of
+them. **While a file is held over the window** an outline in `primary`, as a tab offered a node is
+lit, rings where it would land — the canvas, or the page — and one line at its top says what the
+drop will make: `new Video node on Tunnel`, `tunnel.ssw: import as workspace`, `gumbasia.webm: add
+to assets`, `clip.mp4: add to Timeline 1`, several files counted on the same line. The line is one
+line of fixed height however many files are held, truncated rather than wrapped, and it goes the
 frame the files leave or land (`App::show_drop_hint`, from egui's `hovered_files`).
 
 **Every card and button is a `Response` with `widget_info`**, and where the text on one is not

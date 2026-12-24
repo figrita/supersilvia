@@ -11197,7 +11197,6 @@ fn a_dropped_picture_makes_an_image_node_and_a_clip_still_makes_a_video() {
         ("gumbasia.webm", "video"),
         ("tape.mov", "video"),
         ("ship.STL", "turntable"),
-        ("warm.Cube", "lut"),
     ] {
         let mut h = harness();
         h.step();

@@ -47,7 +47,6 @@
 
 mod bt709;
 pub mod clip;
-pub mod cube;
 pub mod encode;
 pub mod faces;
 pub(crate) mod fault;
