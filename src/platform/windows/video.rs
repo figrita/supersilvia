@@ -207,7 +207,7 @@ pub fn dmabuf_chain() -> Option<String> {
 }
 
 /// Nothing: a pipeline is safe with a device of its own here.
-pub fn one_display(_pipeline: &gst::Pipeline) {}
+pub fn one_display(_pipeline: &impl IsA<gst::Element>) {}
 
 /// Hand a zero-copy pipeline the renderer's device, so its Direct3D 12 elements make their
 /// textures where the renderer samples them.

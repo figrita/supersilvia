@@ -65,6 +65,7 @@ fn striped(path: &Path, codec: Codec, times: &[u64], orientation: Option<&str>) 
         .unwrap()
         .downcast::<gst_app::AppSrc>()
         .unwrap();
+    supersilvia::platform::video::one_display(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     for (n, ms) in times.iter().enumerate() {
         let until = times.get(n + 1).copied().unwrap_or(ms + 33);
@@ -602,6 +603,7 @@ fn an_upright_clip_keeps_its_pixels() {
             source.display()
         ))
         .unwrap();
+        supersilvia::platform::video::one_display(&pipeline);
         pipeline.set_state(gst::State::Playing).unwrap();
         let end = pipeline.bus().unwrap().timed_pop_filtered(
             gst::ClockTime::from_seconds(60),
