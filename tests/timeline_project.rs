@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::project::{self, Project};
-use supersilvia::timeline::edit::{Edit, cutting, fading, moving, placing, removing, trimming};
+use supersilvia::timeline::edit::{
+    Edit, cutting, fading, moving, placing, removing, setting, trimming,
+};
 use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
 use supersilvia::workspace::LoadWarning;
 use supersilvia::{App, Command};
@@ -281,5 +283,49 @@ fn undo_goes_back_through_two_timelines_step_by_step() {
     let last = seen.last().unwrap();
     for (node, then) in [one, two].into_iter().zip(last) {
         assert_eq!(timeline(&again, node).rows, then.rows);
+    }
+}
+
+/// A patch taken away, with its workspace or alone, leaves the clips that show it and the ones
+/// that go through it as they were, in the file as well. Nothing made later is shown in its
+/// place, and undo brings it back onto them.
+#[test]
+fn a_patch_taken_away_leaves_its_clips_waiting_for_it() {
+    let base = dir("gone");
+    let (mut app, patch, _, node) = cut_in(&base);
+    let logo = timeline(&app, node).clips().next().unwrap().id;
+    let through = setting(timeline(&app, node), &[logo].into(), |c| {
+        c.through = Some(patch);
+    });
+    let edit = Edit::new("Through", through);
+    app.apply(Command::EditTimeline { node, edit }).unwrap();
+    let was = Arc::clone(timeline(&app, node));
+    let first = app.graph().default_workspace();
+    let home = app.graph().get(patch).unwrap().workspaces.clone();
+    assert!(home.contains(&first));
+    for gone in [
+        Command::RemoveWorkspace(first),
+        Command::RemoveNodes(vec![patch]),
+    ] {
+        app.apply(gone).unwrap();
+        assert!(app.graph().get(patch).is_none());
+        assert_eq!(timeline(&app, node), &was);
+        let other = app.graph().default_workspace();
+        let other = if app.graph().workspace(other).unwrap().kind.is_canvas() {
+            other
+        } else {
+            app.add_workspace(WorkspaceKind::Video);
+            app.active_workspace().unwrap()
+        };
+        assert_ne!(picture_on(&mut app, other), patch);
+        app.save_project().unwrap();
+        let mut again = App::headless();
+        again.open_project(base.join("friday"));
+        assert_eq!(timeline(&again, node).rows, was.rows);
+        assert_ne!(picture_on(&mut again, other), patch);
+        while app.graph().get(patch).is_none() {
+            assert!(app.undo());
+        }
+        assert_eq!(timeline(&app, node), &was);
     }
 }

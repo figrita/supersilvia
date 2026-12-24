@@ -385,6 +385,11 @@ impl eframe::App for App {
             .interval_ms(self.meters.refresh_ms);
         self.meters.tick_budget_ms = want;
         self.link.host_mut().set_interval(want);
+        // A press takes hold of something new, so what the keys wrote before it, which no
+        // release ended, is a step of its own. Before anything this frame writes.
+        if ui.ctx().input(|i| i.pointer.primary_pressed()) {
+            self.end_gesture();
+        }
         // Everything the last tick left, and the editor's housekeeping around it. At the
         // top of the frame, so every panel below draws from one tick rather than from
         // whichever one landed while it was being laid out.
