@@ -4783,7 +4783,7 @@ it is there is its place on the row, where it is its box in the picture, how muc
 and what it does its patch. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
 effect to what is below…* in the menu of an empty place on a picture row puts one there
 (`timeline::layer`): on that row if something is under it, on a new one in front if not, as long as the
-range or five seconds. The timeline stays in front, and all of it is one step to undo. The clip made is
+range or five seconds, and to the end of the last clip at most. The timeline stays in front, and all of it is one step to undo. The clip made is
 chosen, with its handles on the picture, which are the mask's own for a Mask.
 
 Either opens [the node search](#three-ways-to-the-library) with what can be one in it: whatever takes a

@@ -14,7 +14,8 @@ pub struct Beneath {
 }
 
 /// `source` over what is beneath the row `clicked`, from `at` for as long as a still is, or for
-/// the range there is.
+/// the range there is. It ends where the last clip does at the latest, so a film is no longer for
+/// having something done to it.
 ///
 /// It goes on that row where there is something under it to change, and on the front one
 /// otherwise, which nothing is in front of. Where the row has no room it goes on a new one just
@@ -27,7 +28,11 @@ pub fn covering(
 ) -> (Vec<Change>, ClipId) {
     let at = at.max(0);
     let still = timeline.fps.frames(STILL).floor() as Frames;
-    let (start, end) = timeline.range.unwrap_or((at, at + still.max(1)));
+    let mut end = at + still.max(1);
+    if timeline.end() > at {
+        end = end.min(timeline.end());
+    }
+    let (start, end) = timeline.range.unwrap_or((at, end));
     let id = ClipId(timeline.next());
     let clip = Clip::new(id, source, start, end - start);
 
