@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::super::tests::{Dice, even, keyed, set, ten};
+use super::super::tests::{Dice, even, keyed, places_of, set, ten};
 use super::*;
 use crate::timeline::edit;
 use crate::timeline::words::{Style, Words};
@@ -14,7 +14,7 @@ const A: &str = "assets/a.mp4";
 /// Shots of these lengths, one after another, each a second into its file and with its own sound,
 /// linked. The pictures have the odd numbers from 1 on and their sounds the even ones.
 fn shots(lengths: &[Frames]) -> Timeline {
-    let mut timeline = Timeline::default();
+    let timeline = Timeline::default();
     let rows = [RowKind::Picture, RowKind::Sound].map(|kind| timeline.outward(kind)[0].id);
     let (mut at, mut changes) = (0, Vec::new());
     for (i, length) in (0..).zip(lengths) {
@@ -26,8 +26,7 @@ fn shots(lengths: &[Frames]) -> Timeline {
         }
         at += length;
     }
-    timeline = timeline.apply(&changes).unwrap();
-    timeline
+    timeline.apply(&changes).unwrap()
 }
 
 /// Where clips of these lengths are, one after another from the start.
@@ -73,18 +72,16 @@ fn captioned(timeline: &Timeline, at: &[(i64, i64)]) -> Timeline {
 }
 
 fn marked(timeline: &Timeline, at: &[Frames]) -> Timeline {
-    let name = String::new();
     let marks = at.iter().map(|at| Mark {
         at: *at,
-        name: name.clone(),
+        name: String::new(),
     });
     timeline.apply(&[Change::Marks(marks.collect())]).unwrap()
 }
 
 /// Where everything is on the row this far out.
 fn on(timeline: &Timeline, kind: RowKind, level: usize) -> Places {
-    let row = timeline.outward(kind)[level];
-    row.clips.iter().map(|c| (c.start, c.end())).collect()
+    places_of(timeline, kind).swap_remove(level)
 }
 
 fn marks(timeline: &Timeline) -> Vec<Frames> {

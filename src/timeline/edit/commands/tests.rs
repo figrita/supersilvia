@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::super::tests::{places, set, ten, with};
+use super::super::tests::{places, places_of, set, ten, with};
 use super::super::{Edit, cutting, linking};
 use super::*;
 use crate::timeline::Knob;
@@ -29,8 +29,7 @@ fn linked(timeline: Timeline, pairs: &[[u32; 2]]) -> Timeline {
 }
 
 fn heard(timeline: &Timeline) -> Vec<(Frames, Frames)> {
-    let row = timeline.outward(RowKind::Sound)[0];
-    row.clips.iter().map(|c| (c.start, c.end())).collect()
+    places_of(timeline, RowKind::Sound).swap_remove(0)
 }
 
 fn first(timeline: &Timeline) -> RowId {

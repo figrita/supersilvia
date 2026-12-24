@@ -66,7 +66,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 40 };
+    let kinds = if ids.is_empty() { 4 } else { 46 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(4) {
@@ -83,7 +83,12 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         }
         1 | 2 => {
             let source = Source::Video("assets/a.mp4".into());
-            let media = vec![(source.clone(), ten(&source)); 1 + dice.roll(2) as usize];
+            let shape = Shape {
+                seconds: Some(dice.roll(100) as f64 / 10.0),
+                sound: dice.roll(2) == 0,
+                ..ten(&source)
+            };
+            let media = vec![(source, shape); 1 + dice.roll(2) as usize];
             (
                 "video",
                 placing(timeline, &media, at, dice.roll(3) as usize).0,
@@ -196,7 +201,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let style = is.then_some(Change::Captions(row, style));
             ("restyle", style.into_iter().collect())
         }
-        28 | 29 => commands(dice, timeline, id, &some, at),
+        28 | 29 | 43 | 44 => commands(dice, timeline, id, &some, at),
         36..=38 => ("ripple", rippled(dice, timeline, (id, end), &some, at)),
         30 => ("trim to", trimming_to(timeline, &some, end, at)),
         31 => ("trim to", trimming_to(timeline, &BTreeSet::new(), end, at)),
@@ -211,6 +216,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let rolled = next.map(|next| rolling(timeline, (id, next.id), by, ten));
             ("roll", rolled.unwrap_or_default())
         }
+        39..=42 => ("ramp", ramped(dice, timeline, id)),
         _ => {
             let Row { kind, locked, .. } = *timeline.row(row).unwrap();
             let more = timeline.rows.iter().filter(|r| r.kind == kind).count() > 1;
@@ -219,6 +225,34 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             ("remove row", gone.into_iter().collect())
         }
     }
+}
+
+/// A key of the speed put, turned, taken, moved or let go of another way.
+fn ramped(dice: &mut Dice, timeline: &Timeline, id: ClipId) -> Vec<Change> {
+    let clip = timeline.clip(id).unwrap();
+    let on = dice.roll(clip.length);
+    let (to, value) = (dice.roll(300), dice.roll(1600) as f32 / 100.0);
+    let keys = clip.ramp().map_or(&[][..], |curve| curve.keys());
+    let near = keys.get(dice.roll(4) as usize).map_or(on, |key| key.at);
+    let kind = dice.roll(5);
+    let stays = match kind {
+        0 => Some(on),
+        1 => Some(to),
+        _ => None,
+    };
+    keying(timeline, id, stays, ten, |clip| {
+        let curves = clip.curves.get_mut(&Knob::Speed);
+        match kind {
+            0 => clip.key(Knob::Speed, clip.start + on),
+            1 => curves.into_iter().for_each(|c| c.shift_key(near, to)),
+            2 => clip.turn(Knob::Speed, clip.start + near, value),
+            3 => clip.unkey(Knob::Speed, clip.start + near),
+            _ => {
+                let ease = Ease::ALL[(to % 5) as usize];
+                curves.into_iter().for_each(|c| c.ease(near, ease));
+            }
+        }
+    })
 }
 
 /// The ones that move the rest of a row, and one file for another.
@@ -326,6 +360,12 @@ fn seen(timeline: &Timeline, frame: Frames) -> BTreeMap<RowId, Seen> {
     timeline.rows.iter().filter_map(one).collect()
 }
 
+/// How near what a clip plays is worked out, in seconds. What keys come to is right to a
+/// thousandth of a frame.
+fn near(clip: &Clip) -> f64 {
+    if clip.ramp().is_some() { 1e-4 } else { 1e-6 }
+}
+
 /// The rows with their seconds to a billionth, which is as near as a file keeps them.
 fn rounded(timeline: &Timeline) -> Vec<Row> {
     let mut rows = timeline.rows.clone();
@@ -355,7 +395,9 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
         let far = if seed % 2 == 0 { 0 } else { 107_892 };
         let (mut dice, mut locks) = (Dice(seed * 7919 + 1), Dice(seed * 4243 + 9));
         let mut timeline = Timeline::default();
-        for step in 0..100 {
+        // At another rate a clip may end part of a frame past what its file has.
+        let mut rated = false;
+        for step in 0..150 {
             // Now and then a row is locked, or let go of.
             if locks.roll(20) == 0 {
                 let rows: Vec<RowId> = timeline.rows.iter().map(|r| r.id).collect();
@@ -370,6 +412,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 Err(fault) => panic!("{}: {fault:?}\n{changes:#?}\n{:#?}", at(), timeline.rows),
             };
             after.check().unwrap();
+            rated |= name == "rate";
 
             // It comes back from its file as it was.
             let text = serde_json::to_string(&after).unwrap();
@@ -388,6 +431,17 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 }
                 let used = clip.id.0.max(clip.link.unwrap_or(0));
                 assert!(used < after.next(), "{}", at());
+                if clip.source.is_timed() && !rated {
+                    let last = clip.second_at(clip.end() - 1, after.fps);
+                    let (low, high) = (clip.from.min(last), clip.from.max(last));
+                    let near = near(clip);
+                    let is = low > -near && high < 10.0 + near;
+                    assert!(is, "{}: plays {low} to {high}", at());
+                }
+            }
+            for row in after.rows.iter().filter(|r| r.captions.is_some()) {
+                let words = |c: &Clip| matches!(c.source, Source::Text(_));
+                assert!(row.clips.iter().all(words), "{}: among captions", at());
             }
 
             // What is on a locked row stays, and only the length of a frame moves it.
@@ -397,8 +451,11 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
             }
 
             let (was, is) = (seats(&timeline), seats(&after));
-            let stays = ["trim", "trim to", "stretch", "cut", "slip", "fade", "close"];
-            if stays.contains(&name) || ["nudge", "roll", "freeze"].contains(&name) {
+            let stays = [
+                "trim", "trim to", "stretch", "cut", "slip", "fade", "close", "nudge", "roll",
+                "freeze", "speed", "ramp", "length",
+            ];
+            if stays.contains(&name) {
                 for (id, row) in &was {
                     assert_eq!(is.get(id), Some(row), "{}: on another row", at());
                 }
@@ -425,7 +482,8 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                     let both = clip.start.max(now.start)..clip.end().min(now.end());
                     for frame in [both.start, both.end - 1] {
                         let second = |c: &Clip| c.second_at(frame, timeline.fps);
-                        assert!((second(clip) - second(now)).abs() < 1e-6, "{}", at());
+                        let off = (second(clip) - second(now)).abs();
+                        assert!(off < near(clip), "{}: by {off}", at());
                     }
                 }
             }
