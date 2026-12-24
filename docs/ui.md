@@ -4702,8 +4702,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   there, `[` is for the one coming in and `]` for the one going.
 - **`E` turns the selection off**, and on again where all of it is, as *Turn off* in a clip's menu
   does (`edit::turning_off`). A clip that is off is neither seen nor heard, nor in a film or a file of
-  captions, as if its row were off. It keeps its place and is edited as any other, drawn faint, and
-  one that crosses it is shown whole.
+  captions, as if its row were off. It keeps its place and is edited as any other, drawn faint, its
+  panel's title says so, and one that crosses it is shown whole.
 - **`Alt` and a click on a row's eye or speaker is only that row**: the others of its kind are off,
   the captions among the pictures (`edit::soloing`). The same again puts them back as they were, and
   from one row to another and back is to what there was before the first. Which were off is session
