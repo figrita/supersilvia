@@ -4479,16 +4479,17 @@ goes up and down only: a press on it that goes along moves the clip.
   [automation rows](#automation-rows). Make one longer, slow it down, freeze it or put a new one in,
   and everything later goes later. What began before that place stays, so a song under the whole film
   is not touched.
-- A shot whose start is trimmed stays where it is, and the rest of it comes up. `Shift`+`Delete`
-  leaves the gap that `Delete` and a cut close, and a shot that is dragged leaves one too.
+- A shot whose start is trimmed stays where it is, and the rest of it comes up; with `[` the playhead
+  goes to where its picture has gone. `Shift`+`Delete` leaves the gap that `Delete` and a cut close,
+  and a shot that is dragged leaves one too.
 - **A title over a shot that is deleted stays, and is at the cut**, as is whatever else began over
   what is taken out: several of one row one after another, each as long as it was. An automation row's
   keys there go, but for the last where it had no others.
 - **What is linked to a shot goes with it**, though it begins ahead of it, and a cross-fade is as long
   as it was. A sound with no room for that begins later in what it plays, so it stays in step.
-- What is let go of over the film, added, pasted or duplicated **goes in at the nearest cut**, never
-  into a shot, and as much time is put in as is lacking there. A line shows the cut while a file is
-  held.
+- What is let go of over the film **goes in at the nearest cut**, never into a shot, with a line there
+  while it is held, and what is added or pasted at the playhead goes after the shot it is in. As much
+  time is put in as is lacking there.
 
 **Without Ripple, and off the film, nothing moves the rest of a row but what is asked to.** *Close
 this gap*, on an empty stretch, brings back what is after it on that row (`edit::closing`), and
