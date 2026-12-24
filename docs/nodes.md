@@ -1773,7 +1773,7 @@ Circle, a Rectangle, a Heart or a Star. The shape has a place, a Width and a Hei
 Feather, each a port, and Invert keeps what is outside it. A new one is a circle in the middle, a
 third of the frame's height either way. What is left is the picture times the coverage, whole colors
 as the graph holds them, so a picture that was half transparent is half transparent inside the shape;
-the coverage is the `mask` beside it. It sits with the color maps by Chroma Key's test: it reads the
+the coverage is the `mask` beside it. It is a `Color`, as it reads the
 texel under the fragment and no other.
 
 - **A feather is as wide all the way round.** The coverage is a ramp of the distance to the outline

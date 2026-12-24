@@ -5855,7 +5855,7 @@ picked. Leaving out what lies past the key in its own hue is what lets the defau
 green and still cut a pure one.
 
 **The edge's far end is 0.75, not 1.** A gray jacket with the screen's light on it and an edge that
-is three quarters jacket are the same color. At 0.9 a blurred hand is truer and the lit jacket
+is three quarters jacket are the same color. At 0.9 a blurred hand's cover is a little truer and the lit jacket
 shows through by a tenth, and a hole in a person is worse than an edge a little wide.
 Reading the person's color near by as well, to tell the two apart, takes twice the samples and
 lowers the error of the color by .001.
