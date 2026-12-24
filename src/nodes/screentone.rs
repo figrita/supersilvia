@@ -30,9 +30,8 @@
 //! coverage; `dither`'s is its own thresholded output, 1 where the light color won.
 //!
 //! `mosaic`'s rows are silvia's order, Border Color under Border Width, because a border is
-//! one thing dialed at one end of the node; and its hexagon drops the border outright at a
-//! width of zero, which is the one lattice whose softened edge would otherwise keep a
-//! hairline there.
+//! one thing dialed at one end of the node; and it drops the border outright at a width of
+//! zero, where its softened edge would otherwise keep a hairline.
 
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::macros::{node, varying};
@@ -221,22 +220,14 @@ fn mosaic_lattice_wgsl(shape: &str) -> &'static str {
 
 /// The cell's interior as coverage, from how far inside it the fragment sits.
 ///
-/// The hexagon's border **goes entirely** at a width of zero, which is silvia's own
-/// `borderWidth > 0.0 ? … : 1.0`: its `edge` is a hex distance that the smoothing straddles
-/// at zero, so the softened step still paints a hairline along every cell wall where the
-/// other three lattices leave none.
-fn mosaic_border_wgsl(shape: &str) -> &'static str {
-    if shape == "hexagon" {
-        "    let mask = select(
+/// The border **goes entirely** at a width of zero, which is silvia's own
+/// `borderWidth > 0.0 ? … : 1.0`: the smoothing straddles the wall there, so the softened step
+/// would still paint a hairline along every one.
+const MOSAIC_BORDER_WGSL: &str = "    let mask = select(
         1.0,
         smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge),
         borderWidth > 0.0);
-"
-    } else {
-        "    let mask = smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge);
-"
-    }
-}
+";
 
 node! {
     /// The frame broken into cells, each flooded with the color at its center.
@@ -279,7 +270,7 @@ node! {
     let p = uv * cellSize;
 ",
             mosaic_lattice_wgsl(ctx.option(node, "shape")),
-            mosaic_border_wgsl(ctx.option(node, "shape")),
+            MOSAIC_BORDER_WGSL,
         ]
         .concat()
     }),

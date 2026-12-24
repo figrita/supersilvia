@@ -112,7 +112,10 @@ fn mosaic1_color(uv: vec2f) -> vec4f {
     let f = fract(p);
     let cellCenter = (cell + 0.5 + (cellHash2(cell, 0.0) - 0.5) * randomness) / cellSize;
     let edge = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
-    let mask = smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge);
+    let mask = select(
+        1.0,
+        smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge),
+        borderWidth > 0.0);
     let flood = checkerboard3_output(cellCenter);
     return mix(checkerboard7_output(uv) * flood.a, flood, mask);
 }
@@ -127,7 +130,10 @@ fn mosaic1_mask(uv: vec2f) -> f32 {
     let f = fract(p);
     let cellCenter = (cell + 0.5 + (cellHash2(cell, 0.0) - 0.5) * randomness) / cellSize;
     let edge = min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y));
-    let mask = smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge);
+    let mask = select(
+        1.0,
+        smoothstep(borderWidth - smoothing * 0.5, borderWidth + smoothing * 0.5, edge),
+        borderWidth > 0.0);
     return mask;
 }
 
