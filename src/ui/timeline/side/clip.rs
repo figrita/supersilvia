@@ -109,7 +109,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, &sounds, Knob::Volume, out);
         }
-        time(ui, rows, desk, &clips, out);
+        time(ui, rows, desk, (subject, &clips), out);
     });
 }
 
@@ -457,11 +457,19 @@ fn diamond(ui: &Ui, at: Pos2, read: &Reading, hovered: bool, theme: &Theme) {
 }
 
 /// How long it is, how fast it plays and which way, and how it comes and goes.
-fn time(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clips: &[&Clip], out: &mut Drawn) {
+fn time(
+    ui: &mut Ui,
+    rows: Rows<'_>,
+    desk: &mut Desk,
+    (one, clips): (Option<&Clip>, &[&Clip]),
+    out: &mut Drawn,
+) {
     if !rows.section(ui, TIME, &mut desk.side) {
         return;
     }
-    length::show(ui, rows, desk, clips, out);
+    if let Some(clip) = one {
+        length::show(ui, rows, desk, clip, out);
+    }
     // A still and a patch have no speed.
     let timed = Set::of(clips, |c| c.source.is_timed());
     if !timed.is_empty() {

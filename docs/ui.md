@@ -4349,9 +4349,9 @@ its [patch](#patches-and-effects), Sound and Time. Each but the patch is a headi
   when its speed changes, and the playhead stays on a key that is turned. *Plays* turns the whole of
   it round, or holds it. A speed under the number is that all through. *Keep pitch* is beside it for a
   clip with sound.
-- **Length** (`side/length.rs`, `edit::lasting`) is how long a clip is on, in seconds, for all that
-  are chosen. It trims the end, and what is linked ends as much earlier or later. It stops where the
-  file has no more and where the next clip begins; with [Ripple](#ripple) on nothing is in
+- **Length** (`side/length.rs`, `edit::lasting`) is how long a clip is on, in seconds, and is there
+  with one clip chosen. It trims the end, and what is linked ends as much earlier or later. It stops
+  where the file has no more and where the next clip begins; with [Ripple](#ripple) on nothing is in
   the way, since what comes after goes with the end.
 
 **How words are set** is under the box they are typed in (`side/words.rs`), for every text chosen:

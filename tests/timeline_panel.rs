@@ -899,35 +899,35 @@ fn several_clips_show_a_dash_where_they_differ() {
     assert!(tab.h.query_by_label_contains("clip opacity 0.80").is_some());
 }
 
-/// **Every clip chosen is as long as what is typed**, in one step. It stops at the next one, or
-/// where the timeline ripples takes what comes after it along.
+/// **A clip is as long as what is typed.** It stops at the next one, or where the timeline ripples
+/// takes what comes after it along. With several chosen there is no length to type.
 #[test]
-fn a_length_is_typed_for_all_that_are_chosen() {
+fn a_length_is_typed_for_one_clip() {
     let mut tab = Tab::new();
     let clips = [(10, 0, 90), (11, 90, 60), (12, 200, 150)].map(|(id, start, long)| {
         let clip = tab.patch_clip(id, start, long);
         Change::Put { row: ROW, clip }
     });
     tab.edit(clips.to_vec());
-    tab.select(&[10, 11, 12]);
+    tab.select(&[10, 11]);
+    assert!(tab.h.query_by_label_contains("clip fade in ").is_some());
+    assert!(tab.h.query_by_label_contains("clip length ").is_none());
+    tab.select(&[11]);
     let places = |tab: &Tab<'_>| [10, 11, 12].map(|id| (tab.clip(id).start, tab.clip(id).length));
     let steps = tab.h.state().undo_len();
-    assert!(tab.h.query_by_label("clip length —").is_some());
-    type_into(&mut tab, "clip length ", "2");
-    assert_eq!(places(&tab), [(0, 60), (90, 60), (200, 60)]);
-    assert!(tab.h.query_by_label("clip length 2.00 s").is_some());
+    type_into(&mut tab, "clip length ", "1");
+    assert_eq!(places(&tab), [(0, 90), (90, 30), (200, 150)]);
+    assert!(tab.h.query_by_label("clip length 1.00 s").is_some());
     assert_eq!(tab.h.state().undo_len(), steps + 1);
     type_into(&mut tab, "clip length ", "10");
-    assert_eq!(places(&tab), [(0, 90), (90, 110), (200, 300)]);
+    assert_eq!(places(&tab), [(0, 90), (90, 110), (200, 150)]);
 
-    // Back to two seconds each, and then to one with all that is after going along.
-    assert!(tab.h.state_mut().undo());
     let node = tab.node;
     tab.h.state_mut().desk_mut(node).ripple(true);
     tab.h.run_steps(2);
     let steps = tab.h.state().undo_len();
     type_into(&mut tab, "clip length ", "1");
-    assert_eq!(places(&tab), [(0, 30), (60, 30), (140, 30)]);
+    assert_eq!(places(&tab), [(0, 90), (90, 30), (120, 150)]);
     assert_eq!(tab.h.state().undo_len(), steps + 1);
 
     // A drag of the number is one step as well, and one Escape.
@@ -937,13 +937,11 @@ fn a_length_is_typed_for_all_that_are_chosen() {
         .collect();
     tab.hold(number, &right);
     let [first, second, third] = places(&tab);
-    let longer = first.1 - 30;
+    let longer = second.1 - 30;
     assert!(longer > 10, "{longer} frames longer");
-    let went = [(0, 30 + longer), (60 + longer, 30 + longer)];
-    assert_eq!([first, second], went);
-    assert_eq!(third, (140 + 2 * longer, 30 + longer));
+    assert_eq!((first, third), ((0, 90), (120 + longer, 150)));
     tab.press(egui::Key::Escape);
-    assert_eq!(places(&tab), [(0, 30), (60, 30), (140, 30)]);
+    assert_eq!(places(&tab), [(0, 90), (90, 30), (120, 150)]);
     tab.let_go(right[22]);
     assert_eq!(tab.h.state().undo_len(), steps + 1);
 }

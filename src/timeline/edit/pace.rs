@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 /// The fewest and the most frames a clip can be on from where it begins and stay in its place: to
 /// a frame past the end of the one before it, and up to the start of the next, or as far over
 /// that as it is already.
-fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
+pub(super) fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
     let Some((row, clip)) = timeline.find(id) else {
         return (1, Frames::MAX);
     };

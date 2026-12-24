@@ -75,7 +75,7 @@ fn everything(
         };
         pacing_all(timeline, of, rippling, ten, |clip, _| clip.speed = 1.5)
     };
-    let long = |rippling| lasting(timeline, ids, |_| by.abs() + 1, rippling, ten).0;
+    let long = |timeline: &Timeline| lasting(timeline, id, by.abs() + 1, ten);
     let mut keys = Automations::new();
     let all = |then: &Timeline| ripple::between(timeline, then);
     let first = |frozen: Option<(Vec<Change>, ClipId)>| frozen.map_or(Vec::new(), |f| f.0);
@@ -116,9 +116,12 @@ fn everything(
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
         ("speed", all(&paced(None))),
-        ("last", all(&long(None))),
+        ("last", long(timeline)),
         ("ripple speed", all(&paced(Some(&mut keys)))),
-        ("ripple last", all(&long(Some(&mut keys)))),
+        (
+            "ripple last",
+            ripple::resizing(timeline, id, Some(&mut keys), long),
+        ),
         (
             "ripple place",
             ripple::placing(timeline, &new, (at, level), Some(&mut keys)).0,

@@ -277,8 +277,8 @@ fn commands(
             let (long, rippling) = (dice.roll(400), dice.roll(2) == 0);
             let mut keys = Automations::new();
             let rippling = rippling.then_some(&mut keys);
-            let (then, _) = lasting(timeline, some, |_| long, rippling, ten);
-            ("length", ripple::between(timeline, &then))
+            let long = |timeline: &Timeline| lasting(timeline, id, long, ten);
+            ("length", ripple::resizing(timeline, id, rippling, long))
         }
         6 => ("turn off", turning_off(timeline, some)),
         _ => {
