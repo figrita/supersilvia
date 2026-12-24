@@ -118,7 +118,7 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     ui.add_enabled_ui(open && timed, |ui| {
         icon::submenu_button(ui, "Speed", |ui| {
             for speed in acts::OFFERED {
-                let on = (clip.speed.abs() - speed).abs() < 0.005;
+                let on = clip.ramp().is_none() && (clip.speed.abs() - speed).abs() < 0.005;
                 if radio(ui, &times(speed), on, true) {
                     acts.speed(speed);
                     ui.close();

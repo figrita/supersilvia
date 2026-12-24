@@ -18,7 +18,7 @@ use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::timeline::words::Ink;
-use crate::timeline::{ClipId, Timeline};
+use crate::timeline::{ClipId, Frames, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
@@ -48,6 +48,11 @@ pub(super) struct Side {
     /// The timeline as it was under the press of the drag there is, for a number that is worked
     /// out from there.
     began: Option<Arc<Timeline>>,
+    /// The speed being turned, by a drag or by the wheel and the keys a little at a time.
+    turning: Option<Turning>,
+    /// The frame the playhead was on and those it has been sent to from here since, until it is
+    /// on the last of them.
+    sent: Vec<Frames>,
     /// The frame before a preset of Export changed it.
     was: Option<(u32, u32)>,
     /// What was selected the frame before.
@@ -65,10 +70,23 @@ impl Default for Side {
             open: None,
             sizing: false,
             began: None,
+            turning: None,
+            sent: Vec::new(),
             was: None,
             seen: BTreeSet::new(),
         }
     }
+}
+
+/// A speed being turned. Every turn is worked out from where the first one was, for as long as
+/// nothing else is done between them: a length rounded at each would come to another one.
+#[derive(Debug, Clone)]
+struct Turning {
+    /// The timeline and the playhead's frame before the first.
+    from: Arc<Timeline>,
+    head: Frames,
+    /// The same after the last.
+    left: Option<(Timeline, Frames)>,
 }
 
 /// How much larger than a node at its own size the panel's rows are.
@@ -77,6 +95,48 @@ const ZOOM: f32 = 1.15;
 /// A row's margin from the panel's sides, as a node's rows have it.
 const LEFT: f32 = 12.0 * ZOOM;
 const RIGHT: f32 = 8.0 * ZOOM;
+
+impl Side {
+    /// The speed being turned, which starts from here if none was.
+    fn turning(&mut self, view: &View<'_>) -> &mut Turning {
+        let head = self.head(view);
+        self.turning.get_or_insert_with(|| Turning {
+            from: Arc::clone(view.timeline),
+            head,
+            left: None,
+        })
+    }
+
+    /// Whether all is as the last turn of a speed left it.
+    fn is_turning(&mut self, view: &View<'_>) -> bool {
+        let head = self.head(view);
+        let left = self.turning.as_ref().and_then(|t| t.left.as_ref());
+        left.is_some_and(|(left, at)| *at == head && left == &**view.timeline)
+    }
+
+    /// The frame the playhead is on, or is on its way to from here: it is there a pass or two
+    /// after it was sent, and a number turned at every pass is not turned where it was.
+    fn head(&mut self, view: &View<'_>) -> Frames {
+        let now = view.timeline.fps.frame(view.head.at);
+        match self.sent.iter().position(|at| *at == now) {
+            Some(i) if self.sent.last() != Some(&now) => drop(self.sent.drain(..i)),
+            _ => self.sent.clear(),
+        }
+        self.sent.last().copied().unwrap_or(now)
+    }
+
+    /// Send the playhead to this frame.
+    fn send(&mut self, view: &View<'_>, to: Frames, out: &mut Drawn) {
+        if self.head(view) == to {
+            return;
+        }
+        if self.sent.is_empty() {
+            self.sent.push(view.timeline.fps.frame(view.head.at));
+        }
+        self.sent.push(to);
+        out.seek(view.timeline, to);
+    }
+}
 
 impl Desk {
     /// Bring the effect just put on in sight in the panel.
@@ -89,6 +149,7 @@ impl Desk {
         if self.side.seen != self.selected {
             self.exporting &= self.selected.is_empty();
             self.side.seen.clone_from(&self.selected);
+            self.side.turning = None;
         }
         if !self.exporting {
             self.side.was = None;
@@ -103,6 +164,9 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     ui.painter().vline(area.min.x + 0.5, area.y_range(), edge);
     if !ui.input(|i| i.pointer.any_down()) {
         desk.side.began = None;
+        if !desk.side.is_turning(view) {
+            desk.side.turning = None;
+        }
     }
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let before = out.effects.commands.len();

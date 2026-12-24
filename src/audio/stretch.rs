@@ -37,14 +37,30 @@ pub struct Grains {
 
 impl Grains {
     /// Work them out for `len` samples of a clip that begins on sample `from` of its source and
-    /// goes `speed` of its samples to one, backwards where that is negative. Reads all the clip
-    /// plays, so it is a worker's.
-    pub fn plan(read: Read<'_>, from: f64, speed: f64, len: usize) -> Self {
+    /// goes `speed` of its samples to one, backwards where that is negative. Where its speed moves
+    /// it is 1 or -1, and `gone` says how many samples of the source the first so many are. Reads
+    /// all the clip plays, so it is a worker's.
+    pub fn plan(
+        read: Read<'_>,
+        from: f64,
+        speed: f64,
+        gone: Option<&dyn Fn(f64) -> f64>,
+        len: usize,
+    ) -> Self {
         let backwards = speed < 0.0;
         let speed = speed.abs();
         let read = |at: i64, len: usize| turned(read, backwards, at, len);
         let start = if backwards { -from } else { from };
-        let belongs = |k: usize| (start + (k * HOP) as f64 * speed).round() as i64;
+        let belongs = |k: usize| {
+            let at = (k * HOP) as f64;
+            let into = match gone {
+                None => at * speed,
+                Some(_) if k == 0 => 0.0,
+                // Its middle, which is loudest, on the moment it is heard at.
+                Some(gone) => gone(at + HOP as f64) - HOP as f64,
+            };
+            (start + into).round() as i64
+        };
         let grains = len.div_ceil(HOP) + 1;
         let mut out = Vec::with_capacity(grains);
         out.push(belongs(0));
@@ -166,7 +182,7 @@ mod tests {
 
     fn played(source: &dyn Fn(i64) -> Stereo, from: f64, speed: f64, len: usize) -> Vec<Stereo> {
         let read = |at: i64, len: usize| (at..at + len as i64).map(source).collect::<Vec<_>>();
-        Grains::plan(&read, from, speed, len).read(&read, 0, len)
+        Grains::plan(&read, from, speed, None, len).read(&read, 0, len)
     }
 
     /// How often one side crosses from under zero to over it, a second.
@@ -229,7 +245,7 @@ mod tests {
     #[test]
     fn a_clip_is_the_same_however_it_is_come_to() {
         let read = |at: i64, len: usize| (at..at + len as i64).map(notes).collect::<Vec<_>>();
-        let grains = Grains::plan(&read, 1000.0, 1.4, 48_000);
+        let grains = Grains::plan(&read, 1000.0, 1.4, None, 48_000);
         let whole = grains.read(&read, 0, 48_000);
         let mut at = 0;
         for len in [1, 799, 800, 1201, 5000, 17, 9000].into_iter().cycle() {

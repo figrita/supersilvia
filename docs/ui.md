@@ -4267,14 +4267,21 @@ picture, so no window, file or deck has it, and it is session state as the rest 
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
   *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
-  stays in its place** (`edit::speeding`): a slower one gets no longer than up to where the next
+  stays in its place** (`edit::pacing`): a slower one gets no longer than up to where the next
   begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
   the one before it, which keeps the transition between them. Its speed is then what plays all of
   its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
   ones before and after. A number is read and set at the playhead, or with the playhead outside
-  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
+  the clip, at the end nearest it. **The speed has keys like any other number**
+  (`edit::keying`), and the clip is as long as its part of the file then takes. A key of it stays on the picture it was
+  put on, as every other key of the clip does when the speed changes: what a clip slows down for is
+  still that when it gets there later. Turned at a key, the playhead stays on the key, so what is
+  seen is the picture that is made faster or slower. No key turns a clip round or holds it, which
+  *Plays* does for the whole of it, and one of the speeds under the number is that all through.
+  Turned by the wheel or the arrow keys, a speed is worked out from where the first step found the
+  clip, so many small steps make it as long as one large one. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
@@ -4328,7 +4335,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag an upper corner | fade in or out |
 | drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
-| drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
+| drag, click, right-click a key | move every key on that frame, and for one of the speed the end of the clip as well; go to it; delete it or set how it leaves |
 | double-click a patch's clip, or one shown through a patch | open the patch |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
@@ -4480,7 +4487,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 
 **What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
-as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
+as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a chain where it is linked. Each kind has
 a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
 gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
 beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys

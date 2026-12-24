@@ -505,7 +505,7 @@ impl Drawing<'_, '_> {
             }
             _ => called(self.view, clip),
         };
-        let speed = speed_said(clip.speed);
+        let speed = speed_said(clip);
         let speed = speed.map(|speed| painter.layout_no_wrap(speed, small, ink));
         // The words of a text clip are in its middle, and lower than the handles on a tall row.
         let over = |grip: &Pos2| (room.center().y - grip.y).abs() < size * 0.5 + GRIP;
@@ -736,9 +736,13 @@ impl Drawing<'_, '_> {
 }
 
 /// How fast a clip goes, where that is not as it came.
-fn speed_said(speed: f64) -> Option<String> {
+fn speed_said(clip: &Clip) -> Option<String> {
+    let speed = clip.speed;
     if speed == 0.0 {
         return Some("held".to_owned());
+    }
+    if clip.ramp().is_some() {
+        return Some(if speed < 0.0 { "-ramp" } else { "ramp" }.to_owned());
     }
     ((speed - 1.0).abs() > 0.005).then(|| super::menus::times(speed))
 }
@@ -819,8 +823,12 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
     let (middle, half) = (rect.center().y, rect.height() * 0.5);
     for column in first..=last {
         let into = column as f64 * frames;
-        let a = clip.from + into * rate;
-        let b = a + frames * rate;
+        let [a, b] = if clip.ramp().is_some() {
+            [into, into + frames].map(|into| clip.second_in(into, fps))
+        } else {
+            let a = clip.from + into * rate;
+            [a, a + frames * rate]
+        };
         let (low, high) = wave.between(a.min(b), a.max(b));
         let loud = clip.knob_at(Knob::Volume, into);
         let reach = |v: f32| (v * loud).clamp(-1.0, 1.0) * half;

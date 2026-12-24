@@ -12,7 +12,9 @@ use super::{
     Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
 };
 use crate::timeline::ways::{Enter, Way};
-use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
+use crate::timeline::{
+    Clip, ClipId, End, Frames, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// As much of `by` as `fits`: none of it always does, and nothing does past where it stops.
@@ -273,12 +275,12 @@ pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Chan
     still.start = at;
     still.length = timeline.fps.nearest(FROZEN).max(1);
     still.from = clip.second_at(at, timeline.fps).max(0.0);
-    (still.speed, still.tape, still.fade) = (0.0, false, (0, 0));
     (still.link, still.enter) = (None, Enter::default());
     (still.comes, still.goes) = (Way::default(), Way::default());
     for knob in clip.curves.keys() {
         still.set(*knob, clip.knob(*knob, at));
     }
+    (still.speed, still.tape, still.fade) = (0.0, false, (0, 0));
 
     let cut = if crosses(clip, at) {
         super::cutting(timeline, &BTreeSet::from([id]), at)
@@ -325,6 +327,7 @@ pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape)
         let mut clip = clip.clone();
         (clip.source, clip.from) = (source, fps.seconds(into));
         (clip.speed, clip.tape) = (1.0, false);
+        clip.curves.remove(&Knob::Speed);
         clip.length = clip.length.min(long - into);
         clip.fit_fades(End::Start);
         clip
