@@ -21,8 +21,10 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::tape::Takes;
 use supersilvia::clock::Warmup;
 use supersilvia::graph::{NodeId, WorkspaceKind};
+use supersilvia::project::Active;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::{Clip, ClipId, Fps, Source, Timeline};
+use supersilvia::transport::Command as Transport;
 use supersilvia::video::clip::Codec;
 use supersilvia::{App, Command};
 
@@ -661,4 +663,241 @@ fn a_film_of_files_that_are_gone_ends() {
         show.report()
             .contains("gone.mp4: cannot be found, and 3 more")
     );
+}
+
+fn picture(name: &str) -> Source {
+    Source::Picture(format!("assets/{name}"))
+}
+
+/// A picture with `i` on it, as [`numbered`] has.
+fn bars(i: u32) -> image::RgbaImage {
+    image::RgbaImage::from_fn(SIZE.0, SIZE.1, |x, _| {
+        let level = if (i >> (x * 8 / SIZE.0)) & 1 == 1 {
+            235
+        } else {
+            16
+        };
+        image::Rgba([level, level, level, 255])
+    })
+}
+
+/// A GIF's frames are held for as long as each says, from the first of the timeline's frames that
+/// is in it, and go round.
+#[test]
+fn a_gif_keeps_its_delays() {
+    let Some(mut show) = Show::new("tl-gif") else {
+        return;
+    };
+    let gif = |path: &Path, delays: &[u32]| {
+        let file = std::fs::File::create(path).unwrap();
+        let mut gif = image::codecs::gif::GifEncoder::new(file);
+        gif.set_repeat(image::codecs::gif::Repeat::Infinite)
+            .unwrap();
+        for (i, ms) in delays.iter().enumerate() {
+            let delay = image::Delay::from_numer_denom_ms(*ms, 1);
+            let frame = image::Frame::from_parts(bars(i as u32 + 1), 0, 0, delay);
+            gif.encode_frame(frame).unwrap();
+        }
+    };
+    gif(&show.asset("a.gif"), &[100, 500, 200]);
+    gif(&show.asset("b.gif"), &[100; 10]);
+    show.put(vec![
+        clip(10, &picture("a.gif"), 0, 48),
+        clip(11, &picture("b.gif"), 48, 45),
+    ]);
+    // At 30, a tenth of a second is three frames.
+    let once = [vec![1; 3], vec![2; 15], vec![3; 6]].concat();
+    let tenths = (0..45).map(|i| i / 3 % 10 + 1);
+    let want: Vec<u32> = once.iter().chain(&once).copied().chain(tenths).collect();
+    assert_eq!(show.numbers("gif"), want);
+}
+
+/// A picture that can be seen through is written to a sequence as it was drawn, and one with
+/// nothing on it as nothing.
+#[test]
+fn a_picture_that_is_seen_through_stays_so() {
+    let Some(mut show) = Show::new("tl-alpha") else {
+        return;
+    };
+    let colors = [
+        [200, 100, 50, 255],
+        [200, 100, 50, 128],
+        [10, 240, 90, 200],
+        [0; 4],
+    ];
+    let quarter = |x: u32| colors[(x * 4 / SIZE.0) as usize];
+    image::RgbaImage::from_fn(SIZE.0, SIZE.1, |x, _| image::Rgba(quarter(x)))
+        .save(show.asset("a.png"))
+        .unwrap();
+    show.put(vec![clip(10, &picture("a.png"), 0, 2)]);
+    show.put(vec![clip(11, &picture("a.png"), 4, 1)]);
+    let frames = show.frames("alpha");
+    for (i, frame) in frames.iter().enumerate() {
+        for (quarter, color) in colors.iter().enumerate() {
+            let at = ((120 * SIZE.0 + 40 + 80 * quarter as u32) * 4) as usize;
+            let want = if (2..4).contains(&i) { [0; 4] } else { *color };
+            for (got, want) in frame.rgba[at..at + 4].iter().zip(want) {
+                assert!(
+                    got.abs_diff(want) <= 2,
+                    "{i} {quarter}: {:?}",
+                    &frame.rgba[at..at + 4]
+                );
+            }
+        }
+    }
+}
+
+/// A clip from the middle of a file at 29.97, forward, backward, slow, fast and held, shows the
+/// frame that is on at its second.
+#[test]
+fn a_clip_shows_its_frames_at_any_speed() {
+    let Some(mut show) = Show::new("tl-speeds") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    let codec = show.codec;
+    numbered(
+        &path,
+        &codec,
+        &even(120, 30_000, 1001),
+        "30000/1001",
+        "mp4mux",
+    );
+    show.edit(vec![Change::Fps(Fps::ntsc(30))]);
+    let speeds = [1.0, -1.0, 0.25, 4.0, -0.5, -2.0, 0.0];
+    let clips = speeds.iter().zip(0..).map(|(speed, k)| {
+        let mut it = clip(10 + k as u32, &video("a.mp4"), k * 15, 15);
+        (it.from, it.speed) = (40.0 * 1001.0 / 30_000.0, *speed);
+        it
+    });
+    show.put(clips.collect());
+    let shown = show.numbers("speeds");
+    for (k, speed) in speeds.iter().enumerate() {
+        for i in 0..15 {
+            let on = (40.0 + speed * i as f64).floor() as u32;
+            assert_eq!(shown[k * 15 + i], on, "{speed}, {i}");
+        }
+    }
+}
+
+/// A picture that starts after its sound is late by as much, and one that ends before it stands to
+/// the end of the clip. The copy it plays from is good, and is kept.
+#[test]
+fn a_picture_shorter_than_its_sound_stands_at_both_ends() {
+    let Some(mut show) = Show::new("tl-short") else {
+        return;
+    };
+    let path = show.asset("a.mkv");
+    let codec = show.codec;
+    let times: Vec<u64> = even(30, 30, 1).iter().map(|t| t + 1_000_000_000).collect();
+    let rest = "queue ! matroskamux name=mux \
+        audiotestsrc num-buffers=144 samplesperbuffer=1000 ! audio/x-raw,rate=48000 \
+        ! audioconvert ! vorbisenc ! queue ! mux. mux.";
+    numbered(&path, &codec, &times, "30/1", rest);
+    let mut clips = vec![
+        clip(10, &video("a.mkv"), 0, 90),
+        clip(11, &video("a.mkv"), 90, 60),
+    ];
+    clips[1].from = 1.5;
+    show.put(clips);
+    let on = |i: i32| (i - 30).clamp(0, 29) as u32;
+    let want: Vec<u32> = (0..90).chain(45..105).map(on).collect();
+    assert_eq!(show.numbers("short"), want);
+    let made = |show: &Show| std::fs::metadata(copy(show)).unwrap().modified().unwrap();
+    let before = made(&show);
+    assert_eq!(show.numbers("again"), want);
+    assert_eq!(made(&show), before);
+}
+
+/// Scrubbed hard, edited as it plays round its loop, left for another tab, and closed with files
+/// still opening, over and over: nothing hangs, and nothing that was open for it stays open.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_timeline_that_is_closed_leaves_nothing_open() {
+    let Some(mut show) = Show::new("tl-closed") else {
+        return;
+    };
+    let mut seed = 1u64;
+    let mut random = move |n: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005) ^ (seed >> 29) ^ 0x5bd1;
+        (seed >> 33) as usize % n
+    };
+    let tick = |show: &mut Show| {
+        show.tick();
+        std::thread::sleep(Duration::from_micros(500));
+    };
+    let seek = |show: &mut Show, frame: usize| {
+        let at = (frame as f64 + 0.5) / 30.0;
+        show.app.transport(Transport::Seek(at));
+    };
+    let open = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let home = show.root.clone();
+    for k in 0..5 {
+        let video = home.join(format!("{k}.mp4"));
+        let times = even(60 + k, 30, 1);
+        numbered(&video, &show.codec, &times, "30/1", "mp4mux");
+        let hertz = 200.0 + 50.0 * k as f64;
+        wav(
+            &video.with_extension("wav"),
+            (0..2 * RATE).map(|i| note(i, hertz, 0.2)),
+        );
+    }
+    let mut closed = Vec::new();
+    for round in 0..6 {
+        let root = home.join(format!("p{round}"));
+        show.app.new_project(root.clone());
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        for name in (0..5).flat_map(|k| [format!("{k}.mp4"), format!("{k}.wav")]) {
+            std::fs::copy(home.join(&name), root.join("assets").join(name)).unwrap();
+        }
+        show.app.add_workspace(WorkspaceKind::Timeline);
+        let on = show.app.active_workspace().unwrap();
+        show.node = show.app.graph().timeline_on(on).unwrap().0;
+        show.edit(vec![Change::Frame(SIZE.0, SIZE.1), Change::Looping(true)]);
+        let clips = (0..20usize).flat_map(|k| {
+            let (id, start) = (10 + k as u32, k as i64 * 10);
+            let mut seen = clip(id, &video(&format!("{}.mp4", k % 5)), start, 10);
+            seen.from = (k * 7 % 50) as f64 / 30.0;
+            seen.speed = [1.0, -1.0, 0.5, 2.0][k % 4];
+            let mut heard = clip(id + 20, &sound(&format!("{}.wav", k % 5)), start, 10);
+            heard.speed = [1.0, 1.25, 0.8, -1.0][k % 4];
+            [seen, heard]
+        });
+        show.put(clips.collect());
+        // Some rounds wait for the conversions and some do not.
+        for _ in 0..[0, 40, 300][round % 3] {
+            tick(&mut show);
+        }
+        for _ in 0..60 {
+            seek(&mut show, random(200));
+            tick(&mut show);
+        }
+        seek(&mut show, 190);
+        for i in 0..60 {
+            if i % 10 == 0 {
+                let timeline = show.timeline();
+                let row = &timeline.rows[random(2)];
+                let mut clip = row.clips[random(20)].clone();
+                clip.speed = 0.5 + 0.5 * random(4) as f64;
+                show.edit(vec![Change::Put { row: row.id, clip }]);
+            }
+            tick(&mut show);
+        }
+        show.app.add_workspace(WorkspaceKind::Video);
+        tick(&mut show);
+        show.app.activate(Active::Workspace(on));
+        for _ in 0..random(10) {
+            tick(&mut show);
+        }
+        // After the first the libraries have what they keep open.
+        if round == 0 || round == 5 {
+            show.app.new_project(home.join(format!("after{round}")));
+            for _ in 0..200 {
+                show.tick();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            closed.push(open());
+        }
+    }
+    assert!(closed[1] <= closed[0] + 4, "{closed:?}");
 }

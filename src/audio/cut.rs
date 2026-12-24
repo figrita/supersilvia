@@ -1020,4 +1020,46 @@ mod tests {
         assert_eq!(hear(0.05), 4800);
         assert_eq!(hear(0.01), window, "back is a jump");
     }
+
+    /// The last ten seconds of an hour at 29.97, a clip a second, a frame at a time: every sample
+    /// comes once, and is the one its clip has there.
+    #[test]
+    fn an_hour_in_every_sample_is_its_own() {
+        let fps = Fps::ntsc(30);
+        let clips = (3590..3600).map(|k| {
+            let mut clip = sound(k as u32, k * 30, 30);
+            clip.from = 0.25;
+            clip
+        });
+        let mut timeline = cut(clips.collect());
+        timeline.fps = fps;
+        let track = Held::new(Loading::ready(counted(2 * SECOND)));
+        let tracks = Tracks {
+            held: BTreeMap::from([("a".to_owned(), track)]),
+            ..Tracks::default()
+        };
+        let mut player = Player::default();
+        let mut played = Vec::new();
+        let mut first = None;
+        for i in 3590 * 30..=3600 * 30 {
+            let at = i as f64 / fps.rate();
+            let now = Now {
+                elapsed: at,
+                head: Head { at, playing: true },
+                changed: false,
+                rendering: true,
+            };
+            if let Some((from, sound)) = player.play(&timeline, now, &tracks) {
+                let first = *first.get_or_insert(from);
+                assert_eq!(from, first + played.len() as i64);
+                played.extend(sound);
+            }
+        }
+        // A frame is 1601.6 samples, so 30 are 48048, and the 107,700 before them 172,492,320.
+        assert_eq!(first, Some(172_492_320));
+        assert_eq!(played.len(), 480_480);
+        for (i, s) in played.iter().enumerate() {
+            assert_eq!(count(*s), (12_000 + i as i64 % 48_048) % 30_000, "{i}");
+        }
+    }
 }
