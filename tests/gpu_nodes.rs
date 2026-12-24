@@ -1190,7 +1190,8 @@ fn a_flat_patch_beside_a_soft_edge_stays_flat() {
     let upright = |g: &mut Graph, under: PortRef, color, width, feather| {
         let color = swatch(g, bytes(color));
         let [cut, over] = ["mask", "layerblend"].map(|slug| add(g, slug));
-        nodes::set_option(g.get_mut(cut).unwrap(), "shape", "rectangle".into());
+        let node = g.get_mut(cut).unwrap();
+        node.options.insert("shape", "rectangle".into());
         for (key, value) in [("width", width), ("height", 4.0), ("feather", feather)] {
             set(g, cut, key, value);
         }

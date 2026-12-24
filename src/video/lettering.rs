@@ -268,25 +268,11 @@ fn on_panel(at: [u32; 2], size: [u32; 2], inside: [u32; 2], corner: f32) -> f32 
 /// are shown bare.
 fn middled(words: &Frame, (wide, high): (u32, u32)) -> Frame {
     let mut out = Frame::solid(wide, high, [0; 4]);
-    let (Pixels::Bytes(into), Some(from)) = (&mut out.pixels, words.bytes()) else {
-        return out;
-    };
     let spare = |whole: u32, part: u32| i64::from(whole) - i64::from(part);
-    let left = spare(wide, words.width).div_euclid(2);
-    let below = spare(high, words.height).div_euclid(2);
-    let top = spare(high, words.height) - below;
-    // What of a side of the words is on the picture.
-    let on = |at: i64, part: u32, whole: u32| {
-        let ends = [-at, i64::from(whole) - at].map(|end| end.clamp(0, i64::from(part)));
-        ends[0] as usize..ends[1] as usize
-    };
-    let columns = on(left, words.width, wide);
-    for y in on(top, words.height, high) {
-        let start = y * words.width as usize;
-        let row = &from[(start + columns.start) * 4..(start + columns.end) * 4];
-        let y = (top + y as i64) as usize * wide as usize;
-        let at = (y + (left + columns.start as i64) as usize) * 4;
-        into[at..at + row.len()].copy_from_slice(row);
+    let (beside, over) = (spare(wide, words.width), spare(high, words.height));
+    if let Some(texels) = words.bytes() {
+        let at = (beside.div_euclid(2), over - over.div_euclid(2));
+        text::lay((texels, words.width), &mut out, at);
     }
     out
 }

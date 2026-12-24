@@ -1668,31 +1668,22 @@ where a chunk's contrast fell under Threshold and the picture passed through. si
 Seed button is a `seed` knob here, which a Triggered Random re-rolls and a moving number
 animates — silvia's Animate switch was the second of those, so it is not a row.
 
-**Color Look (`lut`) turns a picture's colors into a look's**: one of the twelve that come with
-supersilvia, or a `.cube` file's, which is what camera makers and grading programs give away. Either
-is a table of what each color turns into: a cube, red by green by blue, or in a file also a curve for
-each channel. **Amount** is how much of it there is. A new node has the first look, Warm. Without a
-file where the file is chosen, and with one that cannot be read, the picture goes through as it is.
+**Color Look (`lut`) turns a picture's colors into a `.cube` file's**, which is what camera makers and
+grading programs give away. The file is a table of what each color turns into: a cube, red by green by
+blue, or a curve for each channel. **Amount** is how much of it there is, and with no file, or one
+that cannot be read, the picture goes through as it is.
 
-- **A look of ours is a function** (`video/looks.rs`), made into a cube of 33 a side the first time a
-  node asks for it, on a worker, and kept for the next. Each keeps to four things, which its tests
-  hold: a gray ramp always rises, black and white are where the look means them to be, no hue passes
-  another, and one level of a channel is never more than two in what comes out. The table is within
-  two levels in 255 of the function.
-- **A look is chosen by a picture of what it does** ([ui.md](ui.md#the-looks-of-a-color-look)), and
-  the file is the last of the choices. Choosing a file makes it the look in the same step
-  (`OptionDef::brings`), and a look chosen after it leaves the file where it is.
-- **The table is a texture and not a list in the module.** `video/cube.rs` lays it out as one sheet
-  of half floats, published under a port no output is, as `model` publishes its distances. Another
-  look is another texture, so no shader is rebuilt, and the one before it stays until the next has
-  been made or read.
+- **The table is a texture and not a list in the module.** `video/cube.rs` reads it on a worker and
+  lays it out as one sheet of half floats, published under a port no output is, as `model` publishes
+  its distances. Another file is another texture, so no shader is rebuilt, and the look before it
+  stays until it has been read.
 - **It blends the four corners of the tetrahedron a color is in**, read entry by entry. The GPU's
   own filter would blend all eight corners of the cell, which moves a gray off the line of grays,
   and in steps of 1/256 of an entry, which a table of two entries shows as bands. No sampler reads
   the table, so [the wrap rule](rendering.md#texture-wrapping) does not come into it.
 - **A color outside the table's range is held to it**, so what is brighter than white comes out as
   white does. The range is the file's own, 0 to 1 where it gives none.
-- **A file has a cube of up to 65 a side or curves of up to 65,536**, and the node refuses anything else with
+- **It takes a cube of up to 65 a side and curves of up to 65,536**, and refuses anything else with
   what is wrong and the line it is on: a table cut short, a number that is not one, a file with two
   tables. What the file says of its size is held to that before anything is allocated.
 

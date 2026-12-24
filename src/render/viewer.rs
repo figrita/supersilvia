@@ -252,8 +252,6 @@ pub struct Viewer {
     /// In `Sampler::ALL` order: a picture is read through the one its [`Picture::sampler`]
     /// names, so a `cellularautomata` grid is blitted nearest.
     samplers: [wgpu::Sampler; 4],
-    /// Made when one is first shown.
-    pub(super) scopes: super::scopes::Made,
 }
 
 impl Viewer {
@@ -312,7 +310,6 @@ impl Viewer {
             pipeline,
             straight,
             layout,
-            scopes: super::scopes::Made::default(),
         })
     }
 

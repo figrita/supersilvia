@@ -148,13 +148,6 @@ fn shoot(slug: &str, out: &str, ppp: f32) -> Result<Value, String> {
     }
     // A few frames so the sizing pass, the fonts and any CPU node's first tick have run.
     h.run_steps(8);
-    // The pictures of the looks are made on a worker.
-    if def.regions.contains(&supersilvia::nodes::Region::Looks) {
-        while supersilvia::widgets::looks::sheet(&h.ctx).is_none() {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        h.run_steps(2);
-    }
 
     let body = h
         .query_by_label(format!("{name} body").as_str())

@@ -217,7 +217,7 @@ const WORDS: &[(&str, &str)] = &[
     ("luminosity", "brightness luma gray grayscale black white"),
     (
         "lut",
-        "filter grade grading preset film vintage sepia noir warm cool cinematic look rec709 log camera",
+        "grade grading film look preset rec709 log camera cinematic",
     ),
     ("lyapunov", "fractal organic chaos"),
     (

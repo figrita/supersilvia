@@ -3089,26 +3089,6 @@ tick *may* write is a node's own number controls and its `Runtime` options, whic
 `slimemold`'s `Randomize` and [the presets](#options-and-the-file-button) are action inputs —
 see [decisions.md](decisions.md#a-button-that-writes-its-nodes-settings).
 
-## Tiles
-
-**Ready-made choices are a grid of pictures** (`ui/tiles.rs`), each of what it does, with its name
-under it. The caller gives the rect, the zoom and how many are side by side, and paints each
-picture in the place it is handed; how tall the grid is comes from those alone
-(`Grid::height`), so a node's body can leave the room for it and a picture that is not made yet
-moves nothing. The one in use has an edge in the main color, and none has where what is set is
-nobody's but the person's own. A tile is called by the grid's name and its own, `look Sepia`, and
-says whether it is the one in use. A click on that one asks for nothing.
-
-### The looks of a Color Look
-
-**`Region::Looks` is a Color Look's looks as tiles** (`widgets/looks.rs`), three side by side under
-the *Look* heading: one drawn picture through each of the twelve, and the file's last. A click is one
-`SetOption`. The file's tile has the picture its card has among the project's files, and a plus while
-no file is chosen, when a click on it asks for one.
-
-The twelve pictures are one texture, made once for as long as the app runs, on a worker. The tiles are
-empty until it is there.
-
 ## The throb on a firing
 
 **An action is a moment, and a moment with nothing drawn is invisible.** So when an action
@@ -4350,28 +4330,6 @@ handle. Both catch at nothing.
 - A picture less than 90 points across has them outside it, each on a line, by as much as they can be
   pulled, so there is room for the hand on its corners and its middle.
 - Where the side or the corner one stands on is off the tab, it stands on another.
-
-**What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
-foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
-Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to
-be left free. Their numbers and where each is given are beside the constant, and they are for a
-phone's screen of 9:16, in the middle of which a frame of another shape lies. On any other frame it
-is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
-picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
-
-**What the levels of the picture are** (`viewer/scopes.rs`) is shown by the button before that one,
-which is off to begin with. The *Waveform* is how light the picture is from its left to its right,
-black at the foot and white at the top, and the *Parade* the same of its red, its green and its
-blue. The *Vectorscope* is which colors there are, gray in the middle and the farther out the
-stronger, with a box where each bar of a test picture at 75% lands and the line skin of every shade
-lies along. The *Histogram* is how much there is of each level. They are of the finished picture, as
-large as it is worked out, over black as a file has it.
-
-**The picture stays where it is.** The scopes are on a plate in the empty strip beside it where that
-is 170 points wide, under each other or two by two, which is every upright frame and most windows.
-Where it is narrower the plate is over the foot of the picture, which is seen through it, and what is
-under it is out of the hand's reach. A click on one gives it the plate alone, and another brings the
-four back. It is session state too. [How they are counted](rendering.md#the-scopes).
 
 **How words are set** is in the panel under the box they are typed in (`side/words.rs`), for every
 text chosen or for the whole row where they are captions: the face, its weight, capitals, which side

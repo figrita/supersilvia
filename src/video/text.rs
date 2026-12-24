@@ -179,21 +179,27 @@ fn as_set(spec: &Spec) -> Result<Frame, String> {
     if above == over_letters && sheet.height == spec.height {
         return Ok(frame);
     }
-    let row = spec.width as usize * 4;
     let bytes = frame.bytes().ok_or("text: no picture")?;
     let mut cut = Frame::solid(spec.width, spec.height, [0, 0, 0, 255]);
-    if let Pixels::Bytes(into) = &mut cut.pixels {
-        let from = above.saturating_sub(over_letters) as usize;
-        let down = over_letters.saturating_sub(above) as usize;
-        for (line, into) in bytes
-            .chunks_exact(row)
-            .skip(from)
-            .zip(into.chunks_exact_mut(row).skip(down))
-        {
-            into.copy_from_slice(line);
-        }
-    }
+    let top = i64::from(over_letters) - i64::from(above);
+    lay((bytes, spec.width), &mut cut, (0, top));
     Ok(cut)
+}
+
+/// Lay a picture's texels, of so many to a row, over `onto` with their corner at `left` and `top`,
+/// cut off at its edges.
+pub(super) fn lay((texels, wide): (&[u8], u32), onto: &mut Frame, (left, top): (i64, i64)) {
+    let (across, high) = (i64::from(onto.width), i64::from(onto.height));
+    let Pixels::Bytes(into) = &mut onto.pixels else {
+        return;
+    };
+    // What of a row is inside.
+    let [first, end] = [-left, across - left].map(|x| x.clamp(0, i64::from(wide)) as usize * 4);
+    let rows = texels.chunks_exact(wide as usize * 4).zip(top..);
+    for (row, y) in rows.filter(|(_, y)| (0..high).contains(y)) {
+        let at = (y * across + left.max(0)) as usize * 4;
+        into[at..at + end - first].copy_from_slice(&row[first..end]);
+    }
 }
 
 /// `textoverlay`'s own padding, from the frame's edge to the words.
@@ -243,21 +249,9 @@ fn fitted(spec: &Spec) -> Result<Frame, String> {
         "bottom" => room.1 - tall,
         _ => (room.1 - tall) / 2,
     };
-    if let Pixels::Bytes(bytes) = &mut whole.pixels {
-        let row = |width: u32| width as usize * 4;
-        for (line, into) in sheet
-            .chunks_exact(row(room.0))
-            .skip(from as usize)
-            .take(tall as usize)
-            .zip(
-                bytes
-                    .chunks_exact_mut(row(spec.width))
-                    .skip((top + down) as usize),
-            )
-        {
-            into[row(left)..row(left) + line.len()].copy_from_slice(line);
-        }
-    }
+    let [from, to] = [from, from + tall].map(|y| (y * room.0) as usize * 4);
+    let at = (left.into(), (top + down).into());
+    lay((&sheet[from..to], room.0), &mut whole, at);
     Ok(whole)
 }
 

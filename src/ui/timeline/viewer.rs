@@ -9,8 +9,6 @@
 
 mod edge;
 mod landing;
-mod safe;
-mod scopes;
 
 use super::{Desk, Drawn, View, letterbox, node_ctx};
 use crate::render::Fit;
@@ -38,9 +36,6 @@ pub(super) enum Handles {
 #[derive(Debug, Clone, Default)]
 pub(super) struct Viewer {
     pub(super) handles: Handles,
-    /// What to keep clear of the frame's edges is drawn over it.
-    safe: bool,
-    scopes: scopes::Scopes,
     hold: Option<Hold>,
 }
 
@@ -234,13 +229,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let on = letterbox(room, w as f32 / h as f32);
     let first = out.effects.thumbnails.len();
     picture(ui, view, on, out);
-    let upright = h > w;
-    if desk.viewer.safe {
-        safe::show(ui.painter(), on, upright);
-    }
-    let foot = area.max.y - FOOT * 0.5 - 1.0;
-    let size = ui.painter().text(
-        pos2(on.min.x, foot),
+    ui.painter().text(
+        pos2(on.min.x, area.max.y - FOOT * 0.5 - 1.0),
         Align2::LEFT_CENTER,
         format!("{w}×{h}"),
         theme::ui_font(theme::FONT_TINY),
@@ -252,17 +242,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         handles(ui, desk, view, on, out);
     } else {
         desk.viewer.hold = None;
-    }
-
-    // At the frame's right end, or clear of its size where it is as narrow as that.
-    let right = on.max.x.max(size.max.x + 24.0);
-    let safe = &mut desk.viewer.safe;
-    safe::switch(ui, safe, upright, (right, foot), theme);
-    let scopes = &mut desk.viewer.scopes;
-    scopes::switch(ui, &mut scopes.on, (right - 24.0, foot), theme);
-    // Over the handles, which are out of reach under them.
-    if scopes.on {
-        out.levels = Some(scopes::show(ui, scopes, on, room));
     }
 
     // Last, so a mark in the corner is under the hand before a handle there.

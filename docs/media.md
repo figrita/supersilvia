@@ -1599,14 +1599,12 @@ it, so a path outside `assets/` — one somebody typed by hand — still means i
 
 ## Posters
 
-Every file in `assets/` gets one, and every one the project has made: **a small picture made
-out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
-(`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
-is the shape of its loudness, white on nothing so the page tints it. A color look's is one picture
-through it, the same for every look: two people, a sky, leaves and a ramp of grays, drawn by
-`video/looks.rs`. The file picker on a node
-draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
-them the same object wherever it is seen.
+Every file in `assets/` gets one, and every one the project has made: **a small picture made out of
+the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across** (`video/look.rs`). A
+clip's is a single frame, a picture's is itself made small, and a sound's is the shape of its
+loudness, white on nothing so the page tints it. A color look's is what it does to every hue, from
+white down to black. The file picker on a node draws it and so do the tiles on the project tab and in
+the Main Input panel, which is what makes them the same object wherever it is seen.
 
 **A file's shape is found beside it, on a worker of its own** (`look::shape`): how long it plays,
 how large and how fast it is, and whether it has sound, from opening it and no more. It is what a

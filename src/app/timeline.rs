@@ -17,7 +17,7 @@ use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, Media, State, View};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -233,25 +233,8 @@ impl App {
             out.effects.navigate = None;
             self.open_workspace(workspace);
         }
-        if let Some(levels) = out.levels {
-            self.draw_levels(ui, node, levels);
-        }
         self.apply_canvas(ui, out.effects);
         true
-    }
-
-    /// Put the levels of a timeline's picture in their slot, once there is what counts them.
-    fn draw_levels(&self, ui: &eframe::egui::Ui, node: NodeId, levels: Levels) {
-        let Some(viewer) = &self.viewer else {
-            return;
-        };
-        let ctx = ui.ctx().clone();
-        let made = move || ctx.request_repaint();
-        let Levels { rect, slot, places } = levels;
-        let published = self.link.published();
-        if let Some(drawn) = viewer.scopes_callback(published, rect, node, places, made) {
-            ui.painter().set(slot, drawn);
-        }
     }
 
     /// How this timeline is being looked at: what is selected, and what its panel is for.

@@ -331,7 +331,7 @@ fn the_search_holds_effects_and_is_put_away() {
         ("heart", "mask", true),
         ("green screen", "chromakey", true),
         ("white balance", "coloradjust", true),
-        ("vintage", "lut", true),
+        ("cinematic", "lut", true),
     ] {
         tab.click(EFFECT);
         tab.type_text(words);

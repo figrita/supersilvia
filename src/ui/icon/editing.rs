@@ -99,22 +99,6 @@ pub(super) fn paint(painter: &Painter, grid: &Grid, s: f32, icon: Icon, stroke: 
             block(painter, frame.with_max_y(c.y + stroke.width * 0.5), color);
             painter.rect_stroke(frame, 1, stroke, StrokeKind::Inside);
         }
-        Icon::Safe => {
-            for half in [0.4, 0.2] {
-                let frame = Rect::from_center_size(c, Vec2::splat(2.0 * grid.whole(half * s)));
-                painter.rect_stroke(frame, 1, stroke, StrokeKind::Inside);
-            }
-        }
-        Icon::Scopes => {
-            let foot = c.y + grid.whole(0.38 * s);
-            for (x, high) in [(-0.4_f32, 0.34), (-0.18, 0.76), (0.04, 0.52), (0.26, 0.2)] {
-                let left = c.x + x.signum() * grid.whole(x.abs() * s);
-                let wide = grid.whole(0.14 * s).max(stroke.width);
-                let top = foot - grid.whole(high * s);
-                let bar = Rect::from_min_max(pos2(left, top), pos2(left + wide, foot));
-                block(painter, bar, color);
-            }
-        }
         Icon::Eyedropper => {
             // `along` its length from the tip, which is at the lower left, and `side` across it.
             let p = |along: f32, side: f32| {
