@@ -22,7 +22,7 @@ use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
-use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Row, RowId, Source, Timeline};
 use supersilvia::ui::theme::Theme;
 use window::{Window, app_on, renderer};
 
@@ -1513,6 +1513,56 @@ fn clips_pasted_into_another_project_bring_their_files() {
     tab.until("pasted again", |tab| tab.timeline().clips().count() == 6);
     let starts: Vec<_> = tab.timeline().clips().map(|c| c.start).collect();
     assert_eq!(starts[3..], [135, 180, 210]);
+}
+
+/// Pasted where somebody is talking, they move nothing else though the timeline ripples, and that is
+/// said of this way in too.
+#[test]
+fn clips_pasted_from_another_project_move_nothing_under_somebody_talking() {
+    let away = Away::new("paste-under");
+    let mut tab = Tab::new();
+    tab.another_project(away.0.join("one"));
+    let app = tab.h.state_mut();
+    app.import_asset(&away.0.join("a.png")).unwrap();
+    let still = |id, start| {
+        Clip::new(
+            ClipId(id),
+            Source::Picture("assets/a.png".into()),
+            start,
+            60,
+        )
+    };
+    tab.put(still(10, 0));
+    tab.select(&[10]);
+    tab.send(egui::Event::Copy);
+
+    tab.another_project(away.0.join("two"));
+    tab.put(still(10, 0));
+    tab.put(still(11, 60));
+    let [picture, sound] = ["assets/talk.mp4"; 2].map(String::from);
+    for (id, source, at) in [
+        (20, Source::Video(picture), 0),
+        (22, Source::Sound(sound), 9),
+    ] {
+        let mut row = Row::new(RowId(id), source.kind());
+        let mut clip = Clip::new(ClipId(id + 1), source, 30, 80);
+        clip.link = Some(30);
+        row.clips = vec![clip];
+        tab.edit(vec![Change::AddRow { row, at }]);
+    }
+    let was: Vec<_> = tab.timeline().clips().cloned().collect();
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    tab.seek(1.5);
+    tab.paste();
+    tab.until("pasted", |tab| tab.timeline().clips().count() == 5);
+    let now: Vec<_> = tab.timeline().clips().cloned().collect();
+    assert!(was.iter().all(|clip| now.contains(clip)));
+    let said = tab.h.state().toast().unwrap_or_default();
+    assert!(
+        said.contains("Ripple moves nothing here. talk.mp4"),
+        "{said}"
+    );
 }
 
 /// Nothing but patches is nothing to paste, and a file that is gone is a clip that is not

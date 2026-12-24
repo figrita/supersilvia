@@ -137,7 +137,7 @@ impl Acts<'_, '_> {
     /// it is of the film's clip there, and the playhead goes with its picture where that goes.
     pub fn trim(&mut self, end: End) {
         let edit = self.trimmed(end);
-        let goes = end == End::Start && edit.gap_for.is_none();
+        let goes = end == End::Start && edit.stays_for.is_none();
         let start = self.trims(end).filter(|_| goes);
         let start = start.and_then(|id| Some(self.timeline().clip(id)?.start));
         self.change(edit);

@@ -454,7 +454,7 @@ fn a_shot_that_goes_under_somebody_talking_leaves_a_gap() {
             (marks(&timeline), vec![at])
         );
         let stays = Along {
-            gap_for: Some(talk),
+            stays_for: Some(talk),
             ..keyed(&[50, 150, 250])
         };
         assert_eq!(along, stays);
@@ -480,73 +480,125 @@ fn a_shot_that_goes_under_somebody_talking_leaves_a_gap() {
     for timeline in [others.to_vec(), vec![mute, logo]].concat() {
         let (then, along) = without(&timeline, &gone);
         assert_eq!(on(&then, Picture, 0), two);
-        assert_eq!((along.gap_for, went(&along).len()), (None, 2));
+        assert_eq!((along.stays_for, went(&along).len()), (None, 2));
     }
     // It goes with the shot where it is chosen as well.
     let (then, along) = without(&talk, &BTreeSet::from([shot(1), clip]));
-    assert_eq!((on(&then, Picture, 0), along.gap_for), (two, None));
+    assert_eq!((on(&then, Picture, 0), along.stays_for), (two, None));
 
     // Each of several by itself, as they would one after another.
     let (then, along) = without(&talk, &BTreeSet::from([shot(0), shot(1)]));
     assert_eq!(on(&then, Picture, 0), [(100, 200)]);
     assert_eq!(
-        (on(&then, Picture, 2), along.gap_for),
+        (on(&then, Picture, 2), along.stays_for),
         (vec![(0, 210)], Some(clip))
     );
     // After the last there is no gap to tell of, and what is said there stays all the same.
     let (timeline, _) = talking(&said(), (190, 400));
     let (then, along) = without(&timeline, &BTreeSet::from([shot(2)]));
     assert_eq!(
-        (on(&then, Picture, 1), along.gap_for),
+        (on(&then, Picture, 1), along.stays_for),
         (LINES.to_vec(), None)
     );
     // There is one before the last where its start is trimmed.
     for (end, is_gap) in [(End::Start, true), (End::Finish, false)] {
         let mut along = Along::default();
         trimming(&timeline, shot(2), end, 250, Some(&mut along), ten);
-        assert_eq!(along.gap_for.is_some(), is_gap);
+        assert_eq!(along.stays_for.is_some(), is_gap);
     }
 }
 
-/// One that is made shorter there is as it is with nothing going along, and one made longer takes the
-/// rest along as ever.
-#[test]
-fn a_shot_made_shorter_under_somebody_talking_leaves_a_gap() {
-    let (timeline, talk) = talking(&said(), (50, 260));
-    let two = |timeline: &Timeline| edit::pacing(timeline, shot(1), 2.0, ten);
-    let ((source, shape), plain) = (video(), |changes: Vec<Change>| after(&timeline, &changes));
-    let mut along = [(); 4].map(|()| Along::default());
-    let [end, start, speed, file] = &mut along;
-    for (rippled, alone) in [
-        (
-            trimming(&timeline, shot(1), End::Finish, 160, Some(end), ten),
-            edit::trimming(&timeline, shot(1), End::Finish, 160, ten),
-        ),
-        (
-            trimming(&timeline, shot(1), End::Start, 140, Some(start), ten),
-            edit::trimming(&timeline, shot(1), End::Start, 140, ten),
-        ),
-        (
-            resizing(&timeline, shot(1), Some(speed), two),
-            two(&timeline),
-        ),
-        (
-            replacing(&timeline, shot(1), (&source, shape), Some(file)),
-            edit::replacing(&timeline, shot(1), &source, shape),
-        ),
-    ] {
-        assert!(!rippled.is_empty());
-        assert_eq!(plain(rippled), plain(alone));
-    }
-    assert_eq!(along.map(|along| along.gap_for), [Some(talk); 4]);
+/// One edit, rippling or not.
+type Way<'a> = &'a dyn Fn(&Timeline, Option<&mut Along>) -> Vec<Change>;
 
-    let mut along = Along::default();
-    let longer = trimming(&timeline, shot(1), End::Finish, 230, Some(&mut along), ten);
-    let film = on(&plain(longer), Picture, 0);
-    assert_eq!(
-        (film, along.gap_for),
-        (back_to_back(&[100, 130, 100]), None)
-    );
+/// Everything else that takes time out there or puts it in is as it is with nothing going along: a
+/// shot made shorter or longer, and one put in. With nobody talking each of them ripples.
+#[test]
+fn whatever_is_done_to_a_shot_under_somebody_talking_moves_nothing_else() {
+    let timeline = said();
+    let (under, talk) = talking(&timeline, (50, 260));
+    let lifted = Lifted::of(&timeline, &BTreeSet::from([shot(2)]));
+    let two = BTreeSet::from([shot(0), shot(1)]);
+    let trims =
+        |end, to| move |on: &_, along: Option<&mut _>| trimming(on, shot(1), end, to, along, ten);
+    let paces = |to| {
+        move |on: &_, along: Option<&mut _>| {
+            resizing(on, shot(1), along, |on| edit::pacing(on, shot(1), to, ten))
+        }
+    };
+    let ways: [(&str, Way<'_>); 12] = [
+        ("a later start", &trims(End::Start, 140)),
+        ("an earlier start", &trims(End::Start, 90)),
+        ("an earlier end", &trims(End::Finish, 160)),
+        ("a later end", &trims(End::Finish, 230)),
+        ("faster", &paces(2.0)),
+        ("slower", &paces(0.5)),
+        ("a shorter file", &|on, along| {
+            let (source, shape) = video();
+            replacing(on, shot(1), (&source, shape), along)
+        }),
+        ("let go of", &|on, along| {
+            placing(on, &[video()], (110, 0), along).0
+        }),
+        ("added", &|on, along| adding(on, &[video()], 110, along).0),
+        ("pasted", &|on, along| pasting(on, &lifted, 110, along).0),
+        ("doubled", &|on, along| duplicating(on, &two, along).0),
+        ("frozen", &|on, along| {
+            freezing(on, shot(1), 130, along).unwrap().0
+        }),
+    ];
+    let keys = [50, 150, 250];
+    for (name, way) in ways {
+        let mut along = keyed(&keys);
+        let rippled = way(&under, Some(&mut along));
+        assert!(!rippled.is_empty(), "{name}");
+        assert_eq!(rippled, way(&under, None), "{name}");
+        let stays = Along {
+            stays_for: Some(talk),
+            ..keyed(&keys)
+        };
+        assert_eq!(along, stays, "{name}");
+        let then = after(&under, &rippled);
+        assert_eq!(marks(&then), marks(&under), "{name}");
+        for line in &under.outward(Picture)[1].clips {
+            assert_eq!(then.clip(line.id), Some(line), "{name}");
+        }
+
+        let mut along = keyed(&keys);
+        let rippled = way(&timeline, Some(&mut along));
+        assert_ne!(rippled, way(&timeline, None), "{name}");
+        assert_eq!(along.stays_for, None, "{name}");
+        assert_ne!(along, keyed(&keys), "{name}");
+    }
+
+    // Nothing goes along, so an end that is drawn out catches on what is after it.
+    let ends = |on: &_| catches(on, shot(1), End::Finish, 0).contains(&300);
+    assert_eq!([&timeline, &under].map(ends), [false, true]);
+}
+
+/// Time goes in where somebody begins or ends talking, since all of that goes along or none does,
+/// and where there is room for a shot none has to.
+#[test]
+fn a_shot_put_in_beside_somebody_talking_goes_in() {
+    for (talk, goes) in [((100, 260), (160, 320)), ((50, 100), (50, 100))] {
+        let (timeline, _) = talking(&said(), talk);
+        let mut along = keyed(&[50, 150, 250]);
+        let (changes, ids) = placing(&timeline, &[video()], (100, 0), Some(&mut along));
+        let then = after(&timeline, &changes);
+        assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 60, 100, 100]));
+        assert_eq!(on(&then, Picture, 2), [goes]);
+        assert_eq!(then.clip(ids[0]).unwrap().start, 100);
+        assert_eq!(went(&along), [(50, 50), (150, 210), (250, 310)]);
+        assert_eq!(along.stays_for, None);
+    }
+
+    let (timeline, _) = talking(&said(), (50, 260));
+    let gap = after(&timeline, &edit::removing(&timeline, &set(&[shot(1).0])));
+    let mut along = keyed(&[50, 150, 250]);
+    let (changes, _) = placing(&gap, &[video()], (100, 0), Some(&mut along));
+    let then = after(&gap, &changes);
+    assert_eq!(on(&then, Picture, 0), [(0, 100), (100, 160), (200, 300)]);
+    assert_eq!(along, keyed(&[50, 150, 250]));
 }
 
 /// The clip that is on `at` on the row this far out.

@@ -261,7 +261,7 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     let open = acts.open();
     let closes = row.map(|row| acts.closing(row, at));
     // One that has to stay says so when it is asked to close.
-    let closes = closes.filter(|e| open && (!e.changes.is_empty() || e.gap_for.is_some()));
+    let closes = closes.filter(|e| open && (!e.changes.is_empty() || e.stays_for.is_some()));
     let chosen = entry(ui, "Close this gap", None, closes.is_some());
     if let Some(edit) = closes.filter(|_| chosen) {
         acts.edit(edit);

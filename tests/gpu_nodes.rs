@@ -2426,6 +2426,32 @@ fn a_revolve_is_as_wide_as_its_picture() {
     );
 }
 
+/// A Blur is soft as it is added: on a picture 1080 high a hard edge is spread over six texels
+/// or more, with no step in it that is a fifth of the way from one side to the other.
+#[test]
+fn a_blur_is_soft_as_it_is_added() {
+    let mut g = Graph::new();
+    let edges = add(&mut g, "checkerboard");
+    let blur = add(&mut g, "blur");
+    let out = add(&mut g, "output");
+    for (from, to) in [(edges, blur), (blur, out)] {
+        g.connect(PortRef::new(from, "output"), PortRef::new(to, "input"))
+            .unwrap();
+    }
+    let pixels = rendered(&g, out, 1080);
+    // A row through the middle of a square.
+    let row: Vec<u8> = (0..1080).map(|x| red_at(&pixels, 1080, x, 30)).collect();
+    let steepest = row.windows(2).map(|w| w[0].abs_diff(w[1])).max();
+    assert!(steepest.is_some_and(|s| 0 < s && s < 51), "{steepest:?}");
+    let between = |v: &u8| (1..255).contains(v);
+    let edge = row
+        .iter()
+        .skip_while(|v| between(v))
+        .skip_while(|v| !between(v));
+    let wide = edge.take_while(|v| between(v)).count();
+    assert!((6..20).contains(&wide), "{wide} texels");
+}
+
 // ------------------------------------------------- the unglamorous four, on the GPU
 
 /// A field that is `value` at every point: an `rgba`'s red channel, read back out by a `red`.
@@ -3543,6 +3569,10 @@ fn a_probe_counts_a_blurs_nine_taps_exactly() {
     let mut g = Graph::new();
     let cb = add(&mut g, "checkerboard");
     let blur = add(&mut g, "blur");
+    g.get_mut(blur)
+        .unwrap()
+        .options
+        .insert("size", "3x3".into());
     let out = add(&mut g, "output");
     g.connect(PortRef::new(cb, "output"), PortRef::new(blur, "input"))
         .unwrap();

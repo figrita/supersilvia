@@ -8,7 +8,7 @@
 //! is used as it is, and the clips go down when all of them are. A patch is a workspace of its
 //! project and does not come.
 
-use super::arrivals::Files;
+use super::arrivals::{Files, not_rippling};
 use crate::app::App;
 use crate::app::files::{FileAsk, pasted_with};
 use crate::command::Command;
@@ -176,9 +176,13 @@ impl App {
         let ids: BTreeSet<ClipId> = ids.into_iter().collect();
         let (fps, end) = (timeline.fps, end_of(&changes, &ids).unwrap_or(at));
         let edit = Edit::new("Paste clips", changes).along(along);
+        let stays = not_rippling(timeline, &edit);
         if let Err(e) = self.apply(Command::EditTimeline { node, edit }) {
             self.fail(format!("not pasted: {e}"));
             return;
+        }
+        if let Some(stays) = stays {
+            self.say(stays);
         }
         let was = self.link.snapshot().heads.get(&node).map(|head| head.at);
         let desk = self.desks.entry(node).or_default();
