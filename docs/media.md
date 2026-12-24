@@ -27,7 +27,7 @@ and a screen come back as *None* and the monitor off, so a project opens having 
 device; a Syphon server or an NDI source is another app's picture, so it is taken up
 again as soon as it runs, unless [the project came from
 elsewhere](architecture.md#what-a-project-may-use-of-this-computer) and nobody has turned it on; see
-[decisions.md](decisions.md#the-mixer-does-not-persist-and-the-main-input-does).
+[decisions.md](decisions.md#the-main-inputs-files-come-back-and-its-devices-do-not).
 
 One rule runs it: **`Live::reconcile` is called once a frame with the choice and makes what is
 open match it.** Nothing else opens or closes anything, so switching sources five times in a

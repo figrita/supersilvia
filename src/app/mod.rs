@@ -303,7 +303,7 @@ struct Sending {
     /// Every Output sent out over Syphon or NDI, and the mix while a mark is lit. See
     /// [`crate::render::publish`].
     publisher: crate::render::publish::Publisher,
-    /// The mix's two marks. Session state, as the mixer is: not saved.
+    /// The mix's two marks. Session state: not saved.
     mix: MixOut,
 }
 

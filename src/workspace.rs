@@ -315,8 +315,8 @@ impl std::fmt::Display for LoadWarning {
                 write!(
                     f,
                     "{project} was made from an unfinished save in {}, which is left as it was. \
-                     It may not be everything: cables between workspaces, the MIDI map and the \
-                     Main Input were not in it",
+                     It may not be everything: cables between workspaces, the MIDI map, what \
+                     was on A and B, and the Main Input were not in it",
                     from.display()
                 )?;
                 if !unread.is_empty() {

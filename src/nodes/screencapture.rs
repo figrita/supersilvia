@@ -22,8 +22,8 @@
 //! **No Start button.** Opening the node asks, which is what the panel does when a screen is
 //! chosen on it. *Choose Screen* asks again and *Stop* gives the session up, taking the
 //! desktop's sharing indicator down with it; both are `Action` inputs, so a sequencer can
-//! press either. Nothing is ever resumed from a saved token — see *The mixer does not
-//! persist, and the Main Input does* in docs/decisions.md.
+//! press either. Nothing is ever resumed from a saved token — see *The Main Input's files come
+//! back and its devices do not* in docs/decisions.md.
 
 use crate::graph::NodeId;
 use crate::graph::PortType::Action;

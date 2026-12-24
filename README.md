@@ -52,7 +52,8 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   captures and NDI, Syphon and Spout off. It says what it would use, and you turn it on.
 - **Syphon** on macOS and **Spout** on Windows, to receive from and send to other apps on the
   same computer.
-- **A two-deck mixer** with an A/B crossfade, Blackout and Freeze.
+- **A two-deck mixer** with an A/B crossfade, Blackout and Freeze. A project remembers what is on
+  its decks.
 - **Picture windows.** Any picture can pop out into its own window or go fullscreen on a
   projector.
 - **Workspaces.** A project holds several graphs as tabs, and cables can cross between them.

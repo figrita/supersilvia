@@ -3857,9 +3857,8 @@ method are playing the instrument, like a press on a button or a pan of the canv
 of them is a `Command` and none enters the undo history. That is also what keeps undo — which
 rebuilds every Output — from ever touching what is on air: an edit undone puts the graph
 back and leaves the decks where they were, and an Output deleted and then undone comes back
-*off* the deck, because putting it on was never an edit either. The decks and the settings
-are the rig's, so they are in `project.ssp` beside the session and reconciled against the
-graph the same way.
+*off* the deck, because putting it on was never an edit either. The decks, the fade and the
+method are in `project.ssp` beside the session and reconciled against the graph the same way.
 
 **On air outranks closed.** An Output on a deck, and everything feeding it, is live whatever
 its workspaces' tabs are doing. The alternative — closing the live deck's tab freezes the
@@ -5368,30 +5367,49 @@ have to live in it too; third-party safe wrappers such as the `screencapturekit`
 are not in the lock, cover only part of this and are `unsafe` inside; and a Swift or
 Objective-C shim built by a build script, which is a second language.
 
-### The mixer does not persist, and the Main Input does
+### A project remembers what is on its decks
 
-**Chosen.** Which Output is on air, where the fade is, which crossfade, which resolution,
-whether Blackout or Freeze holds and whether the mix is painted behind the canvas are **not
-written to the project**; each starts at its default every run, and Open and New start each at
-its default too. What the Main Input plays and how it is tuned **is**, as silvia's is:
-the manifest carries it, and Open brings back a clip, a sound file, the gain, the band tuning
-and the thresholds, and leaves a camera, a capture device, a screen and the monitor off.
+**Chosen.** Save writes which Output is on each deck, where the fade is and which crossfade
+method, in `project.ssp`, and Open puts them back. Blackout, Freeze, the mix's resolution and
+*Project to background* are **not written**: each is at its default whenever a project opens.
+Nor is where the mix goes — its picture window, its NDI and Syphon marks — which is this run's.
 
-The mixer is a hand on an instrument. A project opens the same on any machine with nothing
-already on air and the canvas not already covered by a mix; reopening last week's set to find a
-deck live is not a saved setting, it is a surprise in front of an audience.
+**What is on the decks is part of a set.** A project saved with a picture playing and opened on
+black looks broken, and says nothing about why. Against it stands that the mixer is a hand on
+an instrument, and that last week's deck found live is a surprise in front of an audience. No
+audience sees it: what Open puts back is in the Main Mixer's preview alone, since no project
+opens a window, sends the mix or covers the canvas. Where a person has the mix on a screen or
+going out in this run, [Open asks first](#quit-open-and-new-ask-while-the-show-is-going-out). A
+timeline on a deck is heard on the speakers, as the one in front is.
+
+**A hand on the mixer is still not an edit.** It makes no undo step and does not mark the
+project unsaved: a set would be unsaved from its first fade to its last, and the mark would
+stop meaning that work can be lost. The decks are written by whichever save comes, an
+autosave's included, and a project closed without one opens with the decks of the last. That is
+the rule the tabs, the MIDI map and the Main Input keep.
+
+**Blackout and Freeze are a moment's.** Either saved would open a project on a black or a still
+picture whose cause is a press somebody made last week.
+
+**The resolution is the display's.** *Match display*, the default, is the size of the display
+plugged in; a size written on one computer would be the wrong one on the next.
+
+**Save as carries the whole mixer**, what is not saved too. Only the folder changes, so the
+show goes on over it.
+
+### The Main Input's files come back and its devices do not
+
+**Chosen.** What the Main Input plays and how it is tuned is in the manifest, as silvia's is.
+Open brings back a clip, a sound file, the gain, the band tuning and the thresholds, and leaves
+a camera, a capture device, a screen and the monitor off.
 
 The Main Input is the patch's source. A set built against a clip is that clip, and a tuning
 set for a track is part of the set; opening the project to find the clip gone and the bands at
 their defaults is the patch coming back broken. The line silvia draws, and the one kept here,
 is at the device: a camera switched on, a microphone opened or a portal picker put up by Open
 is something nobody asked for tonight, so those come back as *None* and a hand chooses them
-again. Choosing a source is still not an edit, so it is not a command, is not undone and does
-not mark the project unsaved.
-
-This went round twice. Both rode in the manifest first on the argument that *the show travels
-with the project*; then neither did, on the argument that the rig is the room and not the
-patch. The mixer is the room. The Main Input's files and tuning are the patch.
+again. Choosing a source is not an edit, so it is not a command, is not undone and does not
+mark the project unsaved.
 
 It follows that **screen capture always asks**. The portal offers a restore token that would
 resume the same window with no dialog; it is thrown away, and the portal is asked to remember
@@ -5430,13 +5448,11 @@ on then off; a momentary one sends 127 while held and 0 on release, which is a h
 flash. Rejected: a CC flipping on any value above zero, which a momentary button would flip
 twice per press.
 
-**The binding persists and the position does not.** The map is project data — a binding names
+**The bindings persist and a held press does not.** The map is project data — a binding names
 this project's controls — so `{"mixer": "balance"}`, `"blackout"` and `"freeze"` ride in
-`project.ssp` beside the port rows. Where the fade *is*, and whether a press holds, stays
-session state, by [the rig
-decision](#the-mixer-does-not-persist-and-the-main-input-does):
-opening a project with the fader bound to CC 1, the fade at deck A and nothing held is what a
-set should open to.
+`project.ssp` beside the port rows. Where the fade *is* rides there too, and whether a press
+holds [does not](#a-project-remembers-what-is-on-its-decks): a set opens with the fader bound to
+CC 1, the fade where it was saved and nothing held.
 
 **It is written where a control write is written, without the bus.** The synth moves the plan's
 balance on the tick the CC arrives, keeps it across a plan built before the editor saw it, and
@@ -5469,8 +5485,8 @@ an Output, not the show, and a performer watching one while the room is black is
 mix as it stands on the next frame rather than the one from before the black. Freeze has
 nothing to draw: the frame it holds is the one it shows.
 
-**Not saved and not an edit**, by the rig decision above; both start off at launch and on
-Open and New.
+**Not saved and not an edit**, by [the decision above](#a-project-remembers-what-is-on-its-decks);
+both start off at launch and on Open and New.
 
 ### Quit, Open and New ask while the show is going out
 
@@ -6552,9 +6568,10 @@ nothing during it reads as broken.
 **None of the portal code is duplicated.** `platform/linux/screen.rs` is a module rather than
 a method on the panel, so the node calls the same `ask`, polls the same `Pending` and holds
 the same `Cast`; one runtime for the process, the session outliving the pipeline and the
-restore token thrown away all hold unchanged. **A node asks every run too**, which is *The rig
-does not persist* applied to a node: being silently handed last week's window is the surprise
-that decision is about, wherever the picker was opened from.
+restore token thrown away all hold unchanged. **A node asks every run too**, which is [the
+Main Input's rule](#the-main-inputs-files-come-back-and-its-devices-do-not) applied to a node:
+being silently handed last week's window is the surprise that decision is about, wherever the
+picker was opened from.
 
 **`cargo test` never puts a picker on anybody's desktop.** The node asks on its first tick, so
 `tests/reset.rs` names it beside the camera and the microphone as one it does not instantiate,
@@ -6982,7 +6999,7 @@ are named there.
 draws each frame into its shared `IOSurface` itself with a picture window's blit, on a thread
 of its own, publishing once the GPU has finished. The framework is vendored, arm64 only, built
 from a pinned commit of `main` and linked by `build.rs`. An Output's Syphon option is saved
-with the project; the mix's mark is not, as the mixer is not. See
+with the project; the mix's mark is not, since no project sends the mix by being opened. See
 [rendering.md](rendering.md#syphon) and [ui.md](ui.md#syphon).
 
 **Rejected: the framework's `SyphonMetalServer`.** It copies a texture handed to it on a

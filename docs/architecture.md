@@ -957,7 +957,8 @@ folder, and a workspace *leaves* a project by export and *enters* one by import.
 
 ```text
 friday/
-  project.ssp          the workspaces in project order, the two counters, the glue
+  project.ssp          the workspaces in project order, the two counters, the glue,
+                       the MIDI map, the decks and the Main Input
   workspaces/
     tunnel.ssw         one workspace: kind, name, blurb, its nodes and the cables between them
     tunnel.png         a picture of it, written a frame or two after each save
@@ -1051,20 +1052,26 @@ Everything remembered lives in one of three places, and one question decides whi
 | tier | file | test for membership |
 | --- | --- | --- |
 | **workspace** | `workspaces/*.ssw` | changes what the workspace *is*. Export it to another project and this must come with it: its nodes, its cables, its name, kind, blurb and layout mode. |
-| **project** | `project.ssp` | about the whole patch rather than any one workspace: the order, the glue, the session, the assets, the MIDI map, what the Main Input plays and how it is tuned. |
+| **project** | `project.ssp` | about the whole patch rather than any one workspace: the order, the glue, the session, the assets, the MIDI map, which Output is on each deck, the fade and the crossfade, what the Main Input plays and how it is tuned. |
 | **preferences** | `preferences.json` | about the person. Two people opening the same project may reasonably disagree, and the project still means the same thing: the window, the Status box, the recent list, whether each side panel is folded, which projects may use this computer's camera. |
 
-There is a fourth kind, and it is the one that is written **nowhere**: the **rig**. Which
-Output is on a deck, where the fade is, which crossfade and resolution, whether the mix is
-painted behind the canvas, and which camera, capture device or screen the Main Input has open.
-All of it starts at its default every run. The Main Input's clip, sound file and tuning are
-the project's and ride in the manifest; Open brings those back and switches no device on
-(`MainInput::restored`).
+There is a fourth kind, and it is the one that is written **nowhere**: the **rig**. The mix's
+resolution, whether it is painted behind the canvas, whether Blackout or Freeze holds, which
+pictures have a window, where the mix is sent, and which camera, capture device or screen the
+Main Input has open. All of it starts at its default every run. The Main Input's clip, sound
+file and tuning are the project's and ride in the manifest; Open brings those back and switches
+no device on (`MainInput::restored`).
 
-That is a decision and not an omission: a project is the patch, and the rig is what is in the
-room tonight. A project opens the same on any machine, on a laptop with no camera, with
-nothing already on air and the canvas not already covered by a mix. See
-[decisions.md](decisions.md#the-mixer-does-not-persist-and-the-main-input-does).
+That is a decision and not an omission: a project is the set, and the rig is what is in the
+room tonight. A project opens the same on any machine, on a laptop with no camera, with its
+decks as they were saved and the mix neither sent nor over the canvas. See
+[what is on the decks](decisions.md#a-project-remembers-what-is-on-its-decks) and
+[the Main Input's devices](decisions.md#the-main-inputs-files-come-back-and-its-devices-do-not).
+
+**The decks are saved and never unsaved.** `Project` holds the [`Mixer`](rendering.md#the-mixer),
+every save writes the part of it that is the project's, and a deck naming an Output the graph
+does not hold is emptied on both sides of the file (`Mixer::reconcile`). A claim, a fade and a
+method are not commands, so none makes an undo step or an unsaved mark.
 
 The test settles arguments that otherwise recur. A layout mode is workspace data, because a
 workspace laid out as a strip *is* laid out as a strip for whoever opens it; what would be a
@@ -1390,7 +1397,7 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   recovered*, or *Recovered* for one in the temp folder — with the media beside it, and every
   node under the id it had, so a timeline plays the patches it did. Empty workspaces are skipped, and the folder itself is only read.
   The glue never reached the disk, so the problems list says that cables between workspaces,
-  the MIDI map and the Main Input are not in it. **The launch does the same by itself** for
+  the MIDI map, the decks and the Main Input are not in it. **The launch does the same by itself** for
   `Untitled` in the projects folder and every `supersilvia-scratch-*` in the system temp
   folder that is this user's own and no link, since every user of a Linux machine writes in the
   one temp folder, each into a project of its own, and only once: `.recovered` in the projects folder
@@ -1407,7 +1414,8 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   `NUL`, `COM1` — takes a `_` before it.
 - Save as… copies the folder — the media, the pictures, `renders/`,
   `recordings/` and `snaps/`, which are the person's own work — but not `cache/`, which the copy
-  makes again on demand the first time a clip plays, nor `.autosave/`.
+  makes again on demand the first time a clip plays, nor `.autosave/`. The mixer goes over as it
+  stands, Blackout and Freeze too, so a show on a screen goes on.
 - **Save also asks for a picture of every open workspace** — the workspace's first Output in id
   order, or the selected preview Output when it is on that workspace. It is *asked for*: the
   readback lands a frame or two later, because [nothing waits on the GPU for a picture of
@@ -1425,7 +1433,7 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   time. A document undone back to the save has its autosave deleted, and so does every
   successful Save — Save as deletes the old folder's too and copies none — and a *Don't save* in
   the question. The autosave's own file names are its own, since only its graph, session,
-  MIDI map and Main Input are ever read back, and it copies no media: it refers to
+  MIDI map, decks and Main Input are ever read back, and it copies no media: it refers to
   `assets/` as the project does. *Don't save* on the way to Open or New deletes it only once the
   other project is on screen, so cancelling the dialog in between leaves the edits backed up.
   A write that fails is said once, as every failure is, and tried again every thirty seconds

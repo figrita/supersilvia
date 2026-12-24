@@ -1116,7 +1116,7 @@ impl App {
     }
 
     /// Make a project at `root` and open it: one empty workspace, or the workspace this file's
-    /// text holds in its place.
+    /// text holds in its place, with its Output on deck A.
     fn make_project(&mut self, root: std::path::PathBuf, first: Option<&str>) {
         if self.refuse_while_rendering() {
             return;
@@ -1132,6 +1132,10 @@ impl App {
             match project.import_workspace_text(text, "", None, &mut graph) {
                 Ok(_) => {
                     graph.remove_workspace(empty);
+                    if let Some(output) = graph.shown_output(graph.default_workspace()) {
+                        let mixer = project.mixer_mut();
+                        mixer.claim(crate::mixer::Channel::A, output);
+                    }
                 }
                 Err(e) => log::error!("the first project's patch would not load: {e}"),
             }
@@ -1422,10 +1426,6 @@ impl App {
             // canvas. Every other new project is empty.
             self.make_project(root.clone(), Some(crate::examples::FIRST_PROJECT));
             if self.project.root() == root {
-                let first = self.doc.graph().default_workspace();
-                if let Some(output) = self.doc.graph().shown_output(first) {
-                    self.show_on(crate::mixer::Channel::A, output);
-                }
                 self.media
                     .set_status(format!("new project at {}", root.display()));
             }

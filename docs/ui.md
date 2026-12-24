@@ -3572,9 +3572,8 @@ exactly as a node's control does. Each wears the same dot — after the fade's c
 balance bound to CC 1 ch 1`, and on a press's top-left corner, `Blackout bound to Note C2
 ch 10` — and its row in the window names *Main Mixer*, a link that unfolds the panel, and the
 control, with the `✕` that forgets it. The binding is saved with the project as the others
-are; the fade's position and whether a press holds are not, since [the mixer does not
-persist](decisions.md#the-mixer-does-not-persist-and-the-main-input-does). See
-[media.md](media.md#the-map).
+are, and so is where the fade is; whether a press holds [is
+not](decisions.md#a-project-remembers-what-is-on-its-decks). See [media.md](media.md#the-map).
 
 **A fader out of pick-up wears a ghost.** With [soft takeover](#the-preferences-window) on, a
 CC whose value disagrees with its control moves nothing until the fader passes the control's
@@ -4168,8 +4167,8 @@ them ([rendering.md](rendering.md#the-mixer)). A held press is lit, with a `●`
 its name at a fixed width, so lighting moves nothing: Freeze is filled with the accent, and
 Blackout with [the danger color](design-system.md#one-danger-color) inside a two-pixel edge, so
 a black show is an alarm and a frozen one is a state. Each is a named `Response`, *Blackout* and *Freeze*, selected
-while it holds. They are rig controls, as the fade is: not saved, not undo steps, off at every
-launch and on every Open and New, and `Alt` + click binds one to a MIDI note — it learns, wears
+while it holds. They are not saved, not undo steps, off at every launch and on every Open and
+New, and `Alt` + click binds one to a MIDI note — it learns, wears
 the learning ring and then the dot on its top-left corner, and does not press on the way. Then
 the **Crossfade** method, and **Projection**: the mix's resolution, the [resolution picker](#options-and-the-file-button) with two entries above its
 strip — *Match display*, the default, which names the smallest display's size beside it
@@ -4181,6 +4180,11 @@ off a node's canvas. Then *Project to background*,
 the panel has the room and icons alone when it is narrow — and **Send** — *NDI®*, and *Syphon* on a Mac or *Spout* on Windows — each lit while what it
 asks for holds. The status line is not here: it is in the Status box, and it still
 describes the selected Output.
+
+**Save writes which Output is on each deck, where the fade is and the Crossfade**, and Open puts
+them back, so a project opens on the picture it was saved with. None of the three makes an undo
+step or marks the project unsaved: they are playing, and whichever save comes next writes them as
+they stand. See [decisions.md](decisions.md#a-project-remembers-what-is-on-its-decks).
 
 **`mixer::show` draws and returns `MixerOutput`; it never mutates**, the same shape as the
 menu and the tab bar. Each gesture is a `MixerAction`, and `App` answers them by writing the
@@ -5185,7 +5189,7 @@ rather than opaque over black, over Syphon and [over NDI](#ndi) alike.
 pop-out and fullscreen pair, drawn by the same `node_widget::picture_mark` — a dot with two arcs
 spreading from it — and named *publish the mix over Syphon* (*over Spout* on Windows). Clicking
 it publishes the mix as `Mix` (`supersilvia - Mix` over Spout), and it is lit while it does;
-clicking it again stops. It is session state, as the mixer is: **not saved**, so every run
+clicking it again stops. It is session state: **not saved**, so every run
 starts with the mix unpublished. The mix is published with the defaults, the convention's row
 order and opaque.
 

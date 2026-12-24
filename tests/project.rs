@@ -11,6 +11,7 @@ use emath::Pos2;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::mixer::{Channel, Method, Mixer, Resolution};
 use supersilvia::project::{self, Active, Project, View};
 use supersilvia::workspace::{self, LoadError, LoadWarning};
 use supersilvia::{App, Command, nodes};
@@ -47,6 +48,23 @@ fn three_workspaces() -> (Graph, [WorkspaceId; 3], NodeId) {
     g.connect(PortRef::new(zoom, "output"), PortRef::new(out, "input"))
         .unwrap();
     (g, [first, second, third], shared)
+}
+
+/// The Output of a graph that has one.
+fn output_of(graph: &Graph) -> NodeId {
+    let mut nodes = graph.iter();
+    nodes.find(|(_, n)| n.def.is_output).unwrap().0
+}
+
+/// One node added to the app's first workspace.
+fn add_node(app: &mut App, slug: &'static str) -> NodeId {
+    app.apply(Command::AddNode {
+        slug,
+        at: Pos2::new(40.0, 40.0),
+        workspace: app.graph().default_workspace(),
+    })
+    .unwrap();
+    app.graph().iter().map(|(id, _)| id).max().unwrap()
 }
 
 fn save(root: &std::path::Path, graph: &Graph) -> Project {
@@ -1876,6 +1894,10 @@ fn the_first_project_opens_on_a_patch_and_later_ones_are_empty() {
         "it is the project, not an edit"
     );
 
+    let mut again = app_keeping_projects_in(&projects);
+    again.launch(&temp);
+    assert_eq!(again.mixer().a, Some(on_a), "and the next launch has it on");
+
     app.new_project(projects.join("second"));
     assert_eq!(app.project().root(), projects.join("second"));
     assert!(app.graph().is_empty());
@@ -2195,29 +2217,121 @@ fn a_path_inside_a_project_opens_that_project() {
     assert_eq!(app.graph().len(), 3);
 }
 
-/// **The mixer is not written to the project file, and the Main Input is**, as silvia's
-/// are. Which Output is on air and where the fade is are a hand on the instrument tonight,
-/// so a project opens with nothing on air; what the Main Input plays and how it is tuned
-/// comes back, except a device, which is switched on by a hand and not by Open.
+/// **What is on the decks, the fade and the crossfade are in the project file, and nothing else
+/// of the mixer is**: a project opens on the picture it was saved with, and never black, frozen
+/// or with the mix over the canvas.
 #[test]
-fn the_mixer_is_not_in_the_project_file_and_the_main_input_is() {
-    use supersilvia::maininput::{AudioSource, VideoSource};
-    use supersilvia::mixer::{Channel, Method, Resolution};
-
+fn a_project_opens_with_its_decks_and_nothing_held() {
     let root = dir("mixer").join("friday");
     let (graph, _, _) = three_workspaces();
-    let out = graph
-        .iter()
-        .find(|(_, n)| n.def.slug == "output")
-        .unwrap()
-        .0;
+    let out = output_of(&graph);
 
     let mut project = Project::new(root.clone());
-    project.mixer_mut().claim(Channel::A, out);
-    project.mixer_mut().set_balance(0.5);
-    project.mixer_mut().method = Method::Checkerboard;
-    project.mixer_mut().resolution = Resolution::Fixed(1920, 1080);
-    project.mixer_mut().background = true;
+    let mixer = project.mixer_mut();
+    mixer.claim(Channel::B, out);
+    mixer.set_balance(0.5);
+    mixer.method = Method::Checkerboard;
+    mixer.resolution = Resolution::Fixed(1920, 1080);
+    (mixer.background, mixer.blackout, mixer.freeze) = (true, true, true);
+    project.save(&graph).unwrap();
+    assert_eq!(
+        manifest(&root)["mixer"],
+        serde_json::json!({"a": null, "b": out.0, "balance": 0.5, "method": "checkerboard"})
+    );
+
+    let (back, _, warnings) = Project::open(root).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let saved = Mixer {
+        b: Some(out),
+        balance: 0.5,
+        method: Method::Checkerboard,
+        ..Mixer::default()
+    };
+    assert_eq!(*back.mixer(), saved);
+}
+
+/// **A deck naming anything but an Output the project holds opens empty**, and a fade past the
+/// end is at the end: the file may be anybody's.
+#[test]
+fn a_deck_that_names_no_output_opens_empty() {
+    let root = dir("mixer-strange").join("friday");
+    let (graph, _, checkerboard) = three_workspaces();
+    save(&root, &graph);
+    let path = root.join(project::MANIFEST);
+    let mut file = manifest(&root);
+    file["mixer"] = serde_json::json!({"a": checkerboard.0, "b": 4000, "balance": 1e30});
+    std::fs::write(&path, serde_json::to_string_pretty(&file).unwrap()).unwrap();
+
+    let (back, _, _) = Project::open(root).unwrap();
+    let on_b = Mixer {
+        balance: 1.0,
+        ..Mixer::default()
+    };
+    assert_eq!(*back.mixer(), on_b);
+}
+
+/// **A hand on the mixer is playing and not an edit**: no undo step, nothing unsaved. The next
+/// save writes it whatever it is for, and the synth is handed it on Open.
+#[test]
+fn the_decks_are_written_by_a_save_and_are_never_unsaved() {
+    let root = dir("mixer-played").join("friday");
+    let mut app = App::headless();
+    app.new_project(root.clone());
+    let out = add_node(&mut app, "output");
+    app.save_project().unwrap();
+    let steps = app.undo_len();
+
+    app.show_on(Channel::A, out);
+    app.set_balance(-0.25);
+    app.set_method(Method::RadialWipe);
+    assert!(!app.dirty(), "nothing is unsaved");
+    assert_eq!(app.undo_len(), steps, "and nothing to undo");
+    let mut again = App::headless();
+    again.open_project(root.clone());
+    assert_eq!(again.mixer().a, None, "no save has written it");
+
+    app.save_project().unwrap();
+    app.set_balance(1.0);
+    again.open_project(root);
+    assert_eq!(again.mixer().a, Some(out));
+    assert_eq!(again.mixer().balance, -0.25, "where the save found it");
+    assert_eq!(again.mixer().method, Method::RadialWipe);
+    again.publish_plan();
+    again.tick(1.0 / 60.0);
+    assert_eq!(again.ticked().unwrap().decks(), (Some(out), None));
+
+    again.new_project(dir("mixer-new").join("saturday"));
+    assert_eq!(*again.mixer(), Mixer::default(), "a new one has none");
+}
+
+/// **A Save as changes nothing on the mix**: only the folder is another, and somebody may be
+/// watching.
+#[test]
+fn save_as_leaves_the_mix_as_it_is() {
+    let base = dir("mixer-fork");
+    let mut app = App::headless();
+    app.new_project(base.join("friday"));
+    let out = add_node(&mut app, "output");
+    app.show_on(Channel::A, out);
+    app.set_mix_resolution(Resolution::Fixed(1080, 1920));
+    app.set_blackout(true);
+    let before = app.mixer().clone();
+    app.save_project_as(base.join("saturday"));
+    assert_eq!(app.project().root(), base.join("saturday"));
+    assert_eq!(*app.mixer(), before);
+    let (copy, _, _) = Project::open(base.join("saturday")).unwrap();
+    assert_eq!(copy.mixer().a, Some(out), "and the copy holds its deck");
+}
+
+/// **The Main Input is in the project file.** What it plays and how it is tuned comes back,
+/// except a device, which is switched on by a hand and not by Open.
+#[test]
+fn a_project_opens_with_its_main_input_and_no_device() {
+    use supersilvia::maininput::{AudioSource, VideoSource};
+
+    let root = dir("main-input").join("friday");
+    let (graph, _, _) = three_workspaces();
+    let mut project = Project::new(root.clone());
     let clip = VideoSource::File {
         asset: "assets/gumbasia.webm".to_string(),
     };
@@ -2227,24 +2341,8 @@ fn the_mixer_is_not_in_the_project_file_and_the_main_input_is() {
     project.main_input_mut().levels[1] = 0.25;
     project.save(&graph).unwrap();
 
-    let file = manifest(&root);
-    assert!(
-        file["mixer"].is_null(),
-        "the mixer is not written: {file:?}"
-    );
-    assert_eq!(
-        file["main_input"]["gain"], 2.5,
-        "the Main Input is: {file:?}"
-    );
-
     let (mut back, _, warnings) = Project::open(root.clone()).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    let mixer = back.mixer();
-    assert_eq!(mixer.a, None, "no deck is claimed on opening");
-    assert_eq!(mixer.balance, -1.0);
-    assert_eq!(mixer.method, Method::Blend);
-    assert_eq!(mixer.resolution, Resolution::Display);
-    assert!(!mixer.background);
     let input = back.main_input();
     assert_eq!(input.video, clip, "the clip comes back");
     assert_eq!(input.audio, AudioSource::Video);

@@ -11,8 +11,8 @@
 //! performer build deck B while deck A is on air — a DJ cueing the next record on the deck
 //! that is not playing. See [docs/rendering.md](../docs/rendering.md#the-mixer).
 //!
-//! Pure: what the mixer *is* lives here, in the project's tier of saved state, and
-//! `render/mixer.rs` is what draws it.
+//! Pure: what the mixer *is* lives here, and `render/mixer.rs` is what draws it. The decks, the
+//! fade and the method are saved with the project and the rest is not: see [`Mixer`].
 
 use crate::graph::{Graph, NodeId};
 use serde::{Deserialize, Serialize};
@@ -82,8 +82,7 @@ impl Method {
 /// `Viewport` follows the editor's canvas, capped at 1080 rows, which is silvia's *Match
 /// Viewport*; `Fixed` is any size the resolution picker makes, for a projector whose shape is
 /// known.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Resolution {
     #[default]
     Display,
@@ -139,31 +138,6 @@ pub fn smallest_display(displays: &[(u32, u32)]) -> Option<(u32, u32)> {
         .min_by_key(|&(w, h)| u64::from(w) * u64::from(h))
 }
 
-impl From<Resolution> for String {
-    fn from(r: Resolution) -> Self {
-        match r {
-            Resolution::Display => "display".to_string(),
-            Resolution::Viewport => "viewport".to_string(),
-            Resolution::Fixed(w, h) => format!("{w}x{h}"),
-        }
-    }
-}
-
-impl TryFrom<String> for Resolution {
-    type Error = String;
-    fn try_from(s: String) -> Result<Self, Self::Error> {
-        match s.as_str() {
-            "display" => return Ok(Resolution::Display),
-            "viewport" => return Ok(Resolution::Viewport),
-            _ => {}
-        }
-        crate::nodes::output::parse_resolution(&s)
-            .filter(|(w, h)| *w > 0 && *h > 0)
-            .map(|(w, h)| Resolution::Fixed(w, h))
-            .ok_or_else(|| format!("{s:?} is not \"display\", \"viewport\" or WIDTHxHEIGHT"))
-    }
-}
-
 /// Which of the mixer's MIDI-bound controls a hand moved since the editor last told the
 /// synth: what lets a hand's move win over a knob's or a note's write the editor had not seen,
 /// even where the hand put the control back where the write found it — which, for a press,
@@ -175,11 +149,15 @@ pub struct Hands {
     pub freeze: bool,
 }
 
-/// What the mixer is set to. Project data: the rig, not any one workspace.
+/// What the mixer is set to.
 ///
 /// **Never an edit.** Claiming a deck, moving the fade and picking a method are playing the
 /// instrument, and none of them enters the undo history — which is also what keeps undo,
 /// which rebuilds every Output, from ever touching what is on air.
+///
+/// **Which Output is on each deck, the fade and the method are saved with the project**, by
+/// every save and never as something unsaved. The rest is about tonight and starts at its
+/// default whenever a project opens. See [docs/decisions.md](../docs/decisions.md#a-project-remembers-what-is-on-its-decks).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mixer {
@@ -191,6 +169,8 @@ pub struct Mixer {
     /// [`mix_amount`] so the ends are hard.
     pub balance: f32,
     pub method: Method,
+    /// Never saved: it is the display's, and another computer has another.
+    #[serde(skip)]
     pub resolution: Resolution,
     /// Paint the mix behind the canvas, nodes and cables floating on the show.
     ///
@@ -350,21 +330,6 @@ mod tests {
         assert!(m.a_is_free(), "B alone is showing");
         m.claim(Channel::A, NodeId(2));
         assert!(!m.a_is_free());
-    }
-
-    #[test]
-    fn a_resolution_round_trips_as_a_string() {
-        for r in [
-            Resolution::Display,
-            Resolution::Viewport,
-            Resolution::Fixed(1280, 720),
-            Resolution::Fixed(720, 1280),
-        ] {
-            let s: String = r.into();
-            assert_eq!(Resolution::try_from(s).unwrap(), r);
-        }
-        assert!(Resolution::try_from("banana".to_string()).is_err());
-        assert!(Resolution::try_from("0x0".to_string()).is_err());
     }
 
     #[test]
