@@ -109,9 +109,6 @@ pub struct Style {
     /// A panel behind the words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground: Option<Ink>,
-    /// The panel goes round every line by itself, in one piece, and not round them all.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hugs: bool,
 }
 
 /// The sizes words are set at.
@@ -152,7 +149,6 @@ impl Style {
             outline: None,
             shadow: None,
             ground: None,
-            hugs: false,
         }
     }
 
@@ -175,8 +171,6 @@ impl Style {
         if let Some((far, _)) = &mut self.shadow {
             *far = (*far).clamp(1, SHADOW);
         }
-        // Styles that are drawn the same are the same.
-        self.hugs &= self.ground.is_some();
     }
 }
 

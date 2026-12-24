@@ -1258,17 +1258,12 @@ most three are drawn at once, and six with those on the frame, which wait for no
 over. Drawn words are kept up to 128 MB past those in use. A clip keeps its last picture until the new
 one is in.
 
-**Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where
-the lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
-Arabic ones, have lines of another height. So the same words are drawn a second time beside the first,
-unseen, each letter on a ground of a color of its own as pango sets one, and that says where every
-letter is. Letters on one height are a line. The words stand in the middle of their lines, whatever
-script they are in. An emoji is in its own colors there too, whatever is asked, so the pixels it
-covers are not read.
-
-**A panel is one piece** (`lettering/panel.rs`), round all of the lines or round each. Where a line is
-wider than the next the panel steps out, and both corners of the step are round. Lines that end too
-near each other for that end together.
+**How tall the lines of a text are is measured** (`text::sheet`). `textoverlay` says how far the
+lowest letter ends under the highest and nothing of the lines, and letters another font stands in for,
+Japanese or Arabic ones, have lines of another height. So the same words are set a second time beside
+the first, unseen, between two full stops, which are as much farther apart than two on lines that
+follow one another as the words are tall. The words stand in the middle of their lines, whatever
+script they are in, and a panel is round all of them.
 
 **An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so both are
 as heavy on small letters as on large ones, and a size changed by hand takes them with it. A shadow

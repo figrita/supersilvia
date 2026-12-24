@@ -319,13 +319,6 @@ fn letters(
         let changes = restyle(view, texts, to);
         out.edit(view.node, Edit::live("Change panel color", changes));
     }
-    if look.first(|s| s.ground).is_some() {
-        let shapes = ["Whole", "Each line"];
-        let chosen = look.same(|s| usize::from(s.hugs));
-        if let Some(i) = rows.segments(ui, "Panel shape", "panel shape", &shapes, chosen) {
-            look.set(out, "Change panel", |style| style.hugs = i == 1);
-        }
-    }
 }
 
 /// The styles of the clips chosen, and what their rows are drawn with.

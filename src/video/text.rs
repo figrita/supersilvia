@@ -38,11 +38,8 @@ use crate::nodes::{Frame, Pixels};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
-use std::fmt::Write as _;
-use std::ops::Range;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
-use unicode_segmentation::UnicodeSegmentation as _;
 
 /// Everything a rendering depends on. A tick builds one and compares it with the last, so a
 /// frame is drawn when something changed and never otherwise.
@@ -325,158 +322,40 @@ fn largest<T>(
     }
 }
 
-/// Words on a sheet tall enough for all of them, and where they are set on it.
-pub(super) struct Sheet {
-    pub frame: Frame,
-    /// Where every letter of them is that has a place of its own, in the order they are read. Two
-    /// that are drawn as one shape are there as one of them. The space over and under a letter is
-    /// with it: a font's own height, whichever letter it is, and the tallest one's of its line
-    /// where there are several.
-    pub letters: Vec<Place>,
-}
-
-/// The columns and the rows of a part of a sheet.
-pub(super) type Place = [Range<u32>; 2];
-
-/// Where each line is that these letters are on.
-pub(super) fn lines(letters: &[Place]) -> Vec<Place> {
-    let mut lines: Vec<Place> = Vec::new();
-    for [columns, rows] in letters {
-        match lines.last_mut() {
-            Some([across, down]) if down.contains(&u32::midpoint(rows.start, rows.end)) => {
-                *across = across.start.min(columns.start)..across.end.max(columns.end);
-                *down = down.start.min(rows.start)..down.end.max(rows.end);
-            }
-            _ => lines.push([columns.clone(), rows.clone()]),
-        }
-    }
-    lines
-}
-
-/// The words of `spec` on a sheet, `down` from its top.
+/// The words of `spec` on a sheet that is tall enough for all of them, `down` from its top, and the
+/// row where their last line ends: a font's own height under where it begins, whichever letters are
+/// on it.
 ///
-/// `textoverlay` says where the lowest letter ends and no more. So where each letter is is drawn
-/// too, beside the words: the same words unseen, each letter on a ground of its own color as pango
-/// sets one, which moves none of them. That is cut where the highest letter begins and where the
-/// lowest ends, so it has a line more over the words and one under them.
-///
-/// An emoji is in its own colors there as here, so nothing is read where one is.
-pub(super) fn sheet(spec: &Spec, down: u32) -> Result<Sheet, String> {
+/// `textoverlay` says how far the lowest letter ends under the highest and nothing of the lines. So
+/// the words are set between two full stops as well, which are farther apart by them than two on
+/// lines that follow one another.
+pub(super) fn sheet(spec: &Spec, down: u32) -> Result<(Frame, u32), String> {
     let mut sheet = Spec {
         baseline: "top",
         ..spec.clone()
     };
-    let letters = letters(&spec.text);
-    let grounds = on_grounds(&spec.text, &letters);
-    loop {
-        let pipeline = Pipeline::play(&sheet, (0, down))?;
-        let taller = Spec {
-            height: sheet.height + 2 * spec.size,
-            ..sheet.clone()
+    let between = |words: &str, height: u32| {
+        let set = Spec {
+            text: format!(".\n{words}."),
+            baseline: "top",
+            height,
+            ..spec.clone()
         };
-        let set = Pipeline::start(&taller, &grounds, (0, down))?;
-        let frame = pipeline.frame()?;
-        if pipeline.extent().1 + 2 * down < sheet.height || sheet.height * 3 > TALLEST {
-            let set = set.frame()?;
-            let bytes = set.bytes().ok_or("text: no picture")?;
-            let texels = bytes.as_chunks::<4>().0;
-            let wide = set.width as usize;
-            // The words stand as much lower there as the mark over them ends lower than theirs do.
-            let is_mark = |t: &[u8; 4]| ground_of(*t) == Some(MARK);
-            let first = texels.iter().position(is_mark).unwrap_or(0);
-            let below = texels[first..].iter().step_by(wide);
-            let end = first / wide + below.take_while(|t| is_mark(t)).count();
-            let over = (end as u32).saturating_sub(down);
-            let texels = &texels[(over as usize * wide).min(texels.len())..];
-            let places = places(texels, &emoji(&frame, spec.ink), wide);
-            let letters = places.into_iter().flatten().collect();
-            return Ok(Sheet { frame, letters });
+        Pipeline::play(&set, (0, 0))
+    };
+    let next = between("", spec.height)?;
+    let words = format!("{}\n", spec.text.trim_end());
+    loop {
+        let drawn = Pipeline::play(&sheet, (0, down))?;
+        let set = between(&words, sheet.height + 2 * spec.size)?;
+        let frame = drawn.frame()?;
+        if drawn.extent().1 + 2 * down < sheet.height || sheet.height * 3 > TALLEST {
+            let apart = |stops: Pipeline| stops.frame().map(|_| stops.extent().1);
+            let lines = apart(set)?.saturating_sub(apart(next)?);
+            return Ok((frame, (down + lines).min(sheet.height)));
         }
         sheet.height *= 3;
     }
-}
-
-/// Where in a text each letter of it is: what a reader takes for one, with its accents.
-fn letters(text: &str) -> Vec<Range<usize>> {
-    let all = text.grapheme_indices(true);
-    let seen = all.filter(|(_, letter)| !letter.trim().is_empty());
-    seen.map(|(at, letter)| at..at + letter.len()).collect()
-}
-
-/// How many letters are told apart. The rest are one with the last of them.
-const LETTERS: usize = 4095;
-
-/// The ground of the line over the words.
-const MARK: usize = LETTERS;
-
-/// The ground a letter is found by. Each color has sixteen steps, so it is known whatever the
-/// drawing rounds.
-fn ground(letter: usize) -> [u8; 3] {
-    [letter, letter / 16, letter / 256].map(|n| (n % 16 * 16 + 8) as u8)
-}
-
-/// Which letter has this ground.
-fn ground_of([r, g, b, a]: [u8; 4]) -> Option<usize> {
-    let known = a == 255 && [r, g, b].iter().all(|c| (6..=10).contains(&(c % 16)));
-    let [r, g, b] = [r, g, b].map(|c| usize::from(c / 16));
-    known.then_some(r + g * 16 + b * 256)
-}
-
-/// A text as markup, unseen and with each of its `letters` on its ground, under a line of a mark
-/// and over one of nothing.
-fn on_grounds(text: &str, letters: &[Range<usize>]) -> String {
-    let span = |out: &mut String, n: usize, said: &str| {
-        let [r, g, b] = ground(n);
-        let said = literal(said);
-        let _ = write!(
-            out,
-            "<span background=\"#{r:02x}{g:02x}{b:02x}\">{said}</span>"
-        );
-    };
-    let (mut out, mut at) = ("<span fgalpha=\"1\">".to_owned(), 0);
-    span(&mut out, MARK, ".");
-    out.push('\n');
-    for (n, letter) in letters.iter().enumerate() {
-        out.push_str(&literal(&text[at..letter.start]));
-        span(&mut out, n.min(LETTERS - 1), &text[letter.clone()]);
-        at = letter.end;
-    }
-    out.push_str(&literal(&text[at..]));
-    out.push_str("\n.</span>");
-    out
-}
-
-/// Which pixels of these words are not in the color they are drawn in, nearly clear ones aside: an
-/// emoji's.
-fn emoji(words: &Frame, ink: Option<[u8; 3]>) -> Vec<bool> {
-    let ink = ink.unwrap_or([255; 3]);
-    let texels = words.bytes().unwrap_or_default().as_chunks::<4>().0;
-    let is = |[r, g, b, a]: &[u8; 4]| {
-        // What is nearly clear has its color no better than this.
-        let near = 255 / u32::from((*a).max(1)) + 2;
-        let mut off = [r, g, b].into_iter().zip(ink);
-        *a > 0 && off.any(|(c, ink)| u32::from(c.abs_diff(ink)) > near)
-    };
-    texels.iter().map(is).collect()
-}
-
-/// Where each letter's ground is on a sheet this wide, but for what the pixels that are `hidden`
-/// have over it.
-fn places(texels: &[[u8; 4]], hidden: &[bool], wide: usize) -> Vec<Option<Place>> {
-    let mut places: Vec<Option<Place>> = Vec::new();
-    for (i, (texel, hidden)) in texels.iter().zip(hidden).enumerate() {
-        let Some(letter) = ground_of(*texel).filter(|n| !hidden && *n != MARK) else {
-            continue;
-        };
-        let (x, y) = ((i % wide) as u32, (i / wide) as u32);
-        if places.len() <= letter {
-            places.resize(letter + 1, None);
-        }
-        let [columns, rows] = places[letter].get_or_insert([x..x + 1, y..y + 1]);
-        *columns = columns.start.min(x)..columns.end.max(x + 1);
-        rows.end = y + 1;
-    }
-    places
 }
 
 /// The pipeline that draws one string, stopped when dropped.
@@ -490,11 +369,6 @@ impl Pipeline {
     /// Start drawing `spec`, its words `padding` in from the edges they are against, across and
     /// down.
     fn play(spec: &Spec, padding: (u32, u32)) -> Result<Self, String> {
-        Self::start(spec, &literal(&spec.text), padding)
-    }
-
-    /// Start drawing this markup in place of the words of `spec`.
-    fn start(spec: &Spec, markup: &str, padding: (u32, u32)) -> Result<Self, String> {
         faces::add();
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
 
@@ -521,7 +395,7 @@ impl Pipeline {
             .map_err(|_| "not a pipeline".to_string())?;
 
         let words = pipeline.by_name("words").ok_or("no textoverlay")?;
-        words.set_property("text", markup);
+        words.set_property("text", literal(&spec.text));
         words.set_property("font-desc", spec.font_desc());
         // The size is in the font description and must stay there: `auto-resize` would scale
         // it by the frame's own height against a 640x480 reference, so the same Size would
@@ -678,43 +552,35 @@ mod tests {
         }
     }
 
-    /// **Every letter has its place, whatever is beside it**: an emoji is in colors of its own over
-    /// the ground it is found by, green and red and white among them.
+    /// Lines are as tall as their font has them, whichever letters are on them, and one of emoji is
+    /// as tall over another as under it.
     #[test]
-    fn every_letter_has_its_place_beside_emoji() {
-        let spec = Spec {
-            size: 40,
-            ink: Some([255; 3]),
-            ..spec("So 🎉 i\n❤️👻🥦 ok")
+    fn a_sheet_says_where_its_last_line_ends() {
+        let ends = |text: &str| {
+            let spec = Spec {
+                size: 40,
+                ink: Some([255; 3]),
+                ..spec(text)
+            };
+            let (frame, last) = sheet(&spec, 40).expect("drawn");
+            assert!(last <= frame.height, "{text:?}");
+            last - 40
         };
-        let letters = sheet(&spec, spec.size).expect("drawn").letters;
-        assert_eq!(letters.len(), 9);
-        for line in [&letters[..4], &letters[4..]] {
-            let mut last = 0;
-            for [columns, rows] in line {
-                assert_eq!(*rows, line[0][1], "as tall as its line");
-                assert!((last..last + 40).contains(&columns.start) || last == 0);
-                last = columns.end;
-            }
+        let one = ends("ace");
+        assert!((40..80).contains(&one), "{one}");
+        for (text, lines) in [
+            ("\u{c5}gjy", 1),
+            ("ace\nace", 2),
+            ("\nace", 2),
+            ("ace\n\nace", 3),
+            ("ace\n \n", 1),
+        ] {
+            assert!(ends(text).abs_diff(one * lines) <= lines, "{text:?}");
         }
-        let [first, second] = &lines(&letters)[..] else {
-            panic!("two lines");
-        };
-        assert!(first[1].end <= second[1].start);
-        assert_eq!(first[0], letters[0][0].start..letters[3][0].end);
-    }
-
-    #[test]
-    fn a_letter_is_what_a_reader_takes_for_one() {
-        let of = |text: &'static str| -> Vec<&str> {
-            letters(text).into_iter().map(|at| &text[at]).collect()
-        };
-        assert_eq!(of("To\n be"), ["T", "o", "b", "e"]);
-        assert_eq!(of("e\u{301}👨‍👩‍👧🇫🇮"), ["e\u{301}", "👨‍👩‍👧", "🇫🇮"]);
-        for n in [0, 1, 40, 255, 4000, LETTERS - 1, MARK] {
-            let [r, g, b] = ground(n);
-            assert_eq!(ground_of([r + 2, g - 2, b, 255]), Some(n));
-        }
+        let (over, under) = (ends("🥦❤️\nok"), ends("ok\n🥦❤️"));
+        assert!(over.abs_diff(under) <= 1, "{over} and {under}");
+        assert!(over > one + 20, "{over} for {one}");
+        ends(&"ace\n".repeat(300));
     }
 
     /// A string is drawn as white ink on black, in a frame of the size that was asked for.
