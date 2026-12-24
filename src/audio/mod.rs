@@ -26,6 +26,7 @@ mod lead;
 pub mod limit;
 pub mod loudness;
 pub mod monitor;
+mod scrub;
 pub mod stretch;
 mod takes;
 pub mod tape;
