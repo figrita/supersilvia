@@ -421,7 +421,9 @@ the entry's tooltip.
 **View ▸ Zoom in, Zoom out and Actual size zoom the canvas**, about its middle, a quarter
 in and out at a time between the least and greatest zoom Preferences ▸ Editing names, 25% and
 300% unless it names others, and Actual size is a world unit
-to a point; View ▸ Reset view puts the pan back too. The keys are `Ctrl` with `+`, `-` and `0`,
+to a point; View ▸ Reset view puts the pan back too. **On a timeline the three are the rows'**: they
+are about its playhead, stop at the ends of its own zoom (`rows::Reach`), and the last is *Fit*,
+all of the timeline. The keys are `Ctrl` with `+`, `-` and `0`,
 as in every node editor. They are egui's own, but egui's `zoom_with_keyboard` is off and
 `menu::shortcuts` consumes them as the entries: egui's would scale the whole editor, and how
 large the whole editor is drawn is [the interface size's](#the-preferences-window) alone.
@@ -4315,9 +4317,19 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   and only one: several let go of together are clips of their own. A file from outside is measured
   first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
-  coming in, whose panel has the Transition. This is so for a paste, a duplicate and a drop
-  as it is for a drag: one that has room for its middle goes on the row, and one that has none on
-  the next row out.
+  coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
+  about its edge, or chosen in the panel where two touch. A clip moved to where it has room for its
+  middle goes on the row, and one that has none on the next row out.
+- **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
+  outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the
+  next, and otherwise begins under the hand on the next row out with the room. Several go one after
+  another from there. Near an edge the hand catches on that instead. A video goes where its picture
+  has room, and its sound to the first row out that has room beside it.
+- **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
+  there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
+  edge to edge.
+- **The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
+  there has the clip under it: a double click opens one anywhere but on a key, its ends included.
 - **Only words go on a row of captions**, and look there as the row says. Anything else let go of
   over one goes to the nearest row that takes it, behind the captions before in front of them.
 - **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
@@ -4330,7 +4342,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
   cut there, the frame is a clip of its own between the halves, and what is after it on the row
   goes later by as much, with what is linked to it and with what that would run into on another row
-  (`edit::freezing`). *Hold frame* makes the whole clip its one frame and moves nothing.
+  (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
+  nothing.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
@@ -4344,7 +4357,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. Where a line is
-  said already, `C` selects it.
+  said already, `C` selects it. *Captions from a file…*, in an empty place's menu, asks for one as
+  the panel does (`Drawn::captions`).
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The

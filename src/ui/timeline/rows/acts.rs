@@ -187,8 +187,8 @@ impl Acts<'_, '_> {
     /// Put what was copied down at `at`, and the playhead after it, so the next goes there.
     pub fn paste(&mut self, ctx: &Context, at: Frames) {
         if let Some(lifted) = copied(ctx).filter(|_| self.open()) {
-            self.put_down(&lifted, "Paste clips", at);
-            self.seek(at + lifted.length());
+            let end = self.put_down(&lifted, "Paste clips", at);
+            self.seek(end);
         }
     }
 
@@ -202,10 +202,17 @@ impl Acts<'_, '_> {
         }
     }
 
-    fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) {
+    /// The frame after the last of them.
+    fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) -> Frames {
         let (changes, ids) = lifted.pasted(self.timeline(), at);
+        let put = changes.iter().filter_map(|change| match change {
+            Change::Put { clip, .. } => Some(clip.end()),
+            _ => None,
+        });
+        let end = put.max().unwrap_or(at);
         self.edit(Edit::new(name, changes));
         self.desk.selected = ids.into_iter().collect();
+        end
     }
 
     /// The selection a frame or more along, up to what is beside it. Held down or pressed again
@@ -254,19 +261,6 @@ impl Acts<'_, '_> {
 
     pub fn reverse(&mut self) {
         self.at_speeds("Reverse", |was| -was);
-    }
-
-    /// The selection's videos still, on the frame the playhead is at where it is on them.
-    pub fn hold(&mut self) {
-        let (head, fps) = (self.head(), self.timeline().fps);
-        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
-            if matches!(clip.source, Source::Video(_)) && clip.speed != 0.0 {
-                let on = if clip.holds(head) { head } else { clip.start };
-                clip.from = clip.second_at(on, fps).max(0.0);
-                clip.speed = 0.0;
-            }
-        });
-        self.edit(Edit::new("Hold frame", changes));
     }
 
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
