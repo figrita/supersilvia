@@ -269,19 +269,14 @@ pub fn decoded(bytes: &[u8]) -> String {
     }
 }
 
-/// A byte of Windows' western letters, which are Latin 1's but for these.
+/// What Windows' western letters have where Latin 1 has none, from 0x80. The five bytes that are
+/// no letter there either are spaces.
+const WESTERN: &str = "€ ‚ƒ„…†‡ˆ‰Š‹Œ Ž  ‘’“”•–—˜™š›œ žŸ";
+
+/// A byte of Windows' western letters.
 fn western(byte: u8) -> char {
     match byte {
-        0x80 => '€',
-        0x85 => '…',
-        0x8c => 'Œ',
-        0x91 => '‘',
-        0x92 => '’',
-        0x93 => '“',
-        0x94 => '”',
-        0x96 => '–',
-        0x97 => '—',
-        0x9c => 'œ',
+        0x80..0xa0 => WESTERN.chars().nth(usize::from(byte) - 0x80).unwrap_or(' '),
         byte => char::from(byte),
     }
 }
@@ -289,21 +284,26 @@ fn western(byte: u8) -> char {
 /// The captions in the text of a `.srt` or a `.vtt` file, in order. What is not a caption is
 /// passed over, and so are the marks a player would draw as italics.
 pub fn read(text: &str) -> Vec<Caption> {
-    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let text = text.trim_start_matches('\u{feff}');
+    // Text saved as text twice has two returns to a line.
+    let text = ["\r\r\n", "\r\n", "\r"]
+        .iter()
+        .fold(text.to_owned(), |text, end| text.replace(end, "\n"));
     let mut out = Vec::new();
     let mut lines = text.split('\n').peekable();
     while let Some(line) = lines.next() {
-        let Some((from, to)) = line.split_once("-->") else {
-            continue;
-        };
-        // A `.vtt` line may say where it goes after its end.
-        let to = to.split_whitespace().next().unwrap_or("");
-        let (Some(from), Some(to)) = (seconds(from), seconds(to)) else {
+        let Some((from, to)) = times(line) else {
             continue;
         };
         let mut said = Vec::new();
-        while let Some(line) = lines.next_if(|l| !l.trim().is_empty()) {
+        while let Some(line) = lines.next_if(|l| !l.trim().is_empty() && times(l).is_none()) {
             said.push(plain(line));
+        }
+        // With no blank line between them, the last line is the next caption's number.
+        let next = lines.peek().is_some_and(|line| times(line).is_some());
+        let number = |line: &String| line.bytes().all(|b| b.is_ascii_digit());
+        if next && said.last().is_some_and(number) {
+            said.pop();
         }
         let text = said.join("\n").trim().to_owned();
         if to > from && !text.is_empty() {
@@ -314,6 +314,16 @@ pub fn read(text: &str) -> Vec<Caption> {
     out
 }
 
+/// When a caption comes and goes, out of the line that says so.
+fn times(line: &str) -> Option<(f64, f64)> {
+    let (from, to) = line.split_once("-->")?;
+    // A `.vtt` line may say where it goes after its end.
+    Some((seconds(from)?, seconds(to.split_whitespace().next()?)?))
+}
+
+/// The last second a caption may come at: a thousand hours in.
+const LAST: f64 = 3.6e6;
+
 /// `01:02:03,450`, `02:03.45` or `3.4` in seconds.
 fn seconds(text: &str) -> Option<f64> {
     let mut all = 0.0;
@@ -321,10 +331,21 @@ fn seconds(text: &str) -> Option<f64> {
         let part: f64 = part.trim().parse().ok()?;
         all = all * 60.0 + part;
     }
-    (all.is_finite() && all >= 0.0).then_some(all)
+    (0.0..=LAST).contains(&all).then_some(all)
 }
 
-/// A line without its `<i>` and `{\an8}`.
+/// What a caption file spells out, being what its marks are made of or what cannot be seen.
+const SPELLED: [(&str, &str); 6] = [
+    ("&lt;", "<"),
+    ("&gt;", ">"),
+    ("&nbsp;", "\u{a0}"),
+    ("&lrm;", "\u{200e}"),
+    ("&rlm;", "\u{200f}"),
+    // Last, or `&amp;lt;` would be one of the others.
+    ("&amp;", "&"),
+];
+
+/// A line without its `<i>`, `<00:01.200>` and `{\an8}`, and with what it spells out.
 fn plain(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line.trim();
@@ -332,7 +353,9 @@ fn plain(line: &str) -> String {
         let after = &rest[at + 1..];
         let (close, tag) = if rest[at..].starts_with('<') {
             let named = |c: char| c.is_alphabetic() || c == '/';
-            ('>', after.starts_with(named))
+            let timed = |(time, _): (&str, &str)| time.contains(':') && seconds(time).is_some();
+            let tag = after.starts_with(named) || after.split_once('>').is_some_and(timed);
+            ('>', tag)
         } else {
             ('}', after.starts_with('\\'))
         };
@@ -345,7 +368,9 @@ fn plain(line: &str) -> String {
         rest = &rest[next..];
     }
     out.push_str(rest);
-    out
+    SPELLED
+        .iter()
+        .fold(out, |out, (spelled, is)| out.replace(spelled, is))
 }
 
 /// `captions` as a `.srt` file.
@@ -397,7 +422,7 @@ const LOW: f32 = -0.76;
 /// A new row of captions in front of every other, set as captions are, and what it is called.
 ///
 /// A line that begins before the one before it has ended cuts it short, since one row says one
-/// thing at a time.
+/// thing at a time. Two that begin on one frame are said together, one under the other.
 pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, RowId) {
     let mut next = timeline.next();
     let mut fresh = || {
@@ -410,13 +435,19 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
     let at = |seconds: f64| timeline.fps.nearest(seconds);
     for caption in captions {
         let start = at(caption.from);
-        match row.clips.last_mut() {
-            Some(last) if last.start >= start => continue,
-            Some(last) => last.length = last.length.min(start - last.start),
-            None => {}
+        let length = (at(caption.to) - start).max(1);
+        if let Some(last) = row.clips.last_mut() {
+            if last.start >= start {
+                if let Source::Text(words) = &mut last.source {
+                    words.text = format!("{}\n{}", words.text, caption.text);
+                }
+                last.length = last.length.max(length);
+                continue;
+            }
+            last.length = last.length.min(start - last.start);
         }
         let words = Source::Text(Words::new(caption.text.clone()));
-        let mut clip = Clip::new(ClipId(fresh()), words, start, at(caption.to) - start);
+        let mut clip = Clip::new(ClipId(fresh()), words, start, length);
         clip.set(Knob::Y, LOW);
         row.clips.push(clip);
     }
@@ -495,6 +526,56 @@ mod tests {
         let said: Vec<_> = read(text).into_iter().map(|c| (c.from, c.text)).collect();
         assert_eq!(said, [(3.5, "yes".to_owned())]);
         assert!(read("").is_empty());
+    }
+
+    fn said(text: &str) -> Vec<(f64, String)> {
+        let read = read(text).into_iter();
+        read.map(|c| (c.from, c.text)).collect()
+    }
+
+    /// However its lines end, and with the blank line between two captions left out.
+    #[test]
+    fn a_file_out_of_another_program_is_read() {
+        let two = [(1.0, "one\nmore".to_owned()), (3.0, "2".to_owned())];
+        let text = "1\n00:00:01,000 --> 00:00:02,000\none\nmore\n\n\
+                    2\n00:00:03,000 --> 00:00:04,000\n2\n";
+        for end in ["\n", "\r\n", "\r", "\r\r\n"] {
+            assert_eq!(said(&text.replace('\n', end)), two, "{end:?}");
+        }
+        assert_eq!(said(&text.replace("\n\n", "\n")), two);
+        assert_eq!(decoded(b"\x84Ja\x93 \x8aim\x9e"), "„Ja“ Šimž");
+    }
+
+    /// Each word's own time is a tag, and what a web page cannot say plainly is spelled out.
+    #[test]
+    fn what_a_web_file_marks_is_not_said() {
+        let text = "WEBVTT\n\n00:01.000 --> 00:02.000\nso<00:00:01.200><c> it</c> goes\n\
+                    I <3 Q&amp;A &lt;live&gt;&nbsp;&amp;lt;\n";
+        let line = "so it goes\nI <3 Q&A <live>\u{a0}&lt;".to_owned();
+        assert_eq!(said(text), [(1.0, line)]);
+    }
+
+    /// Two who speak at once are both heard, a line shorter than a frame has one, and a time
+    /// nobody could wait for is no caption.
+    #[test]
+    fn no_line_of_a_file_is_lost_or_stops_the_rest() {
+        let text = "1\n00:00:01,000 --> 00:00:02,000\n- Who?\n\n\
+                    2\n00:00:01,000 --> 00:00:03,000\n- Me.\n\n\
+                    3\n00:00:04,000 --> 00:00:04,010\nshort\n\n\
+                    4\n99999999999999:00:00,000 --> 99999999999999:00:01,000\nnever\n";
+        let timeline = Timeline::default();
+        let (changes, row) = captioning(&timeline, &read(text));
+        let timeline = timeline.apply(&changes).unwrap();
+        let says: Vec<_> = (timeline.captions(row).into_iter())
+            .map(|c| (c.from, c.to, c.text))
+            .collect();
+        assert_eq!(
+            says,
+            [
+                (1.0, 3.0, "- Who?\n- Me.".to_owned()),
+                (4.0, 121.0 / 30.0, "short".to_owned())
+            ]
+        );
     }
 
     /// `to be or` is 3, 3 and 3 of 9 parts, and `a longest` 2 and 8 of 10.

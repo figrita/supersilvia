@@ -125,7 +125,9 @@ impl Timeline {
                 let clips = row.clips.iter();
                 let named = clips.map(|c| c.id.0.max(c.link.unwrap_or(0)));
                 self.used = named.chain([self.used, row.id.0]).max().unwrap_or(0);
-                self.rows.insert((*at).min(self.rows.len()), row.clone());
+                let mut row = row.clone();
+                row.settle();
+                self.rows.insert((*at).min(self.rows.len()), row);
             }
             Change::RemoveRow(id) => {
                 self.row_mut(*id)?;
@@ -150,11 +152,12 @@ impl Timeline {
             Change::Fps(fps) => self.retime(*fps),
             Change::Marks(marks) => {
                 self.marks.clone_from(marks);
-                self.marks.sort_by_key(|m| m.at);
+                self.settle();
             }
             Change::Looping(on) => self.looping = *on,
             Change::Range(range) => {
-                self.range = range.filter(|(from, to)| (0..*to).contains(from));
+                self.range = *range;
+                self.settle();
             }
         }
         Ok(())
@@ -618,7 +621,9 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 .get(i + 1)
                 .filter(|next| next.start < clip.end() && (next.start..=clip.end()).contains(&at));
             if let Some(next) = over {
-                if asked(clip) || asked(next) {
+                // Where one fade ends on the frame the next begins, all three meet there already.
+                let met = row.clips.get(i + 2).is_some_and(|third| third.start == at);
+                if !met && (asked(clip) || asked(next)) {
                     if clip.end() > at {
                         changes.push(put(up_to_there(clip)));
                     }
@@ -759,26 +764,26 @@ impl Lifted {
     }
 }
 
-/// `ids` and nothing linked to them, each as `set` leaves it, where it is.
+/// `ids` and nothing linked to them, each as `set` leaves it, where it is. Where that changes any,
+/// every one is named, so all of a drag is one step though one of them stands still in it.
 pub fn setting(
     timeline: &Timeline,
     ids: &BTreeSet<ClipId>,
     mut set: impl FnMut(&mut Clip),
 ) -> Vec<Change> {
-    let mut changes = Vec::new();
+    let (mut changes, mut any) = (Vec::new(), false);
     for row in &timeline.rows {
         for clip in row.clips.iter().filter(|c| ids.contains(&c.id)) {
             let mut now = clip.clone();
             set(&mut now);
-            if now != *clip {
-                changes.push(Change::Put {
-                    row: row.id,
-                    clip: now,
-                });
-            }
+            any |= now != *clip;
+            changes.push(Change::Put {
+                row: row.id,
+                clip: now,
+            });
         }
     }
-    changes
+    if any { changes } else { Vec::new() }
 }
 
 /// One clip's fade at one end, `frames` long.

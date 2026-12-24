@@ -336,6 +336,8 @@ fn a_file_that_is_gone_is_missing_until_it_is_back() {
     // A patch is missing once its Output is gone.
     let gone = Source::Output(NodeId(9999));
     assert_eq!(b.state(&gone), State::Missing);
+    // Nor is a timeline a patch, itself least of all.
+    assert_eq!(b.state(&Source::Output(b.node)), State::Missing);
 }
 
 /// **A clip says how far its conversion is, whoever asked for it**: here nobody does until this
@@ -432,6 +434,9 @@ fn a_file_of_captions_is_a_row_and_a_row_is_a_file() {
     b.app.write_captions(b.node, row.id, to.clone());
     let written = std::fs::read_to_string(to.with_extension("srt")).unwrap();
     assert_eq!(written, said);
+    // Whatever it is asked to be called, it is a `.srt`.
+    b.app.write_captions(b.node, row.id, b.outside("web.vtt"));
+    assert!(b.outside("web.vtt.srt").is_file());
 
     // Nothing is put down for a file with nothing in it to say.
     std::fs::write(&file, "not captions").unwrap();

@@ -94,8 +94,11 @@ impl App {
     pub(in crate::app) fn write_captions(&mut self, node: NodeId, row: RowId, mut path: PathBuf) {
         let timeline = self.doc.graph().get(node).and_then(|n| n.timeline());
         let captions = timeline.map_or_else(Vec::new, |t| t.captions(row));
-        // A dialog may leave off what its filter says.
-        if !is_captions(&path) {
+        // A dialog may leave off what its filter says, and the words are never a `.vtt`'s.
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("srt"))
+        {
             path.as_mut_os_string().push(".srt");
         }
         match std::fs::write(&path, words::written(&captions)) {
