@@ -51,7 +51,7 @@ pub struct Spec {
     /// A font family as the machine's font list names it. A face that is not installed falls
     /// back, which is what a browser did for silvia.
     pub family: String,
-    /// The pango weight keyword: `Normal`, `Bold` or `Light`.
+    /// The pango weight keyword: `Light`, `Normal`, `Bold` or `Heavy`.
     pub weight: &'static str,
     /// Pixels, not points — the size is a size on this canvas, as silvia's `64px` is.
     pub size: u32,
@@ -86,8 +86,8 @@ impl Spec {
     }
 }
 
-/// The words with one of them in this color.
-fn lit_markup(text: &str, lit: usize, [r, g, b]: [u8; 3]) -> String {
+/// The words as markup, one of them with this ink as its `what`: `foreground` or `background`.
+fn marked(text: &str, lit: usize, what: &str, [r, g, b]: [u8; 3]) -> String {
     let mut out = String::new();
     let mut word = 0;
     for piece in text.split_inclusive(char::is_whitespace) {
@@ -100,7 +100,7 @@ fn lit_markup(text: &str, lit: usize, [r, g, b]: [u8; 3]) -> String {
         if word == lit {
             let _ = write!(
                 out,
-                "<span foreground=\"#{r:02x}{g:02x}{b:02x}\">{}</span>",
+                "<span {what}=\"#{r:02x}{g:02x}{b:02x}\">{}</span>",
                 literal(said)
             );
         } else {
@@ -361,55 +361,85 @@ fn largest<T>(
 /// Words on a sheet tall enough for all of them, and where they are set on it.
 pub(super) struct Sheet {
     pub frame: Frame,
-    /// The rows each line takes, the space over and under its letters with them: a font's own
-    /// height, whichever letters are in it, and the tallest one's where there are several. Lines
-    /// that begin and end where the one over them does are one with it.
-    pub lines: Vec<Range<u32>>,
+    /// Where each line is, the space over and under its letters with it: a font's own height,
+    /// whichever letters are in it, and the tallest one's where there are several. Lines that
+    /// begin and end where the one over them does are one with it.
+    pub lines: Vec<Place>,
+    /// Where the word that is lit is: one place, or one on every line that it is broken over.
+    pub lit: Vec<Place>,
 }
+
+/// The columns and the rows of a part of a sheet.
+pub(super) type Place = [Range<u32>; 2];
 
 /// The words of `spec` on a sheet, `down` from its top.
 ///
 /// `textoverlay` says where the lowest letter ends and no more. So where the lines are is drawn
-/// too, beside the words: the same words unseen, on a ground as pango sets one. It is cut where the
-/// lowest letter ends as well, which is that of one more line, with no ground.
+/// too, beside the words: the same words unseen, on a ground as pango sets one. That is cut where
+/// the highest letter begins and where the lowest ends, so it has a line more over the words, on a
+/// ground of another color, and one under them.
 pub(super) fn sheet(spec: &Spec, down: u32) -> Result<Sheet, String> {
     let mut sheet = Spec {
         baseline: "top",
         ..spec.clone()
     };
+    let words = match spec.ink.and_then(|ink| ink.lit) {
+        Some((word, _)) => marked(&spec.text, word, "background", [255, 0, 0]),
+        None => literal(&spec.text).into(),
+    };
     let grounds = format!(
-        "<span fgalpha=\"1\"><span background=\"#ffffff\">{}</span>\n.</span>",
-        literal(&spec.text)
+        "<span fgalpha=\"1\"><span background=\"#00ff00\">.</span>\n\
+         <span background=\"#ffffff\">{words}</span>\n.</span>"
     );
     loop {
         let pipeline = Pipeline::play(&sheet, (0, down))?;
-        let set = Pipeline::start(&sheet, &grounds, (0, down))?;
+        let taller = Spec {
+            height: sheet.height + 2 * spec.size,
+            ..sheet.clone()
+        };
+        let set = Pipeline::start(&taller, &grounds, (0, down))?;
         let frame = pipeline.frame()?;
         if pipeline.extent().1 + 2 * down < sheet.height || sheet.height * 3 > TALLEST {
-            let lines = lines(&set.frame()?);
-            return Ok(Sheet { frame, lines });
+            let set = set.frame()?;
+            let first = places(&set, |t| t[0] < 128 && t[1] > 127);
+            // The words stand that much lower there.
+            let over = first.last().map_or(0, |[_, rows]| rows.end - down);
+            let on_sheet = |[columns, rows]: Place| {
+                let [from, to] =
+                    [rows.start, rows.end].map(|y| y.saturating_sub(over).min(frame.height));
+                [columns, from..to]
+            };
+            let there = |on: fn(&[u8; 4]) -> bool| -> Vec<Place> {
+                places(&set, on).into_iter().map(on_sheet).collect()
+            };
+            return Ok(Sheet {
+                lines: there(|t| t[0] > 127),
+                lit: there(|t| t[0] > 127 && t[1] < 128),
+                frame,
+            });
         }
         sheet.height *= 3;
     }
 }
 
-/// The rows of a sheet of grounds that begin and end in the same place, together.
-fn lines(grounds: &Frame) -> Vec<Range<u32>> {
-    let mut lines: Vec<([usize; 2], Range<u32>)> = Vec::new();
+/// Where a sheet of grounds has the ones that are `on`: the rows that begin and end in the same
+/// columns, together.
+fn places(grounds: &Frame, on: impl Fn(&[u8; 4]) -> bool) -> Vec<Place> {
+    let mut places: Vec<Place> = Vec::new();
     let bytes = grounds.bytes().unwrap_or_default();
     for (row, y) in bytes.chunks_exact(grounds.width as usize * 4).zip(0..) {
         let texels = row.as_chunks::<4>().0;
-        let on = |t: &[u8; 4]| t[3] > 127;
-        let (Some(first), Some(last)) = (texels.iter().position(on), texels.iter().rposition(on))
+        let (Some(first), Some(last)) = (texels.iter().position(&on), texels.iter().rposition(&on))
         else {
             continue;
         };
-        match lines.last_mut() {
-            Some((sides, rows)) if *sides == [first, last] && rows.end == y => rows.end += 1,
-            _ => lines.push(([first, last], y..y + 1)),
+        let columns = first as u32..last as u32 + 1;
+        match places.last_mut() {
+            Some([there, rows]) if *there == columns && rows.end == y => rows.end += 1,
+            _ => places.push([columns, y..y + 1]),
         }
     }
-    lines.into_iter().map(|(_, rows)| rows).collect()
+    places
 }
 
 /// The pipeline that draws one string, stopped when dropped.
@@ -424,7 +454,7 @@ impl Pipeline {
     /// down.
     fn play(spec: &Spec, padding: (u32, u32)) -> Result<Self, String> {
         let markup = match spec.ink.and_then(|ink| ink.lit) {
-            Some((word, ink)) => lit_markup(&spec.text, word, ink),
+            Some((word, ink)) => marked(&spec.text, word, "foreground", ink),
             None => literal(&spec.text).into(),
         };
         Self::start(spec, &markup, padding)

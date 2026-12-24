@@ -120,10 +120,17 @@ impl Tab<'_> {
         self.h.run_steps(2);
     }
 
-    /// Open what sets the letters one thing at a time.
-    fn letters(&mut self) {
-        self.h.get_by_label("section Letters").click();
+    /// Click what is in the panel by this name, wherever it is scrolled to.
+    fn pick(&mut self, name: &str) {
+        self.h.get_by_label(name).scroll_to_me();
+        self.h.run_steps(8);
+        self.h.get_by_label(name).click();
         self.h.run_steps(2);
+    }
+
+    /// Open what sets the letters one thing at a time, or fold it.
+    fn letters(&mut self) {
+        self.pick("section Letters");
     }
 
     /// The patch's own picture, which is its clip's.
@@ -854,10 +861,43 @@ fn a_click_on_a_tile_puts_a_look_on() {
     assert_eq!(marked(&tab), ["Yellow"]);
     tab.letters();
     type_into(&mut tab, "text size ", "40");
+    tab.letters();
     assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
-    tab.h.get_by_label("text outline").click();
-    tab.h.run_steps(2);
+    tab.letters();
+    tab.pick("text outline");
+    tab.letters();
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
+}
+
+/// What a panel goes round and what lights a word are asked once there is one, and forgotten
+/// with it, so words that look the same are in the same look.
+#[test]
+fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
+    let mut tab = two_texts(&look("Clean"), &look("Clean"));
+    tab.select(&[11]);
+    tab.letters();
+    for (has, kind, is) in [
+        (
+            "text panel",
+            "panel shape Each line",
+            (|s| s.hugs) as fn(&Style) -> bool,
+        ),
+        ("text light each word", "lit with Box", |s| s.boxed),
+    ] {
+        assert!(tab.h.query_by_label(kind).is_none());
+        tab.pick(has);
+        assert!(!is(&style(&tab, 11)));
+        tab.pick(kind);
+        assert!(is(&style(&tab, 11)), "{kind}");
+        tab.pick(has);
+        assert_eq!(style(&tab, 11), look("Clean"));
+    }
+    tab.pick("text capitals");
+    assert!(style(&tab, 11).capitals);
+    assert!(!style(&tab, 10).capitals);
+    tab.select(&[10, 11]);
+    tab.pick("text capitals");
+    assert!(style(&tab, 10).capitals && style(&tab, 11).capitals, "both");
 }
 
 /// A look is put on a row of captions, all of it.
