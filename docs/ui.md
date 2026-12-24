@@ -452,8 +452,8 @@ Layout ▸ Canvas / Linear · Auto-arrange. Rename… starts the tab bar's inlin
 putting up a dialog, so there is one rename gesture and it is on the tab. Export… writes the
 active workspace out on its own, a timeline with the patches it plays — see
 [architecture.md](architecture.md#export-and-import) for what goes and what the report says stayed
-behind. Brought in again, a timeline has a tab for each of its patches before its own, which is the
-one that is shown.
+behind. Brought in again, a timeline is one tab. Its patches are in the project and under Patches in
+Media, and a double click on a clip opens one.
 
 **Layout and Auto-arrange live here** because both are about one workspace — the mode is
 its data and an arrange is an edit of its canvas
@@ -601,7 +601,7 @@ shape.
 command sets the strip regardless, then runs [Auto-arrange](#auto-arrange) over the new tab
 inside the same step — so every example reads left to right the same way, by the app's own
 rule rather than by positions a script wrote, and arranging one again moves nothing. A timeline is
-added as it is, and each of its patches is a strip.
+added as it is and is the one tab, and each of its patches is a strip.
 The height is the strip this window has, `CanvasState::strip_height` — the canvas's height on a
 strip, less the rail on a plane, measured on the project tab too — and it rides in
 `Command::AddExample` as `AutoArrange`'s does, so a redo lands every node where the first run

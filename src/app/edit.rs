@@ -44,8 +44,6 @@ impl App {
         }
         if let Some(arrived) = applied.imported {
             self.media.set_status(arrived.said);
-            // The caller opens the workspace itself, and is shown it.
-            self.project.session_mut().open.extend(arrived.patches);
             self.imported = Some(arrived.workspace);
         }
         // A paste from another project copied its media into `assets/`; a file it could not

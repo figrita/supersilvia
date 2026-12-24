@@ -277,6 +277,30 @@ fn adding_an_example_is_a_tab_of_its_own_and_one_undo_step() {
     assert_eq!(app.graph().len(), nodes);
 }
 
+/// One that is a timeline is one tab, its own: the patches it brings are in the project without
+/// one. Undone, they are gone with it.
+#[test]
+fn an_example_that_is_a_timeline_is_one_tab() {
+    let mut patches = 0;
+    for (index, example) in EXAMPLES.iter().enumerate() {
+        let file = workspace::parse(example.file).expect("a workspace file");
+        if file.kind != WorkspaceKind::Timeline {
+            continue;
+        }
+        patches += file.patches.len();
+        let mut app = App::headless();
+        let first = app.graph().default_workspace();
+        app.add_example(index);
+        let on = app.active_workspace().expect("a workspace is showing");
+        assert!(app.graph().timeline_on(on).is_some());
+        assert_eq!(*app.open_workspaces(), BTreeSet::from([first, on]));
+        assert_eq!(app.graph().workspaces().len(), 2 + file.patches.len());
+        assert!(app.undo());
+        assert_eq!(app.graph().workspaces().len(), 1);
+    }
+    assert!(patches > 0, "one of them plays a patch");
+}
+
 /// The workspace added last, which is the last in project order.
 fn newest(app: &App) -> WorkspaceId {
     app.graph().workspaces().last().expect("a workspace").id
