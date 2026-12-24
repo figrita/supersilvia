@@ -43,6 +43,7 @@ pub mod decompose;
 pub mod distort;
 pub mod drawingcanvas;
 pub mod edgedetection;
+pub mod effects;
 pub mod euclideanrhythm;
 pub mod fluid;
 pub mod format;

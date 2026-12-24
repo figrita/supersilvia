@@ -4224,12 +4224,13 @@ letting go puts it back and leaves none.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
-- **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look, Sound and Time,
-  each a heading that folds. **A transition is chosen where two clips touch**: *Method* is *Cut*
-  there, and anything else makes the two overlap for half a second about the cut, or for what
-  *Lasts* says (`edit::crossing`). Nothing after them moves. Each clip plays on under the other
-  from what its file has, one making up for what the other has not, and where neither has enough
-  the picture stands still. Several clips chosen get it at every cut they meet at. Several clips are set at once, and a row where they differ shows a
+- **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
+  [Effects](#the-effects-on-a-clip), Sound and Time, each a heading that folds. **A transition is
+  chosen where two clips touch**: *Method* is *Cut* there, and anything else makes the two overlap
+  for half a second about the cut, or for what *Lasts* says (`edit::crossing`). Nothing after them
+  moves. Each clip plays on under the other from what its file has, one making up for what the
+  other has not, and where neither has enough the picture stands still. Several clips chosen get it
+  at every cut they meet at. Several clips are set at once, and a row where they differ shows a
   dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
@@ -4368,12 +4369,14 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   A line goes on the row of captions in front, which is made with the first one. Where a line is
   said already, `C` selects it. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`).
+- **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
+  on a picture row puts one over what is below.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures
+**What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
 as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
 a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
@@ -4391,6 +4394,45 @@ Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
 ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
+
+## The effects on a clip
+
+**An effect on a clip is a node between the Clip and the Output of its patch.** There is no list of
+effects beside it: what adds one, shows one or takes one off works on the patch, and the canvas and
+the timeline show the same nodes.
+
+**Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
+open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever takes a
+picture and gives one, which `nodes::effects::kinds` asks of every node's ports. The one chosen goes
+last, just before the Output (`Command::AddEffect`). A clip with no patch gets one, named as *Make a
+patch of it* names it. Of several clips, those with a patch have it in their own and the rest share a
+new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A
+patch's own clip has no such entry, unless it is one of what is below.
+
+**Add an effect to what is below…**, in the menu of an empty place on a picture row, makes a patch of
+a Lens, the effect and an Output, and a clip of it there (`timeline::layer`): on that row if something
+is under it, on a new one in front if not, as long as the range or five seconds. More are stacked on
+it as on any clip.
+
+**The panel's Effects section** (`ui/timeline/side/effects.rs`) is each of them in the order the
+picture goes through them, under a bar that folds, with the rows it has on a canvas: a number turned
+in one place is turned in the other, and a cabled input shows what comes in. The pictures in and out
+have no rows. `×` takes one off and joins the cables up (`Command::RemoveEffect`); of a node with two
+pictures, the first is what goes on. A patch wired by hand is shown as it is wired: every node with a
+picture on its way to the Output, what is furthest up first, and none that only turns a number. *Open
+patch* goes there. Clips that share a patch show its effects, and those of different patches only the
+button that adds.
+
+**A clip is named after its effects**: `sea.mp4 · Blur, Vignette`, and a count of the rest past two. A
+patch that is no plain line of them is named by its workspace, and one with nothing in it yet by the
+patch icon alone.
+
+**A clip that is cut, copied or duplicated keeps its effects, and the copies share the one patch**, so
+a number turned for one is turned for all of them. A new patch for one of them is *Take the patch
+off* and an effect of its own.
+
+**Nothing in these patches covers anything else.** An effect goes beside what comes into it, and only
+what it would cover moves over, in the same step.
 
 ## Project to background, `H` and `F`
 

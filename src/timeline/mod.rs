@@ -15,6 +15,7 @@
 
 pub mod curve;
 pub mod edit;
+pub mod layer;
 pub mod wave;
 pub mod ways;
 pub mod words;

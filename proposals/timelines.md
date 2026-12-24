@@ -214,7 +214,13 @@ through what is being built, and the show has its own place back on any other ta
 a patch with a Lens. Off its clip, a patch has the nearest frame of the nearest clip through it.
 
 This is the effects panel. There is no second list of effects to build and learn, since every node
-in the library is one, and a chain saved as a preset goes on the next clip in one step.
+that takes a picture and gives one is an effect, and a chain saved as a preset goes on the next clip
+in one step.
+
+**A patch need not be opened to be made.** *Add an effect…* on a clip puts a node into its patch, and
+makes the patch where there is none; the panel shows the nodes of the patch under the clip's own
+rows, each with its own, and takes them off. Clips given one effect together share a patch, and so do
+the copies of a clip.
 
 ### Lens: a patch that changes what is beneath it
 
@@ -222,7 +228,8 @@ in the library is one, and a chain saved as a preset goes on the next clip in on
 its clip this frame. Cabled through any chain into an Output, it makes that Output's clip an
 adjustment layer: an `invert` between `Lens` and the Output inverts what is beneath, a blur
 blurs it, a Rotozoom spins it. There is no adjustment flag on a clip and no second kind of
-layer. **Putting `Lens` in the graph is what makes a clip one.**
+layer. **Putting `Lens` in the graph is what makes a clip one.** *Add an effect to what is below…* on an empty
+place of a picture row does that, with the effect after it.
 
 The clip's own controls then mean what they mean on an adjustment layer elsewhere, with
 nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untouched one. A

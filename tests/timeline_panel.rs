@@ -107,6 +107,12 @@ impl Tab<'_> {
         tab
     }
 
+    /// Tall enough for every row a video has.
+    fn tall(&mut self) {
+        self.h.set_size(vec2(1400.0, 1200.0));
+        self.h.run_steps(2);
+    }
+
     /// The patch's own picture, which is its clip's.
     fn size_patch(&mut self, w: u32, h: u32) {
         let set = Command::SetOption {
@@ -627,6 +633,7 @@ fn a_drag_on_several_clips_is_one_step() {
 #[test]
 fn a_fast_clip_keeps_its_transition_and_its_row() {
     let mut tab = Tab::new();
+    tab.tall();
     let film = |id, start| {
         let source = Source::Video("assets/a.mp4".into());
         let clip = Clip::new(ClipId(id), source, start, 60);
@@ -816,6 +823,7 @@ fn clips_are_not_pasted_into_another_project() {
 #[test]
 fn a_video_and_its_sound_are_set_together() {
     let mut tab = Tab::new();
+    tab.tall();
     let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 60);
     let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 60);
     (picture.link, sound.link) = (Some(3), Some(3));

@@ -10,7 +10,7 @@ use crate::timeline::edit::{closing, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
-use crate::ui::timeline::CaptionFile;
+use crate::ui::timeline::{CaptionFile, On};
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
 
 /// What the menu over the rows was opened on.
@@ -139,8 +139,14 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
 fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
     let open = acts.open();
     let there = |id| acts.view.graph.get(id).is_some();
-    if let Some(id) = clip.through {
+    if acts.view.chains.takes(clip) {
         ui.separator();
+        if entry(ui, "Add an effect…", None, open) {
+            let on = On::Clips(acts.desk.selected.clone());
+            acts.desk.add_effect(ui.ctx(), on);
+        }
+    }
+    if let Some(id) = clip.through {
         if entry(ui, "Open its patch", None, there(id)) {
             acts.open_patch(clip);
         }
@@ -158,15 +164,14 @@ fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
             acts.take_patch_off();
         }
     } else if let Some(id) = clip.source.output() {
-        ui.separator();
+        if !acts.view.chains.takes(clip) {
+            ui.separator();
+        }
         if entry(ui, "Open patch", None, there(id)) {
             acts.open_patch(clip);
         }
-    } else if clip.source.is_patchable() {
-        ui.separator();
-        if entry(ui, "Make a patch of it", None, open) {
-            acts.make_patch(clip.id);
-        }
+    } else if clip.source.is_patchable() && entry(ui, "Make a patch of it", None, open) {
+        acts.make_patch(clip.id);
     }
 }
 
@@ -217,6 +222,11 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);
+    }
+    let below = "Add an effect to what is below…";
+    if kind == RowKind::Picture && entry(ui, below, None, open) {
+        let on = On::Beneath { clicked: row, at };
+        acts.desk.add_effect(ui.ctx(), on);
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);

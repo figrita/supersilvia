@@ -10,7 +10,8 @@
 //!
 //! A cable let go over empty canvas with `Ctrl` held opens it a third way: at the pointer,
 //! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
-//! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable.
+//! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable, and
+//! *Add an effect…* on a timeline's clip on those that could go between the clip and its Output.
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
@@ -89,6 +90,9 @@ pub enum Cable {
         /// Each with the ports that would carry it: [`crate::nodes::attach::carriers`].
         carriers: Vec<Carrier>,
     },
+    /// The one into the Output of a patch that may not be made yet, so the list says no ports:
+    /// [`crate::nodes::effects::kinds`].
+    Effect(Vec<&'static str>),
 }
 
 impl Cable {
@@ -97,10 +101,12 @@ impl Cable {
         match self {
             Self::Loose { takers, .. } => takers.iter().any(|t| t.slug == slug),
             Self::Joined { carriers, .. } => carriers.iter().any(|c| c.slug == slug),
+            Self::Effect(kinds) => kinds.contains(&slug),
         }
     }
 
-    /// The one step that lands a node of this kind wired to the cable.
+    /// The one step that lands a node of this kind wired to the cable. None for an effect, which
+    /// lands in a patch of its own.
     pub fn place(&self, slug: &str, at: Pos2, workspace: WorkspaceId) -> Option<Command> {
         Some(match self {
             Self::Loose { end, takers, .. } => {
@@ -125,6 +131,7 @@ impl Cable {
                     output: carrier.output,
                 }
             }
+            Self::Effect(_) => return None,
         })
     }
 
@@ -133,6 +140,7 @@ impl Cable {
         match self {
             Self::Loose { .. } => "Search what takes this cable…",
             Self::Joined { .. } => "Search what fits on this cable…",
+            Self::Effect(_) => "Search effects…",
         }
     }
 }

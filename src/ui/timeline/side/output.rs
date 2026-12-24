@@ -158,6 +158,7 @@ fn node_rows(
         rows,
         regions: &[],
         ports: &[],
+        end: None,
     };
     let fires = HashMap::new();
     let Some(cx) = node_ctx(view, layout, (body.min, ZOOM), &fires) else {
