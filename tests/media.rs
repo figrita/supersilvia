@@ -616,3 +616,39 @@ fn an_upright_clip_keeps_its_pixels() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// **A file that was opened is let go of**: its decoder, its conversion and its soundtrack each
+/// hold sockets and a handle of the GPU, and a process has a thousand or so.
+#[cfg(target_os = "linux")]
+#[test]
+fn what_was_opened_is_closed() {
+    let _turn = turn();
+    let Some(codec) = codec() else { return };
+    let dir = scratch("closed");
+    let source = dir.join("a.mp4");
+    let times: Vec<u64> = (0..10).map(|i| i * 100 / 3).collect();
+    striped(&source, codec, &times, None);
+    let open = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let each = || {
+        let made = dir.join("made.mp4");
+        prepare(&source, &made, codec).unwrap();
+        arrives(&mut Player::open(&made).unwrap(), 5);
+        clip::write_poster(&source, &dir.join("a.png")).unwrap();
+        Track::decode(&source, &dir.join("cache")).unwrap();
+        std::fs::remove_file(made).unwrap();
+    };
+    // What the first opens for good is the libraries' own.
+    each();
+    let before = open();
+    for _ in 0..5 {
+        each();
+    }
+    // The thread of the last conversion may still be on its way out.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while open() > before + 3 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let more = open().saturating_sub(before);
+    assert!(more <= 3, "{more} more after five");
+    let _ = std::fs::remove_dir_all(dir);
+}

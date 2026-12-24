@@ -864,7 +864,8 @@ fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str, sink: &gst_app:
             pad.send_event(gst::event::Eos::new());
         }
     });
-    let pipeline = pipeline.clone();
+    // Held weakly: the pipeline holds `dec`, and `dec` this.
+    let pipeline = pipeline.downgrade();
     dec.connect_pad_added(move |_, pad| {
         let is_audio = pad
             .current_caps()
@@ -877,7 +878,9 @@ fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str, sink: &gst_app:
         if pad.is_linked() {
             return;
         }
-        crate::video::drain(&pipeline, pad);
+        if let Some(pipeline) = pipeline.upgrade() {
+            crate::video::drain(&pipeline, pad);
+        }
     });
 }
 
