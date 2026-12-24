@@ -649,7 +649,7 @@ mod tests {
         let start = |timeline: &Timeline, at| saying(timeline, row, at, "next").unwrap().1.start;
         assert_eq!(start(&timeline, 61), 120);
         assert_eq!(start(&timeline, 175), 210);
-        assert_eq!(start(&with, 30), 210);
+        assert_eq!(start(&with, 160), 210);
         // The style is the row's.
         let Source::Text(words) = &clips[0].source else {
             panic!("words");
