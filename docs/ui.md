@@ -4616,8 +4616,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
   back at once and as much faster; `K` stops, as `Space` does. The key of the other way is a step
   slower, through playing. The transport has no speed, so but for playing it is the playhead asked
-  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): silent, and as
-  sharp as under a hand on the ruler, since every frame of a file is reached at one cost
+  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): heard and seen as
+  under a hand on the ruler, and as sharp, since every frame of a file is reached at one cost
   (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops on the first
   frame or the last of what plays, or goes round there where the timeline loops
   (`Timeline::wound`). Whatever else moves the playhead ends it, and so does a drag. The bar's

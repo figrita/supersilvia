@@ -4,8 +4,8 @@
 //!
 //! **The transport has no speed** ([`crate::transport`]), so only on at once is playing. At any
 //! other rate the playhead is asked to be somewhere new each pass, by the time that has gone, as
-//! a hand on the ruler asks: silent, and the pictures keep up as they do under a hand. Anything
-//! else that moves it ends that.
+//! a hand on the ruler asks, and is seen and heard as under a hand. Anything else that moves it
+//! ends that.
 
 use super::super::VoiceAsk;
 use super::acts::Acts;

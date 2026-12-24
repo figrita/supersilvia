@@ -1280,7 +1280,7 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   whole clip, or for all the pieces it was cut into (`audio/takes.rs`), so a cut in it is not heard and
   a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
-  always does, and every clip does under a scrub.
+  always does.
 - **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
   file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
   the sample.
@@ -1288,9 +1288,17 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
 
-Playing, a tick plays every sample since the last, round a loop and into the end included. A scrub
-plays what it is dragged over, and a jump plays on from where it lands, as [a clip
-does](#monitoring).
+Playing, a tick plays every sample since the last, round a loop and into the end included, and a jump
+plays on from where it lands.
+
+**A playhead that stands and is put somewhere plays the frame it is on** (`audio/scrub.rs`): dragged
+along the ruler, stepped a frame at a time, wound or sent to a cut. That is the frame's own sound,
+at its own pitch and forwards whichever way the hand goes, with a hundredth of a second either side
+to come and go in, so a clap is heard on the frame it is on. One is heard at a time. The next comes
+in as the last goes and is of where the playhead is by then, so a slow hand hears every frame and a
+fast one as many as there is time for. Held still it is silent. It is what the speakers and a file
+both have, as playing is. A timeline that has not got the show's playhead is put somewhere without a
+sound, so nobody hears one being set while the show is out.
 
 **A timeline is heard where it is seen**: at full on its own tab and on a patch of it, in its own
 window and sent out; on a deck by the deck's share of the fade, the two shares of one power. While the timeline in front,

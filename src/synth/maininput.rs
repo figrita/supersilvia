@@ -957,6 +957,7 @@ impl crate::synth::Synth {
                 head: cue.head,
                 changed: false,
                 rendering: cue.rendering,
+                scrubs: cue.scrubs,
             };
             Some((id, timeline, now))
         });
