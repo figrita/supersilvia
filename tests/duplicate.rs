@@ -215,6 +215,38 @@ fn a_shared_node_is_copied_as_a_plain_node() {
     );
 }
 
+/// Nothing a node holds is left behind but where it was.
+#[test]
+fn a_copy_is_its_original_in_everything_but_its_place() {
+    let mut app = App::headless();
+    let first = app.graph().default_workspace();
+    let note = add_on(&mut app, "note", first);
+    let (width, height) = (Some(420.0), Some(200.0));
+    app.apply(Command::SetNodeSize {
+        node: note,
+        width,
+        height,
+    })
+    .unwrap();
+    let solid = add_on(&mut app, "extrude", first);
+    app.apply(Command::SetAxes {
+        node: solid,
+        key: "profile",
+        axes: supersilvia::graph::Axes::TOP,
+    })
+    .unwrap();
+    app.duplicate_workspace(first);
+    let copy = app.graph().workspaces()[1].id;
+    for (was, now) in on(&app, first).into_iter().zip(on(&app, copy)) {
+        let [was, now] = [was, now].map(|id| app.graph().get(id).unwrap().clone());
+        let moved = supersilvia::graph::Node {
+            workspaces: BTreeSet::from([copy]),
+            ..was
+        };
+        assert_eq!(moved, now);
+    }
+}
+
 /// Each copy has a name of its own, counting up past the ones taken.
 #[test]
 fn a_second_duplicate_counts_up() {

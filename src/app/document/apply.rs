@@ -904,20 +904,13 @@ impl Document {
                 || node.workspaces.clone(),
                 |id| std::iter::once(id).collect(),
             );
-            // The kind comes with `def`, so a copy has everything its definition declares
-            // without being stamped; what it holds of its own is the original's, below.
-            let new = self.graph_mut().add_node(
-                node.def,
-                node.pos + offset,
-                node.inputs.clone(),
-                node.outputs.clone(),
+            let new = self.graph.free_node_id();
+            let copy = crate::graph::Node {
+                pos: node.pos + offset,
                 workspaces,
-            );
-            let placed = self.graph_mut().get_mut(new).expect("just added");
-            placed.controls.clone_from(&node.controls);
-            placed.values.clone_from(&node.values);
-            placed.options.clone_from(&node.options);
-            placed.collapsed = node.collapsed;
+                ..node.clone()
+            };
+            self.graph_mut().insert_node(new, copy);
             made.push(new);
         }
         for edge in &clip.edges {
