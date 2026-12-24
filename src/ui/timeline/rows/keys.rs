@@ -7,6 +7,7 @@
 use super::acts::Acts;
 use crate::timeline::{End, Frames};
 use crate::ui::menu::{self, keys as shared};
+use crate::ui::popup;
 use eframe::egui::{Event, Key, KeyboardShortcut, Modifiers, Ui};
 
 const fn bare(key: Key) -> KeyboardShortcut {
@@ -143,6 +144,7 @@ fn free(ui: &Ui, acts: &Acts<'_, '_>) -> bool {
         && !acts.desk.rows.keyboard_elsewhere
         && !ctx.egui_wants_keyboard_input()
         && !eframe::egui::Popup::is_any_open(ctx)
+        && !popup::is_open(ctx)
         && ctx.memory(|m| m.is_above_modal_layer(ui.layer_id()))
         && acts.desk.rows.hand.is_none()
         && acts.desk.rows.rename.is_none()

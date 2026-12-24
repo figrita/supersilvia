@@ -86,6 +86,11 @@ impl Rows {
         self.keyboard_elsewhere =
             ctx.egui_wants_keyboard_input() || eframe::egui::Popup::is_any_open(ctx);
     }
+
+    /// Whether somebody else had it when the last pass ended.
+    pub(super) fn keyboard_elsewhere(&self) -> bool {
+        self.keyboard_elsewhere
+    }
 }
 
 /// Where the playhead was sent, until it is known to have gone: the next key or the next moment
