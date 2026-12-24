@@ -4224,8 +4224,12 @@ letting go puts it back and leaves none.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
-- **Clips.** Transition, where one overlaps the clip before it, then Place, Crop, Look, Sound and Time,
-  each a heading that folds. Several clips are set at once, and a row where they differ shows a
+- **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look, Sound and Time,
+  each a heading that folds. **A transition is chosen where two clips touch**: *Method* is *Cut*
+  there, and anything else makes the two overlap for half a second about the cut, or for what
+  *Lasts* says (`edit::crossing`). Nothing after them moves. Each clip plays on under the other
+  from what its file has, one making up for what the other has not, and where neither has enough
+  the picture stands still. Several clips chosen get it at every cut they meet at. Several clips are set at once, and a row where they differ shows a
   dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
@@ -4313,9 +4317,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   and only one: several let go of together are clips of their own. A file from outside is measured
   first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
-  coming in, whose panel has the Transition. Only a hand that moves or trims a clip makes one, as
-  that is about its edge: one that has room for its middle goes on the row, and one that has none
-  on the next row out.
+  coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
+  about its edge, or chosen in the panel where two touch. A clip moved to where it has room for its
+  middle goes on the row, and one that has none on the next row out.
 - **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
   outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the
   next, and otherwise begins under the hand on the next row out with the room. Several go one after

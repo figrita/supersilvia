@@ -21,6 +21,8 @@ mod commands;
 pub use commands::{
     FROZEN, closing, extracting, freezing, from_on, nudging, replacing, rolling, trimming_to,
 };
+mod crossing;
+pub use crossing::{before, crossing};
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -342,7 +344,7 @@ pub fn after(timeline: &Timeline, source: &Source, level: usize, at: Frames) -> 
 }
 
 /// The changes that put new clips down from `at`. **None of them crosses one that is there**: a
-/// transition is made by a hand on a clip's edge. Let go of over a clip they begin
+/// transition is asked for, or made by a hand on a clip's edge. Let go of over a clip they begin
 /// [after](after()) it, where they fit before the next, and otherwise on `at` on the first row
 /// further out with the room.
 fn landing(timeline: &Timeline, clips: Vec<Seated>, at: Frames) -> Vec<Change> {
