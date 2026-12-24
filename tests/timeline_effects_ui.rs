@@ -305,7 +305,7 @@ fn effects_are_stacked_turned_and_taken_off_in_the_panel() {
     tab.set(&format!("blur{blur}.blurX "), "12");
     let control = |tab: &Tab<'_>, id, key| {
         let node = tab.h.state().graph().get(id).unwrap();
-        node.controls.get(key).cloned()
+        node.controls.get(key).copied()
     };
     assert_eq!(
         control(&tab, blur, "blurX"),
@@ -412,7 +412,7 @@ fn an_effect_goes_over_what_is_below() {
     ));
     let steps = tab.steps();
     let (sea, end) = (tab.rect_of("Sea, Picture 1"), tab.rect_of("End, Picture 1"));
-    let between = Pos2::new((sea.max.x + end.min.x) / 2.0, sea.center().y);
+    let between = Pos2::new(f32::midpoint(sea.max.x, end.min.x), sea.center().y);
     tab.choose(between, "Add an effect to what is below…");
     tab.type_text("blur");
     tab.key(Key::Enter);

@@ -4148,7 +4148,8 @@ top of the canvas says what letting go would do, as they do for [a file held ove
 window](#the-project-tab). No node plays a sound, so over the canvas the line says where one goes.
 
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
-**Files** and **Patches**, each with how many there are. A patch is an Output, under its
+**Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
+A patch is an Output, under its
 workspace's name with its picture as it is now, a second one on a workspace counted; a timeline is
 not among them. Either is dragged onto the rows, which show it as the clip it would be and put it
 down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at the playhead.
