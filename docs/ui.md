@@ -4227,8 +4227,12 @@ letting go puts it back and leaves none.
   dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
-  it half a second. Beside the speed of a clip with sound is *Keep pitch*, which is the sound's
-  with either of a linked pair chosen. **The diamond at the end of a number is its keys**: hollow
+  it half a second. Beside the speed of a clip with sound is
+  *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
+  stays in its place** (`edit::speeding`): a slower one gets no longer than up to where the next
+  begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
+  the one before it, which keeps the transition between them. Its speed is then what plays all of
+  its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
   ones before and after. A number is read and set at the playhead, or with the playhead outside

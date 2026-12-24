@@ -253,7 +253,8 @@ together, and unlinked with one click. A sound clip has a volume, two fades and 
 row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
 
 **Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
-with the speed as tape does, which is what a scrub sounds like either way.
+with the speed as tape does, which is what a scrub sounds like either way. At any speed it stays in
+its place, and is as long as the clips beside it leave room for.
 
 **The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and

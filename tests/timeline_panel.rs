@@ -622,10 +622,10 @@ fn a_drag_on_several_clips_is_one_step() {
     assert_eq!(tab.h.state().undo_len(), steps);
 }
 
-/// A clip that fades with the one before it, made so fast it would end inside it, goes on a row
-/// of its own rather than nowhere.
+/// A clip that fades with the one before it is no faster than leaves it a frame past that one:
+/// all it plays, 60 frames, in 31.
 #[test]
-fn a_speed_its_row_has_no_room_for_makes_one() {
+fn a_fast_clip_keeps_its_transition_and_its_row() {
     let mut tab = Tab::new();
     let film = |id, start| {
         let source = Source::Video("assets/a.mp4".into());
@@ -637,8 +637,10 @@ fn a_speed_its_row_has_no_room_for_makes_one() {
     tab.h.get_by_label("speed 4x").click();
     tab.h.run_steps(2);
     let fast = tab.clip(11);
-    assert_eq!((fast.speed, fast.start, fast.length), (4.0, 30, 15));
+    let (speed, start, length) = (fast.speed, fast.start, fast.length);
+    assert_eq!((speed, start, length), (60.0 / 31.0, 30, 31));
     assert_eq!(tab.clip(10).length, 60);
+    assert_eq!(tab.timeline().rows.len(), 2);
 }
 
 /// Lines of captions from 0 to 2 s and 3 to 4 s, the first chosen.

@@ -613,9 +613,24 @@ pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<
     seat(timeline, stretched)
 }
 
+/// The fewest and the most frames a clip can be on from where it begins and stay in its place: to
+/// a frame past the end of the one before it, and up to the start of the next, or as far over
+/// that as it is already.
+fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
+    let Some((row, clip)) = timeline.find(id) else {
+        return (1, Frames::MAX);
+    };
+    let at = row.clips.partition_point(|c| c.start < clip.start);
+    let before = at.checked_sub(1).map_or(0, |i| row.clips[i].end());
+    let after = row.clips.get(at + 1);
+    let after = after.map_or(Frames::MAX, |next| next.start.max(clip.end()));
+    ((before + 1 - clip.start).max(1), after - clip.start)
+}
+
 /// A clip and what is linked to it at `speed`, playing the part of the source it played. It is
-/// as long as that takes, or as long as its row has room for. The other way round, it plays the
-/// same part from its end.
+/// as long as that takes, in its place: a slower one ends where the next begins, and a faster one
+/// is no faster than has the part last through the transition it comes in by. The other way round,
+/// it plays the same part from its end.
 ///
 /// Its length is whole frames, so a part of one is lost each time: a drag through many speeds
 /// asks it of the timeline the drag began on.
@@ -625,33 +640,42 @@ pub fn speeding(
     speed: f64,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
-    let speed = fitted_speed(speed);
+    let mut speed = fitted_speed(speed);
     let clips = lifted(timeline, &timeline.linked(id));
-    let room = clips
-        .iter()
-        .map(|(_, _, c)| room(timeline, c.id, End::Finish).1)
-        .min()
-        .unwrap_or(0);
+    // Backwards, the last frame is the part's first and takes none of it.
+    let ends = Frames::from(speed < 0.0);
+    let mut room = Frames::MAX;
+    for (_, _, clip) in &clips {
+        let (least, most) = berth(timeline, clip.id);
+        room = room.min(most - clip.length);
+        if least > 1 && clip.source.is_timed() && clip.speed != 0.0 {
+            let fastest = clip.speed.abs() * (clip.length - ends) as f64 / (least - ends) as f64;
+            speed = speed.signum() * speed.abs().min(fastest);
+        }
+    }
     let sped = clips.into_iter().map(|(kind, level, mut clip)| {
         if clip.source.is_timed() && speed != clip.speed {
             if speed * clip.speed < 0.0 {
                 clip.from = clip.second_at(clip.end() - 1, timeline.fps).max(0.0);
             }
             if speed != 0.0 && clip.speed != 0.0 {
-                // Never a frame more than the part has. Backwards, the last frame is the
-                // part's first and takes none of it.
+                // Never a frame more than the part has.
                 let more = (clip.speed / speed).abs();
-                let length = if speed > 0.0 {
-                    clip.length as f64 * more
-                } else {
-                    (clip.length - 1) as f64 * more + 1.0
-                };
+                let length = (clip.length - ends) as f64 * more + ends as f64;
                 clip.length = ((length + 1e-6).floor() as Frames).clamp(1, clip.length + room);
                 clip.retime_keys(|at| (at as f64 * more).round() as Frames);
             }
             clip.speed = speed;
-            let longest = longest(&clip, timeline.fps, shape(&clip.source).seconds);
-            clip.length = clip.length.min(longest.unwrap_or(Frames::MAX));
+            let (least, _) = berth(timeline, clip.id);
+            let seconds = shape(&clip.source).seconds;
+            if let Some(longest) = longest(&clip, timeline.fps, seconds) {
+                // One that was held near where its source ends begins as much before that as it
+                // has to be long.
+                let short = timeline.fps.seconds((least - longest).max(0));
+                clip.from = (clip.from - short * speed).max(0.0);
+                clip.length = clip.length.min(longest);
+            }
+            clip.length = clip.length.max(least);
             clip.fit_fades(End::Start);
         }
         (kind, level, clip)

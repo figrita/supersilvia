@@ -492,7 +492,10 @@ fn a_faster_clip_is_shorter_and_a_slower_one_only_as_long_as_there_is_room() {
     let slow = timeline
         .apply(&speeding(&timeline, ids[0], 0.25, ten))
         .unwrap();
-    assert_eq!(slow.clip(ids[0]).unwrap().end(), 119);
+    assert_eq!(slow.clip(ids[0]).unwrap().end(), 60, "up to the next one");
+    let free = with(&[(0, 60), (90, 60)]);
+    let slow = free.0.apply(&speeding(&free.0, free.1[0], 0.5, ten));
+    assert_eq!(slow.unwrap().clip(ids[0]).unwrap().end(), 90);
     let held = timeline
         .apply(&speeding(&timeline, ids[0], 0.0, ten))
         .unwrap();
@@ -803,12 +806,17 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
             if ids.is_empty() && kind > 1 {
                 continue;
             }
-            timeline = match timeline.apply(&changes) {
+            let before = timeline;
+            timeline = match before.apply(&changes) {
                 Ok(after) => after,
                 Err(fault) => {
                     panic!("seed {seed} step {step} kind {kind}: {fault:?}\n{changes:#?}")
                 }
             };
+            if kind == 7 {
+                let rows = |t: &Timeline| t.rows.iter().map(|r| r.clips.len()).collect::<Vec<_>>();
+                assert_eq!(rows(&before), rows(&timeline), "seed {seed} step {step}");
+            }
             for row in timeline.rows.iter().filter(|r| r.captions.is_some()) {
                 let words = |c: &Clip| matches!(c.source, Source::Text(_));
                 assert!(
@@ -828,6 +836,53 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
             assert!(whole.is_ok(), "seed {seed} step {step}: another rate");
         }
     }
+}
+
+/// A transition is no longer for a clip being slower, and as long for its being faster as leaves
+/// the one coming in a frame of its own.
+#[test]
+fn another_speed_keeps_a_clip_in_its_place() {
+    // The second comes in over the last 20 frames of the first, and goes over 10 of the third.
+    let (timeline, ids) = with(&[(0, 60), (40, 60), (90, 60)]);
+    let at = |speed: f64| {
+        let after = timeline.apply(&speeding(&timeline, ids[1], speed, ten));
+        let after = after.unwrap();
+        let clip = after.clip(ids[1]).unwrap().clone();
+        assert_eq!(after.rows.len(), 2, "no row of its own at {speed}");
+        (clip.start, clip.end(), clip.speed)
+    };
+    assert_eq!(at(0.5), (40, 100, 0.5), "it crosses the third as it did");
+    assert_eq!(at(2.0), (40, 70, 2.0));
+    // 21 frames are the least, and the 60 it plays are all in them.
+    assert_eq!(at(16.0), (40, 61, 60.0 / 21.0));
+    // Backwards its last frame is the part's first and takes none of it: 59 over 20.
+    assert_eq!(at(-16.0), (40, 61, -59.0 / 20.0));
+
+    // Its sound is as long as it is, whatever is on the row of sounds.
+    let (changes, pair) = placing(&timeline, &[video(4.0, true)], 130, 0);
+    let timeline = timeline.apply(&changes).unwrap();
+    let after = timeline.apply(&speeding(&timeline, pair[1], 16.0, ten));
+    let after = after.unwrap();
+    let [picture, sound] = [pair[0], pair[1]].map(|id| after.clip(id).unwrap());
+    // From 130 to 150 is the transition.
+    assert_eq!((picture.start, picture.end()), (130, 151));
+    assert_eq!((sound.start, sound.end()), (130, 151));
+    assert_eq!((picture.speed, sound.speed), (120.0 / 21.0, 120.0 / 21.0));
+
+    // One that was held has little left to play, and is no shorter for it.
+    let mut held = timeline.clip(ids[1]).unwrap().clone();
+    (held.speed, held.from) = (0.0, 9.9);
+    let row = timeline.find(ids[1]).unwrap().0.id;
+    let timeline = timeline.apply(&[Change::Put { row, clip: held }]).unwrap();
+    let after = timeline.apply(&speeding(&timeline, ids[1], 1.0, ten));
+    let after = after.unwrap();
+    let clip = after.clip(ids[1]).unwrap();
+    assert_eq!((clip.start, clip.end(), clip.speed), (40, 61, 1.0));
+    assert!(
+        (clip.from - 9.3).abs() < 1e-9,
+        "the last 21 frames there are"
+    );
+    assert_eq!(after.rows.len(), timeline.rows.len());
 }
 
 /// Each moment of a drag, sent after the one before it, leaves what it would have alone.
