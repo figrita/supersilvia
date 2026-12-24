@@ -11,8 +11,7 @@
 //! A cable let go over empty canvas with `Ctrl` held opens it a third way: at the pointer,
 //! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
 //! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable, and
-//! *Add an effect…* on a timeline's clip on those that could go between the clip and its Output,
-//! the ones most clips are given before the rest ([`effects::FIRST`]).
+//! *+ Effect* over a timeline on those that could change what is beneath a clip.
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
@@ -27,13 +26,12 @@ use crate::command::Command;
 use crate::graph::{Connection, PortRef, WorkspaceId, WorkspaceKind};
 use crate::nodes::attach::{Carrier, Taker};
 use crate::nodes::{NodeDef, REGISTRY};
-use crate::nodes::{effects, library, words};
+use crate::nodes::{library, words};
 use crate::ui::emoji;
 use crate::ui::popup;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Align, Align2, FontId, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, TextEdit, Ui, Vec2,
-    vec2,
+    Align, Align2, FontId, Id, Key, Modifiers, Pos2, Rect, ScrollArea, Sense, TextEdit, Ui, vec2,
 };
 
 /// Panel width: the longest label, and the search with its checkbox beside it.
@@ -51,7 +49,6 @@ const LABEL_AT: f32 = 34.0;
 
 /// The browser, open. `None` on `CanvasState` is closed.
 #[derive(Debug, Clone)]
-#[allow(clippy::struct_excessive_bools)] // each is about the last frame, on its own
 pub struct Browser {
     /// Top-left of the panel, in screen points.
     at: Pos2,
@@ -67,8 +64,6 @@ pub struct Browser {
     /// The selection moved by key, so the list scrolls to it. Not set by the mouse, which
     /// would fight the wheel.
     follow: bool,
-    /// The keys were the last to say which row is meant, and not the pointer.
-    keyed: bool,
     /// It opened, and the Nodes menu has not been told yet.
     just_opened: bool,
     /// The cable it was opened for, when one was let go in the open or its menu asked.
@@ -95,8 +90,8 @@ pub enum Cable {
         /// Each with the ports that would carry it: [`crate::nodes::attach::carriers`].
         carriers: Vec<Carrier>,
     },
-    /// The one into the Output of a patch that may not be made yet, so the list says no ports:
-    /// [`crate::nodes::effects::kinds`].
+    /// The one into the Output of a patch that is not made yet, so the list says no ports:
+    /// [`crate::nodes::attach::effects`].
     Effect(Vec<&'static str>),
 }
 
@@ -159,7 +154,6 @@ impl Browser {
             selected: 0,
             fresh: true,
             follow: false,
-            keyed: false,
             just_opened: true,
             cable: None,
         }
@@ -194,8 +188,6 @@ impl Browser {
 pub struct Outcome {
     /// A node kind to add, at the browser's landing point.
     pub chosen: Option<&'static str>,
-    /// The kind the pointer is over or the keys went to, whichever was last: what would be chosen.
-    pub pointed: Option<&'static str>,
     /// Escape, or a click outside it.
     pub dismissed: bool,
     /// The Paste row was clicked: the clip lands where a chosen node would have.
@@ -336,12 +328,6 @@ pub fn find(query: &str, cable: Option<&Cable>, kind: Option<WorkspaceKind>) -> 
         .filter(|d| cable.is_none_or(|c| c.fits(d.slug)))
         .collect();
     all.sort_by_key(|d| d.label);
-    if matches!(cable, Some(Cable::Effect(_))) {
-        all.sort_by_key(|d| {
-            let place = effects::FIRST.iter().position(|slug| *slug == d.slug);
-            place.unwrap_or(effects::FIRST.len())
-        });
-    }
     let (own, rest): (Vec<_>, Vec<_>) = all
         .into_iter()
         .partition(|d| kind.is_none_or(|k| library::belongs(d, k)));
@@ -425,7 +411,6 @@ pub fn show(
     let clipboard = clipboard && browser.cable.is_none();
     let mut out = Outcome {
         chosen: None,
-        pointed: None,
         dismissed: false,
         paste: false,
     };
@@ -437,14 +422,13 @@ pub fn show(
         if i.consume_key(Modifiers::NONE, Key::Escape) {
             out.dismissed = true;
         }
-        browser.keyed &= i.pointer.delta() == Vec2::ZERO;
         if i.consume_key(Modifiers::NONE, Key::ArrowDown) && !hits.is_empty() {
             browser.selected = (browser.selected + 1).min(hits.len() - 1);
-            (browser.follow, browser.keyed) = (true, true);
+            browser.follow = true;
         }
         if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
             browser.selected = browser.selected.saturating_sub(1);
-            (browser.follow, browser.keyed) = (true, true);
+            browser.follow = true;
         }
         if i.consume_key(Modifiers::NONE, Key::Enter) {
             out.chosen = hits.get(browser.selected).map(|d| d.slug);
@@ -510,7 +494,7 @@ pub fn show(
             // the search changes the list the same way.
             if field.changed() || widened {
                 browser.selected = 0;
-                (browser.follow, browser.keyed) = (true, true);
+                browser.follow = true;
             }
             if widened {
                 ui.ctx().data_mut(|d| d.insert_temp(every_kind_id(), every));
@@ -542,16 +526,9 @@ pub fn show(
                         if hit.clicked {
                             out.chosen = Some(def.slug);
                         }
-                        if hit.hovered && !browser.keyed {
-                            out.pointed = Some(def.slug);
-                        }
                     }
                 });
         });
-
-    if browser.keyed {
-        out.pointed = hits.get(browser.selected).map(|d| d.slug);
-    }
 
     // Clicked away, as every popup is. Not on the frame it opened: that click is the
     // right-click that asked for it.
@@ -588,7 +565,6 @@ fn every_kind(ui: &mut Ui, every: &mut bool, kind: WorkspaceKind) -> bool {
 /// selection is what the pointer *crossed*.
 pub struct Row {
     pub clicked: bool,
-    pub hovered: bool,
     pub rect: Rect,
 }
 
@@ -616,7 +592,6 @@ pub fn row(ui: &mut Ui, def: &NodeDef, selected: bool, follow: bool, theme: &The
     });
     Row {
         clicked: response.clicked(),
-        hovered: response.hovered(),
         rect,
     }
 }

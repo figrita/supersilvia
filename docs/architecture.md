@@ -589,16 +589,6 @@ costs the one node it wrote and the map beside it; the graph carries its built t
 it, shared, so that frame is not a rebuild inside the tick either. A frame that edits nothing
 crosses nothing, and `App::graph_generation` counts the crossings so a test can say so.
 
-**A choice that is only pointed at crosses the same way** (`app/trying.rs`). The edit that making
-it would be is applied to a copy of the document (`Document::aside`), which costs what an edit's own
-copy does, and that graph is handed over in place of the document's, to the synth and to what a plan
-is built from, with a shape of its own and `Plan::trying` said. Nothing else in the app reads it. The
-document's next graph, whatever sends it, takes its place, and the Outputs it was compiled for are
-compiled again. The copy counts its nodes on from the document's own, so a choice that is then made
-makes the same nodes and links nothing, and the next one tried can be another kind of node under the
-same id: the synth lets go of everything it keeps for such an id as the graph arrives
-(`Synth::forget_other_kinds`).
-
 **The cables are indexed by the node at each end.** Beside the list the file writes and the
 compiler walks, a graph keeps the cables into each node and the cables out of each, so
 `source_of`, `sources_of` and `targets_of` — asked per input of every CPU node every tick,

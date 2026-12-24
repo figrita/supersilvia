@@ -2445,8 +2445,7 @@ whole time**, so an edit never shows a blank frame.
   deep per Output and per probe, the oldest let go when a fifth joins them. A source that comes
   back — an undo restoring the graph before an edit, a cable pulled and put back — is swapped in
   on the tick it arrives and links nothing, and a source the Output is already drawing with or
-  already linking sends nothing at all. While a choice is only tried (`FrameJob::trying`), the program
-  that drew before it is not the one let go, however many are tried after it.
+  already linking sends nothing at all.
 - **Every module is made with every runtime check on.** `create_shader_module` hands naga
   wgpu's defaults, so naga puts a counter into every loop it writes, which costs the
   loop-heavy per-pixel nodes a fifth to a quarter of their GPU time on the iGPU. What it is and

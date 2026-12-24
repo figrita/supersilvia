@@ -50,7 +50,7 @@ fn put(
     clicked: Option<RowId>,
     at: Frames,
 ) -> (usize, usize, (Frames, Frames)) {
-    let (changes, id) = covering(timeline, clicked, at, own());
+    let (changes, id) = covering(timeline, Beneath { clicked, at }, own());
     let then = timeline.apply(&changes).unwrap();
     let place = then
         .rows

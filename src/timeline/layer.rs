@@ -5,6 +5,14 @@
 use super::edit::{Change, STILL};
 use super::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
 
+/// What a clip is to change: all there is beneath a row, from a frame on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Beneath {
+    /// The row clicked, where one was.
+    pub clicked: Option<RowId>,
+    pub at: Frames,
+}
+
 /// `source` over what is beneath the row `clicked`, from `at` for as long as a still is, or for
 /// the range there is.
 ///
@@ -14,8 +22,7 @@ use super::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
 /// words over them to be read. A row that is locked has no room.
 pub fn covering(
     timeline: &Timeline,
-    clicked: Option<RowId>,
-    at: Frames,
+    Beneath { clicked, at }: Beneath,
     source: Source,
 ) -> (Vec<Change>, ClipId) {
     let at = at.max(0);
