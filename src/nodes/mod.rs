@@ -64,6 +64,7 @@ pub mod list;
 pub mod lut;
 pub mod macros;
 pub mod maininput;
+pub mod mask;
 pub mod math;
 pub mod mix;
 pub mod motion;
@@ -1584,6 +1585,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &lut::DEF,
     &coloradjust::DEF,
     &chromakey::DEF,
+    &mask::DEF,
     &output::DEF,
     &timeline::DEF,
     &rgba::DEF,
@@ -3444,6 +3446,7 @@ mod tests {
             ("rotate", "angle", 0.0),
             ("polygon", "rotation", 0.0),
             ("star", "rotation", 0.0),
+            ("mask", "rotation", 0.0),
             ("spiral", "rotation", 0.0),
             ("phyllotaxis", "angle", 0.382),
             ("stripes", "rotation", 0.0),

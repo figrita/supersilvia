@@ -217,6 +217,11 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("mandelbrot", "fractal zoom math psychedelic"),
     ("mandelbulb", "fractal alien organic 3d"),
+    (
+        "mask",
+        "matte cutout cut crop shape circle oval ellipse rectangle rounded heart star line split \
+         band strip spotlight window feather soft edge hole wipe",
+    ),
     ("mastergear", "tempo beat bpm loop clock speed timing"),
     ("max", "larger highest maximum lighten"),
     ("menger", "fractal cube sponge 3d"),
