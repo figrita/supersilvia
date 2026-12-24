@@ -23,17 +23,6 @@ def words(text, size=104, **more):
     return {"text": {"text": text, "style": style(size, **more)}}
 
 
-def color(first, to=None, turn=None):
-    """One color, or a gradient from it `to` another: down the frame, or `turn` turns
-    counter-clockwise from the right."""
-    made = {"color": f"{first}ff"}
-    if to:
-        made["to"] = f"{to}ff"
-    if turn is not None:
-        made["turn"] = round(turn * 1000)
-    return {"color": made}
-
-
 def patch(output):
     """A patch, live, by its Output."""
     return {"output": output}

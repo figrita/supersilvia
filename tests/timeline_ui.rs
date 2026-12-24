@@ -18,9 +18,8 @@ use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
-use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::wave::{Loud, Wave};
-use supersilvia::timeline::words::{Ink, Style, Words};
+use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
     Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
@@ -126,7 +125,6 @@ impl Media for Made {
     fn name(&self, source: &Source) -> String {
         match source {
             Source::Text(words) => words.name(),
-            Source::Color(paint) => paint.name().to_owned(),
             Source::Output(_) => "Tunnel".to_owned(),
             _ => {
                 let file = source.asset().unwrap_or_default();
@@ -3562,43 +3560,6 @@ fn a_line_of_captions_goes_at_the_playhead() {
     assert_ne!(selected(&h), second);
 }
 
-/// Five seconds at the playhead, on the first row out with the room for all of it, and what the
-/// panel is of then.
-#[test]
-fn a_color_goes_at_the_playhead() {
-    let mut h = two();
-    h.state_mut().head.at = 200.0 / 30.0;
-    h.step();
-    h.get_by_label("A color at the playhead").click();
-    h.run_steps(2);
-    assert_eq!(places(&h)[2], place("Picture 1", 200, 350));
-    let made = selected(&h);
-    let source = |h: &Tab<'_>, id: u32| {
-        h.state()
-            .timeline()
-            .clip(ClipId(id))
-            .unwrap()
-            .source
-            .clone()
-    };
-    assert_eq!(source(&h, made[0]), Source::Color(Paint::default()));
-    undo(&mut h, "Add color");
-    // There is a clip a second on, so it goes in front of it, and the next in front of both.
-    h.state_mut().head.at = 80.0 / 30.0;
-    let empty = at(&h, 85.0, "Picture 1");
-    for row in ["Picture 2", "Picture 3"] {
-        right_click(&mut h, empty);
-        choose(&mut h, "Add color");
-        assert_eq!(places(&h)[0], place(row, 80, 230));
-    }
-    // Room on the first row again, which is where the next one is.
-    h.state_mut().head.at = 20.0;
-    h.step();
-    h.get_by_label("A color at the playhead").click();
-    h.run_steps(2);
-    assert!(places(&h).contains(&place("Picture 1", 600, 750)));
-}
-
 /// What is in the bar, from the left: everything there with a name.
 fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
     use egui::accesskit::Role;
@@ -3617,7 +3578,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 18), (30 * 3700, 19)] {
+    for (long, all) in [(60, 17), (30 * 3700, 18)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(
@@ -3686,16 +3647,11 @@ fn rich(stage: &mut Stage) {
     let mut tunnel = clip(id(), Source::Output(patch), 430, 260);
     tunnel.fade.0 = 30;
     let gone = clip(id(), video("assets/gone.mp4"), 740, 130);
-    let color = |color, to| {
-        let turn = 0;
-        Source::Color(Paint { color, to, turn })
-    };
-    let light = color(Ink([244, 206, 120, 255]), None);
-    let mut light = clip(id(), light, 200, 90);
-    light.fade.0 = 20;
-    let dark = color(Ink([24, 26, 60, 255]), Some(Ink([226, 120, 84, 255])));
-    let dark = clip(id(), dark, 300, 120);
-    let front = row(11, RowKind::Picture, vec![title, light, dark, tunnel, gone]);
+    let still = |file: &str| Source::Picture(format!("assets/{file}"));
+    let mut sky = clip(id(), still("sky.png"), 200, 90);
+    sky.fade.0 = 20;
+    let field = clip(id(), still("field.png"), 300, 120);
+    let front = row(11, RowKind::Picture, vec![title, sky, field, tunnel, gone]);
     let mut first = clip(1000, video("assets/dusk-over-the-ridge.mp4"), 0, 240);
     first.link = Some(2000);
     let mut second = clip(1001, video("assets/hillside.mp4"), 210, 250);

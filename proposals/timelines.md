@@ -266,9 +266,6 @@ twice when they are, and it carries nothing across a loop's wrap that they do no
 A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
 behind it, and is placed by the same handles as a picture, sharp at any Scale.
 
-A **color clip** is one color over the whole frame, or a gradient from one to another: behind a title,
-cut down to a bar behind a name, or a flash. It is placed, cut, faded and patched as a picture is.
-
 **Captions** are text clips on a row of their own in front of the pictures, one style for all of them,
 typed in a list with their times beside them. A `.srt` file is read and written. Nothing listens and
 writes them down: see [what it weighs](#what-it-weighs).

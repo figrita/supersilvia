@@ -7,7 +7,6 @@ use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
 use super::Soloed;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
-use crate::timeline::paint::Paint;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -446,49 +445,32 @@ impl Acts<'_, '_> {
         });
     }
 
-    /// Words at the playhead, in front of what is there.
+    /// Words at the playhead, in front of what is there: on the front row where that has the room
+    /// for all of them, and on one of their own where it has not. Never among the captions, whose
+    /// row has one look for all of them.
     pub fn add_text(&mut self) {
-        let words = Source::Text(Words::new("Text"));
-        if let Some(text) = self.add(words, "Add text", true) {
-            self.desk.retype(text);
-        }
-    }
-
-    /// A plain color at the playhead, on the first row out with the room, as a still would be.
-    pub fn add_color(&mut self) {
-        let color = Source::Color(Paint::default());
-        if let Some(color) = self.add(color, "Add color", false) {
-            self.desk.selected = BTreeSet::from([color]);
-        }
-    }
-
-    /// `source` at the playhead: on the front row, or else the first one out, where that has the
-    /// room for all of it, and on one of its own in front of them all where none does. Never among
-    /// the captions, whose row has one look for all of them.
-    fn add(&mut self, source: Source, name: &'static str, front: bool) -> Option<ClipId> {
         let at = self.head();
         let timeline = self.timeline();
-        let media = [(source, Shape::default())];
+        let media = [(Source::Text(Words::new("Text")), Shape::default())];
         let rows = timeline.outward(RowKind::Picture);
         let (changes, ids) = edit::placing(timeline, &media, at, rows.len());
-        let then = timeline.apply(&changes).ok()?;
-        let end = then.clip(*ids.first()?)?.end();
+        let there = |then: Timeline| Some(then.clip(*ids.first()?)?.end());
+        let Some(end) = timeline.apply(&changes).ok().and_then(there) else {
+            return;
+        };
         let mut plain = (rows.iter().enumerate()).filter(|(_, row)| row.captions.is_none());
-        let room = |(_, row): &(usize, &&Row)| {
+        let front = plain.next_back().filter(|(_, row)| {
             let mut clips = row.clips.iter();
             !row.locked && !clips.any(|c| c.start < end && at < c.end())
-        };
-        let row = if front {
-            plain.next_back().filter(room)
-        } else {
-            plain.find(room)
-        };
-        let (changes, ids) = match row {
+        });
+        let (changes, ids) = match front {
             Some((row, _)) => edit::placing(timeline, &media, at, row),
             None => (changes, ids),
         };
-        self.edit(Edit::new(name, changes));
-        ids.first().copied()
+        self.edit(Edit::new("Add text", changes));
+        if let Some(text) = ids.first() {
+            self.desk.retype(*text);
+        }
     }
 
     /// A line of captions at the playhead, on the row of them in front that is not locked or on a new

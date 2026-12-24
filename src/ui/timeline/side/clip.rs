@@ -109,8 +109,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         crosses(ui, rows, desk, view, &clips, out);
         let texts = Set::of(&clips, |c| matches!(c.source, Source::Text(_)));
         super::words::show(ui, rows, desk, view, &texts, out);
-        let paints = Set::of(&clips, |c| matches!(c.source, Source::Color(_)));
-        super::paint::show(ui, rows, &mut desk.side, view, &paints, out);
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
@@ -130,11 +128,6 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
     let Some(clip) = subject else {
         return (format!("{} clips", clips.len()), String::new());
     };
-    let off = |kind: &str| match (clip.off, kind) {
-        (false, _) => kind.to_owned(),
-        (true, "") => "Off".to_owned(),
-        (true, _) => format!("{kind}, off"),
-    };
     let kind = match &clip.source {
         Source::Video(_) if clips.len() > 1 => "Video and sound",
         Source::Video(_) => "Video",
@@ -143,11 +136,9 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Output(id) if view.graph.is_given(*id, Given::Beneath) => "Effect",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
-        // A plain one is called that already.
-        Source::Color(paint) if paint.to.is_none() => "",
-        Source::Color(_) => "Color",
     };
-    (view.media.name(&clip.source), off(kind))
+    let off = if clip.off { ", off" } else { "" };
+    (view.media.name(&clip.source), format!("{kind}{off}"))
 }
 
 /// Where a picture is and how it goes onto what is behind it.
@@ -160,7 +151,7 @@ fn place(
     one: bool,
     out: &mut Drawn,
 ) {
-    let theirs = |c: &Clip| !matches!(c.source, Source::Text(_) | Source::Color(_));
+    let theirs = |c: &Clip| !matches!(c.source, Source::Text(_));
     if rows.section(ui, PLACE, &mut desk.side) {
         // The handles are on one picture.
         let subject = desk.subject(view.timeline).filter(|_| one);

@@ -10,7 +10,6 @@ mod clean;
 mod clip;
 mod length;
 mod output;
-mod paint;
 mod patch;
 mod speed;
 mod words;

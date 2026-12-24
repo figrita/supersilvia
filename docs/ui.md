@@ -4429,10 +4429,6 @@ under the list of its lines, in *Letters*, which keeps the box and the list in s
   end. Of a video chosen with its own sound it is the picture's. The default is five seconds, or all
   there is left of a file, and it goes to ten minutes, or further for a clip that is longer or has
   more to play.
-- **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
-  *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
-  gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
-  so it has no Fit.
 - **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
   what draws them on a node. It has no Render section, since that is what Export is.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
@@ -4622,7 +4618,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
   with nothing to hear.
 - **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
-  first, then the length, **+ Captions**, **+ Text**, **+ Color**, and last **+ Effect** and the zooms
+  first, then the length, **+ Captions**, **+ Text**, and last **+ Effect** and the zooms
   together.
   Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
   **Export…** always stay.
@@ -4688,9 +4684,6 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   from its start, so the file goes beside the film of it.
 - **`+ Effect` is [an effect](#patches-and-effects) over what is at the playhead**, and the menu of an
   empty place on a picture row puts one over what is below.
-- **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
-  room for it, as a still would be, and in front of all but the captions where none has. It is in an
-  empty place's menu too, and has no key. It is what the panel is of then.
 - **`+ Voice` records one onto the timeline** ([below](#recording-a-voice)), and so does *Record a
   voice* in the menu of an empty place on a sound row.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
@@ -4703,8 +4696,7 @@ pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its
 and drawn on a curve that lifts what is quiet, so that speech has words with pauses between them),
 its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
 chain where it is linked. Each kind has a color of the theme's: files, patches, words and sounds. A
-color clip is its own color, or its gradient, and what is written on it is black or white, whichever
-reads there. A patch has its own live picture at its beginning. A sound has the line of its Volume
+patch has its own live picture at its beginning. A sound has the line of its Volume
 over the wave. A selected picture whose speed moves has the line of that over it, half way up at 1x
 and only to be seen. A selected clip has an outline and its keys along its foot, one diamond for
 every number that has a key on that frame. A file being converted has a bar along its foot and can

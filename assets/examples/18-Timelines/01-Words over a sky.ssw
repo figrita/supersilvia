@@ -1,13 +1,13 @@
 {
   "format": "supersilvia-workspace",
   "version": 1,
-  "name": "Words and colors",
+  "name": "Words over a sky",
   "kind": "timeline",
-  "blurb": "Words that come and go over plain colors, and what to try on them",
+  "blurb": "Words that come and go over a patch, and what to try on them",
   "layout": "canvas",
   "nodes": [
     {
-      "id": 1,
+      "id": 7,
       "slug": "timeline",
       "pos": {
         "x": 520.0,
@@ -54,7 +54,7 @@
                     }
                   },
                   {
-                    "id": 12,
+                    "id": 10,
                     "source": {
                       "text": {
                         "text": "Drag one, or drag its end",
@@ -78,7 +78,7 @@
                     }
                   },
                   {
-                    "id": 17,
+                    "id": 14,
                     "source": {
                       "text": {
                         "text": "Pull a corner of one to fade it",
@@ -102,7 +102,7 @@
                     }
                   },
                   {
-                    "id": 20,
+                    "id": 16,
                     "source": {
                       "text": {
                         "text": "The diamond beside a number moves it",
@@ -126,7 +126,7 @@
                     }
                   },
                   {
-                    "id": 23,
+                    "id": 18,
                     "source": {
                       "text": {
                         "text": "Drop one here from Media",
@@ -200,7 +200,7 @@
                     }
                   },
                   {
-                    "id": 11,
+                    "id": 9,
                     "source": {
                       "text": {
                         "text": "Everything is a clip",
@@ -225,7 +225,7 @@
                     ]
                   },
                   {
-                    "id": 16,
+                    "id": 13,
                     "source": {
                       "text": {
                         "text": "and out",
@@ -253,7 +253,7 @@
                     }
                   },
                   {
-                    "id": 19,
+                    "id": 15,
                     "source": {
                       "text": {
                         "text": "Keys",
@@ -326,7 +326,7 @@
                     }
                   },
                   {
-                    "id": 22,
+                    "id": 17,
                     "source": {
                       "text": {
                         "text": "Now bring a video",
@@ -361,7 +361,7 @@
                 "kind": "picture",
                 "clips": [
                   {
-                    "id": 15,
+                    "id": 12,
                     "source": {
                       "text": {
                         "text": "over",
@@ -395,26 +395,7 @@
                 "kind": "picture",
                 "clips": [
                   {
-                    "id": 10,
-                    "source": {
-                      "color": {
-                        "color": "#1c0f1fff"
-                      }
-                    },
-                    "start": 102,
-                    "length": 87,
-                    "fade": [
-                      15,
-                      9
-                    ],
-                    "knobs": {
-                      "opacity": 0.55,
-                      "top": 0.36,
-                      "bottom": 0.36
-                    }
-                  },
-                  {
-                    "id": 14,
+                    "id": 11,
                     "source": {
                       "text": {
                         "text": "In,",
@@ -446,65 +427,15 @@
               {
                 "id": 1,
                 "kind": "picture",
-                "name": "Colors",
+                "name": "Patches",
                 "clips": [
                   {
                     "id": 6,
                     "source": {
-                      "color": {
-                        "color": "#141b4dff",
-                        "to": "#7b2ff7ff",
-                        "turn": 120
-                      }
+                      "output": 6
                     },
                     "start": 0,
-                    "length": 102
-                  },
-                  {
-                    "id": 9,
-                    "source": {
-                      "color": {
-                        "color": "#ff7a45ff",
-                        "to": "#d9246cff",
-                        "turn": 100
-                      }
-                    },
-                    "start": 87,
-                    "length": 111
-                  },
-                  {
-                    "id": 13,
-                    "source": {
-                      "color": {
-                        "color": "#0fb5a6ff",
-                        "to": "#0a3d62ff",
-                        "turn": 300
-                      }
-                    },
-                    "start": 183,
-                    "length": 114
-                  },
-                  {
-                    "id": 18,
-                    "source": {
-                      "color": {
-                        "color": "#17131fff",
-                        "to": "#4a2545ff",
-                        "turn": 200
-                      }
-                    },
-                    "start": 282,
-                    "length": 114
-                  },
-                  {
-                    "id": 21,
-                    "source": {
-                      "color": {
-                        "color": "#fff4e0ff"
-                      }
-                    },
-                    "start": 381,
-                    "length": 99
+                    "length": 480
                   }
                 ]
               }
@@ -520,11 +451,202 @@
               }
             ],
             "looping": true,
-            "used": 23
+            "used": 18
           }
         }
       }
     }
   ],
-  "connections": []
+  "connections": [],
+  "patches": [
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Gradients",
+      "kind": "video",
+      "blurb": "A linear gradient for the sky, a radial one for the sun, rising and setting",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 1,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "Two gradients make a sky. The Linear Gradient runs from its Start Color at the bottom to its End Color at the top; the Radial Gradient is the sun, a warm Center Color fading out to the sky, which is cabled into its Edge Color. The Master Gear's Ping-pong raises the sun and sets it. Try the Radial's Radius, and both gradients' colors."
+            }
+          },
+          "width": 380.0,
+          "height": 88.0
+        },
+        {
+          "id": 2,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 282.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 3,
+          "slug": "lineargradient",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "startColor": {
+              "Color": [
+                1.0,
+                0.5490196,
+                0.3529412,
+                1.0
+              ]
+            },
+            "endColor": {
+              "Color": [
+                0.1058824,
+                0.0784314,
+                0.2745098,
+                1.0
+              ]
+            },
+            "angle": {
+              "Float": 0.25
+            },
+            "frequency": {
+              "Float": 0.55
+            },
+            "center": {
+              "Float": -0.9
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 4,
+          "slug": "reframerange",
+          "pos": {
+            "x": 520.0,
+            "y": 632.0
+          },
+          "controls": {
+            "inMin": {
+              "Float": 0.0
+            },
+            "inMax": {
+              "Float": 1.0
+            },
+            "outMin": {
+              "Float": -0.75
+            },
+            "outMax": {
+              "Float": 0.35
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 5,
+          "slug": "radialgradient",
+          "pos": {
+            "x": 780.0,
+            "y": 40.0
+          },
+          "controls": {
+            "centerColor": {
+              "Color": [
+                1.0,
+                0.9568627,
+                0.7607843,
+                1.0
+              ]
+            },
+            "radius": {
+              "Float": 0.55
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 6,
+          "slug": "output",
+          "pos": {
+            "x": 1076.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 2,
+            "key": "pingpong"
+          },
+          "to": {
+            "node": 4,
+            "key": "input"
+          }
+        },
+        {
+          "from": {
+            "node": 4,
+            "key": "output"
+          },
+          "to": {
+            "node": 5,
+            "key": "centerY"
+          }
+        },
+        {
+          "from": {
+            "node": 3,
+            "key": "output"
+          },
+          "to": {
+            "node": 5,
+            "key": "edgeColor"
+          }
+        },
+        {
+          "from": {
+            "node": 5,
+            "key": "output"
+          },
+          "to": {
+            "node": 6,
+            "key": "input"
+          }
+        }
+      ]
+    }
+  ]
 }

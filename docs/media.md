@@ -1294,11 +1294,6 @@ panel in proportion. A Scale that moves is one picture for the whole clip and no
 wide or tall words stop sooner, at 8000 pixels a side with what is round them. Through a patch
 words are drawn at the frame's size, and a Scale enlarges the patch's picture.
 
-**A color is drawn in the tick that first wants it** (`nodes/timeline/paint.rs`), and again when it or
-the frame changes. It is a picture about 144 pixels along its shorter side with the frame's shape,
-which the renderer stretches: within a level of the gradient it stands for, and a plain color is
-exactly itself.
-
 **A clip shown through a patch is played as any is**, and its picture goes to the patch
 (`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
 frame, the nearest one is opened at the nearest frame it has. A patch that warms up for its clip has

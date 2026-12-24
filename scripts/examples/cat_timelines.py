@@ -1,45 +1,41 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Timelines: finished videos, cut from clips. An example names no file, so these are made of
-words and colors, and what a timeline can do to those it does to a video. There is no canvas for a
+words and patches, and what a timeline can do to those it does to a video. There is no canvas for a
 note to stand on: the words on the picture say what to try."""
 
-from cat_generators import fractal_noise, julia, sunflower, tunnel
-from film import Film, captions, color, patch, words
+from cat_generators import fractal_noise, gradients, julia, sunflower, tunnel
+from film import Film, captions, patch, words
 from sculpt_looks import neon
 
 ORDER = 18
 CATEGORY = "Timelines"
 KIND = "timeline"
 
-NIGHT, VIOLET = "#141b4d", "#7b2ff7"
-CORAL, PINK = "#ff7a45", "#d9246c"
-TEAL, DEEP = "#0fb5a6", "#0a3d62"
-COAL, PLUM = "#17131f", "#4a2545"
-SAND = "#fff4e0"
+
+def video(new):
+    """What makes a patch, where `new` makes a timeline."""
+    return lambda title, blurb, kind="video": new(title, blurb, kind)
 
 
 def moving_words(new):
-    e = new("Words and colors", "Words that come and go over plain colors, and what to try on them")
+    e = new("Words over a sky", "Words that come and go over a patch, and what to try on them")
+    sky = e.bring(gradients(video(new)))
     film = Film()
-    back = film.row(name="Colors")
+    back = film.row(name="Patches")
     third, second, front = film.row(), film.row(), film.row(name="Words")
     lines = film.row(name="Captions", captions=captions(56))
 
-    film.clip(back, color(NIGHT, VIOLET, 0.12), 0.0, 3.4)
+    film.clip(back, patch(sky), 0.0, 16.0)
     film.clip(front, words("A timeline", 230), 0.3, 3.1, fade=(0.5, 0.3), y=0.12)
     film.clip(lines, words("Press Space to play and to stop"), 0.4, 3.0, y=-0.76)
 
-    film.clip(back, color(CORAL, PINK, 0.1), 2.9, 6.6)
-    film.clip(third, color("#1c0f1f"), 3.4, 6.3, fade=(0.5, 0.3), opacity=0.55, top=0.36, bottom=0.36)
     film.clip(front, words("Everything is a clip", 150), 3.7, 6.3, fade=(0.4, 0.3))
     film.clip(lines, words("Drag one, or drag its end"), 3.6, 6.2, y=-0.76)
 
-    film.clip(back, color(TEAL, DEEP, 0.3), 6.1, 9.9)
     for i, (row, word, x) in enumerate([(third, "In,", -1.11), (second, "over", -0.45), (front, "and out", 0.66)]):
         film.clip(row, words(word, 190), 6.6 + 0.35 * i, 9.5, fade=(0.45, 0.4), x=x)
     film.clip(lines, words("Pull a corner of one to fade it"), 6.6, 9.4, y=-0.76)
 
-    film.clip(back, color(COAL, PLUM, 0.2), 9.4, 13.2)
     film.clip(
         front,
         words("Keys", 260, ink="#ffd60aff"),
@@ -54,7 +50,6 @@ def moving_words(new):
     )
     film.clip(lines, words("The diamond beside a number moves it"), 9.9, 12.8, y=-0.76)
 
-    film.clip(back, color(SAND), 12.7, 16.0)
     film.clip(front, words("Now bring a video", 150, ground="#101014ff"), 13.2, 16.0, fade=(0.4, 0.4), y=0.05)
     film.clip(lines, words("Drop one here from Media"), 13.2, 15.8, y=-0.76)
 
@@ -62,11 +57,6 @@ def moving_words(new):
     film.mark(9.65, "Keys")
     e.add("timeline", 50, 8, values=film.value())
     return e
-
-
-def video(new):
-    """What makes a patch, where `new` makes a timeline."""
-    return lambda title, blurb, kind="video": new(title, blurb, kind)
 
 
 def film_of_patches(new):

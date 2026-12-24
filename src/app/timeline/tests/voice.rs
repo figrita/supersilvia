@@ -286,8 +286,8 @@ fn a_second_voice_over_the_first_is_on_the_next_row() {
 #[test]
 fn a_voice_and_a_render_wait_for_each_other() {
     let mut s = Stage::new("voice-render", |_| Ok(SAYS.to_owned().into()));
-    s.bench.place(&[crate::timeline::Source::Color(
-        crate::timeline::paint::Paint::default(),
+    s.bench.place(&[crate::timeline::Source::Text(
+        crate::timeline::words::Words::new("Text"),
     )]);
     let settings = s.bench.app.render_settings_of(s.bench.node).unwrap();
     s.say(0.1);

@@ -12,7 +12,6 @@ use supersilvia::timeline::edit::{
     moving, nudging, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
     stretching, trimming, trimming_to, turning_off, unlinking,
 };
-use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
     Clip, ClipId, End, Fps, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -70,10 +69,9 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
     let kinds = if ids.is_empty() { 4 } else { 37 };
     match dice.roll(kinds) {
         0 => {
-            let source = match dice.roll(5) {
+            let source = match dice.roll(4) {
                 0 => Source::Picture("assets/still.png".into()),
                 1 => Source::Output(NodeId(3)),
-                3 => Source::Color(Paint::default()),
                 2 => Source::Sound("assets/song.ogg".into()),
                 _ => Source::Text(Words::new("said")),
             };
