@@ -12,14 +12,11 @@
 mod adding;
 mod crossings;
 mod naming;
-mod renaming;
 mod rows;
 mod side;
 mod speeds;
 mod viewer;
 mod voice;
-
-pub use side::{LOOK_ROOM, LookAsk};
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
@@ -27,14 +24,13 @@ use crate::nodes::effects::Chains;
 use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::wave::{Loud, Wave};
-use crate::timeline::words::{Look, Style};
 use crate::timeline::{Clip, ClipId, Frames, Head, Part, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::maininput::Carried;
 use crate::ui::theme::Theme;
 use crate::ui::{CanvasFrame, Effects, OutputReadout, RenderView};
-use eframe::egui::{self, Rect, TextureHandle, TextureId, Ui, Vec2, vec2};
+use eframe::egui::{self, Rect, TextureId, Ui, Vec2, vec2};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -53,10 +49,6 @@ pub struct View<'a> {
     /// How large the picture of each text clip on the frame is, and how many of its pixels are one
     /// of the frame's at a Scale of 1.
     pub lettered: &'a HashMap<ClipId, ((u32, u32), f32)>,
-    /// A few letters in each look words can have, once they are drawn.
-    pub looks: &'a HashMap<Style, TextureHandle>,
-    /// The looks somebody keeps.
-    pub kept: &'a [Look],
     pub theme: &'a Theme,
     pub lock_cursor: bool,
     /// What the Output says about itself: its decks, its render, its recording.
@@ -301,7 +293,6 @@ pub struct Drawn {
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
     pub voice: Option<VoiceAsk>,
-    pub look: Option<LookAsk>,
     /// Where the levels of the picture go, while they are shown.
     pub levels: Option<Levels>,
     /// The clip a color is taken from, as it is before its effects, and where on its picture: as

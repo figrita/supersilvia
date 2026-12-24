@@ -22,7 +22,7 @@ use super::near::{Near, Want};
 use super::paint::painted;
 use crate::nodes::Frame;
 use crate::timeline::paint::Paint;
-use crate::timeline::{ClipId, Frames, Knob, RowKind, Source, Timeline};
+use crate::timeline::{ClipId, Knob, RowKind, Source, Timeline};
 use crate::video::clip::{Codec, Settings};
 use crate::video::lettering::Lettering;
 use crate::video::reel::{Film, Openings, Reel};
@@ -112,8 +112,6 @@ struct Drawing {
     /// How much larger it is drawn than its clip has it at a Scale of 1.
     fine: f32,
     on: Words,
-    /// Its turn is yet to come: it is for a word that is not lit, or a clip that is only near.
-    ahead: bool,
 }
 
 /// One picture of words, drawn.
@@ -485,18 +483,14 @@ impl Pictures {
                 continue;
             };
             let Drawing {
-                clip,
-                words,
-                fine,
-                ahead,
-                ..
+                clip, words, fine, ..
             } = one;
             // Shown until the one wanted by now is in, so a style that is dragged is seen to
-            // change. A word is not lit before its turn.
+            // change.
             let slots = self.slots.iter_mut().flatten();
             let is_its =
                 |s: &&mut Slot| s.clip == clip && s.file.is_none() && s.whole == words.whole;
-            for slot in slots.filter(|_| !ahead).filter(is_its) {
+            for slot in slots.filter(is_its) {
                 if let Ok(frame) = &picture {
                     (slot.frame, slot.fine) = (Some(Arc::clone(frame)), fine);
                 }
@@ -507,36 +501,18 @@ impl Pictures {
         self.drawing = drawing;
     }
 
-    /// Start on the words wanted now, then on those wanted next: a word that is to be lit, and a
-    /// clip that is to come. With nothing else to draw it is those about the playhead, one at a
-    /// time, so a hand that goes over captions finds them drawn.
+    /// Start on the words wanted now, then on those of the clips that are to come. With nothing
+    /// else to draw it is those about the playhead, one at a time, so a hand that goes over
+    /// captions finds them drawn.
     fn draw(&mut self, timeline: &Timeline, near: &Near<'_>) {
-        let words = |want: &Want<'_>, ahead| {
-            let words = lettering(want, timeline.frame)?;
-            Some((want.clip.id, words, ahead))
-        };
+        let words = |want: &Want<'_>| Some((want.clip.id, lettering(want, timeline.frame)?));
         let now = near.showing.iter().chain(&near.beside);
-        let now: Vec<_> = now.filter_map(|want| words(want, false)).collect();
-        let next = near.next.iter().filter_map(|want| words(want, false));
-        let soon = near.showing.iter().flat_map(|want| {
-            let lit = lettering(want, timeline.frame);
-            [1, 2].into_iter().filter_map(move |more| {
-                let (mut words, fine) = lit.clone()?;
-                let turn = words.lit.as_mut()?;
-                *turn += more;
-                (*turn < words.text.split_whitespace().count()).then_some((
-                    want.clip.id,
-                    (words, fine),
-                    true,
-                ))
-            })
-        });
-        for one in now {
-            let of_it = self.drawing.iter().filter(|d| d.clip == one.0 && !d.ahead);
+        for one in now.filter_map(words) {
+            let of_it = self.drawing.iter().filter(|d| d.clip == one.0);
             let room = self.drawing.len() < AT_ONCE && of_it.count() < OF_ONE;
             self.want_words(one, room);
         }
-        for one in soon.chain(next).collect::<Vec<_>>() {
+        for one in near.next.iter().filter_map(words) {
             let room = self.drawing.len() < DRAWINGS;
             self.want_words(one, room);
         }
@@ -546,7 +522,7 @@ impl Pictures {
                 break;
             }
             let room = self.drawing.is_empty();
-            held += words(want, true).map_or(0, |one| self.want_words(one, room));
+            held += words(want).map_or(0, |one| self.want_words(one, room));
         }
     }
 
@@ -554,7 +530,7 @@ impl Pictures {
     /// once they are drawn.
     fn want_words(
         &mut self,
-        (clip, (words, fine), ahead): (ClipId, (Lettering, f32), bool),
+        (clip, (words, fine)): (ClipId, (Lettering, f32)),
         room: bool,
     ) -> usize {
         if let Some(drawn) = self.drawn.get_mut(&words) {
@@ -568,7 +544,6 @@ impl Pictures {
                 words,
                 fine,
                 on,
-                ahead,
             });
         }
         0
@@ -755,8 +730,8 @@ impl Pictures {
     }
 }
 
-/// The words of a text clip as they are on the frame it is wanted for, and how much larger they
-/// are drawn than at a Scale of 1. `None` for any other clip, and for one that says nothing.
+/// The words of a text clip as they are drawn, and how much larger than at a Scale of 1. `None` for
+/// any other clip, and for one that says nothing.
 ///
 /// They are as large as the clip shows them where it is largest, so words are redrawn when a
 /// clip is changed and not while its Scale moves. A patch has them in a picture as large as the
@@ -769,10 +744,8 @@ fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<(Lettering, f32)> {
         return None;
     }
     let style = Timeline::style_of(want.row, words);
-    let through = through(want.clip.start, want.clip.length, want.frame);
     let words = Lettering {
         whole: want.through.is_some(),
-        lit: style.lit.and_then(|_| words.turn(through)),
         ..Lettering::new(words.text.clone(), style.clone(), frame)
     };
     Some(if words.whole {
@@ -782,18 +755,13 @@ fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<(Lettering, f32)> {
     })
 }
 
-/// How far through a clip a frame is, 0 to 1.
-fn through(start: Frames, length: Frames, frame: Frames) -> f64 {
-    (frame - start) as f64 / length.max(1) as f64
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::near::{Patches, Place};
     use super::*;
     use crate::timeline::edit::Change;
     use crate::timeline::words::Words;
-    use crate::timeline::{Clip, Row, RowId};
+    use crate::timeline::{Clip, Frames, Row, RowId};
 
     /// What is made of `timeline` on `frame`, with the slots on screen until now `held`: those in
     /// use after it.

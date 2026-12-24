@@ -16,9 +16,7 @@ mod speed;
 mod words;
 
 pub(super) use words::TEXT;
-pub use words::{LOOK_ROOM, LookAsk};
 
-use super::renaming::Rename;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::graph::NodeId;
@@ -70,14 +68,12 @@ pub(super) struct Side {
     reframed: Option<Reframed>,
     /// What was selected the frame before.
     seen: BTreeSet<ClipId>,
-    /// The look of somebody's own whose name is being typed, by the name it has.
-    naming: Option<Rename<String>>,
 }
 
 impl Default for Side {
     fn default() -> Self {
         Self {
-            folded: BTreeSet::from([clip::CROP, words::LETTERS]),
+            folded: BTreeSet::from([clip::CROP]),
             shut: BTreeSet::new(),
             new: false,
             list: None,
@@ -89,7 +85,6 @@ impl Default for Side {
             sent: Vec::new(),
             reframed: None,
             seen: BTreeSet::new(),
-            naming: None,
         }
     }
 }
@@ -201,7 +196,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     } else {
         clip::show(ui, desk, view, out);
     }
-    words::looks::called(Rename::unseen(&mut desk.side.naming), out);
     // A number that was typed is done with, so what turns it next is a step of its own.
     if number::typed_this_pass(ui.ctx()) {
         for command in &mut out.effects.commands[before..] {

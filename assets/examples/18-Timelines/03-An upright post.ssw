@@ -35,15 +35,15 @@
                       "text": {
                         "text": "Made for a phone",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -59,15 +59,15 @@
                       "text": {
                         "text": "and it loops",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -83,15 +83,15 @@
                       "text": {
                         "text": "A wide picture is blurred behind itself",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -107,15 +107,15 @@
                       "text": {
                         "text": "Crop one and make it Round",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -131,15 +131,15 @@
                       "text": {
                         "text": "Press Export and choose Upright video",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -151,18 +151,19 @@
                   }
                 ],
                 "captions": {
-                  "size": 88,
+                  "font": "Red Hat Display",
+                  "weight": "bold",
                   "align": "center",
                   "ink": "#ffffffff",
-                  "font": "Red Hat Display",
-                  "weight": "heavy",
-                  "capitals": true,
                   "shadow": [
-                    26,
-                    "#000000b0"
+                    20,
+                    "#00000080"
                   ],
-                  "lit": "#6d3bf5ff",
-                  "boxed": true
+                  "size": 88,
+                  "outline": [
+                    8,
+                    "#000000ff"
+                  ]
                 }
               },
               {
@@ -176,16 +177,15 @@
                       "text": {
                         "text": "Upright",
                         "style": {
-                          "size": 240,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Noto Sans Condensed Black",
-                          "weight": "heavy",
-                          "capitals": true,
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 240
                         }
                       }
                     },
@@ -206,16 +206,15 @@
                       "text": {
                         "text": "Yours next",
                         "style": {
-                          "size": 220,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Noto Sans Condensed Black",
-                          "weight": "heavy",
-                          "capitals": true,
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 170
                         }
                       }
                     },

@@ -4,7 +4,7 @@ words and colors, and what a timeline can do to those it does to a video. There 
 note to stand on: the words on the picture say what to try."""
 
 from cat_generators import fractal_noise, julia, sunflower, tunnel
-from film import Film, color, patch, style, words
+from film import Film, captions, color, patch, words
 from sculpt_looks import neon
 
 ORDER = 18
@@ -23,26 +23,26 @@ def moving_words(new):
     film = Film()
     back = film.row(name="Colors")
     third, second, front = film.row(), film.row(), film.row(name="Words")
-    lines = film.row(name="Captions", captions=style("Word color", 56))
+    lines = film.row(name="Captions", captions=captions(56))
 
     film.clip(back, color(NIGHT, VIOLET, 0.12), 0.0, 3.4)
-    film.clip(front, words("A timeline", size=230), 0.3, 3.1, fade=(0.5, 0.3), comes="pop", goes="zoom", y=0.12)
+    film.clip(front, words("A timeline", 230), 0.3, 3.1, fade=(0.5, 0.3), comes="pop", goes="zoom", y=0.12)
     film.clip(lines, words("Press Space to play and to stop"), 0.4, 3.0, y=-0.76)
 
     film.clip(back, color(CORAL, PINK, 0.1), 2.9, 6.6, enter="push_left")
     film.clip(third, color("#1c0f1f"), 3.4, 6.3, fade=(0.5, 0.3), comes="slide_right", goes="slide_left", opacity=0.55, top=0.36, bottom=0.36)
-    film.clip(front, words("Everything is a clip", size=150), 3.7, 6.3, fade=(0.4, 0.3), comes="slide_left", goes="fade")
+    film.clip(front, words("Everything is a clip", 150), 3.7, 6.3, fade=(0.4, 0.3), comes="slide_left", goes="fade")
     film.clip(lines, words("Drag one, or drag its end"), 3.6, 6.2, y=-0.76)
 
     film.clip(back, color(TEAL, DEEP, 0.3), 6.1, 9.9, enter="radial_wipe")
-    for i, (row, word, x) in enumerate([(third, "In,", -1.21), (second, "over", -0.46), (front, "and out", 0.74)]):
-        film.clip(row, words(word, "Poster", 190), 6.6 + 0.35 * i, 9.5, fade=(0.45, 0.4), comes="rise", goes="slide_down", x=x)
+    for i, (row, word, x) in enumerate([(third, "In,", -1.11), (second, "over", -0.45), (front, "and out", 0.66)]):
+        film.clip(row, words(word, 190), 6.6 + 0.35 * i, 9.5, fade=(0.45, 0.4), comes="rise", goes="slide_down", x=x)
     film.clip(lines, words("Choose how under In and Out"), 6.6, 9.4, y=-0.76)
 
     film.clip(back, color(COAL, PLUM, 0.2), 9.4, 13.2, enter="through")
     film.clip(
         front,
-        words("Keys", "Yellow", 260),
+        words("Keys", 260, ink="#ffd60aff"),
         9.9,
         12.9,
         fade=(0.3, 0.3),
@@ -55,7 +55,7 @@ def moving_words(new):
     film.clip(lines, words("The diamond beside a number moves it"), 9.9, 12.8, y=-0.76)
 
     film.clip(back, color(SAND), 12.7, 16.0, enter="vertical_wipe")
-    film.clip(front, words("Now bring a video", "Dark label", 150), 13.2, 16.0, fade=(0.4, 0.4), comes="rise", y=0.05)
+    film.clip(front, words("Now bring a video", 150, ground="#101014ff"), 13.2, 16.0, fade=(0.4, 0.4), comes="rise", y=0.05)
     film.clip(lines, words("Drop one here from Media"), 13.2, 15.8, y=-0.76)
 
     film.mark(0.0, "Start")
@@ -77,10 +77,10 @@ def film_of_patches(new):
     back = film.row(name="Patches")
     over = film.row(name="Over them")
     front = film.row(name="Words")
-    lines = film.row(name="Captions", captions=style("Subtitle", 64))
+    lines = film.row(name="Captions", captions=captions(64))
 
     film.clip(back, patch(noise), 0.0, 4.3, fade=(0.6, 0), opacity=0.8)
-    film.clip(front, words("A film of patches", "Poster", 230), 0.8, 3.7, fade=(0.6, 0.4), comes="rise", goes="zoom")
+    film.clip(front, words("A film of patches", 200), 0.8, 3.7, fade=(0.6, 0.4), comes="rise", goes="zoom")
     film.clip(lines, words("No video was used in this film"), 0.9, 3.7, y=-0.76)
 
     film.clip(back, patch(flight), 3.8, 8.3, enter="through")
@@ -94,7 +94,7 @@ def film_of_patches(new):
     film.clip(lines, words("They go over each other like any picture"), 12.7, 15.9, y=-0.76)
 
     film.clip(back, patch(seeds), 16.0, 20.0, fade=(0, 0.8), enter="cover_up")
-    film.clip(front, words("Yours next", "Poster", 260), 16.9, 19.8, fade=(0.4, 0.6), comes="pop", goes="fade")
+    film.clip(front, words("Yours next", 260), 16.9, 19.8, fade=(0.4, 0.6), comes="pop", goes="fade")
 
     for at, name in [(4.05, "Flight"), (8.05, "Melt"), (12.25, "Cage"), (16.25, "Seeds")]:
         film.mark(at, name)
@@ -107,11 +107,11 @@ def upright(new):
     flight, seeds, melt, noise = (e.bring(made(video(new))) for made in (tunnel, sunflower, julia, fractal_noise))
     film = Film(frame=(1080, 1920))
     back, over, front = film.row(name="Patches"), film.row(name="Over them"), film.row(name="Words")
-    lines = film.row(name="Captions", captions=style("Word box", 88))
+    lines = film.row(name="Captions", captions=captions(88))
     say = lambda text, start, end: film.clip(lines, words(text), start, end, y=-0.16)  # noqa: E731
 
     film.clip(back, patch(flight), 0.0, 3.3, fit="fill", keys={"scale": [(0.0, 1.0), (3.3, 1.25)]})
-    film.clip(front, words("Upright", "Poster", 240), 0.0, 2.9, fade=(0, 0.3), goes="zoom", y=0.42)
+    film.clip(front, words("Upright", 240), 0.0, 2.9, fade=(0, 0.3), goes="zoom", y=0.42)
     say("Made for a phone", 0.2, 1.5)
     say("and it loops", 1.6, 2.8)
 
@@ -136,7 +136,7 @@ def upright(new):
     say("Crop one and make it Round", 6.4, 8.8)
 
     film.clip(back, patch(noise), 8.8, 12.3, enter="radial_wipe", fit="fill")
-    film.clip(front, words("Yours next", "Poster", 220), 9.4, 12.0, fade=(0.4, 0.4), comes="rise", goes="fade", y=0.42)
+    film.clip(front, words("Yours next", 170), 9.4, 12.0, fade=(0.4, 0.4), comes="rise", goes="fade", y=0.42)
     say("Press Export and choose Upright video", 9.6, 11.9)
 
     e.add("timeline", 50, 8, values=film.value())

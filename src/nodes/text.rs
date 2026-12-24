@@ -22,7 +22,7 @@
 //! can be, each rendering starting on the newest words when the one before it lands. See
 //! [`Letters`].
 //!
-//! The fonts are the machine's and the four that come with the app ([`crate::video::faces`]). The
+//! The fonts are the machine's and the one that comes with the app ([`crate::video::faces`]). The
 //! Font menu is every family fontconfig lists, and a family
 //! name goes to pango, which finds it through the same fontconfig. silvia's twenty faces stay
 //! declared as the choices a machine that cannot list its fonts falls back to, and a project
@@ -51,8 +51,8 @@ pub static DEF: NodeDef = NodeDef {
     icon: "✏",
     label: "Text",
     tooltip: "Words as a picture. Type into the box, or cable text into it; Text Color and Background Color are \
-              mixed over the letters, so the patch colors them. Four fonts come with supersilvia, \
-              and the others are the machine's: one it does not have falls back to one it does.",
+              mixed over the letters, so the patch colors them. Red Hat Display comes with \
+              supersilvia. The other fonts are the machine's: one it does not have falls back to one it does.",
     // Prose in a column the width of a number control is a column of single words, which is
     // what widened `note`.
     width: Some(232.0),
@@ -116,7 +116,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Font",
             // silvia's own default face.
             default: "Palatino Linotype",
-            // What the menu offers: the app's own families, then the machine's.
+            // What the menu offers: the app's own family, then the machine's.
             found: Some(crate::video::text::families),
             // silvia's twenty, as family names, for a machine that cannot list its own: pango
             // takes a family and fontconfig finds the nearest thing the machine has, which is
