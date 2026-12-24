@@ -15,6 +15,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Method;
+use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
@@ -120,10 +121,17 @@ impl Tab<'_> {
         self.h.run_steps(2);
     }
 
-    /// Open what sets the letters one thing at a time.
-    fn letters(&mut self) {
-        self.h.get_by_label("section Letters").click();
+    /// Click what is in the panel by this name, wherever it is scrolled to.
+    fn pick(&mut self, name: &str) {
+        self.h.get_by_label(name).scroll_to_me();
+        self.h.run_steps(8);
+        self.h.get_by_label(name).click();
         self.h.run_steps(2);
+    }
+
+    /// Open what sets the letters one thing at a time, or fold it.
+    fn letters(&mut self) {
+        self.pick("section Letters");
     }
 
     /// The patch's own picture, which is its clip's.
@@ -500,6 +508,29 @@ fn escape_puts_a_drag_back() {
     near(tab.knob(10, Knob::X), 0.0);
     tab.button(from, false);
     tab.h.step();
+}
+
+/// A drag let go of on another tab is over: the picture stays where it was left.
+#[test]
+fn a_drag_let_go_of_on_another_tab_is_over() {
+    let mut tab = chosen();
+    let here = tab.h.state().active();
+    let from = tab.frame().center();
+    tab.hold(from, &[from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)]);
+    let (left, steps) = (tab.knob(10, Knob::X), tab.h.state().undo_len());
+    assert!(left > 0.1);
+    let first = tab.h.state().graph().default_workspace();
+    tab.h.state_mut().activate(Active::Workspace(first));
+    tab.h.run_steps(2);
+    tab.button(from, false);
+    tab.h.step();
+    tab.move_to(from + vec2(150.0, 40.0));
+    tab.h.step();
+    tab.h.state_mut().activate(here);
+    tab.h.run_steps(3);
+    near(tab.knob(10, Knob::X), left);
+    near(tab.knob(10, Knob::Y), 0.0);
+    assert_eq!(tab.h.state().undo_len(), steps);
 }
 
 /// A click takes the frontmost picture under it, and one on nothing takes none.
@@ -928,10 +959,43 @@ fn a_click_on_a_tile_puts_a_look_on() {
     assert_eq!(marked(&tab), ["Yellow"]);
     tab.letters();
     type_into(&mut tab, "text size ", "40");
+    tab.letters();
     assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
-    tab.h.get_by_label("text outline").click();
-    tab.h.run_steps(2);
+    tab.letters();
+    tab.pick("text outline");
+    tab.letters();
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
+}
+
+/// What a panel goes round and what lights a word are asked once there is one, and forgotten
+/// with it, so words that look the same are in the same look.
+#[test]
+fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
+    let mut tab = two_texts(&look("Clean"), &look("Clean"));
+    tab.select(&[11]);
+    tab.letters();
+    for (has, kind, is) in [
+        (
+            "text panel",
+            "panel shape Each line",
+            (|s| s.hugs) as fn(&Style) -> bool,
+        ),
+        ("text light each word", "lit with Box", |s| s.boxed),
+    ] {
+        assert!(tab.h.query_by_label(kind).is_none());
+        tab.pick(has);
+        assert!(!is(&style(&tab, 11)));
+        tab.pick(kind);
+        assert!(is(&style(&tab, 11)), "{kind}");
+        tab.pick(has);
+        assert_eq!(style(&tab, 11), look("Clean"));
+    }
+    tab.pick("text capitals");
+    assert!(style(&tab, 11).capitals);
+    assert!(!style(&tab, 10).capitals);
+    tab.select(&[10, 11]);
+    tab.pick("text capitals");
+    assert!(style(&tab, 10).capitals && style(&tab, 11).capitals, "both");
 }
 
 /// A look is put on a row of captions, all of it.
@@ -1589,6 +1653,8 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
         assert_eq!((clip.start, clip.length), (20 * i64::from(id - 10), 5));
     }
     // What is clicked next goes on from there.
+    tab.h.get_by_label("plays Reverse").scroll_to_me();
+    tab.h.run_steps(8);
     tab.h.get_by_label("plays Reverse").click();
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
@@ -1727,6 +1793,46 @@ fn a_number_goes_back_to_its_default() {
     near(tab.knob(10, Knob::Scale), 1.0);
     assert!(tab.clip(10).curves.is_empty());
     assert!(tab.h.query_by_label("Default").is_none());
+}
+
+/// **A key pressed while a list or a menu of the panel's is up is not the clips'**, and `Escape`
+/// shuts it.
+#[test]
+fn keys_are_not_the_clips_while_a_list_is_up() {
+    let mut tab = chosen();
+    tab.seek(1.0);
+    let before = Arc::clone(tab.timeline());
+    let kept = |tab: &mut Tab<'_>, what: &str| {
+        for key in [egui::Key::S, egui::Key::Delete, egui::Key::OpenBracket] {
+            tab.key(key);
+            assert_eq!(tab.timeline(), &before, "{key:?} with {what} up");
+        }
+        tab.key(egui::Key::Escape);
+        tab.h.run_steps(2);
+    };
+    let of_clip = |tab: &Tab<'_>| tab.h.query_by_label_contains("clip scale ").is_some();
+
+    tab.h.get_by_label_contains("choose fit").click();
+    tab.h.run_steps(2);
+    kept(&mut tab, "a list");
+    assert!(tab.h.query_by_label(Fit::Own.label()).is_none(), "shut");
+    assert!(of_clip(&tab), "the clip is still chosen");
+
+    let number = tab.h.get_by_label_contains("clip scale ").rect().center();
+    tab.secondary(number);
+    assert!(tab.h.query_by_label("Default").is_some());
+    tab.move_to(pos2(2.0, 2.0));
+    kept(&mut tab, "a number's menu");
+    assert!(tab.h.query_by_label("Default").is_none(), "shut");
+    assert!(of_clip(&tab), "the clip is still chosen");
+
+    tab.select(&[]);
+    tab.h.get_by_label_contains("timeline size").click();
+    tab.h.run_steps(2);
+    kept(&mut tab, "the sizes");
+
+    tab.key(egui::Key::S);
+    assert_eq!(tab.timeline().clips().count(), 2, "with none up, it cuts");
 }
 
 /// A picture as it is, a dot of it to a dot of the frame: 640×360 in 1920×1080 is a third of it.

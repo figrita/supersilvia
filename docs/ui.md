@@ -3176,8 +3176,12 @@ cable gathers on its left edge; it carries no segments.
 captioned with the preset's name, on the XY Pad and the Slime Mold. A press, a cable or a bound
 MIDI pad fires one, and a cable into a folded one gathers on the bar and goes on firing. In
 the Nodes menu the nine are one square in the node's row of ports. A
-repeat's per-copy rows are the fourth such run, under **Per copy**. `canvas::INPUT_HEADINGS` is
-the four bars, and `canvas::folded_by` says which one folds an input.
+repeat's per-copy rows are the fourth such run, under **Per copy**.
+
+**A node with more numbers than are read at a glance groups its own**, in `NodeDef::groups`: Color
+Adjust's **Light** and **Color**. A group is a heading option and the inputs it folds, one after the
+other, and starts as the option declares, which for these two is open. A node has two at the most.
+`canvas::INPUT_HEADINGS` is all of the bars, and `canvas::folded_by` says which one folds an input.
 
 Which options are ticks and which are headings is **the definition's** —
 `NodeDef::checks` and `NodeDef::headings`, counted off its options and read through
@@ -4306,12 +4310,16 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, the colors, the outline, the shadow and the panel. **A
-look never changes how large the words are**, a title or a line of captions, nor which side their
-lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
+where they are captions. It sets the face, its weight, capitals, the colors, the outline, the shadow,
+the panel and how a word is lit. **A look never changes how large the words are**, a title or a line
+of captions, nor which side their lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
 read over any picture. The tile of the look in use is marked. None is where texts have different
 ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
 is opened, so the lines of a row of captions are in sight under the tiles.
+
+**A panel is whole or goes round each line** (*Panel shape*, there with a panel), and **a lit word is in
+another color or in a box** (*Lit with*, there where each word is lit). *Capitals* shows the words in
+capitals and leaves them as they were typed.
 
 **A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
 what the click does, on a ground from dark to light, since words are seen over both. The letters are
@@ -4433,7 +4441,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | click a clip | select it, and what it is linked to; `Shift` or `Ctrl` adds it or takes it out |
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
 | drag an end | trim, as far as there is something to play |
-| `Alt` + drag an end | play the same part faster or slower |
+| `Alt` + drag an end | play the same part faster or slower, up to the fastest and the slowest a clip plays |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
 | `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
 | drag an upper corner | fade in or out |
@@ -4444,7 +4452,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
-| drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| drag a row's name | put the row elsewhere among its kind; double-click renames it. The name is kept with Enter, by a click elsewhere, and when it is scrolled out of sight |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
 | drag the line under a row's name | make the row taller or shorter; double-click puts it back |
 | wheel | up and down the rows; with `Shift`, or sideways, along time |
@@ -4659,7 +4667,8 @@ two hundred of each.
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
 Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`, `[`, `]`, `T`,
 `C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
-menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
+menu, a list, picker or menu of the panel's, or a number has the keyboard. `Escape` puts one of the
+panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
 ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
 
@@ -4704,7 +4713,8 @@ the timeline show the same nodes.
 **Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
 open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever takes a
 picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts with what
-most clips are given, the Color Look (`nodes::effects::FIRST`), and has the rest by name. The one chosen goes
+most clips are given, the Color Look and the Color Adjust (`nodes::effects::FIRST`), and has the rest by
+name. The one chosen goes
 last, just before the Output (`Command::AddEffect`). A clip with no patch gets one, named as *Make a
 patch of it* names it. Of several clips, those with a patch have it in their own and the rest share a
 new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A

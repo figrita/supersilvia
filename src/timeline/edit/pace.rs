@@ -500,7 +500,7 @@ mod tests {
     fn stretching_a_ramp_plays_the_same_part_over_the_new_length() {
         let (timeline, id, sound) = ramped(&SLOW);
         let part = timeline.clip(id).unwrap().second_at(110, timeline.fps);
-        let long = after(&timeline, &stretching(&timeline, id, End::Finish, 210));
+        let long = after(&timeline, &stretching(&timeline, id, End::Finish, 210, ten));
         let clip = long.clip(id).unwrap();
         assert_eq!(at(&long, id, Knob::Speed), [0, 60, 120, 180]);
         let fast: Vec<f32> = clip
@@ -513,7 +513,12 @@ mod tests {
         assert_eq!(fast, [1.0, 0.25, 0.25, 1.0]);
         assert!((clip.second_at(210, long.fps) - part).abs() < 1e-6);
         assert_eq!(seconds(&long, id), seconds(&long, sound));
-        // A tenth as long the fast parts would have to be faster than anything goes.
-        assert!(stretching(&timeline, id, End::Finish, 20).is_empty());
+        // Any shorter the fast parts would have to be faster than anything goes.
+        let short = after(&timeline, &stretching(&timeline, id, End::Finish, 1, ten));
+        let clip = short.clip(id).unwrap();
+        let fast = clip.ramp().unwrap().keys().iter().map(|k| k.value);
+        let fast = fast.fold(0.0, f32::max);
+        assert!((12.0..=16.0).contains(&fast), "{fast} over {}", clip.length);
+        assert_eq!(seconds(&short, id), seconds(&short, sound));
     }
 }

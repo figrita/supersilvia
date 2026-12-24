@@ -330,7 +330,10 @@ pub fn find(query: &str, cable: Option<&Cable>, kind: Option<WorkspaceKind>) -> 
         .collect();
     all.sort_by_key(|d| d.label);
     if matches!(cable, Some(Cable::Effect(_))) {
-        all.sort_by_key(|d| !effects::FIRST.contains(&d.slug));
+        all.sort_by_key(|d| {
+            let place = effects::FIRST.iter().position(|slug| *slug == d.slug);
+            place.unwrap_or(effects::FIRST.len())
+        });
     }
     let (own, rest): (Vec<_>, Vec<_>) = all
         .into_iter()

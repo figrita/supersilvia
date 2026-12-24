@@ -313,22 +313,32 @@ impl App {
     /// Put a file of the project, or this part of it, or a patch on the timeline in front, at its
     /// playhead or after what is there.
     pub(in crate::app) fn add_to_timeline(&mut self, source: Source, part: Option<Part>) {
-        let Some((node, _)) = self.timeline_here() else {
-            return;
-        };
-        if self.refuse_while_rendering() {
-            return;
+        if let Some((node, _)) = self.timeline_here() {
+            let to = LetGo::Next(self.playhead(node));
+            self.expect_on_timeline(node, (source, part), to);
         }
-        let place = LetGo::Next(self.playhead(node));
-        self.backstage
-            .arrivals
-            .expect(node, place, vec![(Some(source), part)]);
+    }
+
+    /// Put a file of the project, or this part of it, or a patch down there, once it is known how
+    /// long it is.
+    pub(super) fn expect_on_timeline(
+        &mut self,
+        node: NodeId,
+        (source, part): (Source, Option<Part>),
+        to: LetGo,
+    ) {
+        if !self.refuse_while_rendering() {
+            let arrivals = &mut self.backstage.arrivals;
+            arrivals.expect(node, to, vec![(Some(source), part)]);
+        }
     }
 
     /// Put down everything that has arrived and been measured: one step for what was let go of
-    /// together. Its clips are what is selected. Not while a render reads the timeline.
-    pub(super) fn put_arrivals_down(&mut self) {
-        if self.rendering() {
+    /// together. Its clips are what is selected. Not while a render reads the timeline, and not
+    /// while anything is held: a drag says what the timeline is from the one it began on, which
+    /// has none of these.
+    pub(super) fn put_arrivals_down(&mut self, ctx: &eframe::egui::Context) {
+        if self.rendering() || ctx.input(|i| i.pointer.any_down()) {
             return;
         }
         for batch in self.backstage.arrivals.whole(self.media.shapes()) {
@@ -400,8 +410,7 @@ impl App {
         }
     }
 
-    /// Something that has arrived with what is known of it, or why it cannot be read. A video
-    /// with no picture in it is the sound it has.
+    /// Something that has arrived with what is known of it, or why it cannot be read.
     fn measured(&self, source: Source) -> Result<(Source, Shape), String> {
         let shape = match source.asset() {
             None => self.patch_shape(&source).unwrap_or_default(),
@@ -411,10 +420,7 @@ impl App {
                 None => return Err(format!("{file} is not in the project")),
             },
         };
-        Ok(match source {
-            Source::Video(file) if shape.size.is_none() => (Source::Sound(file), shape),
-            source => (source, shape),
-        })
+        Ok((source.measured(shape), shape))
     }
 
     /// A patch is as large as its Output, and has no length and no rate of its own. `None` for

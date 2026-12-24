@@ -82,7 +82,7 @@ fn used(timeline: &Timeline) {
             try_out(cutting(timeline, &set, at));
             try_out(trimming(timeline, id, End::Start, at, ten));
             try_out(trimming(timeline, id, End::Finish, at, ten));
-            try_out(stretching(timeline, id, End::Finish, at));
+            try_out(stretching(timeline, id, End::Finish, at, ten));
             try_out(setting(timeline, &set, |c| {
                 c.key(supersilvia::timeline::Knob::X, at);
             }));

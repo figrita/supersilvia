@@ -144,6 +144,9 @@ impl Media for Made {
             Source::Sound(_) => 60.0,
             _ => return Some(Shape::default()),
         };
+        if source.asset().is_some_and(|file| file.contains("new")) {
+            return None;
+        }
         Some(Shape {
             seconds: Some(seconds),
             size: Some((1920, 1080)),
@@ -194,6 +197,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    landed: Vec<(Source, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -240,6 +244,7 @@ impl Stage {
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
+            landed: Vec::new(),
             make_patch: None,
             copied: None,
             captions: None,
@@ -337,6 +342,7 @@ impl Stage {
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
+        self.landed.extend(out.landed);
         self.make_patch = out.patch.or(self.make_patch);
         self.copied = out.copied.or(self.copied.take());
         self.captions = out.captions.or(self.captions);
@@ -1416,6 +1422,43 @@ fn marks_and_the_range_are_put_moved_and_taken() {
     assert_eq!(range(&h), Some((99, 100)), "never past the other");
 }
 
+/// **A name being typed is said when its field goes out of sight**, as by a click elsewhere, and
+/// one of a row that is gone is let go: either way the keys are the rows' again.
+#[test]
+fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::M);
+    let flag = h.get_by_label("Mark, 00:01:00").rect().center();
+    double_click(&mut h, flag);
+    h.input_mut().events.push(Event::Text("Drop".into()));
+    h.step();
+    h.state_mut().desk.first = 5000.0;
+    h.run_steps(3);
+    assert!(h.query_by_label("Name").is_none());
+    assert_eq!(h.state().timeline().marks[0].name, "Drop");
+    let clips = places(&h).len();
+    bare(&mut h, Key::S);
+    assert_eq!(places(&h).len(), clips + 1, "the keys are the rows' again");
+
+    h.state_mut().desk.first = 0.0;
+    h.step();
+    let (from, row) = (at(&h, 120.0, "Picture 1"), 40.0);
+    drag(&mut h, from, from - vec2(0.0, row));
+    let head = h.get_by_label("Row Picture 2").rect();
+    double_click(&mut h, pos2(head.min.x + 30.0, head.center().y));
+    h.input_mut().events.push(Event::Text("Over".into()));
+    h.step();
+    assert!(h.query_by_label("Name").is_some());
+    assert!(h.state_mut().app.undo());
+    h.run_steps(3);
+    assert!(h.query_by_label("Row Picture 2").is_none());
+    let clips = places(&h).len();
+    bare(&mut h, Key::ArrowRight);
+    bare(&mut h, Key::S);
+    assert_eq!(places(&h).len(), clips + 1);
+}
+
 #[test]
 fn the_wheel_scrolls_and_zooms_about_the_pointer() {
     let mut h = two();
@@ -1515,6 +1558,36 @@ fn the_first_look_fits_all_of_it() {
     let last = h.get_by_label("b.mp4, Picture 1, 00:30:00").rect();
     assert!(rows.contains_rect(last), "{last} in {rows}");
     assert!(last.max.x > rows.max.x - 80.0, "and no smaller");
+}
+
+/// **A file that is not measured yet waits for that**, whole and where it was let go of, so it is
+/// neither five seconds long nor without its sound.
+#[test]
+fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
+    let mut h = two();
+    let to = at(&h, 171.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::At(171, 0))]);
+
+    // On a clip, to be what it plays.
+    let to = at(&h, 40.0, "Picture 1");
+    h.hover_at(to);
+    hold(&mut h, Modifiers::ALT);
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::ALT);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
+    h.run_steps(2);
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::On(ClipId(10)))]);
+    assert_eq!(steps(&h), 0);
 }
 
 /// Something in the hand is drawn as what it would be, and is only there once it is let go of.

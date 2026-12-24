@@ -118,7 +118,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             moving(timeline, &some, id, near - 250, dice.roll(5) as i32 - 2),
         ),
         6 | 7 => ("trim", trimming(timeline, id, end, at, ten)),
-        8 => ("stretch", stretching(timeline, id, end, at)),
+        8 => ("stretch", stretching(timeline, id, end, at, ten)),
         9 => {
             let speed = dice.roll(60) as f64 / 10.0 - 3.0;
             (

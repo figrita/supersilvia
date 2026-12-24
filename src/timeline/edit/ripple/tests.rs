@@ -483,7 +483,7 @@ fn another_speed_moves_what_is_after_and_what_is_over_it_stays_on_its_picture() 
 
     // Stretched by a hand it is the same, by either end.
     for (end, to) in [(End::Finish, 220), (End::Start, 40)] {
-        let changes = stretching(&timeline, shot(1), end, to);
+        let changes = stretching(&timeline, shot(1), end, to, ten);
         let then = timeline.apply(&changes).unwrap();
         assert_eq!(at(&then), slow, "{end:?}");
         assert!((then.clip(shot(1)).unwrap().speed - 0.5).abs() < 1e-9);
@@ -1221,7 +1221,7 @@ fn whatever_is_done_no_row_gets_a_gap_or_an_overlap() {
                     clip.turn(Knob::Speed, on, [0.4, 2.5][step % 2]);
                 }),
                 14 => speeding(&timeline, id, [0.5, 0.8, 1.25, 2.0][step % 4], ten),
-                15 if !is_held_id(&timeline, id) => stretching(&timeline, id, end, at),
+                15 if !is_held_id(&timeline, id) => stretching(&timeline, id, end, at, ten),
                 // Past the end of a row that is not the film a hand says where, with a gap or not.
                 _ => {
                     let end = timeline.outward(Sound).get(1).map_or(0, |row| row.end());

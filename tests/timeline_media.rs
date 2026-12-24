@@ -20,7 +20,7 @@ use supersilvia::audio::loudness;
 use supersilvia::graph::{Node, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::effects::Chain;
 use supersilvia::project::Active;
-use supersilvia::timeline::{Clip, Shape, Source, Timeline};
+use supersilvia::timeline::{Clip, RowKind, Shape, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::timeline::CarriedPatch;
 use supersilvia::video::clip::{self, Codec, Settings, Transcode};
@@ -905,6 +905,56 @@ fn a_file_is_added_between_two_while_the_timeline_ripples() {
     assert_eq!(film(&w), [(0, 50), (50, 125), (175, 125), (300, 50)]);
 }
 
+/// **A file that arrives while a clip is in the hand waits until it is let go of**, and is then
+/// there whole, on a row of its own where it needs one, as a step of its own.
+#[test]
+fn a_file_that_arrives_during_a_drag_is_put_down_after_it() {
+    let mut w = Window::new("add-during");
+    w.double_click("asset card logo.png");
+    w.until("added", |w| w.clips().len() == 1);
+    let desk = w.h.state_mut().desk_mut(w.timeline.0);
+    (desk.first, desk.scale, desk.catching) = (0.0, Some(2.0), false);
+    w.h.run_steps(2);
+    let path = w.root.join("logo two.png");
+    image::RgbaImage::from_pixel(40, 40, image::Rgba([30, 30, 200, 255]))
+        .save(&path)
+        .unwrap();
+    let [row, rows] = ["Row Picture 1", "Rows"].map(|name| w.h.get_by_label(name).rect());
+    let at = |frame: f32| egui::pos2(rows.min.x + 2.0 * frame, row.center().y);
+    w.point(at(50.0));
+    w.button(at(50.0), egui::PointerButton::Primary, true);
+    w.h.step();
+    // Over the row, where a clip has a row of its own made for it.
+    w.point(at(60.0) - vec2(0.0, row.height()));
+    let dropped = std::sync::Arc::new(DroppedPath(path));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.until("imported", |w| w.there("asset card logo two.png"));
+    for i in 0..60 {
+        w.point(at(if i % 2 == 0 { 65.0 } else { 60.0 }));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    w.point(at(70.0));
+    w.button(at(70.0), egui::PointerButton::Primary, false);
+    w.h.step();
+    w.until("put down", |w| w.clips().len() == 2);
+    w.h.run_steps(5);
+    let places = |w: &Window<'_>| -> Vec<Vec<_>> {
+        let rows = w.timeline().rows.iter();
+        let rows = rows.filter(|r| r.kind == RowKind::Picture);
+        rows.map(|r| r.clips.iter().map(|c| c.start).collect())
+            .collect()
+    };
+    assert_eq!(
+        places(&w),
+        [vec![60], vec![20]],
+        "one row out and the first"
+    );
+    assert!(w.h.state_mut().undo());
+    assert_eq!(places(&w).concat(), [20], "the file");
+    assert!(w.h.state_mut().undo());
+    assert_eq!(places(&w).concat(), [0], "the drag");
+}
+
 /// **The project's patches are beside its files while a timeline is in front**, by workspace, and
 /// a timeline is none of them. On a workspace there are the files alone.
 #[test]
@@ -1019,6 +1069,27 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     let clip = w.clips().into_iter().find(|c| c.source == rain).unwrap();
     assert_eq!((clip.start, clip.length), (1500, 30));
     assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
+/// **A video with no picture in it is the sound it has**, carried over the rows as when it is added.
+#[test]
+fn a_video_of_sound_alone_is_carried_as_a_sound() {
+    let mut w = Window::new("sound-alone");
+    let path = w.root.join("talk.mkv");
+    wav(&path, 3.0);
+    w.h.state_mut().import_asset(&path).unwrap();
+    w.until("listed", |w| w.there("asset card talk.mkv"));
+    w.double_click("asset card talk.mkv");
+    w.until("measured and added", |w| !w.clips().is_empty());
+    assert!(w.h.state_mut().undo());
+    w.h.run_steps(2);
+    let to = w.at("Row Picture 1") + vec2(200.0, 0.0);
+    w.drag("asset card talk.mkv", to);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    let talk = Source::Sound("assets/talk.mkv".to_owned());
+    let is: Vec<_> = w.clips().iter().map(|c| (&c.source, c.length)).collect();
+    assert_eq!(is, [(&talk, 90)]);
 }
 
 /// **A color look let go of on a clip is on that clip**, out of the panel and from outside, one step

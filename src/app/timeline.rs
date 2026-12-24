@@ -149,7 +149,7 @@ impl App {
             .chain(self.backstage.shelf.present().cloned())
             .collect();
         self.media.measure(ctx, &self.project, &first);
-        self.put_arrivals_down();
+        self.put_arrivals_down(ctx);
     }
 
     /// The timeline in front, by its own tab or by a patch of it, where it may take the show's
@@ -219,6 +219,9 @@ impl App {
         let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
+        if let Some((source, to)) = out.landed {
+            self.expect_on_timeline(node, (source, None), to);
+        }
         for command in out.transport {
             self.timeline_transport(node, command);
         }

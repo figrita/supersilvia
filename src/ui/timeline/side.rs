@@ -33,8 +33,8 @@ use crate::ui::theme::{self, Theme};
 use crate::ui::tiles::Grid;
 use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
-    Align2, CursorIcon, Painter, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2,
-    vec2,
+    Align2, CursorIcon, Key, Painter, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType,
+    pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -103,6 +103,13 @@ struct Turning {
     head: Frames,
     /// The same after the last.
     left: Option<(Timeline, Frames)>,
+}
+
+impl Side {
+    /// Put away whatever list, menu or picker is up.
+    fn shut(&mut self) {
+        (self.list, self.menu, self.open, self.sizing) = (None, None, None, false);
+    }
 }
 
 /// How much larger than a node at its own size the panel's rows are.
@@ -183,6 +190,10 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !desk.side.is_turning(view) {
             desk.side.turning = None;
         }
+    }
+    // Not the one that a field in a popup was left with.
+    if ui.input(|i| i.key_pressed(Key::Escape)) && !desk.rows.keyboard_elsewhere() {
+        desk.side.shut();
     }
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let before = out.effects.commands.len();
