@@ -38,12 +38,8 @@ const FRAMES: [((u32, u32), &str); 4] = [
 const UPRIGHT: (u32, u32) = (1080, 1920);
 const GIF_SIDE: u32 = 640;
 
-fn rows<'a>(view: &View<'a>) -> Rows<'a> {
-    Rows {
-        theme: view.theme,
-        lock_cursor: view.lock_cursor,
-        end: 0.0,
-    }
+fn rows<'a>(view: &'a View<'_>) -> Rows<'a> {
+    Rows { view, end: 0.0 }
 }
 
 /// The panel with nothing selected.

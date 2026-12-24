@@ -15,14 +15,8 @@ use std::collections::BTreeSet;
 
 const PATCH: &str = "Patch";
 
-pub(super) fn show(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    side: &mut Side,
-    view: &View<'_>,
-    clips: &[&Clip],
-    out: &mut Drawn,
-) {
+pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, side: &mut Side, clips: &[&Clip], out: &mut Drawn) {
+    let view = rows.view;
     let through = Set::of(clips, |clip| clip.source.is_patchable());
     let (of, band) = if through.is_empty() {
         let own = Set::of(clips, |clip| clip.source.output().is_some());
@@ -34,7 +28,7 @@ pub(super) fn show(
     } else {
         let band = Rows::band(ui, OPTION_ROW_PITCH);
         rows.label(ui, band, PATCH);
-        list(ui, rows, side, view, &through, band, out);
+        list(ui, rows, side, &through, band, out);
         (through, band)
     };
     let Some(patch) = of.same(Clip::patch).flatten() else {
@@ -62,11 +56,11 @@ fn list(
     ui: &mut Ui,
     rows: Rows<'_>,
     side: &mut Side,
-    view: &View<'_>,
     of: &Set<'_>,
     band: eframe::egui::Rect,
     out: &mut Drawn,
 ) {
+    let view = rows.view;
     let now = of.same(|clip| clip.through);
     let mut patches = view.media.patches();
     // One that takes a clip no more is still the one it has.

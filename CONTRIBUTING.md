@@ -167,7 +167,8 @@ Four layers, described in [docs/testing.md](docs/testing.md). The traps, in shor
   `h.step()` or `h.run_steps(n)`.
 - **One wgpu `Instance` per test process**, through `tests/common/gpu.rs`: two threads in
   `vkCreateInstance` at once segfaulted the Vulkan loader. It also hands every test the
-  integrated GPU and a device that panics on any validation error.
+  integrated GPU and a device that panics on any validation error. A test of the window has the
+  same from `tests/common/window.rs`, and the app under test with it.
 - **Never create a shader module or a pipeline on the synth or the frame thread.** Links go to
   the `linker` threads (`render::link`). A creation returns once the driver has compiled,
   which is the wait.

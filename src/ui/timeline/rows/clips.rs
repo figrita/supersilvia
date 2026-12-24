@@ -596,9 +596,6 @@ impl Drawing<'_, '_> {
         let Some(room) = volume_room(clip, rect) else {
             return;
         };
-        let seen = room.with_max_x(room.max.x - 1.0);
-        let seen = seen.intersect(self.lay.lanes).x_range();
-        let start = clip.start as f64;
         let down = |volume: f32| room.max.y - line_up(volume) * room.height();
         let ink = self.view.theme.text_primary();
         let stroke = if self.hot == Some(Spot::Volume(clip.id)) {
@@ -607,13 +604,25 @@ impl Drawing<'_, '_> {
             Stroke::new(1.0, ink.gamma_multiply(0.75))
         };
         if let Some(curve) = clip.curves.get(&Knob::Volume) {
-            let keys = curve.keys().iter();
-            let keys = keys.map(|key| self.lay.x((clip.start + key.at) as f64));
-            let at = |x: f32| down(curve.at(self.lay.frame(x) - start));
-            painter.add(Shape::line(along(seen, keys, at), stroke));
+            painter.add(Shape::line(self.line(clip, room, curve, down), stroke));
         } else {
-            painter.hline(seen, down(clip.knob_at(Knob::Volume, 0.0)), stroke);
+            let y = down(clip.knob_at(Knob::Volume, 0.0));
+            painter.hline(self.across(room), y, stroke);
         }
+    }
+
+    /// What is seen of a line's room, across.
+    fn across(&self, room: Rect) -> Rangef {
+        let room = room.with_max_x(room.max.x - 1.0);
+        room.intersect(self.lay.lanes).x_range()
+    }
+
+    /// The points of one of a clip's curves, each of its values as far down as `down` puts it.
+    fn line(&self, clip: &Clip, room: Rect, curve: &Curve, down: impl Fn(f32) -> f32) -> Vec<Pos2> {
+        let keys = curve.keys().iter();
+        let keys = keys.map(|key| self.lay.x((clip.start + key.at) as f64));
+        let into = |x: f32| self.lay.frame(x) - clip.start as f64;
+        along(self.across(room), keys, |x| down(curve.at(into(x))))
     }
 
     /// How fast a clip goes as a line over its picture, half way up at 1.
@@ -622,18 +631,10 @@ impl Drawing<'_, '_> {
         let Some((room, ramp)) = speed_room(clip, rect).filter(|_| !lost) else {
             return;
         };
-        let seen = room.with_max_x(room.max.x - 1.0);
-        let seen = seen.intersect(self.lay.lanes).x_range();
         // Four times as fast is at the top and a quarter at the foot, or as far as its keys go.
         let far = (ramp.keys().iter()).fold(2.0, |far: f32, key| far.max(key.value.log2().abs()));
-        let start = clip.start as f64;
-        let at = |x: f32| {
-            let speed = ramp.at(self.lay.frame(x) - start);
-            room.center().y - speed.log2() / far * 0.5 * room.height()
-        };
-        let keys = ramp.keys().iter();
-        let keys = keys.map(|key| self.lay.x((clip.start + key.at) as f64));
-        let points = along(seen, keys, at);
+        let down = |speed: f32| room.center().y - speed.log2() / far * 0.5 * room.height();
+        let points = self.line(clip, room, ramp, down);
         let theme = self.view.theme;
         // It is over a picture, which may be as bright as it is.
         let under = Stroke::new(3.0, theme.bg_primary().gamma_multiply(0.75));
@@ -778,10 +779,8 @@ pub(super) fn cut_off(
 
 /// Being converted: how far along the foot of the clip it has come.
 fn preparing(painter: &Painter, rect: Rect, done: Option<f32>, theme: &Theme) {
-    let track = Rect::from_min_max(pos2(rect.min.x + 1.0, rect.max.y - 5.0), rect.max);
-    let track = track
-        .with_max_x(rect.max.x - 1.0)
-        .with_max_y(rect.max.y - 1.0);
+    let foot = pos2(rect.min.x + 1.0, rect.max.y - 5.0);
+    let track = Rect::from_min_max(foot, rect.max - vec2(1.0, 1.0));
     painter.rect_filled(track, 0.0, theme.well());
     // Not known how far: a dim one the whole way, that says it is going on.
     let (done, ink) = match done {
@@ -824,19 +823,18 @@ fn tall(sample: f32) -> f32 {
     sample.abs().min(1.0).powf(0.55).copysign(sample)
 }
 
-/// A sound's loudness along its clip, each column as loud as what it stands for and as the
+/// A sound's loudness along its clip, each point across as loud as what it stands for and as the
 /// clip's Volume makes it.
 fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Color32) -> Shape {
-    const COLUMN: f64 = 1.0;
     let seen = rect.intersect(lay.lanes);
     if !seen.is_positive() || clip.speed == 0.0 {
         return Shape::Noop;
     }
-    let frames = COLUMN / f64::from(lay.scale);
+    let frames = 1.0 / f64::from(lay.scale);
     // Seconds of its source to a frame of the timeline.
     let rate = clip.speed * fps.seconds(1);
-    let first = (f64::from(seen.min.x - rect.min.x) / COLUMN).floor() as i64;
-    let last = (f64::from(seen.max.x - rect.min.x) / COLUMN).ceil() as i64;
+    let first = (seen.min.x - rect.min.x).floor() as i64;
+    let last = (seen.max.x - rect.min.x).ceil() as i64;
     let mut mesh = Mesh::default();
     mesh.vertices
         .reserve((last - first + 1).max(0) as usize * 2);
@@ -852,7 +850,7 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
         let (low, high) = wave.between(a.min(b), a.max(b));
         let loud = clip.knob_at(Knob::Volume, into);
         let reach = |v: f32| tall(v * loud) * half;
-        let x = (rect.min.x + (column as f64 * COLUMN) as f32).min(rect.max.x);
+        let x = (rect.min.x + column as f32).min(rect.max.x);
         // Silence is a line, not nothing.
         let (top, foot) = (middle - reach(high).max(0.5), middle - reach(low).min(-0.5));
         let at = mesh.vertices.len() as u32;

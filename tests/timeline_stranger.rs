@@ -8,20 +8,17 @@
 //! pointer went, and never what the edit says of itself.
 
 mod common;
+#[path = "common/window.rs"]
+mod window;
 
 use common::picture_on;
-use eframe::egui::{self, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
-use egui_kittest::Harness;
+use eframe::egui::{Event, Key, Modifiers, Pos2, Vec2, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
-use gstreamer as gst;
-use gstreamer::prelude::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
-use supersilvia::App;
-use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::{Clip, Knob, RowKind, Source, Timeline};
+use window::{Window, make};
 
 /// Frames in a second of the film, which are those of the first video put on it.
 const FPS: i64 = 25;
@@ -59,80 +56,41 @@ fn tune(path: &Path, seconds: i64, pitch: u32) {
     ));
 }
 
-fn make(pipeline: &str) {
-    gst::init().unwrap();
-    let pipeline = gst::parse::launch(pipeline).unwrap();
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let ends = [gst::MessageType::Eos, gst::MessageType::Error];
-    let bus = pipeline.bus().unwrap();
-    let end = bus.timed_pop_filtered(gst::ClockTime::from_seconds(120), &ends);
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("made in time");
-    assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
-}
-
 const TALK: &str = "1\n00:00:01,000 --> 00:00:04,000\nThis is the harbor.\n\n\
                     2\n00:00:05,500 --> 00:00:08,000\nWe left at six.\n\n\
                     3\n00:01:10,000 --> 00:01:13,500\nAnd came back at night.\n";
-
-#[derive(Debug)]
-struct DroppedPath(PathBuf);
-
-impl egui::DroppedFile for DroppedPath {
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        std::fs::read(&self.0).map_err(|e| e.to_string())
-    }
-}
 
 /// What a stage left.
 struct Stage {
     name: &'static str,
     steps: usize,
-    timeline: Timeline,
+    timeline: Arc<Timeline>,
 }
 
 /// The window, the hand on it and what has been done.
 struct Desk<'a> {
-    h: Harness<'a, App>,
+    w: Window<'a>,
     root: PathBuf,
-    node: NodeId,
-    on: WorkspaceId,
     stages: Vec<Stage>,
 }
 
-fn window<'a>() -> Harness<'a, App> {
-    let mut h = Harness::builder()
-        .with_size(vec2(1500.0, 1100.0))
-        .build_eframe(|cc| {
-            supersilvia::video::ndi::pretend_missing(true);
-            supersilvia::platform::syphon::pretend_unavailable(true);
-            App::new(cc, supersilvia::preferences::Store::in_memory())
-        });
-    h.step();
-    h
+impl<'a> std::ops::Deref for Desk<'a> {
+    type Target = Window<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.w
+    }
 }
 
+impl std::ops::DerefMut for Desk<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.w
+    }
+}
+
+const SIZE: Vec2 = vec2(1500.0, 1100.0);
+
 impl Desk<'_> {
-    fn timeline(&self) -> &Timeline {
-        let node = self.h.state().graph().get(self.node).unwrap();
-        node.timeline().unwrap()
-    }
-
-    fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while !so(self) {
-            let said = self.h.state().file_status();
-            assert!(Instant::now() < deadline, "never {what}: {said}");
-            self.h.step();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        self.h.run_steps(2);
-    }
-
     /// A stage is done, in this many steps to undo.
     fn done(&mut self, name: &'static str, steps: usize) {
         self.h.run_steps(2);
@@ -153,92 +111,26 @@ impl Desk<'_> {
         });
     }
 
-    fn key(&mut self, modifiers: Modifiers, key: Key) {
-        self.h.key_press_modifiers(modifiers, key);
-        self.h.run_steps(2);
-    }
-
-    fn press(&mut self, key: Key) {
-        self.key(Modifiers::NONE, key);
-    }
-
-    fn point(&mut self, at: Pos2) {
-        let moved = egui::Event::PointerMoved(at);
-        self.h.input_mut().events.push(moved);
-        self.h.step();
-    }
-
-    fn button(&mut self, at: Pos2, pressed: bool) {
-        let event = egui::Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
-        self.h.input_mut().events.push(event);
-        self.h.step();
-    }
-
-    fn click(&mut self, at: Pos2) {
-        self.point(at);
-        self.button(at, true);
-        self.button(at, false);
-        self.h.run_steps(2);
-    }
-
-    fn drag(&mut self, from: Pos2, to: Pos2) {
-        self.point(from);
-        self.button(from, true);
-        for part in [0.1, 0.5, 1.0] {
-            self.point(from + (to - from) * part);
-        }
-        self.button(to, false);
-        self.h.run_steps(2);
-    }
-
-    fn at(&self, label: &str) -> Pos2 {
-        self.h.get_by_label(label).rect().center()
-    }
-
-    fn press_on(&mut self, label: &str) {
-        let at = self.at(label);
-        self.click(at);
-    }
-
-    /// Where a frame is on the rows, at the height of this one.
-    fn place(&mut self, row: &str, frame: i64) -> Pos2 {
-        let node = self.node;
-        let desk = self.h.state_mut().desk_mut(node);
-        let (first, scale) = (desk.first, desk.scale.unwrap());
-        let rows = self.h.get_by_label("Rows").rect();
-        let head = self.h.get_by_label(&format!("Row {row}")).rect();
-        pos2(
-            rows.min.x + (frame as f64 - first) as f32 * scale,
-            head.center().y,
-        )
-    }
-
-    /// The playhead put on a frame by its ruler, with nothing for it to catch on.
     fn go(&mut self, frame: i64) {
-        let node = self.node;
         let at = frame as f64 / FPS as f64;
-        let to = supersilvia::transport::Command::Seek(at);
-        self.h.state_mut().timeline_transport(node, to);
+        self.seek(at);
         self.until("there", |d| {
             let heads = &d.h.state().snapshot().heads;
             heads.get(&d.node).is_some_and(|h| (h.at - at).abs() < 1e-6)
         });
     }
 
+    /// Take hold at `from`, and let go at `to` having gone there in three moves.
+    fn draw(&mut self, from: Pos2, to: Pos2) {
+        self.drag(from, &[0.1, 0.5, 1.0].map(|part| from + (to - from) * part));
+    }
+
     /// Every file let go of at once.
-    fn drop_files(&mut self, at: Pos2, files: &[&str]) {
+    fn drop_at(&mut self, at: Pos2, files: &[&str]) {
         self.point(at);
-        for file in files {
-            let path = self.root.join("from").join(file);
-            let dropped = Arc::new(DroppedPath(path));
-            self.h.input_mut().dropped_files.push(dropped);
-        }
-        self.h.run_steps(2);
+        let from = self.root.join("from");
+        self.drop_files(files.iter().map(|file| from.join(file)));
+        self.h.step();
     }
 
     fn type_into(&mut self, number: &str, text: &str) {
@@ -246,20 +138,6 @@ impl Desk<'_> {
         self.click(at);
         self.typed(text);
         self.press(Key::Enter);
-    }
-
-    fn typed(&mut self, text: &str) {
-        let text = egui::Event::Text(text.into());
-        self.h.input_mut().events.push(text);
-        self.h.run_steps(2);
-    }
-
-    fn of(&self, file: &str, kind: RowKind) -> Vec<Clip> {
-        let named = |c: &&Clip| c.source.asset().is_some_and(|a| a.ends_with(file));
-        let clips = self.timeline().clips().filter(named);
-        let mut clips: Vec<Clip> = clips.filter(|c| c.source.kind() == kind).cloned().collect();
-        clips.sort_by_key(|c| c.start);
-        clips
     }
 
     /// The files of the project, by their names under this folder.
@@ -297,7 +175,7 @@ impl Desk<'_> {
         let file = supersilvia::workspace::read(&file).unwrap();
         let mut values = file.nodes.iter().flat_map(|n| n.values.values());
         let timeline = values.find_map(|v| v.timeline()).unwrap();
-        assert_eq!(**timeline, *self.timeline());
+        assert_eq!(timeline, self.timeline());
         for file in timeline.assets() {
             let there = app.project().resolve(file);
             assert!(there.is_file(), "{}", there.display());
@@ -337,21 +215,16 @@ impl Desk<'_> {
 
     /// The program closed, and the project opened in another run of it.
     fn closed_and_opened(self) -> Self {
-        let Self {
-            h, root, node, on, ..
-        } = self;
+        let Self { w, root, .. } = self;
+        let Window { h, node, on } = w;
         let project = h.state().project().root().to_path_buf();
         drop(h);
-        let mut h = window();
+        let mut h = window::open(SIZE);
         h.state_mut().open_project(project);
         h.run_steps(3);
-        Self {
-            h,
-            root,
-            node,
-            on,
-            stages: Vec::new(),
-        }
+        let w = Window { h, node, on };
+        let stages = Vec::new();
+        Self { w, root, stages }
     }
 
     /// What is on one row.
@@ -388,6 +261,15 @@ impl Desk<'_> {
     }
 }
 
+/// The clips of this file on rows of this kind, from the first.
+fn of(w: &Window<'_>, file: &str, kind: RowKind) -> Vec<Clip> {
+    let named = |c: &&Clip| c.source.asset().is_some_and(|a| a.ends_with(file));
+    let clips = w.timeline().clips().filter(named);
+    let mut clips: Vec<Clip> = clips.filter(|c| c.source.kind() == kind).cloned().collect();
+    clips.sort_by_key(|c| c.start);
+    clips
+}
+
 #[test]
 fn a_film_is_made_saved_opened_again_and_undone() {
     let root = std::env::temp_dir().join(format!("ssv-stranger-{}", std::process::id()));
@@ -406,21 +288,14 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     tune(&from.join("voice.wav"), 12, 440);
     std::fs::write(from.join("talk.srt"), TALK).unwrap();
 
-    let mut h = window();
+    let mut h = window::open(SIZE);
     let app = h.state_mut();
     app.new_project(root.join("film"));
     let first = app.graph().default_workspace();
     let patch = picture_on(app, first);
-    app.add_workspace(WorkspaceKind::Timeline);
-    app.end_gesture();
-    let on = app.active_workspace().unwrap();
-    let (node, _) = app.graph().timeline_on(on).unwrap();
-    h.run_steps(3);
     let mut d = Desk {
-        h,
+        w: Window::new(h),
         root,
-        node,
-        on,
         stages: Vec::new(),
     };
     let steps = d.h.state().undo_len();
@@ -435,7 +310,7 @@ fn a_film_is_made_saved_opened_again_and_undone() {
         "ticket.png",
     ];
     let left = d.h.get_by_label("Rows").rect().min.x;
-    d.drop_files(pos2(left, at.y), &pictures);
+    d.drop_at(pos2(left, at.y), &pictures);
     d.until("down", |d| d.timeline().clips().next().is_some());
     d.done("five files", 1);
     // One after another from the start: 45, 40 and 30 seconds, and five for each still. The first
@@ -450,20 +325,20 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     );
 
     let at = d.place("Sound 1", 0) + vec2(0.0, 40.0);
-    d.drop_files(at, &["song.wav"]);
-    d.until("down", |d| !d.of("song.wav", RowKind::Sound).is_empty());
+    d.drop_at(at, &["song.wav"]);
+    d.until("down", |d| !of(d, "song.wav", RowKind::Sound).is_empty());
     d.done("a song", 1);
 
     // Under the last row, over fifty seconds.
     let at = d.place("Sound 2", 50 * FPS) + vec2(0.0, 40.0);
-    d.drop_files(at, &["voice.wav"]);
-    d.until("down", |d| !d.of("voice.wav", RowKind::Sound).is_empty());
+    d.drop_at(at, &["voice.wav"]);
+    d.until("down", |d| !of(d, "voice.wav", RowKind::Sound).is_empty());
     d.done("a voice", 1);
     let sounds = "Sound 2: song 0..3000\nSound 3: voice 1250..1550";
     assert_eq!(d.laid(), format!("{laid}\n{sounds}"));
 
     let nowhere = d.at("search media");
-    d.drop_files(nowhere, &["talk.srt"]);
+    d.drop_at(nowhere, &["talk.srt"]);
     d.done("captions", 1);
 
     // The first video chosen, cut at twenty seconds and at thirty, and what is between taken out
@@ -491,10 +366,10 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     assert_eq!(d.laid(), format!("{laid}\n{sounds}"));
 
     // The end of the second video, drawn in by two seconds.
-    let end = d.of("crossing.mkv", RowKind::Picture)[0].end();
+    let end = of(&d, "crossing.mkv", RowKind::Picture)[0].end();
     let at = d.place("Picture 1", end) - vec2(3.0, 0.0);
     let to = d.place("Picture 1", end - 2 * FPS) - vec2(3.0, 0.0);
-    d.drag(at, to);
+    d.draw(at, to);
     d.done("trimmed", 1);
     // Let go of by the end of the last caption, it is drawn to it.
     assert_eq!(
@@ -503,7 +378,7 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     );
 
     // A cross-fade where the first video meets the second.
-    let second = d.of("crossing.mkv", RowKind::Picture)[0].clone();
+    let second = of(&d, "crossing.mkv", RowKind::Picture)[0].clone();
     let at = d.place("Picture 1", second.start + 5 * FPS);
     d.click(at);
     d.press(Key::X);
@@ -527,14 +402,14 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     d.press(Key::Escape);
     d.done("typed", 1);
 
-    d.press_on("show Patches 1");
+    d.click_on("show Patches 1");
     d.go(60 * FPS);
     // Over the film, and not after it as a double click would have it.
     let (at, to) = (
         d.at("patch card Workspace 1"),
         d.place("Picture 2", 60 * FPS),
     );
-    d.drag(at, to);
+    d.draw(at, to);
     d.until("down", |d| {
         d.timeline()
             .clips()
@@ -552,13 +427,12 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     d.done("aside", 1);
     d.type_into("clip scale ", "0.25");
     d.done("small", 1);
-    d.press_on("scale key");
+    d.click_on("scale key");
     d.done("a key", 1);
     d.go(62 * FPS);
     d.type_into("clip scale ", "1");
     d.done("another key", 1);
-    let node = d.node;
-    let shown = d.h.state_mut().desk_mut(node).selected.clone();
+    let shown = d.desk().selected.clone();
     let [shown] = shown.into_iter().collect::<Vec<_>>()[..] else {
         panic!("the patch alone")
     };
@@ -575,13 +449,13 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     d.click(at);
     d.type_into("clip fade in ", "2");
     d.done("fade in", 1);
-    let end = d.of("song.wav", RowKind::Sound)[0].end();
+    let end = of(&d, "song.wav", RowKind::Sound)[0].end();
     let row = d.h.get_by_label("Row Sound 2").rect();
     let corner = pos2(d.place("Sound 2", end).x, row.min.y + 5.0);
     let to = pos2(d.place("Sound 2", end - 10 * FPS).x, corner.y);
-    d.drag(corner, to);
+    d.draw(corner, to);
     d.done("fade out", 1);
-    assert_eq!(d.of("song.wav", RowKind::Sound)[0].fade, (50, 250));
+    assert_eq!(of(&d, "song.wav", RowKind::Sound)[0].fade, (50, 250));
 
     // Saved, what is on the disk is what is on the screen.
     d.save();
@@ -616,29 +490,26 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     // A file has a better name.
     d.h.state_mut().rename_file("assets/crossing.mkv", "ferry");
     d.done("renamed", 0);
-    assert_eq!(d.of("ferry.mkv", RowKind::Picture).len(), 1);
+    assert_eq!(of(&d, "ferry.mkv", RowKind::Picture).len(), 1);
     // The title again near the end, by copy and paste.
     let at = d.place("Picture 2", 14 * FPS);
     d.click(at);
-    d.h.input_mut().events.push(egui::Event::Copy);
-    d.h.run_steps(2);
+    d.send(Event::Copy);
     d.go(100 * FPS);
-    d.h.input_mut()
-        .events
-        .push(egui::Event::Paste("The harbor".into()));
+    d.send(Event::Paste("The harbor".into()));
     d.done("pasted", 1);
     assert_eq!(
         d.on_row("Picture 2"),
         "The harbor 300..425, patch 1500..1625, The harbor 2500..2625"
     );
     // The night twice as fast, and what comes after it left where it is.
-    let night = d.of("night.mkv", RowKind::Picture)[0].clone();
+    let night = of(&d, "night.mkv", RowKind::Picture)[0].clone();
     let at = d.place("Picture 1", night.start + 10 * FPS);
     d.click(at);
-    d.press_on("speed 2x");
+    d.click_on("speed 2x");
     d.done("faster", 1);
     // The still after it ten frames earlier, a key at a time.
-    let still = d.of("map.png", RowKind::Picture)[0].clone();
+    let still = of(&d, "map.png", RowKind::Picture)[0].clone();
     let at = d.place("Picture 1", still.start + 2 * FPS);
     d.click(at);
     for _ in 0..10 {
@@ -655,7 +526,7 @@ fn a_film_is_made_saved_opened_again_and_undone() {
          night 1875..2250, map 2615..2740, ticket 2750..2875"
     );
     // The film ends where its pictures do.
-    let end = d.of("ticket.png", RowKind::Picture)[0].end();
+    let end = of(&d, "ticket.png", RowKind::Picture)[0].end();
     d.go(end - 1);
     d.press(Key::O);
     d.done("the end", 1);

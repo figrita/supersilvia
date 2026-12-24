@@ -12,6 +12,7 @@ mod shelf;
 mod tests;
 
 use super::App;
+use super::files::name_of;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
@@ -20,7 +21,7 @@ use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
 use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub(super) use copied::Copied;
@@ -53,8 +54,7 @@ impl Media for Known<'_> {
     fn name(&self, source: &Source) -> String {
         match source {
             Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
-                let name = file.rsplit('/').next().unwrap_or(file);
-                name.to_owned()
+                name_of(Path::new(file))
             }
             Source::Output(node) => (self.app.home_of(*node))
                 .and_then(|w| self.app.doc.graph().workspace(w))

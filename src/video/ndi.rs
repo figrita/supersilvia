@@ -113,7 +113,7 @@ std::thread_local! {
 
 /// **Test hook.** On the calling thread alone, NDI reads as not installed while `on`, whatever
 /// this machine has: [`missing`] says [`MISSING`] and no more, [`runtime`] is false and
-/// [`labels`] is empty. What `tests/ui.rs`' harness sets, whose editor and inline synth run on
+/// [`labels`] is empty. What `tests/common/window.rs` sets, whose editor and inline synth run on
 /// the test's own thread, so an Output's NDI row is drawn the same on every machine.
 #[doc(hidden)]
 pub fn pretend_missing(on: bool) {

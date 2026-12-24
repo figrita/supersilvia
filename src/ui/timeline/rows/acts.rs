@@ -67,10 +67,6 @@ impl Acts<'_, '_> {
         timeline.free(timeline.with_links(&self.desk.selected))
     }
 
-    fn shape(&self, source: &Source) -> Shape {
-        self.view.media.shape(source).unwrap_or_default()
-    }
-
     /// Put the playhead on a frame and bring it in sight.
     pub fn seek(&mut self, to: Frames) {
         if self.open() {
@@ -153,7 +149,7 @@ impl Acts<'_, '_> {
         let mut keys = self.along();
         let changes = match (self.trims(end), &mut keys) {
             (Some(id), Some(keys)) => {
-                edit::ripple::trimming(timeline, id, end, at, keys, |s| self.shape(s))
+                edit::ripple::trimming(timeline, id, end, at, keys, |s| self.view.shape(s))
             }
             _ => edit::trimming_to(timeline, &self.desk.selected, end, at),
         };

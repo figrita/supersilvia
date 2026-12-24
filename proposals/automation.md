@@ -33,7 +33,7 @@ is what a performer means by *the automation is still there*. Record, play, stop
 are actions; `input` is a `UniformNumber` it records and `output` a `UniformNumber` it
 plays.
 
-Rejected: making the curve a timeline lane ([timelines.md](timelines.md)) and letting
+Rejected: making the curve a timeline's and letting
 `automation` be the name of its record button — that makes a node wait on a workspace kind
 it does not need, and the value store is where silvia put it too.
 

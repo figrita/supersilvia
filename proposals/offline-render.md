@@ -13,8 +13,7 @@ terminals and keeping them in step by hand.
 
 ## What is settled
 
-1. **This owns the render engine; timelines reuse it.** `timelines.md`'s *Rendering to a file*
-   becomes "drives what the Output already does". The stepping, the warm-up and the frame
+1. **This owns the render engine; timelines reuse it.** The stepping, the warm-up and the frame
    writer are built here, once.
 2. **Both writers, chosen on the node.** A PNG sequence *and* a video file, because they are
    different jobs: one is a lossless hand-off to an editor, the other is a thing you send
@@ -108,8 +107,7 @@ small popup naming each one and offering to go there — the node, by the same n
 or the Main Input panel when the source is the panel's.
 
 **It warns and nothing more.** The render runs, the camera contributes what it gives, and the
-result is deterministic given what it gave. This is already the position
-[timelines.md](timelines.md) argues, and the reason silvia's taint is not ported: the taint
+result is deterministic given what it gave. That is the reason silvia's taint is not ported: the taint
 refuses a thing you might well have meant, and it propagates transitively, so one webcam in a
 corner of a large patch can refuse an Output that barely depends on it.
 

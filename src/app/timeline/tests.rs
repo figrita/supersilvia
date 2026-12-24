@@ -87,12 +87,21 @@ impl Bench {
             .map(|source| (source, Shape::default()))
             .collect();
         let (changes, _) = placing(self.timeline(), &media, 0, 0);
-        let edit = Command::EditTimeline {
-            node: self.node,
-            edit: Edit::new("Add clips", changes),
-        };
-        self.app.apply(edit).unwrap();
+        self.edit(changes);
         self.app.end_gesture();
+    }
+
+    fn edit(&mut self, changes: Vec<Change>) {
+        let (node, edit) = (self.node, Edit::new("Set up", changes));
+        self.app
+            .apply(Command::EditTimeline { node, edit })
+            .unwrap();
+    }
+
+    /// Files let go of over the rows, which say where.
+    fn let_go(&mut self, files: &[PathBuf], to: LetGo) {
+        self.app.hold_for_timeline(self.node, files.to_vec());
+        self.app.backstage.dropped = vec![(files.to_vec(), to)];
     }
 
     fn import(&mut self, name: &str) -> String {
@@ -138,13 +147,17 @@ fn picture(path: &Path) {
 
 /// A silent clip of two seconds at 25 frames a second, this large.
 fn film(path: &Path, (width, height): (u32, u32)) {
-    gst::init().unwrap();
-    let pipeline = gst::parse::launch(&format!(
+    make(&format!(
         "videotestsrc num-buffers=50 ! video/x-raw,width={width},height={height},framerate=25/1 \
          ! jpegenc ! matroskamux ! filesink location=\"{}\"",
         path.display()
-    ))
-    .unwrap();
+    ));
+}
+
+/// Run a pipeline that writes a file to its end.
+fn make(pipeline: &str) {
+    gst::init().unwrap();
+    let pipeline = gst::parse::launch(pipeline).unwrap();
     pipeline.set_state(gst::State::Playing).unwrap();
     let ends = [gst::MessageType::Eos, gst::MessageType::Error];
     let bus = pipeline.bus().unwrap();
@@ -165,8 +178,7 @@ fn files_from_outside_go_where_they_are_let_go_in_one_step() {
         path
     });
     let undo = b.app.undo_len();
-    b.app.hold_for_timeline(b.node, files.to_vec());
-    b.app.backstage.dropped = vec![(files.to_vec(), LetGo::At(48, 0))];
+    b.let_go(&files, LetGo::At(48, 0));
     b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
 
     let clips = b.clips(RowKind::Sound);
@@ -215,22 +227,13 @@ fn files_are_added_in_the_order_they_were_asked_for() {
 /// A video of a second whose picture is in a codec nobody has, and with a sound: a MOV of JPEGs
 /// whose codec is renamed.
 fn strange(path: &Path) {
-    gst::init().unwrap();
-    let pipeline = gst::parse::launch(&format!(
+    make(&format!(
         "videotestsrc num-buffers=30 ! video/x-raw,width=64,height=64,framerate=30/1 ! jpegenc \
          ! queue ! mux. audiotestsrc num-buffers=47 ! audio/x-raw,rate=48000,channels=2 \
          ! audioconvert ! opusenc ! queue ! mux. \
          qtmux name=mux ! filesink location=\"{}\"",
         path.display()
-    ))
-    .unwrap();
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let ends = [gst::MessageType::Eos, gst::MessageType::Error];
-    let bus = pipeline.bus().unwrap();
-    let end = bus.timed_pop_filtered(gst::ClockTime::from_seconds(60), &ends);
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("made in time");
-    assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
+    ));
     let mut bytes = std::fs::read(path).unwrap();
     let is = |at: &usize| bytes[*at..].starts_with(b"jpeg");
     let named: Vec<usize> = (0..bytes.len()).filter(is).collect();
@@ -292,8 +295,7 @@ fn the_first_video_gives_a_timeline_its_frame_and_its_rate() {
     let mut b = Bench::new("first");
     let path = b.outside("first.mkv");
     film(&path, (320, 180));
-    b.app.hold_for_timeline(b.node, vec![path.clone()]);
-    b.app.backstage.dropped = vec![(vec![path], LetGo::At(0, 0))];
+    b.let_go(&[path], LetGo::At(0, 0));
     let new = Timeline::default();
     assert_ne!((new.frame, new.fps.rate()), ((320, 180), 25.0));
     let put = |b: &Bench| b.timeline().clips().next().is_some();
@@ -379,8 +381,7 @@ fn a_file_from_outside_takes_a_clips_place() {
     let undo = b.app.undo_len();
     let two = b.outside("two.wav");
     let plays = |b: &Bench, file: &str| b.clips(RowKind::Sound)[0].source.asset() == Some(file);
-    b.app.hold_for_timeline(b.node, vec![two.clone()]);
-    b.app.backstage.dropped = vec![(vec![two.clone()], LetGo::On(was.id))];
+    b.let_go(&[two], LetGo::On(was.id));
     b.until("replaced", |b| plays(b, "assets/two.wav"));
     let now = b.clips(RowKind::Sound);
     assert_eq!((now.len(), now[0].id, now[0].start), (1, was.id, was.start));
@@ -391,8 +392,7 @@ fn a_file_from_outside_takes_a_clips_place() {
 
     let logo = b.outside("logo.png");
     picture(&logo);
-    b.app.hold_for_timeline(b.node, vec![logo.clone()]);
-    b.app.backstage.dropped = vec![(vec![logo], LetGo::On(was.id))];
+    b.let_go(&[logo], LetGo::On(was.id));
     b.until("said", |b| {
         b.app.file_status().contains("not replaced: logo.png")
     });
@@ -436,8 +436,7 @@ fn a_range_past_the_clips_is_not_exported() {
     let range = |from, to| vec![Change::Range(Some((from, to)))];
     let node = b.node;
     let mut set = |changes| {
-        let edit = Edit::new("Set range", changes);
-        b.app.apply(Command::EditTimeline { node, edit }).unwrap();
+        b.edit(changes);
         b.app.render_settings_of(node).unwrap()
     };
     assert_eq!(i64::from(set(range(10, end + 60)).frames), end - 10);
@@ -548,11 +547,7 @@ fn what_is_made_of_a_file_follows_its_name_and_goes_with_it() {
     b.app.remove_file(mark);
     assert_eq!(b.cached(), 1, "a file on a timeline is in use");
     let taken = b.clips(RowKind::Picture)[0].id;
-    let edit = Command::EditTimeline {
-        node: b.node,
-        edit: Edit::new("Remove", vec![crate::timeline::edit::Change::Take(taken)]),
-    };
-    b.app.apply(edit).unwrap();
+    b.edit(vec![Change::Take(taken)]);
     b.app.remove_file(mark);
     assert_eq!(b.cached(), 0);
 }
@@ -701,8 +696,7 @@ fn the_patches_are_every_output_that_is_no_timeline() {
 fn a_patch_in_front_is_of_its_timeline() {
     let mut b = Bench::new("facing");
     let (first, on) = (b.app.graph().default_workspace(), b.on);
-    let words = || Source::Text(crate::timeline::words::Words::new("a word"));
-    b.place(&[words()]);
+    b.place(&[Source::Text(Words::new("a word"))]);
     let clip = b.timeline().clips().next().unwrap().id;
     b.app.make_patch_of(b.node, clip);
     let patch = b.app.active_workspace().unwrap();
@@ -809,12 +803,8 @@ fn a_patch_is_made_of_a_clip_in_one_step() {
     assert_eq!(slugs, ["clip", "output"]);
     let (output, node) = on[1];
     assert_eq!(crate::nodes::output::resolution_of(node), (80, 40));
-    let cabled = b
-        .app
-        .graph()
-        .source_of(PortRef::new(output, "input"))
-        .is_some();
-    assert!(cabled, "the clip into the Output");
+    let into = PortRef::new(output, "input");
+    assert!(b.app.graph().source_of(into).is_some());
     let clip = b.timeline().clip(clips[0]).unwrap();
     assert_eq!((clip.through, clip.patch()), (Some(output), Some(output)));
     assert_eq!(b.timeline().clip(clips[1]).unwrap().through, None);
@@ -825,13 +815,8 @@ fn a_patch_is_made_of_a_clip_in_one_step() {
     let node = b.app.graph().get(words).unwrap();
     assert_eq!(crate::nodes::output::resolution_of(node), (1920, 1080));
     b.app.make_patch_of(b.node, clips[0]);
-    let names: Vec<_> = b
-        .app
-        .graph()
-        .workspaces()
-        .iter()
-        .map(|w| w.name.clone())
-        .collect();
+    let all = b.app.graph().workspaces().iter();
+    let names: Vec<_> = all.map(|w| w.name.clone()).collect();
     assert_eq!(names[spaces..], ["logo", "Hello", "logo 2"]);
 
     for _ in 0..3 {
@@ -851,11 +836,7 @@ fn a_clip_on_a_locked_row_is_not_patched() {
     b.until("measured", |b| b.app.media.shapes().len() == 1);
     let id = b.clips(RowKind::Picture)[0].id;
     let row = b.timeline().find(id).unwrap().0.id;
-    let lock = Command::EditTimeline {
-        node: b.node,
-        edit: Edit::new("Lock row", vec![Change::Lock(row, true)]),
-    };
-    b.app.apply(lock).unwrap();
+    b.edit(vec![Change::Lock(row, true)]);
     let before = b.timeline().clone();
     let undo = b.app.undo_len();
     b.app.make_patch_of(b.node, id);

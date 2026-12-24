@@ -4,59 +4,50 @@
 //! there, and the panel's row that says which patch a clip goes through.
 
 mod common;
+#[path = "common/window.rs"]
+mod window;
 
 use common::{add_on, picture_on};
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, vec2};
-use egui_kittest::Harness;
+use eframe::egui::{Key, PointerButton, Pos2, Rect, vec2};
 use egui_kittest::kittest::Queryable as _;
 use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting};
 use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{Clip, ClipId, RowId, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, RowId, Source};
 use supersilvia::ui::canvas::Layouts;
 use supersilvia::{App, Command};
+use window::Window;
 
 const PICTURES: RowId = RowId(1);
 const EFFECT: &str = "An effect over what is at the playhead";
 
-/// The app with a timeline in front: some words, and as many more after them, on one row. The first
-/// are chosen.
+/// A timeline in front: some words, and as many more after them, on one row. The first are chosen.
 struct Tab<'a> {
-    h: Harness<'a, App>,
-    node: NodeId,
-    on: WorkspaceId,
+    w: Window<'a>,
+}
+
+impl<'a> std::ops::Deref for Tab<'a> {
+    type Target = Window<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.w
+    }
+}
+
+impl std::ops::DerefMut for Tab<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.w
+    }
 }
 
 impl Tab<'_> {
     fn new() -> Self {
-        let mut h = Harness::builder()
-            .with_size(vec2(1400.0, 1400.0))
-            .build_eframe(move |cc| {
-                supersilvia::video::ndi::pretend_missing(true);
-                supersilvia::platform::syphon::pretend_unavailable(true);
-                let works = supersilvia::video::hardware::StandIn::Works;
-                supersilvia::video::hardware::pretend(Some(works));
-                App::new(cc, supersilvia::preferences::Store::in_memory())
-            });
-        h.step();
-        let app = h.state_mut();
-        app.add_workspace(WorkspaceKind::Timeline);
-        let on = app.active_workspace().expect("a new tab shows");
-        let (node, _) = app.graph().timeline_on(on).expect("born holding one");
-        app.fold_main_input(true);
-        let mut tab = Self { h, node, on };
-        tab.edit(vec![words(10, "Evening", 0), words(11, "Sea", 90)]);
-        tab.select(&[10]);
-        tab
-    }
-
-    fn edit(&mut self, changes: Vec<Change>) {
-        let (node, edit) = (self.node, Edit::new("Set up", changes));
-        let app = self.h.state_mut();
-        app.apply(Command::EditTimeline { node, edit }).unwrap();
-        app.end_gesture();
-        self.h.run_steps(3);
+        let mut w = Window::new(window::open(vec2(1400.0, 1400.0)));
+        w.h.state_mut().fold_main_input(true);
+        w.edit(vec![words(10, "Evening", 0), words(11, "Sea", 90)]);
+        w.select(&[10]);
+        Self { w }
     }
 
     /// Make a patch of this clip, stay on the timeline, and hand back its Output.
@@ -66,11 +57,6 @@ impl Tab<'_> {
         app.open_workspace(on);
         self.h.run_steps(3);
         self.through(id).expect("a patch")
-    }
-
-    fn timeline(&self) -> &Timeline {
-        let node = self.h.state().graph().get(self.node).unwrap();
-        node.timeline().unwrap()
     }
 
     fn through(&self, id: u32) -> Option<NodeId> {
@@ -91,17 +77,8 @@ impl Tab<'_> {
         way.into_iter().map(|node| self.slug(node)).collect()
     }
 
-    fn select(&mut self, clips: &[u32]) {
-        let clips = clips.iter().map(|id| ClipId(*id)).collect();
-        let node = self.node;
-        self.h.state_mut().desk_mut(node).selected = clips;
-        self.h.run_steps(2);
-    }
-
     fn selected(&mut self) -> Vec<ClipId> {
-        let node = self.node;
-        let selected = &self.h.state_mut().desk_mut(node).selected;
-        selected.iter().copied().collect()
+        self.desk().selected.iter().copied().collect()
     }
 
     fn steps(&self) -> usize {
@@ -119,84 +96,34 @@ impl Tab<'_> {
         called
     }
 
-    fn there(&self, name: &str) -> bool {
-        self.h.query_by_label(name).is_some()
-    }
-
     /// Whether something has this in its name.
     fn says(&self, words: &str) -> bool {
         self.h.query_all_by_label_contains(words).next().is_some()
     }
 
     /// Where what has this in its name is.
-    fn at(&self, name: &str) -> Rect {
+    fn named(&self, name: &str) -> Rect {
         self.h.get_by_label_contains(name).rect()
-    }
-
-    fn press(&mut self, at: Pos2, button: PointerButton) {
-        let events = &mut self.h.input_mut().events;
-        events.push(Event::PointerMoved(at));
-        for pressed in [true, false] {
-            events.push(Event::PointerButton {
-                pos: at,
-                button,
-                pressed,
-                modifiers: Modifiers::NONE,
-            });
-        }
-        self.h.run_steps(3);
-    }
-
-    /// Two clicks here, soon after one another.
-    fn open(&mut self, at: Pos2) {
-        self.h.hover_at(at);
-        self.h.step();
-        for pressed in [true, false, true, false] {
-            let button = PointerButton::Primary;
-            let modifiers = Modifiers::NONE;
-            self.h.input_mut().events.push(Event::PointerButton {
-                pos: at,
-                button,
-                pressed,
-                modifiers,
-            });
-        }
-        self.h.run_steps(3);
-    }
-
-    fn click(&mut self, name: &str) {
-        let at = self.h.get_by_label(name).rect().center();
-        self.press(at, PointerButton::Primary);
     }
 
     /// Look for this in the search that is open, and take the first there is.
     fn find(&mut self, words: &str) {
-        self.type_text(words);
-        self.key(Key::Enter);
-    }
-
-    fn type_text(&mut self, text: &str) {
-        self.h.input_mut().events.push(Event::Text(text.to_owned()));
-        self.h.run_steps(2);
-    }
-
-    fn key(&mut self, key: Key) {
-        self.h.key_press(key);
-        self.h.run_steps(3);
+        self.typed(words);
+        self.press(Key::Enter);
     }
 
     /// Open the panel's list of patches, and this one of it.
     fn choose(&mut self, patch: &str) {
         self.open_list();
-        self.click(patch);
+        self.click_on(patch);
     }
 
     fn open_list(&mut self) {
         let name = "choose patch";
         self.h.get_by_label_contains(name).scroll_to_me();
         self.h.run_steps(20);
-        let at = self.at(name).center();
-        self.press(at, PointerButton::Primary);
+        let at = self.named(name).center();
+        self.click(at);
     }
 
     /// Every node of the workspace in front is on its canvas, and on no other node.
@@ -250,13 +177,10 @@ fn apart(nodes: &[(&str, Rect)]) {
 #[test]
 fn an_effect_goes_over_what_is_at_the_playhead() {
     let mut tab = Tab::new();
-    let node = tab.node;
-    let seek = supersilvia::transport::Command::Seek(1.0);
-    tab.h.state_mut().timeline_transport(node, seek);
-    tab.h.run_steps(3);
+    tab.seek(1.0);
     let (was, steps) = (tab.timeline().clone(), tab.steps());
     let spaces = tab.h.state().graph().workspaces().len();
-    tab.click(EFFECT);
+    tab.click_on(EFFECT);
     tab.find("blur");
     assert_eq!(tab.steps(), steps + 1);
     assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
@@ -274,8 +198,8 @@ fn an_effect_goes_over_what_is_at_the_playhead() {
     assert_eq!(size(graph.get(output).unwrap()), was.frame);
     assert_eq!(graph.workspaces().last().unwrap().name, "Blur");
 
-    let at = tab.at("Blur, Picture 2").center();
-    tab.open(at);
+    let at = tab.named("Blur, Picture 2").center();
+    tab.double_click(at);
     let app = tab.h.state();
     let patch = app.graph().workspaces().last().unwrap().id;
     assert_eq!(app.active_workspace(), Some(patch));
@@ -293,11 +217,11 @@ fn an_effect_goes_over_what_is_at_the_playhead() {
 fn an_effect_goes_where_the_menu_was_opened() {
     let mut tab = Tab::new();
     tab.edit(vec![words(12, "End", 300)]);
-    tab.click("Fit the whole timeline");
-    let (sea, end) = (tab.at("Sea, Picture 1"), tab.at("End, Picture 1"));
+    tab.click_on("Fit the whole timeline");
+    let (sea, end) = (tab.named("Sea, Picture 1"), tab.named("End, Picture 1"));
     let between = Pos2::new(f32::midpoint(sea.max.x, end.min.x), sea.center().y);
-    tab.press(between, PointerButton::Secondary);
-    tab.click("Add an effect to what is below…");
+    tab.click_with(PointerButton::Secondary, between);
+    tab.click_on("Add an effect to what is below…");
     tab.find("blur");
     let made = &tab.timeline().rows[0].clips[0];
     assert!((235..=245).contains(&made.start), "{}", made.start);
@@ -310,12 +234,12 @@ fn an_effect_goes_where_the_menu_was_opened() {
 fn a_new_effect_has_the_handles_of_its_box() {
     let mut tab = Tab::new();
     for kind in ["mask", "blur"] {
-        tab.click(EFFECT);
+        tab.click_on(EFFECT);
         tab.find(kind);
         for handle in ["scale top left", "turn", "feather", "round"] {
             assert!(tab.there(handle), "{handle} of a new {kind}");
         }
-        tab.click("handles Crop");
+        tab.click_on("handles Crop");
         assert!(tab.there("crop left") && !tab.there("turn"));
     }
 }
@@ -333,10 +257,10 @@ fn the_search_holds_effects_and_is_put_away() {
         ("white balance", "coloradjust", true),
         ("cinematic", "lut", true),
     ] {
-        tab.click(EFFECT);
-        tab.type_text(words);
+        tab.click_on(EFFECT);
+        tab.typed(words);
         assert_eq!(tab.there(&format!("add {kind}")), there, "{words}");
-        tab.key(Key::Escape);
+        tab.press(Key::Escape);
         assert!(!tab.there(&format!("add {kind}")), "the search is gone");
     }
     assert_eq!((tab.steps(), tab.selected()), (steps, vec![ClipId(10)]));
@@ -393,7 +317,7 @@ fn a_clips_patch_is_chosen_in_the_panel() {
     let first = tab.h.state().graph().workspace(first).unwrap().name.clone();
     assert!(!tab.there(&first), "nothing in it takes a clip");
     let steps = tab.steps();
-    tab.click("Sea");
+    tab.click_on("Sea");
     assert_eq!((tab.through(10), tab.steps()), (Some(sea), steps + 1));
     assert!(tab.says("choose patch Sea"));
     // A patch made of a clip has its name, which is said once.
@@ -432,7 +356,7 @@ fn several_clips_go_through_a_patch_together() {
     tab.open_list();
     assert!(!tab.there("New patch"));
     let steps = tab.steps();
-    tab.click("Sea");
+    tab.click_on("Sea");
     assert_eq!((tab.through(10), tab.through(11)), (Some(sea), Some(sea)));
     assert_eq!(tab.steps(), steps + 1);
     assert!(tab.there("open the patch"));
@@ -451,7 +375,7 @@ fn the_patch_is_opened_from_the_panel() {
         let node = tab.h.state().graph().get(node).unwrap();
         node.workspaces.first().copied()
     };
-    tab.click("open the patch");
+    tab.click_on("open the patch");
     assert_eq!(tab.h.state().active_workspace(), home(&tab, patch));
 
     let (on, app) = (tab.on, tab.h.state_mut());
@@ -466,7 +390,7 @@ fn the_patch_is_opened_from_the_panel() {
     tab.select(&[12]);
     let name = tab.h.state().graph().workspace(first).unwrap().name.clone();
     assert!(tab.says(&format!("Patch {name}")) && !tab.says("choose patch"));
-    tab.click("open the patch");
+    tab.click_on("open the patch");
     assert_eq!(tab.h.state().active_workspace(), Some(first));
 }
 
@@ -478,7 +402,7 @@ fn the_row_says_who_shares_the_patch() {
     let one = "Another clip has this patch too. A change in it changes both.";
     let two = "2 other clips have this patch too. A change in it changes all of them.";
     let says = |tab: &mut Tab<'_>| {
-        let row = tab.at("choose patch");
+        let row = tab.named("choose patch");
         tab.h.hover_at(row.left_center() - vec2(30.0, 0.0));
         tab.h.run_steps(10);
         let said = [one, two].map(|said| tab.there(said));
@@ -488,9 +412,7 @@ fn the_row_says_who_shares_the_patch() {
     };
     assert_eq!(says(&mut tab), [false, false]);
     let app = tab.h.state_mut();
-    app.add_workspace(WorkspaceKind::Timeline);
-    let other = app.active_workspace().unwrap();
-    let (node, _) = app.graph().timeline_on(other).unwrap();
+    let (node, _) = window::add_timeline(app);
     let clip = Clip::new(ClipId(1), Source::Output(patch), 0, 90);
     let row = PICTURES;
     let edit = Edit::new("Add clips", vec![Change::Put { row, clip }]);
@@ -521,9 +443,11 @@ fn copies_of_a_clip_keep_its_patch() {
     let mut tab = Tab::new();
     let patch = Some(tab.patch(10));
     let one = [ClipId(10)].into();
-    tab.edit(cutting(tab.timeline(), &one, 45));
+    let cut = cutting(tab.timeline(), &one, 45);
+    tab.edit(cut);
     let lifted = Lifted::of(tab.timeline(), &one);
-    tab.edit(lifted.pasted(tab.timeline(), 400).0);
+    let (pasted, _) = lifted.pasted(tab.timeline(), 400);
+    tab.edit(pasted);
     let shown = tab.timeline().clips().filter(|c| c.through == patch);
     assert_eq!(shown.count(), 3);
 }
@@ -539,7 +463,7 @@ fn a_patch_opens_where_it_was_left() {
         .graph()
         .source_of(PortRef::new(patch, "input"));
     assert_eq!(tab.slug(from.unwrap().node), "clip");
-    tab.click("open the patch");
+    tab.click_on("open the patch");
     tab.h.run_steps(3);
     tab.all_in_sight();
     let left = tab.h.state().canvas_transform();
@@ -548,7 +472,7 @@ fn a_patch_opens_where_it_was_left() {
     app.open_workspace(on);
     add_on(app, "blur", made);
     tab.h.run_steps(3);
-    tab.click("open the patch");
+    tab.click_on("open the patch");
     tab.h.run_steps(3);
     assert_eq!(tab.h.state().canvas_transform(), left);
 }

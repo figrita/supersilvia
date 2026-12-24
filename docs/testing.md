@@ -89,8 +89,11 @@ cargo insta review
 run frames, assert on state — with no window and no GPU of the app's own. `tests/canvas_keys.rs`
 does the same for the canvas's keys and the two cable gestures, and `tests/menus.rs` for the
 menu bar's own help — undo by name, the Undo History, the shortcuts window, a greyed entry's
-reason. Each writes out again the few helpers it needs and takes no snapshot, so none of their
-harnesses reaches a GPU and they need none of the sharing below.
+reason. Neither takes a snapshot, so none of their harnesses reaches a GPU. A timeline has
+`tests/timeline_ui.rs` for its rows, `timeline_panel.rs` for its picture and its panel,
+`timeline_media.rs` and `timeline_patches.rs`, and `timeline_stranger.rs`, a film made by hand
+from nothing. The app they are all given, and the hand on a timeline's tab, are
+`tests/common/window.rs`.
 
 Two rules this imposes:
 
@@ -118,7 +121,7 @@ scale, and nothing else. A moved or recoloured widget is far above 2.0, so a Mac
 on a real change. Never write a Mac's pixels over the PNGs (`UPDATE_SNAPSHOTS=1` on a Mac):
 the Linux gate would then fail on every edge a Mac drew differently. A snapshot is accepted
 on Linux; a Mac only compares. **What the machine offers is pinned, so the PNGs hold
-no machine's answers**: the harness's app (`app` in `tests/ui.rs`) reads NDI® as not installed
+no machine's answers**: the harness's app (`app` in `tests/common/window.rs`) reads NDI® as not installed
 and Syphon or Spout as absent, and a hardware video encoder as there, whatever the machine has —
 `video::ndi::pretend_missing`, `platform::syphon::pretend_unavailable` and
 `video::hardware::pretend`, test hooks that hold for the calling thread alone,
@@ -144,7 +147,8 @@ other, already past it, walks the Vulkan loader's handle tables from
 descriptor set layout — and reads the tables the creation is writing.
 `loader_get_icd_and_device` in `libvulkan.so.1` is frame 0, and the whole process dies with
 `SIGSEGV` after a different passing test each time, passing on a rerun. `shared_gpu()` in
-`tests/ui.rs` holds one instance, adapter and device in a `OnceLock` and hands every harness a
+`tests/common/window.rs`, which every snapshotting test file takes with `#[path =
+"common/window.rs"] mod window;`, holds one instance, adapter and device in a `OnceLock` and hands every harness a
 `WgpuSetup::Existing` over it, so `vkCreateInstance` happens once, with no other thread in the
 loader, and nothing destroys it either. `cargo test --test ui -- --test-threads=1` is the
 experiment that names the mechanism: serial runs are green where parallel ones are not.
@@ -166,7 +170,7 @@ core; this is `signal: 11, SIGSEGV` under `cargo test` with a core dump behind i
 binary and `coredumpctl info <pid>` prints a stack trace per thread, the faulting one first and
 every other parked in a wait.
 
-Sharing the instance costs two conditions of its own, and both are in `tests/ui.rs`. It offers
+Sharing the instance costs two conditions of its own, and both are in that file. It offers
 **the app's own backends and never GL**, `render::adapter::BACKENDS` — Vulkan on Linux, Metal
 on macOS, Direct3D 12 on Windows — because every harness's renderer enumerates the instance's adapters and a GL
 adapter's `AdapterContext` clones share one EGL context — made current on two threads at once

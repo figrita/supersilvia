@@ -15,24 +15,9 @@
 //! The snapshots cover the editor chrome only. kittest hands the app no device, so every picture
 //! is a placeholder and the pictures themselves are layer 3's job (`tests/gpu_app.rs`): a real
 //! picture in a snapshot would make the snapshot depend on the GPU and the clock.
-//!
-//! Every harness here shares one wgpu device, because kittest's own default does not.
-//! `WgpuTestRenderer::new` builds an instance, an adapter and a device per `Harness`, and
-//! libtest runs these tests on as many threads as the box has cores: two of them reaching
-//! their first snapshot together put one thread inside `vkCreateInstance` while the other
-//! walks the Vulkan loader's handle tables from `vkSetDebugUtilsObjectNameEXT`, reading the
-//! tables the creation is writing. `loader_get_icd_and_device` faults and the process dies
-//! with `SIGSEGV` after a different passing test each time. One `WgpuSetup::Existing` for
-//! the process means `vkCreateInstance` happens once, with no other thread in the loader,
-//! and nothing destroys it either. Sharing one instance is also why that instance offers the
-//! app's own backends, `adapter::BACKENDS` — Vulkan on Linux, Metal on macOS — and never GL:
-//! every harness's renderer enumerates its adapters, a GL adapter's `AdapterContext` clones
-//! share one EGL context, and an EGL context made current on two threads at once is the
-//! `BadAccess` `wgpu_hal::gles::egl` unwraps. `SETUP` keeps that
-//! enumeration — the only work left that reaches into the shared instance — to one thread at
-//! a time. See [docs/testing.md](../docs/testing.md).
 
-use std::sync::{Mutex, OnceLock, PoisonError};
+#[path = "common/window.rs"]
+mod window;
 
 use eframe::egui;
 use egui_kittest::Harness;
@@ -42,6 +27,7 @@ use supersilvia::graph::{LayoutMode, PortRef};
 use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::{App, Command};
+use window::{DroppedPath, app, app_on, renderer};
 
 /// A node's menu path: its category group, then the entry. The Nodes menu groups by
 /// `NodeDef::category`, so reaching one is two clicks rather than one.
@@ -68,45 +54,12 @@ const ADD_IMAGEGIF: (&str, &str) = ("Source", "add imagegif");
 const ADD_MAININPUT: (&str, &str) = ("🎛 Main Input", "add maininput");
 const ADD_ZOOM: (&str, &str) = ("Transform", "add zoom");
 
-/// The one wgpu instance, adapter and device this process renders through, over Vulkan or
-/// Metal, on the integrated GPU: `render::adapter::choose` with `Asked::integrated`, a test's
-/// choice rather than the app's default of the strongest GPU, so a snapshot is never drawn on
-/// a discrete GPU or on llvmpipe, where kittest's own selector prefers a software adapter and
-/// then a discrete one. Created on the first snapshot and held for the run.
-fn shared_gpu() -> egui_wgpu::WgpuSetup {
-    static GPU: OnceLock<egui_wgpu::WgpuSetupExisting> = OnceLock::new();
-    egui_wgpu::WgpuSetup::Existing(
-        GPU.get_or_init(|| {
-            let mut setup = egui_kittest::wgpu::default_wgpu_setup();
-            if let egui_wgpu::WgpuSetup::CreateNew(create_new) = &mut setup {
-                create_new.instance_descriptor.backends = adapter::BACKENDS;
-                create_new.native_adapter_selector = Some(std::sync::Arc::new(
-                    |adapters: &[egui_wgpu::wgpu::Adapter], _surface| {
-                        adapter::pick(adapters, &adapter::Asked::integrated())
-                    },
-                ));
-            }
-            let state = egui_kittest::wgpu::create_render_state(
-                setup,
-                egui_wgpu::RendererOptions::PREDICTABLE,
-            );
-            egui_wgpu::WgpuSetupExisting {
-                instance: state.instance.clone(),
-                adapter: state.adapter.clone(),
-                device: state.device.clone(),
-                queue: state.queue.clone(),
-            }
-        })
-        .clone(),
-    )
-}
-
 /// The snapshots are drawn on the machine's integrated GPU, which the harness asks for by
 /// name: an Intel iGPU (Mesa) on Linux, never a discrete GPU and never a software rasterizer,
 /// and the Apple GPU on a Mac.
 #[test]
 fn the_test_adapter_is_the_igpu() {
-    let egui_wgpu::WgpuSetup::Existing(gpu) = shared_gpu() else {
+    let egui_wgpu::WgpuSetup::Existing(gpu) = window::shared_gpu() else {
         unreachable!("shared_gpu hands out an existing device");
     };
     let info = gpu.adapter.get_info();
@@ -117,35 +70,6 @@ fn the_test_adapter_is_the_igpu() {
         adapter::describe(&info)
     );
     assert_ne!(info.vendor, adapter::NVIDIA, "{}", adapter::describe(&info));
-}
-
-/// Held for as long as one harness is building its renderer over `shared_gpu`.
-static SETUP: Mutex<()> = Mutex::new(());
-
-/// A renderer over `shared_gpu`, still lazy: a test that takes no snapshot reaches no GPU,
-/// and `cc.wgpu_render_state` stays `None` as `LazyRenderer`'s default leaves it.
-fn renderer() -> egui_kittest::LazyRenderer {
-    egui_kittest::LazyRenderer::new(|| {
-        let _held = SETUP.lock().unwrap_or_else(PoisonError::into_inner);
-        egui_kittest::wgpu::WgpuTestRenderer::from_setup(shared_gpu())
-    })
-}
-
-/// The app under test, with preferences that live for the test only. `Store::in_memory` is
-/// what keeps a test off the real `preferences.json`.
-///
-/// **What the machine offers is pinned to what a Linux machine without the NDI® runtime
-/// offers**, so a snapshot is the same on every machine: NDI reads as not installed and
-/// Syphon as absent (`video::ndi::pretend_missing`, `platform::syphon::pretend_unavailable`),
-/// and a hardware video encoder as there and working (`video::hardware::pretend`),
-/// on the test's own thread, which the editor and its inline synth both run on. An Output's
-/// NDI row says *runtime not installed*, and there is no Syphon or Spout row, mark or node, on a
-/// box with the runtime, on a Mac and on Windows alike. The tests about sending take [`machine_app`].
-fn app(cc: &mut eframe::CreationContext<'_>) -> App {
-    supersilvia::video::ndi::pretend_missing(true);
-    supersilvia::platform::syphon::pretend_unavailable(true);
-    supersilvia::video::hardware::pretend(Some(supersilvia::video::hardware::StandIn::Works));
-    App::new(cc, supersilvia::preferences::Store::in_memory())
 }
 
 /// The app under test as this machine answers: NDI as its runtime probe found it, waited for
@@ -406,17 +330,7 @@ fn harness_with_gpus_choosing<'a>(size: egui::Vec2, choice: adapter::Choice) -> 
         .renderer(renderer())
         .with_size(size)
         .build_eframe(move |cc| {
-            supersilvia::video::ndi::pretend_missing(true);
-            supersilvia::platform::syphon::pretend_unavailable(true);
-            supersilvia::video::hardware::pretend(Some(
-                supersilvia::video::hardware::StandIn::Works,
-            ));
-            let mut app = App::new(
-                cc,
-                supersilvia::preferences::Store::of(
-                    supersilvia::preferences::Preferences::default(),
-                ),
-            );
+            let mut app = app(cc);
             app.use_gpu_choice(Some(choice.clone()));
             app
         })
@@ -427,14 +341,7 @@ fn harness_with_gpus_choosing<'a>(size: egui::Vec2, choice: adapter::Choice) -> 
 fn harness_with<'a>(prefs: supersilvia::preferences::Preferences) -> Harness<'a, App> {
     Harness::builder()
         .renderer(renderer())
-        .build_eframe(move |cc| {
-            supersilvia::video::ndi::pretend_missing(true);
-            supersilvia::platform::syphon::pretend_unavailable(true);
-            supersilvia::video::hardware::pretend(Some(
-                supersilvia::video::hardware::StandIn::Works,
-            ));
-            App::new(cc, supersilvia::preferences::Store::of(prefs.clone()))
-        })
+        .build_eframe(move |cc| app_on(cc, supersilvia::preferences::Store::of(prefs.clone())))
 }
 
 /// **The editor's windows open where the last run left them**, and at the interface size the
@@ -621,12 +528,7 @@ fn the_preferences_window_says_where_things_are_kept_and_what_it_draws_on() {
         .renderer(renderer())
         .with_size(egui::vec2(820.0, 1300.0))
         .build_eframe(move |cc| {
-            supersilvia::video::ndi::pretend_missing(true);
-            supersilvia::platform::syphon::pretend_unavailable(true);
-            supersilvia::video::hardware::pretend(Some(
-                supersilvia::video::hardware::StandIn::Works,
-            ));
-            let mut app = App::new(cc, store.lock().unwrap().take().expect("one app"));
+            let mut app = app_on(cc, store.lock().unwrap().take().expect("one app"));
             app.use_gpu_choice(Some(fake_gpus()));
             app
         });
@@ -11095,23 +10997,6 @@ fn dropping_a_node_on_the_project_tab_does_nothing() {
     assert_eq!(h.state().graph().get(id).unwrap().workspaces, before);
 }
 
-/// A dropped file, as the windowing integration hands one over.
-///
-/// egui models a dropped file as a trait so it stays independent of file APIs, and the
-/// native implementation belongs to egui-winit and is private, so a test brings its own.
-#[derive(Debug)]
-struct DroppedPath(std::path::PathBuf);
-
-impl egui::DroppedFile for DroppedPath {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        std::fs::read(&self.0).map_err(|e| e.to_string())
-    }
-}
-
 /// A file dropped on the window becomes a `video` node whose file is *in the project*.
 ///
 /// The drop is an import: the option holds a reference and the bytes are under `assets/`, so
@@ -12021,11 +11906,9 @@ fn the_mixer_panel_holds_when_it_is_narrow_and_scaled() {
                 .with_size(egui::vec2(1280.0, 1000.0) / scale)
                 .with_pixels_per_point(scale)
                 .build_eframe(move |cc| {
-                    supersilvia::video::ndi::pretend_missing(true);
-                    supersilvia::platform::syphon::pretend_unavailable(true);
                     let mut store = supersilvia::preferences::Store::in_memory();
                     store.set_mixer_width(width);
-                    App::new(cc, store)
+                    app_on(cc, store)
                 });
             h.step();
             add_node(&mut h, ADD_OUTPUT);
