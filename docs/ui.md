@@ -524,7 +524,9 @@ launch can be left on has no folder to save into, so there Save as… is the mai
 there is no Save.
 
 **The same question stands in front of a show going out**, edits or none: a picture window
-open, the mix sent over NDI or published over Syphon or Spout, or a render running. With no unsaved
+open, the mix sent over NDI or published over Syphon or Spout, or a render running. A Quit and a
+Restart ask the same of a file or a workspace being copied in or out — *clip.mov is being imported.
+Quit and stop the copying?* — and with unsaved edits a save waits until it is there. With no unsaved
 edits it says only what is going out and asks — *The mix is on a screen. Stop the show?*, *A
 render is running (frame 120 / 300). Quit and cancel the render?* — over **Quit anyway**,
 **Restart anyway**, **Open anyway** or **New anyway**, named for what it goes on to, and **Cancel**, which is what `Enter` takes there. With unsaved edits
