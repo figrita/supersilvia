@@ -41,6 +41,16 @@ pub(super) enum Grab {
         level: usize,
         click: Click,
     },
+    /// What a clip plays, which slides under it while the clip stays.
+    Slip {
+        id: ClipId,
+        click: Click,
+    },
+    /// The cut between two clips, by this end of the one of them that was under the hand.
+    Roll {
+        cut: (ClipId, ClipId),
+        end: End,
+    },
     /// One end of a clip, to trim or, stretching, to play faster or slower.
     End {
         id: ClipId,
@@ -116,11 +126,31 @@ struct Reading {
     held: Modifiers,
 }
 
-/// The cursor over what could be taken hold of.
-fn over(spot: Spot, stretch: bool) -> CursorIcon {
+/// The two clips that meet or cross at this end of one of them.
+fn cut_at(timeline: &Timeline, id: ClipId, end: End) -> Option<(ClipId, ClipId)> {
+    let (row, _) = timeline.find(id)?;
+    let mut pairs = row.clips.windows(2);
+    let pair = pairs.find(|pair| match end {
+        End::Start => pair[1].id == id,
+        End::Finish => pair[0].id == id,
+    })?;
+    (pair[0].end() >= pair[1].start).then_some((pair[0].id, pair[1].id))
+}
+
+/// Whether another part of its source could be played where this clip is.
+fn slips(timeline: &Timeline, id: ClipId) -> bool {
+    timeline.clip(id).is_some_and(|c| c.source.is_timed())
+}
+
+/// The cursor over what could be taken hold of with this held.
+fn over(timeline: &Timeline, spot: Spot, held: Modifiers) -> CursorIcon {
     match spot {
+        Spot::Body(id) if held.command && slips(timeline, id) => CursorIcon::ResizeHorizontal,
         Spot::Body(_) => CursorIcon::Grab,
-        Spot::End(..) if stretch => CursorIcon::ResizeColumn,
+        Spot::End(id, end) if held.command && cut_at(timeline, id, end).is_some() => {
+            CursorIcon::ResizeColumn
+        }
+        Spot::End(..) if held.alt => CursorIcon::ResizeColumn,
         Spot::End(_, End::Start) => CursorIcon::ResizeWest,
         Spot::End(_, End::Finish) => CursorIcon::ResizeEast,
         Spot::Fade(..) | Spot::Key(..) => CursorIcon::PointingHand,
@@ -133,7 +163,8 @@ impl Hand {
         let began = Arc::clone(acts.view.timeline);
         let ids = match &grab {
             Grab::Clips { .. } => began.with_links(&acts.desk.selected),
-            Grab::End { id, .. } => began.linked(*id),
+            Grab::End { id, .. } | Grab::Slip { id, .. } => began.linked(*id),
+            Grab::Roll { cut, .. } => &began.linked(cut.0) | &began.linked(cut.1),
             Grab::Fade { id, .. } | Grab::Key { id, .. } => BTreeSet::from([*id]),
             _ => BTreeSet::new(),
         };
@@ -156,7 +187,14 @@ impl Hand {
     /// What of the clips it has hold of.
     pub fn spot(&self) -> Option<Spot> {
         match self.grab {
-            Grab::Clips { grabbed, .. } => Some(Spot::Body(grabbed)),
+            Grab::Clips { grabbed: id, .. } | Grab::Slip { id, .. } => Some(Spot::Body(id)),
+            Grab::Roll { cut, end } => Some(Spot::End(
+                match end {
+                    End::Start => cut.1,
+                    End::Finish => cut.0,
+                },
+                end,
+            )),
             Grab::End { id, end, .. } => Some(Spot::End(id, end)),
             Grab::Fade { id, end } => Some(Spot::Fade(id, end)),
             Grab::Key { id, to, .. } => Some(Spot::Key(id, to)),
@@ -180,9 +218,13 @@ impl Hand {
         Some(match self.grab {
             Grab::Clips { .. } | Grab::Row { .. } if !self.moved => CursorIcon::Grab,
             Grab::Clips { .. } | Grab::Row { .. } => CursorIcon::Grabbing,
-            Grab::End { stretch, .. } => over(self.spot()?, stretch),
+            Grab::Slip { id, .. } if !slips(&self.began, id) => CursorIcon::NotAllowed,
+            Grab::End { stretch: true, .. } | Grab::Roll { .. } => CursorIcon::ResizeColumn,
+            Grab::End { .. } => over(&self.began, self.spot()?, Modifiers::NONE),
             Grab::Mark { .. } | Grab::Fade { .. } | Grab::Key { .. } => CursorIcon::PointingHand,
-            Grab::Range { .. } | Grab::Scrub { .. } => CursorIcon::ResizeHorizontal,
+            Grab::Slip { .. } | Grab::Range { .. } | Grab::Scrub { .. } => {
+                CursorIcon::ResizeHorizontal
+            }
             Grab::Box { .. } | Grab::Spent => return None,
         })
     }
@@ -201,7 +243,7 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
     let spot = spot(lay, timeline, &acts.desk.selected, at);
     acts.desk.rows.hot = spot.filter(|_| acts.open());
     if let Some(spot) = acts.desk.rows.hot {
-        ui.ctx().set_cursor_icon(over(spot, held.alt));
+        ui.ctx().set_cursor_icon(over(timeline, spot, held));
     }
     if !pressed || !acts.open() {
         return;
@@ -219,16 +261,20 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
             let id = spot.clip();
             let click = take(acts, id, more && matches!(spot, Spot::Body(_)));
             match spot {
+                Spot::Body(_) if held.command => Grab::Slip { id, click },
                 Spot::Body(_) => Grab::Clips {
                     grabbed: id,
                     level: lay.lane_at(at.y).map_or(0, |lane| lane.level),
                     click,
                 },
-                Spot::End(id, end) => Grab::End {
-                    id,
-                    end,
-                    stretch: held.alt,
-                },
+                Spot::End(id, end) => {
+                    let cut = cut_at(timeline, id, end).filter(|_| held.command);
+                    let stretch = held.alt;
+                    cut.map_or(Grab::End { id, end, stretch }, |cut| Grab::Roll {
+                        cut,
+                        end,
+                    })
+                }
                 Spot::Fade(id, end) => Grab::Fade { id, end },
                 Spot::Key(id, at) => Grab::Key { id, at, to: at },
             }
@@ -313,6 +359,8 @@ impl Hand {
             Grab::End { id, end, stretch } => {
                 self.move_end(lay, acts, (id, end, stretch), by, catching);
             }
+            Grab::Slip { id, .. } => self.slip(acts, id, by),
+            Grab::Roll { cut, .. } => self.roll(lay, acts, cut, by, catching),
             Grab::Fade { id, end } => self.move_fade(lay, acts, (id, end), by, catching),
             Grab::Key { id, at, .. } => self.move_key(lay, acts, (id, at), by, catching),
             Grab::Box { kept } => {
@@ -462,6 +510,54 @@ impl Hand {
         self.send(acts, name, then);
     }
 
+    /// What a clip plays, along with the hand: to the right it begins earlier in its source.
+    fn slip(&mut self, acts: &mut Acts<'_, '_>, id: ClipId, by: Frames) {
+        let Some(clip) = self.began.clip(id) else {
+            return;
+        };
+        if !clip.source.is_timed() {
+            self.said = Some("Nothing to slip".to_owned());
+            return;
+        }
+        // Seconds of the source to a frame. A held one goes through it as if it played.
+        let speed = if clip.speed == 0.0 { 1.0 } else { clip.speed };
+        let frame = self.began.fps.seconds(1) * speed;
+        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let changes = edit::slipping(&self.began, id, -(by as f64) * frame, shape);
+        let was = clip.from;
+        let then = self.after(&changes);
+        let went = then.clip(id).map_or(0.0, |c| (was - c.from) / frame);
+        self.said = Some(format!(
+            "Slip {}",
+            time::change(went.round() as Frames, then.fps)
+        ));
+        self.send(acts, "Slip clip", then);
+    }
+
+    fn roll(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        cut: (ClipId, ClipId),
+        by: Frames,
+        catching: bool,
+    ) {
+        let place = |timeline: &Timeline| {
+            let (left, right) = (timeline.clip(cut.0)?, timeline.clip(cut.1)?);
+            Some([left.end(), right.start])
+        };
+        let Some(was) = place(&self.began) else {
+            return;
+        };
+        let (by, caught) = self.catch(lay, acts, &was, by, catching);
+        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let then = self.after(&edit::rolling(&self.began, cut, by, shape));
+        let is = place(&then).unwrap_or(was);
+        self.caught = caught.filter(|at| is.contains(at));
+        self.said = Some(format!("Roll {}", time::change(is[0] - was[0], then.fps)));
+        self.send(acts, "Roll cut", then);
+    }
+
     fn move_fade(
         &mut self,
         lay: &Lay,
@@ -591,7 +687,9 @@ impl Hand {
     /// The release: what a click does where it was one, and what is done once at the end.
     fn let_go(&mut self, acts: &mut Acts<'_, '_>, held: Modifiers) {
         match &self.grab {
-            Grab::Clips { grabbed, click, .. } if !self.moved => {
+            Grab::Clips { grabbed, click, .. } | Grab::Slip { id: grabbed, click }
+                if !self.moved =>
+            {
                 let pair = acts.view.timeline.linked(*grabbed);
                 match click {
                     Click::Nothing => {}

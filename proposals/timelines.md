@@ -143,6 +143,8 @@ slides, rises, pops, zooms or spins.
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
+| `Ctrl` and drag its middle | slips it: another part of the file, in the same place |
+| `Ctrl` and drag a cut | rolls it: both edges together |
 | `Space` | plays and stops, while a timeline is in front |
 | Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
 | Up and Down | the playhead to the cut or the mark before or after |

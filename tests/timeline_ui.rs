@@ -717,6 +717,77 @@ fn an_end_with_alt_plays_the_same_part_over_another_length() {
 }
 
 #[test]
+fn ctrl_slides_what_a_clip_plays_under_it() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        let still = Source::Picture("assets/still.png".into());
+        let mut shifted = Vec::new();
+        for clip in stage.timeline().rows.iter().flat_map(|r| r.clips.clone()) {
+            shifted.push(Clip { from: 1.0, ..clip });
+        }
+        put(stage, shifted);
+        put(stage, vec![clip(20, still, 100, 60)]);
+    });
+    let from = |h: &Tab<'_>| {
+        let timeline = h.state().timeline();
+        [10, 11].map(|id| (timeline.clip(ClipId(id)).unwrap().from * 30.0).round())
+    };
+    let was = places(&h);
+    let body = at(&h, 40.0, "Picture 1");
+    // Twelve frames to the right: it begins twelve frames earlier in its file, and its sound.
+    press(&mut h, body, Modifiers::COMMAND);
+    go(&mut h, body + vec2(48.0, 0.0));
+    assert!(h.state().timeline().clip(ClipId(10)).unwrap().from < 1.0);
+    let_go(&mut h, body + vec2(48.0, 0.0));
+    hold(&mut h, Modifiers::NONE);
+    assert_eq!((from(&h), places(&h)), ([18.0; 2], was.clone()));
+    undo(&mut h, "Slip clip");
+    // To where the file begins and no further, and as far as it goes.
+    drag_with(&mut h, body, body + vec2(300.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(from(&h), [0.0; 2]);
+    undo(&mut h, "Slip clip");
+    // Its last frame is the file's: ten seconds of it, and sixty frames of those here.
+    drag_with(&mut h, body, body - vec2(1600.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(from(&h), [240.0; 2]);
+    undo(&mut h, "Slip clip");
+    // A still has one picture, and a click is still a click.
+    let still = at(&h, 130.0, "Picture 1");
+    drag_with(&mut h, still, still + vec2(48.0, 0.0), Modifiers::COMMAND);
+    assert_eq!((places(&h), steps(&h)), (was, 0));
+}
+
+#[test]
+fn ctrl_moves_a_cut_and_both_its_edges() {
+    let mut h = tab(|stage| {
+        put(
+            stage,
+            vec![clip(10, video(A), 10, 60), {
+                let mut next = clip(11, video(B), 70, 60);
+                next.from = 1.0;
+                next
+            }],
+        );
+    });
+    // From either side of it.
+    for side in [-3.0, 3.0] {
+        let cut = at(&h, 70.0, "Picture 1") + vec2(side, 0.0);
+        drag_with(&mut h, cut, cut + vec2(-40.0, 0.0), Modifiers::COMMAND);
+        let rolled = [place("Picture 1", 10, 60), place("Picture 1", 60, 130)];
+        assert_eq!(places(&h), rolled);
+        undo(&mut h, "Roll cut");
+        // A second is all there is of the next before where it begins.
+        drag_with(&mut h, cut, cut + vec2(-200.0, 0.0), Modifiers::COMMAND);
+        assert_eq!(places(&h)[0], place("Picture 1", 10, 40));
+        undo(&mut h, "Roll cut");
+    }
+    // An end with nothing beside it is trimmed.
+    let end = at(&h, 130.0, "Picture 1") - vec2(3.0, 0.0);
+    drag_with(&mut h, end, end - vec2(40.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(places(&h)[1], place("Picture 1", 70, 120));
+    undo(&mut h, "Trim clip");
+}
+
+#[test]
 fn a_corner_fades() {
     let mut h = two();
     let row = h.get_by_label("Row Picture 1").rect();
@@ -841,6 +912,10 @@ fn the_cursor_says_what_would_happen() {
     assert_eq!(on(&mut h, end), C::ResizeEast);
     let empty = at(&h, 85.0, "Picture 1");
     assert_eq!(on(&mut h, empty), C::Default);
+    hold(&mut h, Modifiers::COMMAND);
+    assert_eq!(on(&mut h, middle), C::ResizeHorizontal, "it would slip");
+    assert_eq!(on(&mut h, end), C::ResizeEast, "there is no cut to roll");
+    hold(&mut h, Modifiers::NONE);
     press(&mut h, middle, Modifiers::NONE);
     assert_eq!(on(&mut h, middle + vec2(20.0, 0.0)), C::Grabbing);
 }

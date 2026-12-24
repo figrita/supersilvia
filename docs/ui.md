@@ -4266,6 +4266,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
 | drag an end | trim, as far as there is something to play |
 | `Alt` + drag an end | play the same part faster or slower |
+| `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
+| `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
 | drag an upper corner | fade in or out |
 | drag from an empty place | select what the box touches |
 | drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
@@ -4285,6 +4287,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
   the clip, so none of it is under one.
+- **A slip goes with the hand**: to the right a clip begins earlier in its file, and the picture
+  over the rows shows it where the playhead is on the clip. It stops at both ends of the file, and
+  so does a roll, at the ends of both files. `Ctrl` and a click still adds a clip to the selection
+  or takes it out: a press is a slip once it has gone as far as any drag.
 - **A drag near the left or right edge scrolls**, faster the nearer.
 - **While it plays the view turns by pages** to stay with the playhead, and only where the playhead
   was in sight to begin with.

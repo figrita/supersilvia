@@ -257,6 +257,16 @@ pub const TABLE: &[Group] = &[
                 "Play the clip faster or slower to fit",
             ),
             gesture(
+                Modifiers::COMMAND,
+                "drag a clip",
+                "Slip: another part of its file, and the clip where it is",
+            ),
+            gesture(
+                Modifiers::COMMAND,
+                "drag a cut",
+                "Roll: the end of one clip and the start of the next",
+            ),
+            gesture(
                 Modifiers::NONE,
                 "double-click",
                 "Open a patch's clip, or rename a row or a mark",
