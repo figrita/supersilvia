@@ -1202,6 +1202,9 @@ which wait for none that was passed over. Drawn words are kept up to 64 MB past 
 keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
 turn.
 
+**An outline's width is in hundredths of the letters' size**, so a look is as heavy on small letters
+as on large ones, and a size changed by hand takes the outline with it.
+
 **Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
 largest Scale their clip has while it is on, up to four times, with the line round them and the
 panel in proportion. A Scale that moves is one picture for the whole clip and not one a frame. Very

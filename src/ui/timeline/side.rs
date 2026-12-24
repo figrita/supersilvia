@@ -12,6 +12,7 @@ mod output;
 mod paint;
 mod words;
 
+pub use words::LOOK_ROOM;
 pub(super) use words::TEXT;
 
 use super::{Desk, Drawn, View};
@@ -65,7 +66,7 @@ pub(super) struct Side {
 impl Default for Side {
     fn default() -> Self {
         Self {
-            folded: BTreeSet::from([clip::CROP]),
+            folded: BTreeSet::from([clip::CROP, words::LETTERS]),
             shut: BTreeSet::new(),
             new: false,
             list: None,
