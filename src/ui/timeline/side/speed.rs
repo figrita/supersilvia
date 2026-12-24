@@ -19,7 +19,6 @@ const NAME: &str = "Change speed";
 pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, timed: &Set<'_>, out: &mut Drawn) {
     const LABEL: &str = "Speed";
     let view = rows.view;
-    let along = desk.along(view.graph, view.node);
     let side = &mut desk.side;
     let range = ControlRange {
         min: SPEEDS.0 as f32,
@@ -27,7 +26,7 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, timed: &Set<'_>
         step: 0.01,
     };
     let now = |name: &'static str, to: &dyn Fn(f64) -> f64| {
-        speeds::pacing(view, name, view.timeline, &timed.ids, along.clone(), to)
+        speeds::pacing(view, name, view.timeline, &timed.ids, to)
     };
     let first = timed.clips.first().map_or(1.0, |c| c.speed.abs());
     let mixed = timed.same(|c| c.speed.abs().to_bits()).is_none();
@@ -40,18 +39,12 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, timed: &Set<'_>
     pitch(ui, view, timed, beside(band, slot), out);
     match action {
         Some(NumberAction::Set(to)) => {
-            let (from, keys) = side.turning(view).from.clone();
-            let along = along.is_some().then(|| keys.into());
+            let from = Arc::clone(&side.turning(view).from);
             let turned = |was: f64| f64::from(to).copysign(was);
-            let mut edit = speeds::pacing(view, NAME, &from, &timed.ids, along, turned);
+            let mut edit = speeds::pacing(view, NAME, &from, &timed.ids, turned);
             edit.live = true;
             let left = view.timeline.apply(&edit.changes).ok();
-            let keys = if edit.keys.is_empty() {
-                view.graph.automation_keys(view.node)
-            } else {
-                edit.keys.clone()
-            };
-            side.turning(view).left = left.map(|left| (Arc::new(left), keys));
+            side.turning(view).left = left.map(Arc::new);
             out.edit(view.node, edit);
         }
         Some(NumberAction::ResetAll) => out.edit(view.node, now(NAME, &|_| 1.0)),

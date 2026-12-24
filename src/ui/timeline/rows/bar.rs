@@ -20,13 +20,13 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 950.0;
+const METERED: f32 = 920.0;
 
 /// The width of the bar under which the length, the captions, the words and the zoom are left out.
-const NARROW: f32 = 830.0;
-const CAPTIONED: f32 = 750.0;
-const WORDED: f32 = 670.0;
-const LEAST: f32 = 545.0;
+const NARROW: f32 = 800.0;
+const CAPTIONED: f32 = 720.0;
+const WORDED: f32 = 640.0;
+const LEAST: f32 = 515.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -227,14 +227,6 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let magnet = magnet.on_hover_text("Hold Shift in a drag to pass them by");
     if magnet.clicked() {
         acts.catch();
-    }
-    let rippling = acts.desk.rippling();
-    let tip = format!(
-        "Ripple: what comes after an edit of the film moves with it ({})",
-        said(&ctx, &keys::RIPPLE)
-    );
-    if switch(ui, Icon::Ripple, ("Ripple", &tip), rippling).clicked() {
-        acts.ripple();
     }
     let tip = format!("Cut at the playhead ({})", said(&ctx, &keys::CUT));
     if button(ui, Icon::Cut, "Cut at the playhead", &tip).clicked() {

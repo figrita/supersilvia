@@ -903,8 +903,7 @@ fn several_clips_show_a_dash_where_they_differ() {
     assert!(tab.h.query_by_label_contains("clip opacity 0.80").is_some());
 }
 
-/// **A clip is as long as what is typed.** It stops at the next one, or where the timeline ripples
-/// takes what comes after it along. With several chosen there is no length to type.
+/// **A clip is as long as what is typed.** It stops at the next one. With several chosen there is no length to type.
 #[test]
 fn a_length_is_typed_for_one_clip() {
     let mut tab = Tab::new();
@@ -926,13 +925,8 @@ fn a_length_is_typed_for_one_clip() {
     type_into(&mut tab, "clip length ", "10");
     assert_eq!(places(&tab), [(0, 90), (90, 110), (200, 150)]);
 
-    let node = tab.node;
-    tab.h.state_mut().desk_mut(node).ripple(true);
-    tab.h.run_steps(2);
-    let steps = tab.h.state().undo_len();
     type_into(&mut tab, "clip length ", "1");
-    assert_eq!(places(&tab), [(0, 90), (90, 30), (120, 150)]);
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    let steps = tab.h.state().undo_len();
 
     // A drag of the number is one step as well, and one Escape.
     let number = tab.h.get_by_label_contains("clip length ").rect().center();
@@ -941,13 +935,12 @@ fn a_length_is_typed_for_one_clip() {
         .collect();
     tab.hold(number, &right);
     let [first, second, third] = places(&tab);
-    let longer = second.1 - 30;
-    assert!(longer > 10, "{longer} frames longer");
-    assert_eq!((first, third), ((0, 90), (120 + longer, 150)));
+    assert!(second.1 > 40, "{} frames", second.1);
+    assert_eq!((first, third), ((0, 90), (200, 150)));
     tab.press(egui::Key::Escape);
-    assert_eq!(places(&tab), [(0, 90), (90, 30), (120, 150)]);
+    assert_eq!(places(&tab), [(0, 90), (90, 30), (200, 150)]);
     tab.let_go(right[22]);
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert_eq!(tab.h.state().undo_len(), steps);
 }
 
 /// Two patches one over the other, clip 11 in front of clip 10, both chosen.
@@ -1120,9 +1113,8 @@ fn a_field_left_for_another_clip_writes_nothing_on_it() {
     let first = tab.timeline().clips().next().unwrap().id;
     let starts = |t: &Timeline| t.clips().map(|c| c.start).collect::<Vec<_>>();
     let from = Arc::clone(tab.timeline());
-    for (ripples, frame) in [(false, 105.0), (true, 105.0), (false, 30.0), (true, 30.0)] {
+    for frame in [105.0, 30.0] {
         let place = at(frame);
-        tab.h.state_mut().desk_mut(node).ripple(ripples);
         tab.select(&[first.0]);
         tab.h.get_by_label_contains("clip x ").scroll_to_me();
         tab.h.run_steps(8);
@@ -1132,9 +1124,9 @@ fn a_field_left_for_another_clip_writes_nothing_on_it() {
         tab.h.step();
         tab.drag(place, &[place + vec2(20.0, 0.0), place + vec2(60.0, 0.0)]);
         tab.press(egui::Key::Enter);
-        assert_ne!(starts(tab.timeline()), starts(&from), "{ripples} {frame}");
+        assert_ne!(starts(tab.timeline()), starts(&from), "{frame}");
         let x = [first, second].map(|id| tab.knob(id.0, Knob::X));
-        assert_eq!(x, [0.25, 0.0], "{ripples} {frame}");
+        assert_eq!(x, [0.25, 0.0], "{frame}");
         while tab.timeline().rows != from.rows {
             assert!(tab.h.state_mut().undo());
         }
@@ -1515,56 +1507,6 @@ fn clips_pasted_into_another_project_bring_their_files() {
     assert_eq!(starts[3..], [135, 180, 210]);
 }
 
-/// Pasted where somebody is talking, they move nothing else though the timeline ripples, and that is
-/// said of this way in too.
-#[test]
-fn clips_pasted_from_another_project_move_nothing_under_somebody_talking() {
-    let away = Away::new("paste-under");
-    let mut tab = Tab::new();
-    tab.another_project(away.0.join("one"));
-    let app = tab.h.state_mut();
-    app.import_asset(&away.0.join("a.png")).unwrap();
-    let still = |id, start| {
-        Clip::new(
-            ClipId(id),
-            Source::Picture("assets/a.png".into()),
-            start,
-            60,
-        )
-    };
-    tab.put(still(10, 0));
-    tab.select(&[10]);
-    tab.send(egui::Event::Copy);
-
-    tab.another_project(away.0.join("two"));
-    tab.put(still(10, 0));
-    tab.put(still(11, 60));
-    let [picture, sound] = ["assets/talk.mp4"; 2].map(String::from);
-    for (id, source, at) in [
-        (20, Source::Video(picture), 0),
-        (22, Source::Sound(sound), 9),
-    ] {
-        let mut row = Row::new(RowId(id), source.kind());
-        let mut clip = Clip::new(ClipId(id + 1), source, 30, 80);
-        clip.link = Some(30);
-        row.clips = vec![clip];
-        tab.edit(vec![Change::AddRow { row, at }]);
-    }
-    let was: Vec<_> = tab.timeline().clips().cloned().collect();
-    let node = tab.node;
-    tab.h.state_mut().desk_mut(node).ripple(true);
-    tab.seek(1.5);
-    tab.paste();
-    tab.until("pasted", |tab| tab.timeline().clips().count() == 5);
-    let now: Vec<_> = tab.timeline().clips().cloned().collect();
-    assert!(was.iter().all(|clip| now.contains(clip)));
-    let said = tab.h.state().toast().unwrap_or_default();
-    assert!(
-        said.contains("Ripple moves nothing here. talk.mp4"),
-        "{said}"
-    );
-}
-
 /// Nothing but patches is nothing to paste, and a file that is gone is a clip that is not
 /// pasted: both are said.
 #[test]
@@ -1769,44 +1711,6 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
-}
-
-/// **While the timeline ripples what is after a clip goes along with its speed**, live, and all of
-/// a drag is one step.
-#[test]
-fn what_is_after_goes_along_with_the_speed_while_it_ripples() {
-    let mut tab = Tab::new();
-    tab.tall();
-    let node = tab.node;
-    tab.h.state_mut().desk_mut(node).ripple(true);
-    let clip = |id: u32| {
-        let source = Source::Video("assets/a.mp4".into());
-        Clip::new(ClipId(id), source, i64::from(id - 10) * 30, 30)
-    };
-    for id in [10, 11, 12] {
-        tab.put(clip(id));
-    }
-    let places = |tab: &Tab<'_>| {
-        let places = [10, 11, 12]
-            .map(|id| tab.clip(id))
-            .map(|c| (c.start, c.end()));
-        assert_eq!([places[0].1, places[1].1], [places[1].0, places[2].0]);
-        places.map(|(start, end)| end - start)
-    };
-    tab.select(&[10, 11]);
-    tab.pick("speed 0.5x");
-    assert_eq!(places(&tab), [60, 60, 30]);
-
-    let steps = tab.h.state().undo_len();
-    let number = tab.h.get_by_label_contains("clip speed ").rect().center();
-    let far = number + vec2(400.0, 0.0);
-    tab.drag(number, &[number.lerp(far, 0.3), number.lerp(far, 0.7), far]);
-    let [first, second, third] = places(&tab);
-    assert!(first < 30 && first == second && third == 30, "{first}");
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
-    assert!(tab.h.state_mut().undo());
-    tab.h.run_steps(2);
-    assert_eq!(places(&tab), [60, 60, 30]);
 }
 
 /// A handle dragged with the playhead on a number that moves puts a key there, and leaves the

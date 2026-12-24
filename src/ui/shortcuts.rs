@@ -220,10 +220,6 @@ pub const TABLE: &[Group] = &[
                 edit::CATCH,
                 "What is dragged catches on the edges near by, or not",
             ),
-            one(
-                edit::RIPPLE,
-                "Ripple: what comes after an edit of the film moves with it, or not",
-            ),
             any(
                 &[
                     edit::NUDGE_BACK,
@@ -235,11 +231,7 @@ pub const TABLE: &[Group] = &[
             ),
             any(
                 &[keys::DELETE, keys::DELETE_BACK],
-                "Delete the selection, and leave the gap; rippling, close it",
-            ),
-            any(
-                &[edit::DELETE_OTHER, edit::DELETE_OTHER_BACK],
-                "Delete the selection, and close the gap; rippling, leave it",
+                "Delete the selection, and leave the gap",
             ),
             any(
                 &[keys::COPY, keys::CUT, keys::PASTE],

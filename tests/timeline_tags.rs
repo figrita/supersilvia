@@ -9,7 +9,7 @@ use common::{add_on, connect};
 use supersilvia::command::CommandError;
 use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::tag;
-use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting, removing, ripple};
+use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting, removing};
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::{App, Command};
@@ -233,14 +233,13 @@ fn a_clip_is_tagged_with_what_is_made_from_it() {
     let end = show.cut(tail, 80);
     assert_eq!(show.clips(), [PICTURE.0, tail.0, end.0], "a part of a part");
 
-    let copied = Lifted::of(show.held(), &[tail].into());
-    let (changes, new) = ripple::duplicating(show.held(), &[PICTURE].into(), None);
-    show.edit(changes);
-    assert!(show.clips().contains(&new[0].0));
-    let (changes, pasted) = copied.pasted(show.held(), 900);
-    show.edit(changes);
+    let copied = [PICTURE, tail].map(|id| Lifted::of(show.held(), &[id].into()));
+    for (copied, at) in copied.iter().zip([600, 900]) {
+        let (changes, pasted) = copied.pasted(show.held(), at);
+        show.edit(changes);
+        assert!(show.clips().contains(&pasted[0].0));
+    }
     assert_eq!(show.clips().len(), 5);
-    assert!(show.clips().contains(&pasted[0].0));
     assert!(show.held().clips().all(|clip| clip.made_from.is_none()));
 
     // The sound was never one of them.

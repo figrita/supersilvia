@@ -16,7 +16,6 @@ pub(super) use words::TEXT;
 
 use super::{Desk, Drawn, View};
 use crate::command::Command;
-use crate::timeline::automation::Automations;
 use crate::timeline::words::Ink;
 use crate::timeline::{ClipId, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -51,7 +50,7 @@ pub(super) struct Side {
     sizing: bool,
     /// What was there under the press of the drag there is, for a number that is worked out from
     /// there.
-    began: Option<Began>,
+    began: Option<Arc<Timeline>>,
     /// The speed being turned, by a drag or by the wheel and the keys a little at a time.
     turning: Option<Turning>,
     /// What a preset of Export did to the frame.
@@ -76,21 +75,13 @@ impl Default for Side {
     }
 }
 
-/// A timeline before a change that is worked out from there, and the keys of its automation rows.
-type Began = (Arc<Timeline>, Automations);
-
-fn as_it_is(view: &View<'_>) -> Began {
-    let keys = view.graph.automation_keys(view.node);
-    (Arc::clone(view.timeline), keys)
-}
-
 /// A speed being turned. Every turn is worked out from where the first one was, for as long as
 /// nothing else is done between them: a length rounded at each would come to another one.
 #[derive(Debug, Clone)]
 struct Turning {
     /// What was there before the first, and after the last.
-    from: Began,
-    left: Option<Began>,
+    from: Arc<Timeline>,
+    left: Option<Arc<Timeline>>,
 }
 
 impl Side {
@@ -111,7 +102,7 @@ impl Side {
     /// The speed being turned, which starts from here if none was.
     fn turning(&mut self, view: &View<'_>) -> &mut Turning {
         self.turning.get_or_insert_with(|| Turning {
-            from: as_it_is(view),
+            from: Arc::clone(view.timeline),
             left: None,
         })
     }
@@ -119,7 +110,7 @@ impl Side {
     /// Whether all is as the last turn of a speed left it.
     fn is_turning(&self, view: &View<'_>) -> bool {
         let left = self.turning.as_ref().and_then(|t| t.left.as_ref());
-        left.is_some_and(|left| *left == as_it_is(view))
+        left.is_some_and(|left| left == view.timeline)
     }
 }
 

@@ -14,10 +14,10 @@ use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::library::Starter;
 use crate::nodes::{Control, ValueKind, automationrow};
 use crate::project::Project;
-use crate::timeline::Frames;
-use crate::timeline::automation::{Automation, Automations, retimed};
+use crate::timeline::automation::Automation;
 use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::edit::Change;
+use crate::timeline::{Fps, Frames};
 use emath::Pos2;
 use std::collections::HashMap;
 
@@ -496,12 +496,10 @@ impl Document {
                     out.nothing = true;
                     return Ok(out);
                 }
-                self.rekey(&edit.keys);
                 if let (Some(was), Some(now)) = (was, rate(&self.graph))
                     && was != now
                 {
-                    let keys = self.graph.automation_keys(node);
-                    self.rekey(&retimed(keys, was, now));
+                    self.retime_automation(node, was, now);
                 }
             }
             Command::Automate { to, timeline, at } => {
@@ -1292,18 +1290,14 @@ impl Document {
         Ok(true)
     }
 
-    /// Give automation rows these keys.
-    fn rekey(&mut self, rows: &Automations) {
-        for (id, keys) in rows {
-            let row = self.graph.get(*id).and_then(|n| n.automation());
-            if let Some(row) = row.filter(|row| row.keys != *keys) {
-                let row = Automation {
-                    keys: keys.clone(),
-                    ..row.clone()
-                };
-                let node = self.graph_mut().get_mut(*id).expect("just read");
-                (node.values).insert(automationrow::KEYS, Value::Automation(row));
-            }
+    /// Every key of a timeline's automation rows at the moment it was at, with that at another rate.
+    fn retime_automation(&mut self, timeline: NodeId, from: Fps, to: Fps) {
+        let rows = self.graph.automation_of(timeline);
+        let rows: Vec<(NodeId, Automation)> = rows.map(|(id, row)| (id, row.clone())).collect();
+        for (id, mut row) in rows {
+            row.retime(from, to);
+            let node = self.graph_mut().get_mut(id).expect("just read");
+            (node.values).insert(automationrow::KEYS, Value::Automation(row));
         }
     }
 

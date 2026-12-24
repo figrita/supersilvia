@@ -226,8 +226,6 @@ pub struct Desk {
     pub exporting: bool,
     /// The text clip whose words are to be typed over, once its box is drawn.
     typing: Option<ClipId>,
-    /// The clip that what the hand is doing does not ripple for.
-    stays_for: Option<ClipId>,
     rows: rows::Rows,
     viewer: viewer::Viewer,
     side: side::Side,
@@ -245,7 +243,6 @@ impl Default for Desk {
             catching: true,
             exporting: false,
             typing: None,
-            stays_for: None,
             rows: rows::Rows::default(),
             viewer: viewer::Viewer::default(),
             side: side::Side::default(),
@@ -330,8 +327,6 @@ pub struct Drawn {
     pub rows: Option<Rect>,
     /// A line to be said.
     pub said: Option<String>,
-    /// The clip that the last edit does not ripple for.
-    stays_for: Option<ClipId>,
     /// A file to show in the file manager.
     pub reveal: Option<std::path::PathBuf>,
     /// A file of captions to be asked for.
@@ -371,7 +366,6 @@ pub enum CaptionFile {
 impl Drawn {
     /// Edit this timeline. An edit that changes nothing is not sent.
     fn edit(&mut self, node: NodeId, edit: Edit) {
-        self.stays_for = edit.stays_for;
         if !edit.changes.is_empty() {
             let edit = Command::EditTimeline { node, edit };
             self.effects.commands.push(edit);
@@ -444,10 +438,7 @@ const SEAM: f32 = 8.0;
 
 /// Draw the tab in the whole of `ui`.
 pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
-    let mut out = Drawn {
-        stays_for: desk.stays_for.take(),
-        ..Drawn::default()
-    };
+    let mut out = Drawn::default();
     desk.keep(view.timeline);
     desk.follow();
     // What makes a file is beside the picture.
@@ -464,7 +455,6 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
-    say_stays(ui, desk, view, &mut out);
     if let Some(held) = view.held {
         rows::dots::wire(ui, held, out.wire, view.frame.prefs.cable_droop);
     }
@@ -473,25 +463,6 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
     out
-}
-
-/// What is said of an edit that does not ripple for the clip of this name ([`Edit::stays_for`]).
-pub fn nothing_ripples(name: &str) -> String {
-    format!(
-        "Ripple moves nothing here. {name} plays across it, and what comes after has to stay in \
-         step with it."
-    )
-}
-
-/// Say which clip an edit did not ripple for, once the hand lets go.
-fn say_stays(ui: &Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
-    let is_back = out.effects.cancel_timeline.is_some();
-    let stays_for = out.stays_for.filter(|_| !is_back);
-    if ui.input(|i| i.pointer.any_down()) {
-        desk.stays_for = stays_for;
-    } else if let Some(clip) = stays_for.and_then(|id| view.timeline.clip(id)) {
-        out.said = Some(nothing_ripples(&view.media.name(&clip.source)));
-    }
 }
 
 impl Desk {

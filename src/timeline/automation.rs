@@ -5,19 +5,8 @@
 
 use super::Fps;
 use super::curve::Curve;
-use crate::graph::{ControlRange, NodeId};
+use crate::graph::ControlRange;
 use serde::{Deserialize, Serialize};
-
-/// The keys of the automation rows of one timeline, by the nodes those are.
-pub type Automations = Vec<(NodeId, Curve)>;
-
-/// Every key at the moment it was at, to the nearest frame, with the timeline at another rate.
-pub fn retimed(mut rows: Automations, from: Fps, to: Fps) -> Automations {
-    for (_, keys) in &mut rows {
-        keys.retime(|at| to.nearest(from.seconds(at)));
-    }
-    rows
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Automation {
@@ -44,5 +33,10 @@ impl Automation {
                 (to - from).mul_add(gone, from)
             }
         })
+    }
+
+    /// Every key at the moment it was at, to the nearest frame, with the timeline at another rate.
+    pub fn retime(&mut self, from: Fps, to: Fps) {
+        self.keys.retime(|at| to.nearest(from.seconds(at)));
     }
 }

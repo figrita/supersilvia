@@ -14,7 +14,7 @@ mod media;
 mod window;
 
 use common::picture_on;
-use eframe::egui::{Event, Key, Modifiers, Pos2, Vec2, pos2, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
 use media::made;
 use std::collections::BTreeMap;
@@ -344,8 +344,8 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     d.drop_at(nowhere, &["talk.srt"]);
     d.done("captions", 1);
 
-    // The first video chosen, cut at twenty seconds and at thirty, and what is between taken out
-    // with its gap.
+    // The first video chosen, cut at twenty seconds and at thirty, what is between taken out and
+    // the gap closed.
     let at = d.place("Picture 1", 10 * FPS);
     d.click(at);
     d.go(20 * FPS);
@@ -357,7 +357,10 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     d.press(Key::S);
     d.done("another", 1);
     d.click(at);
-    d.key(Modifiers::SHIFT, Key::Delete);
+    d.press(Key::Delete);
+    d.done("taken out", 1);
+    d.click_with(PointerButton::Secondary, at);
+    d.click_on("Close this gap");
     d.done("closed up", 1);
     // Everything after the ten seconds is ten seconds earlier, and the captions, the song and the
     // voice stand where they stood.

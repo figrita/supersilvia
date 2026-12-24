@@ -3,17 +3,17 @@
 //! How long a clip is, as a number.
 //!
 //! It is its end that is drawn ([`lasting`]), so it begins where it did, stops where the next one
-//! begins and where its source has no more to play, and what is linked to it goes along. Where the
-//! timeline ripples nothing is in the way on the film, and what comes after goes with the end.
+//! begins and where its source has no more to play, and what is linked to it goes along.
 
 use super::super::{Desk, Drawn};
+use super::Rows;
 use super::clip::plain;
-use super::{Rows, as_it_is};
 use crate::graph::ControlRange;
 use crate::timeline::Clip;
-use crate::timeline::edit::{Edit, STILL, lasting, longest, restating, ripple};
+use crate::timeline::edit::{Edit, STILL, lasting, longest, restating};
 use crate::ui::number::{NumberAction, NumberSpec};
 use eframe::egui::Ui;
+use std::sync::Arc;
 
 const LABEL: &str = "Length";
 
@@ -43,21 +43,11 @@ pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clip: &Clip, ou
         _ => return,
     };
 
-    let rippling = desk.rippling();
-    let (began, keys) = desk.side.began.get_or_insert_with(|| as_it_is(view));
-    let mut along: Option<ripple::Along> = rippling.then(|| keys.clone().into());
-    let changes = ripple::resizing(began, clip.id, along.as_mut(), |timeline| {
-        lasting(timeline, clip.id, to, |s| view.shape(s))
-    });
+    let began = (desk.side.began).get_or_insert_with(|| Arc::clone(view.timeline));
+    let changes = lasting(began, clip.id, to, |s| view.shape(s));
     let Ok(then) = began.apply(&changes) else {
         return;
     };
-    let ids = began.linked(clip.id);
-    let changes = if rippling {
-        ripple::between(view.timeline, &then)
-    } else {
-        restating(view.timeline, &then, &ids)
-    };
-    let edit = Edit::live("Change length", changes);
-    out.edit(view.node, edit.by(&ids).along(along));
+    let changes = restating(view.timeline, &then, &began.linked(clip.id));
+    out.edit(view.node, Edit::live("Change length", changes));
 }

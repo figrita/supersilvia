@@ -565,13 +565,6 @@ fn clips<'t>(w: &'t Window<'_>) -> Vec<&'t Clip> {
     clips
 }
 
-/// The first frame and the length of each picture on it.
-fn film(w: &Window<'_>) -> Vec<(i64, i64)> {
-    let mut clips = clips(w);
-    clips.retain(|c| c.source.kind() == RowKind::Picture);
-    clips.iter().map(|c| (c.start, c.length)).collect()
-}
-
 impl Drop for Bench<'_> {
     fn drop(&mut self) {
         std::fs::remove_dir_all(&self.root).ok();
@@ -659,32 +652,6 @@ fn files_are_added_as_fast_as_they_are_clicked() {
         is,
         ["assets/clip.mkv", "assets/logo.png", "assets/clip.mkv"]
     );
-}
-
-/// Where what comes after an edit goes along, a file is added in between two clips, by a double
-/// click at the playhead and by hand from outside.
-#[test]
-fn a_file_is_added_between_two_while_the_timeline_ripples() {
-    let mut w = Bench::new("add-between");
-    for file in ["clip.mkv", "clip.mkv"] {
-        w.open(&format!("asset card {file}"));
-    }
-    w.until("added", |w| clips(w).len() == 4);
-    w.desk().ripple(true);
-    w.seek(1.0);
-    w.open("asset card logo.png");
-    w.until("added", |w| clips(w).len() == 5);
-    // After the clip the playhead is in, and the second one after that.
-    assert_eq!(film(&w), [(0, 50), (50, 125), (175, 50)]);
-
-    w.look(2.0);
-    let path = w.root.join("logo two.png");
-    std::fs::copy(w.root.join("project/assets/logo.png"), &path).unwrap();
-    let between = w.place("Picture 1", 40);
-    w.point(between);
-    w.drop_files([path]);
-    w.until("put down", |w| clips(w).len() == 6);
-    assert_eq!(film(&w), [(0, 50), (50, 125), (175, 125), (300, 50)]);
 }
 
 /// **A file that arrives while a clip is in the hand waits until it is let go of**, and is then

@@ -305,8 +305,8 @@ pub enum Command {
     },
     /// Change a timeline: every clip, row and mark the edit names, all together or not at all.
     ///
-    /// It names what it changes rather than the gesture that changed it, so a redo and a rippled
-    /// row need nothing worked out again. A drag that sends one a frame is one undo step
+    /// It names what it changes rather than the gesture that changed it, so a redo needs
+    /// nothing worked out again. A drag that sends one a frame is one undo step
     /// ([`crate::timeline::edit::Edit::live`]).
     EditTimeline {
         node: NodeId,

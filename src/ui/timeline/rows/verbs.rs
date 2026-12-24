@@ -18,8 +18,6 @@ pub enum Verb {
     Duplicate,
     SelectAll,
     Delete,
-    /// The way that one does not: with the gap closed, or left.
-    DeleteOther,
 }
 
 /// What there is for those entries to act on, which is what greys them.
@@ -31,8 +29,6 @@ pub struct Clips {
     pub selected: usize,
     /// Clips have been copied.
     pub copied: bool,
-    /// What comes after an edit moves with it.
-    pub rippling: bool,
     pub zoom: Reach,
 }
 
@@ -60,7 +56,6 @@ impl Desk {
             any: timeline.clips().next().is_some(),
             selected: selected.len(),
             copied,
-            rippling: self.rippling(),
             zoom: self.rows.reach,
         }
     }
@@ -81,6 +76,5 @@ pub(super) fn one(ctx: &Context, acts: &mut Acts<'_, '_>, verb: Verb) {
         Verb::Duplicate => acts.duplicate(),
         Verb::SelectAll => acts.select_all(),
         Verb::Delete => acts.delete(),
-        Verb::DeleteOther => acts.delete_other(),
     }
 }
