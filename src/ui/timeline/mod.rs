@@ -41,8 +41,9 @@ pub struct View<'a> {
     pub media: &'a dyn Media,
     /// What is in the patches its clips are shown through.
     pub chains: &'a Chains,
-    /// How large the words of each clip on the frame are drawn, in its pixels.
-    pub lettered: &'a HashMap<ClipId, (u32, u32)>,
+    /// How large the picture of each text clip on the frame is, and how many of its pixels are one
+    /// of the frame's at a Scale of 1.
+    pub lettered: &'a HashMap<ClipId, ((u32, u32), f32)>,
     pub theme: &'a Theme,
     pub lock_cursor: bool,
     /// What the Output says about itself: its decks, its render, its recording.

@@ -266,7 +266,7 @@ twice when they are, and it carries nothing across a loop's wrap that they do no
 ## Words
 
 A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
-behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
+behind it, and is placed by the same handles as a picture, sharp at any Scale. A few **styles** come with it and a
 person's own are saved beside them.
 
 **Captions** are text clips on a row of their own in front of the pictures, one style for all of

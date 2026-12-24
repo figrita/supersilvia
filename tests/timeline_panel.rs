@@ -1352,6 +1352,28 @@ fn words_through_a_patch_have_the_handles_of_the_frame() {
     at(whole.right_bottom(), frame.right_bottom());
 }
 
+/// Words shown larger are drawn larger, and the handles are round what is shown.
+#[test]
+fn the_handles_go_round_words_of_any_scale() {
+    let mut tab = Tab::new();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Gorse"));
+    let mut clip = Clip::new(ClipId(10), words, 0, 150);
+    tab.put(clip.clone());
+    tab.select(&[10]);
+    let small = lettered(&mut tab);
+    clip.set(Knob::Scale, 2.5);
+    tab.put(clip);
+    let fine = |tab: &Tab<'_>| {
+        let layers = &tab.h.state().snapshot().layers.get(&tab.node)?.layers;
+        Some(layers.first()?.shot.fine)
+    };
+    tab.until("drew them larger", |tab| fine(tab) == Some(2.5));
+    let large = lettered(&mut tab);
+    at(large.center(), small.center());
+    let off = large.size() / small.size() - egui::vec2(2.5, 2.5);
+    assert!(off.length() < 0.1, "{small} to {large}");
+}
+
 /// The picture has the marks every picture has: its window is the timeline's own.
 #[test]
 fn the_picture_pops_out() {

@@ -710,6 +710,24 @@ fn a_cut_where_two_fades_meet_cuts_the_other_rows() {
 }
 
 #[test]
+fn the_most_a_number_is_at_is_while_its_clip_is_on() {
+    let (timeline, ids) = with(&[(10, 60)]);
+    let mut clip = timeline.clip(ids[0]).unwrap().clone();
+    assert_eq!(clip.most(Knob::Scale), 1.0);
+    clip.set(Knob::Scale, 0.5);
+    assert_eq!(clip.most(Knob::Scale), 0.5);
+    clip.key(Knob::Scale, 20);
+    clip.turn(Knob::Scale, 30, 3.0);
+    clip.turn(Knob::Scale, 40, 1.0);
+    assert_eq!(clip.most(Knob::Scale), 3.0);
+    // The key past its new end is where the number is going and not where it gets to.
+    clip.length = 16;
+    let last = clip.knob(Knob::Scale, 25);
+    assert!((1.0..2.0).contains(&last));
+    assert_eq!(clip.most(Knob::Scale), last);
+}
+
+#[test]
 fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let (timeline, ids) = with(&[(10, 60)]);
     let ids = BTreeSet::from([ids[0]]);

@@ -1172,6 +1172,13 @@ shows nothing, and the node says which.
 picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
 picture until the new one is in, and one drawn ahead is not shown before its word's turn.
 
+**Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
+largest Scale their clip has while it is on, up to four times, with the line round them and the
+panel in proportion. A Scale that moves is one picture for the whole clip and not one a frame. Very
+wide or tall words stop sooner, at 7680 pixels a side. What Pop and Zoom add for a moment is not
+counted, so words that come in that way are pixel for pixel once they stand still. Through a patch
+words are drawn at the frame's size, and a Scale enlarges the patch's picture.
+
 **A clip shown through a patch is played as any is**, and its picture goes to the patch
 (`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
 frame, the nearest one is opened at the nearest frame it has. A patch that warms up for its clip has

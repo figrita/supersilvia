@@ -552,6 +552,16 @@ impl Clip {
         }
     }
 
+    /// The most `knob` is at while the clip is on. No [`Ease`] goes past the keys it is between.
+    pub fn most(&self, knob: Knob) -> f32 {
+        let last = (self.length - 1).max(0);
+        let keys = self.curves.get(&knob).into_iter().flat_map(Curve::keys);
+        let keys = keys.filter(|key| (0..=last).contains(&key.at));
+        keys.map(|key| key.value)
+            .chain([0, last].map(|at| self.knob_at(knob, at as f64)))
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
     /// Put `knob` at `value` on `frame`, as turning it with the playhead there does: a key
     /// where it moves, and all through the clip where it does not.
     pub fn turn(&mut self, knob: Knob, frame: Frames, value: f32) {
@@ -1202,6 +1212,9 @@ pub enum Across {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shot {
     pub picture: Picture,
+    /// How many pixels of the picture are one of its own size, each way: more than one where
+    /// words are drawn larger than their style says, for a clip that shows them larger.
+    pub fine: f32,
     pub fit: Fit,
     /// Its middle from the frame's, the frame being 2 tall and up more.
     pub at: [f32; 2],
@@ -1277,7 +1290,7 @@ impl Shot {
     /// away from the frame's shape leaves no thin line beside it: 854×480 in 1920×1080.
     pub fn half(&self, picture: (u32, u32), frame: (u32, u32)) -> [f32; 2] {
         // In doubles, so a picture that fills the frame comes to its edges exactly.
-        let times = self.fit.times(picture, frame);
+        let times = self.fit.times(picture, frame) / f64::from(self.fine);
         let half = |side: u32, whole: u32| {
             let (side, whole) = (f64::from(side) * times, f64::from(whole));
             let near = self.fit != Fit::Own && (side - whole).abs() < 1.0;
@@ -1304,6 +1317,7 @@ impl Timeline {
         let knob = |k| clip.knob(k, frame);
         Shot {
             picture,
+            fine: 1.0,
             fit: match (&clip.source, picture, clip.through) {
                 // A patch of words is a patch of the whole frame, with the words in it.
                 (Source::Text(_), Picture::Output(_), Some(_)) => Fit::Inside,
