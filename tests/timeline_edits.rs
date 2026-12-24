@@ -193,7 +193,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
                 ..Style::default()
             };
             let is = (timeline.row(row)).is_some_and(|r| r.captions.is_some() && !r.locked);
-            let style = is.then_some(Change::Captions(row, Some(style)));
+            let style = is.then_some(Change::Captions(row, style));
             ("restyle", style.into_iter().collect())
         }
         28 | 29 => commands(dice, timeline, id, &some, at),

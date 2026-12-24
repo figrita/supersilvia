@@ -280,7 +280,7 @@ fn only_words_go_among_the_captions() {
         clip: video,
     };
     assert_eq!(timeline.apply(&[put]), Err(Fault::WrongRow(ids[0])));
-    let turned = Change::Captions(timeline.rows[2].id, Some(Style::captions()));
+    let turned = Change::Captions(timeline.rows[2].id, Style::captions());
     assert!(timeline.apply(&[turned]).is_err());
 }
 

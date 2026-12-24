@@ -284,7 +284,7 @@ fn a_locked_row_takes_no_change() {
         },
         Change::Take(clip.id),
         Change::RemoveRow(row.id),
-        Change::Captions(row.id, Some(Style::captions())),
+        Change::Captions(row.id, Style::captions()),
     ];
     for change in refused {
         let then = locked.apply(std::slice::from_ref(&change));

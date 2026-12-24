@@ -58,8 +58,8 @@ pub enum Change {
     },
     /// Whether nothing on a row changes.
     Lock(RowId, bool),
-    /// The look of a row of captions, or none for a row that is not one.
-    Captions(RowId, Option<Style>),
+    /// The look of a row of captions.
+    Captions(RowId, Style),
     MoveRow {
         id: RowId,
         to: usize,
@@ -233,9 +233,9 @@ impl Timeline {
             }
             Change::Lock(id, locked) => self.row_mut(*id)?.locked = *locked,
             Change::Captions(id, style) => {
-                let row = self.row_mut(*id)?;
-                row.captions.clone_from(style);
-                row.captions.iter_mut().for_each(Style::settle);
+                let mut style = style.clone();
+                style.settle();
+                self.row_mut(*id)?.captions = Some(style);
             }
             Change::MoveRow { id, to } => {
                 let from = self.rows.iter().position(|row| row.id == *id);

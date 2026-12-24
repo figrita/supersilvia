@@ -157,7 +157,7 @@ fn restyle(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style)) -> Vec<Cha
             if rows.insert(row.id) {
                 let mut style = style.clone();
                 to(&mut style);
-                changes.push(Change::Captions(row.id, Some(style)));
+                changes.push(Change::Captions(row.id, style));
             }
         } else {
             own.insert(clip.id);
