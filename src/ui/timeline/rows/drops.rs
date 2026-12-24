@@ -61,7 +61,7 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     // From where the hand is, which may not be where it goes from there.
     let edges = [frame, frame + long];
     let (by, caught) = if catching {
-        let beats = super::beats::all(lay, timeline, &BTreeSet::new(), acts.view.media);
+        let beats = super::beats::catching(lay, timeline, &BTreeSet::new(), acts.view.media);
         super::beats::caught(&edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
     } else {
         (0, None)
@@ -202,7 +202,7 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Cli
         let reach = lay.reach(LEAST * 0.5);
         let by = if acts.desk.catching {
             let timeline = acts.view.timeline;
-            let beats = super::beats::all(lay, timeline, &BTreeSet::new(), acts.view.media);
+            let beats = super::beats::catching(lay, timeline, &BTreeSet::new(), acts.view.media);
             super::beats::caught(&[frame], 0, &on, &beats, reach).0
         } else {
             0

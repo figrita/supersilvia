@@ -4,6 +4,7 @@
 //! three asked.
 
 use super::super::{Desk, Drawn, View};
+use super::beats;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
 use crate::timeline::words::{self, Words};
@@ -269,6 +270,14 @@ impl Acts<'_, '_> {
             self.edit(Edit::new("Freeze frame", changes));
             self.desk.selected = BTreeSet::from([still]);
         }
+    }
+
+    /// The selected pictures one after another, each for so many beats of the music.
+    pub fn cut_to_beats(&mut self, each: usize) {
+        let ids = self.timeline().with_links(&self.desk.selected);
+        let beats = beats::all(self.timeline(), self.view.media);
+        let changes = edit::beating(self.timeline(), &ids, &beats, each, |s| self.shape(s));
+        self.edit(Edit::new("Cut to the beat", changes));
     }
 
     pub fn reset_fades(&mut self) {

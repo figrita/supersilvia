@@ -488,7 +488,7 @@ impl Drawing<'_, '_> {
     /// The beats of music, as short lines down from the top of its wave.
     fn beats(&self, painter: &Painter, clip: &Clip, wave: &Wave, rect: Rect) {
         let ink = self.view.theme.text_primary().gamma_multiply(0.6);
-        for beat in super::beats::on(self.lay, clip, wave, self.timeline.fps) {
+        for beat in super::beats::apart(self.lay, clip, wave, self.timeline.fps) {
             let x = self.lay.x(beat as f64);
             if self.lay.lanes.x_range().contains(x) {
                 let down = rect.min.y..=rect.min.y + 4.0;

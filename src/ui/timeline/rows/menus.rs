@@ -3,8 +3,8 @@
 //! The rows' right-click menus.
 
 use super::acts::{self, Acts};
-use super::keys;
 use super::{Named, Rename};
+use super::{beats, keys};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{closing, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
@@ -12,6 +12,7 @@ use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use crate::ui::timeline::{CaptionFile, On};
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
+use std::collections::BTreeSet;
 
 /// What the menu over the rows was opened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,11 +129,43 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Freeze frame", None, open && freezes) {
         acts.freeze(id);
     }
+    beat(ui, acts, &selected);
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
     patch(ui, acts, clip);
+}
+
+/// The pictures of a selection cut to the beats of the music.
+fn beat(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
+    let (timeline, media) = (acts.view.timeline, acts.view.media);
+    let pictures = timeline.outward(RowKind::Picture);
+    let mut clips = pictures.iter().flat_map(|row| &row.clips);
+    let why = if !clips.any(|c| selected.contains(&c.id)) {
+        Some("Select the pictures to cut.")
+    } else if beats::all(timeline, media).len() < 2 {
+        Some("There is no music with a beat on this timeline.")
+    } else {
+        None
+    };
+    ui.add_enabled_ui(acts.open() && why.is_none(), |ui| {
+        let offered = icon::submenu_button(ui, "Cut to the beat", |ui| {
+            for (label, each) in [
+                ("Every beat", 1),
+                ("Every 2 beats", 2),
+                ("Every 4 beats", 4),
+                ("Every 8 beats", 8),
+            ] {
+                if entry(ui, label, None, true) {
+                    acts.cut_to_beats(each);
+                }
+            }
+        });
+        if let Some(why) = why {
+            offered.response.on_disabled_hover_text(why);
+        }
+    });
 }
 
 /// The patch a clip is, or is shown through, or the one that could be made of it.
