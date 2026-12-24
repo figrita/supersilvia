@@ -2266,6 +2266,14 @@ forty-nine, which is 1,225 reads a fragment. The sample counts are in the toolti
 the person choosing `7x7` is the person who needs them, and the multiplication is why the
 number to watch is the overlay's GPU line rather than any one node's.
 
+**A Blur starts at 7x7 and 1.5 px.** That is plainly soft on a 1920x1080 picture, its samples a
+texel or so apart. Measured at that size on the same GPU, over a photograph it is 6.0 ms, where a
+Sharpen as it is added is 6.5, a Bloom 5.9, a Sinc Filter 7.6 and a Kuwahara 10.4. Straight after a
+Simplex it is 151 ms, as a Sharpen is 158, and there an Output between the two pays for the noise
+once. Rejected: 3x3 at 1 px, 1.9 and 28 ms, which can hardly be told from no blur; 5x5 at 1.5 px, 3.8
+and 77 ms, which is faint on a picture with few hard edges; and wider steps, whose copies of the
+picture show.
+
 ### Five more reads of one picture, and every one of their loops is an option
 
 **Chosen** with `kuwahara`, `motionblur`, `radialblur`, `sincfilter` and `supersampling`, the

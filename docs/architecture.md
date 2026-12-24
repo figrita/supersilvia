@@ -428,8 +428,8 @@ the worlds it steps. There is no "the" output.
 
 **A solid adds no memory.** No Output holds a solid, and Render 3D owns no target: its
 picture is a function of `uv`, drawn at the size of whatever Output draws it. So an Output is
-also where a march is paid once. A blur fed by a render re-marches every pixel nine times,
-and a blur reading the frame of an Output the render is cabled into samples a texture nine
+also where a march is paid once. A 3x3 blur fed by a render re-marches every pixel nine times,
+and one reading the frame of an Output the render is cabled into samples a texture nine
 times ([rendering.md](rendering.md#render-3d)).
 
 ## Delayed ports and feedback
