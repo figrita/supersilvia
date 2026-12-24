@@ -756,12 +756,13 @@ impl Hand {
                 curve.shift_key(at, to);
             }
         };
-        let changes = if self.rippling {
-            edit::ripple::keying(&self.began, id, Some(to), shape, shift)
-        } else {
-            edit::keying(&self.began, id, Some(to), shape, shift)
+        let of = edit::Paces {
+            ids: &BTreeSet::from([id]),
+            head: start + to,
+            keys: edit::Keys::Held,
+            rippling: self.rippling,
         };
-        let then = self.after(&changes);
+        let then = edit::pacing_all(&self.began, of, shape, |clip, _| shift(clip));
         // One of its speed makes the clip shorter as it goes, and stays where that would end
         // before it.
         if then.clip(id).is_none_or(|c| to >= c.length) {

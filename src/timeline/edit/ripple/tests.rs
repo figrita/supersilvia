@@ -4,7 +4,7 @@ use super::super::linking;
 use super::super::tests::{Dice, even, places, set, ten};
 use super::*;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{self, Lifted, Paces, pacing_all};
+use crate::timeline::edit::{self, Keys, Lifted, Paces, pacing_all};
 use crate::timeline::words::{Style, Words};
 use crate::timeline::{Fps, Knob, Mark};
 use RowKind::{Picture, Sound};
@@ -12,6 +12,18 @@ use RowKind::{Picture, Sound};
 type Places = Vec<(Frames, Frames)>;
 
 const A: &str = "assets/a.mp4";
+
+fn keying(
+    timeline: &Timeline,
+    id: ClipId,
+    stays: Option<Frames>,
+    shape: impl Fn(&Source) -> Shape,
+    set: impl Fn(&mut Clip),
+) -> Vec<Change> {
+    resizing(timeline, id, |timeline| {
+        edit::keying(timeline, id, stays, &shape, &set)
+    })
+}
 
 fn speeding(
     timeline: &Timeline,
@@ -524,7 +536,7 @@ fn a_shot_that_has_gone_along_has_its_key_where_the_playhead_was() {
     let of = Paces {
         ids: &ids,
         head: 120,
-        stays: true,
+        keys: Keys::Held,
         rippling: true,
     };
     let then = pacing_all(&timeline, of, ten, |clip, into| {

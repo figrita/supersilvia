@@ -4352,6 +4352,14 @@ kept while the app runs; until then the tiles are there and empty.
   whole of it, and one of the speeds under the number is that all through. Turned by the wheel or the
   arrow keys, a speed is worked out from where the first step found the clip, so many small steps
   make it as long as one large one.
+- **Ramp** (`side/ramp.rs`, `edit::Ramp`), under the speeds, is a speed that moves in one choice:
+  *Slow in the middle*, *Fast in the middle*, *Slow down* and *Speed up*, [tiles](#tiles) of the line
+  each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, over the whole of
+  the clip as long as that then is, from twice as fast as the clip was to half as fast. The clip
+  plays the part it played. A second choice starts from the speed the clip had before the first, and
+  one made over keys put by hand starts from their speed all in all. The row says *Keys* where the
+  keys are no ramp's, and where a trim has left only a part of a ramp: the pictures stay where they
+  were, and choosing the ramp again spreads it over the clip as it is.
 - **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
   *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
   it has. One of them puts a key
@@ -4630,14 +4638,16 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
-along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
-as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a chain where it is linked. Each kind has
-a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
-gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
-beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
-along its foot, one diamond for every number that has a key on that frame. A file being converted
-has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
+**What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's
+pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it),
+its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
+chain where it is linked. Each kind has a color of the theme's: files, patches, words and sounds. A
+color clip is its own color, or its gradient, and what is written on it is black or white, whichever
+reads there. A patch has its own live picture at its beginning. A sound has the line of its Volume
+over the wave. A selected picture whose speed moves has the line of that over it, half way up at 1x
+and only to be seen. A selected clip has an outline and its keys along its foot, one diamond for
+every number that has a key on that frame. A file being converted has a bar along its foot and can
+be edited meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
 strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do. A
