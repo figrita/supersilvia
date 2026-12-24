@@ -14033,7 +14033,7 @@ fn the_render_section_carries_the_supersampling_multiplier() {
             .is_some()
     };
     assert!(sound(&h, "video only"));
-    for (writer, says) in [("video", "Main Input"), ("png", "video only")] {
+    for (writer, says) in [("video", "None"), ("png", "video only")] {
         h.state_mut()
             .apply(Command::SetOption {
                 node: out,
@@ -14410,6 +14410,7 @@ fn an_outputs_record_row_says_what_it_is_doing() {
         fps.min.y > heading.max.y && button.min.y > fps.max.y,
         "the FPS under the heading, the Record row under it"
     );
+    h.get_by_label("output1.recordSound None");
     assert!(
         h.query_by_label("output1.render").is_none(),
         "the Render section folds on its own"

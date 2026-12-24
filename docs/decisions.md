@@ -6909,12 +6909,14 @@ sound and picture have one time and there is nothing to keep in sync; a render h
 code, its clock stepped. A device's sound is dated by its arrival, and its drift is taken up 60 ms
 at a time. See [media.md](media.md#monitoring).
 
-**Chosen: a Sound select, on the Main Input.** *Main Input*, *What you hear* or *None*. The Main
-Input is what the show is played to, and it is most often turned down in the monitor because the
-room is already playing it, so a file that had only what is turned up would come out silent for
-the commonest show there is. **Rejected: both at once**, the Main Input and everything turned up:
-where the Main Input is the system's own sound, whatever is turned up is in it already, and would
-be there twice. **Rejected: a level.** The Main Input's is the room's or the file's, and an editor
+**Chosen: a Sound select, on *None*.** *None*, *Main Input* or *What you hear*. An Output's file
+is its picture, and has a sound when one is asked for; a timeline's has the timeline's, since a
+film has its sound. The Main Input is a choice beside *What you hear* because the show is played
+to it and it is most often turned down in the monitor, the room already playing it: a file with
+only what is turned up would be silent for the commonest show there is. **Rejected: the Main
+Input unless told otherwise**: a loop made to be looked at came out with whatever was playing.
+**Rejected: both at once**, the Main Input and everything turned up: where the Main Input is the
+system's own sound, whatever is turned up is in it already, and would be there twice. **Rejected: a level.** The Main Input's is the room's or the file's, and an editor
 has a fader.
 
 ### The Status box is a terminal pane with a verdict first, and waiting is what the CPU clock did not see

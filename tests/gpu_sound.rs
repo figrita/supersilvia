@@ -200,6 +200,12 @@ fn a_recording_has_the_sound_of_the_show() {
     }
     let _alone = alone();
     let (mut app, out, root) = patch("show-sound");
+    app.apply(Command::SetOption {
+        node: out,
+        key: supersilvia::nodes::output::RECORD_SOUND,
+        value: "main".to_string(),
+    })
+    .unwrap();
     app.start_recording(out).unwrap();
     for _ in 0..150 {
         app.publish_plan();

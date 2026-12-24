@@ -3343,9 +3343,9 @@ agent-driven layer reach every control and no cable, and
 
 An Output carries its render on itself, in silvia's offline output's shape merged onto the one
 node, under a **Render** heading that folds it, closed on a new Output: **Save as** — a PNG
-sequence, a video file or an animated GIF — **Sound**, what a video file has in it: the *Main Input*, *What
-you hear* or *None*, and *video only* in the select's place for the other two — **FPS**, **Duration** in seconds,
-**Supersampling**, **Before start** — black, the first frame held, or the patch running — for
+sequence, a video file or an animated GIF — **Sound**, what a video file has in it: *None* on
+a new Output, the *Main Input* or *What you hear*, and *video only* in the select's place for the
+other two — **FPS**, **Duration** in seconds, **Supersampling**, **Before start** — black, the first frame held, or the patch running — for
 **Warm-up** frames, and one button (`nodes::output::RENDER_SETTINGS`). (The option's key stays `offline`, silvia's own name
 for the section and what every saved file holds; the heading reads what is under it.) The
 numbers are hidden controls of the node, so they are document data, undoable and saved; the
@@ -3412,9 +3412,9 @@ other two; not `record`, which is the Record button's name.) Under it, three row
   from the Render section's FPS, so a film rendered at one rate and a set recorded at another
   are each set once. It is read once, at Record, so it goes inert while this Output records,
   and while any render runs, as every Render number does.
-- **Sound**, what the recording listens to, apart from the render's (`recordSound`): the *Main
-  Input* as it comes in, whatever its Monitor is at, on a new Output; *What you hear*, everything
-  that is turned up; or *None*. Read once, at Record.
+- **Sound**, what the recording listens to, apart from the render's (`recordSound`): *None* on a
+  new Output; the *Main Input* as it comes in, whatever its Monitor is at; or *What you hear*,
+  everything that is turned up. Read once, at Record.
 - **The Record row**, which records the Output live, to a video in `recordings/` — or the
   folder Preferences ▸ Files names — while the show plays — the [live recording](rendering.md#live-recording). It is a way out's row in
   shape and size: a dot and one line, and one button at its right. The heading over it is its

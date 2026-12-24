@@ -1180,8 +1180,9 @@ counts in hundredths of a second, so frame `i` is held from `round(100 i ÷ fps)
 `round(100 (i + 1) ÷ fps)` hundredths and a loop lasts its length to the hundredth; a browser
 holds any frame under two hundredths for ten, so a GIF plays as rendered at 50 fps and under.
 
-**A video has the sound that plays while it is on screen**, unless its **Sound** says *None*. A
-tick at `T` plays each source from where the last tick left it, so what is heard under a frame is
+**A video has the sound its Sound asks for, as it plays while the picture is on screen.** An
+Output asks for *None* unless told otherwise, and a timeline for its own. A tick at `T` plays
+each source from where the last tick left it, so what is heard under a frame is
 known once the next one is stepped to: the sound of the last frame is had by one tick past it
 that draws nothing. Every source is driven to the frame's own time, so the sound is exact at any
 frame rate, and the first sample is the first kept frame's. A device says nothing in a render,
@@ -1308,10 +1309,10 @@ counted as nothing. A first slot with nothing before it is black. So the file is
 show was — sixty seconds of performance is sixty seconds of film, to the nearest frame — and the
 row's **dropped** count is exactly the frames in the file that are a repeat it did not mean.
 
-**It has the show's sound**, unless its Record section's **Sound** says *None*: the Main Input's,
-or everything that is turned up, taken off [the mix](media.md#monitoring) by a tape that starts
-on the first slot. A sound is on the moment it was heard, which is the moment its picture was
-drawn. The tape is read 150 ms behind the clock, the time a device's block has to arrive, and a
+**It has the show's sound where its Record section's Sound asks for one**, which is *None* unless
+told otherwise: the Main Input's, or everything that is turned up, taken off [the
+mix](media.md#monitoring) by a tape that starts on the first slot. A sound is on the moment it
+was heard, which is the moment its picture was drawn. The tape is read 150 ms behind the clock, the time a device's block has to arrive, and a
 stop waits as long. Sound is handed to the writer beside the pictures and is never refused: a
 repeated frame hides a missing picture, and nothing hides a missing sound.
 
