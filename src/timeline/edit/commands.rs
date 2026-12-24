@@ -10,9 +10,7 @@
 
 use super::ripple::between;
 use super::{Change, asked, crosses, removing, setting, source_left, trimmed, whole};
-use crate::timeline::{
-    Clip, ClipId, End, Frames, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
-};
+use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// As much of `by` as `fits`: none of it always does, and nothing does past where it stops.
@@ -358,7 +356,6 @@ pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape)
         let mut clip = clip.clone();
         (clip.source, clip.from) = (source, fps.seconds(into));
         (clip.speed, clip.tape) = (1.0, false);
-        clip.curves.remove(&Knob::Speed);
         clip.length = clip.length.min(long - into);
         clip.fit_fades(End::Start);
         clip

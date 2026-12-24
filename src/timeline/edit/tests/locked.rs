@@ -67,14 +67,7 @@ fn everything(
     let lifted = Lifted::of(timeline, ids);
     let new = [video(1.0, true)];
     let (still, shape) = (Source::Picture("assets/still.png".into()), Shape::default());
-    let paced = |rippling| {
-        let of = Paces {
-            ids,
-            head: at,
-            keys: Keys::Follow,
-        };
-        pacing_all(timeline, of, rippling, ten, |clip, _| clip.speed = 1.5)
-    };
+    let paced = |rippling| pacing_all(timeline, ids, rippling, ten, |_| 1.5);
     let long = |timeline: &Timeline| lasting(timeline, id, by.abs() + 1, ten);
     let mut keys = Automations::new();
     let all = |then: &Timeline| ripple::between(timeline, then);

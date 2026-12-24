@@ -29,9 +29,9 @@ pub fn lasting(
 #[cfg(test)]
 mod tests {
     use super::super::ripple::resizing;
-    use super::super::tests::{places, set, speeding, ten, with};
+    use super::super::tests::{places, set, ten, with};
     use super::*;
-    use crate::timeline::edit::setting;
+    use crate::timeline::edit::{pacing, setting};
 
     fn long(timeline: &Timeline, id: ClipId, to: Frames, rippling: bool) -> Timeline {
         let mut keys = Vec::new();
@@ -81,7 +81,7 @@ mod tests {
         assert_eq!(places(&is), [[(0, 45), (100, 145)]]);
         // At twice the speed nine seconds are half as long.
         let sped = timeline
-            .apply(&speeding(&timeline, ids[1], 2.0, ten))
+            .apply(&pacing(&timeline, ids[1], 2.0, ten))
             .unwrap();
         let is = long(&sped, ids[1], 900, false);
         assert_eq!(places(&is)[0][1], (100, 235));

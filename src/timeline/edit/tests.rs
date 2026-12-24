@@ -28,23 +28,6 @@ pub(super) fn ten(_: &Source) -> Shape {
     }
 }
 
-/// A clip at one speed all the way through.
-pub(super) fn even(speed: f64) -> impl Fn(&mut Clip) {
-    move |clip| {
-        clip.curves.remove(&Knob::Speed);
-        clip.speed = speed;
-    }
-}
-
-pub(super) fn speeding(
-    timeline: &Timeline,
-    id: ClipId,
-    speed: f64,
-    shape: impl Fn(&Source) -> Shape,
-) -> Vec<Change> {
-    keying(timeline, id, None, shape, even(speed))
-}
-
 pub(super) fn set(ids: &[u32]) -> BTreeSet<ClipId> {
     ids.iter().copied().map(ClipId).collect()
 }
@@ -486,7 +469,7 @@ fn a_trim_keeps_what_plays_where_it_was_and_stops_where_the_source_does() {
 fn a_reversed_clip_trims_from_the_other_end_of_its_source() {
     let (timeline, ids) = with(&[(300, 60)]);
     let timeline = timeline
-        .apply(&speeding(&timeline, ids[0], -1.0, ten))
+        .apply(&pacing(&timeline, ids[0], -1.0, ten))
         .unwrap();
     let clip = timeline.clip(ids[0]).unwrap();
     assert_eq!(clip.length, 60);
@@ -506,7 +489,7 @@ fn a_reversed_clip_trims_from_the_other_end_of_its_source() {
     assert!(start.from < 10.0 && start.from > 9.9, "{}", start.from);
     // And round again is where it was.
     let back = timeline
-        .apply(&speeding(&timeline, ids[0], 1.0, ten))
+        .apply(&pacing(&timeline, ids[0], 1.0, ten))
         .unwrap();
     assert!((back.clip(ids[0]).unwrap().from - 1.0).abs() < 1e-9);
 }
@@ -627,22 +610,44 @@ fn a_cut_in_a_transition_leaves_each_picture_its_own_sound() {
 fn a_faster_clip_is_shorter_and_a_slower_one_only_as_long_as_there_is_room() {
     let (timeline, ids) = with(&[(0, 60), (60, 60), (120, 60)]);
     let fast = timeline
-        .apply(&speeding(&timeline, ids[0], 2.0, ten))
+        .apply(&pacing(&timeline, ids[0], 2.0, ten))
         .unwrap();
     assert_eq!(fast.clip(ids[0]).unwrap().length, 30);
     let slow = timeline
-        .apply(&speeding(&timeline, ids[0], 0.25, ten))
+        .apply(&pacing(&timeline, ids[0], 0.25, ten))
         .unwrap();
     assert_eq!(slow.clip(ids[0]).unwrap().end(), 60, "up to the next one");
     let free = with(&[(0, 60), (90, 60)]);
-    let slow = free.0.apply(&speeding(&free.0, free.1[0], 0.5, ten));
+    let slow = free.0.apply(&pacing(&free.0, free.1[0], 0.5, ten));
     assert_eq!(slow.unwrap().clip(ids[0]).unwrap().end(), 90);
     let held = timeline
-        .apply(&speeding(&timeline, ids[0], 0.0, ten))
+        .apply(&pacing(&timeline, ids[0], 0.0, ten))
         .unwrap();
     let held = held.clip(ids[0]).unwrap();
     assert_eq!(held.length, 60);
     assert!((held.second_at(59, timeline.fps) - 1.0).abs() < 1e-9);
+}
+
+#[test]
+fn the_other_way_round_a_clip_plays_the_same_part() {
+    let (timeline, ids) = with(&[(0, 60)]);
+    let turned = |timeline: &Timeline, speed: f64| {
+        let changes = pacing(timeline, ids[0], speed, ten);
+        timeline.apply(&changes).unwrap()
+    };
+    let same = |timeline: &Timeline, seconds: [f64; 2]| {
+        let clip = timeline.clip(ids[0]).unwrap();
+        let ends = [clip.start, clip.end() - 1].map(|at| clip.second_at(at, timeline.fps));
+        let off = ends.iter().zip(seconds).map(|(a, b)| (a - b).abs());
+        assert!(
+            clip.length == 60 && off.fold(0.0, f64::max) < 1e-9,
+            "{ends:?}"
+        );
+    };
+    let (first, last) = (1.0, 1.0 + 59.0 / 30.0);
+    let back = turned(&timeline, -1.0);
+    same(&back, [last, first]);
+    same(&turned(&back, 1.0), [first, last]);
 }
 
 #[test]
@@ -861,7 +866,7 @@ fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     assert_eq!(curves(&out), curves(&timeline));
 
     // At half the speed it takes twice as long to come in; moved, it takes its keys along.
-    let slow = speeding(&timeline, id, 0.5, ten);
+    let slow = pacing(&timeline, id, 0.5, ten);
     let slow = timeline.apply(&slow).unwrap();
     assert_eq!(at(&slow, 10 + 2 * 25), (0.5, 2.0));
     let moved = moving(&timeline, &ids, id, 7, 0);
@@ -965,7 +970,7 @@ fn another_speed_keeps_a_clip_in_its_place() {
     // The second comes in over the last 20 frames of the first, and goes over 10 of the third.
     let (timeline, ids) = with(&[(0, 60), (40, 60), (90, 60)]);
     let at = |speed: f64| {
-        let after = timeline.apply(&speeding(&timeline, ids[1], speed, ten));
+        let after = timeline.apply(&pacing(&timeline, ids[1], speed, ten));
         let after = after.unwrap();
         let clip = after.clip(ids[1]).unwrap().clone();
         assert_eq!(after.rows.len(), 2, "no row of its own at {speed}");
@@ -983,7 +988,7 @@ fn another_speed_keeps_a_clip_in_its_place() {
     let timeline = timeline.apply(&changes).unwrap();
     let back = moving(&timeline, &BTreeSet::from([pair[0]]), pair[0], -20, 0);
     let timeline = timeline.apply(&back).unwrap();
-    let after = timeline.apply(&speeding(&timeline, pair[1], 16.0, ten));
+    let after = timeline.apply(&pacing(&timeline, pair[1], 16.0, ten));
     let after = after.unwrap();
     let [picture, sound] = [pair[0], pair[1]].map(|id| after.clip(id).unwrap());
     // From 130 to 150 is the transition.
@@ -996,7 +1001,7 @@ fn another_speed_keeps_a_clip_in_its_place() {
     (held.speed, held.from) = (0.0, 9.9);
     let row = timeline.find(ids[1]).unwrap().0.id;
     let timeline = timeline.apply(&[Change::Put { row, clip: held }]).unwrap();
-    let after = timeline.apply(&speeding(&timeline, ids[1], 1.0, ten));
+    let after = timeline.apply(&pacing(&timeline, ids[1], 1.0, ten));
     let after = after.unwrap();
     let clip = after.clip(ids[1]).unwrap();
     assert_eq!((clip.start, clip.end(), clip.speed), (40, 61, 1.0));

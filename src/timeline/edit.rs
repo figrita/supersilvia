@@ -20,7 +20,7 @@ use super::{
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod pace;
-pub use pace::{Keys, Paces, keying, pacing_all};
+pub use pace::{pacing, pacing_all};
 mod commands;
 pub use commands::{
     alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing, rolling,
@@ -704,11 +704,6 @@ fn whole(frames: f64) -> Frames {
     (frames + 1e-6).floor() as Frames
 }
 
-/// The same of a clip's own. What its keys come to is a little less exact.
-fn whole_of(clip: &Clip, frames: f64) -> Frames {
-    whole(frames + if clip.ramp().is_some() { 1e-3 } else { 0.0 })
-}
-
 /// How long a clip could be, from where in its source it begins to where its source has nothing
 /// more to play, `seconds` being how long the source is. `None` for one that has no end.
 pub fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
@@ -716,10 +711,10 @@ pub fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
         return None;
     }
     let most = if clip.speed > 0.0 {
-        whole_of(clip, clip.into_at(seconds?, fps)?)
+        whole(clip.into_at(seconds?, fps)?)
     } else {
         // Its last frame is the source's first, which going back to takes no time of its own.
-        whole_of(clip, clip.into_at(0.0, fps)?) + 1
+        whole(clip.into_at(0.0, fps)?) + 1
     };
     Some(most.max(1))
 }
@@ -730,8 +725,8 @@ fn source_left(clip: &Clip, end: End, fps: Fps, seconds: Option<f64>) -> Option<
     let left = match end {
         End::Finish => longest(clip, fps, seconds)? - clip.length,
         End::Start if !clip.source.is_timed() => return None,
-        End::Start if clip.speed > 0.0 => whole_of(clip, -clip.into_at(0.0, fps)?),
-        End::Start => whole_of(clip, -clip.into_at(seconds?, fps)?) - 1,
+        End::Start if clip.speed > 0.0 => whole(-clip.into_at(0.0, fps)?),
+        End::Start => whole(-clip.into_at(seconds?, fps)?) - 1,
     };
     Some(left.max(0))
 }

@@ -9,8 +9,8 @@ use supersilvia::graph::NodeId;
 use supersilvia::timeline::automation::Automations;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
-    Change, Lifted, closing, cutting, extracting, fading, freezing, keying, lasting, linking,
-    moving, nudging, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
+    Change, Lifted, closing, cutting, extracting, fading, freezing, lasting, linking, moving,
+    nudging, pacing, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
     trimming, trimming_to, turning_off, unlinking,
 };
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
@@ -66,7 +66,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 46 };
+    let kinds = if ids.is_empty() { 4 } else { 42 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(4) {
@@ -114,10 +114,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         6..=8 => ("trim", trimming(timeline, id, end, at, ten)),
         9 => {
             let speed = dice.roll(60) as f64 / 10.0 - 3.0;
-            (
-                "speed",
-                keying(timeline, id, None, ten, |c| c.speed = speed),
-            )
+            ("speed", pacing(timeline, id, speed, ten))
         }
         10..=12 => {
             let none = BTreeSet::new();
@@ -200,7 +197,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let style = is.then_some(Change::Captions(row, style));
             ("restyle", style.into_iter().collect())
         }
-        28 | 29 | 43 | 44 => commands(dice, timeline, id, &some, at),
+        28 | 29 | 39 | 40 => commands(dice, timeline, id, &some, at),
         36..=38 => ("ripple", rippled(dice, timeline, (id, end), &some, at)),
         30 => ("trim to", trimming_to(timeline, &some, end, at)),
         31 => ("trim to", trimming_to(timeline, &BTreeSet::new(), end, at)),
@@ -215,7 +212,6 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let rolled = next.map(|next| rolling(timeline, (id, next.id), by, ten));
             ("roll", rolled.unwrap_or_default())
         }
-        39..=42 => ("ramp", ramped(dice, timeline, id)),
         _ => {
             let Row { kind, locked, .. } = *timeline.row(row).unwrap();
             let more = timeline.rows.iter().filter(|r| r.kind == kind).count() > 1;
@@ -224,36 +220,6 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             ("remove row", gone.into_iter().collect())
         }
     }
-}
-
-/// A key of the speed put, turned, taken, moved or let go of another way.
-fn ramped(dice: &mut Dice, timeline: &Timeline, id: ClipId) -> Vec<Change> {
-    let clip = timeline.clip(id).unwrap();
-    let on = dice.roll(clip.length);
-    let (to, value) = (dice.roll(300), dice.roll(1600) as f32 / 100.0);
-    let keys = clip.ramp().map_or(&[][..], |curve| curve.keys());
-    let near = keys.get(dice.roll(4) as usize).map_or(on, |key| key.at);
-    let kind = dice.roll(5);
-    let stays = match kind {
-        0 => Some(on),
-        1 => Some(to),
-        _ => None,
-    };
-    keying(timeline, id, stays, ten, |clip| match kind {
-        0 => clip.key(Knob::Speed, clip.start + on),
-        2 => clip.turn(Knob::Speed, clip.start + near, value),
-        3 => clip.unkey(Knob::Speed, clip.start + near),
-        _ => {
-            let Some(curve) = clip.curves.get_mut(&Knob::Speed) else {
-                return;
-            };
-            if kind == 1 {
-                curve.shift_key(near, to);
-            } else {
-                curve.ease(near, Ease::ALL[(to % 5) as usize]);
-            }
-        }
-    })
 }
 
 /// The ones that move the rest of a row, and one file for another.
@@ -360,12 +326,6 @@ fn seen(timeline: &Timeline, frame: Frames) -> BTreeMap<RowId, Seen> {
     timeline.rows.iter().filter_map(one).collect()
 }
 
-/// How near what a clip plays is worked out, in seconds. What keys come to is right to a
-/// thousandth of a frame.
-fn near(clip: &Clip) -> f64 {
-    if clip.ramp().is_some() { 1e-4 } else { 1e-6 }
-}
-
 /// The rows with their seconds to a billionth, which is as near as a file keeps them.
 fn rounded(timeline: &Timeline) -> Vec<Row> {
     let mut rows = timeline.rows.clone();
@@ -434,8 +394,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 if clip.source.is_timed() && !rated {
                     let last = clip.second_at(clip.end() - 1, after.fps);
                     let (low, high) = (clip.from.min(last), clip.from.max(last));
-                    let near = near(clip);
-                    let is = low > -near && high < 10.0 + near;
+                    let is = low > -1e-6 && high < 10.0 + 1e-6;
                     assert!(is, "{}: plays {low} to {high}", at());
                 }
             }
@@ -453,7 +412,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
             let (was, is) = (seats(&timeline), seats(&after));
             let stays = [
                 "trim", "trim to", "cut", "slip", "fade", "close", "nudge", "roll", "freeze",
-                "speed", "ramp", "length",
+                "speed", "length",
             ];
             if stays.contains(&name) {
                 for (id, row) in &was {
@@ -483,7 +442,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                     for frame in [both.start, both.end - 1] {
                         let second = |c: &Clip| c.second_at(frame, timeline.fps);
                         let off = (second(clip) - second(now)).abs();
-                        assert!(off < near(clip), "{}: by {off}", at());
+                        assert!(off < 1e-6, "{}: by {off}", at());
                     }
                 }
             }

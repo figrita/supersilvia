@@ -4343,12 +4343,11 @@ its [patch](#patches-and-effects), Sound and Time. Each but the patch is a headi
   neither has enough the picture stands still.
 - **At another speed a clip stays in its place** (`edit::pacing_all`): a slower one gets no longer
   than up to where the next begins, or as far over that as it was, and a faster one no shorter than
-  a frame past the end of the one before it, which keeps the cross-fade between them.
-- **The speed has keys like any other number** (`side/speed.rs`, `edit::keying`), and the clip is as
-  long as its part of the file then takes. Every key of a clip stays on the picture it was put on
-  when its speed changes, and the playhead stays on a key that is turned. *Plays* turns the whole of
-  it round, or holds it. A speed under the number is that all through. *Keep pitch* is beside it for a
-  clip with sound.
+  a frame past the end of the one before it, which keeps the cross-fade between them. The keys of its
+  numbers stay on the pictures they were put on.
+- **The speed is one number for the whole clip** (`side/speed.rs`), and has no keys: a clip that is to
+  go faster half way is cut there. The speeds most asked for are under it, *Plays* turns the clip
+  round or holds it on one picture, and *Keep pitch* is beside it for a clip with sound.
 - **Length** (`side/length.rs`, `edit::lasting`) is how long a clip is on, in seconds, and is there
   with one clip chosen. It trims the end, and what is linked ends as much earlier or later. It stops
   where the file has no more and where the next clip begins; with [Ripple](#ripple) on nothing is in
@@ -4403,7 +4402,7 @@ timeline refuses is not done, and the status line says why.
 | drag an upper corner | fade in or out |
 | drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
-| drag, click, right-click a key | move every key on that frame, and for one of the speed the end of the clip as well; go to it; delete it or set how it leaves |
+| drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
 | double-click a patch's clip, or one shown through a patch | open the patch |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
@@ -4558,12 +4557,11 @@ other key is the canvas's.
 
 Its name, with [its patch](#patches-and-effects) after it; a file's pictures along it
 (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it, on a curve that lifts
-what is quiet); its fades as the slopes they are; its speed where that is not 1, or *ramp* where it
-moves; and a chain where it is linked. Files, patches, words and sounds each have a color of the
-theme's, and a patch its live picture at its beginning. A selected clip has an outline and its keys
-along its foot, one diamond for every frame with a key on it, and a selected picture whose speed moves
-has the line of that over it. A file being converted has a bar along its foot and can be edited
-meanwhile, and one that is gone says so in words.
+what is quiet); its fades as the slopes they are; its speed where that is not 1; and a chain
+where it is linked. Files, patches, words and sounds each have a color of the theme's, and a patch
+its live picture at its beginning. A selected clip has an outline and its keys along its foot, one
+diamond for every frame with a key on it. A file being converted has a bar along its foot and can be
+edited meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
 strip is one mesh and a wave another, and a Volume with keys has only as many points as look round

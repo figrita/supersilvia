@@ -212,10 +212,6 @@ impl Hand {
                 cut, alone: true, ..
             } => BTreeSet::from([cut.0, cut.1]),
             Grab::Roll { cut, .. } => &began.linked(cut.0) | &began.linked(cut.1),
-            // What is linked to it goes as fast.
-            Grab::Key { id, .. } if began.clip(*id).is_some_and(|c| c.ramp().is_some()) => {
-                began.linked(*id)
-            }
             Grab::Fade { id, .. } | Grab::Key { id, .. } | Grab::Volume { id, .. } => {
                 BTreeSet::from([*id])
             }
@@ -717,13 +713,8 @@ impl Hand {
             return;
         }
         // Seconds of the source to a frame. A held one goes through it as if it played.
-        let fps = self.began.fps;
-        let frame = if clip.ramp().is_some() {
-            // As many as there are to one of its own, all in all.
-            (clip.second_at(clip.end(), fps) - clip.from) / clip.length as f64
-        } else {
-            fps.seconds(1) * if clip.speed == 0.0 { 1.0 } else { clip.speed }
-        };
+        let speed = if clip.speed == 0.0 { 1.0 } else { clip.speed };
+        let frame = self.began.fps.seconds(1) * speed;
         let shape = |s: &_| acts.view.shape(s);
         let changes = edit::slipping(&self.began, id, -(by as f64) * frame, shape);
         let was = clip.from;
@@ -832,28 +823,16 @@ impl Hand {
         let (start, last) = (clip.start, clip.length - 1);
         let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
         let to = (at + by).clamp(0, last);
-        let shape = |s: &_| acts.view.shape(s);
-        let of = edit::Paces {
-            ids: &BTreeSet::from([id]),
-            head: start + to,
-            keys: edit::Keys::Held,
-        };
-        let mut keys = self.rippling.clone();
-        let set = |clip: &mut Clip, _| {
+        self.caught = caught.filter(|_| to == at + by);
+        self.grab = Grab::Key { id, at, to };
+        let changes = edit::setting(&self.began, &BTreeSet::from([id]), |clip| {
             for curve in clip.curves.values_mut() {
                 curve.shift_key(at, to);
             }
-        };
-        let then = edit::pacing_all(&self.began, of, keys.as_mut(), shape, set);
-        // One of its speed makes the clip shorter as it goes, and stays where that would end
-        // before it.
-        if then.clip(id).is_none_or(|c| to >= c.length) {
-            return;
-        }
-        self.caught = caught.filter(|_| to == at + by);
-        self.grab = Grab::Key { id, at, to };
+        });
+        let then = self.after(&changes);
         self.said = Some(time::stamp(start + to, then.fps));
-        self.send_along(acts, "Move key", then, keys);
+        self.send(acts, "Move key", then);
     }
 
     /// A key of an automation row, both ways, or its line, up and down. With the magnet it stays

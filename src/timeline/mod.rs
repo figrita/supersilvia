@@ -97,12 +97,7 @@ impl Fps {
 
     /// How long `frames` last, in seconds.
     pub fn seconds(self, frames: Frames) -> f64 {
-        self.lasts(frames as f64)
-    }
-
-    /// How long `frames` last, parts of one counted, in seconds.
-    pub fn lasts(self, frames: f64) -> f64 {
-        frames * f64::from(self.den) / f64::from(self.num)
+        frames as f64 * f64::from(self.den) / f64::from(self.num)
     }
 
     /// The frame showing `seconds` in. A moment a rounding error short of a frame's own start
@@ -353,8 +348,6 @@ pub enum Knob {
     Feather,
     /// How loud, 1 as it came.
     Volume,
-    /// How fast it plays. [`Clip::speed`] is that while it does not move.
-    Speed,
 }
 
 impl Knob {
@@ -389,7 +382,6 @@ impl Knob {
             Self::Round => "Round",
             Self::Feather => "Feather",
             Self::Volume => "Volume",
-            Self::Speed => "Speed",
         }
     }
 
@@ -405,10 +397,6 @@ impl Knob {
             Self::Round => Control::num(0.0, 0.0, 1.0, 0.01, ""),
             Self::Feather => Control::num(0.0, 0.0, 0.5, 0.01, ""),
             Self::Volume => Control::num(1.0, 0.0, 4.0, 0.01, "x"),
-            Self::Speed => {
-                let (slowest, fastest) = (SPEEDS.0 as f32, SPEEDS.1 as f32);
-                Control::num_log(1.0, slowest, fastest, 0.01, "x")
-            }
         }
     }
 
@@ -465,8 +453,7 @@ pub struct Clip {
     #[serde(default, skip_serializing_if = "is_zero")]
     pub from: f64,
     /// Seconds of its source to a second of the timeline. Negative plays it backwards, and 0
-    /// holds the one frame. Where its speed has keys they say how fast, and this is 1 or -1 for
-    /// which way.
+    /// holds the one frame.
     #[serde(default = "one", skip_serializing_if = "is_one")]
     pub speed: f64,
     /// Its sound goes up and down with its speed, as a tape's does. Otherwise it keeps its pitch.
@@ -564,33 +551,13 @@ impl Clip {
     /// The second of its source that `frame` shows, at `fps`. Past its own ends too, where the
     /// source may have nothing.
     pub fn second_at(&self, frame: Frames, fps: Fps) -> f64 {
-        self.second_in((frame - self.start) as f64, fps)
-    }
-
-    /// The same, `into` frames after its start, parts of one counted.
-    pub fn second_in(&self, into: f64, fps: Fps) -> f64 {
-        self.from + fps.lasts(self.gone(into)) * self.speed
+        self.from + fps.seconds(frame - self.start) * self.speed
     }
 
     /// The other way about: how many frames after its start it is at `second` of its source, in or
     /// out of its own ends. `None` for one that is held, which is at no other.
     pub fn into_at(&self, second: f64, fps: Fps) -> Option<f64> {
-        (self.speed != 0.0).then(|| self.when(fps.frames((second - self.from) / self.speed)))
-    }
-
-    /// The keys of its speed, where that moves.
-    pub fn ramp(&self) -> Option<&Curve> {
-        self.curves.get(&Knob::Speed)
-    }
-
-    /// How many frames at its `speed` the first `into` of its own are.
-    fn gone(&self, into: f64) -> f64 {
-        self.ramp().map_or(into, |ramp| ramp.sum(into))
-    }
-
-    /// The other way about.
-    fn when(&self, gone: f64) -> f64 {
-        self.ramp().map_or(gone, |ramp| ramp.when(gone))
+        (self.speed != 0.0).then(|| fps.frames((second - self.from) / self.speed))
     }
 
     /// What `knob` is at on `frame` of the timeline.
@@ -602,7 +569,6 @@ impl Clip {
     pub fn knob_at(&self, knob: Knob, into: f64) -> f32 {
         match self.curves.get(&knob) {
             Some(curve) => curve.at(into),
-            None if knob == Knob::Speed => self.speed.abs() as f32,
             None => self.knobs.get(&knob).copied().unwrap_or(knob.default()),
         }
     }
@@ -626,15 +592,9 @@ impl Clip {
         }
     }
 
-    /// Give `knob` a key on `frame`, at what it is there. The speed of one that is held has none.
+    /// Give `knob` a key on `frame`, at what it is there.
     pub fn key(&mut self, knob: Knob, frame: Frames) {
         let (at, value) = (frame - self.start, self.knob(knob, frame));
-        if knob == Knob::Speed {
-            if self.speed == 0.0 {
-                return;
-            }
-            self.speed = self.speed.signum();
-        }
         self.knobs.remove(&knob);
         let ease = Ease::default();
         let curve = self.curves.entry(knob);
@@ -665,14 +625,10 @@ impl Clip {
     }
 
     /// Put `knob` at `value` all through the clip, inside its range. Its default is kept as
-    /// nothing. The speed stays the way it goes.
+    /// nothing.
     pub fn set(&mut self, knob: Knob, value: f32) {
         self.curves.remove(&knob);
         let value = knob.fitted(value);
-        if knob == Knob::Speed {
-            self.speed = f64::from(value).copysign(self.speed);
-            return;
-        }
         if (value - knob.default()).abs() < f32::EPSILON {
             self.knobs.remove(&knob);
         } else {
@@ -984,11 +940,6 @@ impl Clip {
         }
         for (knob, curve) in &mut self.curves {
             curve.fit(|value| knob.fitted(value));
-        }
-        if self.speed == 0.0 || !self.source.is_timed() {
-            self.curves.remove(&Knob::Speed);
-        } else if self.ramp().is_some() {
-            self.speed = self.speed.signum();
         }
     }
 }

@@ -2578,6 +2578,11 @@ time. **The patch's time is the timeline's** while it plays there, so a cut or a
 picture every time. What retimes a node is a function feeding its Time input, which replaces ambient
 time; what retimes a clip is the clip's own speed.
 
+**A clip's speed is one number from its first frame to its last. Rejected: keys for it**, as its other
+numbers have. The others change what a frame looks like, and the speed changes how many there are: how
+long the clip is, which picture each of its keys is on and what comes after it would all move with a
+key that is dragged. A clip that is to go faster half way is cut there, and each part has its own.
+
 **A timeline is an Output, on a tab that is all its own.** It has no port and stands on no canvas:
 nothing in a patch would read it but what reads any Output's frame, and rows want the whole width.
 **Rejected: a Timeline node on a patch's canvas, with an output for each row.** It puts an editor

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::super::tests::{Dice, even, keyed, places_of, set, ten};
+use super::super::tests::{Dice, keyed, places_of, set, ten};
 use super::*;
 use crate::timeline::edit;
 use crate::timeline::words::{Style, Words};
@@ -462,7 +462,7 @@ fn a_gap_in_the_film_closes_and_its_marks_with_it() {
 fn a_clip_of_another_length_has_the_rest_follow() {
     let timeline = said();
     let paced = resizing(&timeline, shot(1), Some(&mut vec![]), |timeline| {
-        edit::keying(timeline, shot(1), None, ten, even(2.0))
+        edit::pacing(timeline, shot(1), 2.0, ten)
     });
     let words = |then: &Timeline| on(then, Picture, 1);
     let then = after(&timeline, &paced);
@@ -714,7 +714,7 @@ fn whatever_is_done_the_film_is_whole_and_the_rest_is_there() {
                 7 => freezing(&timeline, id, at, Some(&mut vec![])).map_or(Vec::new(), |f| f.0),
                 8 => resizing(&timeline, id, Some(&mut vec![]), |timeline| {
                     let speed = [0.5, 0.8, 1.25, 2.0][step % 4];
-                    edit::keying(timeline, id, None, ten, even(speed))
+                    edit::pacing(timeline, id, speed, ten)
                 }),
                 _ => continue,
             };

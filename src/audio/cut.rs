@@ -174,14 +174,7 @@ impl Voice<'_> {
             return None;
         }
         let from = self.source(place);
-        let moves = self.clip.ramp().is_some();
-        let at = |i: usize| {
-            if moves {
-                self.source(place + i as f64)
-            } else {
-                from + speed * i as f64
-            }
-        };
+        let at = |i: usize| from + speed * i as f64;
         let last = at(len - 1);
         let low = (from.min(last) + TINY).floor() as i64 - 1;
         let high = (from.max(last) + TINY).floor() as i64 + 3;
@@ -201,12 +194,6 @@ impl Voice<'_> {
         let (from, speed) = (self.clip.from * f64::from(RATE), self.clip.speed);
         let gone = place - start;
         let frame = self.fps.seconds(1) * f64::from(RATE);
-        if self.clip.ramp().is_some() {
-            // The other way round as below, a frame and a sample being as long as they are there.
-            let back = if speed < 0.0 { 1.0 - frame } else { 0.0 };
-            let second = self.clip.second_in((gone + back) / frame, self.fps);
-            return second * f64::from(RATE);
-        }
         if speed < 0.0 {
             // A frame played backwards begins at the end of what it shows, and so does a sample.
             return from + (frame - gone) * speed.abs() + speed;
@@ -668,8 +655,8 @@ impl Ear {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::curve::{Curve, Ease, Key};
-    use crate::timeline::edit::{Change, cutting};
+    use crate::timeline::curve::{Ease, Key};
+    use crate::timeline::edit::Change;
     use crate::timeline::{ClipId, Source};
 
     /// A second of the clock.
@@ -810,105 +797,6 @@ mod tests {
                 let off = (a[0] - b[0]).abs();
                 let exact = if speed == 1.0 { 0.0 } else { 1e-5 };
                 assert!(off <= exact, "sample {i} at {speed}: {a:?} and {b:?}");
-            }
-        }
-    }
-
-    /// `clip` with these keys of its speed, each left smoothly but for the last.
-    fn ramped(mut clip: Clip, keys: &[(i64, f32)]) -> Clip {
-        let keys = keys.iter().map(|(at, value)| Key {
-            at: *at,
-            value: *value,
-            ease: Ease::Smooth,
-        });
-        let curve = Curve::try_from(keys.collect::<Vec<_>>()).unwrap();
-        clip.speed = clip.speed.signum();
-        clip.curves.insert(Knob::Speed, curve);
-        clip
-    }
-
-    /// A click every quarter of a second, each a short burst that is loudest where it begins.
-    fn clicks(seconds: usize) -> Track {
-        let burst = |n: usize| {
-            let into = n % (SECOND / 4);
-            if into < 600 {
-                0.9 * (-(into as f32) / 100.0).exp()
-            } else {
-                0.0
-            }
-        };
-        Track::from_samples((0..seconds * SECOND).map(burst).collect())
-    }
-
-    /// Through a ramp each click is with the picture of it: on tape to the sample, and at its own
-    /// pitch as near as a grain is taken, a click played backwards being the end of its own.
-    /// A frame is 1600 samples.
-    #[test]
-    fn a_click_in_a_ramp_is_with_the_picture_of_it() {
-        let track = Arc::new(clicks(8));
-        let ramp = [
-            (0, 1.0),
-            (30, 2.0),
-            (45, 2.0),
-            (75, 0.5),
-            (90, 0.5),
-            (110, 1.5),
-        ];
-        for (from, speed) in [(0.6, 1.0), (6.0, -1.0)] {
-            let given = if speed < 0.0 { 1500 } else { 650 };
-            for (tape, near) in [(true, 3), (false, given)] {
-                let mut clip = sound(9, 4, 120);
-                (clip.from, clip.speed, clip.tape) = (from, speed, tape);
-                let clip = ramped(clip, &ramp);
-                let timeline = Arc::new(cut(vec![clip.clone()]));
-                let mut takes = Takes::default();
-                takes.want(&timeline);
-                while takes.laying(|_| true) {
-                    takes.follow(|_| Some(&track));
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                let stretch = Stretch {
-                    from: 0,
-                    len: 124 * 1600,
-                };
-                assert_eq!(takes.of(ClipId(9)).is_none(), tape);
-                let out = mix(&timeline, stretch, |_| Some(&track), |id| takes.of(id));
-                let mut heard = 0;
-                for click in 0..32 {
-                    let second = f64::from(click) * 0.25;
-                    let into = clip.into_at(second, timeline.fps).unwrap();
-                    // One played backwards begins a frame after the picture it ends.
-                    let into = if speed < 0.0 { into + 1.0 } else { into };
-                    if !(1.0..119.0).contains(&into) {
-                        continue;
-                    }
-                    let at = ((4.0 + into) * 1600.0) as usize;
-                    let around = at - 2000..at + 2000;
-                    let loud = around.max_by(|a, b| out[*a][0].abs().total_cmp(&out[*b][0].abs()));
-                    let off = loud.unwrap().abs_diff(at);
-                    assert!(off <= near, "{click} is {off} off, {speed} {tape}");
-                    heard += 1;
-                }
-                assert!(heard >= 18, "{heard}");
-            }
-        }
-    }
-
-    /// Sample for sample but for the rounding, on tape and at its own pitch.
-    #[test]
-    fn a_ramp_cut_in_two_is_the_same_sound() {
-        let track = counted(4 * SECOND);
-        for speed in [1.0, -1.0] {
-            let mut whole = sound(9, 3, 40);
-            (whole.from, whole.speed, whole.tape) = (1.5, speed, true);
-            let whole = ramped(whole, &[(0, 2.0), (20, 0.4), (38, 1.7)]);
-            let one = cut(vec![whole]);
-            let two = one.apply(&cutting(&one, &BTreeSet::new(), 17)).unwrap();
-            assert_eq!(two.clips().count(), 2);
-            let [one, two] = [one, two].map(|timeline| all(&timeline, &track, 0, 70_000));
-            assert!(one.iter().any(|s| s[0] > 0.1));
-            for (i, (a, b)) in one.iter().zip(&two).enumerate() {
-                assert!((a[0] - b[0]).abs() < 1e-5, "sample {i}: {a:?} and {b:?}");
             }
         }
     }

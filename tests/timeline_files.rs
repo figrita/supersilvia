@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::edit::{Change, Lifted, catches, cutting, moving, placing};
-use supersilvia::timeline::edit::{keying, setting, trimming};
+use supersilvia::timeline::edit::{pacing, setting, trimming};
 use supersilvia::timeline::words::{Caption, Style, captioning, written};
 use supersilvia::timeline::{End, Fps, Picture, Shape, Source, Timeline};
 
@@ -86,7 +86,7 @@ fn used(timeline: &Timeline) {
         }
         try_out(moving(timeline, &set, id, 40, 1));
         try_out(moving(timeline, &set, id, -40, -1));
-        try_out(keying(timeline, id, None, ten, |c| c.speed = 0.1));
+        try_out(pacing(timeline, id, 0.1, ten));
         let _ = catches(timeline, &set, 5);
     }
     let video = Source::Video("assets/a.mp4".into());

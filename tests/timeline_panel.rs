@@ -18,7 +18,7 @@ use std::sync::Arc;
 use supersilvia::Command;
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::project::Active;
-use supersilvia::timeline::curve::{Curve, Ease};
+use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
@@ -1686,109 +1686,6 @@ fn a_number_is_given_keys() {
     near(tab.knob(10, Knob::Opacity), 0.2);
 }
 
-/// The speed has the diamond every other number has. Turned at a key, the clip and its sound are
-/// as long as that takes, the key stays on its picture, and the playhead on the key.
-#[test]
-fn the_speed_is_given_keys() {
-    let mut tab = Tab::new();
-    tab.tall();
-    let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 60);
-    let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 60);
-    (picture.link, sound.link) = (Some(3), Some(3));
-    let puts = [(ROW, picture), (SOUNDS, sound)];
-    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
-    tab.edit(puts.to_vec());
-    tab.select(&[10]);
-    let now = |tab: &Tab<'_>| -> (i64, Vec<(i64, f32)>) {
-        let clip = tab.clip(10);
-        let ramp = tab.clip(11).ramp();
-        assert_eq!((clip.length, clip.ramp()), (tab.clip(11).length, ramp));
-        let keys = clip.ramp().into_iter().flat_map(Curve::keys);
-        (clip.length, keys.map(|k| (k.at, k.value)).collect())
-    };
-    let diamond = tab.rect("speed key").center();
-    tab.click(diamond);
-    assert_eq!(now(&tab), (60, vec![(0, 1.0)]));
-
-    // Half way, a second on. From 1 to 2 the 30 frames of the source are 20, and the 30 after
-    // it 15.
-    tab.seek(1.0);
-    type_into(&mut tab, "clip speed ", "2");
-    assert_eq!(now(&tab), (35, vec![(0, 1.0), (20, 2.0)]));
-    let on_it = tab.h.get_by_label("speed key").accesskit_node().toggled();
-    assert_eq!(on_it, Some(egui::accesskit::Toggled::True));
-    assert!(tab.h.query_by_label_contains("clip speed 2.00").is_some());
-    assert_eq!(tab.clip(10).second_at(20, tab.timeline().fps), 1.0);
-    tab.snapshot("timeline_panel_ramp");
-    // The one step takes it back.
-    tab.h.state_mut().undo();
-    tab.h.run_steps(2);
-    assert_eq!(now(&tab), (60, vec![(0, 1.0)]));
-
-    // One of the plain speeds is all of it at that.
-    tab.h.get_by_label("speed 0.5x").click();
-    tab.h.run_steps(2);
-    assert_eq!((now(&tab), tab.clip(10).speed), ((120, vec![]), 0.5));
-    // One that is held has nowhere to put one.
-    tab.h.get_by_label("plays Hold").click();
-    tab.h.run_steps(2);
-    assert!(tab.h.query_by_label("speed key").is_none());
-}
-
-/// **The speed turned at every pass is the one key's**: the key goes on to another frame each
-/// time and the playhead comes after it, later than the next turn.
-#[test]
-fn the_speed_is_turned_at_every_pass() {
-    use egui::{Key, Modifiers};
-    let mut tab = Tab::new();
-    tab.tall();
-    let mut clip = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 60);
-    for at in [0, 30] {
-        clip.key(Knob::Speed, at);
-    }
-    tab.put(clip);
-    tab.select(&[10]);
-    tab.seek(1.0);
-    let keyed = |tab: &Tab<'_>| {
-        let clip = tab.clip(10);
-        let keys = clip.curves[&Knob::Speed].keys();
-        assert_eq!(keys.len(), 2, "{keys:?}");
-        let seen = clip.second_at(keys[1].at, tab.timeline().fps);
-        // As near as the frames of the timeline are, each this much of the source.
-        let frame = f64::from(keys[1].value) / 30.0;
-        assert!((seen - 1.0).abs() < 0.51 * frame, "{seen}: {keys:?}");
-        keys[1].value
-    };
-    let number = tab.h.get_by_label_contains("clip speed ").rect().center();
-    tab.point(number);
-    // Each is one of the 240 steps from a sixteenth to 16.
-    for turn in 1..=40 {
-        tab.h.key_press_modifiers(Modifiers::NONE, Key::ArrowUp);
-        tab.h.step();
-        near(keyed(&tab), 256_f32.powf(turn as f32 / 240.0));
-    }
-    // By a hand, and further each time.
-    let mut last = keyed(&tab);
-    tab.button(number, egui::PointerButton::Primary, true);
-    for by in 1..=20 {
-        tab.point(number + vec2(12.0 * by as f32, 0.0));
-        let now = keyed(&tab);
-        assert!(now > last || by == 1, "{by}: {last} and then {now}");
-        last = now;
-    }
-    tab.let_go(number);
-    assert!(keyed(&tab) == last && last > 2.0, "{last}");
-    let on_it = tab.h.get_by_label("speed key").accesskit_node().toggled();
-    assert_eq!(on_it, Some(egui::accesskit::Toggled::True));
-
-    // With the playhead on another, it is that one's.
-    tab.seek(0.0);
-    tab.h.key_press_modifiers(Modifiers::NONE, Key::ArrowUp);
-    tab.h.run_steps(3);
-    assert_eq!(keyed(&tab), last);
-    assert!(tab.clip(10).knob(Knob::Speed, 0) > 1.01);
-}
-
 /// **A speed turned a little at a time comes to the length it would be at once**: no step of
 /// these is half a frame of the clip.
 #[test]
@@ -1860,15 +1757,6 @@ fn what_is_after_goes_along_with_the_speed_while_it_ripples() {
     assert!(tab.h.state_mut().undo());
     tab.h.run_steps(2);
     assert_eq!(places(&tab), [60, 60, 30]);
-
-    // A key in each where the playhead is in it, or at its end nearest that.
-    tab.seek(2.5);
-    tab.click_on("speed key");
-    let keys = |id| {
-        let clip = tab.clip(id);
-        clip.ramp().map(|ramp| ramp.keys()[0].at)
-    };
-    assert_eq!([10, 11, 12].map(keys), [Some(59), Some(15), None]);
 }
 
 /// A handle dragged with the playhead on a number that moves puts a key there, and leaves the

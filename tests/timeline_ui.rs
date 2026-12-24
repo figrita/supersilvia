@@ -3007,8 +3007,7 @@ fn a_rippled_trim_is_live_and_one_step() {
     assert_eq!((film(&h), steps(&h)), (began, 0), "put back");
 }
 
-/// Another speed, one that is turned round and a key of it that is dragged: the shot is as long as
-/// it takes, and the next begins there.
+/// At another speed the shot is as long as it takes, and the next begins there.
 #[test]
 fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     let mut h = rippling();
@@ -3024,40 +3023,6 @@ fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     // What began over what is gone is at the cut, and the last line makes way for it.
     assert_eq!(said, [(70, 80), (90, 130), (130, 150)]);
     undo(&mut h, "Change speed");
-    assert_eq!(film(&h), began);
-
-    // 30 frames at 2 and 30 at 1, which are 90 of its file.
-    let timeline = h.state().timeline();
-    let mut keyed = [11, 21].map(|id| timeline.clip(ClipId(id)).unwrap().clone());
-    for clip in &mut keyed {
-        for (at, value) in [(60, 2.0), (90, 1.0)] {
-            clip.key(Knob::Speed, at);
-            clip.turn(Knob::Speed, at, value);
-        }
-        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
-        ramp.ease(0, Ease::Hold);
-    }
-    put(h.state_mut(), keyed.to_vec());
-    h.run_steps(2);
-    let began = film(&h);
-    let shot = at(&h, 100.0, "Picture 1");
-    click(&mut h, shot);
-    let row = h.get_by_label("Row Picture 1").rect();
-    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
-    let [from, to] = [90.0, 100.0].map(|frame| on(&h, frame));
-    press(&mut h, from, Modifiers::NONE);
-    // It is one step however many moments the drag has.
-    for by in [0.2, 0.6, 1.0] {
-        go(&mut h, from.lerp(to, by));
-    }
-    let_go(&mut h, to);
-    let ([pictures, sounds, _], marks) = film(&h);
-    assert_eq!(pictures, [(0, 60), (60, 110), (110, 170)]);
-    assert_eq!((sounds, marks), (pictures, vec![110]));
-    // The other step is the keys.
-    assert_eq!(steps(&h), 2);
-    assert!(h.state_mut().app.undo());
-    h.run_steps(2);
     assert_eq!(film(&h), began);
 }
 
@@ -3365,81 +3330,6 @@ fn a_key_is_dragged_clicked_and_deleted() {
     choose(&mut h, "Delete key");
     let left = [(Knob::Scale, vec![10]), (Knob::Opacity, vec![10])];
     assert_eq!(keys(&h), left);
-}
-
-/// A video and its own sound on 10 to 130, from 1 to twice as fast in the first second and down
-/// to a half in the next. 45 of its frames go by to the first key, and 37.5 to the last.
-fn ramp<'a>() -> Tab<'a> {
-    tab(|stage| {
-        let mut both = [
-            clip(10, video(A), 10, 120),
-            clip(11, Source::Sound(A.into()), 10, 120),
-        ];
-        for clip in &mut both {
-            clip.link = Some(12);
-            for (at, value) in [(10, 1.0), (40, 2.0), (70, 0.5)] {
-                clip.key(Knob::Speed, at);
-                clip.turn(Knob::Speed, at, value);
-            }
-            for curve in clip.curves.values_mut() {
-                curve.ease(0, Ease::Straight);
-                curve.ease(30, Ease::Straight);
-            }
-        }
-        put(stage, both.to_vec());
-    })
-}
-
-/// Its pictures and its wave are where they are seen and heard.
-#[test]
-fn a_ramp_is_drawn_as_it_plays() {
-    let mut h = ramp();
-    let clip = at(&h, 35.0, "Picture 1");
-    click(&mut h, clip);
-    h.snapshot("timeline_ramp");
-}
-
-#[test]
-fn a_key_of_the_speed_is_dragged_and_the_clip_is_as_long_as_that_takes() {
-    let mut h = ramp();
-    let now = |h: &Tab<'_>, id| -> (Frames, Vec<Frames>) {
-        let clip = h.state().timeline().clip(ClipId(id)).unwrap();
-        let keys = clip.ramp().unwrap().keys().iter();
-        (clip.length, keys.map(|key| key.at).collect())
-    };
-    let clip = at(&h, 35.0, "Picture 1");
-    click(&mut h, clip);
-    let row = h.get_by_label("Row Picture 1").rect();
-    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
-    let from = on(&h, 40.0);
-    let to = on(&h, 50.0);
-    drag(&mut h, from, to);
-    // 60 to it. What is left to the last, 22.5, goes by at 1.25 and is 18 frames, and the 30 at
-    // the end are 60.
-    assert_eq!(now(&h, 10), (118, vec![0, 40, 58]));
-    assert_eq!(now(&h, 11), now(&h, 10));
-    undo(&mut h, "Move key");
-    assert_eq!(now(&h, 10), (120, vec![0, 30, 60]));
-    // The more it is faster the sooner it is over: past where it would end before the key the key
-    // stays, for a hand to find.
-    let from = on(&h, 40.0);
-    press(&mut h, from, Modifiers::NONE);
-    for frame in (41..125).step_by(3) {
-        let to = on(&h, f64::from(frame) as f32);
-        go(&mut h, to);
-    }
-    let to = on(&h, 124.0);
-    let_go(&mut h, to);
-    let (length, keys) = now(&h, 10);
-    assert!(keys[1] > 65 && keys[1] < length, "{keys:?} of {length}");
-    undo(&mut h, "Move key");
-
-    let key = on(&h, 40.0);
-    right_click(&mut h, key);
-    choose(&mut h, "Delete key");
-    // Straight down from 1 to a half, 82.5 are 110 frames.
-    assert_eq!(now(&h, 10), (170, vec![0, 110]));
-    assert_eq!(now(&h, 11), now(&h, 10));
 }
 
 #[test]

@@ -10,10 +10,10 @@ use crate::graph::{NodeId, Value};
 use crate::nodes::automationrow::KEYS;
 use crate::timeline::automation::{Automation, Automations};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
+use crate::timeline::edit::{self, Change, Edit, Lifted};
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
-    Clip, ClipId, End, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
@@ -316,34 +316,20 @@ impl Acts<'_, '_> {
         self.change(Edit::new("Unlink clips", changes));
     }
 
-    /// Change the speed of `ids`, or its keys, and of what is linked to them.
-    fn pace(&mut self, name: &'static str, ids: &BTreeSet<ClipId>, set: impl Fn(&mut Clip)) {
-        let of = Paces {
-            ids,
-            head: self.head(),
-            keys: Keys::Follow,
-        };
-        self.edit(speeds::pacing(
-            self.view,
-            name,
-            self.timeline(),
-            of,
-            self.along(),
-            |clip, _| set(clip),
-        ));
+    /// The selection at the speed that `to` makes of each one's own.
+    fn pace(&mut self, name: &'static str, to: impl Fn(f64) -> f64) {
+        let ids = self.timeline().with_links(&self.desk.selected);
+        let (timeline, along) = (self.timeline(), self.along());
+        self.edit(speeds::pacing(self.view, name, timeline, &ids, along, to));
     }
 
     /// The selection at `speed`, each the way round it plays.
     pub fn speed(&mut self, speed: f64) {
-        let ids = self.timeline().with_links(&self.desk.selected);
-        self.pace("Change speed", &ids, |clip| {
-            clip.set(Knob::Speed, speed as f32);
-        });
+        self.pace("Change speed", |was| speed.copysign(was));
     }
 
     pub fn reverse(&mut self) {
-        let ids = self.timeline().with_links(&self.desk.selected);
-        self.pace("Reverse", &ids, |clip| clip.speed = -clip.speed);
+        self.pace("Reverse", |was| -was);
     }
 
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
@@ -381,21 +367,23 @@ impl Acts<'_, '_> {
 
     /// Take every key on `at` frames into a clip away.
     pub fn unkey(&mut self, id: ClipId, at: Frames) {
-        self.pace("Delete key", &BTreeSet::from([id]), |clip| {
+        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
             let knobs: Vec<_> = clip.curves.keys().copied().collect();
             for knob in knobs {
                 clip.unkey(knob, clip.start + at);
             }
         });
+        self.edit(Edit::new("Delete key", changes));
     }
 
     /// How every key on `at` frames into a clip leaves it.
     pub fn ease(&mut self, id: ClipId, at: Frames, ease: Ease) {
-        self.pace("Change ease", &BTreeSet::from([id]), |clip| {
+        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
             for curve in clip.curves.values_mut() {
                 curve.ease(at, ease);
             }
         });
+        self.edit(Edit::new("Change ease", changes));
     }
 
     /// An automation row as it is from now on.
