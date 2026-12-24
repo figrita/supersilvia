@@ -1372,7 +1372,9 @@ a picture an effect or a march reads many times a pixel, whose Frame is then one
   a launch can be left on has none, and it is not autosaved.
 - **A stray file in `workspaces/` is adopted on open**: a `.ssw` the project file does not
   list is imported with an id remap, every cable inside it re-pointed, and reported. Someone
-  who drops a workspace into the folder from a file manager gets what they meant.
+  who drops a workspace into the folder from a file manager gets what they meant. A timeline's
+  clip on a patch the file does not hold is a clip whose patch is missing, and never one of this
+  project's that has its number.
 - **Open replaces everything and clears the undo history.** It is not an undo step: undoing
   your way out of one project into the previous one is not a thing anyone wants at a show,
   and a snapshot from before the switch describes nodes the project on screen never had. New
