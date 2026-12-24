@@ -4243,6 +4243,9 @@ rows with their names at the left. **A picture row in front is above one behind,
 down from the middle**, so the line between the two is what stays put: a row a drag makes or takes
 away moves no other. A row of captions is lower than one of pictures, and a sound row between them.
 
+**Clips copied are pasted on any timeline of the project they are of**, and forgotten with it: in
+another, the same names are other files and other patches.
+
 **Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
 again at each moment from the timeline it began on, so what it does depends on where the hand is
 and not on how it got there, and the whole of it is one step to undo. `edit::restating` says it as

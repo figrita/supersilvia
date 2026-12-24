@@ -729,6 +729,32 @@ fn undo_takes_back_what_a_preset_did() {
     assert!(tab.h.query_by_label(note).is_none());
 }
 
+/// **Clips copied in one project are not put down in another**, where a file of the same name is
+/// another film and a patch of the same id another picture.
+#[test]
+fn clips_are_not_pasted_into_another_project() {
+    let mut tab = chosen();
+    let send = |tab: &mut Tab<'_>, event| {
+        tab.h.input_mut().events.push(event);
+        tab.h.run_steps(3);
+    };
+    send(&mut tab, egui::Event::Copy);
+    send(&mut tab, egui::Event::Paste("a patch".into()));
+    assert_eq!(tab.timeline().clips().count(), 2, "in its own they are");
+
+    let dir = std::env::temp_dir().join(format!("ssv-paste-{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let app = tab.h.state_mut();
+    app.new_project(dir.clone());
+    app.add_workspace(WorkspaceKind::Timeline);
+    let on = app.active_workspace().unwrap();
+    tab.node = app.graph().timeline_on(on).unwrap().0;
+    tab.h.run_steps(3);
+    send(&mut tab, egui::Event::Paste("a patch".into()));
+    assert_eq!(tab.timeline().clips().count(), 0);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A video and its own sound: the picture's rows and the sound's volume in one panel.
 #[test]
 fn a_video_and_its_sound_are_set_together() {

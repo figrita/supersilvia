@@ -36,6 +36,8 @@ pub(super) struct Backstage {
     /// Where the rows are, on a frame that has drawn them: they show what is in the hand
     /// themselves.
     pub(super) rows: Option<Rect>,
+    /// The clips copied in the project before this one are forgotten.
+    parted: bool,
 }
 
 /// What the project knows of its media, as the rows ask for it.
@@ -97,6 +99,9 @@ impl App {
     /// Keep up with the media on the timelines that are open, and measure the project's files,
     /// those first. Once a frame, whatever it is drawing; it never waits.
     pub(super) fn keep_media(&mut self, ctx: &eframe::egui::Context) {
+        if !std::mem::replace(&mut self.backstage.parted, true) {
+            crate::ui::timeline::forget_copied(ctx);
+        }
         let front = self.active_workspace();
         let open = self.project.session().open.iter().copied();
         let open: Vec<WorkspaceId> = (front.into_iter())
