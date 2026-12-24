@@ -162,10 +162,7 @@ impl App {
         }
         let desk = self.desks.get(&node);
         let mut keys = desk.and_then(|desk| desk.along(self.doc.graph(), node));
-        let (changes, ids) = match &mut keys {
-            Some(keys) => ripple::pasting(timeline, &clips, at, keys),
-            None => clips.pasted(timeline, at),
-        };
+        let (changes, ids) = ripple::pasting(timeline, &clips, at, keys.as_mut());
         let ids: BTreeSet<ClipId> = ids.into_iter().collect();
         let (fps, end) = (timeline.fps, end_of(&changes, &ids).unwrap_or(at));
         let edit = Edit::new("Paste clips", changes).along(keys);

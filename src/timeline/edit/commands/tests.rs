@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::super::tests::{places, set, ten, with};
-use super::super::{cutting, linking};
+use super::super::tests::{places, places_of, set, ten, with};
+use super::super::{Edit, cutting, linking};
 use super::*;
 use crate::timeline::Knob;
 use crate::timeline::curve::Curve;
@@ -29,8 +29,7 @@ fn linked(timeline: Timeline, pairs: &[[u32; 2]]) -> Timeline {
 }
 
 fn heard(timeline: &Timeline) -> Vec<(Frames, Frames)> {
-    let row = timeline.outward(RowKind::Sound)[0];
-    row.clips.iter().map(|c| (c.start, c.end())).collect()
+    places_of(timeline, RowKind::Sound).swap_remove(0)
 }
 
 fn first(timeline: &Timeline) -> RowId {
@@ -109,7 +108,10 @@ fn a_clip_is_taken_out_with_the_gap_it_would_leave() {
     assert_eq!(places(&last), [[(0, 60), (60, 110)]]);
     // Every one that is not where it was is named, and the ones gone.
     let changes = extracting(&timeline, &BTreeSet::from([ids[1]]));
-    assert_eq!(named(&changes), set(&[ids[1].0, 51, ids[2].0, 52]));
+    assert_eq!(
+        Edit::new("", changes).clips(),
+        set(&[ids[1].0, 51, ids[2].0, 52])
+    );
 }
 
 #[test]

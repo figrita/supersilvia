@@ -9,8 +9,11 @@
 
 #[path = "common/gpu.rs"]
 mod gpu;
+#[path = "common/media.rs"]
+mod media;
 
 use emath::Pos2;
+use media::{RATE, heard, loudest, wav};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -22,8 +25,6 @@ use supersilvia::maininput::AudioSource;
 use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::{App, Command};
 
-const RATE: usize = 48_000;
-
 fn alone() -> MutexGuard<'static, ()> {
     static ONE: Mutex<()> = Mutex::new(());
     ONE.lock().unwrap_or_else(PoisonError::into_inner)
@@ -32,23 +33,13 @@ fn alone() -> MutexGuard<'static, ()> {
 /// Six seconds of stereo with a click every half second from the first quarter on, half as loud on
 /// the right.
 fn clicks(path: &Path) {
-    let samples = (0..RATE * 6).flat_map(|i| {
+    let samples = (0..RATE * 6).map(|i| {
         let into = (i + RATE / 4) % (RATE / 2);
         let swing = if into % 8 < 4 { 1.0 } else { -1.0 };
         let left = if into < 240 { 24_000.0 * swing } else { 0.0 };
         [left as i16, (left * 0.5) as i16]
     });
-    let data: Vec<u8> = samples.flat_map(i16::to_le_bytes).collect();
-    let size = data.len() as u32;
-    let mut wav = b"RIFF".to_vec();
-    wav.extend((36 + size).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend((RATE as u32).to_le_bytes());
-    wav.extend((RATE as u32 * 4).to_le_bytes());
-    wav.extend(b"\x04\0\x10\0data");
-    wav.extend(size.to_le_bytes());
-    wav.extend(data);
-    std::fs::write(path, wav).unwrap();
+    wav(path, samples);
 }
 
 /// A checkerboard into an Output, with the clicks on the Main Input, its sound read.
@@ -99,36 +90,6 @@ fn early() -> usize {
     }
 }
 
-/// The sound of `file` as a player hears it: each side.
-fn heard(file: &Path) -> [Vec<f32>; 2] {
-    use gstreamer::prelude::*;
-    let pipeline = gstreamer::parse::launch(
-        "filesrc name=file ! qtdemux name=demux demux.audio_0 ! queue ! decodebin ! audioconvert ! audioresample \
-         ! audio/x-raw,format=F32LE,channels=2,rate=48000,layout=interleaved \
-         ! appsink name=sink sync=false",
-    )
-    .unwrap()
-    .downcast::<gstreamer::Pipeline>()
-    .unwrap();
-    let source = pipeline.by_name("file").unwrap();
-    source.set_property("location", file);
-    let sink = pipeline
-        .by_name("sink")
-        .unwrap()
-        .downcast::<gstreamer_app::AppSink>()
-        .unwrap();
-    pipeline.set_state(gstreamer::State::Playing).unwrap();
-    let mut sides = [Vec::new(), Vec::new()];
-    while let Ok(sample) = sink.pull_sample() {
-        let map = sample.buffer().unwrap().map_readable().unwrap();
-        for (i, word) in map.as_chunks::<4>().0.iter().enumerate() {
-            sides[i % 2].push(f32::from_le_bytes(*word));
-        }
-    }
-    pipeline.set_state(gstreamer::State::Null).unwrap();
-    sides
-}
-
 /// Where each click starts in `sound`.
 fn starts(sound: &[f32]) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
@@ -138,10 +99,6 @@ fn starts(sound: &[f32]) -> Vec<usize> {
         }
     }
     out
-}
-
-fn loudest(sound: &[f32]) -> f32 {
-    sound.iter().fold(0.0, |most, s| most.max(s.abs()))
 }
 
 fn has_codec() -> bool {

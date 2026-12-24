@@ -8,12 +8,15 @@
 
 #[path = "common/gpu.rs"]
 mod gpu;
+#[path = "common/media.rs"]
+mod media;
 
 mod common;
 
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use media::{RATE, ended, heard, loudest, made, note, wav};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -32,8 +35,6 @@ use supersilvia::video::clip::Codec;
 use supersilvia::video::look::{self, Kind};
 use supersilvia::video::strip;
 use supersilvia::{App, Command};
-
-const RATE: usize = 48_000;
 
 /// A frame a test's videos have: eight bars across, one a bit of the frame's number.
 const SIZE: (u32, u32) = (320, 240);
@@ -174,7 +175,8 @@ impl Show {
         let film = self.start(name, Format::Video);
         let outcome = self.finish();
         assert!(matches!(outcome, Outcome::Done { .. }), "{outcome:?}");
-        heard(&film)
+        let [left, _] = heard(&film);
+        left
     }
 }
 
@@ -190,24 +192,6 @@ fn number(image: &supersilvia::video::png::Image) -> u32 {
         return 999;
     }
     (0..8).map(|bar| u32::from(at(bar)[1] > 128) << bar).sum()
-}
-
-/// Play `description` through to its end.
-fn made(description: &str) {
-    let pipeline = gst::parse::launch(description).unwrap();
-    ended(&pipeline);
-}
-
-fn ended(pipeline: &gst::Element) {
-    supersilvia::platform::video::one_display(pipeline);
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(60),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("it ends");
-    assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
 }
 
 /// A video whose frame `i` has `i` on it and is shown from `times[i]` nanoseconds, `rate` being
@@ -243,66 +227,6 @@ fn numbered(path: &Path, codec: &Codec, times: &[u64], rate: &str, rest: &str) {
     }
     src.end_of_stream().unwrap();
     ended(&pipeline);
-}
-
-/// A sound whose sample `i` is what `sample` says it is.
-fn wav(path: &Path, samples: impl Iterator<Item = i16>) {
-    let data: Vec<u8> = samples
-        .flat_map(|s| [s, s])
-        .flat_map(i16::to_le_bytes)
-        .collect();
-    let size = data.len() as u32;
-    let mut wav = b"RIFF".to_vec();
-    wav.extend((36 + size).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend((RATE as u32).to_le_bytes());
-    wav.extend((RATE as u32 * 4).to_le_bytes());
-    wav.extend(b"\x04\0\x10\0data");
-    wav.extend(size.to_le_bytes());
-    wav.extend(data);
-    std::fs::write(path, wav).unwrap();
-}
-
-/// Sample `i` of a note `loud` of full.
-fn note(i: usize, hertz: f64, loud: f64) -> i16 {
-    let at = std::f64::consts::TAU * hertz * i as f64 / RATE as f64;
-    (at.sin() * loud * 32_767.0) as i16
-}
-
-/// The left of `file`'s sound as a player hears it.
-fn heard(file: &Path) -> Vec<f32> {
-    let pipeline = gst::parse::launch(
-        "filesrc name=file ! qtdemux name=demux demux.audio_0 ! queue ! decodebin \
-         ! audioconvert ! audioresample \
-         ! audio/x-raw,format=F32LE,channels=2,rate=48000,layout=interleaved \
-         ! appsink name=sink sync=false",
-    )
-    .unwrap()
-    .downcast::<gst::Pipeline>()
-    .unwrap();
-    let source = pipeline.by_name("file").unwrap();
-    source.set_property("location", file);
-    let sink = pipeline.by_name("sink").unwrap();
-    let sink = sink.downcast::<gst_app::AppSink>().unwrap();
-    supersilvia::platform::video::one_display(&pipeline);
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let mut left = Vec::new();
-    while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(10)) {
-        let map = sample.buffer().unwrap().map_readable().unwrap();
-        let sides = map.as_chunks::<8>().0;
-        left.extend(
-            sides
-                .iter()
-                .map(|[a, b, c, d, ..]| f32::from_le_bytes([*a, *b, *c, *d])),
-        );
-    }
-    assert!(sink.is_eos(), "{} has a sound", file.display());
-    pipeline.set_state(gst::State::Null).unwrap();
-    left
-}
-
-fn loudest(sound: &[f32]) -> f32 {
-    sound.iter().fold(0.0f32, |most, s| most.max(s.abs()))
 }
 
 fn clip(id: u32, source: &Source, start: i64, length: i64) -> Clip {

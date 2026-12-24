@@ -6,6 +6,9 @@
 //!
 //! The tests take turns: two of them read what the whole process does.
 
+#[path = "common/media.rs"]
+mod media;
+
 use emath::Pos2;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -103,13 +106,7 @@ fn striped(path: &Path, codec: Codec, times: &[u64], orientation: Option<&str>) 
         src.push_buffer(buffer).unwrap();
     }
     src.end_of_stream().unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(60),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("encoded in time");
-    assert!(!matches!(end.view(), gst::MessageView::Error(_)), "{end:?}");
+    media::stopped(&pipeline);
 }
 
 /// The number written across a frame.
@@ -596,22 +593,7 @@ fn an_upright_clip_keeps_its_pixels() {
     let dir = scratch("upright-size");
     for (width, height) in [(1080, 1920), (1920, 1080)] {
         let source = dir.join(format!("{width}.mp4"));
-        let pipeline = gst::parse::launch(&format!(
-            "videotestsrc num-buffers=10 ! video/x-raw,width={width},height={height} \
-             ! videoconvert ! {} ! mp4mux ! filesink location=\"{}\"",
-            codec.encode_chain(),
-            source.display()
-        ))
-        .unwrap();
-        supersilvia::platform::video::one_display(&pipeline);
-        pipeline.set_state(gst::State::Playing).unwrap();
-        let end = pipeline.bus().unwrap().timed_pop_filtered(
-            gst::ClockTime::from_seconds(60),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        );
-        pipeline.set_state(gst::State::Null).unwrap();
-        let end = end.expect("encoded in time");
-        assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
+        media::film(&source, &codec, 10, (width, height));
         let prepared = prepare(&source, &dir.join(format!("{width}-out.mp4")), codec).unwrap();
         let info = Player::open_with(&prepared, Delivery::Rgba).unwrap().info();
         assert_eq!((info.width, info.height), (width, height));
@@ -702,13 +684,7 @@ fn click_into(path: &Path, rate: usize, chain: &str) {
     buffer.get_mut().unwrap().set_pts(gst::ClockTime::ZERO);
     src.push_buffer(buffer).unwrap();
     src.end_of_stream().unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(60),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("encoded in time");
-    assert!(!matches!(end.view(), gst::MessageView::Error(_)), "{end:?}");
+    media::stopped(&pipeline);
 }
 
 /// **A click is heard where it is in the sound, whatever the sound is written as.** MP3 begins

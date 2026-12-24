@@ -5,13 +5,11 @@
 //!
 //! **Nothing here happens by itself.** A move leaves a gap and a cut leaves everything where it
 //! was; what moves the rest of a row is asked for each time, or by the switch that has every edit
-//! of the film do so ([`super::ripple`]). What is linked to a clip that moves goes with it, so a sound stays
-//! with its picture, and the most that may move is what every one of them has room for.
+//! of the film do so ([`super::ripple`]). What is linked to a clip that moves goes with it, so a
+//! sound stays with its picture, and the most that may move is what every one of them has room for.
 
 use super::ripple::between;
-use super::{
-    Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
-};
+use super::{Change, asked, crosses, removing, setting, source_left, trimmed, whole};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
 };
@@ -115,15 +113,12 @@ pub fn extracting(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
     }
     // The last first, so what one moves is past all that are still to be closed.
     gaps.sort_by_key(|(at, _, _)| -at);
-    let mut ids = gone;
     for (_, row, before) in gaps {
-        let changes = close_after(&then, row, before);
-        ids.extend(named(&changes));
-        if let Ok(closed) = then.apply(&changes) {
+        if let Ok(closed) = then.apply(&close_after(&then, row, before)) {
             then = closed;
         }
     }
-    restating(timeline, &then, &ids)
+    between(timeline, &then)
 }
 
 /// The clips under `at` with one end of each there: `ids` and what is linked to them, or every one
@@ -287,7 +282,7 @@ fn pushed(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> BTreeSet<C
 }
 
 /// How long a frozen frame is, in seconds.
-pub const FROZEN: f64 = 2.0;
+const FROZEN: f64 = 2.0;
 
 /// Stop a video on the frame it shows at `at`, for [`FROZEN`], and go on from there: it is cut,
 /// the frame is between the halves as a clip of its own, and what is after it on the row goes
@@ -419,9 +414,6 @@ pub fn from_on(timeline: &Timeline, at: Frames) -> BTreeSet<ClipId> {
     timeline.with_links(&after.map(|c| c.id).collect())
 }
 
-#[cfg(test)]
-mod tests;
-
 /// The one row of `id`'s kind that is on, where the others are off.
 pub fn alone(timeline: &Timeline, id: RowId) -> Option<RowId> {
     let kind = timeline.row(id)?.kind;
@@ -452,3 +444,6 @@ pub fn soloing(timeline: &Timeline, id: RowId, was: &BTreeMap<RowId, bool>) -> V
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

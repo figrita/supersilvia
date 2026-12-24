@@ -15,7 +15,7 @@ use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::timeline::automation::Automations;
-use crate::timeline::edit::{Edit, adding, clear_from, placing, replacing, ripple};
+use crate::timeline::edit::{Edit, adding, ripple};
 use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
 use crate::ui::timeline::{LetGo, source_of};
@@ -166,25 +166,14 @@ fn put(
     to: LetGo,
     mut rippling: Option<Automations>,
 ) -> (Edit, Vec<ClipId>) {
-    let added = adding(media.len());
-    let (name, (changes, clips)) = match (to, &mut rippling) {
-        (LetGo::Next(from), Some(keys)) => (added, ripple::adding(timeline, media, from, keys)),
-        (LetGo::Next(from), None) => {
-            let at = clear_from(timeline, media, from);
-            (added, placing(timeline, media, at, 0))
-        }
-        (LetGo::At(at, level), Some(keys)) => {
-            (added, ripple::placing(timeline, media, (at, level), keys))
-        }
-        (LetGo::At(at, level), None) => (added, placing(timeline, media, at, level)),
-        (LetGo::On(clip), keys) => {
-            let changes = match (media.first(), keys) {
-                (Some((source, shape)), Some(keys)) => {
-                    ripple::replacing(timeline, clip, (source, *shape), keys)
-                }
-                (Some((source, shape)), None) => replacing(timeline, clip, source, *shape),
-                (None, _) => Vec::new(),
-            };
+    let (added, keys) = (adding(media.len()), rippling.as_mut());
+    let (name, (changes, clips)) = match to {
+        LetGo::Next(from) => (added, ripple::adding(timeline, media, from, keys)),
+        LetGo::At(at, level) => (added, ripple::placing(timeline, media, (at, level), keys)),
+        LetGo::On(clip) => {
+            let changes = media.first().map_or(Vec::new(), |(source, shape)| {
+                ripple::replacing(timeline, clip, (source, *shape), keys)
+            });
             ("Replace clip", (changes, vec![clip]))
         }
     };

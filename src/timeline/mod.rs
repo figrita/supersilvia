@@ -740,7 +740,7 @@ pub struct Row {
 
 /// What a row has on one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Showing<'a> {
+enum Showing<'a> {
     One(&'a Clip),
     /// Between two clips that overlap: how much of the way it has gone from the first to the
     /// second, more than 0 and less than 1.
@@ -806,7 +806,7 @@ impl Row {
     }
 
     /// What it has on `frame`, on or off.
-    pub fn showing(&self, frame: Frames) -> Option<Showing<'_>> {
+    fn showing(&self, frame: Frames) -> Option<Showing<'_>> {
         // The first clip that ends after the frame, since both ends and starts are in order.
         let at = self.clips.partition_point(|c| c.end() <= frame);
         let clip = self.clips.get(at).filter(|c| c.holds(frame))?;
@@ -994,7 +994,7 @@ impl Clip {
 }
 
 /// `speed` as one a clip plays at: 0, or either way inside [`SPEEDS`].
-pub fn fitted_speed(speed: f64) -> f64 {
+fn fitted_speed(speed: f64) -> f64 {
     if speed == 0.0 {
         0.0
     } else if speed.is_finite() {
@@ -1125,11 +1125,7 @@ impl Timeline {
 
     /// The clips linked to `id`, itself among them.
     pub fn linked(&self, id: ClipId) -> BTreeSet<ClipId> {
-        let link = self.clip(id).and_then(|c| c.link);
-        self.clips()
-            .filter(|c| c.id == id || (link.is_some() && c.link == link))
-            .map(|c| c.id)
-            .collect()
+        self.with_links(&BTreeSet::from([id]))
     }
 
     /// `ids`, with every clip linked to one of them.
@@ -1346,17 +1342,16 @@ pub struct Layers {
 impl Layers {
     /// Every Output this frame needs drawn before it is.
     pub fn outputs(&self) -> impl Iterator<Item = NodeId> + '_ {
-        let of = |shot: &Shot| match shot.picture {
+        let drawn = self.shots().filter_map(|(_, shot)| match shot.picture {
             Picture::Output(node) => Some(node),
             Picture::Source(_) => None,
-        };
-        self.layers
-            .iter()
-            .flat_map(move |layer| {
-                let second = layer.over.as_ref().and_then(|o| of(&o.shot));
-                of(&layer.shot).into_iter().chain(second)
-            })
-            .chain(self.warming.iter().copied())
+        });
+        drawn.chain(self.warming.iter().copied())
+    }
+
+    /// Every picture in it, and the clip it is of.
+    pub fn shots(&self) -> impl Iterator<Item = (ClipId, &Shot)> {
+        self.layers.iter().flat_map(Layer::shots)
     }
 }
 
@@ -1368,6 +1363,14 @@ pub struct Layer {
     pub blend: Blend,
     /// The clip coming in over it, where two overlap.
     pub over: Option<Over>,
+}
+
+impl Layer {
+    /// Its one picture, or the two of a cross-fade, and the clip each is of.
+    pub fn shots(&self) -> impl Iterator<Item = (ClipId, &Shot)> {
+        let over = self.over.as_ref().map(|over| (over.clip, &over.shot));
+        std::iter::once((self.clip, &self.shot)).chain(over)
+    }
 }
 
 /// The second clip of a cross-fade.

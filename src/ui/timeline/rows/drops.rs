@@ -76,9 +76,8 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let media = media.map(|(source, shape)| (source, shape.unwrap_or_default()));
     let media: Vec<_> = media.collect();
     let rippling = acts.desk.rippling();
-    let place = |at: Frames, keys: Option<&mut Automations>| match keys {
-        Some(keys) => edit::ripple::placing(timeline, &media, (at, level), keys),
-        None => edit::placing(timeline, &media, at, level),
+    let place = |at: Frames, keys: Option<&mut Automations>| {
+        edit::ripple::placing(timeline, &media, (at, level), keys)
     };
     let frame = begins(lay, timeline, at);
     // How long they come to is known once they are placed, so they are, and then caught.
@@ -146,10 +145,7 @@ fn replace(
     let timeline = acts.view.timeline;
     let shape = known.unwrap_or_default();
     let mut keys = acts.along();
-    let changes = match &mut keys {
-        Some(keys) => edit::ripple::replacing(timeline, clip, (source, shape), keys),
-        None => edit::replacing(timeline, clip, source, shape),
-    };
+    let changes = edit::ripple::replacing(timeline, clip, (source, shape), keys.as_mut());
     let then = timeline.apply(&changes);
     let fits = !changes.is_empty();
     if !fits {
@@ -282,7 +278,8 @@ fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, source: &Source
     let level = edit::nearest(timeline, source, lay.level(kind, y));
     let cut = acts.along().map(|mut keys| {
         let media = [(source.clone(), Shape::default())];
-        let (changes, ids) = edit::ripple::placing(timeline, &media, (frame, level), &mut keys);
+        let at = (frame, level);
+        let (changes, ids) = edit::ripple::placing(timeline, &media, at, Some(&mut keys));
         let then = timeline.apply(&changes).ok()?;
         let (row, clip) = then.find(*ids.first()?)?;
         let rows = then.outward(kind);

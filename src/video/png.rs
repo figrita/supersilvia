@@ -37,6 +37,16 @@ impl Image {
     }
 }
 
+impl From<image::RgbaImage> for Image {
+    fn from(image: image::RgbaImage) -> Self {
+        Self {
+            width: image.width(),
+            height: image.height(),
+            rgba: image.into_raw(),
+        }
+    }
+}
+
 /// Write RGBA8 pixels to a PNG file, creating the folder above it if it is not there.
 ///
 /// # Errors

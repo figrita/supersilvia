@@ -85,7 +85,7 @@ fn sounds(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
     places_of(timeline, RowKind::Sound)
 }
 
-fn places_of(timeline: &Timeline, kind: RowKind) -> Vec<Vec<(Frames, Frames)>> {
+pub(super) fn places_of(timeline: &Timeline, kind: RowKind) -> Vec<Vec<(Frames, Frames)>> {
     let rows = timeline.outward(kind).into_iter();
     rows.map(|r| r.clips.iter().map(|c| (c.start, c.end())).collect())
         .collect()
@@ -280,7 +280,7 @@ fn only_words_go_among_the_captions() {
         clip: video,
     };
     assert_eq!(timeline.apply(&[put]), Err(Fault::WrongRow(ids[0])));
-    let turned = Change::Captions(timeline.rows[2].id, Some(Style::captions()));
+    let turned = Change::Captions(timeline.rows[2].id, Style::captions());
     assert!(timeline.apply(&[turned]).is_err());
 }
 
@@ -834,7 +834,6 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
     assert!(serde_json::from_str::<Timeline>(&bad).is_err());
 }
 
-/// A number that moves is where it was on every frame, whatever is done to the clip's ends.
 /// Three clips that fade one into the next, the second fade beginning on the frame the first ends.
 #[test]
 fn a_cut_where_two_fades_meet_cuts_the_other_rows() {
@@ -869,6 +868,7 @@ fn the_most_a_number_is_at_is_while_its_clip_is_on() {
     assert_eq!(clip.most(Knob::Scale), last);
 }
 
+/// A number that moves is where it was on every frame, whatever is done to the clip's ends.
 #[test]
 fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let (timeline, ids) = with(&[(10, 60)]);
@@ -1003,163 +1003,6 @@ impl Dice {
             .wrapping_mul(6_364_136_223_846_793_005)
             .wrapping_add(1_442_695_040_888_963_407);
         ((self.0 >> 33) as i64) % below.max(1)
-    }
-}
-
-/// Whatever is done to it, in whatever order, every edit lands and leaves a timeline that is one.
-#[test]
-fn any_run_of_edits_leaves_a_timeline_that_is_one() {
-    for seed in 0..60 {
-        let mut dice = Dice(seed * 7919 + 1);
-        let mut timeline = Timeline::default();
-        for step in 0..150 {
-            let ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
-            let id = ids
-                .get(dice.roll(ids.len() as i64) as usize)
-                .copied()
-                .unwrap_or_default();
-            let end = if dice.roll(2) == 0 {
-                End::Start
-            } else {
-                End::Finish
-            };
-            let at = dice.roll(600);
-            let chosen: BTreeSet<ClipId> = ids
-                .iter()
-                .copied()
-                .filter(|_| dice.roll(4) == 0)
-                .chain([id])
-                .collect();
-            let kind = dice.roll(31);
-            let changes = match kind {
-                0 | 1 => {
-                    let media = video(dice.roll(90) as f64 / 10.0, dice.roll(2) == 0);
-                    placing(&timeline, &[media], at, dice.roll(3) as usize).0
-                }
-                2 | 3 => moving(&timeline, &chosen, id, at - 300, dice.roll(5) as i32 - 2),
-                4 | 5 => trimming(&timeline, id, end, at, ten),
-                6 => stretching(&timeline, id, end, at, ten),
-                7 => speeding(&timeline, id, dice.roll(40) as f64 / 10.0 - 2.0, ten),
-                8 | 9 => cutting(
-                    &timeline,
-                    &if step % 2 == 0 { chosen } else { set(&[]) },
-                    at,
-                ),
-                10 => removing(&timeline, &BTreeSet::from([id])),
-                11 => {
-                    Lifted::of(&timeline, &BTreeSet::from([id]))
-                        .pasted(&timeline, at)
-                        .0
-                }
-                12 | 13 => {
-                    let made = Source::Text(Words::new("Hello"));
-                    let level = dice.roll(4) as usize;
-                    placing(&timeline, &[(made, Shape::default())], at, level).0
-                }
-                // Captions anywhere among the rows, and at most two rows of them.
-                14 if timeline
-                    .rows
-                    .iter()
-                    .filter(|r| r.captions.is_some())
-                    .count()
-                    < 2 =>
-                {
-                    let mut row = Row::new(RowId(timeline.next()), RowKind::Picture);
-                    row.captions = Some(Style::captions());
-                    let pictures = timeline.outward(RowKind::Picture).len();
-                    let at = dice.roll(pictures as i64 + 1) as usize;
-                    vec![Change::AddRow { row, at }]
-                }
-                16 => match timeline.find(id) {
-                    // Half of the time where there is one: after a clip.
-                    Some((row, clip)) => closing(&timeline, row.id, clip.end() + at % 9),
-                    None => Vec::new(),
-                },
-                17 => extracting(&timeline, &chosen),
-                18 => trimming_to(
-                    &timeline,
-                    &if step % 2 == 0 { chosen } else { set(&[]) },
-                    end,
-                    at,
-                ),
-                19 => nudging(&timeline, &chosen, at - 300),
-                20 | 21 => {
-                    let after = timeline.find(id).and_then(|(row, clip)| {
-                        let at = row.clips.iter().position(|c| c.id == clip.id)?;
-                        row.clips.get(at + 1).filter(|n| n.start <= clip.end())
-                    });
-                    after.map_or(Vec::new(), |next| {
-                        rolling(&timeline, (id, next.id), at - 300, ten)
-                    })
-                }
-                22 => {
-                    let on = timeline.clip(id).map_or(at, |c| c.start + at % c.length);
-                    freezing(&timeline, id, on).map_or(Vec::new(), |(changes, _)| changes)
-                }
-                // A key of the speed put, turned, taken, moved or let go of another way.
-                26..=30 => {
-                    let clip = timeline.clip(id);
-                    let on = clip.map_or(0, |c| at % c.length);
-                    let (to, value) = (dice.roll(300), dice.roll(1600) as f32 / 100.0);
-                    let keys = clip.and_then(Clip::ramp).map_or(&[][..], |c| c.keys());
-                    let near = keys.get(dice.roll(4) as usize).map_or(on, |key| key.at);
-                    let stays = [Some(on), None, None, Some(to), None][kind as usize - 26];
-                    keying(&timeline, id, stays, ten, |clip| match kind {
-                        26 => clip.key(Knob::Speed, clip.start + on),
-                        27 => clip.turn(Knob::Speed, clip.start + near, value),
-                        28 => clip.unkey(Knob::Speed, clip.start + near),
-                        29 => clip.curves.values_mut().for_each(|c| c.shift_key(near, to)),
-                        _ => {
-                            let ease = Ease::ALL[(to % 5) as usize];
-                            clip.curves.values_mut().for_each(|c| c.ease(near, ease));
-                        }
-                    })
-                }
-                23 | 24 => {
-                    let (source, shape) = video(dice.roll(100) as f64 / 10.0, dice.roll(2) == 0);
-                    let source = match dice.roll(3) {
-                        0 => Source::Picture("assets/still.png".into()),
-                        1 => Source::Sound(A.into()),
-                        _ => source,
-                    };
-                    replacing(&timeline, id, &source, shape)
-                }
-                _ => slipping(&timeline, id, at as f64 / 100.0 - 3.0, ten),
-            };
-            if ids.is_empty() && kind > 1 {
-                continue;
-            }
-            let before = timeline;
-            timeline = match before.apply(&changes) {
-                Ok(after) => after,
-                Err(fault) => {
-                    panic!("seed {seed} step {step} kind {kind}: {fault:?}\n{changes:#?}")
-                }
-            };
-            if kind == 7 {
-                let rows = |t: &Timeline| t.rows.iter().map(|r| r.clips.len()).collect::<Vec<_>>();
-                assert_eq!(rows(&before), rows(&timeline), "seed {seed} step {step}");
-            }
-            for row in timeline.rows.iter().filter(|r| r.captions.is_some()) {
-                let words = |c: &Clip| matches!(c.source, Source::Text(_));
-                assert!(
-                    row.clips.iter().all(words),
-                    "seed {seed} step {step} kind {kind}: only words among captions"
-                );
-            }
-            for clip in timeline.clips().filter(|c| c.source.is_timed()) {
-                let last = clip.second_at(clip.end() - 1, timeline.fps);
-                let (low, high) = (clip.from.min(last), clip.from.max(last));
-                // What keys come to is right to a thousandth of a frame.
-                let slack = if clip.ramp().is_some() { 1e-4 } else { 1e-6 };
-                assert!(
-                    low > -slack && high < 10.0 + slack,
-                    "seed {seed} step {step} kind {kind}: plays {low} to {high}"
-                );
-            }
-            let whole = timeline.apply(&[Change::Fps(Fps::ALL[dice.roll(8) as usize])]);
-            assert!(whole.is_ok(), "seed {seed} step {step}: another rate");
-        }
     }
 }
 

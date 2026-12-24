@@ -316,10 +316,11 @@ pub fn fullscreen(
         format,
         label,
         crate::compile::wgsl::FRAGMENT_ENTRY,
+        None,
     )
 }
 
-/// [`fullscreen`] with the fragment stage `module`'s `fragment` entry point.
+/// [`fullscreen`] with the fragment stage `module`'s `fragment` entry point, blended by `blend`.
 pub fn fullscreen_from(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
@@ -327,6 +328,7 @@ pub fn fullscreen_from(
     format: wgpu::TextureFormat,
     label: &str,
     fragment: &str,
+    blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
@@ -350,7 +352,7 @@ pub fn fullscreen_from(
             entry_point: Some(fragment),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
+                blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
             compilation_options: wgpu::PipelineCompilationOptions::default(),

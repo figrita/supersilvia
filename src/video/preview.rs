@@ -162,11 +162,7 @@ fn still(path: &Path, screen: &Screen, asked: &Receiver<Ask>) -> Result<(), Stri
     drop(picture);
     screen.set(|s| {
         s.size = Some(size);
-        s.picture = Some(Arc::new(Image {
-            width,
-            height,
-            rgba: small.into_raw(),
-        }));
+        s.picture = Some(Arc::new(small.into()));
         s.pictures += 1;
     });
     // Until nobody is asking any more.

@@ -111,7 +111,10 @@ impl Side {
 struct Hold {
     grip: Grip,
     id: ClipId,
+    /// The timeline as it was before the pointer went anywhere, with a number that was being typed
+    /// as it was pressed.
     began: Arc<Timeline>,
+    moved: bool,
     /// Where the press was.
     from: Pos2,
     /// Where the pointer was last, and how far it has gone round since the press, in turns: a
@@ -396,6 +399,7 @@ impl Hold {
             grip,
             id,
             began: Arc::clone(timeline),
+            moved: false,
             from,
             last: from,
             turned: 0.0,
@@ -686,6 +690,10 @@ fn drag(ui: &Ui, desk: &mut Desk, view: &View<'_>, (now, on): (Frames, Rect), ou
     if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         out.effects.cancel_timeline = Some(view.node);
         return;
+    }
+    if !hold.moved {
+        hold.began = Arc::clone(view.timeline);
+        hold.moved = at.is_some_and(|at| at != hold.from);
     }
     let began = Arc::clone(&hold.began);
     let clip = began.clip(hold.id).filter(|c| c.holds(now));

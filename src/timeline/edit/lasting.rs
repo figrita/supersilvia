@@ -2,7 +2,7 @@
 
 //! Clips as long as they are asked to be.
 
-use super::{ripple, trimming};
+use super::ripple;
 use crate::timeline::automation::Automations;
 use crate::timeline::{Clip, ClipId, End, Frames, Shape, Source, Timeline};
 use std::collections::BTreeSet;
@@ -33,10 +33,7 @@ pub fn lasting(
         };
         let ending = |at: Frames| {
             let mut keys = rippling.as_deref().cloned();
-            let changes = match &mut keys {
-                Some(keys) => ripple::trimming(&after, clip, End::Finish, at, keys, &shape),
-                None => trimming(&after, clip, End::Finish, at, &shape),
-            };
+            let changes = ripple::trimming(&after, clip, End::Finish, at, keys.as_mut(), &shape);
             Some((after.apply(&changes).ok()?, keys))
         };
         let end = after.clip(clip).map(|now| now.start + to(now).max(1));

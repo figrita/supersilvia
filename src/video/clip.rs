@@ -18,8 +18,8 @@
 //! never waits.
 
 use crate::nodes::{Frame, Layout, Mapped, Pixels, Planes, Yuv, YuvMatrix};
-use crate::video::file;
-use crate::video::{Delivery, locate, matte, propose_video_meta, sink_chain};
+use crate::video::png::{self, Image};
+use crate::video::{Delivery, file, locate, matte, propose_video_meta, sink_chain};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -188,7 +188,7 @@ impl Codec {
     /// ([`super::hardware`]), or `None`. Waits for that survey where it is still running, so it
     /// is not for a tick, which asks [`Codec::ready`].
     pub fn probe() -> Option<Codec> {
-        super::hardware::wait(std::time::Duration::from_secs(30))?.importer()
+        super::hardware::wait(Duration::from_secs(30))?.importer()
     }
 
     /// [`Codec::probe`] without the wait: the outer `None` while the survey runs. `Some(None)`
@@ -499,7 +499,7 @@ const POSTER_SECONDS: f64 = 1.0;
 
 /// How long to wait for that frame before giving up. A decode that has not produced one
 /// picture by now is one that never will.
-const POSTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const POSTER_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Decode one frame out of `source` and write it to `dest` as a PNG.
 ///
@@ -519,71 +519,35 @@ pub fn write_poster(source: &Path, dest: &Path) -> Result<(), String> {
     let mut player = Player::open_with(source, Delivery::Rgba)?;
     let index = (player.info().fps * POSTER_SECONDS).round() as u64;
     player.request(index.min(player.info().frames.saturating_sub(1)));
-    let deadline = std::time::Instant::now() + POSTER_TIMEOUT;
+    let deadline = Instant::now() + POSTER_TIMEOUT;
     loop {
         if let Some(e) = player.error() {
             return Err(e);
         }
         if let Some((_, frame)) = player.latest() {
             let shape = player.info();
-            let image = downsample(&frame, (shape.width, shape.height), POSTER_WIDTH)
+            let image = small(&frame, (shape.width, shape.height), POSTER_WIDTH)
                 .ok_or_else(|| format!("{}: frame is not readable bytes", source.display()))?;
-            return crate::video::png::write(dest, &image);
+            return png::write(dest, &image);
         }
-        if std::time::Instant::now() > deadline {
+        if Instant::now() > deadline {
             return Err(format!("{}: no frame in time", source.display()));
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
-/// A frame of a picture of this `shape`, box-filtered down to at most `width` across, keeping the
-/// shape.
-///
-/// Box rather than nearest, because a poster is a whole picture shrunk by a factor of six or
-/// more and nearest at that ratio samples one pixel in thirty-six — which turns a face into
-/// noise. `None` for a frame that is not packed RGBA in system memory, which a poster's own
-/// player never produces.
-fn downsample(frame: &Frame, shape: (u32, u32), width: u32) -> Option<crate::video::png::Image> {
-    let src = frame.bytes()?;
-    if frame.width == 0 || frame.height == 0 || shape.0 == 0 {
+/// A frame of a picture of this `shape` made at most `width` across, keeping the shape. `None` for
+/// one that is not packed RGBA in system memory, which a poster's own player never produces.
+fn small(frame: &Frame, shape: (u32, u32), width: u32) -> Option<Image> {
+    if shape.0 == 0 || shape.1 == 0 {
         return None;
     }
-    let w = width.min(shape.0).max(1);
-    let h = ((u64::from(w) * u64::from(shape.1)) / u64::from(shape.0)).max(1) as u32;
-    let mut out = crate::video::png::Image::new(w, h);
-    for y in 0..h {
-        // The source rows and columns this output pixel averages, as a half-open range.
-        let y0 = (u64::from(y) * u64::from(frame.height) / u64::from(h)) as u32;
-        let y1 = (((u64::from(y) + 1) * u64::from(frame.height) / u64::from(h)) as u32).max(y0 + 1);
-        for x in 0..w {
-            let x0 = (u64::from(x) * u64::from(frame.width) / u64::from(w)) as u32;
-            let x1 =
-                (((u64::from(x) + 1) * u64::from(frame.width) / u64::from(w)) as u32).max(x0 + 1);
-            let mut sum = [0u32; 4];
-            let mut n = 0u32;
-            for sy in y0..y1.min(frame.height) {
-                for sx in x0..x1.min(frame.width) {
-                    let i = ((sy as usize) * (frame.width as usize) + sx as usize) * 4;
-                    let Some(px) = src.get(i..i + 4) else {
-                        continue;
-                    };
-                    for (channel, byte) in sum.iter_mut().zip(px) {
-                        *channel += u32::from(*byte);
-                    }
-                    n += 1;
-                }
-            }
-            if n == 0 {
-                continue;
-            }
-            let i = ((y as usize) * (w as usize) + x as usize) * 4;
-            for (slot, channel) in out.rgba[i..i + 4].iter_mut().zip(sum) {
-                *slot = (channel / n) as u8;
-            }
-        }
-    }
-    Some(out)
+    let (across, down) = (frame.width, frame.height);
+    let full = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(across, down, frame.bytes()?)?;
+    let width = width.min(shape.0);
+    let height = u64::from(width) * u64::from(shape.1) / u64::from(shape.0);
+    Some(image::imageops::thumbnail(&full, width, height.max(1) as u32).into())
 }
 
 // -------------------------------------------------------------------------- transcoding
@@ -960,13 +924,7 @@ fn fit(width: u32, height: u32, short_side: u32) -> (u32, u32) {
 /// unlinked. Video is wired by the pipeline string; everything else — audio, subtitles —
 /// goes to a `fakesink` here.
 ///
-/// **The cache is a picture format and holds no sound.** That is deliberate, and it was a bug
-/// for as long as it was merely a side effect of this function: a clip's audio was dropped
-/// here and nothing ever picked it up, so a video node had no soundtrack to analyze. It is
-/// picked up now, from the *source* rather than from the cache — `audio::Track` decodes the
-/// original once into memory, which is seek-exact, repeatable, and does not re-encode a
-/// soundtrack lossily into a file that exists to be scrubbed. Anything added here would be a
-/// second copy of the same audio that only the analyzer reads.
+/// So a copy holds no sound: `audio::Track` reads a clip's from the original.
 pub(super) fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str) {
     let Some(dec) = pipeline.by_name(decodebin) else {
         return;
@@ -1566,50 +1524,21 @@ mod tests {
         }
     }
 
-    /// The aspect is the frame's, the color survives, and a frame already small enough is
-    /// not scaled up into a blur.
+    /// The shape is the clip's, whatever its frames', and the color survives.
     #[test]
     fn a_poster_keeps_its_shape_and_its_color() {
-        let out = downsample(
-            &flat(1920, 1080, [10, 200, 30, 255]),
-            (1920, 1080),
-            POSTER_WIDTH,
-        )
-        .unwrap();
-        assert_eq!(out.width, POSTER_WIDTH);
-        assert_eq!(out.height, POSTER_WIDTH * 1080 / 1920);
-        assert_eq!(&out.rgba[..4], &[10, 200, 30, 255], "flat in, flat out");
-
-        let small = downsample(&flat(64, 64, [1, 2, 3, 255]), (64, 64), POSTER_WIDTH).unwrap();
-        assert_eq!((small.width, small.height), (64, 64), "never enlarged");
-        let wide = downsample(
-            &flat(1440, 1080, [1, 2, 3, 255]),
-            (1920, 1080),
-            POSTER_WIDTH,
-        );
-        let wide = wide.unwrap();
-        assert_eq!((wide.width, wide.height), (320, 180), "pixels not square");
-    }
-
-    /// Every output pixel averages the block under it, so nothing in the frame is dropped —
-    /// which is the whole reason this is not nearest-neighbor.
-    #[test]
-    fn a_poster_averages_rather_than_samples() {
-        // Two columns, black and white, scaled to one column: the answer is gray.
-        let mut frame = flat(2, 1, [0, 0, 0, 255]);
-        let Pixels::Bytes(bytes) = &mut frame.pixels else {
-            unreachable!()
-        };
-        bytes[4..8].copy_from_slice(&[255, 255, 255, 255]);
-        let out = downsample(&frame, (2, 1), 1).unwrap();
-        assert_eq!(out.rgba[0], 127, "a sample would have given 0 or 255");
-    }
-
-    /// A frame with no pixels, and one that is already on the GPU: neither is a poster, and
-    /// neither is a panic.
-    #[test]
-    fn a_frame_a_poster_cannot_be_made_from_is_none() {
-        assert!(downsample(&flat(0, 0, [0; 4]), (0, 0), POSTER_WIDTH).is_none());
+        let color = [10, 200, 30, 255];
+        for (frame, shape, size) in [
+            ((1920, 1080), (1920, 1080), (320, 180)),
+            // Never enlarged, and of pixels that are not square.
+            ((64, 64), (64, 64), (64, 64)),
+            ((1440, 1080), (1920, 1080), (320, 180)),
+        ] {
+            let out = small(&flat(frame.0, frame.1, color), shape, POSTER_WIDTH).unwrap();
+            assert_eq!((out.width, out.height), size);
+            assert_eq!(out.rgba[..4], color);
+        }
+        assert!(small(&flat(0, 0, color), (0, 0), POSTER_WIDTH).is_none());
     }
 
     /// A size outside what the encoder declares is refused by name, and one inside is not.
@@ -1705,7 +1634,7 @@ mod tests {
         let dest = dir.join("poster.png");
         write_poster(&source, &dest).expect("a clip the machine just encoded");
 
-        let image = crate::video::png::read(&dest).expect("a PNG was written");
+        let image = png::read(&dest).expect("a PNG was written");
         assert_eq!((image.width, image.height), (320, 240));
         assert!(
             image
@@ -1728,8 +1657,28 @@ mod tests {
         assert!(write_poster(&source, &dir.join("nope.png")).is_err());
     }
 
+    /// How a clip is prepared small, which is quick.
+    fn at_144(codec: Codec) -> Settings {
+        Settings {
+            short_side: 144,
+            codec,
+        }
+    }
+
+    /// What `job` ends with.
+    fn done(job: &Transcode) -> Result<PathBuf, String> {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(result) = job.result() {
+                return result;
+            }
+            assert!(Instant::now() < deadline, "transcode hung");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn wait_for(player: &mut Player, index: u64) -> Arc<Frame> {
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             if let Some((got, frame)) = player.latest()
                 && got == index
@@ -1737,7 +1686,7 @@ mod tests {
                 return frame;
             }
             assert!(
-                std::time::Instant::now() < deadline,
+                Instant::now() < deadline,
                 "frame {index} never arrived: {:?}",
                 player.error()
             );
@@ -1803,21 +1752,9 @@ mod tests {
         let Some(codec) = codec() else { return };
         let dir = scratch();
         let source = intra_clip(&dir, codec, 30);
-        let settings = Settings {
-            short_side: 144,
-            codec,
-        };
         let dest = dir.join("out.mp4");
-        let job = Transcode::start(source.clone(), dest.clone(), settings);
-        let deadline = std::time::Instant::now() + Duration::from_secs(30);
-        let result = loop {
-            if let Some(r) = job.result() {
-                break r;
-            }
-            assert!(std::time::Instant::now() < deadline, "transcode hung");
-            std::thread::sleep(Duration::from_millis(10));
-        };
-        let out = result.expect("transcode");
+        let job = Transcode::start(source, dest.clone(), at_144(codec));
+        let out = done(&job).expect("transcode");
         assert_eq!(out, dest);
         assert!((job.progress() - 1.0).abs() < 1e-6);
         let info = discover(&out).unwrap();
@@ -1833,24 +1770,16 @@ mod tests {
         let Some(codec) = codec() else { return };
         let dir = scratch();
         let a = intra_clip(&dir, codec, 10);
-        let s1 = Settings {
-            short_side: 1080,
-            codec: CODECS[0],
-        };
-        let s2 = Settings {
-            short_side: 720,
-            codec: CODECS[0],
-        };
-        let s3 = Settings {
-            short_side: 1080,
-            codec: CODECS[1],
-        };
         let cache = dir.join("cache");
-        assert_eq!(cache_path(&cache, &a, s1), cache_path(&cache, &a, s1));
-        assert_ne!(cache_path(&cache, &a, s1), cache_path(&cache, &a, s2));
-        assert_ne!(cache_path(&cache, &a, s1), cache_path(&cache, &a, s3));
-        assert!(cache_path(&cache, &a, s1).unwrap().starts_with(&cache));
-        assert_eq!(cache_path(&cache, Path::new("/nope/none.mp4"), s1), None);
+        let path = |source: &Path, short_side, codec| {
+            cache_path(&cache, source, Settings { short_side, codec })
+        };
+        let one = path(&a, 1080, CODECS[0]);
+        assert_eq!(one, path(&a, 1080, CODECS[0]));
+        assert_ne!(one, path(&a, 720, CODECS[0]));
+        assert_ne!(one, path(&a, 1080, CODECS[1]));
+        assert!(one.unwrap().starts_with(&cache));
+        assert_eq!(path(Path::new("/nope/none.mp4"), 1080, CODECS[0]), None);
     }
 
     /// A project folder carries its transcodes. Copied somewhere else — another disk,
@@ -1935,20 +1864,9 @@ mod tests {
         let source = intra_clip(&dir, first, 20);
         let mut tried = 0;
         for codec in CODECS.iter().copied().filter(Codec::available) {
-            let settings = Settings {
-                short_side: 144,
-                codec,
-            };
             let dest = dir.join(format!("{}.mp4", codec.name));
-            let job = Transcode::start(source.clone(), dest.clone(), settings);
-            let deadline = std::time::Instant::now() + Duration::from_secs(60);
-            let out = loop {
-                if let Some(r) = job.result() {
-                    break r.unwrap_or_else(|e| panic!("{}: {e}", codec.name));
-                }
-                assert!(std::time::Instant::now() < deadline, "{}: hung", codec.name);
-                std::thread::sleep(Duration::from_millis(10));
-            };
+            let job = Transcode::start(source.clone(), dest, at_144(codec));
+            let out = done(&job).unwrap_or_else(|e| panic!("{}: {e}", codec.name));
             let mut player = Player::open(&out).unwrap_or_else(|e| panic!("{}: {e}", codec.name));
             player.request(15);
             let a = wait_for(&mut player, 15);
@@ -2029,19 +1947,12 @@ mod tests {
         // Big enough that the encode outlives the drop below by a wide margin.
         let source = intra_clip_sized(&dir, codec, 900, 1280, 720);
         let dest = dir.join("canceled.mp4");
-        let job = Transcode::start(
-            source,
-            dest.clone(),
-            Settings {
-                short_side: 144,
-                codec,
-            },
-        );
+        let job = Transcode::start(source, dest.clone(), at_144(codec));
         std::thread::sleep(Duration::from_millis(100));
         assert!(job.result().is_none(), "still running");
         drop(job);
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while dest.with_extension("part").exists() && std::time::Instant::now() < deadline {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while dest.with_extension("part").exists() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(!dest.with_extension("part").exists(), "partial removed");

@@ -315,7 +315,7 @@ impl Track {
     ///
     /// What a seek needs: a window to analyze at the destination, with nothing carried over
     /// from where the playhead was before.
-    pub fn window_ending_at(&self, t: f64, out: &mut Vec<f32>) {
+    fn window_ending_at(&self, t: f64, out: &mut Vec<f32>) {
         let end = self.index(t);
         let start = end.saturating_sub(FFT_SIZE);
         let mut have = Vec::new();
@@ -546,8 +546,6 @@ pub struct Read {
     pub analysis: Analysis,
     /// Empty in the ordinary frame, which is why it costs no allocation there.
     pub crossings: Vec<Placed>,
-    /// Crossings lost because the consumer fell more than `CROSSING_LOG` behind.
-    pub dropped: u64,
 }
 
 /// An analyzer following something that plays, handed each stretch of it in turn.
@@ -581,7 +579,6 @@ impl Listener {
         Read {
             analysis,
             crossings: Vec::new(),
-            dropped: 0,
         }
     }
 
@@ -591,7 +588,7 @@ impl Listener {
         // position can be turned into an offset inside it.
         let base = self.analyzer.samples_seen();
         let analysis = self.analyzer.push(sound);
-        let (edges, dropped) = analysis.crossings.since(self.seen);
+        let (edges, _) = analysis.crossings.since(self.seen);
         let crossings = edges
             .map(|c| Placed {
                 band: c.band,
@@ -603,7 +600,6 @@ impl Listener {
         Read {
             analysis,
             crossings,
-            dropped,
         }
     }
 }
@@ -792,7 +788,6 @@ impl Reader {
             return Read {
                 analysis: Analysis::default(),
                 crossings: Vec::new(),
-                dropped: 0,
             };
         }
         let previous = self.at;

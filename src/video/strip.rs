@@ -28,7 +28,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// How tall one picture is.
-pub const TALL: u32 = 64;
+const TALL: u32 = 64;
 
 /// How wide one may be. A file wider or narrower than this allows is squeezed, and drawn at its
 /// own shape.

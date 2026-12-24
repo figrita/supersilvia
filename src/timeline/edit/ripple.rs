@@ -8,12 +8,13 @@
 //! changed by that. Those keys are not the timeline's own, so each edit is given them to move.
 //!
 //! **The film** is one row ([`film`]), and only an edit of a clip on it, or of one linked to such a
-//! clip, does either. An edit of anything else is [`super`]'s own, and so is every move.
+//! clip, does either. An edit of anything else is [`super`]'s own, and so is every move, and every
+//! edit that is given no keys.
 
 use super::commands::frozen;
 use super::{
     Change, Lifted, Seated, asked, beside, clear_from, crosses, given, meeting, nearest, restating,
-    seated, trimmed,
+    seated, seats, trimmed,
 };
 use crate::timeline::automation::Automations;
 use crate::timeline::curve::Curve;
@@ -23,7 +24,7 @@ use crate::timeline::{
 use std::collections::{BTreeSet, HashMap};
 
 /// Where `at` is with the frames `from` up to `to` taken out: what was among them is on the cut.
-pub fn taken_out(at: Frames, (from, to): (Frames, Frames)) -> Frames {
+fn taken_out(at: Frames, (from, to): (Frames, Frames)) -> Frames {
     if at < to {
         at.min(from)
     } else {
@@ -32,7 +33,7 @@ pub fn taken_out(at: Frames, (from, to): (Frames, Frames)) -> Frames {
 }
 
 /// Where `at` is with `long` frames put in at `from`.
-pub fn put_in(at: Frames, from: Frames, long: Frames) -> Frames {
+fn put_in(at: Frames, from: Frames, long: Frames) -> Frames {
     if at < from { at } else { at + long }
 }
 
@@ -186,11 +187,6 @@ fn marks(was: &[Mark], when: impl Fn(Frames) -> Frames) -> Vec<Mark> {
 /// Everything that is different in `then`, which came of `now`: what a moment of a drag has left to
 /// change, where the drag moves more than the hand has.
 pub fn between(now: &Timeline, then: &Timeline) -> Vec<Change> {
-    let seats = |timeline: &'_ Timeline| -> HashMap<ClipId, (RowId, Clip)> {
-        let rows = timeline.rows.iter();
-        let clips = rows.flat_map(|row| row.clips.iter().map(|c| (c.id, (row.id, c.clone()))));
-        clips.collect()
-    };
     let (was, is) = (seats(now), seats(then));
     let all = was.keys().chain(is.keys());
     let other = all.filter(|id| was.get(id) != is.get(id)).copied();
@@ -240,14 +236,15 @@ const AHEAD: Frames = FURTHEST / 2;
 
 /// What `edit` does to a clip and what is linked to it where nothing is in their way, with time
 /// taken out or put in at that `end` of it for as much shorter or longer as that has it. The clip
-/// begins where it did. `None` where it is not the film's.
+/// begins where it did. `None` where it is not the film's or there are no `keys`.
 fn resized(
     timeline: &Timeline,
     id: ClipId,
     end: End,
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
     edit: impl Fn(&Timeline) -> Vec<Change>,
 ) -> Option<Vec<Change>> {
+    let keys = keys?;
     let timeline = &*timeline.unlocked();
     let hand = group(timeline, id);
     let (clip, at) = shot(timeline, &hand, end)?;
@@ -286,7 +283,7 @@ fn resized(
 pub fn resizing(
     timeline: &Timeline,
     id: ClipId,
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
     edit: impl Fn(&Timeline) -> Vec<Change>,
 ) -> Vec<Change> {
     resized(timeline, id, End::Finish, keys, &edit).unwrap_or_else(|| edit(timeline))
@@ -297,7 +294,7 @@ pub fn replacing(
     timeline: &Timeline,
     id: ClipId,
     (source, shape): (&Source, Shape),
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
 ) -> Vec<Change> {
     resizing(timeline, id, keys, |timeline| {
         super::replacing(timeline, id, source, shape)
@@ -311,7 +308,7 @@ pub fn trimming(
     id: ClipId,
     end: End,
     to: Frames,
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
     let trimmed = resized(timeline, id, end, keys, |alone| {
@@ -327,7 +324,7 @@ pub fn stretching(
     id: ClipId,
     end: End,
     to: Frames,
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
     let stretched = resized(timeline, id, End::Finish, keys, |alone| {
@@ -355,12 +352,15 @@ pub fn under(timeline: &Timeline, ids: &BTreeSet<ClipId>, end: End, at: Frames) 
 pub fn removing(
     timeline: &Timeline,
     ids: &BTreeSet<ClipId>,
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
 ) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
     let gone = timeline.with_links(ids);
     let removed = super::removing(timeline, &gone);
-    let (Some(film), Ok(then)) = (film(timeline), timeline.apply(&removed)) else {
+    let (Some(keys), Some(film)) = (keys, film(timeline)) else {
+        return removed;
+    };
+    let Ok(then) = timeline.apply(&removed) else {
         return removed;
     };
     let mut out: Vec<Time> = Vec::new();
@@ -384,9 +384,15 @@ pub fn removing(
 
 /// Close the empty stretch of a row that `at` is in ([`super::closing`]): on the film the time it is
 /// goes with it.
-pub fn closing(timeline: &Timeline, row: RowId, at: Frames, keys: &mut Automations) -> Vec<Change> {
+pub fn closing(
+    timeline: &Timeline,
+    row: RowId,
+    at: Frames,
+    keys: Option<&mut Automations>,
+) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
-    let Some(film) = film(timeline).filter(|film| film.id == row) else {
+    let film = film(timeline).filter(|film| film.id == row);
+    let (Some(keys), Some(film)) = (keys, film) else {
         return super::closing(timeline, row, at);
     };
     let next = film.clips.iter().find(|c| c.end() > at);
@@ -433,14 +439,15 @@ pub fn placing(
     timeline: &Timeline,
     media: &[(Source, Shape)],
     (at, level): (Frames, usize),
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
 ) -> Put {
     let open = &*timeline.unlocked();
     let mut sources = media.iter().map(|(source, _)| source);
     let first = sources.find(|source| source.kind() == RowKind::Picture);
     let goes = first.filter(|first| !is_words(first));
     let goes = goes.map(|first| nearest(open, first, level));
-    let Some((_, film)) = film_at(open).filter(|(level, _)| goes == Some(*level)) else {
+    let film = film_at(open).filter(|(level, _)| goes == Some(*level));
+    let (Some(keys), Some((_, film))) = (keys, film) else {
         return super::placing(timeline, media, at, level);
     };
     let at = cut(film, at);
@@ -457,10 +464,10 @@ pub fn adding(
     timeline: &Timeline,
     media: &[(Source, Shape)],
     from: Frames,
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
 ) -> Put {
     let seen = media.iter().any(|(s, _)| s.kind() == RowKind::Picture);
-    match film_at(timeline).filter(|_| seen) {
+    match film_at(timeline).filter(|_| seen && keys.is_some()) {
         Some((level, film)) => placing(timeline, media, (past(film, from), level), keys),
         None => super::placing(timeline, media, clear_from(timeline, media, from), 0),
     }
@@ -474,8 +481,13 @@ fn past(film: &Row, at: Frames) -> Frames {
 
 /// Copies of what was lifted as [`Lifted::pasted`] puts them down, and where some go on the film, in
 /// at `at` or after the clip that is on it there.
-pub fn pasting(timeline: &Timeline, lifted: &Lifted, at: Frames, keys: &mut Automations) -> Put {
-    let pasted = pasted(&timeline.unlocked(), lifted, at.max(0), keys);
+pub fn pasting(
+    timeline: &Timeline,
+    lifted: &Lifted,
+    at: Frames,
+    keys: Option<&mut Automations>,
+) -> Put {
+    let pasted = keys.and_then(|keys| pasted(&timeline.unlocked(), lifted, at.max(0), keys));
     pasted.unwrap_or_else(|| lifted.pasted(timeline, at))
 }
 
@@ -514,9 +526,14 @@ fn pasted(timeline: &Timeline, lifted: &Lifted, at: Frames, keys: &mut Automatio
 
 /// Copies of `ids` and what is linked to them, in right after the last of them that is on the film,
 /// or after them all.
-pub fn duplicating(timeline: &Timeline, ids: &BTreeSet<ClipId>, keys: &mut Automations) -> Put {
+pub fn duplicating(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    keys: Option<&mut Automations>,
+) -> Put {
     let all = timeline.with_links(ids);
-    let mut shots = film(timeline).into_iter().flat_map(|row| &row.clips);
+    let film = film(timeline).filter(|_| keys.is_some());
+    let mut shots = film.into_iter().flat_map(|row| &row.clips);
     let shot = shots.rfind(|c| all.contains(&c.id));
     let ends = timeline.clips().filter(|c| all.contains(&c.id));
     let end = shot.map(Clip::end).or(ends.map(Clip::end).max());
@@ -528,13 +545,14 @@ pub fn freezing(
     timeline: &Timeline,
     id: ClipId,
     at: Frames,
-    keys: &mut Automations,
+    keys: Option<&mut Automations>,
 ) -> Option<(Vec<Change>, ClipId)> {
     let open = &*timeline.unlocked();
     let (halves, row, still) = frozen(open, id, at)?;
-    if film(&halves).is_none_or(|film| film.id != row) {
+    let film = film(&halves).filter(|film| film.id == row);
+    let (Some(keys), Some(_)) = (keys, film) else {
         return super::freezing(timeline, id, at);
-    }
+    };
     let (name, long) = (still.id, still.length);
     let time = [Time::In(at, long)];
     let then = moved(&halves, halves.clone(), None, &time, keys);

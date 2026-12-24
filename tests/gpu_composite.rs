@@ -2,7 +2,7 @@
 
 //! A timeline's picture, laid together on the GPU and read back: where a layer goes and what is
 //! cut from it, its edges, its opacity, the nine modes over an opaque and a half-transparent
-//! ground and against Layer Blend itself, the eight ways across, the order of layers, which
+//! ground and against Layer Blend itself, a cross-fade, the order of layers, which
 //! frame of an Output is shown, a size changed, a supersampled render and what is read back.
 //!
 //! The expected values are worked out by hand. A frame's rows are bottom first, so [`Seen::at`]
@@ -203,20 +203,45 @@ impl Bench {
     fn patch(&mut self, patch: Patch) -> Shot {
         let node = patch.node;
         self.patches.push(patch);
+        self.link(node, |bench, send| {
+            let mut tick = bench.job(0.0, laid(TL, (8, 8), Vec::new(), OutputMode::Suspended));
+            for out in tick.outputs.iter_mut().filter(|o| o.node == node && send) {
+                out.shader = bench.patches.last().map(|p| Arc::clone(&p.shader));
+            }
+            tick
+        });
+        shot(Picture::Output(node))
+    }
+
+    /// Draw `job` until `node` is linked, told whether it is to send the shader: the first does.
+    fn link(&mut self, node: NodeId, job: impl Fn(&Self, bool) -> FrameJob) {
         let mut send = true;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while send || self.renderer.is_linking(node) {
-            let mut tick = self.job(0.0, laid(TL, (8, 8), Vec::new(), OutputMode::Suspended));
-            for out in tick.outputs.iter_mut().filter(|o| o.node == node && send) {
-                out.shader = self.patches.last().map(|p| Arc::clone(&p.shader));
-            }
+            let tick = job(self, send);
             self.renderer.draw(&tick);
             drain(&self.gpu);
             send = false;
             assert!(std::time::Instant::now() < deadline, "it never linked");
         }
         assert_eq!(self.renderer.errors.get(&node), None);
-        shot(Picture::Output(node))
+    }
+
+    /// The one frame of a render of `size` that is drawn `scale` times as large.
+    fn film(&mut self, (w, h): (u32, u32), scale: u32, layers: &[Layer]) -> Vec<[u8; 4]> {
+        for (on, mode) in [(true, DRAW), (false, OutputMode::Suspended)] {
+            let set = (self.renderer).set_capturing(TL, on, scale, Alpha::Straight);
+            assert!(set);
+            let size = (w * scale, h * scale);
+            let timeline = OutputJob {
+                scale,
+                ..laid(TL, size, layers.to_vec(), mode)
+            };
+            self.renderer.draw(&self.job(0.0, timeline));
+        }
+        let frames = self.renderer.take_captured(TL);
+        assert_eq!(frames.len(), 1, "{scale}");
+        frames[0].as_chunks::<4>().0.to_vec()
     }
 
     /// Publish a picture of the timeline's own: `rows` top first, each a color a pixel.
@@ -331,6 +356,19 @@ fn across(first: Shot, second: Shot, amount: f32) -> Layer {
         }),
         ..normal(first)
     }
+}
+
+/// A picture whose pixels are all unlike the ones beside them, top row first and premultiplied:
+/// solid, or each as much there as it happens to be.
+fn noise(width: usize, height: usize, solid: bool) -> Vec<Vec<[u8; 4]>> {
+    let texel = |i: usize| {
+        let bits = (i as u32 + 1).wrapping_mul(2_654_435_761);
+        let [r, g, b, a] = (bits ^ (bits >> 15)).to_ne_bytes();
+        let a = if solid { 255 } else { a };
+        [r.min(a), g.min(a), b.min(a), a]
+    };
+    let row = |y| (0..width).map(move |x| texel(y * width + x)).collect();
+    (0..height).map(row).collect()
 }
 
 /// `width` by `height`: red at the top left, green at the top right, blue at the bottom left and
@@ -489,21 +527,11 @@ fn a_turn_is_counter_clockwise() {
 #[test]
 fn a_plain_layer_is_drawn_as_any_is() {
     let mut bench = Bench::new(&[]);
-    let noise = |width: usize, height: usize| -> Vec<Vec<[u8; 4]>> {
-        let texel = |i: usize| {
-            let [r, g, b, a] = ((i * 7919 + 1) as u32)
-                .wrapping_mul(2_654_435_761)
-                .to_ne_bytes();
-            [r.min(a), g.min(a), b.min(a), a]
-        };
-        let row = |y| (0..width).map(move |x| texel(y * width + x)).collect();
-        (0..height).map(row).collect()
-    };
-    let ground = shot(bench.publish("ground", &noise(48, 32)));
-    let picture = shot(bench.publish("picture", &noise(48, 32)));
+    let ground = shot(bench.publish("ground", &noise(48, 32, false)));
+    let picture = shot(bench.publish("picture", &noise(48, 32, false)));
     let large = Shot {
         fit: Fit::Fill,
-        ..shot(bench.publish("large", &noise(240, 160)))
+        ..shot(bench.publish("large", &noise(240, 160, false)))
     };
     let placed = Shot {
         at: [0.2, -0.1],
@@ -817,46 +845,25 @@ fn a_clip_at_its_own_size_is_what_a_video_node_draws() {
         let (graph, video, out) = gpu::one_node("video");
         let shader = Arc::new(compile::wgsl::build(&graph, out).expect("connected"));
         let mut bench = Bench::new(&[]);
-        let mut state = 0x9E37_79B9_u32;
-        let mut noise = || {
-            state ^= state << 13;
-            state ^= state >> 17;
-            state ^= state << 5;
-            state
-        };
-        let bytes: Vec<u8> = (0..width * height)
-            .flat_map(|_| {
-                let [r, g, b, a] = noise().to_ne_bytes();
-                let a = if alpha { a } else { 255 };
-                [r.min(a), g.min(a), b.min(a), a]
-            })
-            .collect();
+        let rows = noise(width as usize, height as usize, !alpha);
         let port = PortRef::new(video, "frame");
         let frame = Arc::new(Frame {
             width,
             height,
-            pixels: Pixels::Bytes(bytes),
+            pixels: Pixels::Bytes(rows.concat().concat()),
         });
         bench.sources.push((port, frame));
         let size = (width, height);
         let layers = vec![normal(shot(Picture::Source(port)))];
-        let mut send = true;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while send || bench.renderer.is_linking(out) {
-            let values = resolved(&graph, &shader);
+        let both = |bench: &Bench, send| {
             let mut both = bench.job(0.0, laid(TL, size, layers.clone(), DRAW));
+            let values = resolved(&graph, &shader);
             both.outputs
                 .push(job(out, size, &shader, send, DRAW, values));
-            bench.renderer.draw(&both);
-            drain(&bench.gpu);
-            send = false;
-            assert!(std::time::Instant::now() < deadline, "it never linked");
-        }
-        let mut both = bench.job(0.0, laid(TL, size, layers, DRAW));
-        let values = resolved(&graph, &shader);
-        both.outputs
-            .push(job(out, size, &shader, false, DRAW, values));
-        bench.renderer.draw(&both);
+            both
+        };
+        bench.link(out, both);
+        bench.renderer.draw(&both(&bench, false));
         drain(&bench.gpu);
         let node = bench.renderer.read_output(out).expect("drawn").2;
         let clip = bench.renderer.read_output(TL).expect("drawn").2;
@@ -1123,22 +1130,7 @@ fn an_inverted_lens_inverts_what_is_beneath_its_clip() {
 #[test]
 fn a_lens_clip_lines_up_with_what_it_covers() {
     let mut bench = Bench::new(&[]);
-    let noise: Vec<Vec<[u8; 4]>> = (0..72_u32)
-        .map(|y| {
-            let at = |x: u32| {
-                (x * 7919 + y * 104_729)
-                    .wrapping_mul(2_654_435_761)
-                    .to_ne_bytes()
-            };
-            (0..128)
-                .map(|x| {
-                    let [r, g, b, _] = at(x);
-                    [r, g, b, 255]
-                })
-                .collect()
-        })
-        .collect();
-    let ground = normal(shot(bench.publish("frame", &noise)));
+    let ground = normal(shot(bench.publish("frame", &noise(128, 72, true))));
     let plain = bench.draw((128, 72), vec![ground.clone()]);
     let same = bench.lens(&mut patching(), &[], (128, 72));
     let half = Shot {
@@ -1511,15 +1503,7 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
 #[test]
 fn a_supersampled_render_keeps_what_is_at_its_own_size() {
     let mut bench = Bench::new(&[]);
-    let byte = |x: u32, y: u32| {
-        let [r, g, b, _] = (x * 7919 + y * 104_729 + 1)
-            .wrapping_mul(2_654_435_761)
-            .to_ne_bytes();
-        [r, g, b, 255]
-    };
-    let rows: Vec<Vec<[u8; 4]>> = (0..18)
-        .map(|y| (0..32).map(|x| byte(x, y)).collect())
-        .collect();
+    let rows = noise(32, 18, true);
     let picture = shot(bench.publish("frame", &rows));
     let own = Shot {
         fit: Fit::Own,
@@ -1532,24 +1516,7 @@ fn a_supersampled_render_keeps_what_is_at_its_own_size() {
         ("under a Lens", vec![normal(picture), normal(lens)]),
     ] {
         for scale in [1, 2, 4] {
-            let timeline = |mode| OutputJob {
-                scale,
-                ..laid(TL, (32 * scale, 18 * scale), layers.clone(), mode)
-            };
-            assert!(
-                bench
-                    .renderer
-                    .set_capturing(TL, true, scale, Alpha::Straight)
-            );
-            bench.renderer.draw(&bench.job(0.0, timeline(DRAW)));
-            bench
-                .renderer
-                .set_capturing(TL, false, scale, Alpha::Straight);
-            bench
-                .renderer
-                .draw(&bench.job(0.0, timeline(OutputMode::Suspended)));
-            let frames = bench.renderer.take_captured(TL);
-            let film = frames[0].as_chunks::<4>().0;
+            let film = bench.film((32, 18), scale, &layers);
             for (i, (got, want)) in film.iter().zip(rows.iter().flatten()).enumerate() {
                 let off = got.iter().zip(want).any(|(g, w)| g.abs_diff(*w) > 1);
                 assert!(
@@ -1700,22 +1667,7 @@ fn a_supersampled_render_comes_back_at_its_own_size() {
     // The multiplied one covers the lower half: 16 across and 16 tall about y = 2, cut to 8.
     let layers = vec![normal(shot(picture)), layer(low, Blend::Multiply)];
     for scale in [1, 2, 4] {
-        let set = |renderer: &mut Renderer, on| {
-            assert!(renderer.set_capturing(TL, on, scale, Alpha::Straight));
-        };
-        set(&mut bench.renderer, true);
-        let timeline = |mode| OutputJob {
-            scale,
-            ..laid(TL, (16 * scale, 8 * scale), layers.clone(), mode)
-        };
-        bench.renderer.draw(&bench.job(0.0, timeline(DRAW)));
-        set(&mut bench.renderer, false);
-        bench
-            .renderer
-            .draw(&bench.job(0.0, timeline(OutputMode::Suspended)));
-        let frames = bench.renderer.take_captured(TL);
-        assert_eq!(frames.len(), 1, "{scale}");
-        let film = frames[0].as_chunks::<4>().0;
+        let film = bench.film((16, 8), scale, &layers);
         assert_eq!(film.len(), 16 * 8);
         let at = |x: usize, y: usize| film[y * 16 + x];
         assert_eq!(at(2, 0), [255, 0, 0, 255], "{scale}: the top left");

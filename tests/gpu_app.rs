@@ -21,6 +21,8 @@
 
 #[path = "common/gpu.rs"]
 mod gpu;
+#[path = "common/media.rs"]
+mod media;
 
 use eframe::egui;
 use supersilvia::render::{Gpu, shared};
@@ -687,32 +689,9 @@ fn a_clip_renders_the_same_twice_to_the_byte() {
 /// Two seconds of a moving ball, 60 frames at 30 fps, encoded into `root` with the box's own
 /// hardware encoder; `None` where there is none.
 fn ball_clip(root: &std::path::Path) -> Option<std::path::PathBuf> {
-    use gstreamer as gst;
-    use gstreamer::prelude::*;
-    use supersilvia::video::clip::Codec;
-
-    let codec = Codec::probe()?;
+    let codec = supersilvia::video::clip::Codec::probe()?;
     let source = root.join("ball.mp4");
-    gst::init().unwrap();
-    let encode = gst::parse::launch(&format!(
-        "videotestsrc pattern=ball num-buffers=60 \
-         ! video/x-raw,width=320,height=240,framerate=30/1 ! videoconvert \
-         ! {} ! mp4mux ! filesink location=\"{}\"",
-        codec.encode_chain(),
-        source.display()
-    ))
-    .unwrap();
-    supersilvia::platform::video::one_display(&encode);
-    encode.set_state(gst::State::Playing).unwrap();
-    encode
-        .bus()
-        .unwrap()
-        .timed_pop_filtered(
-            gst::ClockTime::from_seconds(30),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        )
-        .expect("encode finished");
-    encode.set_state(gst::State::Null).unwrap();
+    media::film(&source, &codec, 60, (320, 240));
     Some(source)
 }
 

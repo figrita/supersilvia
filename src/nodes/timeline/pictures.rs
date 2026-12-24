@@ -3,9 +3,9 @@
 //! The pictures of a timeline's clips: what is open, and the frame each is at.
 //!
 //! **Every clip on screen has a slot of its own**, a port the renderer finds its texture under,
-//! and holds it for as long as it plays. A slot holds one decoder, one still, one picture of
-//! words or one color. The clips that come next have theirs before they are seen, so a cut finds
-//! its first frame decoded and uploaded.
+//! and holds it for as long as it plays. A slot holds one decoder, one still or one picture of
+//! words. The clips that come next have theirs before they are seen, so a cut finds its first
+//! frame decoded and uploaded.
 //!
 //! **A decoder belongs to a file and not to a clip.** A clip that wants one takes the nearest one
 //! open on its file: its own while it plays, the one that was waiting for it at a cut, and the
@@ -18,7 +18,7 @@
 //! Nothing here waits. What is not ready is [`State::Coming`], and what a render holds for is
 //! [`Pictures::waiting`].
 
-use super::near::{Near, Want};
+use super::near::{Near, Want, away};
 use crate::nodes::Frame;
 use crate::timeline::{ClipId, Knob, RowKind, Source, Timeline};
 use crate::video::clip::{Codec, Settings};
@@ -262,10 +262,8 @@ impl Pictures {
         if self.films.values().any(busy) {
             return;
         }
-        let frame = near.frame;
-        let away = |clip: &crate::timeline::Clip| (clip.start - frame).max(frame - clip.end());
         let next = clips()
-            .filter_map(|clip| Some((away(clip), video(&clip.source)?)))
+            .filter_map(|clip| Some((away(clip, near.frame), video(&clip.source)?)))
             .filter(|(_, file)| self.films.get(file).is_none_or(Film::is_raw))
             .filter(|(_, file)| (folder.resolve)(file).is_some())
             .min_by_key(|(away, _)| *away);
@@ -625,6 +623,7 @@ impl Pictures {
             }
         }
     }
+
     /// Where the picture of a clip on the frame is, or of one a patch is made of beside it.
     pub fn of(&self, clip: ClipId) -> State {
         self.there.get(&clip).copied().unwrap_or(State::Nowhere)

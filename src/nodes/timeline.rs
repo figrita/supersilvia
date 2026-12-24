@@ -119,18 +119,13 @@ impl Player {
         }
     }
 
-    /// The ports the picture on screen is made of, and the patches on it.
+    /// The ports the picture on screen is made of, with those of the patches on it.
     fn on_screen(&self) -> BTreeSet<&'static str> {
-        let shots = self.layers.layers.iter().flat_map(|layer| {
-            let over = layer.over.as_ref().map(|over| &over.shot);
-            std::iter::once(&layer.shot).chain(over)
-        });
-        let port = |picture| match picture {
+        let shots = (self.layers.shots()).filter_map(|(_, shot)| match shot.picture {
             Picture::Source(port) => Some(port.key),
             Picture::Output(_) => None,
-        };
+        });
         let feeds = self.layers.feeds.iter().map(|feed| feed.picture.key);
-        let shots = shots.filter_map(|shot| port(shot.picture));
         shots.chain(feeds).collect()
     }
 

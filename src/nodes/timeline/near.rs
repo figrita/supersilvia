@@ -190,7 +190,7 @@ fn about(row: &Row, frame: Frames, fps: Fps) -> impl Iterator<Item = &Clip> {
 }
 
 /// How far a clip is from `frame`, and nothing where it is on it.
-fn away(clip: &Clip, frame: Frames) -> Frames {
+pub fn away(clip: &Clip, frame: Frames) -> Frames {
     (clip.start - frame).max(frame - clip.end()).max(0)
 }
 
