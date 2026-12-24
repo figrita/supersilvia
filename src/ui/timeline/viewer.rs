@@ -250,9 +250,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         theme.text_muted(),
     );
 
-    // The document is closed while a render runs, and the timeline while a voice is recorded. A
-    // choice that is tried is seen by itself.
-    if view.open() && !view.trying {
+    // The document is closed while a render runs, and the timeline while a voice is recorded.
+    if view.open() {
         handles(ui, desk, view, on, out);
     } else {
         (desk.viewer.hold, desk.viewer.cutting) = (None, None);

@@ -34,11 +34,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, within: Rect, 
     };
     let kind = WorkspaceKind::Video;
     let asked = browse::show(ui, &mut adding.browser, within, view.theme, false, kind);
-    let there = |slug| (slug, adding.over);
-    if asked.chosen.is_none() && !asked.dismissed {
-        out.pointed = asked.pointed.map(there);
-        return;
+    out.effect = asked.chosen.map(|slug| (slug, adding.over));
+    if asked.chosen.is_some() || asked.dismissed {
+        desk.adding = None;
     }
-    out.effect = asked.chosen.map(there);
-    desk.adding = None;
 }

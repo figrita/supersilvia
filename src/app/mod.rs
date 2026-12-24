@@ -65,7 +65,6 @@ mod show;
 mod stopped;
 mod tabs;
 mod timeline;
-mod trying;
 mod undo;
 
 use document::Document;
@@ -282,8 +281,6 @@ pub struct App {
     media_list: crate::ui::maininput::Narrowed,
     /// Which part of each file is marked for use, and the one under the pointer.
     skims: crate::ui::skim::Skims,
-    /// The choice under the pointer, shown before it is made.
-    trying: trying::Trying,
 }
 
 /// Where the project on screen lives.
@@ -533,7 +530,6 @@ impl App {
             main_input_picker: None,
             media_list: crate::ui::maininput::Narrowed::default(),
             skims: crate::ui::skim::Skims::default(),
-            trying: trying::Trying::default(),
         };
         // A project always shows a tab, and a scratch one has never recorded a session.
         app.project.reconcile(app.doc.graph());
@@ -542,10 +538,9 @@ impl App {
         app
     }
 
-    /// Hand the synth the graph to tick over: the one place the document's crosses, in place of
-    /// whatever was tried on it. See [`SynthLink::publish_graph`].
+    /// Hand the synth the graph to tick over: the one place it crosses. See
+    /// [`SynthLink::publish_graph`].
     pub(super) fn publish_graph(&mut self) {
-        self.forget_tried();
         self.link.publish_graph(self.doc.shared());
     }
 
@@ -1148,7 +1143,7 @@ impl App {
     fn with_link<R>(&mut self, f: impl FnOnce(&mut SynthLink, &link::Session<'_>) -> R) -> R {
         self.face();
         let seen = self.seen();
-        let mut session = session(
+        let session = session(
             &self.doc,
             &self.project,
             &self.prefs,
@@ -1156,9 +1151,6 @@ impl App {
             self.mix_display,
             seen,
         );
-        if let Some(tried) = self.trying.graph() {
-            (session.graph, session.shape) = tried;
-        }
         f(&mut self.link, &session)
     }
 

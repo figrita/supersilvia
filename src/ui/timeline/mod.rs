@@ -61,8 +61,6 @@ pub struct View<'a> {
     /// The clips last copied.
     pub clipboard: Clipboard<'a>,
     pub voice: Voice<'a>,
-    /// The picture has a choice on it that is not made, so what is laid over it is not of it.
-    pub trying: bool,
 }
 
 impl View<'_> {
@@ -283,8 +281,6 @@ pub struct Drawn {
     pub patch: Option<ClipId>,
     /// An effect to put on, by the kind of node it is, and where.
     pub effect: Option<(&'static str, Beneath)>,
-    /// One that is pointed at and not chosen, to be seen on the picture for as long as it is.
-    pub pointed: Option<(&'static str, Beneath)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.

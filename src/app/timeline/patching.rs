@@ -51,11 +51,21 @@ impl App {
         if self.refuse_while_rendering() {
             return;
         }
-        let next = self.timeline_of(timeline).map(|held| held.next());
-        let Some((command, next)) = self.effect_over(timeline, slug, over).zip(next) else {
+        let Some(held) = self.timeline_of(timeline) else {
             return;
         };
-        if let Err(e) = self.apply(command) {
+        let made = self.apply(Command::AddWorkspace {
+            name: self.free_name(crate::nodes::label_of(slug)),
+            kind: WorkspaceKind::Video,
+            layout: self.prefs.get().default_layout,
+            seed: Seed::Effect {
+                slug,
+                timeline,
+                over,
+                size: held.frame,
+            },
+        });
+        if let Err(e) = made {
             self.fail(format!("no effect was added: {e}"));
             return;
         }
@@ -65,28 +75,8 @@ impl App {
             nodes.any(|(_, node)| node.def.outline.is_some())
         });
         // The clip it made is the first thing named after all there was.
-        self.desk_mut(timeline).choose_effect(ClipId(next), cuts);
-    }
-
-    /// The edit that puts an effect there.
-    pub(super) fn effect_over(
-        &self,
-        timeline: NodeId,
-        slug: &'static str,
-        over: Beneath,
-    ) -> Option<Command> {
-        let size = self.timeline_of(timeline)?.frame;
-        Some(Command::AddWorkspace {
-            name: self.free_name(crate::nodes::label_of(slug)),
-            kind: WorkspaceKind::Video,
-            layout: self.prefs.get().default_layout,
-            seed: Seed::Effect {
-                slug,
-                timeline,
-                over,
-                size,
-            },
-        })
+        self.desk_mut(timeline)
+            .choose_effect(ClipId(held.next()), cuts);
     }
 
     fn timeline_of(&self, node: NodeId) -> Option<Arc<Timeline>> {

@@ -1519,13 +1519,6 @@ impl Renderer {
         self.errors.clear();
     }
 
-    /// Let go of the worlds of these nodes, whose ids are other nodes' now. A program and a
-    /// texture are told apart by what is in them.
-    pub fn forget_nodes(&mut self, gone: &HashSet<NodeId>) {
-        self.sims.forget_nodes(gone);
-        self.inlets.retain(|(node, _), _| !gone.contains(node));
-    }
-
     /// Put the live show's GPU state aside for a render: every simulation's world
     /// ([`sims::Sims::park`]) now, and every Output's latest frame, which feedback reads next,
     /// copied in the prelude of the next draw, before the render's first frame blanks or

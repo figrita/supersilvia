@@ -204,7 +204,6 @@ impl App {
                 chosen: input.as_deref(),
                 now: self.voice_on(node),
             },
-            trying: self.is_trying(),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -236,10 +235,6 @@ impl App {
         }
         if let Some((slug, over)) = out.effect {
             self.add_effect(node, slug, over);
-        }
-        let pointed = out.pointed;
-        if let Some(edit) = pointed.and_then(|(slug, over)| self.effect_over(node, slug, over)) {
-            self.point_at(edit);
         }
         if let Some(ask) = out.voice {
             self.answer_voice(node, ask);

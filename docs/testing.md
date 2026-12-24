@@ -193,8 +193,6 @@ Blend, the eight ways across, a push with no seam, a zoom with no edge, this tic
 Lens has beneath its clip and that it lines up; its ignored test prints what ten layers cost),
 `gpu_clip.rs` (a clip shown through a patch: what the Clip node has, where the Output's picture goes,
 several through one with a transition and with a trail, off the clip, with a Lens, read by a Tap),
-`gpu_trying.rs` (the whole app under a pointer, with its pictures read back: an effect pointed at and
-not chosen),
 `gpu_timeline.rs` (a timeline's film from a project that was never played, and its sound),
 `gpu_sims.rs` (the slime mold's kernels and the fluid's: projection, walls and Wrap, one
 clock making one fluid, a layer through a new size and a park, an inlet reading this tick's

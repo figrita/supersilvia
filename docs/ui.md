@@ -4792,15 +4792,6 @@ picture and gives one, which `nodes::attach::effects` asks of every node's ports
 **An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
 does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.
 
-**The effect under the pointer is seen before it is chosen** (`app/trying.rs`). It, or the one the
-arrow keys or the typed words went to, is on the picture as it would be if it were chosen, and
-choosing it changes nothing more. It is pointed at for a tenth of a second first, so a pointer on
-its way down the list builds nothing, and what was seen last stays until the next one is ready.
-Leaving the list brings the picture back at once, and so does `Escape`, which closes the list too.
-The clip's handles are away while something is tried. Undo, the unsaved mark, a save and a copy know
-nothing of it, and nothing is tried while a picture goes anywhere but the editor: into a window of
-its own, to another app, into a recording or a render. The playhead stays where it is.
-
 **A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
 clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
 patch is.
