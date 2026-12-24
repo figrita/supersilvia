@@ -269,6 +269,11 @@ pub const TABLE: &[Group] = &[
             ),
             gesture(
                 Modifiers::ALT,
+                "drag a clip",
+                "Leave it and take a copy along",
+            ),
+            gesture(
+                Modifiers::ALT,
                 "drag an end",
                 "Play the clip faster or slower to fit",
             ),
