@@ -88,6 +88,12 @@ fn it_is_as_long_as_the_range_there_is() {
 }
 
 #[test]
+fn it_does_not_make_the_film_longer() {
+    let t = timeline(&[(0, 90)], &[], false);
+    assert_eq!(put(&t, None, 20), (0, 2, (20, 90)));
+}
+
+#[test]
 fn it_goes_behind_the_captions() {
     let t = timeline(&[(0, 300)], &[], true);
     assert_eq!(put(&t, Some(SAID), 20), (1, 3, (20, 170)));
