@@ -4377,7 +4377,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | click a clip | select it, and what it is linked to; `Shift` or `Ctrl` adds it or takes it out |
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
 | drag an end | trim, as far as there is something to play |
-| `Alt` + drag an end | play the same part faster or slower |
+| `Alt` + drag an end | play the same part faster or slower, up to the fastest and the slowest a clip plays |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
 | `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
 | drag an upper corner | fade in or out |

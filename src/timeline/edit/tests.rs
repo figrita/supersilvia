@@ -4,7 +4,7 @@ use super::*;
 use crate::graph::NodeId;
 use crate::timeline::paint::Paint;
 use crate::timeline::words::Words;
-use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
+use crate::timeline::{Blend, Fit, Knob, Layer, Picture, SPEEDS, Showing};
 
 const A: &str = "assets/a.mp4";
 
@@ -552,6 +552,46 @@ fn a_cut_in_a_transition_makes_a_cut_of_it() {
     }
 }
 
+/// **Cut inside a transition, a video keeps the long part of its sound**: the two pictures meet
+/// there, and the sounds, which only met, are cut a little to one side. What is cut off is a clip of
+/// its own, whichever of the two rows crosses.
+#[test]
+fn a_cut_in_a_transition_leaves_each_picture_its_own_sound() {
+    for crossing in [RowKind::Picture, RowKind::Sound] {
+        let (mut timeline, ids) = with(&[(0, 60), (60, 60)]);
+        let row = timeline.outward(RowKind::Sound)[0].id;
+        for (id, start) in [(50, 0), (51, 60)] {
+            let mut clip = Clip::new(ClipId(id), Source::Sound(A.into()), start, 60);
+            clip.from = 1.0;
+            timeline = timeline.apply(&[Change::Put { row, clip }]).unwrap();
+        }
+        for (picture, sound) in [(ids[0].0, 50), (ids[1].0, 51)] {
+            let link = linking(&timeline, &set(&[picture, sound]));
+            timeline = timeline.apply(&link).unwrap();
+        }
+        // The one row crosses from 53 to 68, and the other only meets.
+        for row in timeline.rows.iter_mut().filter(|r| r.kind == crossing) {
+            row.clips[0].length = 68;
+            (row.clips[1].start, row.clips[1].length) = (53, 67);
+        }
+        for at in [56, 60, 64] {
+            let changes = cutting(&timeline, &BTreeSet::new(), at);
+            let after = timeline.apply(&changes).unwrap();
+            let own = |id: u32| {
+                let linked = after.linked(ClipId(id)).into_iter();
+                let places = linked.map(|id| after.clip(id).unwrap());
+                let mut places: Vec<_> = places.map(|c| (c.start, c.end())).collect();
+                places.sort_unstable();
+                places
+            };
+            let near = at.min(60);
+            assert_eq!(own(ids[0].0), [(0, near), (0, at)], "{crossing:?} {at}");
+            let near = at.max(60);
+            assert_eq!(own(ids[1].0), [(at, 120), (near, 120)], "{crossing:?} {at}");
+        }
+    }
+}
+
 #[test]
 fn a_stretch_plays_the_same_part_in_another_time() {
     let (timeline, ids) = with(&[(0, 60)]);
@@ -562,8 +602,38 @@ fn a_stretch_plays_the_same_part_in_another_time() {
     assert_eq!(clip.length, 120);
     assert!((clip.speed - 0.5).abs() < 1e-9);
     assert!((clip.second_at(clip.end(), after.fps) - 3.0).abs() < 1e-9);
-    // Faster than the fastest is refused rather than played short.
-    assert_eq!(stretching(&timeline, ids[0], End::Finish, 1), []);
+}
+
+/// **A stretch stops at the fastest and the slowest a clip plays**, as a trim does where there is
+/// no more to play: every place past that is the last one that fits.
+#[test]
+fn a_stretch_stops_at_the_fastest_and_the_slowest() {
+    for (speed, end) in [
+        (1.0, End::Finish),
+        (1.0, End::Start),
+        (-1.0, End::Finish),
+        (-1.0, End::Start),
+        (3.7, End::Finish),
+    ] {
+        let (mut timeline, ids) = with(&[(4000, 60)]);
+        let quick = setting(&timeline, &set(&[ids[0].0]), |c| c.speed = speed);
+        timeline = timeline.apply(&quick).unwrap();
+        let to = |by: Frames| {
+            let changes = stretching(&timeline, ids[0], end, by);
+            let clip = timeline.apply(&changes).unwrap();
+            let clip = clip.clip(ids[0]).unwrap().clone();
+            assert_eq!(clip.speed, fitted_speed(clip.speed), "{speed} {end:?}");
+            (clip.length, clip.speed.abs())
+        };
+        let (short, long) = match end {
+            End::Finish => (4001, 60_000),
+            End::Start => (4059, 0),
+        };
+        let fastest = to(short);
+        assert!(fastest.0 < 60 && fastest.1 > 0.7 * SPEEDS.1, "{fastest:?}");
+        let slowest = to(long);
+        assert!(slowest.0 > 60 && slowest.1 < 1.1 * SPEEDS.0, "{slowest:?}");
+    }
 }
 
 #[test]
