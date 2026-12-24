@@ -14,8 +14,6 @@ use std::collections::HashSet;
 pub enum Verb {
     Cut,
     Copy,
-    /// The look and the sound of what was copied, on the selection.
-    Dress,
     Paste,
     Duplicate,
     SelectAll,
@@ -79,7 +77,6 @@ pub(super) fn one(ctx: &Context, acts: &mut Acts<'_, '_>, verb: Verb) {
         Verb::Copy => {
             acts.copy(ctx);
         }
-        Verb::Dress => acts.dress(),
         Verb::Paste => acts.paste(acts.head()),
         Verb::Duplicate => acts.duplicate(),
         Verb::SelectAll => acts.select_all(),

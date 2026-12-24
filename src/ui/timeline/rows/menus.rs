@@ -91,10 +91,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         let ctx = ui.ctx().clone();
         acts.copy(&ctx);
     }
-    let dresses = open && acts.dresses();
-    if entry(ui, menu::DRESS, Some(&keys::DRESS), dresses) {
-        acts.dress();
-    }
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
     }

@@ -258,27 +258,6 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// The look and the sound of what was copied, on the selection.
-    pub fn dress(&mut self) {
-        match self.view.clipboard {
-            Clipboard::Here(lifted) => {
-                let changes = edit::dressing(self.timeline(), &self.desk.selected, lifted);
-                self.change(Edit::new("Paste attributes", changes));
-            }
-            // It has patches and files that are not here.
-            Clipboard::Elsewhere => {
-                let why = "Attributes are pasted from a clip of the same project.";
-                self.out.said = Some(why.to_owned());
-            }
-            Clipboard::Empty => {}
-        }
-    }
-
-    /// Whether there are any to paste.
-    pub fn dresses(&self) -> bool {
-        matches!(self.view.clipboard, Clipboard::Here(_))
-    }
-
     /// The selected sounds end with the pictures.
     pub fn end_with_pictures(&mut self) {
         let changes = edit::ending(self.timeline(), &self.sounds());

@@ -112,7 +112,6 @@ fn everything(
         ("off", turning_off(timeline, ids)),
         ("end", ending(timeline, ids)),
         ("cross", crossing(timeline, timeline, ids, |_| 12, ten)),
-        ("dress", dressing(timeline, ids, &lifted)),
         ("cover", covering(timeline, over, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),

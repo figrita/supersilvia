@@ -28,8 +28,6 @@ pub use commands::{
 };
 mod crossing;
 pub use crossing::{crossing, meeting};
-mod dress;
-pub use dress::dressing;
 mod lasting;
 pub use lasting::lasting;
 pub mod ripple;

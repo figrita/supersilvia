@@ -4461,9 +4461,7 @@ goes up and down only: a press on it that goes along moves the clip.
   another project they bring their files**, as [nodes do](#the-clipboard), and go down as one step when
   the last of them is there. A patch is a workspace of its own project and does not come: its clips are
   left out, and a clip shown through one is shown as it is. The status line says what came and what
-  did not. **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look, the sound and every
-  key of what was copied, or the style for words, and leaves what each plays and when
-  (`edit::dressing`). It is for clips of the same project.
+  did not.
 
 ### Ripple
 

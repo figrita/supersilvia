@@ -2808,46 +2808,6 @@ fn scored<'a>() -> Tab<'a> {
 }
 
 #[test]
-fn a_clip_is_given_the_look_of_the_one_copied() {
-    let mut h = two();
-    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
-    let ids: Vec<u32> = h.state().timeline().clips().map(|c| c.id.0).collect();
-    let mut first = of(&h, ids[0]);
-    first.set(Knob::Scale, 0.5);
-    first.fade = (12, 0);
-    let row = h.state().timeline().outward(RowKind::Picture)[0].id;
-    h.state_mut().edit(vec![Change::Put { row, clip: first }]);
-    h.state_mut().set_up += 1;
-    h.step();
-    let (one, two) = (at(&h, 40.0, "Picture 1"), at(&h, 130.0, "Picture 1"));
-    right_click(&mut h, two);
-    assert!(
-        is_off(&h, "Paste attributes Ctrl+Shift+V"),
-        "nothing is copied"
-    );
-    bare(&mut h, Key::Escape);
-    click(&mut h, one);
-    h.input_mut().events.push(Event::Copy);
-    h.step();
-    click(&mut h, two);
-    let was = of(&h, ids[1]);
-    let both = Modifiers::COMMAND | Modifiers::SHIFT;
-    h.event_modifiers(Event::Paste("a.mp4".into()), both);
-    h.run_steps(2);
-    let now = of(&h, ids[1]);
-    assert_eq!((now.knob(Knob::Scale, 110), now.fade), (0.5, (12, 0)));
-    assert_eq!(
-        (now.start, now.length, &now.source),
-        (was.start, was.length, &was.source)
-    );
-    assert_eq!(places(&h).len(), 2, "and no clip more");
-    undo(&mut h, "Paste attributes");
-    right_click(&mut h, two);
-    choose(&mut h, "Paste attributes Ctrl+Shift+V");
-    assert_eq!(of(&h, ids[1]).fade, (12, 0));
-}
-
-#[test]
 fn a_cut_becomes_a_cross_fade_from_the_menu() {
     const ON: &str = "Cross-fade X";
     const OFF: &str = "Take the cross-fade off X";

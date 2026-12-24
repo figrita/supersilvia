@@ -240,10 +240,6 @@ pub const TABLE: &[Group] = &[
                 &[keys::COPY, keys::CUT, keys::PASTE],
                 "Copy, cut, and paste at the playhead",
             ),
-            one(
-                edit::DRESS,
-                "Give the selection the look and the sound of what was copied",
-            ),
             one(keys::DUPLICATE, "Duplicate the selection right after it"),
             one(keys::SELECT_ALL, "Select every clip"),
             one(

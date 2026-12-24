@@ -679,9 +679,6 @@ pub(crate) fn delete_other(rippling: bool) -> &'static str {
     }
 }
 
-/// What gives a clip the look and the sound of the one copied, in both as well.
-pub(crate) const DRESS: &str = "Paste attributes";
-
 /// The same on clips, each as the rows' own key does it. A copy and a selection are not edits,
 /// so a render does not grey them.
 fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
@@ -697,7 +694,6 @@ fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
             Verb::Copy => keys::COPY,
             Verb::Cut => keys::CUT,
             Verb::Paste => keys::PASTE,
-            Verb::Dress => crate::ui::timeline::keys::DRESS,
             Verb::Duplicate => keys::DUPLICATE,
             Verb::SelectAll => keys::SELECT_ALL,
             Verb::Delete => keys::DELETE,
@@ -714,11 +710,6 @@ fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
         entry("Copy", Verb::Copy, selected, none),
         entry("Cut", Verb::Cut, selected, none),
         entry("Paste", Verb::Paste, clips.copied, why::NO_CLIP_COPIED),
-        if clips.copied {
-            entry(DRESS, Verb::Dress, selected, none)
-        } else {
-            entry(DRESS, Verb::Dress, false, why::NO_CLIP_COPIED)
-        },
         Item::Separator,
         entry("Duplicate", Verb::Duplicate, selected, none),
         entry("Select all", Verb::SelectAll, clips.any, why::NO_CLIPS),
@@ -1469,8 +1460,8 @@ pub(crate) mod tests {
             assert!(!entries(&model(&state), "Edit").iter().any(nodes));
             said.collect::<Vec<_>>()
         };
-        let list = |delete: &str, why: [&str; 8]| {
-            let first = ["Copy", "Cut", "Paste", DRESS, "Duplicate", "Select all"];
+        let list = |delete: &str, why: [&str; 7]| {
+            let first = ["Copy", "Cut", "Paste", "Duplicate", "Select all"];
             let labels = first
                 .into_iter()
                 .chain([delete, "Delete and close the gap"]);
@@ -1483,7 +1474,7 @@ pub(crate) mod tests {
             edit(Clips::default(), false),
             list(
                 "Delete clip",
-                [none, none, empty, empty, none, why::NO_CLIPS, none, none]
+                [none, none, empty, none, why::NO_CLIPS, none, none]
             )
         );
         let all = Clips {
@@ -1493,11 +1484,11 @@ pub(crate) mod tests {
             rippling: false,
             zoom: Reach::default(),
         };
-        assert_eq!(edit(all, false), list("Delete clips", [""; 8]));
+        assert_eq!(edit(all, false), list("Delete clips", [""; 7]));
         let busy = why::RENDERING;
         assert_eq!(
             edit(all, true),
-            list("Delete clips", ["", busy, busy, busy, busy, "", busy, busy])
+            list("Delete clips", ["", busy, busy, busy, "", busy, busy])
         );
         let rippling = Clips {
             rippling: true,
